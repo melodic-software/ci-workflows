@@ -1,18 +1,19 @@
 import fs from "node:fs";
 
-import type {
-  AgentExecutionResult,
-  AgentInvocation,
-  AgentOutcome,
-  AllowedEffect,
-  ChangeRef,
-  DeliveryMetrics,
-  JudgeProvenance,
-  McpServerConfig,
-  ProcessExecutor,
-  RecoveryMetrics,
-  ReworkMetrics,
-  WorkItemRef,
+import {
+  type AgentExecutionResult,
+  type AgentInvocation,
+  type AgentOutcome,
+  type AllowedEffect,
+  type ChangeRef,
+  type DeliveryMetrics,
+  type JudgeProvenance,
+  type McpServerConfig,
+  type ProcessExecutor,
+  type RecoveryMetrics,
+  type ReworkMetrics,
+  SecurityGuardError,
+  type WorkItemRef,
 } from "#shared/kernel/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
@@ -150,8 +151,17 @@ function resolvePipelineDriverAndProvider(
   const driver =
     input.driver ??
     registry.getDriver(input.harness ?? input.provider ?? registry.defaultHarnessId);
-  const provider = input.provider ?? getProviderMetadata(driver.id).id;
-  return { driver, provider };
+  const driverProvider = getProviderMetadata(driver.id).id;
+  if (input.provider !== undefined) {
+    const requestedProvider = getProviderMetadata(input.provider).id;
+    if (requestedProvider !== driverProvider) {
+      throw new SecurityGuardError(
+        "PROVIDER_HARNESS_MISMATCH",
+        `provider "${input.provider}" (${requestedProvider}) does not match harness "${driver.id}" (${driverProvider})`,
+      );
+    }
+  }
+  return { driver, provider: driverProvider };
 }
 
 function resolvePipelineTransport(

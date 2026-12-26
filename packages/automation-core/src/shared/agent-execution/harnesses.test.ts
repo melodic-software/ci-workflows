@@ -4,11 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import {
-  activeBreaker,
-  DEFAULT_AUTOMATION_CONFIG,
-  resolveEffectiveSwitches,
-} from "#shared/configuration/index.ts";
+import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -19,21 +15,16 @@ import {
 } from "./harnesses/claude-code/runner-root.ts";
 import {
   buildHarnessManifestSubset,
-  classifyExecutionFailure,
-  codexDriver,
   createExecutionPipeline,
   createHarnessRegistry,
-  DEFAULT_HARNESS_REGISTRY,
   getHarnessDriver,
   HARNESS_DRIVERS,
   type HarnessDriver,
   providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
-  resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
   resolveToolsForHarness,
   withCanonicalOutcomeWriter,
-  withStructuredOutputValidator,
 } from "./index.ts";
 
 function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
@@ -763,155 +754,6 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     assert.equal(cleanedUp, true);
     assert.equal(report.prepared.command, "custom-agent");
     assert.equal(report.runResult.harness, "claude-code");
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test("codexDriver runs through createExecutionPipeline via HarnessDriver capability ports", async () => {
-  assert.equal(DEFAULT_HARNESS_REGISTRY.hasDriver("codex"), true);
-  assert.equal(DEFAULT_HARNESS_REGISTRY.hasDriver("openai"), true);
-  assert.equal(DEFAULT_HARNESS_REGISTRY.getDriver("openai"), codexDriver);
-  assert.equal(providerSupportsFallbackCredential("openai"), false);
-  assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
-    "OPENAI_PROVIDER_DISABLED",
-  );
-  assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
-    undefined,
-  );
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-driver-"));
-  const schema = {
-    type: "object",
-    required: ["verdict"],
-    properties: { verdict: { type: "string" } },
-    additionalProperties: false,
-  };
-  const codexJsonl = [
-    JSON.stringify({ type: "thread.started", thread_id: "thread-1" }),
-    JSON.stringify({ type: "turn.started" }),
-    JSON.stringify({
-      type: "item.completed",
-      item: { id: "item_0", type: "agent_message", text: '{"verdict":"pass"}' },
-    }),
-    JSON.stringify({
-      type: "turn.completed",
-      model: "gpt-6.3-astra",
-      usage: { input_tokens: 1200, cached_input_tokens: 400, output_tokens: 45 },
-    }),
-  ].join("\n");
-
-  try {
-    const codexOnlyRegistry = createHarnessRegistry({ codex: codexDriver });
-    assert.equal(codexOnlyRegistry.defaultHarnessId, "codex");
-
-    const pipeline = createExecutionPipeline({
-      harnessRegistry: codexOnlyRegistry,
-      middlewares: [withCanonicalOutcomeWriter, withStructuredOutputValidator],
-      validateSchema: (_s, data) => ({
-        valid:
-          typeof data === "object" &&
-          data !== null &&
-          (data as { verdict?: unknown }).verdict === "pass",
-        errors: [],
-      }),
-      transport: {
-        async execute(req) {
-          assert.equal(req.command, "codex");
-          assert.ok(req.args?.includes("--json"));
-          assert.ok(req.args?.includes("--output-schema"));
-          return { exitCode: 0, stdout: codexJsonl, stderr: "", timedOut: false };
-        },
-      },
-    });
-
-    const report = await pipeline.run({
-      runId: "codex-pipeline-1",
-      stage: "code-review",
-      routing: {
-        workType: "review",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
-      invocation: makeInvocation({
-        stage: "code-review",
-        model: "gpt-6.3-astra",
-        permissionMode: "read-only",
-        allowedTools: ["read", "search"],
-      }),
-      jsonSchema: schema,
-      judgeProvenance: {
-        catalogSha: "a".repeat(40),
-        rubricHash: "b".repeat(64),
-        resolvedModelId: "gpt-6.3-astra",
-      },
-      outputDir: tmpDir,
-      promptText: "Review diff",
-    });
-
-    assert.equal(report.runResult.harness, "codex");
-    assert.equal(report.runResult.provider, "openai");
-    assert.equal(report.runResult.status, "pass");
-    assert.equal(report.runResult.judgeProvenance?.resolvedModelId, "gpt-6.3-astra");
-    assert.equal(report.runResult.usage.inputTokens, 1200);
-    assert.equal(report.runResult.usage.cacheReadTokens, 400);
-    assert.equal(report.runResult.usage.outputTokens, 45);
-    assert.deepEqual(report.outcome.structuredOutput, { verdict: "pass" });
-
-    const authFailure = classifyExecutionFailure({
-      harness: "codex",
-      failureClassificationPolicy: codexDriver.failureClassificationPolicy,
-      exitCode: 1,
-      stderr: "401 Unauthorized: invalid api key",
-    });
-    assert.equal(authFailure.failureClass, "auth");
-
-    const readOnlyPrepared = codexDriver.prepareInvocation({
-      invocation: makeInvocation({
-        stage: "code-review",
-        model: "gpt-6.3-astra",
-        permissionMode: undefined,
-        allowedTools: ["read", "search"],
-      }),
-      allowedEffects: ["read-only"],
-      promptText: "Review only",
-    });
-    try {
-      assert.ok(readOnlyPrepared.args?.includes("read-only"));
-      assert.ok(!readOnlyPrepared.args?.includes("workspace-write"));
-    } finally {
-      readOnlyPrepared.cleanup();
-    }
-
-    const oauthCred = await resolveRunnerCredentialValue({
-      provider: "openai",
-      authMode: "oauth-secret",
-      env: { CODEX_AUTH_JSON: JSON.stringify({ tokens: { access_token: "tok-test-1" } }) },
-    });
-    const oauthPrepared = codexDriver.prepareInvocation({
-      invocation: makeInvocation({
-        stage: "work-implementation",
-        model: "gpt-6.3-astra",
-        permissionMode: undefined,
-        allowedTools: ["read", "search", "edit"],
-        credential: oauthCred,
-      }),
-      allowedEffects: ["branch-push"],
-      promptText: "Implement change",
-    });
-    try {
-      assert.ok(oauthPrepared.args?.includes("workspace-write"));
-      assert.equal(oauthPrepared.env.CODEX_AUTH_JSON, undefined);
-      const authFile = path.join(oauthPrepared.env.CODEX_HOME ?? "", "auth.json");
-      assert.equal(fs.existsSync(authFile), true);
-      assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")), {
-        tokens: { access_token: "tok-test-1" },
-      });
-    } finally {
-      oauthPrepared.cleanup();
-    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

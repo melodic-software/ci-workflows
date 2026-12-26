@@ -20,6 +20,7 @@ import {
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
   type SandboxPolicy,
+  SecurityGuardError,
 } from "#automation-core/types";
 
 import { loadAdapterCredential } from "./adapter-credential.ts";
@@ -63,16 +64,23 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const rawProvider =
     readTrimmedString(payload.provider) || readTrimmedString(process.env.AUTOMATION_PROVIDER);
 
-  const stageExec = config.execution.stages[stageKey];
   const stageResolved = rawProvider
     ? undefined
     : resolveStageAdapterConfig({ config, stage: stageKey });
   const providerInput = rawProvider || stageResolved?.provider || config.execution.defaultHarness;
   const meta = getProviderMetadata(providerInput);
-  const harness = stageExec?.harness ?? stageResolved?.harness ?? meta.defaultHarness;
+  const harness = rawProvider
+    ? meta.defaultHarness
+    : (stageResolved?.harness ?? meta.defaultHarness);
+  if (!config.execution.harnesses.includes(harness)) {
+    throw new SecurityGuardError(
+      "HARNESS_NOT_PERMITTED",
+      `harness "${harness}" is not enabled in execution.harnesses for stage "${stageKey}"`,
+    );
+  }
 
   const resolved = {
-    providerId: rawProvider || meta.id,
+    providerId: meta.id,
     harness,
     credentialEnvVar: meta.defaultEnvVar,
   };

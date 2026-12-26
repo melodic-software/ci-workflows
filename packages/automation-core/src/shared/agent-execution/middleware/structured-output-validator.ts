@@ -120,10 +120,15 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (ctx, ne
     return;
   }
 
+  const candidateOutput =
+    ctx.driver?.normalizeStructuredOutput === undefined
+      ? parsed.structuredOutput
+      : ctx.driver.normalizeStructuredOutput(parsed.structuredOutput, ctx.jsonSchema);
+
   const validator = ctx.validateSchema ?? (await createDefaultSchemaValidator());
-  const verdict = await validator(ctx.jsonSchema, parsed.structuredOutput);
+  const verdict = await validator(ctx.jsonSchema, candidateOutput);
   if (verdict.valid) {
-    ctx.validatedStructuredOutput = parsed.structuredOutput;
+    ctx.validatedStructuredOutput = candidateOutput;
     return;
   }
   if (!executionSucceeded) {

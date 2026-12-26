@@ -139,6 +139,7 @@ export async function resolveRunnerCredentialValue(params: {
     authMode: binding.authMode,
     envVar: binding.envVar,
     secretName: binding.secretName,
+    preserveJsonDocument,
     env: params.env,
     command: params.command,
     brokerUrl: params.brokerUrl,

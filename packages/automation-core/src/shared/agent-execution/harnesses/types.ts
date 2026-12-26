@@ -45,5 +45,9 @@ export interface HarnessDriver {
   readonly ownedConfigKeys: readonly string[];
   readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
   parseStream?(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
+  normalizeStructuredOutput?(
+    rawOutput: unknown,
+    originalSchema: Readonly<Record<string, unknown>>,
+  ): unknown;
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation;
 }

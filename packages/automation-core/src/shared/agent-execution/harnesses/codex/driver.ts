@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { type AllowedEffect, SecurityGuardError } from "#shared/kernel/index.ts";
+import { type AllowedEffect, isPlainObject, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import { assertAllowedEffectsMatched } from "../../capabilities.ts";
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
@@ -10,6 +10,7 @@ import { buildStageLimits } from "../driver-common.ts";
 import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
+import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
 import { handleCodexEvent } from "./stream-codex.ts";
 
 const CODEX_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
@@ -21,6 +22,59 @@ const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
   "branch-push",
   "pull-request-write",
 ]);
+
+const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
+
+const CODEX_CONFIG_TOML = [
+  "project_doc_max_bytes = 0",
+  "",
+  "[shell_environment_policy]",
+  'inherit = "core"',
+  'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
+  "",
+].join("\n");
+
+function assertCodexModelCompatible(model: string): void {
+  const trimmed = model.trim();
+  if (trimmed === "" || CLAUDE_MODEL_PATTERN.test(trimmed)) {
+    throw new SecurityGuardError(
+      "MODEL_INCOMPATIBLE",
+      `codex driver refuses non-OpenAI model "${model}"`,
+    );
+  }
+}
+
+function assertCodexSupportedRestrictions(input: PrepareHarnessInput): void {
+  const { invocation } = input;
+  const unsupported: string[] = [];
+  if (invocation.blockOutsideReads) {
+    unsupported.push("blockOutsideReads");
+  }
+  if (invocation.tools !== undefined && invocation.tools.length > 0) {
+    unsupported.push("tools");
+  }
+  if (invocation.allowedTools.length > 0) {
+    unsupported.push("allowedTools");
+  }
+  if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
+    unsupported.push("disallowedTools");
+  }
+  if (invocation.sandbox.readOnlyPaths.length > 0) {
+    unsupported.push("sandbox.readOnlyPaths");
+  }
+  if (invocation.sandbox.allowNetworkHosts.length > 0) {
+    unsupported.push("sandbox.allowNetworkHosts");
+  }
+  if (input.mcpServers !== undefined && input.mcpServers.length > 0) {
+    unsupported.push("mcpServers");
+  }
+  if (unsupported.length > 0) {
+    throw new SecurityGuardError(
+      "HARNESS_CAPABILITY_UNSUPPORTED",
+      `codex driver cannot enforce requested restrictions: ${unsupported.join(", ")}`,
+    );
+  }
+}
 
 function resolveCodexSandboxMode(
   invocation: PrepareHarnessInput["invocation"],
@@ -49,10 +103,26 @@ function validateCodexAuthJson(raw: string): string {
       "codex driver requires CODEX_AUTH_JSON to be a valid JSON object",
     );
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isPlainObject(parsed)) {
     throw new SecurityGuardError(
       "SECRET_INVALID",
       "codex driver requires CODEX_AUTH_JSON to be a JSON object",
+    );
+  }
+  if (typeof parsed.OPENAI_API_KEY === "string" && parsed.OPENAI_API_KEY.trim() !== "") {
+    throw new SecurityGuardError(
+      "METERED_API_KEY_FORBIDDEN",
+      "codex oauth-secret auth document must not contain OPENAI_API_KEY",
+    );
+  }
+  if (
+    !isPlainObject(parsed.tokens) ||
+    typeof parsed.tokens.access_token !== "string" ||
+    parsed.tokens.access_token.trim() === ""
+  ) {
+    throw new SecurityGuardError(
+      "SECRET_INVALID",
+      "codex oauth-secret auth document requires a non-empty tokens.access_token",
     );
   }
   return JSON.stringify(parsed);
@@ -70,11 +140,16 @@ export const codexDriver: HarnessDriver = Object.freeze({
       handleEvent: handleCodexEvent,
     });
   },
+  normalizeStructuredOutput(rawOutput: unknown, originalSchema: Readonly<Record<string, unknown>>) {
+    return denormalizeCodexStructuredOutput(rawOutput, originalSchema);
+  },
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     const stage = invocation.stage ?? "ad-hoc";
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertCodexModelCompatible(invocation.model);
+    assertCodexSupportedRestrictions(input);
     const sandboxMode = resolveCodexSandboxMode(invocation, allowedEffects);
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);
@@ -99,6 +174,11 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const args = [
         "exec",
         "--json",
+        "--ephemeral",
+        "--ignore-rules",
+        "--strict-config",
+        "--web-search",
+        "disabled",
         "--model",
         invocation.model,
         "--sandbox",
@@ -108,13 +188,14 @@ export const codexDriver: HarnessDriver = Object.freeze({
       ];
 
       if (invocation.effort !== undefined) {
-        args.push("--config", `model_reasoning_effort="${invocation.effort}"`);
+        args.push("--effort", invocation.effort);
       }
 
       if (input.jsonSchema !== undefined) {
+        const adaptedSchema = adaptSchemaForCodex(input.jsonSchema);
         const schemaPath = layout.writeFile(
           "output-schema.json",
-          JSON.stringify(input.jsonSchema, null, 2),
+          JSON.stringify(adaptedSchema, null, 2),
         );
         args.push("--output-schema", schemaPath);
       }
@@ -125,6 +206,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+      layout.writeFile(path.join("home", ".codex", "config.toml"), CODEX_CONFIG_TOML);
 
       const materializesAuthFile =
         invocation.credential.authMode === "oauth-secret" &&

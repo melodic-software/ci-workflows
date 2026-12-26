@@ -115,10 +115,44 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       command: "resolve-config",
       workspaceDir: process.cwd(),
       stage: "code-review",
-      payload: { provider: "codex" },
+      payload: { provider: "gemini-cli" },
     }),
-    /unknown agent provider "codex"/u,
+    /unknown agent provider "gemini-cli"/u,
   );
+
+  await assert.rejects(
+    executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      payload: { provider: "codex", model: "gpt-5.4" },
+    }),
+    /not enabled in execution\.harnesses/u,
+  );
+
+  const codexOptInDir = makeTempDir("resolve-config-codex-opt-in-");
+  try {
+    writeFileSync(
+      path.join(codexOptInDir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        execution: { harnesses: ["claude-code", "codex"] },
+      }),
+      "utf8",
+    );
+    const resolvedCodex = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "code-review",
+      payload: { provider: "codex", model: "gpt-5.4" },
+    });
+    assert.equal(resolvedCodex.outputs.provider, "openai");
+    assert.equal(resolvedCodex.outputs.harness, "codex");
+    assert.equal(resolvedCodex.outputs["provider-credential-env"], "CODEX_AUTH_JSON");
+    assert.equal(resolvedCodex.outputs.model, "gpt-5.4");
+  } finally {
+    rmSync(codexOptInDir, { recursive: true, force: true });
+  }
 
   const aliasDir = makeTempDir("resolve-config-aliases-");
   try {

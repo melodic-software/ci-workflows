@@ -261,3 +261,36 @@ test("parseStructuredAgentCredential rejects malformed JSON or missing non-local
     );
   }
 });
+
+test("collectSecretValues extracts nested leaves from preserved JSON auth documents while skipping metadata keys", async () => {
+  const authDoc = {
+    auth_mode: "chatgpt",
+    last_refresh: "2026-12-26T18:00:00Z",
+    OPENAI_API_KEY: null,
+    tokens: {
+      access_token: "opaque-access-token-abc123",
+      refresh_token: "opaque-refresh-token-xyz789",
+      id_token: "opaque-id-token-def456",
+    },
+  };
+  const resolved = await resolveSecretCredential({
+    provider: "vault-exec",
+    authMode: "oauth-secret",
+    envVar: "CODEX_AUTH_JSON",
+    secretName: "kv/data/automation/codex",
+    preserveJsonDocument: true,
+    command: ["vault", "kv", "get", "-format=json", "kv/automation/codex"],
+    executor: async () => ({
+      stdout: JSON.stringify({ data: { data: authDoc } }),
+      stderr: "",
+    }),
+  });
+  assert.deepEqual(JSON.parse(resolved.value), authDoc);
+
+  const values = collectSecretValues(resolved);
+  assert.ok(values.includes("opaque-access-token-abc123"));
+  assert.ok(values.includes("opaque-refresh-token-xyz789"));
+  assert.ok(values.includes("opaque-id-token-def456"));
+  assert.equal(values.includes("chatgpt"), false);
+  assert.equal(values.includes("2026-12-26T18:00:00Z"), false);
+});

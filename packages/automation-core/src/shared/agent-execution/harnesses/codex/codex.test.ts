@@ -1,0 +1,441 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
+import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+
+import {
+  classifyExecutionFailure,
+  codexDriver,
+  createExecutionPipeline,
+  createHarnessRegistry,
+  DEFAULT_HARNESS_REGISTRY,
+  providerSupportsFallbackCredential,
+  resolveRunnerCredentialValue,
+  withCanonicalOutcomeWriter,
+  withSecretScrub,
+  withStructuredOutputValidator,
+} from "../../index.ts";
+
+function findPackageRoot(startDir: string): string {
+  let current = startDir;
+  while (current !== path.dirname(current)) {
+    if (fs.existsSync(path.join(current, "package.json"))) {
+      return current;
+    }
+    current = path.dirname(current);
+  }
+  return startDir;
+}
+
+const PACKAGE_ROOT = findPackageRoot(import.meta.dirname);
+
+function makeCodexInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
+  return {
+    promptPath: "prompt.md",
+    workingDir: process.cwd(),
+    stage: "code-review",
+    model: "gpt-6.3-astra",
+    effort: "high",
+    maxTurns: 12,
+    allowedTools: [],
+    sandbox: {
+      workspaceDir: process.cwd(),
+      allowNetworkHosts: [],
+      readOnlyPaths: [],
+      mode: "external",
+    },
+    traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
+    credential: {
+      provider: "env",
+      authMode: "oauth-secret",
+      envVar: "CODEX_AUTH_JSON",
+      secretName: "CODEX_AUTH_JSON",
+      value: JSON.stringify({
+        auth_mode: "chatgpt",
+        OPENAI_API_KEY: null,
+        tokens: { access_token: "at-default-token-123456" },
+      }),
+    },
+    ...overrides,
+  };
+}
+
+test("codexDriver runs through createExecutionPipeline with secret scrubbing, normalized usage, and real Ajv schema validation", async () => {
+  assert.equal(DEFAULT_HARNESS_REGISTRY.hasDriver("codex"), true);
+  assert.equal(DEFAULT_HARNESS_REGISTRY.hasDriver("openai"), true);
+  assert.equal(DEFAULT_HARNESS_REGISTRY.getDriver("openai"), codexDriver);
+  assert.equal(providerSupportsFallbackCredential("openai"), false);
+  assert.equal(
+    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
+    "OPENAI_PROVIDER_DISABLED",
+  );
+  assert.equal(
+    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
+    undefined,
+  );
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-driver-"));
+  const codeReviewSchemaPath = path.join(
+    PACKAGE_ROOT,
+    "src/capabilities/pull-request-review/code-review.schema.json",
+  );
+  const codeReviewSchema = JSON.parse(fs.readFileSync(codeReviewSchemaPath, "utf8")) as Record<
+    string,
+    unknown
+  >;
+
+  const opaqueRefreshToken = "rt-opaque-refresh-token-987654321";
+  const oauthJson = JSON.stringify({
+    auth_mode: "chatgpt",
+    OPENAI_API_KEY: null,
+    tokens: {
+      access_token: "at-opaque-access-token-123456789",
+      refresh_token: opaqueRefreshToken,
+    },
+  });
+  const codexJsonl = [
+    JSON.stringify({ type: "thread.started", thread_id: "thread-1" }),
+    JSON.stringify({ type: "turn.started" }),
+    JSON.stringify({
+      type: "item.completed",
+      item: {
+        id: "item_0",
+        type: "agent_message",
+        text: JSON.stringify({
+          verdict: "pass",
+          head_sha: "a".repeat(40),
+          coverage_mode: "full",
+          files_reviewed: ["src/index.ts"],
+          summary: `Clean diff with leaked token ${opaqueRefreshToken}.`,
+          findings: [],
+          partition_id: null,
+          harness_problems: null,
+        }),
+      },
+    }),
+    JSON.stringify({
+      type: "turn.completed",
+      model: "gpt-6.3-astra",
+      usage: { input_tokens: 1200, cached_input_tokens: 400, output_tokens: 45 },
+    }),
+  ].join("\n");
+
+  try {
+    const codexOnlyRegistry = createHarnessRegistry({ codex: codexDriver });
+    assert.equal(codexOnlyRegistry.defaultHarnessId, "codex");
+
+    const pipeline = createExecutionPipeline({
+      harnessRegistry: codexOnlyRegistry,
+      middlewares: [withCanonicalOutcomeWriter, withStructuredOutputValidator, withSecretScrub],
+      transport: {
+        async execute(req) {
+          assert.equal(req.command, "codex");
+          for (const flag of [
+            "--json",
+            "--ephemeral",
+            "--ignore-rules",
+            "--strict-config",
+            "--web-search",
+            "disabled",
+            "--effort",
+            "--output-schema",
+          ]) {
+            assert.ok(req.args?.includes(flag), `missing flag ${flag}`);
+          }
+          return { exitCode: 0, stdout: codexJsonl, stderr: "", timedOut: false };
+        },
+      },
+    });
+
+    const invocation = makeCodexInvocation({
+      permissionMode: "dontAsk",
+      credential: {
+        provider: "env",
+        authMode: "oauth-secret",
+        envVar: "CODEX_AUTH_JSON",
+        secretName: "CODEX_AUTH_JSON",
+        value: oauthJson,
+      },
+    });
+
+    const report = await pipeline.run({
+      runId: "codex-pipeline-1",
+      stage: "code-review",
+      routing: {
+        workType: "review",
+        capabilityTier: "balanced",
+        enforcement: "catalog-enforced",
+      },
+      invocation,
+      jsonSchema: codeReviewSchema,
+      judgeProvenance: {
+        catalogSha: "a".repeat(40),
+        rubricHash: "b".repeat(64),
+        resolvedModelId: "gpt-6.3-astra",
+      },
+      outputDir: tmpDir,
+      promptText: "Review diff",
+    });
+
+    assert.equal(report.runResult.harness, "codex");
+    assert.equal(report.runResult.provider, "openai");
+    assert.equal(report.runResult.status, "pass");
+    assert.equal(report.runResult.judgeProvenance?.resolvedModelId, "gpt-6.3-astra");
+    assert.equal(report.runResult.usage.inputTokens, 800);
+    assert.equal(report.runResult.usage.cacheReadTokens, 400);
+    assert.equal(report.runResult.usage.outputTokens, 45);
+    const structured = report.outcome.structuredOutput as Record<string, unknown>;
+    assert.equal(structured.verdict, "pass");
+    assert.equal("partition_id" in structured, false);
+    assert.equal("harness_problems" in structured, false);
+    assert.equal(JSON.stringify(structured).includes(opaqueRefreshToken), false);
+    assert.equal(
+      fs.readFileSync(path.join(tmpDir, "transcript.jsonl"), "utf8").includes(opaqueRefreshToken),
+      false,
+    );
+
+    await assert.rejects(
+      () =>
+        pipeline.run({
+          runId: "codex-mismatch-1",
+          stage: "code-review",
+          harness: "codex",
+          provider: "anthropic",
+          routing: {
+            workType: "review",
+            capabilityTier: "balanced",
+            enforcement: "catalog-enforced",
+          },
+          invocation,
+          outputDir: tmpDir,
+          promptText: "Mismatch check",
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "PROVIDER_HARNESS_MISMATCH",
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("codexDriver derives sandbox from allowedEffects, writes hardened config.toml, and materializes vault-exec auth.json", async () => {
+  const readOnlyPrepared = codexDriver.prepareInvocation({
+    invocation: makeCodexInvocation({ permissionMode: "dontAsk" }),
+    allowedEffects: ["read-only"],
+    promptText: "Review only",
+  });
+  try {
+    assert.ok(readOnlyPrepared.args?.includes("read-only"));
+    assert.ok(!readOnlyPrepared.args?.includes("workspace-write"));
+    const configTomlPath = path.join(readOnlyPrepared.env.CODEX_HOME ?? "", "config.toml");
+    assert.equal(fs.existsSync(configTomlPath), true);
+    const configToml = fs.readFileSync(configTomlPath, "utf8");
+    assert.match(configToml, /project_doc_max_bytes = 0/u);
+    assert.match(configToml, /\[shell_environment_policy\]/u);
+  } finally {
+    readOnlyPrepared.cleanup();
+  }
+
+  const oauthCred = await resolveRunnerCredentialValue({
+    provider: "openai",
+    authMode: "oauth-secret",
+    secretProvider: "vault-exec",
+    command: ["vault", "kv", "get", "codex"],
+    executor: async () => ({
+      stdout: JSON.stringify({ data: { data: { tokens: { access_token: "tok-test-1" } } } }),
+      stderr: "",
+    }),
+  });
+  const oauthPrepared = codexDriver.prepareInvocation({
+    invocation: makeCodexInvocation({
+      stage: "work-implementation",
+      permissionMode: undefined,
+      credential: oauthCred,
+    }),
+    allowedEffects: ["branch-push"],
+    promptText: "Implement change",
+  });
+  try {
+    assert.ok(oauthPrepared.args?.includes("workspace-write"));
+    assert.equal(oauthPrepared.env.CODEX_AUTH_JSON, undefined);
+    const authFile = path.join(oauthPrepared.env.CODEX_HOME ?? "", "auth.json");
+    assert.equal(fs.existsSync(authFile), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")), {
+      tokens: { access_token: "tok-test-1" },
+    });
+  } finally {
+    oauthPrepared.cleanup();
+  }
+});
+
+test("codexDriver fails closed on unsupported restrictions, incompatible models, and metered API keys in oauth auth.json", () => {
+  const cases: readonly (readonly [
+    string,
+    Partial<AgentInvocation>,
+    Record<string, unknown>,
+    string,
+  ])[] = [
+    ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["disallowedTools", { disallowedTools: ["Bash"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["tools", { tools: ["Read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["allowedTools", { allowedTools: ["read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    [
+      "readOnlyPaths",
+      {
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: ["/tmp"],
+          mode: "external",
+        },
+      },
+      {},
+      "HARNESS_CAPABILITY_UNSUPPORTED",
+    ],
+    [
+      "allowNetworkHosts",
+      {
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: ["api.openai.com"],
+          readOnlyPaths: [],
+          mode: "external",
+        },
+      },
+      {},
+      "HARNESS_CAPABILITY_UNSUPPORTED",
+    ],
+    [
+      "mcpServers",
+      {},
+      {
+        mcpServers: [{ name: "docs", transport: "stdio", command: "npx", args: ["docs-mcp"] }],
+      },
+      "HARNESS_CAPABILITY_UNSUPPORTED",
+    ],
+    ["claude model", { model: "opus" }, {}, "MODEL_INCOMPATIBLE"],
+    [
+      "bypassPermissions",
+      { permissionMode: "bypassPermissions" },
+      {},
+      "BYPASS_PERMISSIONS_FORBIDDEN",
+    ],
+    [
+      "metered api key inside oauth auth.json",
+      {
+        credential: {
+          provider: "env",
+          authMode: "oauth-secret",
+          envVar: "CODEX_AUTH_JSON",
+          secretName: "CODEX_AUTH_JSON",
+          value: JSON.stringify({
+            OPENAI_API_KEY: "sk-metered-should-fail",
+            tokens: { access_token: "tok-1" },
+          }),
+        },
+      },
+      {},
+      "METERED_API_KEY_FORBIDDEN",
+    ],
+    [
+      "missing tokens.access_token in oauth auth.json",
+      {
+        credential: {
+          provider: "env",
+          authMode: "oauth-secret",
+          envVar: "CODEX_AUTH_JSON",
+          secretName: "CODEX_AUTH_JSON",
+          value: JSON.stringify({ auth_mode: "chatgpt" }),
+        },
+      },
+      {},
+      "SECRET_INVALID",
+    ],
+  ];
+
+  for (const [label, overrides, extraInput, expectedCode] of cases) {
+    assert.throws(
+      () =>
+        codexDriver.prepareInvocation({
+          invocation: makeCodexInvocation(overrides),
+          allowedEffects: ["read-only"],
+          promptText: "Guard test",
+          ...extraInput,
+        }),
+      (error: unknown) => error instanceof SecurityGuardError && error.code === expectedCode,
+      label,
+    );
+  }
+});
+
+test("codexDriver adapts spec-verify.schema.json for strict mode and parses failed or recovered turns", () => {
+  const specSchemaPath = path.join(
+    PACKAGE_ROOT,
+    "src/capabilities/pull-request-review/spec-verify.schema.json",
+  );
+  const specSchema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<string, unknown>;
+  const prepared = codexDriver.prepareInvocation({
+    invocation: makeCodexInvocation({ stage: "spec-verify" }),
+    allowedEffects: ["read-only"],
+    jsonSchema: specSchema,
+    promptText: "Verify spec",
+  });
+  try {
+    const schemaIdx = (prepared.args ?? []).indexOf("--output-schema");
+    assert.ok(schemaIdx >= 0);
+    const adapted = JSON.parse(
+      fs.readFileSync((prepared.args ?? [])[schemaIdx + 1] ?? "", "utf8"),
+    ) as Record<string, unknown>;
+    assert.equal("if" in adapted, false);
+    assert.equal("then" in adapted, false);
+    assert.equal("$schema" in adapted, false);
+    assert.equal(adapted.additionalProperties, false);
+    assert.deepEqual(adapted.required, Object.keys(adapted.properties as Record<string, unknown>));
+  } finally {
+    prepared.cleanup();
+  }
+
+  const authFailure = classifyExecutionFailure({
+    harness: "codex",
+    failureClassificationPolicy: codexDriver.failureClassificationPolicy,
+    exitCode: 1,
+    stderr: "401 Unauthorized: invalid api key",
+  });
+  assert.equal(authFailure.failureClass, "auth");
+
+  const failedTurnStream = codexDriver.parseStream?.(
+    [
+      JSON.stringify({ type: "thread.started", thread_id: "thread-fail-1" }),
+      JSON.stringify({ type: "turn.started" }),
+      JSON.stringify({ type: "turn.failed", error: { message: "mid-turn crash", status: 500 } }),
+    ].join("\n"),
+  );
+  assert.equal(failedTurnStream?.turnsUsed, 1);
+  assert.equal(failedTurnStream?.apiErrorStatus, 500);
+  assert.ok(failedTurnStream?.harnessProblems.includes("mid-turn crash"));
+
+  const recoveredStream = codexDriver.parseStream?.(
+    [
+      JSON.stringify({ type: "thread.started", thread_id: "thread-recover-1" }),
+      JSON.stringify({ type: "turn.started" }),
+      JSON.stringify({ type: "error", message: "429 rate_limit temporary", status: 429 }),
+      JSON.stringify({
+        type: "item.completed",
+        item: { id: "item_1", type: "agent_message", text: '{"verdict":"pass"}' },
+      }),
+      JSON.stringify({
+        type: "turn.completed",
+        model: "gpt-6.3-astra",
+        usage: { input_tokens: 100, cached_input_tokens: 20, output_tokens: 10 },
+      }),
+    ].join("\n"),
+  );
+  assert.equal(recoveredStream?.turnsUsed, 1);
+  assert.equal(Boolean(recoveredStream?.limitRejected), false);
+  assert.equal(recoveredStream?.apiErrorStatus, undefined);
+  assert.deepEqual(recoveredStream?.harnessProblems, []);
+});

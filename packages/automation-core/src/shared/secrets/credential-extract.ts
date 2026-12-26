@@ -23,6 +23,8 @@ const NON_SECRET_METADATA_KEYS: ReadonlySet<string> = new Set([
   "headerName",
   "type",
   "kind",
+  "auth_mode",
+  "last_refresh",
 ]);
 
 const AUTH_PREFIX_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/iu;
@@ -71,6 +73,21 @@ function walkSecretValue(
   }
 }
 
+function collectJsonDocumentSecrets(raw: string, seen: WeakSet<object>, target: Set<string>): void {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) {
+    return;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (isPlainObject(parsed)) {
+      walkSecretValue(parsed, seen, target, 4, NON_SECRET_METADATA_KEYS);
+    }
+  } catch {
+    return;
+  }
+}
+
 export function collectSecretValues(credential: AgentCredential | unknown): readonly string[] {
   if (typeof credential !== "object" || credential === null) {
     return Object.freeze([]);
@@ -82,6 +99,7 @@ export function collectSecretValues(credential: AgentCredential | unknown): read
   const record = credential as Record<string, unknown>;
   if (typeof record.value === "string") {
     addTokenVariants(collected, record.value, 1);
+    collectJsonDocumentSecrets(record.value, seen, collected);
   }
   walkSecretValue(record.extraEnv, seen, collected, 1);
   walkSecretValue(record.headers, seen, collected, 1);
