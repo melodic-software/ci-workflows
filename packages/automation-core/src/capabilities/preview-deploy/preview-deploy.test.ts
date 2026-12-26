@@ -2,19 +2,29 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  ALLOWED_PERSISTENT_EVENTS,
+  DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
   evaluateProviderReadiness,
   formatPreviewMarker,
   formatPreviewProjectKeyMarker,
+  isAllowedPersistentEvent,
+  isSharedEphemeralPreviewProject,
   listPreviewProviders,
+  PREVIEW_ACCESS_TIERS,
+  PREVIEW_LIFECYCLE_RETENTION_NOTES,
+  PREVIEW_LIFECYCLES,
+  parsePreviewLifecycle,
   parsePreviewMarker,
   renderPreviewComment,
   renderUnconfiguredSummary,
   resolveDefaultProjectName,
   resolvePreviewAlias,
   resolvePreviewProvider,
+  SHARED_EPHEMERAL_PREVIEW_PROJECTS,
   validatePreviewInput,
   validatePreviewUrl,
 } from "./index.ts";
@@ -32,6 +42,7 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(pub.ok, true);
     assert.equal(pub.plan?.provider, DEFAULT_PREVIEW_PROVIDER);
+    assert.equal(pub.plan?.lifecycle, DEFAULT_PREVIEW_LIFECYCLE);
     assert.equal(pub.plan?.projectName, DEFAULT_PUBLIC_PREVIEW_PROJECT);
     assert.equal(pub.plan?.buildDir, "dist/site");
     assert.equal(pub.plan?.targetNumber, 42);
@@ -122,6 +133,101 @@ describe("preview-deploy capability seam", () => {
     );
     assert.equal(validatePreviewInput({ commitSha: "not-a-sha" }).ok, false);
     assert.equal(validatePreviewInput({ targetNumber: "0", commitSha: sampleSha }).ok, false);
+    assert.equal(validatePreviewInput({ lifecycle: "permanent", commitSha: sampleSha }).ok, false);
+  });
+
+  it("enforces fail-closed persistent lifecycle invariants and shared ephemeral pool guards", () => {
+    assert.deepEqual(PREVIEW_LIFECYCLES, ["ephemeral", "persistent"]);
+    assert.deepEqual(PREVIEW_ACCESS_TIERS, ["public", "shared", "private"]);
+    assert.deepEqual(SHARED_EPHEMERAL_PREVIEW_PROJECTS, [
+      DEFAULT_PUBLIC_PREVIEW_PROJECT,
+      DEFAULT_SHARED_PREVIEW_PROJECT,
+      DEFAULT_PRIVATE_PREVIEW_PROJECT,
+    ]);
+    assert.equal(parsePreviewLifecycle(undefined).value, "ephemeral");
+    assert.equal(parsePreviewLifecycle("persistent").value, "persistent");
+    assert.equal(parsePreviewLifecycle("bogus").ok, false);
+    assert.equal(isSharedEphemeralPreviewProject("Melodic-Previews-Shared"), true);
+    assert.equal(
+      isSharedEphemeralPreviewProject("custom-shared-pool", ["custom-shared-pool"]),
+      true,
+    );
+    assert.equal(isSharedEphemeralPreviewProject("my-dedicated-site"), false);
+
+    const dedicated = validatePreviewInput({
+      lifecycle: "persistent",
+      projectName: "my-dedicated-docs-worker-with-a-very-long-name-54chars",
+      commitSha: sampleSha,
+      repository: "acme/docs",
+      repositoryVisibility: "public",
+      eventName: "workflow_dispatch",
+    });
+    assert.equal(dedicated.ok, true);
+    assert.equal(dedicated.plan?.lifecycle, "persistent");
+    assert.equal(
+      dedicated.plan?.projectName,
+      "my-dedicated-docs-worker-with-a-very-long-name-54chars",
+    );
+    assert.equal(dedicated.plan?.previewAlias, "");
+
+    assert.deepEqual(ALLOWED_PERSISTENT_EVENTS, [
+      "push",
+      "workflow_dispatch",
+      "release",
+      "schedule",
+    ]);
+    assert.equal(isAllowedPersistentEvent("push"), true);
+    assert.equal(isAllowedPersistentEvent("pull_request_review"), false);
+    assert.equal(isAllowedPersistentEvent(""), false);
+
+    const omittedProject = validatePreviewInput({
+      lifecycle: "persistent",
+      commitSha: sampleSha,
+      repository: "acme/docs",
+      repositoryVisibility: "public",
+      eventName: "workflow_dispatch",
+    });
+    assert.equal(omittedProject.ok, false);
+    assert.match(omittedProject.errors.join("; "), /explicit dedicated project-name/u);
+
+    for (const pool of SHARED_EPHEMERAL_PREVIEW_PROJECTS) {
+      const poolResult = validatePreviewInput({
+        lifecycle: "persistent",
+        projectName: pool,
+        commitSha: sampleSha,
+        eventName: "push",
+      });
+      assert.equal(poolResult.ok, false);
+      assert.match(poolResult.errors.join("; "), /cannot target shared ephemeral preview pool/u);
+    }
+
+    const withAlias = validatePreviewInput({
+      lifecycle: "persistent",
+      projectName: "my-dedicated-site",
+      previewAlias: "custom-alias",
+      commitSha: sampleSha,
+      eventName: "workflow_dispatch",
+    });
+    assert.equal(withAlias.ok, false);
+    assert.match(withAlias.errors.join("; "), /preview-alias is not supported/u);
+
+    for (const untrustedEvent of [
+      "",
+      "pull_request",
+      "pull_request_target",
+      "pull_request_review",
+      "issue_comment",
+      "unknown_event",
+    ]) {
+      const blocked = validatePreviewInput({
+        lifecycle: "persistent",
+        projectName: "my-dedicated-site",
+        commitSha: sampleSha,
+        eventName: untrustedEvent,
+      });
+      assert.equal(blocked.ok, false);
+      assert.match(blocked.errors.join("; "), /not permitted on/u);
+    }
   });
 
   it("resolves cloudflare-workers-assets and reports skipped-unconfigured when secrets are absent", () => {
@@ -180,7 +286,7 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(
       marker,
-      `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} -->`,
+      `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} lifecycle=ephemeral -->`,
     );
     assert.equal(
       formatPreviewProjectKeyMarker(
@@ -201,10 +307,53 @@ describe("preview-deploy capability seam", () => {
       runUrl: "https://github.com/acme/demo/actions/runs/99",
     });
     assert.ok(comment.startsWith(marker));
+    assert.match(comment, new RegExp(PREVIEW_LIFECYCLE_RETENTION_NOTES.ephemeral, "u"));
+    assert.match(comment, /\*\*Version ID:\*\* `ver-123`/u);
     assert.deepEqual(parsePreviewMarker(comment, [".workers.dev"], 4), {
       provider: "cloudflare-workers-assets",
       url: validUrl.url,
       sha: sampleSha,
+      lifecycle: "ephemeral",
+    });
+
+    const legacyMarker = `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} -->`;
+    assert.deepEqual(parsePreviewMarker(legacyMarker, [".workers.dev"], 4), {
+      provider: "cloudflare-workers-assets",
+      url: validUrl.url,
+      sha: sampleSha,
+      lifecycle: "ephemeral",
+    });
+    assert.equal(
+      parsePreviewMarker(
+        `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} lifecycle=bogus -->`,
+        [".workers.dev"],
+        4,
+      ),
+      null,
+    );
+
+    const persistentUrl = "https://my-docs-site.acctsub.workers.dev/";
+    const persistentComment = renderPreviewComment({
+      provider: "cloudflare-workers-assets",
+      lifecycle: "persistent",
+      url: persistentUrl,
+      sha: sampleSha,
+      projectName: "my-docs-site",
+      deploymentId: "dep-999",
+    });
+    assert.ok(
+      persistentComment.startsWith(
+        `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${persistentUrl} sha=${sampleSha} lifecycle=persistent -->`,
+      ),
+    );
+    assert.match(persistentComment, new RegExp(PREVIEW_LIFECYCLE_RETENTION_NOTES.persistent, "u"));
+    assert.match(persistentComment, /\*\*Deployment ID:\*\* `dep-999`/u);
+    assert.equal(persistentComment.includes("**Alias:**"), false);
+    assert.deepEqual(parsePreviewMarker(persistentComment, [".workers.dev"], 4), {
+      provider: "cloudflare-workers-assets",
+      url: persistentUrl,
+      sha: sampleSha,
+      lifecycle: "persistent",
     });
   });
 });

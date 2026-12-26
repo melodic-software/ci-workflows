@@ -6,78 +6,11 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { buildMockWorkersFetch } = require("./preview-deploy-test-helpers.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-
-async function assertMockVersionRequest({
-  init,
-  bucketsMode,
-  expectRedirects,
-  expectedAlias,
-  expectedSha,
-}) {
-  const metadataBlob = init.body.get("metadata");
-  const meta = JSON.parse(await metadataBlob.text());
-  assert.equal(Object.hasOwn(meta, "main_module"), false);
-  assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
-  assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
-  if (expectRedirects) {
-    assert.match(meta.assets.config._redirects, /\/docs\/\* \/guide\/:splat 301/u);
-  }
-  assert.equal(meta.annotations["workers/alias"], expectedAlias);
-  assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
-  assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
-}
-
-function buildMockWorkersFetch({
-  calls,
-  projectName,
-  expectedAlias,
-  expectedSha,
-  bucketsMode,
-  expectRedirects = false,
-}) {
-  const jsonOk = (result, status = 200) =>
-    new Response(JSON.stringify({ success: true, result }), { status });
-  return async (url, init = {}) => {
-    calls.push({ url, method: init.method ?? "GET" });
-    if (url.endsWith(`/workers/scripts/${projectName}/assets-upload-session`)) {
-      const { manifest } = JSON.parse(String(init.body));
-      assert.ok(Object.hasOwn(manifest, "/index.html"));
-      assert.equal(Object.hasOwn(manifest, "/escape-link"), false);
-      assert.equal(Object.hasOwn(manifest, "/.git/config"), false);
-      assert.equal(Object.hasOwn(manifest, "/.env.local"), false);
-      assert.equal(Object.hasOwn(manifest, "/_redirects"), false);
-      assert.match(manifest["/index.html"].hash, /^[0-9a-f]{32}$/u);
-      const hashes = Object.values(manifest).map((entry) => entry.hash);
-      return jsonOk({
-        jwt: "upload-jwt-123",
-        buckets: bucketsMode === "empty" ? [] : [hashes],
-      });
-    }
-    if (url.endsWith("/workers/assets/upload?base64=true")) {
-      assert.equal(init.headers.authorization, "Bearer upload-jwt-123");
-      assert.ok(init.body instanceof FormData);
-      return jsonOk({ jwt: "completion-jwt-456" }, 201);
-    }
-    if (url.endsWith(`/workers/scripts/${projectName}/versions`)) {
-      await assertMockVersionRequest({
-        init,
-        bucketsMode,
-        expectRedirects,
-        expectedAlias,
-        expectedSha,
-      });
-      return jsonOk({ id: "ver-uuid-777" });
-    }
-    if (url.endsWith("/workers/subdomain")) {
-      return jsonOk({ subdomain: "melodicacct" });
-    }
-    return new Response("not found", { status: 404 });
-  };
-}
 
 test("release-deploy-preview.yml enforces de-vendored contract, least-privilege permissions, <= 7 inputs, and fail-soft gate", () => {
   const rawYaml = fs.readFileSync(
@@ -88,11 +21,16 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
   const wf = parseWorkflow(rawYaml);
   assert.deepEqual(wf.permissions, {});
   assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
+  assert.equal(wf.on.workflow_call.inputs.lifecycle.default, "ephemeral");
+  assert.equal(wf.on.workflow_call.inputs.lifecycle.type, "string");
+  assert.ok(wf.on.workflow_call.outputs.lifecycle);
   assert.deepEqual(
     Object.keys(wf.on.workflow_call.secrets).sort((a, b) => a.localeCompare(b)),
     ["PREVIEW_DEPLOY_ACCOUNT_ID", "PREVIEW_DEPLOY_TOKEN"],
   );
   assert.deepEqual(wf.jobs["deploy-preview"].permissions, { contents: "read" });
+  assert.match(wf.jobs["deploy-preview"].concurrency.group, /preview-deploy-persistent-/u);
+  assert.equal(wf.jobs["deploy-preview"].concurrency["cancel-in-progress"], false);
   assert.deepEqual(wf.jobs["publish-preview-comment"].permissions, {
     contents: "read",
     issues: "write",
@@ -210,15 +148,17 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
 
   const expectedUrl = `https://${expectedAlias}-melodic-previews-public.melodicacct.workers.dev/`;
   assert.equal(deployed.outputs.outcome, "deployed");
+  assert.equal(deployed.outputs.lifecycle, "ephemeral");
   assert.equal(deployed.outputs["preview-url"], expectedUrl);
   assert.equal(
     deployed.outputs.marker,
-    `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} -->`,
+    `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=ephemeral -->`,
   );
   const resultJson = JSON.parse(
     fs.readFileSync(path.join(artifactDir, "preview-result.json"), "utf8"),
   );
   assert.equal(resultJson.outcome, "deployed");
+  assert.equal(resultJson.lifecycle, "ephemeral");
   assert.equal(resultJson.deployment_id, "ver-uuid-777");
   assert.equal(resultJson.target_number, 42);
   assert.equal(calls.length, 4);
@@ -270,10 +210,11 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.match(
     updatedComments[0].body,
     new RegExp(
-      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} -->`,
+      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} lifecycle=ephemeral -->`,
       "u",
     ),
   );
+  assert.match(updatedComments[0].body, /30-day \/ 100-version sliding retention/u);
 });
 
 test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and machine/private-domain leaks before any upload", async () => {
