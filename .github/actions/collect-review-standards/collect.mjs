@@ -224,33 +224,54 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-function readGlossary({ rootDir, relativePathGroups, source }) {
-  for (const group of relativePathGroups) {
-    const matched = [];
-    let totalBytes = 0;
-    for (const relativePath of group) {
-      const text = readConfinedRegularFile({ rootDir, relativePath });
-      if (text === null) {
-        continue;
-      }
-      matched.push({ relativePath, text });
-      totalBytes += Buffer.byteLength(text, "utf8");
-    }
-    if (matched.length === 0) {
+function writeGlossaryNotice(message) {
+  process.stdout.write(`::notice::The review runs without this glossary: ${message}\n`);
+}
+
+function readGlossaryFile({ rootDir, relativePath }) {
+  try {
+    const text = readConfinedRegularFile({ rootDir, relativePath });
+    return { found: text !== null, text };
+  } catch (error) {
+    writeGlossaryNotice(error.message);
+    return { found: true, text: null };
+  }
+}
+
+function readGlossaryGroup({ rootDir, group, source }) {
+  let foundAny = false;
+  let usedBytes = 0;
+  const sections = [];
+  for (const relativePath of group) {
+    const { found, text } = readGlossaryFile({ rootDir, relativePath });
+    foundAny ||= found;
+    if (text === null) {
       continue;
     }
-    if (totalBytes > MAX_GLOSSARY_BYTES) {
-      const names = matched.map(({ relativePath }) => relativePath).join(" + ");
-      throw new Error(
-        `${names} has ${totalBytes} bytes, more than the limit of ${MAX_GLOSSARY_BYTES}`,
-      );
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (usedBytes + bytes > MAX_GLOSSARY_BYTES) {
+      const detail =
+        usedBytes === 0
+          ? `${relativePath} has ${bytes} bytes`
+          : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
+      writeGlossaryNotice(`${detail}, more than the limit of ${MAX_GLOSSARY_BYTES}`);
+      continue;
     }
-    return matched
-      .map(({ relativePath, text }) =>
-        text.trim().length === 0 ? "" : `<!-- ${source}: ${relativePath} -->\n\n${text.trim()}\n`,
-      )
-      .filter(Boolean)
-      .join("\n");
+    usedBytes += bytes;
+    const trimmed = text.trim();
+    if (trimmed.length > 0) {
+      sections.push(`<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n`);
+    }
+  }
+  return foundAny ? sections.join("\n") : null;
+}
+
+function readGlossary({ rootDir, relativePathGroups, source }) {
+  for (const group of relativePathGroups) {
+    const content = readGlossaryGroup({ rootDir, group, source });
+    if (content !== null) {
+      return content;
+    }
   }
   return "";
 }
@@ -260,7 +281,7 @@ function stageGlossaries({ standardsDir, cwd, targetDirs }) {
     try {
       return action();
     } catch (error) {
-      process.stdout.write(`::notice::The review runs without this glossary: ${error.message}\n`);
+      writeGlossaryNotice(error.message);
       return fallback;
     }
   };

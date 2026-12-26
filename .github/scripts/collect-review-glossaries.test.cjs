@@ -140,16 +140,19 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
 
   const combinedTooLong = runGlossaryStage({
     repositoryFiles: {
-      "GLOSSARY.md": "a".repeat(4096),
-      "GLOSSARY-MAP.md": "b".repeat(4097),
+      "GLOSSARY.md": "a".repeat(8000),
+      "GLOSSARY-MAP.md": "b".repeat(300),
     },
     standardsFiles,
   });
-  assert.equal(combinedTooLong.glossary, SHARED_SECTION);
+  assert.equal(
+    combinedTooLong.glossary,
+    `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\n${"a".repeat(8000)}\n`,
+  );
   assert.equal(combinedTooLong.outputs, CRITERIA_OUTPUTS);
   assert.match(
     combinedTooLong.stdout,
-    /::notice::.*GLOSSARY\.md \+ GLOSSARY-MAP\.md has 8193 bytes/u,
+    /::notice::.*GLOSSARY-MAP\.md has 300 bytes \(total 8300 bytes\)/u,
   );
 
   const tooLong = runGlossaryStage({
@@ -189,12 +192,21 @@ test("a glossary symlink is refused and does not stop the review", async () => {
   writeFile(path.join(mapWorkspace, "REVIEW.md"), "# Repo Criteria\n");
   writeFile(path.join(mapWorkspace, "GLOSSARY.md"), "Own words.\n");
   fs.symlinkSync(path.join(outside, "secret.md"), path.join(mapWorkspace, "GLOSSARY-MAP.md"));
-  const mapResult = runStage({
+  const mapResult = spawnSync(process.execPath, [COLLECT_CLI, "stage"], {
     cwd: mapWorkspace,
-    env: { REPOSITORY: "another-owner/demo", TARGET_DIRS: mapTarget },
+    encoding: "utf8",
+    env: { ...process.env, REPOSITORY: "another-owner/demo", TARGET_DIRS: mapTarget },
   });
-  assert.equal(mapResult.mode, "repo-only");
-  assert.deepEqual(fs.readdirSync(mapTarget), ["org-review.md"]);
+  assert.equal(mapResult.status, 0, mapResult.stderr);
+  assert.deepEqual(fs.readdirSync(mapTarget).sort(), ["glossary.md", "org-review.md"]);
+  assert.equal(
+    fs.readFileSync(path.join(mapTarget, "glossary.md"), "utf8"),
+    "<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n",
+  );
+  assert.match(
+    mapResult.stdout,
+    /::notice::.*Refusing symlink in confined path: GLOSSARY-MAP\.md/u,
+  );
 });
 
 test("a glossary alone does not fail a run without target directories", async () => {
