@@ -21,58 +21,65 @@ export interface DegradationEvaluationParams {
   readonly idempotentRetry: boolean;
 }
 
+function evaluateCriticalDegradation(
+  params: DegradationEvaluationParams,
+  kindLabel: string,
+  notes: readonly string[],
+): AiReviewStatusDecision {
+  if (params.config.criticalPathDegradedPolicy === "fail-open") {
+    return buildDecision({
+      action: "publish",
+      state: "success",
+      reasonCode: "degraded-non-critical-fail-open",
+      description: `AI review degraded (${kindLabel}); configured fail-open`,
+      targets: params.targets,
+      config: params.config,
+      idempotentRetry: params.idempotentRetry,
+      auditNotes: notes,
+    });
+  }
+  if (isOwnerReleaseValidForHead(params.input.ownerRelease, params.headSha)) {
+    const actor = params.input.ownerRelease?.actorLogin ?? "owner";
+    return buildDecision({
+      action: "publish",
+      state: "success",
+      reasonCode: "owner-release-cleared",
+      description: `AI review degraded (${kindLabel}) on critical path; released by ${actor} for ${shortSha(params.headSha)}`,
+      targets: params.targets,
+      config: params.config,
+      idempotentRetry: params.idempotentRetry,
+      auditNotes: [...notes, params.input.ownerRelease?.reason ?? "Owner release verified"],
+    });
+  }
+  return buildDecision({
+    action: "publish",
+    state: "failure",
+    reasonCode: "degraded-critical-fail-closed",
+    description: `AI review unavailable (${kindLabel}) on critical path; fail-closed`,
+    targets: params.targets,
+    config: params.config,
+    requiresFreshReview: true,
+    idempotentRetry: params.idempotentRetry,
+    auditNotes: notes,
+  });
+}
+
 export function evaluateDegradationPath(
   params: DegradationEvaluationParams,
 ): AiReviewStatusDecision | null {
   const explicitKind = params.input.degradation?.kind ?? "none";
   const hasStageDegradation = (params.stageAnalysis?.degradedStages.length ?? 0) > 0;
+  if (params.stageAnalysis !== null && !hasStageDegradation) return null;
   if (explicitKind === "none" && !hasStageDegradation) return null;
 
   const kindLabel = explicitKind === "none" ? "degraded-stage" : explicitKind;
-  const isCritical = isCriticalPathChange(params.input);
-  const ownerReleased = isOwnerReleaseValidForHead(params.input.ownerRelease, params.headSha);
   const notes = [
     ...(params.stageAnalysis?.notes ?? []),
     ...(params.input.degradation?.reason ? [params.input.degradation.reason] : []),
   ];
 
-  if (isCritical) {
-    if (params.config.criticalPathDegradedPolicy === "fail-open") {
-      return buildDecision({
-        action: "publish",
-        state: "success",
-        reasonCode: "degraded-non-critical-fail-open",
-        description: `AI review degraded (${kindLabel}); configured fail-open`,
-        targets: params.targets,
-        config: params.config,
-        idempotentRetry: params.idempotentRetry,
-        auditNotes: notes,
-      });
-    }
-    if (ownerReleased) {
-      const actor = params.input.ownerRelease?.actorLogin ?? "owner";
-      return buildDecision({
-        action: "publish",
-        state: "success",
-        reasonCode: "owner-release-cleared",
-        description: `AI review degraded (${kindLabel}) on critical path; released by ${actor} for ${shortSha(params.headSha)}`,
-        targets: params.targets,
-        config: params.config,
-        idempotentRetry: params.idempotentRetry,
-        auditNotes: [...notes, params.input.ownerRelease?.reason ?? "Owner release verified"],
-      });
-    }
-    return buildDecision({
-      action: "publish",
-      state: "failure",
-      reasonCode: "degraded-critical-fail-closed",
-      description: `AI review unavailable (${kindLabel}) on critical path; fail-closed`,
-      targets: params.targets,
-      config: params.config,
-      requiresFreshReview: true,
-      idempotentRetry: params.idempotentRetry,
-      auditNotes: notes,
-    });
+  if (isCriticalPathChange(params.input)) {
+    return evaluateCriticalDegradation(params, kindLabel, notes);
   }
 
   if (params.config.nonCriticalPathDegradedPolicy === "fail-closed") {

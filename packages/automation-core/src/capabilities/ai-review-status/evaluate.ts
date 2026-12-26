@@ -40,11 +40,13 @@ function evaluateRetargetGuard(ctx: RuleContext): AiReviewStatusDecision | null 
 }
 
 function evaluatePartialSingleStage(ctx: RuleContext): AiReviewStatusDecision | null {
+  const requestedStage =
+    typeof ctx.input.requestedStage === "string" ? ctx.input.requestedStage.trim() : "";
   const isPartial =
     ctx.input.executionScope === "single-stage" ||
-    (ctx.input.requestedStage !== undefined && ctx.input.requestedStage !== "all");
+    (requestedStage !== "" && requestedStage !== "all");
   if (!isPartial) return null;
-  const scopeLabel = ctx.input.requestedStage ?? "single-stage";
+  const scopeLabel = requestedStage || "single-stage";
   if (ctx.config.partialManualReviewPolicy === "pending") {
     return buildDecision({
       action: "publish",
@@ -274,17 +276,17 @@ function evaluatePostDependabotStages(
   const degradationDecision = evaluateDegradationPath({ ...ctx, stageAnalysis });
   if (degradationDecision) return degradationDecision;
 
-  if (!stageAnalysis && ctx.input.pipelineOutcome === undefined) {
+  if (!stageAnalysis) {
     return buildDecision({
       action: "publish",
       state: "failure",
       reasonCode: "unexpected-stage-skip",
-      description: "No per-stage verdicts or pipeline outcome supplied; failing closed",
+      description: "No per-stage verdicts supplied; failing closed",
       targets: ctx.targets,
       config: ctx.config,
       requiresFreshReview: true,
       idempotentRetry: ctx.idempotentRetry,
-      auditNotes: ["Neither stages nor pipelineOutcome was provided"],
+      auditNotes: ["Per-stage verdicts are required; coarse pipelineOutcome alone cannot pass"],
     });
   }
   return evaluateHoldOrPass(ctx, stageAnalysis);
@@ -319,9 +321,7 @@ export function evaluateAiReviewStatus(
 
   const ctx: RuleContext = { input, headSha, targets, config: resolvedConfig, idempotentRetry };
   const earlyDecision =
-    evaluateLifecycleGuards(ctx) ??
-    evaluateMergeGroupPropagation(ctx, mergeGroupMismatch) ??
-    evaluateExemptBot(ctx);
+    evaluateLifecycleGuards(ctx) ?? evaluateMergeGroupPropagation(ctx, mergeGroupMismatch);
   if (earlyDecision) return earlyDecision;
 
   const stageAnalysis = input.stages
@@ -330,9 +330,19 @@ export function evaluateAiReviewStatus(
   const hardFailure = evaluateStageFailureOrSkip(ctx, stageAnalysis);
   if (hardFailure) return hardFailure;
 
-  const dependabotDecision = hasExplicitHold(input, stageAnalysis)
+  const hasHold = hasExplicitHold(input, stageAnalysis);
+  if (!hasHold) {
+    const exemptDecision = evaluateExemptBot(ctx);
+    if (exemptDecision) return exemptDecision;
+  }
+
+  const hasCompletedStages =
+    stageAnalysis !== null &&
+    stageAnalysis.unexpectedSkippedStages.length === 0 &&
+    stageAnalysis.degradedStages.length === 0;
+  const dependabotDecision = hasHold
     ? null
-    : evaluateDependabotShortCircuit({ ...ctx, hasCompletedStages: stageAnalysis !== null });
+    : evaluateDependabotShortCircuit({ ...ctx, hasCompletedStages });
   if (dependabotDecision) return dependabotDecision;
 
   return evaluatePostDependabotStages(ctx, stageAnalysis);

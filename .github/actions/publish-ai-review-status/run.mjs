@@ -69,6 +69,18 @@ const VALID_DEPENDABOT_OUTCOMES = new Set([
   "reviewed",
 ]);
 const VALID_STATUS_STATES = new Set(["success", "failure", "pending", "error"]);
+const VALID_HOLD_STATES = new Set(["failure", "pending"]);
+const VALID_SKIP_OR_PENDING = new Set(["skip", "pending"]);
+const VALID_DEGRADED_POLICIES = new Set(["fail-open", "fail-closed"]);
+const VALID_EXECUTION_SCOPES = new Set(["full", "single-stage"]);
+const VALID_REQUESTED_STAGES = new Set([
+  "",
+  "all",
+  "code-review",
+  "security-review",
+  "spec-verify",
+  "merge-risk",
+]);
 const CONTROL_CHAR_RE = /\p{Cc}/u;
 
 function assertOptionalBoolean(obj, key, prefix = "") {
@@ -106,16 +118,42 @@ function validatePayloadBooleans(raw) {
   assertOptionalBoolean(raw.dependabot, "commitsVerified", "dependabot.");
   assertOptionalBoolean(raw.exemptBot, "candidate", "exemptBot.");
   assertOptionalBoolean(raw.exemptBot, "exemptBotVerified", "exemptBot.");
-  if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
+  if ("stages" in raw && raw.stages !== undefined) {
+    if (!raw.stages || typeof raw.stages !== "object" || Array.isArray(raw.stages)) {
+      throw new Error("stages must be a JSON object when supplied");
+    }
     for (const stageKey of ["code", "security", "spec"]) {
       assertOptionalBoolean(raw.stages[stageKey], "blocking", `stages.${stageKey}.`);
     }
   }
   assertOptionalEnum(raw, "policyTier", VALID_POLICY_TIERS);
   assertOptionalEnum(raw, "pipelineOutcome", VALID_PIPELINE_OUTCOMES);
+  assertOptionalEnum(raw, "executionScope", VALID_EXECUTION_SCOPES);
+  assertOptionalEnum(raw, "requestedStage", VALID_REQUESTED_STAGES);
   assertOptionalEnum(raw.degradation, "kind", VALID_DEGRADATION_KINDS, "degradation.");
   assertOptionalEnum(raw.dependabot, "outcome", VALID_DEPENDABOT_OUTCOMES, "dependabot.");
   assertOptionalEnum(raw.mergeGroup, "verifiedPrStatusState", VALID_STATUS_STATES, "mergeGroup.");
+  if ("config" in raw && raw.config !== undefined) {
+    if (!raw.config || typeof raw.config !== "object" || Array.isArray(raw.config)) {
+      throw new Error("config must be a JSON object when supplied");
+    }
+    assertOptionalEnum(raw.config, "holdState", VALID_HOLD_STATES, "config.");
+    assertOptionalEnum(raw.config, "retargetState", VALID_HOLD_STATES, "config.");
+    assertOptionalEnum(raw.config, "draftMode", VALID_SKIP_OR_PENDING, "config.");
+    assertOptionalEnum(raw.config, "partialManualReviewPolicy", VALID_SKIP_OR_PENDING, "config.");
+    assertOptionalEnum(
+      raw.config,
+      "criticalPathDegradedPolicy",
+      VALID_DEGRADED_POLICIES,
+      "config.",
+    );
+    assertOptionalEnum(
+      raw.config,
+      "nonCriticalPathDegradedPolicy",
+      VALID_DEGRADED_POLICIES,
+      "config.",
+    );
+  }
 }
 
 function resolveActionRequest(env) {

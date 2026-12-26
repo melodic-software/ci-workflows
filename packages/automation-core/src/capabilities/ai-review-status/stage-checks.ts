@@ -2,6 +2,7 @@ import {
   type AiReviewStatusConfig,
   AUTOMATION_OFF_PROVENANCE,
   DEFAULT_AI_REVIEW_STATUS_CONFIG,
+  DEFAULT_MAX_STATUS_DESCRIPTION_LENGTH,
   DEGRADED_DETERMINISTIC_PROVENANCE,
   type DegradationStatusInput,
   type EvaluateAiReviewStatusInput,
@@ -47,8 +48,24 @@ function firstNonEmptyString(...values: readonly (string | undefined)[]): string
   return undefined;
 }
 
-function resolveBoundedInt(value: number | undefined, min: number, fallback: number): number {
-  return typeof value === "number" && Number.isInteger(value) && value >= min ? value : fallback;
+function resolveBoundedInt(
+  value: number | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min) return fallback;
+  return Math.min(value, max);
+}
+
+function resolveAllowedOption<T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
 }
 
 export function resolveAiReviewStatusConfig(
@@ -60,11 +77,13 @@ export function resolveAiReviewStatusConfig(
   const maxDescriptionLength = resolveBoundedInt(
     config?.maxDescriptionLength,
     16,
+    DEFAULT_MAX_STATUS_DESCRIPTION_LENGTH,
     DEFAULT_AI_REVIEW_STATUS_CONFIG.maxDescriptionLength,
   );
   const dependabotDailyLimit = resolveBoundedInt(
     config?.dependabotDailyLimit,
     1,
+    Number.MAX_SAFE_INTEGER,
     DEFAULT_AI_REVIEW_STATUS_CONFIG.dependabotDailyLimit,
   );
 
@@ -72,19 +91,35 @@ export function resolveAiReviewStatusConfig(
     context,
     ...(targetUrl === undefined ? {} : { targetUrl }),
     maxDescriptionLength,
-    holdState: config?.holdState ?? DEFAULT_AI_REVIEW_STATUS_CONFIG.holdState,
-    retargetState: config?.retargetState ?? DEFAULT_AI_REVIEW_STATUS_CONFIG.retargetState,
-    draftMode: config?.draftMode ?? DEFAULT_AI_REVIEW_STATUS_CONFIG.draftMode,
-    partialManualReviewPolicy:
-      config?.partialManualReviewPolicy ??
+    holdState: resolveAllowedOption(config?.holdState, ["failure", "pending"] as const, "failure"),
+    retargetState: resolveAllowedOption(
+      config?.retargetState,
+      ["failure", "pending"] as const,
+      DEFAULT_AI_REVIEW_STATUS_CONFIG.retargetState,
+    ),
+    draftMode: resolveAllowedOption(
+      config?.draftMode,
+      ["skip", "pending"] as const,
+      DEFAULT_AI_REVIEW_STATUS_CONFIG.draftMode,
+    ),
+    partialManualReviewPolicy: resolveAllowedOption(
+      config?.partialManualReviewPolicy,
+      ["skip", "pending"] as const,
       DEFAULT_AI_REVIEW_STATUS_CONFIG.partialManualReviewPolicy,
+    ),
     dependabotDailyLimit,
-    criticalPathDegradedPolicy:
-      config?.criticalPathDegradedPolicy ??
-      DEFAULT_AI_REVIEW_STATUS_CONFIG.criticalPathDegradedPolicy,
-    nonCriticalPathDegradedPolicy:
-      config?.nonCriticalPathDegradedPolicy ??
-      DEFAULT_AI_REVIEW_STATUS_CONFIG.nonCriticalPathDegradedPolicy,
+    criticalPathDegradedPolicy: resolveAllowedOption(
+      config?.criticalPathDegradedPolicy,
+      ["fail-closed", "fail-open"] as const,
+      "fail-closed",
+    ),
+    nonCriticalPathDegradedPolicy: resolveAllowedOption(
+      config?.nonCriticalPathDegradedPolicy,
+      ["fail-open", "fail-closed"] as const,
+      config?.nonCriticalPathDegradedPolicy === undefined
+        ? DEFAULT_AI_REVIEW_STATUS_CONFIG.nonCriticalPathDegradedPolicy
+        : "fail-closed",
+    ),
   });
 }
 
@@ -142,6 +177,32 @@ interface StageClassificationBuckets {
   readonly notes: string[];
 }
 
+function classifyIntentionalOrDisabledSkip(
+  key: StageKey,
+  stage: StageVerdictInput,
+  securitySensitive: boolean,
+  buckets: StageClassificationBuckets,
+): boolean {
+  if (stage.skipKind !== "stage-disabled" && stage.skipKind !== "intentional-policy") {
+    return false;
+  }
+  if (key === "security" && securitySensitive) {
+    buckets.unexpectedSkippedStages.push(key);
+    buckets.notes.push(
+      `security stage marked ${stage.skipKind} while securitySensitive=true; failing closed`,
+    );
+    return true;
+  }
+  buckets.intentionalSkippedStages.push(key);
+  if (stage.skipKind === "stage-disabled") {
+    buckets.notes.push(`${key} stage disabled by repository configuration`);
+  } else {
+    const reason = stage.skipReason ? ` (${stage.skipReason})` : "";
+    buckets.notes.push(`${key} stage intentionally skipped by policy${reason}`);
+  }
+  return true;
+}
+
 function classifySkippedStage(params: {
   readonly key: StageKey;
   readonly stage: StageVerdictInput;
@@ -164,22 +225,7 @@ function classifySkippedStage(params: {
     buckets.notes.push(`${key} stage skipped due to degraded execution`);
     return;
   }
-  if (stage.skipKind === "stage-disabled") {
-    buckets.intentionalSkippedStages.push(key);
-    buckets.notes.push(`${key} stage disabled by repository configuration`);
-    return;
-  }
-  if (stage.skipKind === "intentional-policy") {
-    if (key === "security" && securitySensitive) {
-      buckets.unexpectedSkippedStages.push(key);
-      buckets.notes.push(
-        "security stage marked intentional-policy skip while securitySensitive=true; failing closed",
-      );
-      return;
-    }
-    buckets.intentionalSkippedStages.push(key);
-    const reason = stage.skipReason ? ` (${stage.skipReason})` : "";
-    buckets.notes.push(`${key} stage intentionally skipped by policy${reason}`);
+  if (classifyIntentionalOrDisabledSkip(key, stage, securitySensitive, buckets)) {
     return;
   }
   buckets.unexpectedSkippedStages.push(key);
@@ -310,6 +356,18 @@ export function analyzeReviewStages(
     if (res.hardSecurityFailure) {
       hardSecurityFailure = true;
     }
+  }
+
+  const allCoreDisabledOrSkipped =
+    buckets.failedStages.length === 0 &&
+    buckets.heldStages.length === 0 &&
+    buckets.unexpectedSkippedStages.length === 0 &&
+    buckets.degradedStages.length === 0 &&
+    buckets.intentionalSkippedStages.includes("code") &&
+    buckets.intentionalSkippedStages.includes("security");
+  if (allCoreDisabledOrSkipped) {
+    buckets.unexpectedSkippedStages.push("code", "security");
+    buckets.notes.push("both code and security stages were skipped; failing closed");
   }
 
   return Object.freeze({

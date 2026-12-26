@@ -507,6 +507,38 @@ describe("publish-ai-review-status contract tests across all 10 edge cases", () 
         },
         pattern: /control characters/u,
       },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          stages: null,
+        },
+        pattern: /stages must be a JSON object/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          requestedStage: "unknown-stage",
+        },
+        pattern: /requestedStage has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          config: { holdState: "success" },
+        },
+        pattern: /config\.holdState has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          config: { nonCriticalPathDegradedPolicy: "fail_closed" },
+        },
+        pattern: /config\.nonCriticalPathDegradedPolicy has unsupported value/u,
+      },
     ];
 
     for (const entry of invalidPayloads) {
