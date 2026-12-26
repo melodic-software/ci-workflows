@@ -14,6 +14,9 @@ const VISIBILITY_PRIVATE = "private";
 const VISIBILITY_INTERNAL = "internal";
 const MINUTES_UNIT_PATTERN = /^minutes?$/iu;
 const CURRENCY_PRECISION = 10_000;
+const ROLLING_WINDOW_MAX_DAYS = 7;
+const MS_PER_UTC_DAY = 86_400_000;
+const UTC_DATE_PREFIX_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/u;
 
 export class UnresolvedRepositoryVisibilityError extends Error {
   readonly repositories: readonly string[];
@@ -165,6 +168,91 @@ export function extrapolateMonthlySpend(
   return roundCurrency((spendUsd / safeDays) * extrapolationDays);
 }
 
+interface DatedPrivateSpendRow {
+  readonly dayIndex: number;
+  readonly spendUsd: number;
+}
+
+interface RollingSpendWindow {
+  readonly rolling7DaySpendUsd: number | null;
+  readonly rolling7DayWindowDays: number | null;
+  readonly rolling7DayProjected30DaySpendUsd: number | null;
+}
+
+function utcDateToDayIndex(year: number, month: number, day: number): number {
+  return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_UTC_DAY);
+}
+
+function parseUtcDayIndex(rawDate: string | undefined): number | null {
+  if (typeof rawDate !== "string") {
+    return null;
+  }
+  const match = UTC_DATE_PREFIX_PATTERN.exec(rawDate.trim());
+  if (match === null) {
+    return null;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const candidate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    candidate.getUTCFullYear() !== year ||
+    candidate.getUTCMonth() !== month - 1 ||
+    candidate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return utcDateToDayIndex(year, month, day);
+}
+
+function computeRollingSpendWindow(
+  datedRows: readonly DatedPrivateSpendRow[],
+  extrapolationDays: number,
+  utcNow: Date,
+): RollingSpendWindow {
+  const todayIndex = utcDateToDayIndex(
+    utcNow.getUTCFullYear(),
+    utcNow.getUTCMonth() + 1,
+    utcNow.getUTCDate(),
+  );
+  let earliestDayIndex = Number.POSITIVE_INFINITY;
+  const eligibleRows: DatedPrivateSpendRow[] = [];
+  for (const row of datedRows) {
+    if (row.dayIndex <= todayIndex) {
+      eligibleRows.push(row);
+      if (row.dayIndex < earliestDayIndex) {
+        earliestDayIndex = row.dayIndex;
+      }
+    }
+  }
+  if (eligibleRows.length === 0) {
+    return {
+      rolling7DaySpendUsd: null,
+      rolling7DayWindowDays: null,
+      rolling7DayProjected30DaySpendUsd: null,
+    };
+  }
+  const observedSpanDays = todayIndex - earliestDayIndex + 1;
+  const windowDays = Math.min(ROLLING_WINDOW_MAX_DAYS, Math.max(1, observedSpanDays));
+  const windowStartIndex = todayIndex - (windowDays - 1);
+  let windowSpend = 0;
+  for (const row of eligibleRows) {
+    if (row.dayIndex >= windowStartIndex) {
+      windowSpend += row.spendUsd;
+    }
+  }
+  const rolling7DaySpendUsd = roundCurrency(windowSpend);
+  return {
+    rolling7DaySpendUsd,
+    rolling7DayWindowDays: windowDays,
+    rolling7DayProjected30DaySpendUsd: extrapolateMonthlySpend(
+      rolling7DaySpendUsd,
+      windowDays,
+      extrapolationDays,
+    ),
+  };
+}
+
 function deriveBudgetFigures(
   spendUsd: number,
   { monthlyBudgetUsd }: PrimaryBudgetTier,
@@ -195,6 +283,7 @@ export function aggregatePrivateActionsBilling(
   const normalizedLookup = buildNormalizedVisibilityMap(options.repositoryVisibilityByName);
   const spendByRepository: Record<string, number> = {};
   const unresolvedRepos = new Set<string>();
+  const datedPrivateRows: DatedPrivateSpendRow[] = [];
 
   let privateSpendUsd = 0;
   let privateNetOverageUsd = 0;
@@ -222,6 +311,10 @@ export function aggregatePrivateActionsBilling(
     privateNetOverageUsd += extractRowNetOverageUsd(item);
     privateMinutes += extractRowMinutes(item);
     privateRowCount += 1;
+    const dayIndex = parseUtcDayIndex(item.date);
+    if (dayIndex !== null) {
+      datedPrivateRows.push({ dayIndex, spendUsd: rowSpend });
+    }
 
     const repoKey = item.repositoryName?.trim() || "unknown-private-repo";
     spendByRepository[repoKey] = roundCurrency((spendByRepository[repoKey] ?? 0) + rowSpend);
@@ -232,8 +325,14 @@ export function aggregatePrivateActionsBilling(
   }
 
   const figures = deriveBudgetFigures(privateSpendUsd, primaryTier, options.policy, options.utcNow);
+  const rolling = computeRollingSpendWindow(
+    datedPrivateRows,
+    options.policy.extrapolationDays,
+    options.utcNow,
+  );
   return Object.freeze({
     ...figures,
+    ...rolling,
     privateNetOverageUsd: roundCurrency(privateNetOverageUsd),
     privateMinutes: roundCurrency(privateMinutes),
     privateRowCount,
@@ -256,6 +355,9 @@ export function buildSimulatedBillingSummary(
   const figures = deriveBudgetFigures(simulatedSpendUsd, primaryTier, policy, utcNow);
   return Object.freeze({
     ...figures,
+    rolling7DaySpendUsd: null,
+    rolling7DayWindowDays: null,
+    rolling7DayProjected30DaySpendUsd: null,
     privateNetOverageUsd: roundCurrency(
       Math.max(0, figures.privateSpendUsd - primaryTier.monthlyBudgetUsd),
     ),

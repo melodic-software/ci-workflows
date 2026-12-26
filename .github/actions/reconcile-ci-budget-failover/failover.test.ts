@@ -304,6 +304,154 @@ describe("itemized enterprise billing aggregator", () => {
     assert.equal(computeElapsedDaysInMonth(MONTH_START_UTC), 1);
     assert.equal(extrapolateMonthlySpend(10, 1, 30), 300);
   });
+
+  test("computes rolling 7-day projection honestly for mid-month migration and quiet days", () => {
+    const midMonthStart = aggregatePrivateActionsBilling(
+      {
+        usageItems: [
+          {
+            date: "2026-12-21T00:00:00Z",
+            product: "Actions",
+            quantity: 100,
+            unitType: "Minutes",
+            grossAmount: 0.25,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+          {
+            date: "2026-12-23T00:00:00Z",
+            product: "Actions",
+            quantity: 10000,
+            unitType: "Minutes",
+            grossAmount: 50,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+          {
+            date: "2026-12-25T12:00:00Z",
+            product: "Actions",
+            quantity: 2000,
+            unitType: "Minutes",
+            grossAmount: 9.75,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+        ],
+      },
+      {
+        policy: DEFAULT_POLICY,
+        utcNow: new Date("2026-12-25T18:00:00Z"),
+      },
+    );
+
+    assert.equal(midMonthStart.projected30DaySpendUsd, 72);
+    assert.equal(midMonthStart.rolling7DayWindowDays, 5);
+    assert.equal(midMonthStart.rolling7DaySpendUsd, 60);
+    assert.equal(midMonthStart.rolling7DayProjected30DaySpendUsd, 360);
+
+    const steadyMonth = aggregatePrivateActionsBilling(
+      {
+        usageItems: [
+          {
+            date: "2026-06-01T00:00:00Z",
+            product: "Actions",
+            quantity: 500,
+            unitType: "Minutes",
+            grossAmount: 100,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+          {
+            date: "2026-06-10T00:00:00Z",
+            product: "Actions",
+            quantity: 500,
+            unitType: "Minutes",
+            grossAmount: 14,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+          {
+            date: "2026-06-12T00:00:00Z",
+            product: "Actions",
+            quantity: 500,
+            unitType: "Minutes",
+            grossAmount: 21,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+        ],
+      },
+      {
+        policy: DEFAULT_POLICY,
+        utcNow: MID_MONTH_UTC,
+      },
+    );
+
+    assert.equal(steadyMonth.rolling7DayWindowDays, 7);
+    assert.equal(steadyMonth.rolling7DaySpendUsd, 35);
+    assert.equal(steadyMonth.rolling7DayProjected30DaySpendUsd, 150);
+
+    const simulated = buildSimulatedBillingSummary(120, DEFAULT_POLICY, MID_MONTH_UTC);
+    assert.equal(simulated.rolling7DayWindowDays, null);
+    assert.equal(simulated.rolling7DaySpendUsd, null);
+    assert.equal(simulated.rolling7DayProjected30DaySpendUsd, null);
+
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: "tier-0-ghec",
+      currentRoleValues: {},
+      utcNow: new Date("2026-12-25T18:00:00Z"),
+      billing: { ok: true, summary: midMonthStart },
+    });
+    assert.equal(decision.metrics.rolling7DayWindowDays, 5);
+    assert.equal(decision.metrics.rolling7DaySpendUsd, 60);
+    assert.equal(decision.metrics.rolling7DayProjected30DaySpendUsd, 360);
+
+    const summaryCtx = {
+      decision,
+      requeuePlan: planFreshEventRequeues([], { maxRequeuesPerRunKey: 1 }),
+      dryRun: true,
+      appliedPatchCount: 0,
+      dispatchedRequeueCount: 0,
+    };
+    const markdown = renderFailoverStepSummary(summaryCtx);
+    assert.match(
+      markdown,
+      /Rolling 7-Day Projected 30-Day Spend \(MTD-bounded\)\*\*: \$360\.00 \(\$60\.00 over 5d\)/u,
+    );
+    const outputs = serializeGitHubOutputs(summaryCtx);
+    assert.match(outputs, /^rolling-7d-projected-30d-usd=360$/mu);
+
+    const earlyMonth = aggregatePrivateActionsBilling(
+      {
+        usageItems: [
+          {
+            date: "2026-07-04T00:00:00Z",
+            product: "Actions",
+            quantity: 500,
+            unitType: "Minutes",
+            grossAmount: 20,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+        ],
+      },
+      {
+        policy: DEFAULT_POLICY,
+        utcNow: new Date("2026-07-05T12:00:00Z"),
+      },
+    );
+    assert.equal(earlyMonth.rolling7DayWindowDays, 2);
+    assert.equal(earlyMonth.rolling7DaySpendUsd, 20);
+    assert.equal(earlyMonth.rolling7DayProjected30DaySpendUsd, 300);
+  });
 });
 
 describe("deterministic 3-tier failover state machine", () => {

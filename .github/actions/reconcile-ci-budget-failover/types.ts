@@ -203,6 +203,9 @@ export interface BillingSummary {
   readonly remainingBudgetUsd: number;
   readonly projected30DaySpendUsd: number;
   readonly elapsedDaysInMonth: number;
+  readonly rolling7DaySpendUsd?: number | null;
+  readonly rolling7DayWindowDays?: number | null;
+  readonly rolling7DayProjected30DaySpendUsd?: number | null;
   readonly spendByRepository: Readonly<Record<string, number>>;
   readonly isSimulated: boolean;
 }
@@ -260,6 +263,9 @@ export interface FailoverMetrics {
   readonly privateSpendUsd: number | null;
   readonly utilizationPercent: number | null;
   readonly projected30DaySpendUsd: number | null;
+  readonly rolling7DaySpendUsd?: number | null;
+  readonly rolling7DayWindowDays?: number | null;
+  readonly rolling7DayProjected30DaySpendUsd?: number | null;
   readonly remainingBudgetUsd: number | null;
   readonly protectedReserveUsd: number;
   readonly overflowSpendUsd: number | null;
