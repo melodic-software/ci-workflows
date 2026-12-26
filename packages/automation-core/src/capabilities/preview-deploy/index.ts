@@ -1,5 +1,6 @@
 export {
   formatPreviewMarker,
+  formatPreviewProjectKeyMarker,
   PREVIEW_MARKER_PREFIX,
   PREVIEW_RESULT_SCHEMA_VERSION,
   type PreviewDeploymentRecord,

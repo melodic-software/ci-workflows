@@ -11,9 +11,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
-test("preview-deploy.yml enforces least-privilege permissions, <= 7 inputs, and fail-soft readiness gate", () => {
+test("release-deploy-preview.yml enforces least-privilege permissions, <= 7 inputs, and fail-soft readiness gate", () => {
   const wf = parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/preview-deploy.yml"), "utf8"),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/release-deploy-preview.yml"), "utf8"),
   );
   assert.deepEqual(wf.permissions, {});
   assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
@@ -25,6 +25,18 @@ test("preview-deploy.yml enforces least-privilege permissions, <= 7 inputs, and 
   assert.match(wf.jobs["publish-preview-comment"].if, /outputs\.outcome == 'deployed'/u);
   const deployStep = wf.jobs["deploy-preview"].steps.find((s) => s.id === "deploy");
   assert.match(deployStep.if, /steps\.prepare\.outputs\.should-deploy == 'true'/u);
+  assert.match(
+    wf.jobs["deploy-preview"].outputs.outcome,
+    /steps\.prepare\.outputs\.outcome == 'skipped-unconfigured'/u,
+  );
+  assert.equal(
+    wf.jobs["deploy-preview"].outputs.outcome.includes("|| steps.prepare.outputs.outcome ||"),
+    false,
+  );
+  const downloadStep = wf.jobs["deploy-preview"].steps.find((s) =>
+    String(s.uses ?? "").startsWith("actions/download-artifact@"),
+  );
+  assert.match(downloadStep.with.path, /runner\.temp/u);
 });
 
 test("run-preview-deploy skips cleanly as skipped-unconfigured when Cloudflare secrets are absent", async () => {
@@ -64,6 +76,10 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
   const distDir = path.join(workspaceDir, "dist");
   const artifactDir = path.join(workspaceDir, "out");
   fs.mkdirSync(distDir, { recursive: true });
+  fs.mkdirSync(path.join(distDir, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(distDir, ".git", "config"), "[core]\n");
+  fs.writeFileSync(path.join(distDir, ".env.local"), "SECRET=1\n");
+  fs.writeFileSync(path.join(distDir, "_redirects"), "/* /index.html 200\n");
   fs.writeFileSync(path.join(distDir, "index.html"), "<h1>Hello Preview</h1>\n");
   fs.symlinkSync("/etc/hosts", path.join(distDir, "escape-link"));
 
@@ -89,11 +105,16 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
       const manifest = JSON.parse(String(init.body.get("manifest")));
       assert.ok(Object.hasOwn(manifest, "/index.html"));
       assert.equal(Object.hasOwn(manifest, "/escape-link"), false);
+      assert.equal(Object.hasOwn(manifest, "/.git/config"), false);
+      assert.equal(Object.hasOwn(manifest, "/.env.local"), false);
+      assert.equal(Object.hasOwn(manifest, "/_redirects"), false);
+      assert.ok(init.body.get("_redirects"));
       return new Response(
         JSON.stringify({
           success: true,
           result: {
             id: "dep-777",
+            environment: "preview",
             url: "https://pr-42.demo-preview.pages.dev",
           },
         }),
@@ -138,8 +159,13 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
       return new Response(
         JSON.stringify([
           {
+            id: 908,
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://other.pages.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-pages/other-project -->\nother",
+            user: { login: "github-actions[bot]", type: "Bot" },
+          },
+          {
             id: 909,
-            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://old.pages.dev/ sha=0000000 -->\nold",
+            body: "<!-- automation-preview:v1 provider=cloudflare-pages url=https://old.pages.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-pages/demo-preview -->\nold",
             user: { login: "github-actions[bot]", type: "Bot" },
           },
         ]),
@@ -176,5 +202,102 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
       `^<!-- automation-preview:v1 provider=cloudflare-pages url=https://pr-42\\.demo-preview\\.pages\\.dev/ sha=${sha} -->`,
       "u",
     ),
+  );
+});
+
+test("run-preview-deploy rejects invalid artifact-name, escaping symlink build-dir, and untrusted publish URLs", async () => {
+  const { runPreviewDeployOperation } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
+  );
+  const sha = "c".repeat(40);
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "prepare",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          OPTIONS_JSON: JSON.stringify({ "artifact-name": "../bad name!" }),
+        },
+      }),
+    /Invalid options-json artifact-name/u,
+  );
+
+  const outsideDir = makeTemporaryDirectory("preview-outside-");
+  fs.mkdirSync(path.join(outsideDir, "dist"), { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, "dist", "secret.txt"), "nope");
+  const workspaceDir = makeTemporaryDirectory("preview-ws-");
+  fs.symlinkSync(outsideDir, path.join(workspaceDir, "dist"));
+  fs.symlinkSync(outsideDir, path.join(workspaceDir, "site"));
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          WORKSPACE_DIR: workspaceDir,
+          CLOUDFLARE_API_TOKEN: "cf-test-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-123",
+        },
+      }),
+    /must not traverse symlinks/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_BUILD_DIR: "site/dist",
+          PREVIEW_COMMIT_SHA: sha,
+          WORKSPACE_DIR: workspaceDir,
+          CLOUDFLARE_API_TOKEN: "cf-test-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-123",
+        },
+      }),
+    /must not traverse symlinks/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/demo",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_PR_NUMBER: "42",
+          PREVIEW_URL: "https://evil.example.com/phish",
+        },
+      }),
+    /Invalid preview URL for comment publication/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/demo",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_COMMIT_SHA: "not-a-sha",
+          PREVIEW_PR_NUMBER: "42",
+          PREVIEW_URL: "https://pr-42.demo-preview.pages.dev/",
+        },
+      }),
+    /Invalid preview commit SHA/u,
   );
 });

@@ -19,11 +19,21 @@ import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import { deployCloudflarePages } from "./adapters/cloudflare-pages.mjs";
 import { publishPreviewComment } from "./publish.mjs";
 
+const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
+
 const ADAPTER_REGISTRY = Object.freeze({
-  "cloudflare-pages": ({ plan, descriptor, env, fetchImpl }) =>
-    deployCloudflarePages({
+  "cloudflare-pages": ({ plan, descriptor, env, fetchImpl }) => {
+    const extractDir = envStr(env, "PREVIEW_ARTIFACT_EXTRACT_DIR");
+    const workspaceDir = extractDir
+      ? envStr(env, "RUNNER_TEMP") || path.dirname(extractDir)
+      : env.WORKSPACE_DIR || process.cwd();
+    const buildDir = extractDir
+      ? path.resolve(extractDir)
+      : path.resolve(workspaceDir, plan.buildDir);
+    return deployCloudflarePages({
       projectName: plan.projectName,
-      buildDir: path.resolve(env.WORKSPACE_DIR || process.cwd(), plan.buildDir),
+      buildDir,
+      workspaceDir,
       branchName: plan.branchName,
       commitSha: plan.commitSha,
       apiToken: envStr(env, "CLOUDFLARE_API_TOKEN"),
@@ -31,7 +41,8 @@ const ADAPTER_REGISTRY = Object.freeze({
       allowedHostSuffixes: descriptor.allowedHostSuffixes,
       apiBaseUrl: envStr(env, "CLOUDFLARE_API_BASE_URL") || undefined,
       fetchImpl,
-    }),
+    });
+  },
 });
 
 function envStr(env, key, fallback = "") {
@@ -89,6 +100,11 @@ function resolveValidatedPlan(env) {
   }
   const downloadArtifactName =
     typeof opts["artifact-name"] === "string" ? opts["artifact-name"].trim() : "";
+  if (downloadArtifactName !== "" && !ARTIFACT_NAME_RE.test(downloadArtifactName)) {
+    throw new Error(
+      `Invalid options-json artifact-name "${downloadArtifactName}": must match ${ARTIFACT_NAME_RE.source}`,
+    );
+  }
   return { plan: validation.plan, descriptor, downloadArtifactName };
 }
 

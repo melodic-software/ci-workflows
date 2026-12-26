@@ -1,10 +1,13 @@
 import {
-  PREVIEW_MARKER_PREFIX,
+  formatPreviewProjectKeyMarker,
   renderPreviewPrComment,
+  resolvePreviewProvider,
+  validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
 import { upsertStickyComment } from "#automation-core/code-hosting";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
 
 function buildGitHubHeaders(token) {
   return {
@@ -92,20 +95,41 @@ export async function publishPreviewComment({
   if (!owner || !repo) {
     throw new Error(`Invalid GITHUB_REPOSITORY "${repository}"`);
   }
+  const descriptor = resolvePreviewProvider(provider);
+  if (!descriptor) {
+    throw new Error(`Unsupported preview provider "${provider}" for comment publication`);
+  }
+  const normalizedSha = String(commitSha || "")
+    .trim()
+    .toLowerCase();
+  if (!COMMIT_SHA_RE.test(normalizedSha)) {
+    throw new Error(`Invalid preview commit SHA "${commitSha}" for comment publication`);
+  }
+  const urlCheck = validatePreviewUrl(String(previewUrl || ""), descriptor.allowedHostSuffixes);
+  if (!urlCheck.ok) {
+    throw new Error(`Invalid preview URL for comment publication: ${urlCheck.error}`);
+  }
+  const normalizedProject = String(projectName || "")
+    .trim()
+    .toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/u.test(normalizedProject)) {
+    throw new Error(`Invalid preview project-name "${projectName}" for comment publication`);
+  }
   const body = renderPreviewPrComment({
-    provider,
-    url: previewUrl,
-    sha: commitSha,
-    projectName,
+    provider: descriptor.id,
+    url: urlCheck.url,
+    sha: normalizedSha,
+    projectName: normalizedProject,
     deploymentId,
     runUrl,
   });
+  const projectKeyMarker = formatPreviewProjectKeyMarker(descriptor.id, normalizedProject);
   const github = createFetchOctokit({ apiUrl, token, fetchImpl });
   return await upsertStickyComment({
     github,
     repo: { owner, repo },
     issueNumber: prNumber,
     body,
-    markers: [PREVIEW_MARKER_PREFIX],
+    markers: [projectKeyMarker],
   });
 }

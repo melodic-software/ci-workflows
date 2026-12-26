@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   evaluateProviderReadiness,
   formatPreviewMarker,
+  formatPreviewProjectKeyMarker,
   listPreviewProviders,
   parsePreviewMarker,
   renderPreviewPrComment,
@@ -41,6 +42,58 @@ describe("preview-deploy capability seam", () => {
         commitSha: sampleSha,
       }).ok,
       false,
+    );
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: ".",
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: "",
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: "/",
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: "///",
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: ".git/objects",
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    const prodBranchGuarded = validatePreviewInput({
+      projectName: "demo",
+      buildDir: "dist",
+      branchName: "main",
+      commitSha: sampleSha,
+    });
+    assert.equal(prodBranchGuarded.ok, true);
+    assert.equal(prodBranchGuarded.plan?.branchName, "preview-main");
+    assert.equal(
+      formatPreviewProjectKeyMarker("cloudflare-pages", "demo"),
+      "<!-- automation-preview-key:cloudflare-pages/demo -->",
     );
     assert.equal(
       validatePreviewInput({

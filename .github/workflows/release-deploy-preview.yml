@@ -1,4 +1,4 @@
-name: Preview Deploy
+name: Release Deploy Preview
 
 on:
   workflow_call:
@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      outcome: ${{ steps.deploy.outputs.outcome || steps.prepare.outputs.outcome || 'failed' }}
+      outcome: ${{ steps.deploy.outputs.outcome || (steps.prepare.outputs.outcome == 'skipped-unconfigured' && 'skipped-unconfigured') || 'failed' }}
       provider: ${{ steps.prepare.outputs.provider }}
       project-name: ${{ steps.prepare.outputs.project-name }}
       commit-sha: ${{ steps.prepare.outputs.commit-sha }}
@@ -97,7 +97,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ steps.prepare.outputs.download-artifact-name }}
-          path: ${{ steps.prepare.outputs.build-dir }}
+          path: ${{ runner.temp }}/preview-artifact
 
       - name: Deploy static preview via provider adapter
         id: deploy
@@ -107,6 +107,7 @@ jobs:
           PREVIEW_PROVIDER: ${{ steps.prepare.outputs.provider }}
           PREVIEW_PROJECT_NAME: ${{ steps.prepare.outputs.project-name }}
           PREVIEW_BUILD_DIR: ${{ steps.prepare.outputs.build-dir }}
+          PREVIEW_ARTIFACT_EXTRACT_DIR: ${{ steps.prepare.outputs.download-artifact-name != '' && format('{0}/preview-artifact', runner.temp) || '' }}
           PREVIEW_BRANCH_NAME: ${{ steps.prepare.outputs.branch-name }}
           PREVIEW_PR_NUMBER: ${{ steps.prepare.outputs.pr-number }}
           PREVIEW_COMMIT_SHA: ${{ steps.prepare.outputs.commit-sha }}

@@ -56,16 +56,21 @@ export interface PreviewDeploymentRecord {
 }
 
 function normalizeRelativeDir(raw: string): { readonly ok: boolean; readonly value: string } {
-  const cleaned = stripBiDiControlChars(raw)
-    .trim()
-    .replaceAll("\\", "/")
-    .replace(/^\.\//u, "")
-    .replace(/\/+$/u, "");
-  if (cleaned === "" || cleaned === ".") return { ok: true, value: "." };
-  if (cleaned.startsWith("/") || /[\0\r\n]/u.test(cleaned)) {
+  const trimmed = stripBiDiControlChars(raw).trim().replaceAll("\\", "/");
+  if (
+    trimmed === "" ||
+    trimmed.startsWith("/") ||
+    /^[A-Za-z]:/u.test(trimmed) ||
+    /[\0\r\n]/u.test(trimmed)
+  ) {
     return { ok: false, value: "" };
   }
-  if (cleaned.split("/").some((segment) => segment === "" || segment === "..")) {
+  const cleaned = trimmed.replace(/^\.\//u, "").replace(/\/+$/u, "");
+  if (cleaned === "" || cleaned === ".") {
+    return { ok: false, value: "" };
+  }
+  const segments = cleaned.split("/");
+  if (segments.some((seg) => seg === "" || seg === "." || seg === ".." || seg === ".git")) {
     return { ok: false, value: "" };
   }
   return { ok: true, value: cleaned };
@@ -96,14 +101,18 @@ function resolveBranchName(
   prNumber: number | null,
 ): { readonly value: string; readonly error: string | null } {
   const cleaned = stripBiDiControlChars(rawBranch ?? "").trim();
-  const branchName = cleaned || (prNumber === null ? "preview" : `pr-${prNumber}`);
-  if (!BRANCH_NAME_RE.test(branchName) || branchName.includes("..")) {
+  const baseName = cleaned || (prNumber === null ? "preview" : `pr-${prNumber}`);
+  if (!BRANCH_NAME_RE.test(baseName) || baseName.includes("..")) {
     return {
-      value: branchName,
-      error: `branch-name "${branchName}" is not a valid git branch identifier`,
+      value: baseName,
+      error: `branch-name "${baseName}" is not a valid git branch identifier`,
     };
   }
-  return { value: branchName, error: null };
+  const normalized =
+    baseName === "preview" || baseName.startsWith("preview-") || baseName.startsWith("pr-")
+      ? baseName
+      : `preview-${baseName}`;
+  return { value: normalized, error: null };
 }
 
 export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeployValidationResult {
@@ -200,6 +209,12 @@ export function formatPreviewMarker(payload: PreviewMarkerPayload): string {
   return `${PREVIEW_MARKER_PREFIX} provider=${provider} url=${url} sha=${sha} -->`;
 }
 
+export function formatPreviewProjectKeyMarker(provider: string, projectName: string): string {
+  const safeProvider = provider.trim().toLowerCase();
+  const safeProject = projectName.trim().toLowerCase();
+  return `<!-- automation-preview-key:${safeProvider}/${safeProject} -->`;
+}
+
 export function parsePreviewMarker(
   body: string,
   allowedHostSuffixes: readonly string[],
@@ -232,9 +247,11 @@ export function renderPreviewPrComment(options: {
     url: options.url,
     sha: options.sha,
   });
+  const projectKeyMarker = formatPreviewProjectKeyMarker(options.provider, options.projectName);
 
   const lines = [
     marker,
+    projectKeyMarker,
     "### Interactive Preview Ready",
     "",
     `- **Preview URL:** ${options.url}`,
