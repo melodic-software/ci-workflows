@@ -96,7 +96,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
           issue: {
             number: 20,
             issueFieldValues: {
-              nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
+              nodes: [{ name: "ready", field: { name: "Work status" } }],
             },
             comments: { nodes: [] },
           },

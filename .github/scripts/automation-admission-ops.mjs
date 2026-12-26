@@ -1,10 +1,16 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { evaluateWorkEligibility } from "#automation-core/capabilities/work-admission";
+import {
+  ADMISSION_ACTIVE_WORK_STATUSES,
+  ADMISSION_SOURCE_WORK_STATUS,
+  ADMISSION_TARGET_WORK_STATUS,
+  evaluateWorkEligibility,
+} from "#automation-core/capabilities/work-admission";
 import { asWorkItemId } from "#automation-core/types";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
+import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   parseLatestFailureMarker,
   readIssueField,
@@ -14,6 +20,7 @@ import {
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
+import { applyOrgIssueFields, fetchOrgIssueFieldNodes } from "./automation-work-ops.mjs";
 import {
   buildOpenNumberSet,
   collectIssueDependencies,
@@ -33,12 +40,45 @@ import {
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
+const ACTIVE_WORK_STATUS_SET = new Set(ADMISSION_ACTIVE_WORK_STATUSES);
+
 const HARD_SKIP_REASONS = new Set([
   "size-exceeds-cap",
   "failure-circuit-breaker",
   "unread-comments",
   "parent-has-open-sub-issues",
 ]);
+
+function isMarkedSourceReady(workStatus, labels) {
+  if (workStatus !== "") return workStatus === ADMISSION_SOURCE_WORK_STATUS;
+  return labels.some((label) => label.trim().toLowerCase() === ADMISSION_SOURCE_WORK_STATUS);
+}
+
+function isTrustedIssueItem(item, trustedList) {
+  return isTrustedAuthor(
+    item?.author ?? item?.user,
+    item?.authorAssociation ?? item?.author_association,
+    trustedList,
+  );
+}
+
+function parseAdmittedIssueNumbers(rawJson) {
+  const text = String(rawJson || "").trim();
+  if (!text) return [];
+  const parsed = JSON.parse(text);
+  if (!Array.isArray(parsed)) {
+    throw new Error("ADMITTED_IDS_JSON must be a JSON array of work item identifiers.");
+  }
+  const seen = new Set();
+  const numbers = [];
+  for (const raw of parsed) {
+    const num = Number.parseInt(String(raw ?? "").trim(), 10);
+    if (!Number.isSafeInteger(num) || num <= 0 || seen.has(num)) continue;
+    seen.add(num);
+    numbers.push(num);
+  }
+  return numbers;
+}
 
 function splitCsvOrLines(raw) {
   return String(raw || "")
@@ -115,6 +155,19 @@ async function fetchExplicitAdmissionCandidate({
     gqlBlockedByNodes,
   });
   const deps = collectIssueDependencies(issue.body, labels, gqlBlockedByNodes, explicitOpenNumbers);
+  const sourceReady = isMarkedSourceReady(workStatus, labels);
+  if (!isManualDispatch && ACTIVE_WORK_STATUS_SET.has(workStatus)) {
+    core?.info?.(
+      `Skipping explicit work item #${issue.number}: ${statusField} is already '${workStatus}'.`,
+    );
+    return [];
+  }
+  if (!isManualDispatch && !isTrustedIssueItem(issue, trustedList)) {
+    core?.info?.(
+      `Skipping explicit work item #${issue.number}: outsider-authored issue requires human promotion to ${ADMISSION_TARGET_WORK_STATUS}.`,
+    );
+    return [];
+  }
   const eligibility = evaluateWorkEligibility(
     {
       workItemId: asWorkItemId(String(issue.number)),
@@ -123,7 +176,7 @@ async function fetchExplicitAdmissionCandidate({
       labels,
       ...(workStatus ? { workStatus } : {}),
       ...(size ? { size } : {}),
-      ready: isManualDispatch || workStatus === "agent-ready",
+      ready: isManualDispatch || sourceReady,
       explicitManualDispatch: isManualDispatch,
       blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
       blockedByCount: deps.blockedByCount,
@@ -135,7 +188,9 @@ async function fetchExplicitAdmissionCandidate({
         ...policyConfig.workAdmission,
         enabled: true,
         statusField,
+        requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
       },
+      readyLabels: [ADMISSION_SOURCE_WORK_STATUS],
       openIds: new Set([...explicitOpenNumbers].map((id) => asWorkItemId(id))),
       nowMs,
     },
@@ -143,13 +198,6 @@ async function fetchExplicitAdmissionCandidate({
   const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
   if (!isManualDispatch && HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
     core?.info?.(`Skipping explicit work item #${issue.number}: ${eligibility.reason}.`);
-    return [];
-  }
-  if (
-    !isManualDispatch &&
-    workStatus === "agent-ready" &&
-    (await isIssueHeld({ github, repo, core, item: issue, trustedList, statusField }))
-  ) {
     return [];
   }
   return [
@@ -160,7 +208,7 @@ async function fetchExplicitAdmissionCandidate({
       labels,
       ...(workStatus ? { workStatus } : {}),
       ...(size ? { size } : {}),
-      ready: isManualDispatch || workStatus === "agent-ready",
+      ready: isManualDispatch || sourceReady,
       explicitManualDispatch: isManualDispatch,
       blockedByIds: deps.blockedByIds,
       blockedByCount: deps.blockedByCount,
@@ -201,6 +249,11 @@ export async function fetchAdmissionState({
       .trim()
       .toLowerCase() === "true";
   const candidates = [];
+  const seenActiveIssueNumbers = new Set(
+    activeWork
+      .map((entry) => entry?.issueNumber)
+      .filter((num) => Number.isSafeInteger(num) && num > 0),
+  );
   if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
     const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
@@ -209,14 +262,39 @@ export async function fetchAdmissionState({
       if (!item) continue;
       const workStatus = readIssueField(item, statusFieldLower);
       const labels = readLabelNames(item.labels?.nodes);
-      const isMarkedReady = [workStatus, ...labels].some(
-        (mark) => mark.trim().toLowerCase() === "agent-ready",
-      );
+      if (ACTIVE_WORK_STATUS_SET.has(workStatus)) {
+        const held =
+          workStatus === ADMISSION_TARGET_WORK_STATUS &&
+          (await isIssueHeld({
+            github,
+            repo: context.repo,
+            core,
+            item,
+            trustedList,
+            statusField,
+          }));
+        if (
+          !held &&
+          Number.isSafeInteger(item.number) &&
+          !seenActiveIssueNumbers.has(item.number)
+        ) {
+          seenActiveIssueNumbers.add(item.number);
+          activeWork.push({ issueNumber: item.number });
+        }
+        continue;
+      }
+      const sourceReady = isMarkedSourceReady(workStatus, labels);
+      if (sourceReady && !isTrustedIssueItem(item, trustedList)) {
+        core?.info?.(
+          `Skipping work item #${item.number}: outsider-authored issue requires human promotion to ${ADMISSION_TARGET_WORK_STATUS}.`,
+        );
+        continue;
+      }
       const size = readIssueSize(item, labels);
       const openSubIssuesCount = readOpenSubIssuesCount(item);
       const parent = readParentIssue(item);
       const latestFailure =
-        isMarkedReady && size !== "large" && openSubIssuesCount === 0
+        sourceReady && size !== "large" && openSubIssuesCount === 0
           ? await readLatestFailure(github, context.repo, item.number, item.comments)
           : parseLatestFailureMarker(item.comments?.nodes);
       const deps = collectIssueDependencies(
@@ -243,7 +321,9 @@ export async function fetchAdmissionState({
             ...policyConfig.workAdmission,
             enabled: true,
             statusField,
+            requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
           },
+          readyLabels: [ADMISSION_SOURCE_WORK_STATUS],
           openIds,
           nowMs,
         },
@@ -251,19 +331,6 @@ export async function fetchAdmissionState({
       const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
       if (HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
         core?.info?.(`Skipping work item #${item.number}: ${eligibility.reason}.`);
-        continue;
-      }
-      if (
-        isMarkedReady &&
-        (await isIssueHeld({
-          github,
-          repo: context.repo,
-          core,
-          item,
-          trustedList,
-          statusField,
-        }))
-      ) {
         continue;
       }
       candidates.push({
@@ -312,4 +379,49 @@ export async function fetchAdmissionState({
   }
   fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
   core?.setOutput?.("artifact-name", `automation-admission-${env.RUN_ATTEMPT}`);
+}
+
+export async function promoteAdmittedWorkItems({ github, context, core, env = process.env }) {
+  const issueNumbers = parseAdmittedIssueNumbers(env.ADMITTED_IDS_JSON);
+  if (issueNumbers.length === 0) {
+    core?.info?.("No admitted work items to promote.");
+    core?.setOutput?.("promoted-ids", "[]");
+    core?.setOutput?.("promoted-count", "0");
+    return;
+  }
+  const { statusField } = loadQueuePolicyConfig(env, core);
+  const issueFieldNodes =
+    typeof github?.graphql === "function"
+      ? await fetchOrgIssueFieldNodes({ github, context })
+      : undefined;
+  const promoted = [];
+  const failed = [];
+  for (const issueNumber of issueNumbers) {
+    const applied = await applyOrgIssueFields({
+      github,
+      context,
+      core,
+      issueNumber,
+      data: {},
+      workStatus: ADMISSION_TARGET_WORK_STATUS,
+      statusField,
+      issueFieldNodes,
+      requireWorkStatusMatch: true,
+    });
+    if (applied) {
+      promoted.push(String(issueNumber));
+      core?.info?.(
+        `Promoted work item #${issueNumber} (${statusField} -> ${ADMISSION_TARGET_WORK_STATUS}).`,
+      );
+    } else {
+      failed.push(issueNumber);
+    }
+  }
+  core?.setOutput?.("promoted-ids", JSON.stringify(promoted));
+  core?.setOutput?.("promoted-count", String(promoted.length));
+  if (failed.length > 0) {
+    throw new Error(
+      `Failed to promote admitted work item(s) to ${ADMISSION_TARGET_WORK_STATUS}: ${failed.map((n) => `#${n}`).join(", ")}.`,
+    );
+  }
 }

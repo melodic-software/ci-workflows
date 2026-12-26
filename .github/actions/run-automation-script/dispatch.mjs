@@ -20,6 +20,8 @@ const partitionedLeg = () => import("../../scripts/partitioned-leg-ops.mjs");
 
 export const OPERATIONS = Object.freeze({
   "admission:fetch-state": async (runtime) => (await admission()).fetchAdmissionState(runtime),
+  "admission:promote-admitted": async (runtime) =>
+    (await admission()).promoteAdmittedWorkItems(runtime),
   "architecture:fetch-open-issues": async (runtime) =>
     (await architecture()).fetchOpenArchitectureIssues(runtime),
   "architecture:publish-proposals": async (runtime) =>

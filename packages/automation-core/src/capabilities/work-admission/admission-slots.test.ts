@@ -21,12 +21,12 @@ function decisionsFor(occupied: number) {
       {
         workItemId: asWorkItemId("11"),
         state: "open",
-        labels: [" Agent-Ready "],
+        labels: [" Ready "],
       },
       {
         workItemId: asWorkItemId("12"),
         state: "open",
-        labels: ["agent-ready", "URGENT"],
+        labels: ["ready", "URGENT"],
         priority: "low",
       },
       { workItemId: asWorkItemId("13"), state: "open", labels: ["other"] },

@@ -80,13 +80,13 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       workItemId: asWorkItemId("101"),
       state: "open",
       priority: "low",
-      workStatus: "agent-ready",
+      workStatus: "ready",
     },
     {
       workItemId: asWorkItemId("102"),
       state: "open",
       priority: "critical",
-      workStatus: "agent-ready",
+      workStatus: "ready",
       blockedByIds: [asWorkItemId("101")],
     },
     {
@@ -94,33 +94,33 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       state: "open",
       priority: "high",
       labels: ["needs-human"],
-      workStatus: "agent-ready",
+      workStatus: "ready",
     },
     {
       workItemId: asWorkItemId("107"),
       state: "open",
       priority: "high",
       labels: ["session-owned"],
-      workStatus: "agent-ready",
+      workStatus: "ready",
     },
     {
       workItemId: asWorkItemId("104"),
       state: "open",
       priority: "high",
-      workStatus: "agent-ready",
+      workStatus: "ready",
     },
     {
       workItemId: asWorkItemId("105"),
       state: "open",
       priority: "medium",
-      workStatus: "agent-ready",
+      workStatus: "ready",
       cooldownUntilIso: "2026-12-15T00:00:00Z",
     },
     {
       workItemId: asWorkItemId("106"),
       state: "open",
       priority: "medium",
-      workStatus: "agent-ready",
+      workStatus: "ready",
     },
   ];
 
@@ -169,7 +169,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
         state: "open",
         priority: "critical",
         labels: ["urgent-hotfix"],
-        workStatus: "agent-ready",
+        workStatus: "ready",
       },
     ],
     openPullRequests: [
@@ -417,4 +417,73 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
     assert.equal(manualDecision.eligible, true, `manual ${tc.name}`);
     assert.equal(manualDecision.reasonCode, "admitted-explicit-dispatch", `manual ${tc.name}`);
   }
+});
+
+test("evaluateWorkAdmission 2-stage funnel admits unblocked ready leaf while holding parent, blockedBy leaf, and counting agent-ready occupancy", () => {
+  const policy = {
+    ...DEFAULT_AUTOMATION_CONFIG.workAdmission,
+    enabled: true,
+    lowWater: 1,
+    highWater: 2,
+    bypassTags: [],
+  };
+
+  const canary = evaluateWorkAdmission({
+    policy,
+    candidates: [
+      {
+        workItemId: asWorkItemId("606"),
+        state: "open",
+        priority: "high",
+        workStatus: "ready",
+        subIssuesSummary: { total: 2, completed: 0 },
+      },
+      {
+        workItemId: asWorkItemId("607"),
+        state: "open",
+        priority: "medium",
+        workStatus: "ready",
+      },
+      {
+        workItemId: asWorkItemId("608"),
+        state: "open",
+        priority: "high",
+        workStatus: "ready",
+        blockedByIds: [asWorkItemId("607")],
+      },
+    ],
+  });
+  assert.deepEqual(canary.admittedWorkItemIds, [asWorkItemId("607")]);
+  const canaryById = new Map(canary.decisions.map((d) => [d.workItemId, d]));
+  assert.equal(canaryById.get(asWorkItemId("606"))?.reasonCode, "parent-has-open-sub-issues");
+  assert.equal(canaryById.get(asWorkItemId("608"))?.reasonCode, "blocked-by-dependency");
+
+  const withQueuedAgentReady = evaluateWorkAdmission({
+    policy,
+    candidates: [
+      {
+        workItemId: asWorkItemId("601"),
+        state: "open",
+        workStatus: "agent-ready",
+      },
+      {
+        workItemId: asWorkItemId("602"),
+        state: "open",
+        workStatus: "in-progress",
+      },
+      {
+        workItemId: asWorkItemId("607"),
+        state: "open",
+        priority: "high",
+        workStatus: "ready",
+      },
+    ],
+  });
+  assert.equal(withQueuedAgentReady.occupiedCount, 2);
+  assert.equal(withQueuedAgentReady.band, "above-high");
+  assert.deepEqual(withQueuedAgentReady.admittedWorkItemIds, []);
+  const queuedById = new Map(withQueuedAgentReady.decisions.map((d) => [d.workItemId, d]));
+  assert.equal(queuedById.get(asWorkItemId("601"))?.state, "claimed-active");
+  assert.equal(queuedById.get(asWorkItemId("602"))?.state, "claimed-active");
+  assert.equal(queuedById.get(asWorkItemId("607"))?.reasonCode, "conwip-ceiling-reached");
 });

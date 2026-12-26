@@ -143,7 +143,7 @@ test("normalize-pr-body and render-unblock-comment write a requested output file
 });
 
 test("admit-work-items takes the id from workItemId, number or id, skips blank ids, and joins a duplicate's last record", async () => {
-  const ready = { state: "open", workStatus: "agent-ready" };
+  const ready = { state: "open", workStatus: "ready" };
   const outputs = await run("admit-work-items", {
     conwip: { enabled: true, lowWater: 5, highWater: 9, bypassTags: [] },
     openPullRequests: [],

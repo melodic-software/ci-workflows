@@ -161,13 +161,29 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/admission-state.json
 
+      - name: Promote admitted work items to agent-ready
+        id: promote
+        if: >-
+          ${{ steps.config.outputs.stage-enabled == 'true'
+          && steps.mint.outputs.skip-status != 'skipped-kill-switch'
+          && steps.evaluate.outputs.admitted-count != '0'
+          && steps.evaluate.outputs.admitted-count != ''
+          && steps.mint.outputs.token != '' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          ADMITTED_IDS_JSON: ${{ steps.evaluate.outputs.admitted-ids }}
+          AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+        with:
+          github-token: ${{ steps.mint.outputs.token }}
+          script: admission:promote-admitted
+
       - name: Publish work admission telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          task-result: ${{ steps.evaluate.outcome == 'failure' && 'failure' || (steps.evaluate.outcome == 'success' && 'success' || 'skipped') }}
+          task-result: ${{ (steps.evaluate.outcome == 'failure' || steps.promote.outcome == 'failure') && 'failure' || (steps.evaluate.outcome == 'success' && 'success' || 'skipped') }}
           entity-kind: ${{ steps.evaluate.outputs.admitted-issue != '' && 'issue' || 'repo' }}
           entity-id: ${{ steps.evaluate.outputs.admitted-issue || inputs.issue-number || inputs.work-item-id || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"admit-work-items","task-name":"work-admission","stage":"work-admission","capability":"work-admission","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-admission-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('admission-{0}-{1}', github.run_id, github.run_attempt))) }}
