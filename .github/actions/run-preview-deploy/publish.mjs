@@ -1,5 +1,8 @@
 import {
+  DEFAULT_PREVIEW_LIFECYCLE,
   formatPreviewProjectKeyMarker,
+  isSharedEphemeralPreviewProject,
+  parsePreviewLifecycle,
   renderPreviewComment,
   resolvePreviewProvider,
   validatePreviewUrl,
@@ -77,10 +80,45 @@ function createFetchOctokit({ apiUrl, token, fetchImpl }) {
   };
 }
 
+function validatePublishTarget({ lifecycle, projectName, previewAlias }) {
+  const lifecycleCheck = parsePreviewLifecycle(lifecycle);
+  if (!lifecycleCheck.ok) {
+    throw new Error(`Invalid preview lifecycle "${lifecycle}" for comment publication`);
+  }
+  const normalizedProject = String(projectName || "")
+    .trim()
+    .toLowerCase();
+  if (!PROJECT_NAME_RE.test(normalizedProject)) {
+    throw new Error(`Invalid preview project-name "${projectName}" for comment publication`);
+  }
+  const normalizedAlias = String(previewAlias || "")
+    .trim()
+    .toLowerCase();
+  if (normalizedAlias !== "" && !PREVIEW_ALIAS_RE.test(normalizedAlias)) {
+    throw new Error(`Invalid preview-alias "${previewAlias}" for comment publication`);
+  }
+  if (lifecycleCheck.value === "persistent") {
+    if (isSharedEphemeralPreviewProject(normalizedProject)) {
+      throw new Error(
+        `Invalid persistent preview project-name "${normalizedProject}": shared ephemeral pools cannot be persistent`,
+      );
+    }
+    if (normalizedAlias !== "") {
+      throw new Error('preview-alias is not supported with lifecycle "persistent"');
+    }
+  }
+  return {
+    lifecycle: lifecycleCheck.value,
+    normalizedProject,
+    normalizedAlias,
+  };
+}
+
 function validatePublishInputs({
   token,
   repository,
   provider,
+  lifecycle,
   commitSha,
   previewUrl,
   projectName,
@@ -111,26 +149,14 @@ function validatePublishInputs({
   if (!urlCheck.ok) {
     throw new Error(`Invalid preview URL for comment publication: ${urlCheck.error}`);
   }
-  const normalizedProject = String(projectName || "")
-    .trim()
-    .toLowerCase();
-  if (!PROJECT_NAME_RE.test(normalizedProject)) {
-    throw new Error(`Invalid preview project-name "${projectName}" for comment publication`);
-  }
-  const normalizedAlias = String(previewAlias || "")
-    .trim()
-    .toLowerCase();
-  if (normalizedAlias !== "" && !PREVIEW_ALIAS_RE.test(normalizedAlias)) {
-    throw new Error(`Invalid preview-alias "${previewAlias}" for comment publication`);
-  }
+  const target = validatePublishTarget({ lifecycle, projectName, previewAlias });
   return {
     owner,
     repo,
     descriptor,
     normalizedSha,
     verifiedUrl: urlCheck.url,
-    normalizedProject,
-    normalizedAlias,
+    ...target,
   };
 }
 
@@ -140,6 +166,7 @@ export async function publishPreviewComment({
   repository,
   targetNumber,
   provider,
+  lifecycle = DEFAULT_PREVIEW_LIFECYCLE,
   previewUrl,
   commitSha,
   projectName,
@@ -152,6 +179,7 @@ export async function publishPreviewComment({
     token,
     repository,
     provider,
+    lifecycle,
     commitSha,
     previewUrl,
     projectName,
@@ -159,6 +187,7 @@ export async function publishPreviewComment({
   });
   const body = renderPreviewComment({
     provider: checked.descriptor.id,
+    lifecycle: checked.lifecycle,
     url: checked.verifiedUrl,
     sha: checked.normalizedSha,
     projectName: checked.normalizedProject,

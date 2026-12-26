@@ -1,6 +1,21 @@
 export const DEFAULT_PREVIEW_PROVIDER = "cloudflare-workers-assets";
 export const DEFAULT_PUBLIC_PREVIEW_PROJECT = "melodic-previews-public";
 export const DEFAULT_PRIVATE_PREVIEW_PROJECT = "melodic-previews-private";
+export const DEFAULT_FRIENDS_PREVIEW_PROJECT = "melodic-previews-friends";
+
+export const SHARED_EPHEMERAL_PREVIEW_PROJECTS: readonly string[] = Object.freeze([
+  DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  DEFAULT_FRIENDS_PREVIEW_PROJECT,
+]);
+
+const SHARED_EPHEMERAL_PREVIEW_PROJECT_SET: ReadonlySet<string> = new Set(
+  SHARED_EPHEMERAL_PREVIEW_PROJECTS,
+);
+
+export function isSharedEphemeralPreviewProject(projectName: string): boolean {
+  return SHARED_EPHEMERAL_PREVIEW_PROJECT_SET.has(projectName.trim().toLowerCase());
+}
 
 export interface PreviewProviderDescriptor {
   readonly id: string;

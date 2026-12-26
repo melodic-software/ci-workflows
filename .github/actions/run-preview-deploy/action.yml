@@ -24,6 +24,9 @@ outputs:
   provider:
     description: Validated preview provider slug.
     value: ${{ steps.run.outputs.provider }}
+  lifecycle:
+    description: Validated preview lifecycle (`ephemeral` or `persistent`).
+    value: ${{ steps.run.outputs.lifecycle }}
   project-name:
     description: Validated preview target project or Worker name.
     value: ${{ steps.run.outputs.project-name }}

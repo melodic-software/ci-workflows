@@ -1,4 +1,6 @@
 export {
+  DEFAULT_PREVIEW_LIFECYCLE,
+  PREVIEW_LIFECYCLES,
   PREVIEW_MARKER_PREFIX,
   PREVIEW_RESULT_SCHEMA_VERSION,
   type PreviewDeploymentRecord,
@@ -6,8 +8,10 @@ export {
   type PreviewDeployPlan,
   type PreviewDeployRawInput,
   type PreviewDeployValidationResult,
+  type PreviewLifecycle,
   type PreviewMarkerPayload,
   type PreviewRepoVisibility,
+  parsePreviewLifecycle,
   resolveDefaultProjectName,
   resolvePreviewAlias,
   validatePreviewInput,
@@ -16,18 +20,22 @@ export {
 export {
   formatPreviewMarker,
   formatPreviewProjectKeyMarker,
+  PREVIEW_LIFECYCLE_RETENTION_NOTES,
   parsePreviewMarker,
   renderPreviewComment,
   renderUnconfiguredSummary,
 } from "./preview-presentation.ts";
 export {
+  DEFAULT_FRIENDS_PREVIEW_PROJECT,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
   evaluateProviderReadiness,
+  isSharedEphemeralPreviewProject,
   listPreviewProviders,
   PREVIEW_PROVIDER_REGISTRY,
   type PreviewProviderDescriptor,
   type PreviewProviderReadiness,
   resolvePreviewProvider,
+  SHARED_EPHEMERAL_PREVIEW_PROJECTS,
 } from "./preview-providers.ts";

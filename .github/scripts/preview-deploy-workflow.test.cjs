@@ -17,6 +17,7 @@ async function assertMockVersionRequest({
   expectRedirects,
   expectedAlias,
   expectedSha,
+  lifecycle = "ephemeral",
 }) {
   const metadataBlob = init.body.get("metadata");
   const meta = JSON.parse(await metadataBlob.text());
@@ -26,7 +27,11 @@ async function assertMockVersionRequest({
   if (expectRedirects) {
     assert.match(meta.assets.config._redirects, /\/docs\/\* \/guide\/:splat 301/u);
   }
-  assert.equal(meta.annotations["workers/alias"], expectedAlias);
+  if (lifecycle === "persistent") {
+    assert.equal(Object.hasOwn(meta.annotations, "workers/alias"), false);
+  } else {
+    assert.equal(meta.annotations["workers/alias"], expectedAlias);
+  }
   assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
   assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
 }
@@ -34,10 +39,13 @@ async function assertMockVersionRequest({
 function buildMockWorkersFetch({
   calls,
   projectName,
-  expectedAlias,
+  expectedAlias = "",
   expectedSha,
   bucketsMode,
   expectRedirects = false,
+  lifecycle = "ephemeral",
+  hasPreview = true,
+  deploymentId = "dep-uuid-999",
 }) {
   const jsonOk = (result, status = 200) =>
     new Response(JSON.stringify({ success: true, result }), { status });
@@ -69,8 +77,26 @@ function buildMockWorkersFetch({
         expectRedirects,
         expectedAlias,
         expectedSha,
+        lifecycle,
       });
-      return jsonOk({ id: "ver-uuid-777" });
+      return jsonOk({ id: "ver-uuid-777", metadata: { has_preview: hasPreview } });
+    }
+    if (url.endsWith(`/workers/scripts/${projectName}/deployments`)) {
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers.authorization, "Bearer preview-test-token");
+      assert.equal(init.headers["content-type"], "application/json");
+      const payload = JSON.parse(String(init.body));
+      assert.equal(payload.strategy, "percentage");
+      assert.deepEqual(payload.versions, [{ percentage: 100, version_id: "ver-uuid-777" }]);
+      assert.match(
+        payload.annotations["workers/message"],
+        new RegExp(expectedSha.slice(0, 12), "u"),
+      );
+      return jsonOk({
+        id: deploymentId,
+        strategy: "percentage",
+        versions: payload.versions,
+      });
     }
     if (url.endsWith("/workers/subdomain")) {
       return jsonOk({ subdomain: "melodicacct" });
@@ -88,6 +114,9 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
   const wf = parseWorkflow(rawYaml);
   assert.deepEqual(wf.permissions, {});
   assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
+  assert.equal(wf.on.workflow_call.inputs.lifecycle.default, "ephemeral");
+  assert.equal(wf.on.workflow_call.inputs.lifecycle.type, "string");
+  assert.ok(wf.on.workflow_call.outputs.lifecycle);
   assert.deepEqual(
     Object.keys(wf.on.workflow_call.secrets).sort((a, b) => a.localeCompare(b)),
     ["PREVIEW_DEPLOY_ACCOUNT_ID", "PREVIEW_DEPLOY_TOKEN"],
@@ -210,15 +239,17 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
 
   const expectedUrl = `https://${expectedAlias}-melodic-previews-public.melodicacct.workers.dev/`;
   assert.equal(deployed.outputs.outcome, "deployed");
+  assert.equal(deployed.outputs.lifecycle, "ephemeral");
   assert.equal(deployed.outputs["preview-url"], expectedUrl);
   assert.equal(
     deployed.outputs.marker,
-    `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} -->`,
+    `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=ephemeral -->`,
   );
   const resultJson = JSON.parse(
     fs.readFileSync(path.join(artifactDir, "preview-result.json"), "utf8"),
   );
   assert.equal(resultJson.outcome, "deployed");
+  assert.equal(resultJson.lifecycle, "ephemeral");
   assert.equal(resultJson.deployment_id, "ver-uuid-777");
   assert.equal(resultJson.target_number, 42);
   assert.equal(calls.length, 4);
@@ -270,9 +301,259 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.match(
     updatedComments[0].body,
     new RegExp(
-      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} -->`,
+      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} lifecycle=ephemeral -->`,
       "u",
     ),
+  );
+  assert.match(updatedComments[0].body, /30-day \/ 100-version sliding retention/u);
+});
+
+test("run-preview-deploy supports persistent 100% production deployments on dedicated Workers and fails closed on shared pools", async () => {
+  const { runPreviewDeployOperation } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
+  );
+  const { deployCloudflareWorkersAssets } = await import(
+    pathToFileURL(
+      path.join(
+        REPO_ROOT,
+        ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs",
+      ),
+    ).href
+  );
+  const workspaceDir = makeTemporaryDirectory("preview-persistent-");
+  const distDir = path.join(workspaceDir, "dist");
+  const leakDir = path.join(workspaceDir, "leak-dist");
+  const artifactDir = path.join(workspaceDir, "out");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.mkdirSync(leakDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "index.html"), "<h1>Persistent Site</h1>\n");
+  const fakeTok = ["ghp_", "z".repeat(36)].join("");
+  fs.writeFileSync(path.join(leakDir, "index.html"), `<p>${fakeTok}</p>\n`);
+
+  const sha = "e".repeat(40);
+  const prepared = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_LIFECYCLE: "persistent",
+      PREVIEW_PROJECT_NAME: "my-docs-worker",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_TARGET_NUMBER: "77",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "public",
+      GITHUB_REPOSITORY: "acme/docs-site",
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+  assert.equal(prepared.outputs["should-deploy"], "true");
+  assert.equal(prepared.outputs.lifecycle, "persistent");
+  assert.equal(prepared.outputs["project-name"], "my-docs-worker");
+  assert.equal(prepared.outputs["preview-alias"], "");
+
+  const calls = [];
+  const deployed = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "deploy",
+      PREVIEW_LIFECYCLE: "persistent",
+      PREVIEW_PROJECT_NAME: "my-docs-worker",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_TARGET_NUMBER: "77",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "public",
+      GITHUB_REPOSITORY: "acme/docs-site",
+      WORKSPACE_DIR: workspaceDir,
+      PREVIEW_ARTIFACT_DIR: artifactDir,
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+    fetchImpl: buildMockWorkersFetch({
+      calls,
+      projectName: "my-docs-worker",
+      expectedSha: sha,
+      bucketsMode: "upload",
+      lifecycle: "persistent",
+      hasPreview: false,
+      deploymentId: "dep-uuid-999",
+    }),
+  });
+
+  const expectedUrl = "https://my-docs-worker.melodicacct.workers.dev/";
+  assert.equal(deployed.outputs.outcome, "deployed");
+  assert.equal(deployed.outputs.lifecycle, "persistent");
+  assert.equal(deployed.outputs["preview-url"], expectedUrl);
+  assert.equal(deployed.outputs["deployment-id"], "dep-uuid-999");
+  assert.equal(
+    deployed.outputs.marker,
+    `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=persistent -->`,
+  );
+  assert.equal(calls.length, 5);
+  assert.ok(calls.some((call) => call.url.endsWith("/workers/scripts/my-docs-worker/deployments")));
+
+  const resultJson = JSON.parse(
+    fs.readFileSync(path.join(artifactDir, "preview-result.json"), "utf8"),
+  );
+  assert.equal(resultJson.lifecycle, "persistent");
+  assert.equal(resultJson.preview_alias, "");
+  assert.equal(resultJson.deployment_id, "dep-uuid-999");
+
+  const createdComments = [];
+  await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "publish",
+      GITHUB_REPOSITORY: "acme/docs-site",
+      GITHUB_RUN_ID: "777",
+      GH_TOKEN: "ghs_test",
+      PREVIEW_PROVIDER: "cloudflare-workers-assets",
+      PREVIEW_LIFECYCLE: "persistent",
+      PREVIEW_PROJECT_NAME: "my-docs-worker",
+      PREVIEW_ALIAS: "",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_TARGET_NUMBER: "77",
+      PREVIEW_URL: expectedUrl,
+      PREVIEW_DEPLOYMENT_ID: "dep-uuid-999",
+    },
+    fetchImpl: async (url, init = {}) => {
+      if (init.method === "GET" && url.includes("/issues/77/comments")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (init.method === "POST" && url.endsWith("/issues/77/comments")) {
+        createdComments.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: 1001 }), { status: 201 });
+      }
+      return new Response("unexpected", { status: 500 });
+    },
+  });
+  assert.equal(createdComments.length, 1);
+  assert.match(
+    createdComments[0].body,
+    new RegExp(
+      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://my-docs-worker\\.melodicacct\\.workers\\.dev/ sha=${sha} lifecycle=persistent -->`,
+      "u",
+    ),
+  );
+  assert.match(
+    createdComments[0].body,
+    /<!-- automation-preview-key:cloudflare-workers-assets\/my-docs-worker -->/u,
+  );
+  assert.match(createdComments[0].body, /permanent 100% production deployment/u);
+  assert.match(createdComments[0].body, /\*\*Deployment ID:\*\* `dep-uuid-999`/u);
+
+  let guardedApiCalled = false;
+  const neverFetch = async () => {
+    guardedApiCalled = true;
+    return new Response("unexpected", { status: 500 });
+  };
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_LIFECYCLE: "persistent",
+          PREVIEW_PROJECT_NAME: "my-docs-worker",
+          PREVIEW_BUILD_DIR: "leak-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/docs-site",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /blocked by content scan at line 1: detected GitHub token/u,
+  );
+
+  for (const forbiddenTarget of [
+    "",
+    "melodic-previews-public",
+    "melodic-previews-private",
+    "melodic-previews-friends",
+  ]) {
+    await assert.rejects(
+      () =>
+        runPreviewDeployOperation({
+          env: {
+            PREVIEW_OPERATION: "prepare",
+            PREVIEW_LIFECYCLE: "persistent",
+            PREVIEW_PROJECT_NAME: forbiddenTarget,
+            PREVIEW_BUILD_DIR: "dist",
+            PREVIEW_COMMIT_SHA: sha,
+            PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+            PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+          },
+          fetchImpl: neverFetch,
+        }),
+      /explicit dedicated project-name|cannot target shared ephemeral preview pool/u,
+    );
+
+    await assert.rejects(
+      () =>
+        deployCloudflareWorkersAssets({
+          projectName: forbiddenTarget,
+          previewAlias: "",
+          lifecycle: "persistent",
+          buildDir: distDir,
+          workspaceDir,
+          commitSha: sha,
+          apiToken: "preview-test-token",
+          accountId: "acct-123",
+          allowedHostSuffixes: [".workers.dev"],
+          minHostnameLabels: 4,
+          fetchImpl: neverFetch,
+        }),
+      /Refusing persistent deploy/u,
+    );
+  }
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/docs-site",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-workers-assets",
+          PREVIEW_LIFECYCLE: "persistent",
+          PREVIEW_PROJECT_NAME: "melodic-previews-friends",
+          PREVIEW_ALIAS: "",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_TARGET_NUMBER: "77",
+          PREVIEW_URL: "https://melodic-previews-friends.melodicacct.workers.dev/",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /shared ephemeral pools cannot be persistent/u,
+  );
+  assert.equal(guardedApiCalled, false);
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_LIFECYCLE: "persistent",
+          PREVIEW_PROJECT_NAME: "my-docs-worker",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_REPOSITORY: "acme/docs-site",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "missing-id-out"),
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: buildMockWorkersFetch({
+          calls: [],
+          projectName: "my-docs-worker",
+          expectedSha: sha,
+          bucketsMode: "empty",
+          lifecycle: "persistent",
+          hasPreview: false,
+          deploymentId: "",
+        }),
+      }),
+    /deployment response missing id/u,
   );
 });
 

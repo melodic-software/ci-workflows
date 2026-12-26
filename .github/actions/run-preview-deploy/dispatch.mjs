@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   evaluateProviderReadiness,
   formatPreviewMarker,
@@ -37,6 +38,7 @@ const ADAPTER_REGISTRY = Object.freeze({
     return deployCloudflareWorkersAssets({
       projectName: plan.projectName,
       previewAlias: plan.previewAlias,
+      lifecycle: plan.lifecycle,
       buildDir,
       workspaceDir,
       commitSha: plan.commitSha,
@@ -91,6 +93,7 @@ function resolveValidatedPlan(env) {
   const opts = parseOptionsJson(env.OPTIONS_JSON);
   const validation = validatePreviewInput({
     provider: envStr(env, "PREVIEW_PROVIDER", DEFAULT_PREVIEW_PROVIDER),
+    lifecycle: envStr(env, "PREVIEW_LIFECYCLE", DEFAULT_PREVIEW_LIFECYCLE),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
     buildDir: envStr(env, "PREVIEW_BUILD_DIR", "dist"),
     targetNumber: envStr(env, "PREVIEW_TARGET_NUMBER"),
@@ -131,6 +134,7 @@ async function runPrepare(env) {
       "should-deploy": "false",
       outcome: readiness.outcome,
       provider: plan.provider,
+      lifecycle: plan.lifecycle,
       "project-name": plan.projectName,
       "build-dir": plan.buildDir,
       "preview-alias": plan.previewAlias,
@@ -151,6 +155,7 @@ async function runPrepare(env) {
     "should-deploy": "true",
     outcome: "ready",
     provider: plan.provider,
+    lifecycle: plan.lifecycle,
     "project-name": plan.projectName,
     "build-dir": plan.buildDir,
     "preview-alias": plan.previewAlias,
@@ -178,6 +183,7 @@ async function runDeploy(env, fetchImpl) {
     provider: plan.provider,
     url: deployed.previewUrl,
     sha: plan.commitSha,
+    lifecycle: plan.lifecycle,
   });
   const artifactDir =
     envStr(env, "PREVIEW_ARTIFACT_DIR") || path.join(env.RUNNER_TEMP ?? tmpdir(), "preview-result");
@@ -186,6 +192,7 @@ async function runDeploy(env, fetchImpl) {
     schema_version: PREVIEW_RESULT_SCHEMA_VERSION,
     outcome: "deployed",
     provider: plan.provider,
+    lifecycle: plan.lifecycle,
     project_name: plan.projectName,
     preview_alias: plan.previewAlias,
     preview_url: deployed.previewUrl,
@@ -204,6 +211,7 @@ async function runDeploy(env, fetchImpl) {
     "should-deploy": "true",
     outcome: "deployed",
     provider: plan.provider,
+    lifecycle: plan.lifecycle,
     "project-name": plan.projectName,
     "build-dir": plan.buildDir,
     "preview-alias": plan.previewAlias,
@@ -236,6 +244,7 @@ async function runPublish(env, fetchImpl) {
     repository,
     targetNumber,
     provider: envStr(env, "PREVIEW_PROVIDER"),
+    lifecycle: envStr(env, "PREVIEW_LIFECYCLE", DEFAULT_PREVIEW_LIFECYCLE),
     previewUrl: envStr(env, "PREVIEW_URL"),
     commitSha: envStr(env, "PREVIEW_COMMIT_SHA"),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),

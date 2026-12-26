@@ -4,10 +4,13 @@ import {
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  isSharedEphemeralPreviewProject,
 } from "./preview-providers.ts";
 
 export const PREVIEW_MARKER_PREFIX = "<!-- automation-preview:v1";
 export const PREVIEW_RESULT_SCHEMA_VERSION = 1 as const;
+export const DEFAULT_PREVIEW_LIFECYCLE = "ephemeral" as const;
+export const PREVIEW_LIFECYCLES = Object.freeze(["ephemeral", "persistent"] as const);
 
 const PROVIDER_SLUG_RE = /^[a-z][a-z0-9-]{1,39}$/u;
 const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{0,53}$/u;
@@ -17,9 +20,11 @@ const DNS_LABEL_MAX = 63;
 
 export type PreviewDeployOutcome = "deployed" | "skipped-unconfigured" | "failed";
 export type PreviewRepoVisibility = "public" | "private" | "internal" | "unknown";
+export type PreviewLifecycle = (typeof PREVIEW_LIFECYCLES)[number];
 
 export interface PreviewDeployRawInput {
   readonly provider?: string | undefined;
+  readonly lifecycle?: string | undefined;
   readonly projectName?: string | undefined;
   readonly buildDir?: string | undefined;
   readonly targetNumber?: string | number | undefined;
@@ -31,6 +36,7 @@ export interface PreviewDeployRawInput {
 
 export interface PreviewDeployPlan {
   readonly provider: string;
+  readonly lifecycle: PreviewLifecycle;
   readonly projectName: string;
   readonly buildDir: string;
   readonly targetNumber: number | null;
@@ -49,12 +55,14 @@ export interface PreviewMarkerPayload {
   readonly provider: string;
   readonly url: string;
   readonly sha: string;
+  readonly lifecycle: PreviewLifecycle;
 }
 
 export interface PreviewDeploymentRecord {
   readonly schema_version: typeof PREVIEW_RESULT_SCHEMA_VERSION;
   readonly outcome: PreviewDeployOutcome;
   readonly provider: string;
+  readonly lifecycle: PreviewLifecycle;
   readonly project_name: string;
   readonly preview_alias: string;
   readonly preview_url: string;
@@ -202,6 +210,67 @@ export function resolvePreviewAlias(options: {
   return { value: fitDnsAliasWithRepoTag(namespaced, repoTag, maxAliasLen), error: null };
 }
 
+export function parsePreviewLifecycle(raw: string | undefined): {
+  readonly ok: boolean;
+  readonly value: PreviewLifecycle;
+} {
+  const cleaned = normalizeSlugField(raw);
+  if (cleaned === "" || cleaned === "ephemeral") {
+    return { ok: true, value: "ephemeral" };
+  }
+  if (cleaned === "persistent") {
+    return { ok: true, value: "persistent" };
+  }
+  return { ok: false, value: DEFAULT_PREVIEW_LIFECYCLE };
+}
+
+function resolveProjectAndAliasForLifecycle(options: {
+  readonly lifecycle: PreviewLifecycle;
+  readonly rawProject: string;
+  readonly repositoryVisibility: PreviewRepoVisibility;
+  readonly rawAlias: string | undefined;
+  readonly repository: string | undefined;
+  readonly targetNumber: number | null;
+  readonly commitSha: string;
+}): {
+  readonly projectName: string;
+  readonly previewAlias: string;
+  readonly errors: readonly string[];
+} {
+  const errors: string[] = [];
+  if (options.lifecycle === "persistent") {
+    if (options.rawProject === "") {
+      errors.push('lifecycle "persistent" requires an explicit dedicated project-name');
+    } else if (!PROJECT_NAME_RE.test(options.rawProject)) {
+      errors.push(`project-name "${options.rawProject}" must match [a-z0-9][a-z0-9-]{0,53}`);
+    } else if (isSharedEphemeralPreviewProject(options.rawProject)) {
+      errors.push(
+        `lifecycle "persistent" cannot target shared ephemeral preview pool "${options.rawProject}"`,
+      );
+    }
+    if (normalizeSlugField(options.rawAlias) !== "") {
+      errors.push('preview-alias is not supported with lifecycle "persistent"');
+    }
+    return { projectName: options.rawProject, previewAlias: "", errors };
+  }
+
+  const projectName = options.rawProject || resolveDefaultProjectName(options.repositoryVisibility);
+  if (!PROJECT_NAME_RE.test(projectName)) {
+    errors.push(`project-name "${projectName}" must match [a-z0-9][a-z0-9-]{0,53}`);
+  }
+  const aliasCheck = resolvePreviewAlias({
+    rawAlias: options.rawAlias,
+    repository: options.repository,
+    targetNumber: options.targetNumber,
+    commitSha: options.commitSha,
+    projectName: PROJECT_NAME_RE.test(projectName) ? projectName : DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  });
+  if (aliasCheck.error !== null) {
+    errors.push(aliasCheck.error);
+  }
+  return { projectName, previewAlias: aliasCheck.value, errors };
+}
+
 export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeployValidationResult {
   const errors: string[] = [];
   const provider = normalizeSlugField(input.provider, DEFAULT_PREVIEW_PROVIDER);
@@ -209,12 +278,15 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     errors.push(`provider "${provider}" must be a lower-case kebab slug`);
   }
 
+  const lifecycleCheck = parsePreviewLifecycle(input.lifecycle);
+  if (!lifecycleCheck.ok) {
+    errors.push(
+      `lifecycle "${normalizeSlugField(input.lifecycle)}" must be one of: ${PREVIEW_LIFECYCLES.join(", ")}`,
+    );
+  }
+
   const repositoryVisibility = normalizeVisibility(input.repositoryVisibility);
   const rawProject = normalizeSlugField(input.projectName);
-  const projectName = rawProject || resolveDefaultProjectName(repositoryVisibility);
-  if (!PROJECT_NAME_RE.test(projectName)) {
-    errors.push(`project-name "${projectName}" must match [a-z0-9][a-z0-9-]{0,53}`);
-  }
 
   const dirCheck = normalizeRelativeDir(input.buildDir ?? "dist");
   if (!dirCheck.ok) {
@@ -231,16 +303,16 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     errors.push("commit-sha must be a 40-character hexadecimal git commit SHA");
   }
 
-  const aliasCheck = resolvePreviewAlias({
+  const targetResolution = resolveProjectAndAliasForLifecycle({
+    lifecycle: lifecycleCheck.value,
+    rawProject,
+    repositoryVisibility,
     rawAlias: input.previewAlias,
     repository: input.repository,
     targetNumber: targetCheck.value,
     commitSha: COMMIT_SHA_RE.test(commitSha) ? commitSha : "abcdef0",
-    projectName: PROJECT_NAME_RE.test(projectName) ? projectName : DEFAULT_PRIVATE_PREVIEW_PROJECT,
   });
-  if (aliasCheck.error !== null) {
-    errors.push(aliasCheck.error);
-  }
+  errors.push(...targetResolution.errors);
 
   if (errors.length > 0) {
     return { ok: false, plan: null, errors };
@@ -250,11 +322,12 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     ok: true,
     plan: {
       provider,
-      projectName,
+      lifecycle: lifecycleCheck.value,
+      projectName: targetResolution.projectName,
       buildDir: dirCheck.value,
       targetNumber: targetCheck.value,
       commitSha,
-      previewAlias: aliasCheck.value,
+      previewAlias: targetResolution.previewAlias,
       repositoryVisibility,
     },
     errors: [],

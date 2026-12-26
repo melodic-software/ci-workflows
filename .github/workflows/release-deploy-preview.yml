@@ -7,6 +7,10 @@ on:
         description: Registered preview provider adapter slug (`cloudflare-workers-assets`).
         type: string
         default: cloudflare-workers-assets
+      lifecycle:
+        description: Preview lifecycle (`ephemeral` for 30-day/100-version aliased Version URLs on shared pools, or `persistent` for a 100% production deployment on a dedicated Worker).
+        type: string
+        default: ephemeral
       project-name:
         description: Optional target preview project name (defaults by repository visibility when empty).
         type: string
@@ -41,6 +45,9 @@ on:
       provider:
         description: Effective preview provider slug.
         value: ${{ jobs.deploy-preview.outputs.provider }}
+      lifecycle:
+        description: Effective preview lifecycle (`ephemeral` or `persistent`).
+        value: ${{ jobs.deploy-preview.outputs.lifecycle }}
       preview-url:
         description: Verified HTTPS preview URL when deployed, or empty.
         value: ${{ jobs.deploy-preview.outputs.preview-url }}
@@ -64,6 +71,7 @@ jobs:
     outputs:
       outcome: ${{ steps.deploy.outputs.outcome || (steps.prepare.outputs.outcome == 'skipped-unconfigured' && 'skipped-unconfigured') || 'failed' }}
       provider: ${{ steps.prepare.outputs.provider }}
+      lifecycle: ${{ steps.prepare.outputs.lifecycle }}
       project-name: ${{ steps.prepare.outputs.project-name }}
       preview-alias: ${{ steps.prepare.outputs.preview-alias }}
       commit-sha: ${{ steps.prepare.outputs.commit-sha }}
@@ -83,6 +91,7 @@ jobs:
         uses: $/.github/actions/run-preview-deploy
         env:
           PREVIEW_PROVIDER: ${{ inputs.provider }}
+          PREVIEW_LIFECYCLE: ${{ inputs.lifecycle }}
           PREVIEW_PROJECT_NAME: ${{ inputs.project-name }}
           PREVIEW_BUILD_DIR: ${{ inputs.build-dir }}
           PREVIEW_TARGET_NUMBER: ${{ inputs.target-number }}
@@ -107,6 +116,7 @@ jobs:
         uses: $/.github/actions/run-preview-deploy
         env:
           PREVIEW_PROVIDER: ${{ steps.prepare.outputs.provider }}
+          PREVIEW_LIFECYCLE: ${{ steps.prepare.outputs.lifecycle }}
           PREVIEW_PROJECT_NAME: ${{ steps.prepare.outputs.project-name }}
           PREVIEW_ALIAS: ${{ steps.prepare.outputs.preview-alias }}
           PREVIEW_BUILD_DIR: ${{ steps.prepare.outputs.build-dir }}
@@ -152,6 +162,7 @@ jobs:
         uses: $/.github/actions/run-preview-deploy
         env:
           PREVIEW_PROVIDER: ${{ needs.deploy-preview.outputs.provider }}
+          PREVIEW_LIFECYCLE: ${{ needs.deploy-preview.outputs.lifecycle }}
           PREVIEW_PROJECT_NAME: ${{ needs.deploy-preview.outputs.project-name }}
           PREVIEW_ALIAS: ${{ needs.deploy-preview.outputs.preview-alias }}
           PREVIEW_COMMIT_SHA: ${{ needs.deploy-preview.outputs.commit-sha }}
