@@ -50,7 +50,7 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   assert.match(outRepoUnset, /"automationOff":true/);
 });
 
-test("automation-pr-switch-matrix.sh honors OPENAI_OFF for openai/codex stages and fails closed on unknown providers", () => {
+test("automation-pr-switch-matrix.sh honors OPENAI_OFF for openai/codex stages without masking unknown providers as breaker skips", () => {
   const out = runSwitchMatrix({
     REPO_ON: "true",
     OPENAI_OFF: "true",
@@ -68,7 +68,7 @@ test("automation-pr-switch-matrix.sh honors OPENAI_OFF for openai/codex stages a
     SEC_PROV: "anthropic",
     SPEC_PROV: "anthropic",
   });
-  assert.match(unknownOut, /code-claude-disabled=true/);
+  assert.match(unknownOut, /code-claude-disabled=false/);
   assert.match(unknownOut, /sec-claude-disabled=false/);
 });
 

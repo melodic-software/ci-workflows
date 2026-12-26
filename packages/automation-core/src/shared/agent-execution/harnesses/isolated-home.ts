@@ -17,6 +17,11 @@ export interface IsolatedHomeLayout {
   cleanup(): void;
 }
 
+export function harnessTempBase(): string | undefined {
+  const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
+  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
+}
+
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));

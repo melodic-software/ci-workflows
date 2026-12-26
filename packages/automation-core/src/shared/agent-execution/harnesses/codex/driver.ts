@@ -8,7 +8,11 @@ import type { HarnessFailureClassificationPolicy } from "../../failure-classifie
 import { parseAgentStream } from "../../stream-parser.ts";
 import { findRunnerInstallRoot } from "../claude-code/runner-root.ts";
 import { buildStageLimits } from "../driver-common.ts";
-import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
+import {
+  buildIsolatedDriverEnv,
+  createIsolatedHomeLayout,
+  harnessTempBase,
+} from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
@@ -34,6 +38,10 @@ function buildCodexConfigToml(effort: string | undefined): string {
     lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
   }
   lines.push(
+    "",
+    "[sandbox_workspace_write]",
+    "exclude_slash_tmp = true",
+    "exclude_tmpdir_env_var = true",
     "",
     "[shell_environment_policy]",
     'inherit = "core"',
@@ -150,8 +158,7 @@ function validateCodexAuthJson(raw: string): string {
       "codex oauth-secret auth document requires a non-empty tokens.access_token",
     );
   }
-  const sanitizedTokens: Record<string, unknown> = { ...parsed.tokens };
-  delete sanitizedTokens.refresh_token;
+  const sanitizedTokens: Record<string, unknown> = { ...parsed.tokens, refresh_token: "" };
   return JSON.stringify({ ...parsed, tokens: sanitizedTokens });
 }
 
@@ -224,7 +231,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     assertCodexSupportedRestrictions(input);
     const sandboxMode = resolveCodexSandboxMode(invocation, allowedEffects);
 
-    const layout = createIsolatedHomeLayout(input.tempRootDir);
+    const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
 
     try {
       const manifestSubset = buildHarnessManifestSubset({
@@ -268,7 +275,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
 
       args.push("-");
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, { maxTurns: false });
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });

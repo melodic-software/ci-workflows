@@ -519,3 +519,13 @@ test("a linked worktree gives a patch and keeps its index", async (t) => {
   assert.match(patch, /^\+created$/mu);
   assert.equal(git(path.join(root, "repo"), "status", "--porcelain"), "?? created.txt\n");
 });
+
+test("a write stage withholds changes.patch when the diff contains a collected credential", async (t) => {
+  const root = makeRootWithCheckout(t);
+  const { patch, status, problems } = await runStage(root, WRITE_STAGE, (repo) =>
+    write(repo, "leaked.txt", `secret=${MADE_UP_TOKEN}\n`),
+  );
+  assert.equal(patch, "");
+  assert.equal(status, "fail");
+  assert.ok(problems.some((entry) => /patch withheld/u.test(entry)));
+});

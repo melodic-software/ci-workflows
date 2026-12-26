@@ -247,7 +247,12 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     assert.match(configToml, /project_doc_max_bytes = 0/u);
     assert.match(configToml, /web_search = "disabled"/u);
     assert.match(configToml, /model_reasoning_effort = "high"/u);
+    assert.match(configToml, /\[sandbox_workspace_write\]/u);
+    assert.match(configToml, /exclude_slash_tmp = true/u);
+    assert.match(configToml, /exclude_tmpdir_env_var = true/u);
     assert.match(configToml, /\[shell_environment_policy\]/u);
+    assert.equal(readOnlyPrepared.discloseLimits?.maxTurns, false);
+    assert.doesNotMatch(readOnlyPrepared.stdinText, /max_turns=/u);
   } finally {
     readOnlyPrepared.cleanup();
   }
@@ -282,7 +287,7 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     const authFile = path.join(oauthPrepared.env.CODEX_HOME ?? "", "auth.json");
     assert.equal(fs.existsSync(authFile), true);
     assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")), {
-      tokens: { access_token: "tok-test-1" },
+      tokens: { access_token: "tok-test-1", refresh_token: "" },
     });
   } finally {
     oauthPrepared.cleanup();

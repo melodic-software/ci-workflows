@@ -12,7 +12,11 @@ import type { HarnessFailureClassificationPolicy } from "../../failure-classifie
 import { handleClaudeEvent } from "../../stream-claude.ts";
 import { parseAgentStream } from "../../stream-parser.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
-import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
+import {
+  buildIsolatedDriverEnv,
+  createIsolatedHomeLayout,
+  harnessTempBase,
+} from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
@@ -57,11 +61,6 @@ function assertRunnerTempReadBlocked(): void {
     "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
     `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
   );
-}
-
-function harnessTempBase(): string | undefined {
-  const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
-  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
 }
 
 function containsPath(parent: string, child: string): boolean {

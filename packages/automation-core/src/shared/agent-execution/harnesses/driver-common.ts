@@ -7,6 +7,7 @@ import type { PrepareHarnessInput } from "./types.ts";
 export function buildStageLimits(
   input: PrepareHarnessInput,
   stage: string,
+  options?: { readonly maxTurns?: boolean | undefined },
 ): {
   readonly discloseLimits: DiscloseLimitsConfig;
   readonly limitsNotice: string;
@@ -15,6 +16,7 @@ export function buildStageLimits(
     stage,
     timeoutMs: input.timeoutMs,
     startedAtMs: input.startedAtMs,
+    maxTurns: options?.maxTurns,
   });
   return {
     discloseLimits,

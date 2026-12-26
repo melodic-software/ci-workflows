@@ -107,14 +107,8 @@ export function resolveStageModel(params: {
   const explicitModel =
     nonBlankString(params.payload.model)?.trim() ??
     (preserveStageModel ? params.stageExec?.model : undefined);
-  if (params.harness !== "claude-code" && explicitModel === undefined) {
-    if (!params.enabled) {
-      return "";
-    }
-    throw new SecurityGuardError(
-      "MODEL_REQUIRED_FOR_HARNESS",
-      `harness "${params.harness}" requires an explicit model (Claude level defaults do not apply)`,
-    );
+  if (params.harness !== "claude-code") {
+    return explicitModel ?? "";
   }
   return explicitModel ?? MODEL_BY_LEVEL[effectiveTier];
 }

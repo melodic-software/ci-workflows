@@ -187,6 +187,27 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     assert.equal(disabledCodex.outputs.harness, "codex");
     assert.equal(disabledCodex.outputs.model, "");
 
+    const telemetryDir = makeTempDir("resolve-config-codex-default-");
+    try {
+      writeFileSync(
+        path.join(telemetryDir, "automation.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          execution: { defaultHarness: "codex", harnesses: ["claude-code", "codex"] },
+        }),
+        "utf8",
+      );
+      const telemetryCfg = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: telemetryDir,
+        stage: "telemetry-analysis",
+      });
+      assert.equal(telemetryCfg.outputs.harness, "codex");
+      assert.equal(telemetryCfg.outputs.model, "");
+    } finally {
+      rmSync(telemetryDir, { recursive: true, force: true });
+    }
+
     for (const command of ["resolve-config", "resolve-adapter"] as const) {
       await assert.rejects(
         executeCommandAsync({
