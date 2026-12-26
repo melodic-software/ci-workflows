@@ -30,6 +30,7 @@
     "./capabilities/code-tidying": "./src/capabilities/code-tidying/index.ts",
     "./capabilities/diff-partitioning": "./src/capabilities/diff-partitioning/index.ts",
     "./capabilities/exploration": "./src/capabilities/exploration/index.ts",
+    "./capabilities/feedback-ingress": "./src/capabilities/feedback-ingress/index.ts",
     "./capabilities/merge-risk-classifier": "./src/capabilities/merge-risk-classifier/index.ts",
     "./capabilities/merge-risk-policy": "./src/capabilities/merge-risk-policy/index.ts",
     "./capabilities/mutation-testing": "./src/capabilities/mutation-testing/index.ts",
