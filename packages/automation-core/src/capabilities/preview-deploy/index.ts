@@ -11,7 +11,6 @@ export {
   resolveDefaultProjectName,
   resolvePreviewAlias,
   validatePreviewInput,
-  validatePreviewUrl,
 } from "./preview-contract.ts";
 export {
   formatPreviewMarker,
@@ -43,3 +42,4 @@ export {
   resolvePreviewProvider,
   SHARED_EPHEMERAL_PREVIEW_PROJECTS,
 } from "./preview-providers.ts";
+export { validatePreviewUrl } from "./preview-url.ts";
