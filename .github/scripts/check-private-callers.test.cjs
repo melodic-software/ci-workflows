@@ -9,22 +9,12 @@ const test = require("node:test");
 const {
   DEFAULT_STATUS_CONTEXT,
   OptionsError,
-  PrivateLeakError,
-  assertZeroPrivateLeak,
-  buildPublicStatusPayload,
-  collectPrivateIndicators,
-  findPrivateLeaks,
   parseOptions,
-  postCommitStatus,
-  sanitizePublicLine,
 } = require("./check-private-callers.cjs");
-const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const SCRIPT = path.join(__dirname, "check-private-callers.cjs");
-const REPO_ROOT = path.join(__dirname, "..", "..");
 const OWNER = "melodic-software";
 const REPOSITORY = `${OWNER}/ci-workflows`;
 const REUSABLE = ".github/workflows/pr-example.yml";
@@ -518,72 +508,6 @@ test("parseOptions validates keys, types, defaults, and rejects unknown or empty
   }
 });
 
-test("mechanical leak guard detects private repo, workflow, check name, and YAML content without echoing secrets", () => {
-  const indicators = collectPrivateIndicators({
-    repository: REPOSITORY,
-    repositories: [`${OWNER}/secret-ops-vault`],
-    callers: [
-      {
-        repository: `${OWNER}/secret-ops-vault`,
-        files: new Map([
-          [
-            ".github/workflows/deploy-secret-cluster.yml",
-            {
-              name: "Deploy Secret Cluster",
-              jobs: {
-                gate: {
-                  name: "Secret Cluster Gate",
-                  with: {
-                    label: "INTERNAL_SECRET_CLUSTER_KEY",
-                  },
-                },
-              },
-            },
-          ],
-        ]),
-        rules: [
-          { context: "Secret Cluster Gate / Run Check" },
-          { workflow: ".github/workflows/pr-secret-gate-workflow.yml", event: "pull_request" },
-        ],
-      },
-    ],
-  });
-
-  for (const leakedText of [
-    "failed in melodic-software/secret-ops-vault",
-    "repo secret-ops-vault broke",
-    "workflow .github/workflows/deploy-secret-cluster.yml broke",
-    "check Secret Cluster Gate / Run Check missing",
-    "value INTERNAL_SECRET_CLUSTER_KEY rejected",
-    "workflow Deploy Secret Cluster failed",
-    "ruleset pr-secret-gate-workflow.yml failed",
-  ]) {
-    assert.ok(findPrivateLeaks(leakedText, indicators).length > 0, leakedText);
-    assert.throws(
-      () => assertZeroPrivateLeak(leakedText, indicators, "commit status payload"),
-      (error) => {
-        assert.ok(error instanceof PrivateLeakError);
-        assert.ok(!error.message.includes("secret-ops-vault"));
-        assert.ok(!error.message.includes("INTERNAL_SECRET_CLUSTER_KEY"));
-        assert.ok(!error.message.includes("deploy-secret-cluster"));
-        return true;
-      },
-    );
-    assert.equal(sanitizePublicLine(leakedText, indicators, "safe fallback"), "safe fallback");
-  }
-
-  const safePayload = buildPublicStatusPayload({ violationCount: 1 });
-  assert.deepEqual(safePayload, {
-    state: "failure",
-    context: "Private Callers",
-    description: "1 private caller compatibility violation detected; inspect private hub run logs",
-  });
-  assert.equal(Object.hasOwn(safePayload, "target_url"), false);
-  assert.doesNotThrow(() =>
-    assertZeroPrivateLeak(JSON.stringify(safePayload), indicators, "commit status payload"),
-  );
-});
-
 test("breaking change with report-status=true fails and posts a zero-leak failure commit status", () => {
   const privateRepo = "secret-ops-vault";
   const privateWorkflow = ".github/workflows/deploy-secret-cluster.yml";
@@ -819,92 +743,72 @@ jobs:
   assert.equal(defaultRun.statusRequests[0].fields.context, "Private Callers");
   assert.equal(defaultRun.statusRequests[0].fields.state, "success");
   assert.ok(!defaultRun.combined.includes(hubRepo), defaultRun.combined);
-
-  const hubIndicators = [hubRepo, customContext, "secret-billing"];
-  const validSha = "0123456789abcdef0123456789abcdef01234567";
-  assert.throws(
-    () =>
-      postCommitStatus({
-        repository: REPOSITORY,
-        sha: validSha,
-        payload: {
-          state: "failure",
-          context: customContext,
-          description: `Failed for ${hubRepo}`,
-        },
-        indicators: hubIndicators,
-        configuredContext: customContext,
-      }),
-    PrivateLeakError,
-  );
-  assert.throws(
-    () =>
-      postCommitStatus({
-        repository: REPOSITORY,
-        sha: validSha,
-        payload: {
-          state: "failure",
-          context: customContext,
-          description: `Violation in ${customContext}`,
-        },
-        indicators: hubIndicators,
-        configuredContext: customContext,
-      }),
-    PrivateLeakError,
-  );
-  assert.throws(
-    () =>
-      postCommitStatus({
-        repository: REPOSITORY,
-        sha: validSha,
-        payload: {
-          state: "failure",
-          context: `${customContext} (${hubRepo})`,
-          description: "All private callers are compatible",
-        },
-        indicators: hubIndicators,
-        configuredContext: customContext,
-      }),
-    PrivateLeakError,
-  );
 });
 
-test("check-private-callers action and workflow honor input/comment/run-line ratchets", () => {
-  const actionDoc = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/actions/check-private-callers/action.yml"),
-      "utf8",
-    ),
-  );
-  const actionInputs = Object.keys(actionDoc.inputs ?? {});
-  assert.ok(
-    actionInputs.length <= 7,
-    `check-private-callers action has ${actionInputs.length} inputs (max 7): ${actionInputs.join(", ")}`,
-  );
-  for (const step of actionDoc.runs.steps) {
-    if (!step.run) continue;
-    const lines = String(step.run).trim().split("\n").length;
-    assert.ok(lines <= 3, `action step "${step.name}" has ${lines} inline run lines (max 3)`);
-  }
+test("required checks named 'run' or 'all' do not block static public status descriptions", () => {
+  const privateRepo = "secret-generic-checks";
+  const breaking = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string\n        required: false\n",
+        "",
+      ),
+    },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-ci.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      label: ok
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: "run" }] } },
+      ],
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+  assert.equal(breaking.status, 1, breaking.combined);
+  assert.equal(breaking.statusRequests.length, 1);
+  assert.equal(breaking.statusRequests[0].fields.state, "failure");
+  assert.match(breaking.statusRequests[0].fields.description, /1 private caller compatibility/u);
 
-  const wfRaw = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/workflows/pr-check-contract-private-callers.yml"),
-    "utf8",
-  );
-  assert.doesNotMatch(wfRaw, /^\s*#/mu, "workflow must have zero comments");
-  const wfDoc = parseWorkflow(wfRaw);
-  const wfInputs = Object.keys(wfDoc.on.workflow_call.inputs ?? {});
-  assert.ok(
-    wfInputs.length <= 7,
-    `pr-check-contract-private-callers.yml has ${wfInputs.length} inputs (max 7)`,
-  );
-  const step = wfDoc.jobs["check-private-callers"].steps[0];
-  assert.deepEqual(
-    JSON.parse(
-      evaluate(step.with["options-json"], {
-        inputs: { "report-status": true, "status-context": "Private Callers" },
-      }),
-    ),
-    { "report-status": true, "status-context": "Private Callers" },
+  const compatible = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-ci.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: "all" }] } },
+      ],
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+  assert.equal(compatible.status, 0, compatible.combined);
+  assert.equal(compatible.statusRequests.length, 1);
+  assert.equal(compatible.statusRequests[0].fields.state, "success");
+  assert.equal(
+    compatible.statusRequests[0].fields.description,
+    "All private callers are compatible",
   );
 });

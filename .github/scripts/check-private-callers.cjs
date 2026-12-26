@@ -19,6 +19,7 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const SAFE_PUBLIC_WORDS = new Set([
   "action",
   "actions",
+  "all",
   "base",
   "call",
   "caller",
@@ -31,6 +32,7 @@ const SAFE_PUBLIC_WORDS = new Set([
   "file",
   "files",
   "head",
+  "hub",
   "input",
   "inputs",
   "logs",
@@ -44,6 +46,7 @@ const SAFE_PUBLIC_WORDS = new Set([
   "repo",
   "repository",
   "required",
+  "run",
   "secret",
   "secrets",
   "status",
@@ -183,7 +186,7 @@ function collectCallerFileIndicators(indicators, files, publicPathSet, targetPre
 
 function collectCallerRuleIndicators(indicators, rules) {
   for (const rule of rules ?? []) {
-    addCandidate(indicators, rule?.context, { minLength: 3, allowGenericWord: true });
+    addCandidate(indicators, rule?.context, { minLength: 4 });
     if (!rule?.workflow) continue;
     addCandidate(indicators, rule.workflow, { minLength: 4, allowGenericWord: true });
     const stem = path.basename(rule.workflow).replace(/\.ya?ml$/iu, "");
@@ -191,7 +194,32 @@ function collectCallerRuleIndicators(indicators, rules) {
   }
 }
 
-function collectPrivateIndicators({
+const STATIC_PUBLIC_DESCRIPTION_PATTERNS = [
+  /^All private callers are compatible$/u,
+  /^\d+ private caller compatibility violations? detected; inspect private hub run logs$/u,
+  /^Private caller check failed before completing; inspect private hub run logs$/u,
+];
+
+function addWorkflowPathIndicators(indicators, workflowPath) {
+  addCandidate(indicators, workflowPath, { minLength: 4, allowGenericWord: true });
+  const base = path.basename(workflowPath);
+  const stem = base.replace(/\.ya?ml$/iu, "");
+  addCandidate(indicators, base, { minLength: 4 });
+  addCandidate(indicators, stem, { minLength: 4 });
+}
+
+function collectImmutableCallerIndicators(indicators, caller, publicPathSet) {
+  if (caller?.files instanceof Map) {
+    for (const filePath of caller.files.keys()) {
+      if (!publicPathSet.has(filePath)) addWorkflowPathIndicators(indicators, filePath);
+    }
+  }
+  for (const rule of caller?.rules ?? []) {
+    if (rule?.workflow) addWorkflowPathIndicators(indicators, rule.workflow);
+  }
+}
+
+function collectImmutablePrivateIndicators({
   callers = [],
   repositories = [],
   publicPaths = [],
@@ -200,7 +228,6 @@ function collectPrivateIndicators({
   const indicators = new Set();
   const publicPathSet = new Set(publicPaths);
   const targetShortName = repository.includes("/") ? repository.split("/")[1] : repository;
-  const targetPrefix = repository ? `${repository}/` : "";
 
   const addRepository = (fullName) => {
     addCandidate(indicators, fullName, { minLength: 3, allowGenericWord: true });
@@ -215,6 +242,24 @@ function collectPrivateIndicators({
   }
   for (const caller of callers) {
     if (caller?.repository) addRepository(caller.repository);
+    collectImmutableCallerIndicators(indicators, caller, publicPathSet);
+  }
+  return [...indicators].sort((a, b) => b.length - a.length || a.localeCompare(b));
+}
+
+function collectPrivateIndicators({
+  callers = [],
+  repositories = [],
+  publicPaths = [],
+  repository = "",
+} = {}) {
+  const indicators = new Set(
+    collectImmutablePrivateIndicators({ callers, repositories, publicPaths, repository }),
+  );
+  const publicPathSet = new Set(publicPaths);
+  const targetPrefix = repository ? `${repository}/` : "";
+
+  for (const caller of callers) {
     collectCallerFileIndicators(indicators, caller?.files, publicPathSet, targetPrefix);
     collectCallerRuleIndicators(indicators, caller?.rules);
   }
@@ -285,12 +330,18 @@ function filterConfiguredContextIndicator(indicators, configuredContext = "") {
   return indicators.filter((indicator) => String(indicator ?? "").toLowerCase() !== allowedContext);
 }
 
+function isStaticPublicDescription(description) {
+  const text = String(description ?? "");
+  return STATIC_PUBLIC_DESCRIPTION_PATTERNS.some((pattern) => pattern.test(text));
+}
+
 function postCommitStatus({
   repository,
   sha,
   payload,
   token = "",
   indicators = [],
+  immutableIndicators = [],
   configuredContext = "",
 }) {
   if (!REPO_PATTERN.test(String(repository ?? ""))) {
@@ -303,8 +354,13 @@ function postCommitStatus({
       "failed to post commit status because head commit SHA could not be resolved",
     );
   }
-  assertZeroPrivateLeak(payload?.description, indicators, "commit status description");
-  assertZeroPrivateLeak(payload?.state, indicators, "commit status state");
+  if (!isStaticPublicDescription(payload?.description)) {
+    assertZeroPrivateLeak(payload?.description, indicators, "commit status description");
+  }
+  if (payload?.state !== "success" && payload?.state !== "failure") {
+    assertZeroPrivateLeak(payload?.state, indicators, "commit status state");
+  }
+  assertZeroPrivateLeak(payload?.context, immutableIndicators, "commit status context");
   assertZeroPrivateLeak(
     payload?.context,
     filterConfiguredContextIndicator(indicators, configuredContext),
@@ -401,6 +457,7 @@ function run({ baseRef, headRef, repository, directory, repositories, token, det
       headSha,
       redactedFindings: [],
       privateIndicators: baseIndicators,
+      immutableIndicators: baseIndicators,
     };
   }
 
@@ -413,6 +470,12 @@ function run({ baseRef, headRef, repository, directory, repositories, token, det
     redactErrors: true,
   });
   const privateIndicators = collectPrivateIndicators({
+    callers,
+    repositories,
+    publicPaths: definitions,
+    repository,
+  });
+  const immutableIndicators = collectImmutablePrivateIndicators({
     callers,
     repositories,
     publicPaths: definitions,
@@ -438,10 +501,19 @@ function run({ baseRef, headRef, repository, directory, repositories, token, det
     headSha,
     redactedFindings,
     privateIndicators,
+    immutableIndicators,
   };
 }
 
-function reportStatusIfEnabled({ options, repository, headSha, payload, statusToken, indicators }) {
+function reportStatusIfEnabled({
+  options,
+  repository,
+  headSha,
+  payload,
+  statusToken,
+  indicators,
+  immutableIndicators = [],
+}) {
   if (!options.reportStatus) return true;
   try {
     postCommitStatus({
@@ -450,6 +522,7 @@ function reportStatusIfEnabled({ options, repository, headSha, payload, statusTo
       payload,
       token: statusToken,
       indicators,
+      immutableIndicators,
       configuredContext: options.statusContext,
     });
     report(
@@ -518,6 +591,7 @@ function main(argv, env = process.env) {
       }),
       statusToken,
       indicators: initialIndicators,
+      immutableIndicators: initialIndicators,
     });
     return 1;
   }
@@ -549,6 +623,7 @@ function main(argv, env = process.env) {
     }),
     statusToken,
     indicators: result.privateIndicators,
+    immutableIndicators: result.immutableIndicators,
   });
 
   return result.redactedFindings.length === 0 && statusPosted ? 0 : 1;

@@ -55,6 +55,14 @@ jobs:
           base-ref: ${{ inputs.base-ref }}
           head-ref: ${{ inputs.head-ref }}
           private-repositories: ${{ secrets.PRIVATE_CALLERS_REPOSITORIES }}
-          options-json: ${{ format('{{"report-status":{0},"status-context":{1}}}', toJSON(inputs.report-status), toJSON(inputs.status-context)) }}
+          options-json: ${{ format('{{"report-status":{0},"status-context":{1},"detail-file":{2}}}', toJSON(inputs.report-status), toJSON(inputs.status-context), toJSON(format('{0}/private-caller-details.json', runner.temp))) }}
           token: ${{ secrets.PRIVATE_CALLERS_TOKEN }}
           status-token: ${{ secrets.STATUS_TOKEN }}
+      - name: Upload private caller diagnostics artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: private-caller-details
+          path: ${{ runner.temp }}/private-caller-details.json
+          retention-days: 7
+          if-no-files-found: ignore

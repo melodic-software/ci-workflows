@@ -20,7 +20,18 @@ const functions = {
   success: () => true,
   failure: () => false,
 };
-const CONTEXTS = ["github", "inputs", "job", "jobs", "needs", "steps", "vars", "secrets", "env"];
+const CONTEXTS = [
+  "github",
+  "inputs",
+  "job",
+  "jobs",
+  "needs",
+  "runner",
+  "steps",
+  "vars",
+  "secrets",
+  "env",
+];
 const CONTEXT_PATH = new RegExp(
   String.raw`\b(${CONTEXTS.join("|")})((?:\.[A-Za-z_][\w-]*)+)`,
   "gu",

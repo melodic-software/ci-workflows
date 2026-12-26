@@ -13,7 +13,10 @@ on:
           `issue-labels`: comma-separated labels of the issues this workflow
           opens (default `recurring`). `output-mode`: `"digest"` (default) writes
           outside-line releases to the job summary without opening issues;
-          `"issue"` opens, updates, and closes per-group issues. Broken-run
+          `"issue"` opens, updates, and closes per-group issues. Callers with
+          pre-existing open outside-line issues must close them once by hand
+          when switching to `"digest"`, or set `output-mode` to `"issue"` to
+          keep managing those issues. Broken-run
           failures always stay issues. `report-failure`: open, update and close
           those issues (default true).
         type: string
