@@ -1,12 +1,11 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
 
 import {
-  DEFAULT_PREVIEW_LIFECYCLE,
   PREVIEW_MARKER_PREFIX,
-  type PreviewLifecycle,
   type PreviewMarkerPayload,
   validatePreviewUrl,
 } from "./preview-contract.ts";
+import { DEFAULT_PREVIEW_LIFECYCLE, type PreviewLifecycle } from "./preview-providers.ts";
 
 export const PREVIEW_LIFECYCLE_RETENTION_NOTES: Readonly<Record<PreviewLifecycle, string>> =
   Object.freeze({

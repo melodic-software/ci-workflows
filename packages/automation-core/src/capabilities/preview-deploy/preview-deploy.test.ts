@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  DEFAULT_FRIENDS_PREVIEW_PROJECT,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
   evaluateProviderReadiness,
   formatPreviewMarker,
   formatPreviewProjectKeyMarker,
   isSharedEphemeralPreviewProject,
   listPreviewProviders,
+  PREVIEW_ACCESS_TIERS,
   PREVIEW_LIFECYCLE_RETENTION_NOTES,
   PREVIEW_LIFECYCLES,
   parsePreviewLifecycle,
@@ -135,15 +136,20 @@ describe("preview-deploy capability seam", () => {
 
   it("enforces fail-closed persistent lifecycle invariants and shared ephemeral pool guards", () => {
     assert.deepEqual(PREVIEW_LIFECYCLES, ["ephemeral", "persistent"]);
+    assert.deepEqual(PREVIEW_ACCESS_TIERS, ["public", "shared", "private"]);
     assert.deepEqual(SHARED_EPHEMERAL_PREVIEW_PROJECTS, [
       DEFAULT_PUBLIC_PREVIEW_PROJECT,
+      DEFAULT_SHARED_PREVIEW_PROJECT,
       DEFAULT_PRIVATE_PREVIEW_PROJECT,
-      DEFAULT_FRIENDS_PREVIEW_PROJECT,
     ]);
     assert.equal(parsePreviewLifecycle(undefined).value, "ephemeral");
     assert.equal(parsePreviewLifecycle("persistent").value, "persistent");
     assert.equal(parsePreviewLifecycle("bogus").ok, false);
-    assert.equal(isSharedEphemeralPreviewProject("Melodic-Previews-Friends"), true);
+    assert.equal(isSharedEphemeralPreviewProject("Melodic-Previews-Shared"), true);
+    assert.equal(
+      isSharedEphemeralPreviewProject("custom-shared-pool", ["custom-shared-pool"]),
+      true,
+    );
     assert.equal(isSharedEphemeralPreviewProject("my-dedicated-site"), false);
 
     const dedicated = validatePreviewInput({
@@ -188,6 +194,17 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(withAlias.ok, false);
     assert.match(withAlias.errors.join("; "), /preview-alias is not supported/u);
+
+    for (const prEvent of ["pull_request", "pull_request_target"]) {
+      const prBlocked = validatePreviewInput({
+        lifecycle: "persistent",
+        projectName: "my-dedicated-site",
+        commitSha: sampleSha,
+        eventName: prEvent,
+      });
+      assert.equal(prBlocked.ok, false);
+      assert.match(prBlocked.errors.join("; "), /not permitted on/u);
+    }
   });
 
   it("resolves cloudflare-workers-assets and reports skipped-unconfigured when secrets are absent", () => {

@@ -4,13 +4,15 @@ import {
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  isDisallowedPersistentEvent,
   isSharedEphemeralPreviewProject,
+  PREVIEW_LIFECYCLES,
+  type PreviewLifecycle,
+  parsePreviewLifecycle,
 } from "./preview-providers.ts";
 
 export const PREVIEW_MARKER_PREFIX = "<!-- automation-preview:v1";
 export const PREVIEW_RESULT_SCHEMA_VERSION = 1 as const;
-export const DEFAULT_PREVIEW_LIFECYCLE = "ephemeral" as const;
-export const PREVIEW_LIFECYCLES = Object.freeze(["ephemeral", "persistent"] as const);
 
 const PROVIDER_SLUG_RE = /^[a-z][a-z0-9-]{1,39}$/u;
 const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{0,53}$/u;
@@ -20,7 +22,6 @@ const DNS_LABEL_MAX = 63;
 
 export type PreviewDeployOutcome = "deployed" | "skipped-unconfigured" | "failed";
 export type PreviewRepoVisibility = "public" | "private" | "internal" | "unknown";
-export type PreviewLifecycle = (typeof PREVIEW_LIFECYCLES)[number];
 
 export interface PreviewDeployRawInput {
   readonly provider?: string | undefined;
@@ -32,6 +33,7 @@ export interface PreviewDeployRawInput {
   readonly previewAlias?: string | undefined;
   readonly repository?: string | undefined;
   readonly repositoryVisibility?: string | undefined;
+  readonly eventName?: string | undefined;
 }
 
 export interface PreviewDeployPlan {
@@ -210,20 +212,6 @@ export function resolvePreviewAlias(options: {
   return { value: fitDnsAliasWithRepoTag(namespaced, repoTag, maxAliasLen), error: null };
 }
 
-export function parsePreviewLifecycle(raw: string | undefined): {
-  readonly ok: boolean;
-  readonly value: PreviewLifecycle;
-} {
-  const cleaned = normalizeSlugField(raw);
-  if (cleaned === "" || cleaned === "ephemeral") {
-    return { ok: true, value: "ephemeral" };
-  }
-  if (cleaned === "persistent") {
-    return { ok: true, value: "persistent" };
-  }
-  return { ok: false, value: DEFAULT_PREVIEW_LIFECYCLE };
-}
-
 function resolveProjectAndAliasForLifecycle(options: {
   readonly lifecycle: PreviewLifecycle;
   readonly rawProject: string;
@@ -232,6 +220,7 @@ function resolveProjectAndAliasForLifecycle(options: {
   readonly repository: string | undefined;
   readonly targetNumber: number | null;
   readonly commitSha: string;
+  readonly eventName: string;
 }): {
   readonly projectName: string;
   readonly previewAlias: string;
@@ -239,6 +228,9 @@ function resolveProjectAndAliasForLifecycle(options: {
 } {
   const errors: string[] = [];
   if (options.lifecycle === "persistent") {
+    if (isDisallowedPersistentEvent(options.eventName)) {
+      errors.push(`lifecycle "persistent" is not permitted on "${options.eventName}" events`);
+    }
     if (options.rawProject === "") {
       errors.push('lifecycle "persistent" requires an explicit dedicated project-name');
     } else if (!PROJECT_NAME_RE.test(options.rawProject)) {
@@ -278,7 +270,7 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     errors.push(`provider "${provider}" must be a lower-case kebab slug`);
   }
 
-  const lifecycleCheck = parsePreviewLifecycle(input.lifecycle);
+  const lifecycleCheck = parsePreviewLifecycle(stripBiDiControlChars(input.lifecycle ?? ""));
   if (!lifecycleCheck.ok) {
     errors.push(
       `lifecycle "${normalizeSlugField(input.lifecycle)}" must be one of: ${PREVIEW_LIFECYCLES.join(", ")}`,
@@ -311,6 +303,7 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     repository: input.repository,
     targetNumber: targetCheck.value,
     commitSha: COMMIT_SHA_RE.test(commitSha) ? commitSha : "abcdef0",
+    eventName: normalizeSlugField(input.eventName),
   });
   errors.push(...targetResolution.errors);
 

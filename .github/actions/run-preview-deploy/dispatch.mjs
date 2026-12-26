@@ -39,6 +39,7 @@ const ADAPTER_REGISTRY = Object.freeze({
       projectName: plan.projectName,
       previewAlias: plan.previewAlias,
       lifecycle: plan.lifecycle,
+      eventName: envStr(env, "GITHUB_EVENT_NAME"),
       buildDir,
       workspaceDir,
       commitSha: plan.commitSha,
@@ -101,6 +102,7 @@ function resolveValidatedPlan(env) {
     previewAlias: envStr(env, "PREVIEW_ALIAS") || String(opts["preview-alias"] ?? ""),
     repository: envStr(env, "GITHUB_REPOSITORY"),
     repositoryVisibility: envStr(env, "PREVIEW_REPO_VISIBILITY"),
+    eventName: envStr(env, "GITHUB_EVENT_NAME"),
   });
   if (!validation.ok || !validation.plan) {
     throw new Error(`Invalid preview-deploy input: ${validation.errors.join("; ")}`);

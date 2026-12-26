@@ -3,6 +3,7 @@ import process from "node:process";
 import {
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  isDisallowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   parsePreviewLifecycle,
   validatePreviewUrl,
@@ -52,17 +53,13 @@ async function fetchCloudflareJson({
 }) {
   const res = await fetchImpl(url, {
     method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      ...headers,
-    },
+    headers: { authorization: `Bearer ${token}`, ...headers },
     ...(body === undefined ? {} : { body }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  const text = await res.text();
   let parsed = null;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(await res.text());
   } catch {
     parsed = null;
   }
@@ -104,6 +101,21 @@ async function uploadAssetBuckets({ accountBase, uploadJwt, buckets, filesByHash
     throw new Error("Workers asset upload completed without returning a completion jwt");
   }
   return completionJwt;
+}
+
+async function assertScriptSubdomainEnabled({ scriptBase, projectName, apiToken, fetchImpl }) {
+  const result = await fetchCloudflareJson({
+    url: `${scriptBase}/subdomain`,
+    method: "GET",
+    token: apiToken,
+    fetchImpl,
+  });
+  const isEnabled = typeof result?.enabled === "boolean" && result.enabled;
+  if (!isEnabled) {
+    throw new Error(
+      `Cloudflare Workers workers.dev route is disabled on Worker "${projectName}"; enable its workers.dev subdomain before running a persistent deploy`,
+    );
+  }
 }
 
 async function resolveAccountSubdomain({ accountBase, apiToken, fetchImpl }) {
@@ -216,7 +228,7 @@ async function createWorkersDeployment({
   return deploymentId;
 }
 
-function assertSafeDeployTarget({ lifecycle, projectName, repositoryVisibility }) {
+function assertSafeDeployTarget({ lifecycle, projectName, repositoryVisibility, eventName = "" }) {
   const lifecycleCheck = parsePreviewLifecycle(lifecycle);
   if (!lifecycleCheck.ok) {
     throw new Error(`Unsupported preview lifecycle "${lifecycle}"`);
@@ -226,6 +238,11 @@ function assertSafeDeployTarget({ lifecycle, projectName, repositoryVisibility }
     .trim()
     .toLowerCase();
   if (resolvedLifecycle === "persistent") {
+    if (isDisallowedPersistentEvent(eventName)) {
+      throw new Error(
+        `Refusing persistent deploy on "${eventName}" event; use workflow_dispatch or push on a trusted ref`,
+      );
+    }
     if (!normalizedProject) {
       throw new Error("Refusing persistent deploy without an explicit dedicated project-name");
     }
@@ -261,6 +278,7 @@ export async function deployCloudflareWorkersAssets({
   projectName,
   previewAlias,
   lifecycle = DEFAULT_PREVIEW_LIFECYCLE,
+  eventName = "",
   buildDir,
   workspaceDir = process.cwd(),
   commitSha,
@@ -281,6 +299,7 @@ export async function deployCloudflareWorkersAssets({
     lifecycle,
     projectName,
     repositoryVisibility,
+    eventName,
   });
   const allFiles = collectStaticFiles(buildDir, workspaceDir);
   const { assets, controlConfigs } = partitionWorkersAssets(allFiles);
@@ -297,6 +316,19 @@ export async function deployCloudflareWorkersAssets({
   const apiBase = apiBaseUrl.replace(/\/+$/u, "");
   const accountBase = `${apiBase}/accounts/${encodeURIComponent(accountId)}`;
   const scriptBase = `${accountBase}/workers/scripts/${encodeURIComponent(projectName)}`;
+
+  if (resolvedLifecycle === "persistent") {
+    await assertScriptSubdomainEnabled({ scriptBase, projectName, apiToken, fetchImpl });
+  }
+  const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
+  const rawUrl =
+    resolvedLifecycle === "persistent"
+      ? `https://${projectName}.${subdomain}.workers.dev/`
+      : `https://${previewAlias}-${projectName}.${subdomain}.workers.dev/`;
+  const urlCheck = validatePreviewUrl(rawUrl, allowedHostSuffixes, minHostnameLabels);
+  if (!urlCheck.ok) {
+    throw new Error(`Constructed Workers preview URL is invalid: ${urlCheck.error}`);
+  }
 
   const session = await fetchCloudflareJson({
     url: `${scriptBase}/assets-upload-session`,
@@ -352,16 +384,6 @@ export async function deployCloudflareWorkersAssets({
           fetchImpl,
         })
       : versionId;
-
-  const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
-  const rawUrl =
-    resolvedLifecycle === "persistent"
-      ? `https://${projectName}.${subdomain}.workers.dev/`
-      : `https://${previewAlias}-${projectName}.${subdomain}.workers.dev/`;
-  const urlCheck = validatePreviewUrl(rawUrl, allowedHostSuffixes, minHostnameLabels);
-  if (!urlCheck.ok) {
-    throw new Error(`Constructed Workers preview URL is invalid: ${urlCheck.error}`);
-  }
 
   return {
     previewUrl: urlCheck.url,
