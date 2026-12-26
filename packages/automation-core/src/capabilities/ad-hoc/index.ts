@@ -32,6 +32,20 @@ export {
   type ParsedPatchPaths,
 } from "./ad-hoc-patch.ts";
 export {
+  ALLOWED_PREFETCH_HOSTS,
+  type AutomationContextManifest,
+  buildContextManifest,
+  formatUntrustedPrefetchedDocument,
+  MAX_CONTEXT_REPOS,
+  MAX_PREFETCH_BYTES,
+  MAX_PREFETCH_URLS,
+  parseContextRepos,
+  parsePrefetchUrls,
+  prefetchFilenameForUrl,
+  type StagedContextRepoRecord,
+  type StagedPrefetchRecord,
+} from "./ad-hoc-prefetch.ts";
+export {
   type AdHocEvaluation,
   type AdHocFinding,
   type AdHocPushStatus,

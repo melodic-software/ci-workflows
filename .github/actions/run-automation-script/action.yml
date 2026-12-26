@@ -168,6 +168,9 @@ outputs:
   should-normalize:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}
+  patch-kind:
+    description: Exported patch classification (`final` or `checkpoint`), or empty.
+    value: ${{ steps.bash.outputs.patch-kind }}
   pivot:
     description: "`true` when an existing-fix pivot was detected."
     value: ${{ steps.js.outputs.pivot }}

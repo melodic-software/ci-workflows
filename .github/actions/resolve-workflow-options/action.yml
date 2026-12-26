@@ -292,9 +292,18 @@ outputs:
   partitions-artifact:
     description: Resolved `partitions-artifact` option.
     value: ${{ steps.resolve.outputs.partitions-artifact }}
+  patch-artifact:
+    description: Resolved `patch-artifact` option.
+    value: ${{ steps.resolve.outputs.patch-artifact }}
+  patch-kind:
+    description: Resolved `patch-kind` option.
+    value: ${{ steps.resolve.outputs.patch-kind }}
   patch-name:
     description: Resolved `patch-name` option.
     value: ${{ steps.resolve.outputs.patch-name }}
+  prior-patch-artifact:
+    description: Resolved `prior-patch-artifact` option.
+    value: ${{ steps.resolve.outputs.prior-patch-artifact }}
   permission-mode:
     description: Resolved `permission-mode` option.
     value: ${{ steps.resolve.outputs.permission-mode }}

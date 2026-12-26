@@ -88,6 +88,6 @@ runs:
       with:
         path: ${{ inputs.patch-artifact-path }}
         archive: false
-        retention-days: 1
+        retention-days: 3
         if-no-files-found: error
         overwrite: false

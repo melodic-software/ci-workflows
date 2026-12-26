@@ -77,6 +77,9 @@ on:
       patch-artifact:
         description: Artifact name holding exported git patch, or empty.
         value: ${{ jobs.run-agent.outputs.patch-artifact }}
+      patch-kind:
+        description: Exported patch classification (`final` or `checkpoint`), or empty.
+        value: ${{ jobs.run-agent.outputs.patch-kind }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-agent.outputs.traceparent }}
@@ -109,6 +112,7 @@ jobs:
       execution-file-clean: ${{ steps.normalize.outputs.execution-file-clean }}
       structured-output-artifact: ${{ steps.publish-output.outputs.artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
+      patch-kind: ${{ steps.export-patch.outputs.patch-kind }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
     steps:
@@ -172,6 +176,25 @@ jobs:
         run: |
           set -euo pipefail
           [[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/
+
+      - name: Download prior checkpoint patch
+        if: ${{ steps.opts.outputs.prior-patch-artifact != '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.opts.outputs.prior-patch-artifact }}
+          path: ${{ runner.temp }}/prior-patch
+
+      - name: Apply prior checkpoint patch
+        if: ${{ steps.opts.outputs.prior-patch-artifact != '' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PATCH_DIR: ${{ runner.temp }}/prior-patch
+          PATCH_NAME: ${{ steps.opts.outputs.prior-patch-artifact }}
+          FALLBACK_REASON: ${{ inputs.fallback-reason }}
+        with:
+          runner: bash
+          script: agent-stage-apply-prior-patch.sh
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -281,13 +304,14 @@ jobs:
 
       - name: Export workspace patch
         id: export-patch
-        if: ${{ steps.opts.outputs.export-patch == 'true' && steps.normalize.outputs.outcome == 'success' && steps.normalize.outputs.execution-file-clean == 'true' }}
+        if: ${{ always() && !cancelled() && steps.opts.outputs.export-patch == 'true' && steps.normalize.outputs.execution-file-clean == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
           LEG_ID: ${{ inputs.leg-id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
+          STAGE_OUTCOME: ${{ steps.normalize.outputs.outcome }}
         with:
           runner: bash
           script: agent-stage-export-patch.sh

@@ -34,8 +34,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying security and mint options (`require-broker`,
-      `existing-token`, `release`, `effect`, `contents`, `pull-requests`,
-      `issues`, `actions`, `actions-variables`, `kill-switch-ok`,
+      `existing-token`, `release`, `repository-ids`, `effect`, `contents`,
+      `pull-requests`, `issues`, `actions`, `actions-variables`, `kill-switch-ok`,
       `verify-grant`, `require-mint-id`).
     required: false
     default: '{}'

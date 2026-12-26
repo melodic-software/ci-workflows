@@ -107,6 +107,8 @@ jobs:
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
       exclude-paths: ${{ steps.prepare.outputs.exclude-paths || '[]' }}
+      context-repos: ${{ steps.prepare.outputs.context-repos || '[]' }}
+      context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -199,10 +201,74 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+  stage-context-repos:
+    name: Stage Cross-Repo Context
+    needs: resolve-ad-hoc
+    if: >-
+      ${{ needs.resolve-ad-hoc.outputs.should-run == 'true'
+      && needs.resolve-ad-hoc.outputs.context-repos != '[]' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
+    steps:
+      - name: Download base ad-hoc context artifact
+        if: ${{ needs.resolve-ad-hoc.outputs.context-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
+          path: ${{ runner.temp }}/ad-hoc-context-enriched
+
+      - name: Mint OIDC cross-repo read token
+        id: mint
+        if: ${{ needs.resolve-ad-hoc.outputs.broker-url != '' && needs.resolve-ad-hoc.outputs.broker-audience != '' && needs.resolve-ad-hoc.outputs.context-repo-ids != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.resolve-ad-hoc.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-ad-hoc.outputs.broker-audience }}
+          lane: ad-hoc-agent
+          activity: cross-repo-read
+          options-json: ${{ format('{{"repository-ids":{0}}}', toJSON(needs.resolve-ad-hoc.outputs.context-repo-ids)) }}
+
+      - name: Clone read-only context repositories into .automation-context/repos
+        id: stage
+        uses: $/.github/actions/run-ad-hoc-agent-ops
+        env:
+          CONTEXT_REPOS: ${{ needs.resolve-ad-hoc.outputs.context-repos }}
+          CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context-enriched
+          TARGET_ARTIFACT_NAME: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}-repos
+        with:
+          operation: stage-repos
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+
+      - name: Revoke cross-repo read token before agent execution
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+      - name: Upload enriched ad-hoc context artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ steps.stage.outputs.context-dir }}
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
   run-ad-hoc-agent:
     name: Run Ad-Hoc Agent
-    needs: resolve-ad-hoc
-    if: ${{ needs.resolve-ad-hoc.outputs.should-run == 'true' }}
+    needs: [resolve-ad-hoc, stage-context-repos]
+    if: >-
+      ${{ always() && !cancelled()
+      && needs.resolve-ad-hoc.outputs.should-run == 'true'
+      && (needs.stage-context-repos.result == 'success' || needs.stage-context-repos.result == 'skipped') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -210,7 +276,7 @@ jobs:
       stage: ${{ needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && '"Read\nGrep\nGlob\nEdit\nWrite\nBash"' || '"Read\nGrep\nGlob"', toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false', toJSON(needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'acceptEdits' || 'dontAsk'), needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && '"Read\nGrep\nGlob\nEdit\nWrite\nBash"' || '"Read\nGrep\nGlob"', toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -388,7 +454,7 @@ jobs:
         with:
           name: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           path: ${{ steps.publish.outputs.report-dir }}
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: error
           overwrite: false
 

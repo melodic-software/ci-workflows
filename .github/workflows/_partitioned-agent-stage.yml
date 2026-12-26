@@ -52,6 +52,9 @@ on:
       patch-artifact:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || jobs.run-primary.outputs.patch-artifact }}
+      patch-kind:
+        description: Exported patch classification (`final` or `checkpoint`) from the winning unit.
+        value: ${{ jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind }}
       has-structured-success:
         description: "`true` when a structured output artifact was produced with a successful outcome."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome) == 'success' }}
@@ -163,7 +166,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
-      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
+      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

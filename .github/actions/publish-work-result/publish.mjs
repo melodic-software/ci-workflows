@@ -3,9 +3,11 @@ import path from "node:path";
 import process from "node:process";
 
 import {
+  buildCheckpointComment,
   buildFailureComment,
   buildIssueOutcomeComment,
   buildRunUrl,
+  CHECKPOINT_COMMENT_MARKER,
   HOLD_WORK_STATUS_OPTION,
   INFRA_ESCALATED_COOLDOWN_MS,
   INFRA_ESCALATION_ATTEMPT_THRESHOLD,
@@ -144,6 +146,8 @@ function resolvePublishEnv(rawEnv) {
     ["resolve-failure-class", "RESOLVE_FAILURE_CLASS"],
     ["push-work-result", "PUSH_WORK_RESULT"],
     ["push-rejected-reason", "PUSH_REJECTED_REASON"],
+    ["patch-kind", "PATCH_KIND"],
+    ["patch-artifact", "PATCH_ARTIFACT"],
   ];
   for (const [optKey, envKey] of map) {
     if (
@@ -156,6 +160,42 @@ function resolvePublishEnv(rawEnv) {
     }
   }
   return merged;
+}
+
+async function upsertCheckpointComment({ issueClient, context, issueNumber, env, failureClass }) {
+  const body = buildCheckpointComment({
+    branch: env.BRANCH || "",
+    patchArtifact: env.PATCH_ARTIFACT || "",
+    failureClass,
+    runId: context?.runId || "",
+    runUrl: buildRunUrl(context),
+    pushed: env.PUSHED === "true",
+  });
+  const { isTrustedAutomationBotComment, listIssueComments } = await import(
+    "#automation-core/code-hosting"
+  );
+  const comments = await listIssueComments({
+    github: issueClient,
+    repo: context.repo,
+    issueNumber,
+  });
+  const existing = comments.find(
+    (c) =>
+      isTrustedAutomationBotComment(c) && String(c.body || "").includes(CHECKPOINT_COMMENT_MARKER),
+  );
+  if (existing && typeof issueClient.rest?.issues?.updateComment === "function") {
+    await issueClient.rest.issues.updateComment({
+      ...context.repo,
+      comment_id: existing.id,
+      body,
+    });
+    return;
+  }
+  await issueClient.rest.issues.createComment({
+    ...context.repo,
+    issue_number: issueNumber,
+    body,
+  });
 }
 
 export async function publishWork({
@@ -294,6 +334,19 @@ export async function publishWork({
       failureClass,
       nowMs: now(),
     });
+    if (
+      !pushWorkFailed &&
+      String(env.PATCH_KIND || "").trim() === "checkpoint" &&
+      (env.PUSHED === "true" || Boolean(env.PATCH_ARTIFACT))
+    ) {
+      await upsertCheckpointComment({
+        issueClient,
+        context,
+        issueNumber,
+        env,
+        failureClass,
+      });
+    }
     status = recorded.status;
     summary = recorded.summary;
     issueAction = recorded.issueAction;

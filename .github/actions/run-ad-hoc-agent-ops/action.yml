@@ -6,19 +6,19 @@ description: >-
 
 inputs:
   operation:
-    description: Operation to run (`prepare`, `evaluate`, or `publish`).
+    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
     required: true
   github-token:
     description: Scoped GitHub token for API reads or draft PR publication.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   should-run:
-    description: '`true` when context validation and open-PR caps permit execution.'
+    description: "`true` when context validation and open-PR caps permit execution."
     value: ${{ steps.run.outputs.should-run }}
   can-publish:
-    description: '`true` when mode=draft-pr, context is runnable, and broker coordinates are configured.'
+    description: "`true` when mode=draft-pr, context is runnable, and broker coordinates are configured."
     value: ${{ steps.run.outputs.can-publish }}
   skip-reason:
     description: Machine-readable skip or validation failure reason, or empty.
@@ -41,6 +41,12 @@ outputs:
   exclude-paths:
     description: JSON array of validated relative exclude_paths globs.
     value: ${{ steps.run.outputs.exclude-paths }}
+  context-repos:
+    description: JSON array of validated same-owner context_repos slugs.
+    value: ${{ steps.run.outputs.context-repos }}
+  context-repo-ids:
+    description: Comma-separated positive integer repository IDs for cross-repo-read token minting.
+    value: ${{ steps.run.outputs.context-repo-ids }}
   context-dir:
     description: Local directory containing staged `.automation-context` files.
     value: ${{ steps.run.outputs.context-dir }}
@@ -54,7 +60,7 @@ outputs:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
   should-publish:
-    description: '`true` when mode=draft-pr and verified patch passes all policy and benchmark gates.'
+    description: "`true` when mode=draft-pr and verified patch passes all policy and benchmark gates."
     value: ${{ steps.run.outputs.should-publish }}
   publish-blocked-reason:
     description: Reason draft PR publication was blocked, or empty.

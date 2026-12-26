@@ -4,12 +4,17 @@ import process from "node:process";
 
 import { runPrepare } from "./prepare.mjs";
 import { runPublish } from "./publish.mjs";
+import { runStageRepos } from "./stage-repos.mjs";
 
 const operation = (process.env.AD_HOC_OPERATION ?? "").trim();
 
 async function main() {
   if (operation === "prepare") {
     await runPrepare();
+    return;
+  }
+  if (operation === "stage-repos") {
+    await runStageRepos();
     return;
   }
   if (operation === "evaluate" || operation === "publish") {
