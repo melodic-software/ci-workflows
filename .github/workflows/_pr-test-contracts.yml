@@ -252,6 +252,8 @@ jobs:
         uses: $/.github/actions/setup-uv
         with:
           python-version: '3.14.11'
+      - name: Install pinned ShellCheck for action tests
+        run: node .github/scripts/install-pinned-shellcheck.mjs
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install bubblewrap for the agent sandbox tests
