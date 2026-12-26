@@ -1,0 +1,108 @@
+import { mergeAgentUsage } from "../../stream-metadata.ts";
+import { asRecord, type MutableParseState, pushEvent } from "../../stream-state.ts";
+
+function asNonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+function recordCodexUsage(state: MutableParseState, rawUsage: unknown): void {
+  const usage = asRecord(rawUsage);
+  if (usage === null) {
+    return;
+  }
+  const inputTokens = typeof usage.input_tokens === "number" ? usage.input_tokens : 0;
+  const cachedTokens =
+    typeof usage.cached_input_tokens === "number" ? usage.cached_input_tokens : 0;
+  const outputTokens = typeof usage.output_tokens === "number" ? usage.output_tokens : 0;
+  const reasoningTokens =
+    typeof usage.reasoning_output_tokens === "number" ? usage.reasoning_output_tokens : 0;
+  state.usage = mergeAgentUsage(state.usage, {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: cachedTokens,
+    reasoningTokens,
+  });
+}
+
+function handleCodexItemCompleted(state: MutableParseState, obj: Record<string, unknown>): void {
+  const item = asRecord(obj.item);
+  if (item === null) {
+    return;
+  }
+  const itemType = asNonEmptyString(item.type);
+  const text = asNonEmptyString(item.text);
+  if (itemType === "agent_message" && text !== undefined) {
+    state.textChunks.push(text);
+    pushEvent(state, { kind: "turn.assistant", role: "assistant", text });
+    return;
+  }
+  if (itemType === "command_execution") {
+    const command = asNonEmptyString(item.command) ?? "shell";
+    const output = asNonEmptyString(item.aggregated_output);
+    pushEvent(state, {
+      kind: "tool.result",
+      role: "tool",
+      toolName: command,
+      ...(output === undefined ? {} : { text: output }),
+    });
+    return;
+  }
+  if (itemType === "error") {
+    const message = asNonEmptyString(item.message) ?? text ?? "codex item error";
+    state.problems.push(message);
+    pushEvent(state, { kind: "error", isError: true, text: message });
+  }
+}
+
+function handleCodexTurnCompleted(state: MutableParseState, obj: Record<string, unknown>): void {
+  state.turnsUsed += 1;
+  recordCodexUsage(state, obj.usage);
+  const model = asNonEmptyString(obj.model);
+  if (model !== undefined) {
+    state.modelsUsed.add(model);
+  }
+  pushEvent(state, { kind: "session.result", turn: state.turnsUsed });
+}
+
+function handleCodexFailure(state: MutableParseState, obj: Record<string, unknown>): void {
+  const errorRec = asRecord(obj.error);
+  const message =
+    asNonEmptyString(errorRec?.message) ?? asNonEmptyString(obj.message) ?? "codex execution error";
+  state.problems.push(message);
+  const status = errorRec?.status ?? obj.status;
+  if (typeof status === "number" && Number.isInteger(status)) {
+    state.apiErrorStatus = status;
+  }
+  if (status === 429 || /rate[_ ]limit/iu.test(message)) {
+    state.limitRejected = true;
+  }
+  pushEvent(state, { kind: "error", isError: true, text: message });
+}
+
+export function handleCodexEvent(state: MutableParseState, obj: Record<string, unknown>): void {
+  const eventType = asNonEmptyString(obj.type);
+  const model = asNonEmptyString(obj.model);
+  if (model !== undefined) {
+    state.modelsUsed.add(model);
+  }
+  switch (eventType) {
+    case "thread.started":
+      pushEvent(state, { kind: "session.start", role: "system", text: "thread.started" });
+      return;
+    case "turn.started":
+      pushEvent(state, { kind: "log", role: "system", text: "turn.started" });
+      return;
+    case "item.completed":
+      handleCodexItemCompleted(state, obj);
+      return;
+    case "turn.completed":
+      handleCodexTurnCompleted(state, obj);
+      return;
+    case "turn.failed":
+    case "error":
+      handleCodexFailure(state, obj);
+      return;
+    default:
+      pushEvent(state, { kind: "log", text: eventType ?? "codex-event" });
+  }
+}

@@ -109,8 +109,24 @@ const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
   [529, "overloaded"],
 ]);
 
+export interface HarnessFailureClassificationPolicy {
+  readonly suppressTextMatchForAuthAndMaxTurns: boolean;
+  readonly preferProblemsWhenApiErrorPresent: boolean;
+}
+
+const DEFAULT_HARNESS_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
+  suppressTextMatchForAuthAndMaxTurns: false,
+  preferProblemsWhenApiErrorPresent: false,
+});
+
+const CLAUDE_CODE_COMPAT_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
+  suppressTextMatchForAuthAndMaxTurns: true,
+  preferProblemsWhenApiErrorPresent: true,
+});
+
 interface HarnessReport {
   readonly harness?: HarnessId | undefined;
+  readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
   readonly stderr?: string | undefined;
   readonly harnessProblems?: readonly string[] | undefined;
   readonly apiErrorStatus?: number | undefined;
@@ -118,14 +134,27 @@ interface HarnessReport {
   readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 
+function resolveFailurePolicy(report: HarnessReport): HarnessFailureClassificationPolicy {
+  if (report.failureClassificationPolicy !== undefined) {
+    return report.failureClassificationPolicy;
+  }
+  return report.harness === "claude-code"
+    ? CLAUDE_CODE_COMPAT_FAILURE_POLICY
+    : DEFAULT_HARNESS_FAILURE_POLICY;
+}
+
 function textNaming(failureClass: FailureClass, report: HarnessReport): string {
   const stderr = report.stderr ?? "";
   const problems = (report.harnessProblems ?? []).join("\n");
-  if (
-    report.harness === "claude-code" &&
-    (failureClass === "max-turns" || handoffReasonForFailureClass(failureClass) !== undefined)
-  ) {
-    if (failureClass === "auth" || failureClass === "max-turns") return "";
+  const policy = resolveFailurePolicy(report);
+  const isTurnOrHandoff =
+    failureClass === "max-turns" || handoffReasonForFailureClass(failureClass) !== undefined;
+  if (isTurnOrHandoff && policy.suppressTextMatchForAuthAndMaxTurns) {
+    if (failureClass === "auth" || failureClass === "max-turns") {
+      return "";
+    }
+  }
+  if (isTurnOrHandoff && policy.preferProblemsWhenApiErrorPresent) {
     return report.apiErrorStatus === undefined ? stderr : problems;
   }
   return `${stderr}\n${problems}`;

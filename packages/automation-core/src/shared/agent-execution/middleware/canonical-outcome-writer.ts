@@ -80,6 +80,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
       harness: ctx.prepared.harness,
+      failureClassificationPolicy: ctx.driver?.failureClassificationPolicy,
       exitCode: resp.exitCode,
       stderr: resp.stderr,
       timedOut: resp.timedOut,
@@ -229,39 +230,12 @@ export function updateRunResult(
   writeOutputArtifact(ctx.outputDir, "run-result.v1.json", JSON.stringify(ctx.runResult, null, 2));
 }
 
-export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next) => {
-  await next();
-
-  const stdout = ctx.transportResponse?.stdout ?? "";
-  const transcriptPath = writeOutputArtifact(ctx.outputDir, "transcript.jsonl", stdout);
-
-  const canonicalText = formatCanonicalTranscriptJsonl(ctx.parsedStream?.canonicalEvents ?? []);
-  const canonicalTranscriptPath = writeOutputArtifact(
-    ctx.outputDir,
-    "canonical-transcript.v1.jsonl",
-    canonicalText,
-  );
-
-  const verdict = resolveFailureClassification(ctx);
-  ctx.classifiedFailure = verdict.classified;
-  const passDropped = verdict.status !== "pass" && holdsReviewPass(ctx);
-
-  let structuredOutputPath: string | undefined;
-  const scrubbedOutput =
-    ctx.validatedStructuredOutput !== undefined && !passDropped
-      ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
-      : undefined;
-  if (scrubbedOutput !== undefined) {
-    structuredOutputPath = writeOutputArtifact(
-      ctx.outputDir,
-      "structured-output.json",
-      JSON.stringify(scrubbedOutput, null, 2),
-    );
-  }
-
-  const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
-  const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
-  const mergedRawProblems = [
+function collectScrubbedProblems(
+  ctx: ExecutionContext,
+  passDropped: boolean,
+  scrubbedOutput: unknown,
+): readonly string[] {
+  const merged = [
     ...(ctx.transportResponse?.outputCut
       ? ["the harness output passed the size cap and was cut"]
       : []),
@@ -274,33 +248,92 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next)
     ...zeroTurnExitProblems(ctx),
     ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),
   ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
-  const rawProblems = [...new Set(mergedRawProblems)];
+  return Object.freeze([...new Set(merged)]);
+}
 
-  const handoffReason = verdict.classified?.handoffReason;
+function buildCanonicalAgentOutcome(params: {
+  readonly ctx: ExecutionContext;
+  readonly transcriptPath: string;
+  readonly canonicalTranscriptPath: string;
+  readonly structuredOutputPath: string | undefined;
+  readonly scrubbedOutput: unknown;
+  readonly rawProblems: readonly string[];
+  readonly classified: ClassifiedExecutionFailure | undefined;
+}): AgentOutcome {
+  const { ctx, scrubbedOutput, rawProblems, classified } = params;
+  const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
+  const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
+  const handoffReason = classified?.handoffReason;
+  const modelsUsed = ctx.parsedStream?.modelsUsed;
 
-  const outcome: AgentOutcome = Object.freeze({
-    transcriptPath,
-    canonicalTranscriptPath,
-    ...(structuredOutputPath === undefined ? {} : { structuredOutputPath }),
+  return Object.freeze({
+    transcriptPath: params.transcriptPath,
+    canonicalTranscriptPath: params.canonicalTranscriptPath,
+    ...(params.structuredOutputPath === undefined
+      ? {}
+      : { structuredOutputPath: params.structuredOutputPath }),
     ...(scrubbedOutput === undefined ? {} : { structuredOutput: scrubbedOutput }),
     ...(ctx.patchPath === undefined ? {} : { patchPath: ctx.patchPath }),
-    ...(ctx.parsedStream !== undefined && ctx.parsedStream.modelsUsed.length > 0
-      ? { modelsUsed: ctx.parsedStream.modelsUsed }
-      : {}),
+    ...(modelsUsed !== undefined && modelsUsed.length > 0 ? { modelsUsed } : {}),
     resetsAt: ctx.parsedStream?.resetsAt ?? null,
     durationMs,
     costUsd: ctx.parsedStream?.costUsd ?? null,
     usage: parsedUsage,
     turnsUsed: ctx.parsedStream?.turnsUsed ?? 0,
-    stopReason: verdict.classified?.stopReason ?? "completed",
+    stopReason: classified?.stopReason ?? "completed",
     ...(handoffReason === undefined ? {} : { handoffReason }),
-    ...(rawProblems.length > 0 ? { harnessProblems: Object.freeze(rawProblems) } : {}),
+    ...(rawProblems.length > 0 ? { harnessProblems: rawProblems } : {}),
     ...(ctx.prepared.discloseLimits === undefined
       ? {}
       : { discloseLimits: ctx.prepared.discloseLimits }),
   });
+}
+
+export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next) => {
+  await next();
+
+  const stdout = ctx.transportResponse?.stdout ?? "";
+  const transcriptPath = writeOutputArtifact(ctx.outputDir, "transcript.jsonl", stdout);
+  const canonicalText = formatCanonicalTranscriptJsonl(ctx.parsedStream?.canonicalEvents ?? []);
+  const canonicalTranscriptPath = writeOutputArtifact(
+    ctx.outputDir,
+    "canonical-transcript.v1.jsonl",
+    canonicalText,
+  );
+
+  const verdict = resolveFailureClassification(ctx);
+  ctx.classifiedFailure = verdict.classified;
+  const passDropped = verdict.status !== "pass" && holdsReviewPass(ctx);
+  const scrubbedOutput =
+    ctx.validatedStructuredOutput !== undefined && !passDropped
+      ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
+      : undefined;
+  const structuredOutputPath =
+    scrubbedOutput === undefined
+      ? undefined
+      : writeOutputArtifact(
+          ctx.outputDir,
+          "structured-output.json",
+          JSON.stringify(scrubbedOutput, null, 2),
+        );
+
+  const rawProblems = collectScrubbedProblems(ctx, passDropped, scrubbedOutput);
+  const outcome = buildCanonicalAgentOutcome({
+    ctx,
+    transcriptPath,
+    canonicalTranscriptPath,
+    structuredOutputPath,
+    scrubbedOutput,
+    rawProblems,
+    classified: verdict.classified,
+  });
 
   const answeringModel = outcome.modelsUsed?.[0];
+  const judgeProvenance =
+    ctx.judgeProvenance !== undefined && answeringModel !== undefined
+      ? { ...ctx.judgeProvenance, resolvedModelId: answeringModel }
+      : ctx.judgeProvenance;
+
   const runResult = buildRunResult({
     runId: ctx.runId,
     runAttempt: ctx.runAttempt,
@@ -316,10 +349,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next)
     routing: ctx.routing,
     outcome,
     maxTurns: ctx.invocation.maxTurns,
-    judgeProvenance:
-      ctx.judgeProvenance !== undefined && answeringModel !== undefined
-        ? { ...ctx.judgeProvenance, resolvedModelId: answeringModel }
-        : ctx.judgeProvenance,
+    judgeProvenance,
     workItemRef: ctx.workItemRef,
     changeRef: ctx.changeRef,
     delivery: ctx.delivery,

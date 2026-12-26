@@ -50,6 +50,7 @@ export {
   handoffReasonForFailureClass,
 } from "./failure-classifier.ts";
 export { claudeCodeDriver } from "./harnesses/claude-code/driver.ts";
+export { codexDriver } from "./harnesses/codex/driver.ts";
 export {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,

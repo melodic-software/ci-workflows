@@ -6,6 +6,9 @@ import type {
   McpServerConfig,
 } from "#shared/kernel/index.ts";
 
+import type { HarnessFailureClassificationPolicy } from "../failure-classifier.ts";
+import type { ParsedStreamResult } from "../stream-state.ts";
+
 export interface PrepareHarnessInput {
   readonly invocation: AgentInvocation;
   readonly promptText: string;
@@ -40,5 +43,7 @@ export interface HarnessDriver {
   readonly supportsNativeOutputSchema: boolean;
   readonly defaultEnvVar: string;
   readonly ownedConfigKeys: readonly string[];
+  readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
+  parseStream?(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation;
 }

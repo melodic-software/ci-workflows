@@ -8,6 +8,9 @@ import {
   resolveToolsForHarness,
   toolBaseName,
 } from "../../capabilities.ts";
+import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { handleClaudeEvent } from "../../stream-claude.ts";
+import { parseAgentStream } from "../../stream-parser.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
@@ -232,11 +235,23 @@ function pushOptionalClaudeFlags(
   }
 }
 
+const CLAUDE_CODE_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
+  suppressTextMatchForAuthAndMaxTurns: true,
+  preferProblemsWhenApiErrorPresent: true,
+});
+
 export const claudeCodeDriver: HarnessDriver = Object.freeze({
   id: "claude-code" as const,
   supportsNativeOutputSchema: true,
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   ownedConfigKeys: Object.freeze(["permissionMode", "strictMcpConfig", "hooks", "restricted"]),
+  failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
+  parseStream(stdout: string, stdoutCut = false) {
+    return parseAgentStream(stdout, stdoutCut, {
+      harness: "claude-code",
+      handleEvent: handleClaudeEvent,
+    });
+  },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;

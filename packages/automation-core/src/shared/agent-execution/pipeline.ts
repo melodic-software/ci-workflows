@@ -148,7 +148,8 @@ function resolvePipelineDriverAndProvider(
 ): { readonly driver: HarnessDriver; readonly provider: string } {
   const registry = input.harnessRegistry ?? defaults?.harnessRegistry ?? DEFAULT_HARNESS_REGISTRY;
   const driver =
-    input.driver ?? registry.getDriver(input.harness ?? input.provider ?? "claude-code");
+    input.driver ??
+    registry.getDriver(input.harness ?? input.provider ?? registry.defaultHarnessId);
   const provider = input.provider ?? getProviderMetadata(driver.id).id;
   return { driver, provider };
 }
@@ -202,6 +203,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
         stage: input.stage,
         provider,
         harness: driver.id,
+        driver,
         routing: input.routing,
         allowedEffects: input.allowedEffects ?? ["read-only"],
         invocation: input.invocation,

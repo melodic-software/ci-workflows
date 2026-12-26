@@ -1,7 +1,7 @@
-export const HARNESS_IDS = Object.freeze(["claude-code"] as const);
+export const HARNESS_IDS = Object.freeze(["claude-code", "codex"] as const);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
-export const PROVIDER_IDS = Object.freeze(["anthropic"] as const);
+export const PROVIDER_IDS = Object.freeze(["anthropic", "openai"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"] as const);

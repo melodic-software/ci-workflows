@@ -17,7 +17,7 @@ import type {
 import type { OtlpSpanRecord, TraceContext } from "#shared/telemetry/index.ts";
 
 import type { ClassifiedExecutionFailure } from "../failure-classifier.ts";
-import type { PreparedHarnessInvocation } from "../harnesses/types.ts";
+import type { HarnessDriver, PreparedHarnessInvocation } from "../harnesses/types.ts";
 import type { GitOptions } from "../isolated-git.ts";
 import type { ParsedStreamResult } from "../stream-parser.ts";
 import type { TransportRequest, TransportResponse } from "../transport.ts";
@@ -47,6 +47,7 @@ export interface ExecutionContext {
   readonly stage: string;
   readonly provider: string;
   readonly harness: HarnessId;
+  readonly driver?: HarnessDriver | undefined;
   readonly routing: ExecutionRoutingInput;
   readonly allowedEffects: readonly AllowedEffect[];
   readonly invocation: AgentInvocation;

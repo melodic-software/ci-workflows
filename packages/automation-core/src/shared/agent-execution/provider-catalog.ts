@@ -1,6 +1,7 @@
 import {
   type AgentCredential,
   type AuthMode,
+  type HarnessId,
   type ProviderId,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
@@ -12,7 +13,7 @@ import {
 
 export interface ProviderMetadata {
   readonly id: ProviderId;
-  readonly defaultHarness: "claude-code";
+  readonly defaultHarness: HarnessId;
   readonly defaultAuthMode: AuthMode;
   readonly defaultEnvVar: string;
   readonly meteredEnvVar: string;
@@ -28,18 +29,35 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
   supportsFallbackCredential: true,
 });
 
+const OPENAI: ProviderMetadata = Object.freeze({
+  id: "openai",
+  defaultHarness: "codex",
+  defaultAuthMode: "oauth-secret",
+  defaultEnvVar: "CODEX_AUTH_JSON",
+  meteredEnvVar: "OPENAI_API_KEY",
+  supportsFallbackCredential: false,
+});
+
+const PROVIDER_METADATA_BY_ALIAS: ReadonlyMap<string, ProviderMetadata> = new Map<
+  string,
+  ProviderMetadata
+>([
+  ["anthropic", ANTHROPIC],
+  ["claude", ANTHROPIC],
+  ["claude-code", ANTHROPIC],
+  ["openai", OPENAI],
+  ["codex", OPENAI],
+]);
+
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
-  switch (providerOrHarness.trim().toLowerCase()) {
-    case "anthropic":
-    case "claude":
-    case "claude-code":
-      return ANTHROPIC;
-    default:
-      throw new SecurityGuardError(
-        "UNKNOWN_PROVIDER",
-        `unknown agent provider "${providerOrHarness}"`,
-      );
+  const metadata = PROVIDER_METADATA_BY_ALIAS.get(providerOrHarness.trim().toLowerCase());
+  if (metadata === undefined) {
+    throw new SecurityGuardError(
+      "UNKNOWN_PROVIDER",
+      `unknown agent provider "${providerOrHarness}"`,
+    );
   }
+  return metadata;
 }
 
 export function providerSupportsFallbackCredential(providerOrHarness: string): boolean {
