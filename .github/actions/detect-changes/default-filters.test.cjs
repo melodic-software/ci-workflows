@@ -89,7 +89,6 @@ const WHOLE_TREE_CHECKS = [
   "comment-hygiene",
   "shellcheck",
   "shfmt",
-  "check-jsonschema",
   "lychee-offline",
 ];
 

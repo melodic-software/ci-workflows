@@ -54,7 +54,6 @@ export interface ResolveRunChecksParams {
   readonly configPath?: string;
   readonly optionsJson?: string;
   readonly runManagedFilesGuard?: boolean | string;
-  readonly runZizmor?: boolean | string;
   readonly executionMode?: string;
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
@@ -126,10 +125,7 @@ export const STANDARDS_READING_CHECKS = [
   "psscriptanalyzer",
 ] as const;
 
-const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([
-  ...CHECK_TOGGLES.map(camelToKebab),
-  "check-jsonschema",
-]);
+const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set(CHECK_TOGGLES.map(camelToKebab));
 
 const MODE_KEYS = [
   "max-file-lines-mode",
@@ -157,8 +153,6 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "comment-lint-scope": "diff",
   "comment-lint-max-findings": "",
   "lychee-offline-exclude": "",
-  "check-jsonschema-files": "",
-  "check-jsonschema-builtin-schema": "",
   "managed-files-guard-standards-ref": "main",
   "zizmor-paths": ".",
   "zizmor-fail-on-severity": "low",
@@ -267,7 +261,15 @@ function camelToKebab(name: string): string {
   return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }
 
-const WORKFLOW_AUDIT = "zizmor";
+const CALLER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
+  "managed-files-guard",
+  "managed-files-guard-standards-ref",
+  "max-file-lines",
+  "zizmor",
+  "zizmor-fail-on-severity",
+  "zizmor-paths",
+  "zizmor-require-lockfile",
+]);
 
 function normalizeKey(rawKey: string): string {
   const kebab = camelToKebab(rawKey);
@@ -431,14 +433,15 @@ function parseJsonLayer(
 function extractRepositoryLayer(
   doc: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
-  const layer = extractAutomationLayer(doc);
-  delete layer[WORKFLOW_AUDIT];
-  return layer;
+  return Object.fromEntries(
+    Object.entries(extractAutomationLayer(doc)).filter(([key]) => !CALLER_ONLY_OPTIONS.has(key)),
+  );
 }
 
 function listRepositorySwitches(doc: Readonly<Record<string, unknown>> | undefined): string[] {
   return listUnexplainedSwitches(doc).filter(
-    (setting) => normalizeKey(setting.slice(setting.lastIndexOf(".") + 1)) !== WORKFLOW_AUDIT,
+    (setting) =>
+      !CALLER_ONLY_OPTIONS.has(normalizeKey(setting.slice(setting.lastIndexOf(".") + 1))),
   );
 }
 
@@ -579,10 +582,9 @@ function resolveToggles(
   layers: ResolutionLayers,
   params: ResolveRunChecksParams,
 ): Record<string, string> {
-  const switchedOnByInput: ReadonlySet<string> = new Set([
-    ...(isEnabledFlag(params.runManagedFilesGuard) ? ["managed-files-guard"] : []),
-    ...(isEnabledFlag(params.runZizmor) ? ["zizmor"] : []),
-  ]);
+  const switchedOnByInput: ReadonlySet<string> = new Set(
+    isEnabledFlag(params.runManagedFilesGuard) ? ["managed-files-guard"] : [],
+  );
   const toggles: Record<string, string> = {};
   for (const key of CHECK_TOGGLE_KEYS) {
     const isOnByDefault = switchedOnByInput.has(key) || Boolean(layers.defaults[key]);
@@ -897,7 +899,6 @@ function main(): void {
     configPath: process.env.CONFIG_PATH || "automation.json",
     optionsJson: process.env.OPTIONS_JSON || "{}",
     runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
-    runZizmor: process.env.RUN_ZIZMOR || "false",
     executionMode: process.env.EXECUTION_MODE || "split",
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",

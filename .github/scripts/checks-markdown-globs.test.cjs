@@ -533,7 +533,6 @@ const CORE_CHECK_ORDER = [
     "machine_specific_paths",
     "eol_renormalize",
     "comment_hygiene",
-    "check_jsonschema",
     "estate_extras",
   ],
   ["max_file_lines", "policy_ratchets"],
@@ -795,7 +794,7 @@ test("dotfiles template paths are appended after the composite default", async (
   assert.deepEqual(wordSplit(forwarded), [BASE_GLOB, ...DOTFILES_EXTRA.split(" ")]);
 });
 
-test("the policies run in a private repository, or one with a runner policy file, without run-zizmor", () => {
+test("the policies run in a private repository, or one with a runner policy file, without the workflow audit", () => {
   const step = stepById(job("run-checks").steps, "workflow_policies");
   for (const [zizmor, enforced, skipped, runs, policies] of [
     ["false", "runner-policy", "", true, "runner-policy"],

@@ -12,7 +12,6 @@ interface MergeRule {
 
 export const MODES_BY_STRICTNESS = ["advisory", "auto", "enforcing"] as const;
 
-const SCHEMA_KEY = "check-jsonschema-builtin-schema";
 const COMMENT_SCOPE_KEY = "comment-lint-scope";
 const EXCLUSION_ENTRY = /^(?:[!#]|:[!^]|:\([^)]*\bexclude\b)/u;
 const ADDED_PATH_ENTRY =
@@ -112,11 +111,6 @@ const pathsInEither =
     ].join(separator);
   };
 
-const filesOfOneSchema: Merge = (base, head, key) =>
-  settingOf(base, SCHEMA_KEY) === settingOf(head, SCHEMA_KEY)
-    ? pathsInEither(" ")(base, head, key)
-    : settingOf(base, key);
-
 export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "biome-include-plugins": { within: "biome", merge: onInEither },
   "markdown-globs": { within: "markdown", merge: pathsInEither(" ") },
@@ -146,24 +140,13 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   },
   [COMMENT_SCOPE_KEY]: { within: "comment-lint", merge: keepBase },
   "comment-lint-max-findings": { within: "comment-lint", merge: lowestCeiling },
-  "check-jsonschema-files": {
-    within: "check-jsonschema",
-    merge: filesOfOneSchema,
-  },
-  [SCHEMA_KEY]: { within: "check-jsonschema", merge: keepBase },
   "managed-files-guard-standards-ref": {
     within: "managed-files-guard",
     merge: keepBase,
   },
   "zizmor-paths": { within: "zizmor", merge: keepBase },
-  "zizmor-fail-on-severity": {
-    within: "zizmor",
-    merge: strictestOf(["never", "high", "medium", "low"]),
-  },
-  "zizmor-require-lockfile": {
-    within: "zizmor",
-    merge: strictestOf(["false", "when-eligible", "true"]),
-  },
+  "zizmor-fail-on-severity": { within: "zizmor", merge: keepBase },
+  "zizmor-require-lockfile": { within: "zizmor", merge: keepBase },
   "workflow-policies": {
     within: "zizmor",
     merge: strictestOf(WORKFLOW_POLICY_MODES),

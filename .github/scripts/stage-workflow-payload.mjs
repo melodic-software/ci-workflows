@@ -27,7 +27,6 @@ const CHECKS = [
   "eol-renormalize",
   "comment-hygiene",
   "lychee-offline",
-  "check-jsonschema",
   "estate-extras",
   "max-file-lines",
   "policy-ratchets",

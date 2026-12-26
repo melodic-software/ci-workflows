@@ -14,9 +14,17 @@ export const leavesOut = ({ glob, rule }, { file, code }) =>
 const isExcluded = (exclusions, file) =>
   exclusions.some((exclusion) => leavesOut(exclusion, { file }));
 
-export function collectChangedMatching(rootDir, { changedAll, exclusions = [] }, filePattern) {
+function listChangedInFolder(rootDir, { changedAll }) {
+  const prefix = repoPrefix(rootDir) ?? "";
+  return changedAll
+    .filter((file) => file.startsWith(prefix))
+    .map((file) => file.slice(prefix.length));
+}
+
+export function collectChangedMatching(rootDir, snapshot, filePattern) {
+  const { changedAll, exclusions = [] } = snapshot;
   if (!changedAll) return null;
-  return changedAll.filter(
+  return listChangedInFolder(rootDir, snapshot).filter(
     (p) =>
       !SKIP_DIRS_PATTERN.test(p) &&
       filePattern.test(p) &&
@@ -71,7 +79,8 @@ function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, scanDir }) {
 function compareChangedFiles(params) {
   return {
     baseFindings: scanChangedFilesOnBase(params),
-    changedFiles: params.snapshot.changedAll,
+    changedFiles:
+      params.snapshot.changedAll && listChangedInFolder(params.rootDir, params.snapshot),
   };
 }
 

@@ -1,6 +1,6 @@
 import { isPlainObject } from "#automation-core/types";
 
-const NEEDS_NO_REASON = new Set(["biomeIncludePlugins", "checkJsonschema"]);
+const NEEDS_NO_REASON = "biomeIncludePlugins";
 
 const isOff = (value: unknown): boolean => typeof value === "boolean" && !value;
 
@@ -15,7 +15,7 @@ export function listUnexplainedSwitches(
   const tools = isPlainObject(staticAnalysis) ? staticAnalysis.tools : undefined;
   return [
     ...entriesOf(runChecks)
-      .filter(([key, value]) => !NEEDS_NO_REASON.has(key) && isOff(value))
+      .filter(([key, value]) => key !== NEEDS_NO_REASON && isOff(value))
       .map(([key]) => `checks.runChecks.${key}`),
     ...entriesOf(tools)
       .filter(

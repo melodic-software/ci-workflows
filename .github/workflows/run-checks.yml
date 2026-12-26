@@ -31,10 +31,6 @@ on:
         description: Opt-in toggle to run `check-managed-files` inline on `pull_request` and `merge_group` events.
         type: boolean
         default: false
-      run-zizmor:
-        description: Turns the `zizmor` workflow audit on unless `options-json` turns it off. The shared check defaults already turn it on, so callers can leave this out.
-        type: boolean
-        default: false
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -84,7 +80,6 @@ jobs:
         with:
           options-json: ${{ inputs.options-json }}
           run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-          run-zizmor: ${{ inputs.run-zizmor }}
           execution-mode: ${{ inputs.execution-mode == 'auto' && 'split' || inputs.execution-mode }}
       - name: Derive trace context
         id: trace
@@ -175,15 +170,6 @@ jobs:
             uses: $/.github/actions/check-comment-markers
             with:
               exclude: ${{ steps.opts.outputs.comment-hygiene-exclude }}
-          - name: Validate against JSON schema
-            id: check_jsonschema
-            if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-jsonschema
-            with:
-              files: ${{ steps.opts.outputs.check-jsonschema-files }}
-              builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
           - name: Check estate extras
             id: estate_extras
             if: ${{ !cancelled() }}
@@ -361,7 +347,6 @@ jobs:
       filters: ${{ inputs.filters }}
       options-json: ${{ inputs.options-json }}
       run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-      run-zizmor: ${{ inputs.run-zizmor }}
 
   run-checks-single:
     name: Run Checks Single
@@ -379,4 +364,3 @@ jobs:
       filters: ${{ inputs.filters }}
       options-json: ${{ inputs.options-json }}
       run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-      run-zizmor: ${{ inputs.run-zizmor }}

@@ -53,12 +53,12 @@ YAML
 }
 
 remote melodic-software/standards .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 3'
-caller octo/inline _pr-run-checks.yml '{ run-zizmor: true }'
+caller octo/inline _pr-run-checks.yml "{ options-json: '{\"zizmor\":true}' }"
 caller octo/inline-paths pr-require-checks.yml \
-  "{ run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
+  "{ options-json: '{\"zizmor-paths\":\"docs\"}' }"
 caller octo/by-default pr-require-checks.yml '{ runner-role: LIGHT }'
 caller octo/off-in-options pr-require-checks.yml \
-  "{ run-zizmor: true, options-json: '{\"zizmor\":false}' }"
+  "{ options-json: '{\"zizmor\":false}' }"
 caller octo/refused-setting pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/refused-setting automation.json <<<'{"checks":{"runChecks":{"zizmor":false}}}'
 caller octo/broken-settings pr-require-checks.yml '{ runner-role: LIGHT }'
@@ -74,7 +74,7 @@ jobs:
 YAML
 caller octo/unknown-input pr-require-checks.yml '{ path: . }'
 caller octo/computed-options pr-require-checks.yml \
-  "{ run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
+  "{ options-json: '\${{ vars.OPTIONS }}' }"
 mkdir -- "$work/remotes/octo/inline-paths.git/docs"
 remote octo/inline action.yml <<<'name: Root'
 
@@ -124,8 +124,8 @@ done
 ! grep -q '^off-in-options ' "$work/calls" || fail 'a caller that turns the audit off is not audited'
 
 fleet octo/unknown-input octo/inline
-[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs run-checks.yml does not declare: path'* ]] ||
-  fail 'an input the reusable does not declare fails its caller'
+[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs run-checks.yml does not declare: path. Fix: delete them from the job in octo/unknown-input that calls run-checks.yml'*'Not a fix: '* ]] ||
+  fail 'an input the reusable does not declare fails its caller with the way to fix it'
 [[ $(wc -l <"$work/calls") -eq 1 ]] || fail 'one failed caller does not stop the next'
 
 fleet octo/computed-options
@@ -140,8 +140,8 @@ fleet octo/other-owner octo/inline
 
 fleet_from "$default_off/actions/zizmor" octo/by-default octo/inline
 [[ $rc -eq 0 && "$out" == *'callers=1 failed=0'* && "$out" == *'octo/by-default calls run-checks.yml with the workflow audit off'* ]] ||
-  fail 'with a shared default of off, only a caller that sets run-zizmor is audited'
-grep -q '^inline ' "$work/calls" || fail 'run-zizmor: true reaches the resolver'
+  fail 'with a shared default of off, only a caller whose options turn the audit on is audited'
+grep -q '^inline ' "$work/calls" || fail 'the options of a caller reach the resolver'
 
 fleet octo/bad-config
 [[ $rc -eq 1 && ! -s "$work/calls" && "$out" == *'does not merge onto standards'* ]] || fail 'a config that does not merge fails its caller before zizmor runs'

@@ -456,11 +456,8 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
         markdownGlobs: ["**/*.md", "dot_claude/CLAUDE.md.tmpl"],
         shellGlobs: ["dot_bashrc"],
         commentLint: false,
-        checkJsonschema: true,
-        checkJsonschemaFiles: "automation.json",
         policyRatchets: true,
         policyRatchetsMode: "enforcing",
-        maxFileLines: true,
         workflowPolicies: "enforcing",
         shfmt: true,
         typosExclude: "vendor/**",
@@ -497,6 +494,17 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
       },
     },
     /checks\.runChecks\.tyMode/u,
+  );
+
+  assertConfigRejected(
+    {
+      checks: {
+        runChecks: {
+          maxFileLines: false,
+        },
+      },
+    },
+    /checks\.runChecks\.maxFileLines/u,
   );
 
   assertConfigRejected(

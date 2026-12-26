@@ -660,7 +660,7 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
     );
     assert.ok(
       inlineVerify,
-      `${workflowFile} must invoke $/.github/actions/verify-actions-lock under run-zizmor`,
+      `${workflowFile} must invoke $/.github/actions/verify-actions-lock with the workflow audit`,
     );
     assert.match(String(inlineVerify.if ?? ""), /steps\.opts\.outputs\.zizmor == 'true'/u);
     assert.deepEqual(inlineVerify.with, {

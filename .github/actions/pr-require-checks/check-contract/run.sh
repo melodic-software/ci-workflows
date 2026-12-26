@@ -252,7 +252,7 @@ do_not_merge_fix='Fix: resolve what the label holds the merge for; a person then
 # https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   queue_entries_json="$scratch/queue-entries.json"
-  if ! jq -e --argjson number "$PR_NUMBER" '
+  if jq -e --argjson number "$PR_NUMBER" '
     .data.repository.mergeQueue.entries
     | select(type == "object" and (.totalCount | type) == "number" and (.nodes | type) == "array"
         and .totalCount == (.nodes | length)
@@ -271,11 +271,6 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
         | {position, number: .pullRequest.number, title: .pullRequest.title, labels: [.pullRequest.labels.nodes[].name]}]
     | sort_by(.position, .number)
   ' <"$pr_response" >"$queue_entries_json" 2>/dev/null; then
-    title_result=fail
-    do_not_merge_result=fail
-    echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_data "$DO_NOT_MERGE_LABEL")' across the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries, titles, or labels incomplete); failing closed."
-    hold_unreadable "the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
-  else
     while IFS= read -r -d '' entry_pos && IFS= read -r -d '' entry_number && IFS= read -r -d '' entry_title; do
       entry_problem="$(title_problem "$entry_title")"
       if [[ -n "$entry_problem" ]]; then
@@ -298,6 +293,11 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
         echo "::error::check-contract: queued pull request #${held_number} carries the '$(escape_data "$HOLD_LABEL")' hold label and is in this merge group; a person removes it to release the hold. (position ${held_pos})"
       done < <(jq -r --arg label "$HOLD_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
     fi
+  else
+    title_result=fail
+    do_not_merge_result=fail
+    echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_data "$DO_NOT_MERGE_LABEL")' across the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries, titles, or labels incomplete); failing closed."
+    hold_unreadable "the merge queue of '$(escape_data "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
   fi
 
   report_results "merge_group PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" skipped "$hold_result"
