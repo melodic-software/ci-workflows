@@ -85,6 +85,15 @@ test("extractMarkdownSectionByHeadings matches case-insensitively and preserves 
   );
 });
 
+test("extractMarkdownSectionByHeadings scans pathological whitespace headings in linear time", () => {
+  const adversarial = `#${" ".repeat(60_000)}\u2028a\n## Acceptance criteria ##\n- linear`;
+  const before = process.threadCpuUsage();
+  const section = extractMarkdownSectionByHeadings(adversarial, ACCEPTANCE_CRITERIA_HEADINGS);
+  const { user, system } = process.threadCpuUsage(before);
+  assert.equal(section, "- linear");
+  assert.ok(user + system < 50_000, `took ${(user + system) / 1000} ms of CPU time`);
+});
+
 test("every PR template section takes its bullets from the briefing", () => {
   assert.equal(
     resolvePrTemplateMarkdown(

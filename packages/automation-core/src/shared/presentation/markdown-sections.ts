@@ -1,4 +1,4 @@
-import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import { extractMarkdownHeading, parseMarkdownHeading } from "../runtime/string-scan.ts";
 import { sanitizeInlineText, textOutsideFences } from "./sanitizer.ts";
 
 export function parseMarkdownSections(
@@ -54,16 +54,12 @@ function parseHeadingLine(
   minLevel: number,
   maxLevel: number,
 ): { readonly level: number; readonly text: string } | null {
-  const match = /^(#{1,6})[ \t]+(.+?)[ \t]*#*$/u.exec(trimmedLine);
-  if (match === null) {
+  const parsed = parseMarkdownHeading(trimmedLine, minLevel, maxLevel);
+  if (parsed === null) {
     return null;
   }
-  const level = (match[1] ?? "").length;
-  if (level < minLevel || level > maxLevel) {
-    return null;
-  }
-  const text = sanitizeInlineText((match[2] ?? "").trim());
-  return text.length > 0 ? { level, text } : null;
+  const text = sanitizeInlineText(parsed.text);
+  return text.length > 0 ? { level: parsed.level, text } : null;
 }
 
 function matchesAnyCandidate(text: string, normalizedCandidates: readonly string[]): boolean {
