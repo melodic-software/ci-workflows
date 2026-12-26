@@ -1,5 +1,5 @@
+import { createRateLimitLatch } from "../setup-api-budget/rate-guard.mjs";
 import { printLine } from "./print-line.mjs";
-import { createRateLimitLatch } from "./rate-guard.mjs";
 import {
   ATTEMPT_TIMEOUT_MS,
   conditionalReads,

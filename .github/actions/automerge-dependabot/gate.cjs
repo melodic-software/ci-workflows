@@ -4,7 +4,8 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const DEPENDABOT_ID = 49699333;
+const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = require("./constants.cjs");
+
 const WEB_FLOW_ID = 19864447;
 const ACTIONS_ECOSYSTEM = "github_actions";
 const PACKAGE_ECOSYSTEMS = new Set([
@@ -19,8 +20,6 @@ const PACKAGE_ECOSYSTEMS = new Set([
   "docker",
 ]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
-const REVIEW_WORKFLOW_FILE = "on-pull-request-review.yml";
-const DEPENDABOT_REVIEW_TITLE = "Dependabot review ";
 const LANE_AUTHOR = "github-actions[bot]";
 const VERDICT_AUTHORS = new Set([LANE_AUTHOR, "melodic-automation-lanes[bot]"]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";

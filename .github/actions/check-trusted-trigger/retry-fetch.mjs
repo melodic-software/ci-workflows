@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 
+import {
+  RESEND,
+  rateLimitLatch,
+  refusedForLimit,
+  SERVER_RETRY_BUDGET_MS,
+} from "../setup-api-budget/rate-guard.mjs";
 import { printLine } from "./print-line.mjs";
-import { RESEND, rateLimitLatch, refusedForLimit, SERVER_RETRY_BUDGET_MS } from "./rate-guard.mjs";
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

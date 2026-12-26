@@ -624,3 +624,150 @@ test("every check with a settings file also uses the settings from before the ch
     }
   }
 });
+
+const SCRIPTS_DIR = path.join(REPO_ROOT, ".github", "scripts");
+const MODULE_EXTENSIONS = [".mjs", ".cjs", ".js", ".ts", ".mts"];
+const MODULE_EXT_SET = new Set(MODULE_EXTENSIONS);
+const COMMENTS_OR_STRINGS_RE =
+  /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//gu;
+const MODULE_SPECIFIER_RE =
+  /(?:(?:import|export)\s+(?:[^"'`;]*?\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/gu;
+const TEST_FILE_RE = /\.(?:test|spec)\.(?:c|m)?[jt]s$/u;
+
+function stripJsComments(source) {
+  return source.replace(COMMENTS_OR_STRINGS_RE, (match) =>
+    match.startsWith("//") || match.startsWith("/*") ? " " : match,
+  );
+}
+
+function extractModuleSpecifiers(source) {
+  const specifiers = [];
+  for (const match of stripJsComments(source).matchAll(MODULE_SPECIFIER_RE)) {
+    specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+function listGithubJsTsFiles() {
+  const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
+  return [ACTIONS_DIR, SCRIPTS_DIR]
+    .flatMap((dir) => walkFiles(dir, { skipDirs }))
+    .filter((file) => MODULE_EXT_SET.has(path.extname(file)));
+}
+
+function resolveFileCandidate(candidate) {
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    return candidate;
+  }
+  for (const ext of MODULE_EXTENSIONS) {
+    const withExt = `${candidate}${ext}`;
+    if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
+      return withExt;
+    }
+  }
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+    for (const ext of MODULE_EXTENSIONS) {
+      const idx = path.join(candidate, `index${ext}`);
+      if (fs.existsSync(idx) && fs.statSync(idx).isFile()) {
+        return idx;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveImportMapTarget(specifier, importEntries) {
+  for (const [pattern, target] of importEntries) {
+    if (typeof target !== "string") continue;
+    if (!pattern.includes("*")) {
+      if (specifier === pattern) return path.resolve(REPO_ROOT, target);
+      continue;
+    }
+    const [prefix, suffix] = pattern.split("*");
+    if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
+      const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
+      return path.resolve(REPO_ROOT, target.replace("*", wildcard));
+    }
+  }
+  return null;
+}
+
+function resolveLocalModuleTarget(fromFile, specifier, importEntries) {
+  if (specifier.startsWith(".")) {
+    return resolveFileCandidate(path.resolve(path.dirname(fromFile), specifier));
+  }
+  if (specifier.startsWith("#")) {
+    const mapped = resolveImportMapTarget(specifier, importEntries);
+    return mapped ? resolveFileCandidate(mapped) : null;
+  }
+  return null;
+}
+
+test("no circular imports exist across .github/actions/ and .github/scripts/", () => {
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+  const importEntries = Object.entries(rootPkg.imports ?? {}).sort(
+    ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
+  );
+  const files = listGithubJsTsFiles();
+  const edges = new Map();
+  for (const file of files) {
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    const deps = new Set();
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+      const target = resolveLocalModuleTarget(file, spec, importEntries);
+      if (target) {
+        deps.add(path.relative(REPO_ROOT, target).replaceAll("\\", "/"));
+      }
+    }
+    edges.set(
+      rel,
+      [...deps].sort((a, b) => a.localeCompare(b)),
+    );
+  }
+
+  const state = new Map();
+  const stack = [];
+  const cycles = [];
+  function visit(node) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const dep of edges.get(node) ?? []) {
+      if (!edges.has(dep)) continue;
+      if (state.get(dep) === 1) {
+        const cycle = [...stack.slice(stack.indexOf(dep)), dep].join(" -> ");
+        cycles.push(cycle);
+      } else if (!state.has(dep)) {
+        visit(dep);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+  for (const node of edges.keys()) {
+    if (!state.has(node)) visit(node);
+  }
+
+  assert.deepEqual(
+    cycles,
+    [],
+    `circular imports found in .github/actions/ or .github/scripts/:\n${cycles.join("\n")}`,
+  );
+});
+
+test("no production module in .github/scripts/ or .github/actions/ imports packages/automation-core/src directly", () => {
+  const violations = [];
+  for (const file of listGithubJsTsFiles()) {
+    if (TEST_FILE_RE.test(file)) continue;
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+      if (spec.includes("packages/automation-core/src")) {
+        violations.push(`${rel} -> ${spec}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `direct relative imports into packages/automation-core/src bypass package exports; use #automation-core/* imports:\n${violations.join("\n")}`,
+  );
+});
