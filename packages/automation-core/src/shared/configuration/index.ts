@@ -73,11 +73,11 @@ export {
   requireStaticAnalysisExclusions,
 } from "./static-analysis-parsers.ts";
 export {
-  CONFIGURATION_SWITCH_DEFINITIONS,
   CONFIGURATION_SWITCH_NAMES,
+  CONFIGURATION_SWITCHES,
+  type ConfigurationSwitchDefinition,
   type EffectiveSwitches,
   resolveEffectiveSwitches,
-  type SwitchDefinition,
   type SwitchKind,
 } from "./switches.ts";
 export type {
@@ -120,4 +120,7 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
-export { parseGardeningConfig, parseInvestigationConfig } from "./work-parsers.ts";
+export {
+  parseGardeningConfig,
+  parseInvestigationConfig,
+} from "./work-parsers.ts";

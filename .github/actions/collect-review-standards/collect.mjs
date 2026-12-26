@@ -14,8 +14,8 @@ import { composeReviewCriteria, DEFAULT_CRITERIA_FILE, DEFAULT_OUTPUT_NAME } fro
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
 const GLOSSARY_OUTPUT_NAME = "glossary.md";
-const SHARED_GLOSSARY_FILES = ["standards/process/automation-glossary.md"];
-const REPOSITORY_GLOSSARY_FILES = ["GLOSSARY.md", "docs/glossary.md"];
+const SHARED_GLOSSARY_GROUPS = [["standards/process/automation-glossary.md"]];
+const REPOSITORY_GLOSSARY_GROUPS = [["GLOSSARY.md", "GLOSSARY-MAP.md"], ["docs/glossary.md"]];
 const MAX_GLOSSARY_BYTES = 8192;
 
 function parseSafeRelativeSegments(relativePath) {
@@ -224,21 +224,54 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-function readGlossary({ rootDir, relativePaths, source }) {
-  for (const relativePath of relativePaths) {
+function writeGlossaryNotice(message) {
+  process.stdout.write(`::notice::The review runs without this glossary: ${message}\n`);
+}
+
+function readGlossaryFile({ rootDir, relativePath }) {
+  try {
     const text = readConfinedRegularFile({ rootDir, relativePath });
+    return { found: text !== null, text };
+  } catch (error) {
+    writeGlossaryNotice(error.message);
+    return { found: true, text: null };
+  }
+}
+
+function readGlossaryGroup({ rootDir, group, source }) {
+  let foundAny = false;
+  let usedBytes = 0;
+  const sections = [];
+  for (const relativePath of group) {
+    const { found, text } = readGlossaryFile({ rootDir, relativePath });
+    foundAny ||= found;
     if (text === null) {
       continue;
     }
     const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > MAX_GLOSSARY_BYTES) {
-      throw new Error(
-        `${relativePath} has ${bytes} bytes, more than the limit of ${MAX_GLOSSARY_BYTES}`,
-      );
+    if (usedBytes + bytes > MAX_GLOSSARY_BYTES) {
+      const detail =
+        usedBytes === 0
+          ? `${relativePath} has ${bytes} bytes`
+          : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
+      writeGlossaryNotice(`${detail}, more than the limit of ${MAX_GLOSSARY_BYTES}`);
+      continue;
     }
-    return text.trim().length === 0
-      ? ""
-      : `<!-- ${source}: ${relativePath} -->\n\n${text.trim()}\n`;
+    usedBytes += bytes;
+    const trimmed = text.trim();
+    if (trimmed.length > 0) {
+      sections.push(`<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n`);
+    }
+  }
+  return foundAny ? sections.join("\n") : null;
+}
+
+function readGlossary({ rootDir, relativePathGroups, source }) {
+  for (const group of relativePathGroups) {
+    const content = readGlossaryGroup({ rootDir, group, source });
+    if (content !== null) {
+      return content;
+    }
   }
   return "";
 }
@@ -248,19 +281,19 @@ function stageGlossaries({ standardsDir, cwd, targetDirs }) {
     try {
       return action();
     } catch (error) {
-      process.stdout.write(`::notice::The review runs without this glossary: ${error.message}\n`);
+      writeGlossaryNotice(error.message);
       return fallback;
     }
   };
   const sources = [
     {
       rootDir: standardsDir,
-      relativePaths: SHARED_GLOSSARY_FILES,
+      relativePathGroups: SHARED_GLOSSARY_GROUPS,
       source: DEFAULT_STANDARDS_REPOSITORY,
     },
     {
       rootDir: cwd,
-      relativePaths: REPOSITORY_GLOSSARY_FILES,
+      relativePathGroups: REPOSITORY_GLOSSARY_GROUPS,
       source: "this repository",
     },
   ];

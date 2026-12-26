@@ -77,6 +77,21 @@ test("the review gets the shared glossary and the first glossary of the reposito
       `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n`,
     ],
     [
+      {
+        "GLOSSARY.md": "Own words.\n",
+        "GLOSSARY-MAP.md": "Map links.\n",
+        "docs/glossary.md": "Other words.\n",
+      },
+      `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n\n<!-- this repository: GLOSSARY-MAP.md -->\n\nMap links.\n`,
+    ],
+    [
+      {
+        "GLOSSARY-MAP.md": "Map links.\n",
+        "docs/glossary.md": "Other words.\n",
+      },
+      `${SHARED_SECTION}\n<!-- this repository: GLOSSARY-MAP.md -->\n\nMap links.\n`,
+    ],
+    [
       { "docs/glossary.md": "Own words.\n" },
       `${SHARED_SECTION}\n<!-- this repository: docs/glossary.md -->\n\nOwn words.\n`,
     ],
@@ -112,6 +127,34 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
   });
   assert.ok(atLimit.glossary.endsWith(`${"a".repeat(8192)}\n`));
 
+  const combinedAtLimit = runGlossaryStage({
+    repositoryFiles: {
+      "GLOSSARY.md": "a".repeat(4096),
+      "GLOSSARY-MAP.md": "b".repeat(4096),
+    },
+  });
+  assert.equal(
+    combinedAtLimit.glossary,
+    `<!-- this repository: GLOSSARY.md -->\n\n${"a".repeat(4096)}\n\n<!-- this repository: GLOSSARY-MAP.md -->\n\n${"b".repeat(4096)}\n`,
+  );
+
+  const combinedTooLong = runGlossaryStage({
+    repositoryFiles: {
+      "GLOSSARY.md": "a".repeat(8000),
+      "GLOSSARY-MAP.md": "b".repeat(300),
+    },
+    standardsFiles,
+  });
+  assert.equal(
+    combinedTooLong.glossary,
+    `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\n${"a".repeat(8000)}\n`,
+  );
+  assert.equal(combinedTooLong.outputs, CRITERIA_OUTPUTS);
+  assert.match(
+    combinedTooLong.stdout,
+    /::notice::.*GLOSSARY-MAP\.md has 300 bytes \(total 8300 bytes\)/u,
+  );
+
   const tooLong = runGlossaryStage({
     repositoryFiles: { "GLOSSARY.md": "a".repeat(8193) },
     standardsFiles,
@@ -143,6 +186,27 @@ test("a glossary symlink is refused and does not stop the review", async () => {
   });
   assert.equal(result.mode, "repo-only");
   assert.deepEqual(fs.readdirSync(target), ["org-review.md"]);
+
+  const mapWorkspace = makeTemporaryDirectory("collect-glossary-map-link-");
+  const mapTarget = makeTemporaryDirectory("collect-glossary-map-link-target-");
+  writeFile(path.join(mapWorkspace, "REVIEW.md"), "# Repo Criteria\n");
+  writeFile(path.join(mapWorkspace, "GLOSSARY.md"), "Own words.\n");
+  fs.symlinkSync(path.join(outside, "secret.md"), path.join(mapWorkspace, "GLOSSARY-MAP.md"));
+  const mapResult = spawnSync(process.execPath, [COLLECT_CLI, "stage"], {
+    cwd: mapWorkspace,
+    encoding: "utf8",
+    env: { ...process.env, REPOSITORY: "another-owner/demo", TARGET_DIRS: mapTarget },
+  });
+  assert.equal(mapResult.status, 0, mapResult.stderr);
+  assert.deepEqual(fs.readdirSync(mapTarget).sort(), ["glossary.md", "org-review.md"]);
+  assert.equal(
+    fs.readFileSync(path.join(mapTarget, "glossary.md"), "utf8"),
+    "<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n",
+  );
+  assert.match(
+    mapResult.stdout,
+    /::notice::.*Refusing symlink in confined path: GLOSSARY-MAP\.md/u,
+  );
 });
 
 test("a glossary alone does not fail a run without target directories", async () => {
