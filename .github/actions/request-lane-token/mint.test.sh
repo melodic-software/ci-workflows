@@ -296,6 +296,40 @@ assert_fails "403 kill-switch without opt-in should fail closed" run_mint \
   LANE="implement-work-item" ACTIVITY="resolve-issue"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "writes no token on opt-out 403 kill-switch"
 
+run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"pr-not-eligible","detail":"pull request 42 is not open"}' \
+  PR_NUMBER="42" OPTIONS_JSON='{"closed-pr-ok":true}' \
+  LANE="review-pull-request" ACTIVITY="review-pull-request" >/dev/null
+assert_eq "$(printf 'skip-status=skipped-pr-closed\nskip-reason=pr-not-open')" "$(cat "$OUT")" "skips cleanly on 403 pr-not-eligible when PR closed and closed-pr-ok is true"
+assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "writes no token on closed-PR skip"
+assert_eq "1" "$(grep -c 'PR #42 is no longer open' "$SUM")" "logs closed-PR skip to step summary"
+
+assert_fails "403 pr-not-eligible closed PR without opt-in should fail closed" run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"pr-not-eligible","detail":"pull request 42 is not open"}' \
+  PR_NUMBER="42" \
+  LANE="review-pull-request" ACTIVITY="review-pull-request"
+
+for non_closed_detail in \
+  "pull request 42 does not exist" \
+  "pull request 42 is not from a branch of this repository" \
+  "pull request 42 does not target main" \
+  "pull request 999 is not open" \
+  ""; do
+  assert_fails "403 pr-not-eligible with non-matching detail (${non_closed_detail:-empty}) must fail closed even with closed-pr-ok" run_mint \
+    FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY="{\"reason\":\"pr-not-eligible\",\"detail\":\"${non_closed_detail}\"}" \
+    PR_NUMBER="42" OPTIONS_JSON='{"closed-pr-ok":true}' \
+    LANE="review-pull-request" ACTIVITY="review-pull-request"
+done
+
+assert_fails "403 pr-not-eligible without PR_NUMBER must fail closed even with closed-pr-ok" run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"pr-not-eligible","detail":"pull request  is not open"}' \
+  OPTIONS_JSON='{"closed-pr-ok":true}' \
+  LANE="review-pull-request" ACTIVITY="review-pull-request"
+
+assert_fails "invalid closed-pr-ok value must fail closed" run_mint \
+  PR_NUMBER="42" OPTIONS_JSON='{"closed-pr-ok":"maybe"}' \
+  LANE="review-pull-request" ACTIVITY="review-pull-request"
+
 for bad_case in "http://broker.example/token|42|{}" "https://broker.example/token|abc|{}" "https://broker.example/token||{\"release\":\"v1.0\"}" "https://broker.example/token||{\"unknown\":1}"; do
   IFS='|' read -r bad_url bad_pr bad_opts <<<"$bad_case"
   reset_logs

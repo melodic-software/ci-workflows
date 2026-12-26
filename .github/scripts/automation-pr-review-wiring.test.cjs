@@ -4,6 +4,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
@@ -856,4 +857,120 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   assert.equal(crashedBeforeNormalize.reduced.specStatus, "hold");
   assert.equal(crashedBeforeNormalize.reduced.verifyHold, true);
   assert.equal(crashedBeforeNormalize.reduced.pipelineOutcome, "hold");
+});
+
+test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish-pr-verdict skips work cleanly when mint skipped", () => {
+  const { jobs } = readWorkflow("review-pull-request.yml");
+  const mintStep = jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "mint");
+  assert.ok(mintStep, "expected mint step in publish-pipeline-verdict");
+  assert.equal(mintStep.with["allow-kill-switch-skip"], "true");
+  assert.deepEqual(JSON.parse(mintStep.with["options-json"]), { "closed-pr-ok": true });
+
+  assert.equal(
+    jobs["publish-pipeline-verdict"].outputs["mint-skip-status"],
+    `\${{ steps.mint.outputs.skip-status }}`,
+    "publish-pipeline-verdict must expose mint-skip-status",
+  );
+
+  const mergeJobIf = jobs["merge-pull-request"].if;
+  const evalMergeIf = (verdictContext) =>
+    evaluate(mergeJobIf, {
+      github: { event_name: "workflow_dispatch" },
+      needs: {
+        "resolve-pr-context": { outputs: { stage: "all", "run-auto-merge": "true" } },
+        "publish-pipeline-verdict": verdictContext,
+      },
+    });
+  assert.equal(
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "skipped-pr-closed" },
+    }),
+    false,
+    "closed-PR verdict skip must skip merge-pull-request",
+  );
+  assert.equal(
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "skipped-kill-switch" },
+    }),
+    true,
+    "kill-switch verdict skip must still run merge-pull-request so reconcile disarms stale auto-merge",
+  );
+  assert.equal(
+    evalMergeIf({
+      result: "failure",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "" },
+    }),
+    true,
+    "failed verdict job with empty outcome must still run merge-pull-request to disarm auto-merge",
+  );
+  assert.equal(
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },
+    }),
+    true,
+    "passing verdict must run merge-pull-request",
+  );
+  assert.equal(
+    evalMergeIf({
+      result: "failure",
+      outputs: { "pipeline-outcome": "hold", "mint-skip-status": "" },
+    }),
+    true,
+    "hold verdict must still run merge-pull-request to disarm auto-merge",
+  );
+
+  const verdictSteps = readAction("publish-pr-verdict").runs.steps;
+  for (const stepName of [
+    "Resolve verdict options",
+    "Download review artifacts",
+    "Download standards for policy and owner-release verification",
+    "Collect owner-release reviews and comments",
+    "Stage reduction input and poll Codex fallback",
+    "Await Codex fallback review when triggered",
+    "Reduce SHA-bound pipeline verdicts and render comment",
+    "Publish PR verdict comment and auto-resolve bot threads",
+    "Publish additive PR review artifact",
+  ]) {
+    const step = verdictSteps.find((s) => s.name === stepName);
+    assert.ok(step, `expected step ${stepName} in publish-pr-verdict`);
+    assert.equal(
+      evaluate(step.if, {
+        inputs: { "mint-skip-status": "skipped-pr-closed" },
+        steps: {
+          opts: { outputs: { "context-artifact": "ctx", "ctx-result": "success" } },
+          "prepare-reduce": { outputs: { "needs-codex-fallback": "true" } },
+        },
+      }),
+      false,
+      `step "${stepName}" must skip when mint-skip-status is set`,
+    );
+  }
+
+  const telemetryStep = verdictSteps.find((s) => s.id === "emit-telemetry");
+  const telemetryJson = (mintSkipStatus, pipelineOutcome) =>
+    JSON.parse(
+      evaluate(telemetryStep.with["options-json"], {
+        github: { run_id: "123", run_attempt: "1" },
+        inputs: { "mint-skip-status": mintSkipStatus, "pr-number": "42", traceparent: "" },
+        steps: { publish: { outputs: { "pipeline-outcome": pipelineOutcome, "verify-hold": "" } } },
+      }),
+    );
+  assert.equal(
+    telemetryJson("skipped-pr-closed", "")["task-result"],
+    "skipped",
+    "emit-telemetry must report task-result=skipped when mint-skip-status is set",
+  );
+  assert.equal(
+    telemetryJson("", "pass")["task-result"],
+    "success",
+    "emit-telemetry must report task-result=success on pass",
+  );
+  assert.equal(
+    telemetryJson("", "fail")["task-result"],
+    "failure",
+    "emit-telemetry must report task-result=failure on fail",
+  );
 });

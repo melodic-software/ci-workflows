@@ -36,7 +36,11 @@ inputs:
       Optional JSON object carrying security and mint options (`require-broker`,
       `existing-token`, `release`, `repository-ids`, `effect`, `contents`,
       `pull-requests`, `issues`, `actions`, `actions-variables`, `kill-switch-ok`,
-      `verify-grant`, `require-mint-id`).
+      `closed-pr-ok`, `verify-grant`, `require-mint-id`). Setting `closed-pr-ok`
+      to `true` treats an HTTP 403 `pr-not-eligible` broker response with exact
+      detail `pull request <pr-number> is not open` as a clean skip
+      (`skip-status=skipped-pr-closed`, `skip-reason=pr-not-open`) while keeping
+      all other `pr-not-eligible` denials fail-closed.
     required: false
     default: '{}'
 
@@ -45,10 +49,10 @@ outputs:
     description: Short-lived minted GitHub App installation token, masked, or empty when skipped.
     value: ${{ steps.mint.outputs.token }}
   skip-status:
-    description: Machine-readable skip status (`skipped-kill-switch`) when token minting skipped cleanly, or empty otherwise.
+    description: Machine-readable skip status (`skipped-kill-switch` or `skipped-pr-closed`) when token minting skipped cleanly, or empty otherwise.
     value: ${{ steps.mint.outputs.skip-status }}
   skip-reason:
-    description: Machine-readable skip reason (`kill-switch`) when token minting skipped cleanly, or empty otherwise.
+    description: Machine-readable skip reason (`kill-switch` or `pr-not-open`) when token minting skipped cleanly, or empty otherwise.
     value: ${{ steps.mint.outputs.skip-reason }}
   expires-at:
     description: Token expiry timestamp returned by the broker, or empty when omitted.

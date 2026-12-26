@@ -13,7 +13,7 @@ inputs:
     description: Positive integer pull request number.
     required: true
   mint-skip-status:
-    description: Optional kill-switch skip status returned by `request-lane-token`.
+    description: Optional clean skip status returned by `request-lane-token` (e.g. `skipped-kill-switch` or `skipped-pr-closed`).
     required: false
     default: ''
   traceparent:
@@ -59,12 +59,13 @@ runs:
 
     - name: Resolve verdict options
       id: opts
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
       uses: $/.github/actions/resolve-workflow-options
       with:
         options-json: ${{ inputs.options-json }}
 
     - name: Download review artifacts
-      if: ${{ steps.opts.outputs.context-artifact != '' }}
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.opts.outputs.context-artifact != '' }}
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -74,13 +75,13 @@ runs:
 
     - name: Download standards for policy and owner-release verification
       id: standards
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
       continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Collect owner-release reviews and comments
       id: owner-release
-      if: ${{ !cancelled() && steps.opts.outputs.ctx-result == 'success' }}
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.opts.outputs.ctx-result == 'success' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -93,6 +94,7 @@ runs:
 
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
       uses: $/.github/actions/run-automation-script
       env:
         REPOSITORY: ${{ github.repository }}
@@ -150,7 +152,7 @@ runs:
         script: stage-workflow-payload:pr-reduce-payload
 
     - name: Await Codex fallback review when triggered
-      if: ${{ !cancelled() && steps.prepare-reduce.outputs.needs-codex-fallback == 'true' }}
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.prepare-reduce.outputs.needs-codex-fallback == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-core
       env:
@@ -162,7 +164,7 @@ runs:
 
     - name: Reduce SHA-bound pipeline verdicts and render comment
       id: reduce
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
       uses: $/.github/actions/run-automation-core
       env:
         GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
@@ -229,4 +231,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure'), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.mint-skip-status != '' && 'skipped' || (steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure')), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}

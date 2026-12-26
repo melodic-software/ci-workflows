@@ -83,6 +83,10 @@ test("review-pull-request.yml runs the merge job only for a review that a person
         "resolve-pr-context": {
           outputs: { stage: "all", "run-auto-merge": "true", ...outputs },
         },
+        "publish-pipeline-verdict": {
+          result: "success",
+          outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },
+        },
       },
     });
 
