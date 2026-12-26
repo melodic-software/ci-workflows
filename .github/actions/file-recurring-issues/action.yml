@@ -14,6 +14,13 @@ inputs:
     description: Target repository in owner/name form.
     required: false
     default: ${{ github.repository }}
+  output-mode:
+    description: >-
+      Optional fallback output mode (`digest` or `issue`) when neither a
+      schedule row nor the schedule root sets `outputMode`. Empty defaults to
+      `issue`.
+    required: false
+    default: ''
   token:
     description: GitHub token with issues:write permission.
     required: false
@@ -29,4 +36,5 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         CALL_BUDGET: ${{ inputs.call-budget }}
         SCHEDULE_PATH: ${{ inputs.schedule-path }}
+        OUTPUT_MODE: ${{ inputs.output-mode }}
       run: node "$GITHUB_ACTION_PATH/file-due.mjs" "$SCHEDULE_PATH"

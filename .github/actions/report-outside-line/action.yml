@@ -1,11 +1,11 @@
 name: Report Outside Line
 description: >-
-  Keeps one open issue per group of version-bump tools that has a release
-  outside the line its policy entry allows and past its cooldown. Opens the
-  issue, comments only when a new release appears, and closes it when a complete
-  look at the group finds none. Give it the outputs of a full run: after a run
-  limited to some tools, it would close the issues of the others. The caller's
-  job needs `issues: write`.
+  Reports version-bump tool groups with releases outside their allowed policy
+  line and past cooldown. In `digest` mode (default), writes a structured
+  Markdown table and JSON telemetry digest to GITHUB_STEP_SUMMARY without
+  creating or updating issues. In `issue` mode, keeps one open issue per group,
+  comments only when a new release appears, and closes it when a complete look
+  at the group finds none (requires `issues: write`).
 
 inputs:
   outside-line:
@@ -13,30 +13,51 @@ inputs:
     required: true
   unfinished-groups:
     description: >-
-      The `unfinished-groups` output of the same step. The issue of such a group
-      is neither closed nor changed.
+      The `unfinished-groups` output of the same step. In `issue` mode, the
+      issue of such a group is neither closed nor changed.
     required: true
   labels:
     description: >-
-      Comma-separated labels for a new issue. The first one also narrows the
-      search for open issues, so keep it on them.
+      Comma-separated labels for a new issue in `issue` mode. The first one also
+      narrows the search for open issues, so keep it on them.
     required: false
     default: ""
+  output-mode:
+    description: >-
+      Output mode for outside-line notifications: `digest` (default, writes to
+      GITHUB_STEP_SUMMARY with zero issue writes; previously open outside-line
+      issues require one-time manual closeout when migrating from `issue`) or
+      `issue` (manages per-group GitHub issues).
+    required: false
+    default: digest
   github-token:
-    description: 'Token with `issues: write` on the repository.'
+    description: 'Token with `issues: write` on the repository (used only in `issue` mode).'
     required: false
     default: ${{ github.token }}
+
+outputs:
+  output-mode:
+    description: Effective output mode (`digest` or `issue`).
+    value: ${{ steps.report.outputs.output-mode }}
+  outside-line-count:
+    description: Number of outside-line releases reported in this run.
+    value: ${{ steps.report.outputs.outside-line-count }}
+  digest-written:
+    description: "`true` when a digest summary was written to GITHUB_STEP_SUMMARY."
+    value: ${{ steps.report.outputs.digest-written }}
 
 runs:
   using: composite
   steps:
-    - name: Open, update or close the issues
+    - name: Report groups outside their allowed line
+      id: report
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
         OUTSIDE_LINE: ${{ inputs.outside-line }}
         UNFINISHED_GROUPS: ${{ inputs.unfinished-groups }}
         LABELS: ${{ inputs.labels }}
+        OUTPUT_MODE: ${{ inputs.output-mode }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

@@ -326,6 +326,259 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   assert.equal(byId.get("audit-b")?.outcome, "not-due");
 });
 
+test("file-recurring-issues supports per-row, schedule-level, and workflow-input digest mode with zero GitHub API calls", async () => {
+  const { fileDue, main, summarize } = await loadEsm(
+    ".github/actions/file-recurring-issues/file-due.mjs",
+  );
+  const throwingCall = async () => {
+    throw new Error("GitHub Issues API must not be called when all due rows are digested");
+  };
+
+  const perRow = await fileDue({
+    schedule: {
+      items: [
+        {
+          id: "model-release-recheck",
+          title: "Model release recheck",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+          outputMode: "digest",
+          notes: "Check upstream model releases",
+        },
+        {
+          id: "future-row",
+          title: "Future row",
+          cadence: "monthly",
+          next_due: "2027-02-01",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(perRow.find((r) => r.id === "model-release-recheck")?.outcome, "digested");
+  assert.equal(perRow.find((r) => r.id === "future-row")?.outcome, "not-due");
+
+  const scheduleLevel = await fileDue({
+    schedule: {
+      outputMode: "digest",
+      items: [
+        {
+          id: "drift-check",
+          title: "Drift check",
+          cadence: "weekly",
+          next_due: "2026-12-10",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(scheduleLevel[0]?.outcome, "digested");
+
+  const inputLevel = await fileDue({
+    schedule: {
+      items: [
+        {
+          id: "version-check",
+          title: "Version check",
+          cadence: "weekly",
+          next_due: "2026-12-10",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    outputMode: "digest",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(inputLevel[0]?.outcome, "digested");
+
+  const summary = summarize(perRow);
+  assert.equal(summary.digested, 1);
+  assert.equal(summary.filed, 0);
+  assert.match(summary.markdown, /^#### Recurring Schedule Async Digest$/mu);
+  assert.match(summary.markdown, /\| `model-release-recheck` \| Model release recheck \|/u);
+  const digestJson = JSON.parse(/```json\n([\s\S]+?)\n```/u.exec(summary.markdown)[1]);
+  assert.equal(digestJson.kind, "recurring-schedule-digest");
+  assert.equal(digestJson.digestedCount, 1);
+  assert.equal(digestJson.items[0].id, "model-release-recheck");
+
+  const dir = makeTemporaryDirectory("recurring-digest-main-");
+  const schedulePath = path.join(dir, "schedule.json");
+  const summaryPath = path.join(dir, "summary.md");
+  fs.writeFileSync(
+    schedulePath,
+    JSON.stringify({
+      items: [
+        {
+          id: "model-release-recheck",
+          title: "Model release recheck",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+          outputMode: "digest",
+        },
+      ],
+    }),
+  );
+  const logs = [];
+  const code = await main({
+    argv: [schedulePath],
+    env: {
+      TODAY: "2026-12-16",
+      REPOSITORY: "org/repo",
+      GITHUB_STEP_SUMMARY: summaryPath,
+    },
+    call: throwingCall,
+    log: (msg) => logs.push(msg),
+    wait: async () => {},
+  });
+  assert.equal(code, 0);
+  assert.match(logs.at(-1), /digested 1/u);
+  assert.match(fs.readFileSync(summaryPath, "utf8"), /Recurring Schedule Async Digest/u);
+});
+
+test("file-recurring-issues handles mixed digest and issue schedules with precedence row -> schedule -> input -> issue", async () => {
+  const { fileDue } = await loadEsm(".github/actions/file-recurring-issues/file-due.mjs");
+  const calls = [];
+  const call = async (method, apiPath, body) => {
+    calls.push({ method, apiPath, body });
+    if (method === "GET" && apiPath.includes("/issues?")) return [];
+    if (method === "GET" && apiPath.includes("/labels/")) return { name: "recurring" };
+    if (method === "POST" && apiPath.endsWith("/issues")) {
+      return { number: 77, type: { name: "Task" } };
+    }
+    return null;
+  };
+  const results = await fileDue({
+    schedule: {
+      outputMode: "digest",
+      items: [
+        {
+          id: "inherits-schedule-digest",
+          title: "Inherits schedule digest",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+        },
+        {
+          id: "overrides-to-issue",
+          title: "Overrides to issue",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+          outputMode: "issue",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    outputMode: "issue",
+    call,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  const byId = new Map(results.map((r) => [r.id, r]));
+  assert.equal(byId.get("inherits-schedule-digest")?.outcome, "digested");
+  assert.equal(byId.get("overrides-to-issue")?.outcome, "filed");
+  assert.equal(byId.get("overrides-to-issue")?.issue, 77);
+  const created = calls.filter((c) => c.method === "POST" && c.apiPath.endsWith("/issues"));
+  assert.equal(created.length, 1);
+  assert.equal(created[0].body.title, "Overrides to issue");
+});
+
+test("file-recurring-issues rejects invalid row, schedule, and input outputMode values cleanly", async () => {
+  const { fileDue } = await loadEsm(".github/actions/file-recurring-issues/file-due.mjs");
+  const throwingCall = async () => {
+    throw new Error("no API calls should be made for invalid outputMode");
+  };
+
+  const badRow = await fileDue({
+    schedule: {
+      items: [
+        {
+          id: "bad-mode-row",
+          title: "Bad mode row",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+          outputMode: "email",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(badRow[0]?.outcome, "failed");
+  assert.match(badRow[0]?.reason, /outputMode must be "digest" or "issue"/u);
+
+  const badSchedule = await fileDue({
+    schedule: {
+      outputMode: "webhook",
+      items: [
+        {
+          id: "ok-row",
+          title: "OK row",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(badSchedule[0]?.outcome, "failed");
+  assert.match(badSchedule[0]?.reason, /schedule outputMode must be "digest" or "issue"/u);
+
+  const badInput = await fileDue({
+    schedule: {
+      items: [
+        {
+          id: "ok-row",
+          title: "OK row",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    outputMode: "slack",
+    call: throwingCall,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  assert.equal(badInput[0]?.outcome, "failed");
+  assert.match(badInput[0]?.reason, /output-mode must be "digest" or "issue"/u);
+});
+
+test("maintenance-file-recurring-issues.yml and file-recurring-issues action wire output-mode within input limits", () => {
+  const wf = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/maintenance-file-recurring-issues.yml"),
+      "utf8",
+    ),
+  );
+  const action = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/actions/file-recurring-issues/action.yml"),
+      "utf8",
+    ),
+  );
+  assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
+  assert.ok(Object.keys(action.inputs).length <= 7);
+  assert.equal(wf.on.workflow_call.inputs["output-mode"].default, "");
+  assert.equal(action.inputs["output-mode"].default, "");
+  const step = wf.jobs["file-recurring-issues"].steps.find(
+    (s) => s.uses === "$/.github/actions/file-recurring-issues",
+  );
+  assert.equal(step.with["output-mode"], `\${{ inputs.output-mode }}`);
+});
+
 test("delete-stale-branches rules exclude protected prefixes and parse linked issues", async () => {
   const { excluded, linkedIssues } = await loadEsm(
     ".github/actions/delete-stale-branches/rules.mjs",

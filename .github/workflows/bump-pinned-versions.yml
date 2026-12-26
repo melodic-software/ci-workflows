@@ -11,7 +11,13 @@ on:
           install it for Windows signature checks (default false). `policy`: path
           of the version-bump policy file (default: the one of bump-versions).
           `issue-labels`: comma-separated labels of the issues this workflow
-          opens (default `recurring`). `report-failure`: open, update and close
+          opens (default `recurring`). `output-mode`: `"digest"` (default) writes
+          outside-line releases to the job summary without opening issues;
+          `"issue"` opens, updates, and closes per-group issues. Callers with
+          pre-existing open outside-line issues must close them once by hand
+          when switching to `"digest"`, or set `output-mode` to `"issue"` to
+          keep managing those issues. Broken-run
+          failures always stay issues. `report-failure`: open, update and close
           those issues (default true).
         type: string
         default: '{}'
@@ -35,6 +41,7 @@ jobs:
       full-run: ${{ steps.options.outputs.full-run }}
       report: ${{ steps.options.outputs.report }}
       issue-labels: ${{ steps.options.outputs.issue-labels }}
+      output-mode: ${{ steps.options.outputs.output-mode }}
       outside-line: ${{ steps.prepare.outputs.outside-line }}
       unfinished-groups: ${{ steps.prepare.outputs.unfinished-groups }}
     steps:
@@ -108,3 +115,4 @@ jobs:
           outside-line: ${{ needs.bump.outputs.outside-line }}
           unfinished-groups: ${{ needs.bump.outputs.unfinished-groups }}
           labels: ${{ needs.bump.outputs.issue-labels }}
+          output-mode: ${{ needs.bump.outputs.output-mode }}

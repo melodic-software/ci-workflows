@@ -6,6 +6,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const {
+  DEFAULT_STATUS_CONTEXT,
+  OptionsError,
+  parseOptions,
+} = require("./check-private-callers.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
@@ -34,8 +39,9 @@ jobs:
       - run: echo ok
 `;
 
-function createMockGithub(privateRepos, rulesByRepo = {}) {
+function createMockGithub(privateRepos, rulesByRepo = {}, { failStatusPost = false } = {}) {
   const root = makeTemporaryDirectory("private-hub-gh-");
+  const statusLogPath = path.join(root, "status-requests.jsonl");
   const sourceRepo = {
     id: 100,
     full_name: REPOSITORY,
@@ -57,6 +63,28 @@ function createMockGithub(privateRepos, rulesByRepo = {}) {
     "bin/gh": `#!/usr/bin/env node
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+const statusEndpoint = args.find((arg) => /^repos\\/[^/]+\\/[^/]+\\/statuses\\/[0-9a-f]{40}$/u.test(arg));
+if (statusEndpoint) {
+  const fields = {};
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "-f" && typeof args[i + 1] === "string") {
+      const idx = args[i + 1].indexOf("=");
+      if (idx !== -1) {
+        fields[args[i + 1].slice(0, idx)] = args[i + 1].slice(idx + 1);
+      }
+    }
+  }
+  fs.appendFileSync(
+    ${JSON.stringify(statusLogPath)},
+    JSON.stringify({ endpoint: statusEndpoint, fields, token: process.env.GH_TOKEN || "" }) + "\\n",
+  );
+  if (${JSON.stringify(failStatusPost)}) {
+    process.stderr.write("gh: Resource not accessible by integration (HTTP 403)\\n");
+    process.exit(1);
+  }
+  process.stdout.write(JSON.stringify({ id: 1, ...fields }));
+  process.exit(0);
+}
 const target = args.at(-1) || "";
 if (target.startsWith("orgs/")) {
   process.stdout.write(fs.readFileSync(${JSON.stringify(path.join(root, "private-list.json"))}, "utf8"));
@@ -80,34 +108,57 @@ if (target.startsWith("orgs/")) {
     commitFiles(directory, files);
   }
   return {
-    PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: "https://github.com/",
+    statusLogPath,
+    env: {
+      PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/",
+    },
   };
 }
 
-function runCheck({ base, head, privateRepos, rulesByRepo = {}, env = {} }) {
+function readStatusRequests(statusLogPath) {
+  if (!fs.existsSync(statusLogPath)) return [];
+  return fs
+    .readFileSync(statusLogPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function runCheck({
+  base,
+  head,
+  privateRepos,
+  rulesByRepo = {},
+  env = {},
+  failStatusPost = false,
+}) {
   const targetDir = makeTemporaryDirectory("private-check-target-");
   git(targetDir, "init", "-q", "-b", "main");
   commitFiles(targetDir, base);
   git(targetDir, "branch", "base");
   commitFiles(targetDir, head);
+  const headSha = git(targetDir, "rev-parse", "HEAD").trim();
 
+  const mock = createMockGithub(privateRepos, rulesByRepo, { failStatusPost });
   const result = spawnSync(process.execPath, [SCRIPT, "base", "HEAD", REPOSITORY], {
     cwd: targetDir,
     encoding: "utf8",
     env: {
       ...process.env,
-      ...createMockGithub(privateRepos, rulesByRepo),
+      ...mock.env,
       ...env,
     },
   });
   return {
+    headSha,
     status: result.status,
     stdout: result.stdout,
     stderr: result.stderr,
     combined: result.stdout + result.stderr,
+    statusRequests: readStatusRequests(mock.statusLogPath),
   };
 }
 
@@ -322,7 +373,7 @@ jobs:
       added-on-main: value
 `,
         },
-      }),
+      }).env,
     },
   });
 
@@ -407,4 +458,360 @@ jobs:
       `public output leaked ruleset detail: ${leaked}\n${combined}`,
     );
   }
+});
+
+test("parseOptions validates keys, types, defaults, and rejects unknown or empty options", () => {
+  assert.deepEqual(parseOptions(""), {
+    reportStatus: false,
+    statusContext: DEFAULT_STATUS_CONTEXT,
+    detailFile: "",
+  });
+  assert.deepEqual(
+    parseOptions(JSON.stringify({ "report-status": null, "status-context": null })),
+    {
+      reportStatus: false,
+      statusContext: DEFAULT_STATUS_CONTEXT,
+      detailFile: "",
+    },
+  );
+  assert.deepEqual(
+    parseOptions(
+      JSON.stringify({
+        "report-status": true,
+        "status-context": "Private Callers Gate",
+        "detail-file": "/tmp/details.json",
+      }),
+    ),
+    {
+      reportStatus: true,
+      statusContext: "Private Callers Gate",
+      detailFile: "/tmp/details.json",
+    },
+  );
+  for (const [bad, pattern] of [
+    ["{", /not valid JSON/u],
+    ["[]", /must be a JSON object/u],
+    [JSON.stringify({ unknown: true }), /unknown key/u],
+    [JSON.stringify({ "report-status": "true" }), /report-status must be a boolean/u],
+    [JSON.stringify({ "status-context": 42 }), /status-context must be a string/u],
+    [JSON.stringify({ "status-context": "   " }), /status-context must not be empty/u],
+    [JSON.stringify({ "detail-file": false }), /detail-file must be a string/u],
+  ]) {
+    assert.throws(
+      () => parseOptions(bad),
+      (error) => {
+        assert.ok(error instanceof OptionsError);
+        assert.match(error.message, pattern);
+        return true;
+      },
+    );
+  }
+});
+
+test("breaking change with report-status=true fails and posts a zero-leak failure commit status", () => {
+  const privateRepo = "secret-ops-vault";
+  const privateWorkflow = ".github/workflows/deploy-secret-cluster.yml";
+  const privateCheck = "Secret Cluster Gate / Run Check";
+  const privateMarker = "INTERNAL_SECRET_CLUSTER_KEY";
+  const detailFile = path.join(makeTemporaryDirectory("private-detail-opt-"), "details.json");
+
+  const { headSha, status, stdout, stderr, combined, statusRequests } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string\n        required: false\n",
+        "",
+      ),
+    },
+    privateRepos: {
+      [privateRepo]: {
+        [privateWorkflow]: `name: Deploy Secret Cluster
+on: push
+jobs:
+  secret-cluster-gate:
+    name: Secret Cluster Gate
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      label: ${privateMarker}
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: privateCheck }] } },
+      ],
+    },
+    env: {
+      GH_TOKEN: "read-only-private-token",
+      PRIVATE_CALLER_STATUS_TOKEN: "public-status-write-token",
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": "Private Callers",
+        "detail-file": detailFile,
+      }),
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.equal(stderr, "", `expected empty stderr, got: ${stderr}`);
+  assert.equal(statusRequests.length, 1);
+  assert.equal(statusRequests[0].endpoint, `repos/${REPOSITORY}/statuses/${headSha}`);
+  assert.equal(statusRequests[0].token, "public-status-write-token");
+  assert.deepEqual(statusRequests[0].fields, {
+    state: "failure",
+    context: "Private Callers",
+    description: "1 private caller compatibility violation detected; inspect private hub run logs",
+  });
+
+  const allPublicText = `${stdout}\n${stderr}\n${JSON.stringify(statusRequests)}`;
+  for (const leaked of [
+    privateRepo,
+    privateWorkflow,
+    "deploy-secret-cluster",
+    privateCheck,
+    privateMarker,
+    "Deploy Secret Cluster",
+    "Secret Cluster Gate",
+  ]) {
+    assert.ok(
+      !allPublicText.includes(leaked),
+      `public output or status payload leaked private detail: ${leaked}\n${allPublicText}`,
+    );
+  }
+  assert.ok(fs.existsSync(detailFile), "detail-file option writes runner-local details");
+});
+
+test("compatible change with report-status=true passes and posts a zero-leak success commit status", () => {
+  const privateRepo = "secret-billing-ledger";
+  const privateWorkflow = ".github/workflows/private-ledger-ci.yml";
+  const privateMarker = "LEDGER_PROD_SECRET_VALUE";
+
+  const { headSha, status, stdout, stderr, combined, statusRequests } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "        required: false\n",
+        "        required: false\n      extra:\n        type: string\n        required: false\n",
+      ),
+    },
+    privateRepos: {
+      [privateRepo]: {
+        [privateWorkflow]: `name: Private Ledger CI
+on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      label: ${privateMarker}
+`,
+      },
+    },
+    env: {
+      GH_TOKEN: "fallback-token",
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": "Private Callers Contract",
+      }),
+    },
+  });
+
+  assert.equal(status, 0, combined);
+  assert.equal(stderr, "", `expected empty stderr, got: ${stderr}`);
+  assert.equal(statusRequests.length, 1);
+  assert.equal(statusRequests[0].endpoint, `repos/${REPOSITORY}/statuses/${headSha}`);
+  assert.equal(statusRequests[0].token, "fallback-token");
+  assert.deepEqual(statusRequests[0].fields, {
+    state: "success",
+    context: "Private Callers Contract",
+    description: "All private callers are compatible",
+  });
+
+  const allPublicText = `${stdout}\n${stderr}\n${JSON.stringify(statusRequests)}`;
+  for (const leaked of [privateRepo, privateWorkflow, privateMarker, "Private Ledger CI"]) {
+    assert.ok(!allPublicText.includes(leaked), `leaked ${leaked}: ${allPublicText}`);
+  }
+});
+
+test("unreadable private caller with report-status=true posts a zero-leak failure status and exits 1", () => {
+  const privateRepo = "top-secret-infra";
+  const { headSha, status, combined, statusRequests } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: { [privateRepo]: null },
+    env: {
+      PRIVATE_REPOSITORIES: `${OWNER}/${privateRepo}`,
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.equal(statusRequests.length, 1);
+  assert.equal(statusRequests[0].endpoint, `repos/${REPOSITORY}/statuses/${headSha}`);
+  assert.equal(statusRequests[0].fields.state, "failure");
+  assert.equal(
+    statusRequests[0].fields.description,
+    "Private caller check failed before completing; inspect private hub run logs",
+  );
+  const allPublicText = `${combined}\n${JSON.stringify(statusRequests)}`;
+  assert.ok(!allPublicText.includes(privateRepo), allPublicText);
+});
+
+test("commit status API failure fails closed with a zero-leak error", () => {
+  const privateRepo = "secret-billing-ledger";
+  const { status, combined } = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-ci.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    failStatusPost: true,
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+
+  assert.equal(status, 1, combined);
+  assert.match(combined, /failed to post commit status to target repository/u);
+  assert.ok(!combined.includes(privateRepo), combined);
+});
+
+test("private hub workflow naming the configured status-context or default context does not self-trip the leak guard", () => {
+  const hubRepo = "secret-control-hub";
+  const customContext = "Private Callers Contract";
+  const customRun = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [hubRepo]: {
+        ".github/workflows/check-private-callers.yml": `on: workflow_dispatch
+jobs:
+  verify:
+    name: Private Callers
+    uses: ${REPOSITORY}/.github/workflows/pr-check-contract-private-callers.yml@main
+    with:
+      base-ref: main
+      head-ref: HEAD
+      report-status: true
+      status-context: ${customContext}
+`,
+      },
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": customContext,
+      }),
+    },
+  });
+  assert.equal(customRun.status, 0, customRun.combined);
+  assert.equal(customRun.statusRequests.length, 1);
+  assert.equal(customRun.statusRequests[0].fields.context, customContext);
+  assert.equal(customRun.statusRequests[0].fields.state, "success");
+  assert.ok(!customRun.combined.includes(hubRepo), customRun.combined);
+
+  const defaultRun = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [hubRepo]: {
+        ".github/workflows/check-private-callers.yml": `on: workflow_dispatch
+jobs:
+  verify:
+    name: Contract
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": customContext,
+      }),
+    },
+  });
+  assert.equal(defaultRun.status, 0, defaultRun.combined);
+  assert.equal(defaultRun.statusRequests.length, 1);
+  assert.equal(defaultRun.statusRequests[0].fields.context, customContext);
+  assert.equal(defaultRun.statusRequests[0].fields.state, "success");
+  assert.ok(!defaultRun.combined.includes(hubRepo), defaultRun.combined);
+});
+
+test("required checks named 'run' or 'all' do not block static public status descriptions", () => {
+  const privateRepo = "secret-generic-checks";
+  const breaking = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string\n        required: false\n",
+        "",
+      ),
+    },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-ci.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+      label: ok
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: "run" }] } },
+      ],
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+  assert.equal(breaking.status, 1, breaking.combined);
+  assert.equal(breaking.statusRequests.length, 1);
+  assert.equal(breaking.statusRequests[0].fields.state, "failure");
+  assert.match(breaking.statusRequests[0].fields.description, /1 private caller compatibility/u);
+
+  const compatible = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [privateRepo]: {
+        ".github/workflows/private-ci.yml": `on: push
+jobs:
+  call:
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    rulesByRepo: {
+      [`${OWNER}/${privateRepo}`]: [
+        { parameters: { required_status_checks: [{ context: "all" }] } },
+      ],
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+  assert.equal(compatible.status, 0, compatible.combined);
+  assert.equal(compatible.statusRequests.length, 1);
+  assert.equal(compatible.statusRequests[0].fields.state, "success");
+  assert.equal(
+    compatible.statusRequests[0].fields.description,
+    "All private callers are compatible",
+  );
 });

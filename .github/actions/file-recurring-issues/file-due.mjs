@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { budgetedClient } from "../_shared/github-rest.mjs";
 
 export const RECURRING = "recurring";
+export const VALID_OUTPUT_MODES = new Set(["digest", "issue"]);
 export const SCHEDULE_MARKER = /^<!-- recurring-schedule id=(\S+) -->\r?$/gmu;
 export const scheduleIds = (body) => [
   ...new Set([...String(body ?? "").matchAll(SCHEDULE_MARKER)].map((m) => m[1])),
@@ -28,11 +29,23 @@ export function issueBody(row) {
   ].join("\n");
 }
 
+function parseOptionalOutputMode(value, { allowEmpty = false } = {}) {
+  if (value === undefined || value === null) return { valid: true, mode: null };
+  if (allowEmpty && value === "") return { valid: true, mode: null };
+  if (typeof value === "string" && VALID_OUTPUT_MODES.has(value)) {
+    return { valid: true, mode: value };
+  }
+  return { valid: false, mode: null };
+}
+
 function rowProblem(row) {
   if (!ID.test(String(row?.id ?? ""))) return "id is not a marker id";
   if (typeof row.title !== "string" || row.title === "") return "no title";
   if (typeof row.cadence !== "string" || row.cadence === "") return "no cadence";
   if (!DATE.test(String(row.next_due ?? ""))) return "next_due is not YYYY-MM-DD";
+  if (!parseOptionalOutputMode(row.outputMode).valid) {
+    return 'outputMode must be "digest" or "issue"';
+  }
   return null;
 }
 
@@ -52,56 +65,74 @@ export async function listOpenRecurring({ call, repo }) {
 export const HELD = "needs an operator's confirmation (requires_operator_confirmation)";
 const ISSUE_TYPE = "Task";
 
-export async function fileDue({ schedule, today, call, repo, wait = () => delay(1000) }) {
-  const rows = Array.isArray(schedule?.items) ? schedule.items : [];
-  const entry = (row, isDue) => ({
-    id: row.id,
-    next_due: row.next_due,
-    due: isDue,
-  });
-  const results = [];
-  const due = [];
-  for (const row of rows) {
-    const problem = rowProblem(row);
-    if (problem) {
-      results.push({
+const entryOf = (row, isDue) => ({
+  id: row.id,
+  next_due: row.next_due,
+  due: isDue,
+});
+
+function classifyRow({ row, today, scheduleMode, inputMode }) {
+  const problem = rowProblem(row);
+  if (problem) {
+    return {
+      result: {
         id: String(row?.id ?? ""),
         next_due: row?.next_due ?? null,
         due: false,
         outcome: "failed",
         reason: problem,
-      });
-    } else if (row.next_due > today) {
-      results.push({ ...entry(row, false), outcome: "not-due" });
-    } else if (row.precondition?.requires_operator_confirmation) {
-      results.push({ ...entry(row, true), outcome: "held", reason: HELD });
-    } else {
-      due.push(row);
-    }
+      },
+    };
   }
-  if (due.length === 0) return results;
+  if (row.next_due > today) {
+    return { result: { ...entryOf(row, false), outcome: "not-due" } };
+  }
+  if (row.precondition?.requires_operator_confirmation) {
+    return { result: { ...entryOf(row, true), outcome: "held", reason: HELD } };
+  }
+  const effectiveMode = row.outputMode ?? scheduleMode ?? inputMode ?? "issue";
+  if (effectiveMode === "digest") {
+    return {
+      result: {
+        ...entryOf(row, true),
+        outcome: "digested",
+        outputMode: "digest",
+        title: row.title,
+        cadence: row.cadence,
+        ...(row.notes ? { notes: row.notes } : {}),
+      },
+    };
+  }
+  return { issueRow: row };
+}
+
+async function loadCoveredIssues({ call, repo }) {
   const covered = new Map();
-  try {
-    for (const issue of await listOpenRecurring({ call, repo })) {
-      for (const id of scheduleIds(issue.body)) {
-        if (!covered.has(id)) covered.set(id, issue.number);
-      }
+  for (const issue of await listOpenRecurring({ call, repo })) {
+    for (const id of scheduleIds(issue.body)) {
+      if (!covered.has(id)) covered.set(id, issue.number);
     }
-  } catch (error) {
-    return [
-      ...results,
-      ...due.map((row) => ({
-        ...entry(row, true),
-        outcome: "failed",
-        reason: error.message,
-      })),
-    ];
   }
+  return covered;
+}
+
+async function fileIssueRows({ dueIssue, call, repo, wait }) {
+  let covered;
+  try {
+    covered = await loadCoveredIssues({ call, repo });
+  } catch (error) {
+    return dueIssue.map((row) => ({
+      ...entryOf(row, true),
+      outcome: "failed",
+      reason: error.message,
+    }));
+  }
+  const filedResults = [];
   let labelExists;
-  for (const row of due) {
-    const base = entry(row, true);
+  for (const row of dueIssue) {
+    const base = entryOf(row, true);
     if (covered.has(row.id)) {
-      results.push({ ...base, outcome: "covered", issue: covered.get(row.id) });
+      filedResults.push({ ...base, outcome: "covered", issue: covered.get(row.id) });
       continue;
     }
     try {
@@ -117,44 +148,142 @@ export async function fileDue({ schedule, today, call, repo, wait = () => delay(
         type: ISSUE_TYPE,
       });
       covered.set(row.id, issue.number);
-      results.push({
+      filedResults.push({
         ...base,
         outcome: "filed",
         issue: issue.number,
         ...(issue.type?.name === ISSUE_TYPE ? {} : { typeDropped: true }),
       });
     } catch (error) {
-      results.push({ ...base, outcome: "failed", reason: error.message });
+      filedResults.push({ ...base, outcome: "failed", reason: error.message });
     }
   }
-  return results;
+  return filedResults;
 }
+
+export async function fileDue({
+  schedule,
+  today,
+  call,
+  repo,
+  outputMode = "",
+  wait = () => delay(1000),
+}) {
+  const scheduleMode = parseOptionalOutputMode(schedule?.outputMode);
+  if (!scheduleMode.valid) {
+    return [
+      {
+        id: "(schedule)",
+        next_due: null,
+        due: false,
+        outcome: "failed",
+        reason: 'schedule outputMode must be "digest" or "issue"',
+      },
+    ];
+  }
+  const inputMode = parseOptionalOutputMode(outputMode, { allowEmpty: true });
+  if (!inputMode.valid) {
+    return [
+      {
+        id: "(schedule)",
+        next_due: null,
+        due: false,
+        outcome: "failed",
+        reason: 'output-mode must be "digest" or "issue"',
+      },
+    ];
+  }
+
+  const rows = Array.isArray(schedule?.items) ? schedule.items : [];
+  const results = [];
+  const dueIssue = [];
+  for (const row of rows) {
+    const classified = classifyRow({
+      row,
+      today,
+      scheduleMode: scheduleMode.mode,
+      inputMode: inputMode.mode,
+    });
+    if (classified.issueRow) {
+      dueIssue.push(classified.issueRow);
+    } else {
+      results.push(classified.result);
+    }
+  }
+  if (dueIssue.length === 0) return results;
+  const issueResults = await fileIssueRows({ dueIssue, call, repo, wait });
+  return [...results, ...issueResults];
+}
+
+const escapeCell = (value) =>
+  String(value ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("|", "\\|")
+    .replaceAll("`", "\\`")
+    .replaceAll(/\r?\n/gu, " ");
 
 export function summarize(results) {
   const of = (outcome) => results.filter((r) => r.outcome === outcome);
+  const digested = of("digested");
   const counts = {
     rows: results.length,
     due: results.filter((r) => r.due).length,
     filed: of("filed").length,
+    digested: digested.length,
     covered: of("covered").length,
     held: of("held").length,
     notDue: of("not-due").length,
     failed: of("failed").length,
   };
+  const digestSection =
+    digested.length === 0
+      ? []
+      : [
+          "#### Recurring Schedule Async Digest",
+          "",
+          "| ID | Title | Cadence | Next Due | Notes |",
+          "|---|---|---|---|---|",
+          ...digested.map(
+            (r) =>
+              `| \`${escapeCell(r.id)}\` | ${escapeCell(r.title ?? "")} | \`${escapeCell(r.cadence ?? "")}\` | \`${escapeCell(r.next_due)}\` | ${escapeCell(r.notes ?? "")} |`,
+          ),
+          "",
+          "```json",
+          JSON.stringify(
+            {
+              kind: "recurring-schedule-digest",
+              digestedCount: digested.length,
+              items: digested.map((r) => ({
+                id: r.id,
+                title: r.title ?? null,
+                cadence: r.cadence ?? null,
+                next_due: r.next_due,
+                outcome: r.outcome,
+                ...(r.notes ? { notes: r.notes } : {}),
+              })),
+            },
+            null,
+            2,
+          ),
+          "```",
+          "",
+        ];
   return {
     ...counts,
     markdown: [
       "### Recurring schedule filer",
       "",
-      "| Rows | Due | Filed | Skipped (covered) | Held (needs confirmation) | Skipped (not due) | Failed |",
-      "|---|---|---|---|---|---|---|",
-      `| ${counts.rows} | ${counts.due} | ${counts.filed} | ${counts.covered} | ${counts.held} | ${counts.notDue} | ${counts.failed} |`,
+      "| Rows | Due | Filed | Digested | Skipped (covered) | Held (needs confirmation) | Skipped (not due) | Failed |",
+      "|---|---|---|---|---|---|---|---|",
+      `| ${counts.rows} | ${counts.due} | ${counts.filed} | ${counts.digested} | ${counts.covered} | ${counts.held} | ${counts.notDue} | ${counts.failed} |`,
       "",
       ...of("filed").map((r) => `- filed #${r.issue} for \`${r.id}\``),
+      ...digested.map((r) => `- digested \`${r.id}\` (due ${r.next_due})`),
       ...of("covered").map((r) => `- covered \`${r.id}\` by #${r.issue}`),
       ...of("held").map((r) => `- held \`${r.id}\`: ${r.reason}`),
       ...of("failed").map((r) => `- failed \`${r.id}\`: ${r.reason}`),
       "",
+      ...digestSection,
     ].join("\n"),
   };
 }
@@ -175,6 +304,7 @@ export async function main({
     today,
     call: client,
     repo: env.REPOSITORY,
+    outputMode: env.OUTPUT_MODE ?? "",
     wait,
   });
   for (const r of results) {
@@ -188,7 +318,7 @@ export async function main({
     appendFileSync(env.GITHUB_STEP_SUMMARY, summary.markdown);
   }
   log(
-    `file-due: rows ${summary.rows}, filed ${summary.filed}, covered ${summary.covered}, held ${summary.held}, not-due ${summary.notDue}, failed ${summary.failed}, calls ${call ? "n/a" : client.used()}`,
+    `file-due: rows ${summary.rows}, filed ${summary.filed}, digested ${summary.digested}, covered ${summary.covered}, held ${summary.held}, not-due ${summary.notDue}, failed ${summary.failed}, calls ${call ? "n/a" : client.used()}`,
   );
   if (summary.failed > 0) {
     log(`::error::${summary.failed} recurring schedule row(s) failed; see the step summary`);
