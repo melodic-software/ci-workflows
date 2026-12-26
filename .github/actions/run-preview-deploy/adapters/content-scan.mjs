@@ -1,9 +1,9 @@
 import path from "node:path";
 
+const BLOCKED_ARCHIVE_EXTENSIONS = new Set([".7z", ".br", ".gz", ".rar", ".tar", ".tgz", ".zip"]);
+
 const BINARY_EXTENSIONS = new Set([
-  ".br",
   ".gif",
-  ".gz",
   ".ico",
   ".jpeg",
   ".jpg",
@@ -19,7 +19,6 @@ const BINARY_EXTENSIONS = new Set([
   ".webp",
   ".woff",
   ".woff2",
-  ".zip",
 ]);
 
 const CREDENTIAL_PATTERNS = Object.freeze([
@@ -54,7 +53,10 @@ const MACHINE_PATTERNS = Object.freeze([
   ["root home path", /(?<![\w.-])\/root\//u],
   ["scratchpad slug", /-home-[\w.]{1,255}-/u],
   ["fleet hostname", /\bmelo-(?:desk|lap)-[0-9]{3}\b/iu],
-  ["private domain", /(?<![A-Za-z0-9-])[A-Za-z0-9-]{1,63}\.(?:local|internal|lan)\b/iu],
+  [
+    "private domain",
+    /(?:(?:https?:\/\/|@)[A-Za-z0-9-]{1,63}\.(?:local|internal|lan)\b|\b(?!env\.local\b)[A-Za-z0-9-]{1,63}\.(?:local|internal|lan)(?::[0-9]{1,5}|\/))/iu,
+  ],
 ]);
 
 const STAMP_RE = /(<!-- rv-gen:\S+) sha256:[0-9a-f]{64}( -->)/gu;
@@ -84,11 +86,28 @@ function normalizeHtmlText(text) {
     .replace(/\\\\/gu, "\\");
 }
 
-function matchFirstPattern(lines, patterns) {
-  for (const line of lines) {
+function matchFirstWithLine(rawLines, normalizedLines, patterns) {
+  for (let idx = 0; idx < rawLines.length; idx += 1) {
+    const rawLine = rawLines[idx] ?? "";
+    const normLine = normalizedLines[idx] ?? "";
     for (const [label, re] of patterns) {
-      if (re.test(line)) return label;
+      if (re.test(rawLine) || (normLine !== rawLine && re.test(normLine))) {
+        return { label, line: idx + 1 };
+      }
     }
+  }
+  return null;
+}
+
+function decodeUtf16Bom(contentBuf) {
+  if (contentBuf.byteLength < 2) return null;
+  if (contentBuf[0] === 0xff && contentBuf[1] === 0xfe) {
+    return contentBuf.subarray(2).toString("utf16le");
+  }
+  if (contentBuf[0] === 0xfe && contentBuf[1] === 0xff) {
+    const swapped = Buffer.from(contentBuf.subarray(2));
+    swapped.swap16();
+    return swapped.toString("utf16le");
   }
   return null;
 }
@@ -103,27 +122,37 @@ function isBinaryAsset(manifestPath, contentBuf) {
   return false;
 }
 
-function scanPreviewText(text) {
+function scanDecodedText(text, { scanMachine }) {
   const raw = String(text ?? "").replace(STAMP_RE, "$1$2");
-  const lines = new Set([...raw.split(/\r?\n/u), ...normalizeHtmlText(raw).split(/\r?\n/u)]);
+  const rawLines = raw.split(/\r?\n/u);
+  const normalizedLines = normalizeHtmlText(raw).split(/\r?\n/u);
   return {
-    credential: matchFirstPattern(lines, CREDENTIAL_PATTERNS),
-    machine: matchFirstPattern(lines, MACHINE_PATTERNS),
+    credential: matchFirstWithLine(rawLines, normalizedLines, CREDENTIAL_PATTERNS),
+    machine: scanMachine ? matchFirstWithLine(rawLines, normalizedLines, MACHINE_PATTERNS) : null,
   };
 }
 
-export function scanPreviewAssets(files, { isPublic }) {
+export function scanPreviewAssets(files, { enforceMachineScan }) {
   for (const file of files) {
-    if (isBinaryAsset(file.manifestPath, file.content)) continue;
-    const hit = scanPreviewText(file.content.toString("utf8"));
-    if (hit.credential !== null) {
+    const ext = path.extname(file.manifestPath).toLowerCase();
+    if (BLOCKED_ARCHIVE_EXTENSIONS.has(ext)) {
       throw new Error(
-        `Preview asset ${JSON.stringify(file.manifestPath)} blocked by content scan: detected ${hit.credential}`,
+        `Preview asset ${JSON.stringify(file.manifestPath)} blocked by content scan: archive format "${ext}" is not permitted`,
       );
     }
-    if (isPublic && hit.machine !== null) {
+    const utf16Text = decodeUtf16Bom(file.content);
+    const binary = utf16Text === null && isBinaryAsset(file.manifestPath, file.content);
+    const decoded =
+      utf16Text === null ? file.content.toString(binary ? "latin1" : "utf8") : utf16Text;
+    const hit = scanDecodedText(decoded, { scanMachine: enforceMachineScan && !binary });
+    if (hit.credential !== null) {
       throw new Error(
-        `Preview asset ${JSON.stringify(file.manifestPath)} blocked by public content scan: detected ${hit.machine}`,
+        `Preview asset ${JSON.stringify(file.manifestPath)} blocked by content scan at line ${hit.credential.line}: detected ${hit.credential.label}`,
+      );
+    }
+    if (hit.machine !== null) {
+      throw new Error(
+        `Preview asset ${JSON.stringify(file.manifestPath)} blocked by public content scan at line ${hit.machine.line}: detected ${hit.machine.label}`,
       );
     }
   }

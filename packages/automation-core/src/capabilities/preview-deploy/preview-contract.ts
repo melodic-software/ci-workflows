@@ -16,7 +16,7 @@ const RAW_ALIAS_RE = /^[a-z0-9][a-z0-9-]{0,127}$/u;
 const DNS_LABEL_MAX = 63;
 
 export type PreviewDeployOutcome = "deployed" | "skipped-unconfigured" | "failed";
-export type PreviewRepoVisibility = "public" | "private" | "internal";
+export type PreviewRepoVisibility = "public" | "private" | "internal" | "unknown";
 
 export interface PreviewDeployRawInput {
   readonly provider?: string | undefined;
@@ -79,8 +79,9 @@ function normalizeVisibility(raw: string | undefined): PreviewRepoVisibility {
     .trim()
     .toLowerCase();
   if (cleaned === "public") return "public";
+  if (cleaned === "private") return "private";
   if (cleaned === "internal") return "internal";
-  return "private";
+  return "unknown";
 }
 
 export function resolveDefaultProjectName(visibility: PreviewRepoVisibility): string {
@@ -139,19 +140,22 @@ function extractRepoSlug(repository: string | undefined): string {
     .replace(/^-+|-+$/gu, "");
 }
 
-function fitDnsAlias(candidate: string, maxAliasLen: number): string {
-  const normalized = candidate
+function fitDnsAliasWithRepoTag(candidate: string, repoTag: string, maxAliasLen: number): string {
+  const cleanBase = candidate
     .replace(/[^a-z0-9-]+/gu, "-")
     .replace(/-+/gu, "-")
     .replace(/^-+|-+$/gu, "");
-  const letterPrefixed = /^[a-z]/u.test(normalized) ? normalized : `p-${normalized}`;
-  if (letterPrefixed.length <= maxAliasLen) {
-    return letterPrefixed;
+  const letterPrefixed = /^[a-z]/u.test(cleanBase) ? cleanBase : `p-${cleanBase}`;
+  const tagSuffix = repoTag ? `-${repoTag}` : "";
+  const full = `${letterPrefixed}${tagSuffix}`;
+  if (full.length <= maxAliasLen) {
+    return full;
   }
-  const suffix = fnv1a32Hex(letterPrefixed);
-  const headBudget = Math.max(1, maxAliasLen - suffix.length - 1);
+  const extraHash = repoTag ? fnv1a32Hex(letterPrefixed).slice(0, 4) : fnv1a32Hex(letterPrefixed);
+  const tail = `-${extraHash}${tagSuffix}`;
+  const headBudget = Math.max(1, maxAliasLen - tail.length);
   const head = letterPrefixed.slice(0, headBudget).replace(/-+$/gu, "") || "p";
-  return `${head}-${suffix}`;
+  return `${head}${tail}`;
 }
 
 export function resolvePreviewAlias(options: {
@@ -162,19 +166,31 @@ export function resolvePreviewAlias(options: {
   readonly projectName: string;
 }): { readonly value: string; readonly error: string | null } {
   const maxAliasLen = DNS_LABEL_MAX - 1 - options.projectName.length;
-  if (maxAliasLen < 10) {
+  if (maxAliasLen < 16) {
     return {
       value: "",
       error: `project-name "${options.projectName}" leaves too few characters for a 63-char DNS preview alias`,
     };
   }
-  const repoSlug = extractRepoSlug(options.repository);
+  const normalizedRepo = stripBiDiControlChars(options.repository ?? "")
+    .trim()
+    .toLowerCase();
+  const repoSlug = extractRepoSlug(normalizedRepo);
+  const repoTag = normalizedRepo ? fnv1a32Hex(normalizedRepo) : "";
   const cleanedAlias = normalizeSlugField(options.rawAlias);
   if (cleanedAlias !== "" && !RAW_ALIAS_RE.test(cleanedAlias)) {
     return {
       value: cleanedAlias,
       error: `preview-alias "${cleanedAlias}" must match [a-z0-9][a-z0-9-]{0,127}`,
     };
+  }
+  if (
+    cleanedAlias !== "" &&
+    /^[a-z][a-z0-9-]*$/u.test(cleanedAlias) &&
+    cleanedAlias.length <= maxAliasLen &&
+    (repoTag === "" || cleanedAlias.endsWith(`-${repoTag}`))
+  ) {
+    return { value: cleanedAlias, error: null };
   }
   const suffix =
     cleanedAlias ||
@@ -183,7 +199,7 @@ export function resolvePreviewAlias(options: {
     repoSlug && !suffix.startsWith(`${repoSlug}-`) && suffix !== repoSlug
       ? `${repoSlug}-${suffix}`
       : suffix;
-  return { value: fitDnsAlias(namespaced, maxAliasLen), error: null };
+  return { value: fitDnsAliasWithRepoTag(namespaced, repoTag, maxAliasLen), error: null };
 }
 
 export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeployValidationResult {

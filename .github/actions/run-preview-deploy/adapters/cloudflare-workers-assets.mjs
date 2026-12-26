@@ -12,6 +12,25 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 90_000;
 const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+const CONTROL_CONFIG_FILES = new Set(["/_headers", "/_redirects"]);
+
+function partitionWorkersAssets(files) {
+  const assets = [];
+  const controlConfigs = {};
+  for (const file of files) {
+    if (file.manifestPath === "/_worker.js" || file.manifestPath.startsWith("/_worker.js/")) {
+      throw new Error(
+        "Workers Static Assets preview-deploy supports static assets only; _worker.js is not supported",
+      );
+    }
+    if (CONTROL_CONFIG_FILES.has(file.manifestPath)) {
+      controlConfigs[file.manifestPath.slice(1)] = file.content.toString("utf8");
+    } else {
+      assets.push(file);
+    }
+  }
+  return { assets, controlConfigs };
+}
 
 function maskSecretInActions(secret) {
   if (secret && process.env.GITHUB_ACTIONS === "true") {
@@ -105,7 +124,7 @@ export async function deployCloudflareWorkersAssets({
   buildDir,
   workspaceDir = process.cwd(),
   commitSha,
-  repositoryVisibility = "private",
+  repositoryVisibility = "unknown",
   apiToken,
   accountId,
   allowedHostSuffixes,
@@ -118,14 +137,16 @@ export async function deployCloudflareWorkersAssets({
       "PREVIEW_DEPLOY_TOKEN and PREVIEW_DEPLOY_ACCOUNT_ID are required for deployment",
     );
   }
-  const files = collectStaticFiles(buildDir, workspaceDir);
-  const isPublic =
-    repositoryVisibility === "public" || projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT;
-  scanPreviewAssets(files, { isPublic });
+  const allFiles = collectStaticFiles(buildDir, workspaceDir);
+  const { assets, controlConfigs } = partitionWorkersAssets(allFiles);
+  const explicitlyPrivate =
+    (repositoryVisibility === "private" || repositoryVisibility === "internal") &&
+    projectName !== DEFAULT_PUBLIC_PREVIEW_PROJECT;
+  scanPreviewAssets(allFiles, { enforceMachineScan: !explicitlyPrivate });
 
   const manifest = {};
   const filesByHash = new Map();
-  for (const file of files) {
+  for (const file of assets) {
     manifest[file.manifestPath] = { hash: file.hash, size: file.rawBytes };
     if (!filesByHash.has(file.hash)) {
       filesByHash.set(file.hash, file);
@@ -172,6 +193,7 @@ export async function deployCloudflareWorkersAssets({
       jwt: completionJwt,
       config: {
         html_handling: "auto-trailing-slash",
+        ...controlConfigs,
       },
     },
     annotations: {
@@ -211,6 +233,6 @@ export async function deployCloudflareWorkersAssets({
   return {
     previewUrl: urlCheck.url,
     deploymentId: versionId,
-    filesUploaded: files.length,
+    filesUploaded: assets.length,
   };
 }

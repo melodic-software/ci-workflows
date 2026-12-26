@@ -31,15 +31,12 @@ describe("preview-deploy capability seam", () => {
       repositoryVisibility: "public",
     });
     assert.equal(pub.ok, true);
-    assert.deepEqual(pub.plan, {
-      provider: DEFAULT_PREVIEW_PROVIDER,
-      projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT,
-      buildDir: "dist/site",
-      targetNumber: 42,
-      commitSha: sampleSha,
-      previewAlias: "demo-app-n42",
-      repositoryVisibility: "public",
-    });
+    assert.equal(pub.plan?.provider, DEFAULT_PREVIEW_PROVIDER);
+    assert.equal(pub.plan?.projectName, DEFAULT_PUBLIC_PREVIEW_PROJECT);
+    assert.equal(pub.plan?.buildDir, "dist/site");
+    assert.equal(pub.plan?.targetNumber, 42);
+    assert.equal(pub.plan?.repositoryVisibility, "public");
+    assert.match(pub.plan?.previewAlias ?? "", /^demo-app-n42-[0-9a-f]{8}$/u);
 
     const priv = validatePreviewInput({
       commitSha: sampleSha,
@@ -48,14 +45,48 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(priv.ok, true);
     assert.equal(priv.plan?.projectName, DEFAULT_PRIVATE_PREVIEW_PROJECT);
-    assert.equal(priv.plan?.previewAlias, "secret-app-aaaaaaa");
+    assert.match(priv.plan?.previewAlias ?? "", /^secret-app-aaaaaaa-[0-9a-f]{8}$/u);
 
     const unknownVis = validatePreviewInput({
       commitSha: sampleSha,
       repository: "acme/unknown-app",
     });
     assert.equal(unknownVis.ok, true);
-    assert.equal(unknownVis.plan?.projectName, resolveDefaultProjectName("private"));
+    assert.equal(unknownVis.plan?.repositoryVisibility, "unknown");
+    assert.equal(unknownVis.plan?.projectName, resolveDefaultProjectName("unknown"));
+
+    const dotRepo = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "1",
+      repository: "acme/foo.bar",
+    });
+    const dashRepo = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "1",
+      repository: "acme/foo-bar",
+    });
+    const spoofAlias = validatePreviewInput({
+      commitSha: sampleSha,
+      previewAlias: "bar-n1",
+      repository: "acme/foo",
+    });
+    assert.notEqual(dotRepo.plan?.previewAlias, dashRepo.plan?.previewAlias);
+    assert.notEqual(dashRepo.plan?.previewAlias, spoofAlias.plan?.previewAlias);
+
+    const digitRepoPass1 = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "42",
+      repository: "acme/3d-app",
+    });
+    assert.equal(digitRepoPass1.ok, true);
+    assert.match(digitRepoPass1.plan?.previewAlias ?? "", /^p-3d-app-n42-[0-9a-f]{8}$/u);
+    const digitRepoPass2 = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "42",
+      repository: "acme/3d-app",
+      previewAlias: digitRepoPass1.plan?.previewAlias,
+    });
+    assert.equal(digitRepoPass2.plan?.previewAlias, digitRepoPass1.plan?.previewAlias);
 
     const longAlias = resolvePreviewAlias({
       rawAlias: "very-long-feature-branch-preview-name-for-monorepo-workspace",
@@ -66,7 +97,15 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(longAlias.error, null);
     assert.ok(longAlias.value.length + 1 + DEFAULT_PRIVATE_PREVIEW_PROJECT.length <= 63);
-    assert.match(longAlias.value, /^[a-z][a-z0-9-]*-[0-9a-f]{8}$/u);
+    assert.match(longAlias.value, /^[a-z][a-z0-9-]*-[0-9a-f]{4}-[0-9a-f]{8}$/u);
+    const longAliasRoundTrip = resolvePreviewAlias({
+      rawAlias: longAlias.value,
+      repository: "acme/extremely-long-repository-name-here",
+      targetNumber: 123,
+      commitSha: sampleSha,
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+    });
+    assert.equal(longAliasRoundTrip.value, longAlias.value);
 
     assert.equal(validatePreviewInput({ buildDir: "../outside", commitSha: sampleSha }).ok, false);
     assert.equal(validatePreviewInput({ buildDir: ".", commitSha: sampleSha }).ok, false);

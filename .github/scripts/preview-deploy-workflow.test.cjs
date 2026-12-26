@@ -11,7 +11,34 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
-function buildMockWorkersFetch({ calls, projectName, expectedAlias, expectedSha, bucketsMode }) {
+async function assertMockVersionRequest({
+  init,
+  bucketsMode,
+  expectRedirects,
+  expectedAlias,
+  expectedSha,
+}) {
+  const metadataBlob = init.body.get("metadata");
+  const meta = JSON.parse(await metadataBlob.text());
+  assert.equal(Object.hasOwn(meta, "main_module"), false);
+  assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
+  assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
+  if (expectRedirects) {
+    assert.match(meta.assets.config._redirects, /\/index\.html 200/u);
+  }
+  assert.equal(meta.annotations["workers/alias"], expectedAlias);
+  assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
+  assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
+}
+
+function buildMockWorkersFetch({
+  calls,
+  projectName,
+  expectedAlias,
+  expectedSha,
+  bucketsMode,
+  expectRedirects = false,
+}) {
   const jsonOk = (result, status = 200) =>
     new Response(JSON.stringify({ success: true, result }), { status });
   return async (url, init = {}) => {
@@ -22,6 +49,7 @@ function buildMockWorkersFetch({ calls, projectName, expectedAlias, expectedSha,
       assert.equal(Object.hasOwn(manifest, "/escape-link"), false);
       assert.equal(Object.hasOwn(manifest, "/.git/config"), false);
       assert.equal(Object.hasOwn(manifest, "/.env.local"), false);
+      assert.equal(Object.hasOwn(manifest, "/_redirects"), false);
       assert.match(manifest["/index.html"].hash, /^[0-9a-f]{32}$/u);
       const hashes = Object.values(manifest).map((entry) => entry.hash);
       return jsonOk({
@@ -35,17 +63,13 @@ function buildMockWorkersFetch({ calls, projectName, expectedAlias, expectedSha,
       return jsonOk({ jwt: "completion-jwt-456" }, 201);
     }
     if (url.endsWith(`/workers/scripts/${projectName}/versions`)) {
-      const metadataBlob = init.body.get("metadata");
-      const meta = JSON.parse(await metadataBlob.text());
-      assert.equal(Object.hasOwn(meta, "main_module"), false);
-      assert.equal(
-        meta.assets.jwt,
-        bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456",
-      );
-      assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
-      assert.equal(meta.annotations["workers/alias"], expectedAlias);
-      assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
-      assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
+      await assertMockVersionRequest({
+        init,
+        bucketsMode,
+        expectRedirects,
+        expectedAlias,
+        expectedSha,
+      });
       return jsonOk({ id: "ver-uuid-777" });
     }
     if (url.endsWith("/workers/subdomain")) {
@@ -118,12 +142,12 @@ test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secr
   assert.equal(outputs["should-deploy"], "false");
   assert.equal(outputs.outcome, "skipped-unconfigured");
   assert.equal(outputs["project-name"], "melodic-previews-public");
-  assert.equal(outputs["preview-alias"], "demo-app-n42");
+  assert.match(outputs["preview-alias"], /^demo-app-n42-[0-9a-f]{8}$/u);
   assert.match(outputs.reason, /PREVIEW_DEPLOY_TOKEN/u);
   assert.match(fs.readFileSync(sumFile, "utf8"), /skipped-unconfigured/u);
 });
 
-test("run-preview-deploy deploys static assets via Workers Static Assets Direct Upload, skips symlinks/dotfiles, writes preview-result.json, and upserts sticky marker comment", async () => {
+test("run-preview-deploy deploys static assets via Workers Static Assets Direct Upload, skips symlinks/dotfiles, passes _redirects in config, writes preview-result.json, and upserts sticky marker comment", async () => {
   const { runPreviewDeployOperation } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
   );
@@ -134,23 +158,44 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   fs.mkdirSync(path.join(distDir, ".git"), { recursive: true });
   fs.writeFileSync(path.join(distDir, ".git", "config"), "[core]\n");
   fs.writeFileSync(path.join(distDir, ".env.local"), "SECRET=1\n");
-  fs.writeFileSync(path.join(distDir, "index.html"), "<h1>Hello Workers Preview</h1>\n");
+  fs.writeFileSync(path.join(distDir, "_redirects"), "/* /index.html 200\n");
+  fs.writeFileSync(
+    path.join(distDir, "index.html"),
+    "<h1>Hello Workers Preview</h1><p>Edit .env.local</p><script>const x = this.internal;</script>\n",
+  );
   fs.symlinkSync("/etc/hosts", path.join(distDir, "escape-link"));
 
   const sha = "b".repeat(40);
+  const prepared = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_TARGET_NUMBER: "42",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "public",
+      GITHUB_REPOSITORY: "acme/demo-app",
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+  const expectedAlias = prepared.outputs["preview-alias"];
+  assert.match(expectedAlias, /^demo-app-n42-[0-9a-f]{8}$/u);
+
   const calls = [];
   const cfFetch = buildMockWorkersFetch({
     calls,
     projectName: "melodic-previews-public",
-    expectedAlias: "demo-app-n42",
+    expectedAlias,
     expectedSha: sha,
     bucketsMode: "upload",
+    expectRedirects: true,
   });
 
   const deployed = await runPreviewDeployOperation({
     env: {
       PREVIEW_OPERATION: "deploy",
       PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_ALIAS: expectedAlias,
       PREVIEW_TARGET_NUMBER: "42",
       PREVIEW_COMMIT_SHA: sha,
       PREVIEW_REPO_VISIBILITY: "public",
@@ -163,7 +208,7 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
     fetchImpl: cfFetch,
   });
 
-  const expectedUrl = "https://demo-app-n42-melodic-previews-public.melodicacct.workers.dev/";
+  const expectedUrl = `https://${expectedAlias}-melodic-previews-public.melodicacct.workers.dev/`;
   assert.equal(deployed.outputs.outcome, "deployed");
   assert.equal(deployed.outputs["preview-url"], expectedUrl);
   assert.equal(
@@ -190,7 +235,7 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
           },
           {
             id: 909,
-            body: "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://old-melodic-previews-public.melodicacct.workers.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/demo-app-n42 -->\nold",
+            body: `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://old-melodic-previews-public.melodicacct.workers.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/${expectedAlias} -->\nold`,
             user: { login: "github-actions[bot]", type: "Bot" },
           },
         ]),
@@ -212,7 +257,7 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
       GH_TOKEN: "ghs_test",
       PREVIEW_PROVIDER: "cloudflare-workers-assets",
       PREVIEW_PROJECT_NAME: "melodic-previews-public",
-      PREVIEW_ALIAS: "demo-app-n42",
+      PREVIEW_ALIAS: expectedAlias,
       PREVIEW_COMMIT_SHA: sha,
       PREVIEW_TARGET_NUMBER: "42",
       PREVIEW_URL: expectedUrl,
@@ -225,13 +270,13 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.match(
     updatedComments[0].body,
     new RegExp(
-      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://demo-app-n42-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} -->`,
+      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} -->`,
       "u",
     ),
   );
 });
 
-test("run-preview-deploy content scan blocks credentials always and machine paths on public previews before any upload", async () => {
+test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and machine/private-domain leaks before any upload", async () => {
   const { runPreviewDeployOperation } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
   );
@@ -239,12 +284,20 @@ test("run-preview-deploy content scan blocks credentials always and machine path
   const workspaceDir = makeTemporaryDirectory("preview-scan-");
   const credDir = path.join(workspaceDir, "cred-dist");
   const machineDir = path.join(workspaceDir, "machine-dist");
+  const workerDir = path.join(workspaceDir, "worker-dist");
+  const archiveDir = path.join(workspaceDir, "archive-dist");
   fs.mkdirSync(credDir, { recursive: true });
   fs.mkdirSync(machineDir, { recursive: true });
+  fs.mkdirSync(workerDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
   const fakeTok = ["ghp_", "a".repeat(36)].join("");
-  fs.writeFileSync(path.join(credDir, "index.html"), `<p>${fakeTok}</p>`);
-  const fakeHost = ["melo", "desk", "001"].join("-");
-  fs.writeFileSync(path.join(machineDir, "index.html"), `<p>built on ${fakeHost}</p>`);
+  fs.writeFileSync(
+    path.join(credDir, "blob.dat"),
+    Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(fakeTok)]),
+  );
+  fs.writeFileSync(path.join(machineDir, "index.html"), "<p>https://nas.local/api</p>");
+  fs.writeFileSync(path.join(workerDir, "_worker.js"), "export default { fetch() {} };");
+  fs.writeFileSync(path.join(archiveDir, "bundle.zip"), "PK\x03\x04");
 
   let apiCalled = false;
   const neverFetch = async () => {
@@ -267,9 +320,8 @@ test("run-preview-deploy content scan blocks credentials always and machine path
         },
         fetchImpl: neverFetch,
       }),
-    /blocked by content scan: detected GitHub token/u,
+    /blocked by content scan at line 1: detected GitHub token/u,
   );
-  assert.equal(apiCalled, false);
 
   await assert.rejects(
     () =>
@@ -278,15 +330,51 @@ test("run-preview-deploy content scan blocks credentials always and machine path
           PREVIEW_OPERATION: "deploy",
           PREVIEW_BUILD_DIR: "machine-dist",
           PREVIEW_COMMIT_SHA: sha,
-          PREVIEW_REPO_VISIBILITY: "public",
-          GITHUB_REPOSITORY: "acme/pub-app",
+          PREVIEW_REPO_VISIBILITY: "",
+          GITHUB_REPOSITORY: "acme/unknown-app",
           WORKSPACE_DIR: workspaceDir,
           PREVIEW_DEPLOY_TOKEN: "preview-test-token",
           PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
         },
         fetchImpl: neverFetch,
       }),
-    /blocked by public content scan: detected fleet hostname/u,
+    /blocked by public content scan at line 1: detected private domain/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_BUILD_DIR: "worker-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/priv-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /_worker\.js is not supported/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_BUILD_DIR: "archive-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/priv-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /archive format "\.zip" is not permitted/u,
   );
   assert.equal(apiCalled, false);
 });
@@ -302,11 +390,25 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
   fs.mkdirSync(extractDir, { recursive: true });
   fs.writeFileSync(path.join(extractDir, "index.html"), "<h1>Cached Artifact</h1>");
 
+  const prepPriv = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/priv-app",
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+  const privAlias = prepPriv.outputs["preview-alias"];
+
   const calls = [];
   const cachedRes = await runPreviewDeployOperation({
     env: {
       PREVIEW_OPERATION: "deploy",
       PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_ALIAS: privAlias,
       PREVIEW_COMMIT_SHA: sha,
       PREVIEW_REPO_VISIBILITY: "private",
       GITHUB_REPOSITORY: "acme/priv-app",
@@ -319,7 +421,7 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
     fetchImpl: buildMockWorkersFetch({
       calls,
       projectName: "melodic-previews-private",
-      expectedAlias: "priv-app-ddddddd",
+      expectedAlias: privAlias,
       expectedSha: sha,
       bucketsMode: "empty",
     }),
