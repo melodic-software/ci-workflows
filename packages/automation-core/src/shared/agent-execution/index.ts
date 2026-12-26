@@ -65,8 +65,11 @@ export {
   writeMcpConfigForHarness,
 } from "./harnesses/mcp-config.ts";
 export {
+  createHarnessRegistry,
+  DEFAULT_HARNESS_REGISTRY,
   getHarnessDriver,
   HARNESS_DRIVERS,
+  type HarnessRegistry,
   resolveStageAdapterConfig,
 } from "./harnesses/registry.ts";
 export type {
@@ -117,6 +120,7 @@ export {
   getProviderMetadata,
   type ProviderCredentialBinding,
   type ProviderMetadata,
+  providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
 } from "./provider-catalog.ts";

@@ -16,6 +16,7 @@ export interface ProviderMetadata {
   readonly defaultAuthMode: AuthMode;
   readonly defaultEnvVar: string;
   readonly meteredEnvVar: string;
+  readonly supportsFallbackCredential: boolean;
 }
 
 const ANTHROPIC: ProviderMetadata = Object.freeze({
@@ -24,6 +25,7 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
   defaultAuthMode: "oauth-secret",
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   meteredEnvVar: "ANTHROPIC_API_KEY",
+  supportsFallbackCredential: true,
 });
 
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
@@ -37,6 +39,17 @@ export function getProviderMetadata(providerOrHarness: string): ProviderMetadata
         "UNKNOWN_PROVIDER",
         `unknown agent provider "${providerOrHarness}"`,
       );
+  }
+}
+
+export function providerSupportsFallbackCredential(providerOrHarness: string): boolean {
+  try {
+    return getProviderMetadata(providerOrHarness).supportsFallbackCredential;
+  } catch (error) {
+    if (error instanceof SecurityGuardError && error.code === "UNKNOWN_PROVIDER") {
+      return false;
+    }
+    throw error;
   }
 }
 

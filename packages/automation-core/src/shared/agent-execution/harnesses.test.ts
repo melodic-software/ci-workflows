@@ -15,11 +15,16 @@ import {
 } from "./harnesses/claude-code/runner-root.ts";
 import {
   buildHarnessManifestSubset,
+  createExecutionPipeline,
+  createHarnessRegistry,
   getHarnessDriver,
   HARNESS_DRIVERS,
+  type HarnessDriver,
+  providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
   resolveStageAdapterConfig,
   resolveToolsForHarness,
+  withCanonicalOutcomeWriter,
 } from "./index.ts";
 
 function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
@@ -582,5 +587,95 @@ test("the claude-code driver discloses maxTurns, timeoutMs, UTC timestamps, and 
   } finally {
     thorough.cleanup();
     fast.cleanup();
+  }
+});
+
+test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipeline from concrete harness", async () => {
+  assert.equal(providerSupportsFallbackCredential("anthropic"), true);
+  assert.equal(providerSupportsFallbackCredential("claude"), true);
+  assert.equal(providerSupportsFallbackCredential("claude-code"), true);
+  assert.equal(providerSupportsFallbackCredential("codex"), false);
+  assert.equal(providerSupportsFallbackCredential("unknown-provider"), false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-di-"));
+  let preparedCount = 0;
+  let cleanedUp = false;
+  const fakeDriver: HarnessDriver = {
+    id: "claude-code",
+    supportsNativeOutputSchema: false,
+    defaultEnvVar: "AGENT_CREDENTIAL",
+    ownedConfigKeys: [],
+    prepareInvocation(input) {
+      preparedCount += 1;
+      return {
+        harness: "claude-code",
+        command: "custom-agent",
+        args: ["--json"],
+        stdinText: input.promptText,
+        cwd: input.invocation.workingDir,
+        env: {},
+        isolatedHomeDir: tmpDir,
+        settingsFiles: [],
+        supportsNativeOutputSchema: false,
+        cleanup: () => {
+          cleanedUp = true;
+        },
+      };
+    },
+  };
+
+  try {
+    assert.throws(
+      () => createHarnessRegistry({ "mismatched-alias": fakeDriver }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "HARNESS_KEY_MISMATCH",
+    );
+
+    const registry = createHarnessRegistry({ "claude-code": fakeDriver });
+    assert.equal(registry.hasDriver("claude-code"), true);
+    assert.equal(registry.hasDriver("anthropic"), true);
+    assert.equal(registry.hasDriver("missing-harness"), false);
+    assert.equal(registry.getDriver("claude-code"), fakeDriver);
+    assert.deepEqual(registry.listDrivers(), [fakeDriver]);
+    assert.throws(
+      () => registry.getDriver("missing-harness"),
+      (error: unknown) => error instanceof SecurityGuardError && error.code === "UNKNOWN_PROVIDER",
+    );
+
+    const pipeline = createExecutionPipeline({
+      harnessRegistry: registry,
+      middlewares: [withCanonicalOutcomeWriter],
+      transport: {
+        async execute(req) {
+          assert.equal(req.command, "custom-agent");
+          return {
+            exitCode: 0,
+            stdout: JSON.stringify({ type: "result", subtype: "success", result: "ok" }),
+            stderr: "",
+            timedOut: false,
+          };
+        },
+      },
+    });
+    const report = await pipeline.run({
+      runId: "di-test-1",
+      stage: "work-implementation",
+      harness: "claude-code",
+      provider: "anthropic",
+      routing: {
+        workType: "coding",
+        capabilityTier: "balanced",
+        enforcement: "catalog-enforced",
+      },
+      invocation: makeInvocation({ stage: "work-implementation" }),
+      outputDir: tmpDir,
+      promptText: "Run test task",
+    });
+    assert.equal(preparedCount, 1);
+    assert.equal(cleanedUp, true);
+    assert.equal(report.prepared.command, "custom-agent");
+    assert.equal(report.runResult.harness, "claude-code");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
