@@ -272,8 +272,7 @@ function classifySingleStage(params: {
   readonly buckets: StageClassificationBuckets;
 }): { readonly hardSecurityFailure: boolean } {
   const { key, stage, securitySensitive, declaredDegraded, buckets } = params;
-  const isBlocking =
-    key === "spec" ? isExplicitTrue(stage?.blocking) : !isExplicitFalse(stage?.blocking);
+  const isBlocking = key !== "spec" || !isExplicitFalse(stage?.blocking);
 
   if (!stage || typeof stage !== "object") {
     return recordUnexpectedStage(key, isBlocking, `${key} stage entry is missing`, buckets);

@@ -110,6 +110,7 @@ describe("publish-ai-review-status contract tests across all 10 edge cases", () 
         INPUT_TARGET_URL: "https://github.com/melodic-software/pr-pipeline-sandbox/actions/runs/99",
         INPUT_PAYLOAD_JSON: JSON.stringify({
           isSameRepo: true,
+          securitySensitive: false,
           pipelineOutcome: "pass",
           policyTier: "allow-with-digest",
           stages: {
@@ -538,6 +539,14 @@ describe("publish-ai-review-status contract tests across all 10 edge cases", () 
           config: { nonCriticalPathDegradedPolicy: "fail_closed" },
         },
         pattern: /config\.nonCriticalPathDegradedPolicy has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          stages: { code: { verdict: "pass" }, security: { verdict: "fail", blocking: false } },
+        },
+        pattern: /stages\.security\.blocking cannot be false/u,
       },
     ];
 

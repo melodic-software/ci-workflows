@@ -56,6 +56,7 @@ export type AiReviewStatusReasonCode =
   | "stage-failed"
   | "unexpected-stage-skip"
   | "degraded-non-critical-fail-open"
+  | "degraded-critical-fail-open"
   | "degraded-critical-fail-closed"
   | "degraded-fail-closed"
   | "hold-critical"

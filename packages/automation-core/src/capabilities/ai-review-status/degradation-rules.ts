@@ -30,8 +30,8 @@ function evaluateCriticalDegradation(
     return buildDecision({
       action: "publish",
       state: "success",
-      reasonCode: "degraded-non-critical-fail-open",
-      description: `AI review degraded (${kindLabel}); configured fail-open`,
+      reasonCode: "degraded-critical-fail-open",
+      description: `AI review degraded (${kindLabel}) on critical path; configured fail-open`,
       targets: params.targets,
       config: params.config,
       idempotentRetry: params.idempotentRetry,

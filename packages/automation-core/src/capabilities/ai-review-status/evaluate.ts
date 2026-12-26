@@ -4,6 +4,7 @@ import { evaluateDependabotShortCircuit } from "./dependabot-rules.ts";
 import { evaluateHoldOrPass, hasExplicitHold, type OutcomeRuleContext } from "./outcome-rules.ts";
 import {
   analyzeReviewStages,
+  hasExplicitCriticalSignal,
   isExplicitFalse,
   isExplicitTrue,
   normalizeSha40,
@@ -270,6 +271,19 @@ function evaluatePostDependabotStages(
       auditNotes: stageAnalysis.notes,
     });
   }
+  if (!stageAnalysis && (ctx.input.degradation?.kind ?? "none") === "none") {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "unexpected-stage-skip",
+      description: "No per-stage verdicts supplied; failing closed",
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: ["Per-stage verdicts are required; coarse pipelineOutcome alone cannot pass"],
+    });
+  }
   if (hasExplicitHold(ctx.input, stageAnalysis)) {
     return evaluateHoldOrPass(ctx, stageAnalysis);
   }
@@ -324,14 +338,16 @@ export function evaluateAiReviewStatus(
     evaluateLifecycleGuards(ctx) ?? evaluateMergeGroupPropagation(ctx, mergeGroupMismatch);
   if (earlyDecision) return earlyDecision;
 
+  const failClosedSecuritySensitive =
+    hasExplicitCriticalSignal(input) || input.securitySensitive === undefined;
   const stageAnalysis = input.stages
-    ? analyzeReviewStages(input.stages, isExplicitTrue(input.securitySensitive), input.degradation)
+    ? analyzeReviewStages(input.stages, failClosedSecuritySensitive, input.degradation)
     : null;
   const hardFailure = evaluateStageFailureOrSkip(ctx, stageAnalysis);
   if (hardFailure) return hardFailure;
 
   const hasHold = hasExplicitHold(input, stageAnalysis);
-  if (!hasHold) {
+  if (!hasHold && input.policyTier !== "hold-critical") {
     const exemptDecision = evaluateExemptBot(ctx);
     if (exemptDecision) return exemptDecision;
   }

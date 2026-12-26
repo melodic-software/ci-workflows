@@ -97,6 +97,38 @@ function assertOptionalEnum(obj, key, allowed, prefix = "") {
   }
 }
 
+function validatePayloadStages(raw) {
+  if (!("stages" in raw) || raw.stages === undefined) return;
+  if (!raw.stages || typeof raw.stages !== "object" || Array.isArray(raw.stages)) {
+    throw new Error("stages must be a JSON object when supplied");
+  }
+  for (const stageKey of ["code", "security", "spec"]) {
+    assertOptionalBoolean(raw.stages[stageKey], "blocking", `stages.${stageKey}.`);
+    const blocking = raw.stages[stageKey]?.blocking;
+    if (stageKey !== "spec" && typeof blocking === "boolean" && !blocking) {
+      throw new Error(`stages.${stageKey}.blocking cannot be false for required core stages`);
+    }
+  }
+}
+
+function validatePayloadConfig(raw) {
+  if (!("config" in raw) || raw.config === undefined) return;
+  if (!raw.config || typeof raw.config !== "object" || Array.isArray(raw.config)) {
+    throw new Error("config must be a JSON object when supplied");
+  }
+  assertOptionalEnum(raw.config, "holdState", VALID_HOLD_STATES, "config.");
+  assertOptionalEnum(raw.config, "retargetState", VALID_HOLD_STATES, "config.");
+  assertOptionalEnum(raw.config, "draftMode", VALID_SKIP_OR_PENDING, "config.");
+  assertOptionalEnum(raw.config, "partialManualReviewPolicy", VALID_SKIP_OR_PENDING, "config.");
+  assertOptionalEnum(raw.config, "criticalPathDegradedPolicy", VALID_DEGRADED_POLICIES, "config.");
+  assertOptionalEnum(
+    raw.config,
+    "nonCriticalPathDegradedPolicy",
+    VALID_DEGRADED_POLICIES,
+    "config.",
+  );
+}
+
 function validatePayloadBooleans(raw) {
   for (const key of [
     "isSameRepo",
@@ -118,14 +150,7 @@ function validatePayloadBooleans(raw) {
   assertOptionalBoolean(raw.dependabot, "commitsVerified", "dependabot.");
   assertOptionalBoolean(raw.exemptBot, "candidate", "exemptBot.");
   assertOptionalBoolean(raw.exemptBot, "exemptBotVerified", "exemptBot.");
-  if ("stages" in raw && raw.stages !== undefined) {
-    if (!raw.stages || typeof raw.stages !== "object" || Array.isArray(raw.stages)) {
-      throw new Error("stages must be a JSON object when supplied");
-    }
-    for (const stageKey of ["code", "security", "spec"]) {
-      assertOptionalBoolean(raw.stages[stageKey], "blocking", `stages.${stageKey}.`);
-    }
-  }
+  validatePayloadStages(raw);
   assertOptionalEnum(raw, "policyTier", VALID_POLICY_TIERS);
   assertOptionalEnum(raw, "pipelineOutcome", VALID_PIPELINE_OUTCOMES);
   assertOptionalEnum(raw, "executionScope", VALID_EXECUTION_SCOPES);
@@ -133,27 +158,7 @@ function validatePayloadBooleans(raw) {
   assertOptionalEnum(raw.degradation, "kind", VALID_DEGRADATION_KINDS, "degradation.");
   assertOptionalEnum(raw.dependabot, "outcome", VALID_DEPENDABOT_OUTCOMES, "dependabot.");
   assertOptionalEnum(raw.mergeGroup, "verifiedPrStatusState", VALID_STATUS_STATES, "mergeGroup.");
-  if ("config" in raw && raw.config !== undefined) {
-    if (!raw.config || typeof raw.config !== "object" || Array.isArray(raw.config)) {
-      throw new Error("config must be a JSON object when supplied");
-    }
-    assertOptionalEnum(raw.config, "holdState", VALID_HOLD_STATES, "config.");
-    assertOptionalEnum(raw.config, "retargetState", VALID_HOLD_STATES, "config.");
-    assertOptionalEnum(raw.config, "draftMode", VALID_SKIP_OR_PENDING, "config.");
-    assertOptionalEnum(raw.config, "partialManualReviewPolicy", VALID_SKIP_OR_PENDING, "config.");
-    assertOptionalEnum(
-      raw.config,
-      "criticalPathDegradedPolicy",
-      VALID_DEGRADED_POLICIES,
-      "config.",
-    );
-    assertOptionalEnum(
-      raw.config,
-      "nonCriticalPathDegradedPolicy",
-      VALID_DEGRADED_POLICIES,
-      "config.",
-    );
-  }
+  validatePayloadConfig(raw);
 }
 
 function resolveActionRequest(env) {
