@@ -6,6 +6,7 @@ export {
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
+export { findIssueBodySection } from "./markdown-sections.ts";
 export {
   MAX_PR_BRIEFING_LINES,
   type PrBriefingInput,

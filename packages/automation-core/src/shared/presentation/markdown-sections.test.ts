@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   extractClosingIssueNumbers,
+  findIssueBodySection,
   parseIssueBodySections,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
@@ -42,6 +43,33 @@ test("issue body sections split at levels 2 and 3 into a plain record", () => {
     JSON.stringify({ Summary: "last", Detail: "nested", Fix: "" }),
   );
   assert.equal(Object.getPrototypeOf(sections), Object.prototype);
+});
+
+test("findIssueBodySection matches headings case-insensitively with candidate fallback", () => {
+  const sentenceCase = parseIssueBodySections(
+    "## Summary\nHi\n\n## Acceptance criteria\n- exits 0",
+  );
+  assert.equal(
+    findIssueBodySection(sentenceCase, ["Acceptance Criteria", "Done when"]),
+    "- exits 0",
+  );
+
+  const extraSpaces = parseIssueBodySections("###   done   WHEN \n- tests pass");
+  assert.equal(
+    findIssueBodySection(extraSpaces, ["Acceptance Criteria", "Done when"]),
+    "- tests pass",
+  );
+
+  const emptyFirst = parseIssueBodySections(
+    "## Acceptance Criteria\n   \n## Done when\n- verified",
+  );
+  assert.equal(
+    findIssueBodySection(emptyFirst, ["Acceptance Criteria", "Done when"]),
+    "- verified",
+  );
+
+  const missing = parseIssueBodySections("## Summary\nNo checks listed");
+  assert.equal(findIssueBodySection(missing, ["Acceptance Criteria", "Done when"]), "");
 });
 
 test("every PR template section takes its bullets from the briefing", () => {

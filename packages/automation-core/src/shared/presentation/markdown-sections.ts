@@ -28,3 +28,27 @@ export function parseMarkdownSections(
   }
   return sections;
 }
+
+function normalizeSectionHeading(heading: string): string {
+  return heading.trim().replaceAll(/\s+/gu, " ").toLowerCase();
+}
+
+export function findIssueBodySection(
+  sections: Readonly<Record<string, string>>,
+  headings: readonly string[],
+): string {
+  const byNormalizedHeading = new Map<string, string>();
+  for (const [heading, text] of Object.entries(sections)) {
+    const normalized = normalizeSectionHeading(heading);
+    if (normalized.length > 0) {
+      byNormalizedHeading.set(normalized, text);
+    }
+  }
+  for (const candidate of headings) {
+    const value = byNormalizedHeading.get(normalizeSectionHeading(candidate));
+    if (value !== undefined && value.trim().length > 0) {
+      return value;
+    }
+  }
+  return "";
+}

@@ -138,3 +138,39 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
   });
   assert.match(clarifyComment, /<details open>/);
 });
+
+test("work triage admission accepts sentence-case Acceptance criteria, level-3 form headings, and Done when", () => {
+  const makeTrusted = (body: string) => ({
+    ...normalizeGitHubIssueSnapshot({
+      number: 592,
+      title: "Standard issue body",
+      body,
+      state: "open",
+      user: { login: "alice" },
+      author_association: "OWNER",
+      labels: [],
+    }),
+    authorTrusted: true,
+  });
+
+  for (const body of [
+    "## Summary\nAdd file\n\n## Acceptance criteria\n- `test -f a.md` exits 0",
+    "### Summary\nAdd file\n\n### Acceptance criteria\n- `test -f a.md` exits 0",
+    "## Outcome\nAdd file\n\n## Done when\n- `test -f a.md` exits 0",
+  ]) {
+    const decision = evaluateWorkTriageAdmission(makeTrusted(body));
+    assert.equal(decision.admitted, true, body);
+    assert.equal(decision.outcome, "ready", body);
+    assert.equal(decision.hasAcceptanceCriteria, true, body);
+  }
+
+  for (const missingBody of [
+    "## Summary\nNo criteria section",
+    "## Acceptance criteria\n   \n## Out of scope\nNothing",
+  ]) {
+    const decision = evaluateWorkTriageAdmission(makeTrusted(missingBody));
+    assert.equal(decision.admitted, false, missingBody);
+    assert.equal(decision.outcome, "needs-clarification", missingBody);
+    assert.equal(decision.hasAcceptanceCriteria, false, missingBody);
+  }
+});
