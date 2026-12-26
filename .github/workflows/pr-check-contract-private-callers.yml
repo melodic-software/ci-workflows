@@ -26,11 +26,6 @@ on:
         required: false
         type: string
         default: Private Callers
-      upload-details:
-        description: Upload unredacted private caller details as a 1-day private hub artifact. Hub readers can download uploaded details; limit hub read access to maintainers authorized for all private callers.
-        required: false
-        type: boolean
-        default: false
     secrets:
       PRIVATE_CALLERS_TOKEN:
         description: Read-only token scoped to private caller repositories and branch rulesets.
@@ -60,15 +55,6 @@ jobs:
           base-ref: ${{ inputs.base-ref }}
           head-ref: ${{ inputs.head-ref }}
           private-repositories: ${{ secrets.PRIVATE_CALLERS_REPOSITORIES }}
-          options-json: ${{ format('{{"report-status":{0},"status-context":{1},"detail-file":{2}}}', toJSON(inputs.report-status), toJSON(inputs.status-context), toJSON(format('{0}/private-caller-details.json', runner.temp))) }}
+          options-json: ${{ format('{{"report-status":{0},"status-context":{1}}}', toJSON(inputs.report-status), toJSON(inputs.status-context)) }}
           token: ${{ secrets.PRIVATE_CALLERS_TOKEN }}
           status-token: ${{ secrets.STATUS_TOKEN }}
-      - name: Upload private caller diagnostics artifact
-        if: ${{ always() && inputs.upload-details }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: private-caller-details-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-          path: ${{ runner.temp }}/private-caller-details.json
-          retention-days: 1
-          if-no-files-found: ignore
