@@ -34,6 +34,7 @@
     "./capabilities/merge-risk-policy": "./src/capabilities/merge-risk-policy/index.ts",
     "./capabilities/mutation-testing": "./src/capabilities/mutation-testing/index.ts",
     "./capabilities/policy-cascade": "./src/capabilities/policy-cascade/index.ts",
+    "./capabilities/preview-deploy": "./src/capabilities/preview-deploy/index.ts",
     "./capabilities/pull-request-merging": "./src/capabilities/pull-request-merging/index.ts",
     "./capabilities/pull-request-review": "./src/capabilities/pull-request-review/index.ts",
     "./capabilities/pull-request-unblocking": "./src/capabilities/pull-request-unblocking/index.ts",
