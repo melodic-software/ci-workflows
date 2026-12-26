@@ -178,6 +178,14 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(objectMessage.ok, false);
     assert.match(objectMessage.errors.join("; "), /message must be a string/u);
 
+    const emptyCategory = sanitizeFeedbackSubmission({ category: "", message: "hello" });
+    assert.equal(emptyCategory.ok, false);
+    const blankCategory = sanitizeFeedbackSubmission({ category: "   ", message: "hello" });
+    assert.equal(blankCategory.ok, false);
+    const omittedCategory = sanitizeFeedbackSubmission({ message: "hello" });
+    assert.equal(omittedCategory.ok, true);
+    assert.equal(omittedCategory.draft?.category, "other");
+
     const fenceEscape = renderUntrustedFeedbackMarkdown({
       schemaVersion: 1,
       id: "fb-fence",

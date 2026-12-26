@@ -273,7 +273,10 @@ function validateScalarFields(raw: FeedbackSubmissionRaw) {
   const categoryRaw = readOptionalString(raw.category, "category", errors, "other")
     .trim()
     .toLowerCase();
-  if (categoryRaw !== "" && !CATEGORY_SET.has(categoryRaw)) {
+  if (
+    (raw.category === undefined || typeof raw.category === "string") &&
+    !CATEGORY_SET.has(categoryRaw)
+  ) {
     errors.push(`category "${categoryRaw}" must be one of: ${FEEDBACK_CATEGORIES.join(", ")}`);
   }
   const decisionRaw = readOptionalString(raw.decision, "decision", errors).trim().toLowerCase();
