@@ -13,18 +13,19 @@ import {
 describe("ad-hoc context_repos and prefetch_urls validation", () => {
   it("accepts same-owner context_repos, deduplicates, and rejects cross-owner or traversal slugs", () => {
     const ok = parseContextRepos(
-      "acme/lib-a, acme/demo-app, ACME/LIB-A\nacme/lib-b",
+      "acme/lib-a, acme/demo-app, ACME/LIB-A\nacme/.github\nacme/lib-b",
       "acme/demo-app",
     );
     assert.equal(ok.ok, true);
-    assert.deepEqual(ok.repos, ["acme/lib-a", "acme/lib-b"]);
+    assert.deepEqual(ok.repos, ["acme/lib-a", "acme/.github", "acme/lib-b"]);
 
     const crossOwner = parseContextRepos(["other-org/repo"], "acme/demo-app");
     assert.equal(crossOwner.ok, false);
     assert.match(crossOwner.error, /current owner/i);
 
-    const traversal = parseContextRepos(["acme/bad..repo"], "acme/demo-app");
-    assert.equal(traversal.ok, false);
+    assert.equal(parseContextRepos(["acme/bad..repo"], "acme/demo-app").ok, false);
+    assert.equal(parseContextRepos(["acme/."], "acme/demo-app").ok, false);
+    assert.equal(parseContextRepos(["acme/.."], "acme/demo-app").ok, false);
   });
 
   it("accepts allowlisted HTTPS documentation URLs and rejects HTTP, credentials, or unlisted hosts", () => {

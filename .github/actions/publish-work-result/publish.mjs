@@ -164,6 +164,8 @@ function resolvePublishEnv(rawEnv) {
 }
 
 async function upsertCheckpointComment({ issueClient, context, issueNumber, env, failureClass }) {
+  const { sanitizeInlineText } = await import("#automation-core");
+  const { upsertStickyComment } = await import("#automation-core/code-hosting");
   const body = buildCheckpointComment({
     branch: env.BRANCH || "",
     patchArtifact: env.PATCH_ARTIFACT || "",
@@ -171,32 +173,14 @@ async function upsertCheckpointComment({ issueClient, context, issueNumber, env,
     runId: context?.runId || "",
     runUrl: buildRunUrl(context),
     pushed: env.PUSHED === "true",
-    rejectedReason: env.PUSH_REJECTED_REASON || "",
+    rejectedReason: sanitizeInlineText(env.PUSH_REJECTED_REASON || ""),
   });
-  const { isTrustedAutomationBotComment, listIssueComments } = await import(
-    "#automation-core/code-hosting"
-  );
-  const comments = await listIssueComments({
+  await upsertStickyComment({
     github: issueClient,
     repo: context.repo,
     issueNumber,
-  });
-  const existing = comments.find(
-    (c) =>
-      isTrustedAutomationBotComment(c) && String(c.body || "").includes(CHECKPOINT_COMMENT_MARKER),
-  );
-  if (existing && typeof issueClient.rest?.issues?.updateComment === "function") {
-    await issueClient.rest.issues.updateComment({
-      ...context.repo,
-      comment_id: existing.id,
-      body,
-    });
-    return;
-  }
-  await issueClient.rest.issues.createComment({
-    ...context.repo,
-    issue_number: issueNumber,
     body,
+    markers: [CHECKPOINT_COMMENT_MARKER],
   });
 }
 

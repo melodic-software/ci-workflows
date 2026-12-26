@@ -349,6 +349,45 @@ test("automation-wip-branch.mjs verifies bot checkpoint commits, restricted path
   });
   assert.equal(restrictedCore.outputs["head-sha"], "");
 
+  const instructionCore = mkCore();
+  await resolveVerifiedWipBranch({
+    github: {
+      rest: {
+        git: { getRef: async () => ({ data: { object: { sha: wipSha } } }) },
+        repos: {
+          compareCommitsWithBasehead: async () => ({
+            data: {
+              ahead_by: 1,
+              commits: [
+                {
+                  sha: wipSha,
+                  commit: {
+                    message: "wip(automation): checkpoint issue #42",
+                    verification: { verified: true },
+                  },
+                  author: {
+                    login: "melodic-automation-lanes[bot]",
+                    type: "Bot",
+                  },
+                  committer: {
+                    login: "web-flow",
+                    id: 19_864_447,
+                    type: "User",
+                  },
+                },
+              ],
+              files: [{ filename: "docs/CLAUDE.md" }],
+            },
+          }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: instructionCore,
+    env: { SELECTED_ISSUE: "42", BASE_SHA: "a".repeat(40) },
+  });
+  assert.equal(instructionCore.outputs["head-sha"], "");
+
   const humanCore = mkCore();
   await resolveVerifiedWipBranch({
     github: {

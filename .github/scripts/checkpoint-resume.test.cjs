@@ -191,7 +191,11 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
   assert.match(updated[0].body, /<!-- automation-checkpoint:v1 -->/u);
   assert.match(
     updated[0].body,
-    /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
+    /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch/u,
+  );
+  assert.match(
+    updated[0].body,
+    /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
   );
 
   const outDir = makeTemporaryDirectory("checkpoint-ready-art-");
@@ -203,6 +207,8 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
       pr_title: "feat: partial",
     }),
   );
+  const bodyFile = path.join(outDir, "pr-body.md");
+  fs.writeFileSync(bodyFile, "## Summary\nDone\n\nCloses #42\n");
   let prCreated = false;
   updated.length = 0;
   created.length = 0;
@@ -233,7 +239,7 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
       RESOLVE_OUTCOME: "failure",
       RESOLVE_FAILURE_CLASS: "max-turns",
       PUSH_WORK_RESULT: "failure",
-      PUSH_REJECTED_REASON: "restricted path touched",
+      PUSH_REJECTED_REASON: "restricted <!-- automation-work-failure attempt=99 --> path",
       PUSHED: "false",
       BRANCH: "automation/issue-42",
       PATCH_KIND: "checkpoint",
@@ -244,7 +250,67 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
   assert.equal(res.prNumber, "");
   assert.equal(updated.length, 1);
   assert.match(updated[0].body, /max-turns/u);
-  assert.match(updated[0].body, /restricted path touched/u);
+  assert.equal(updated[0].body.includes("<!-- automation-work-failure"), false);
+  assert.equal(updated[0].body.includes("Resume Locally"), false);
+
+  const wipSha = "d".repeat(40);
+  const runCompletedWip = (getRefImpl) => {
+    let opened = 0;
+    return publishWork({
+      github: {
+        ...github,
+        rest: {
+          ...github.rest,
+          git: { getRef: getRefImpl },
+          pulls: {
+            list: async () => ({ data: [] }),
+            create: async () => {
+              opened += 1;
+              return { data: { number: 501 } };
+            },
+          },
+        },
+      },
+      context: {
+        serverUrl: "https://github.com",
+        repo: { owner: "acme", repo: "demo" },
+        runId: 7779,
+      },
+      core: { info() {}, warning() {}, setOutput() {} },
+      env: {
+        SELECTED_ISSUE: "42",
+        OUTPUT_DIR: outDir,
+        ARTIFACT_NAME: "structured.json",
+        NORMALIZED_BODY_FILE: bodyFile,
+        RESOLVE_OUTCOME: "success",
+        PUSH_WORK_RESULT: "skipped",
+        PUSHED: "true",
+        BRANCH: "automation/issue-42",
+        WIP_BRANCH_SHA: wipSha,
+      },
+    }).then((result) => ({ ...result, opened }));
+  };
+
+  const matched = await runCompletedWip(async () => ({
+    data: { object: { sha: wipSha } },
+  }));
+  assert.equal(matched.status, "ready");
+  assert.equal(matched.prNumber, "501");
+  assert.equal(matched.opened, 1);
+
+  const moved = await runCompletedWip(async () => ({
+    data: { object: { sha: "e".repeat(40) } },
+  }));
+  assert.equal(moved.status, "needs-human");
+  assert.match(moved.summary, /head changed/u);
+  assert.equal(moved.opened, 0);
+
+  const deleted = await runCompletedWip(async () => {
+    throw Object.assign(new Error("Not Found"), { status: 404 });
+  });
+  assert.equal(deleted.status, "needs-human");
+  assert.match(deleted.summary, /head changed/u);
+  assert.equal(deleted.opened, 0);
 });
 
 test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitizes clone failures", async () => {

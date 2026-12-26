@@ -239,6 +239,14 @@ assert_fails "broker repository_ids mismatch must fail closed" run_mint \
 assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token when granted repository_ids mismatch"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "never outputs revoked cross-repo token"
 
+omitted_repo_ids_resp='{"token":"ghs_cross_omitted","lane":"ad-hoc-agent","activity":"cross-repo-read"}'
+assert_fails "broker omitting repository_ids for explicit request must fail closed" run_mint \
+  BROKER_AUDIENCE="lanes-broker" LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
+  GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test" \
+  FAKE_BROKER_BODY="$omitted_repo_ids_resp" \
+  OPTIONS_JSON='{"repository-ids":"101,202"}'
+assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG")" "revokes token when broker omits repository_ids"
+
 assert_fails "invalid repository-ids entry must fail closed" run_mint \
   LANE="ad-hoc-agent" ACTIVITY="cross-repo-read" \
   OPTIONS_JSON='{"repository-ids":"101,abc"}'

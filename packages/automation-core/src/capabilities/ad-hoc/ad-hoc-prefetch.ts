@@ -18,10 +18,9 @@ export const ALLOWED_PREFETCH_HOSTS: ReadonlySet<string> = new Set([
   "docs.anthropic.com",
 ]);
 
-const PINNED_MELODIC_RAW_PATH_RE =
-  /^\/melodic-software\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[0-9a-f]{40}\/.+/u;
+const PINNED_MELODIC_RAW_PATH_RE = /^\/melodic-software\/[A-Za-z0-9._-]{1,100}\/[0-9a-f]{40}\/.+/u;
 
-const REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
+const REPO_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 
 export interface StagedContextRepoRecord {
   readonly repository: string;
@@ -84,14 +83,14 @@ function validateContextRepoItem(
   }
   const cleaned = stripBiDiControlChars(item).trim();
   if (cleaned === "") return { ok: true, slug: "", error: "" };
-  if (!REPO_SLUG_RE.test(cleaned) || cleaned.includes("..")) {
+  const [owner = "", repoName = ""] = cleaned.split("/");
+  if (!REPO_SLUG_RE.test(cleaned) || cleaned.includes("..") || repoName === ".") {
     return {
       ok: false,
       slug: "",
       error: `context-repos entry "${cleaned}" must be a valid owner/repo slug`,
     };
   }
-  const [owner = ""] = cleaned.split("/");
   if (currentOwner !== "" && owner.toLowerCase() !== currentOwner.toLowerCase()) {
     return {
       ok: false,
@@ -141,7 +140,12 @@ export function isAllowlistedPrefetchUrl(parsed: URL): boolean {
   const host = parsed.hostname.toLowerCase();
   if (ALLOWED_PREFETCH_HOSTS.has(host)) return true;
   if (host === "raw.githubusercontent.com") {
-    return !parsed.pathname.includes("..") && PINNED_MELODIC_RAW_PATH_RE.test(parsed.pathname);
+    const repoSegment = parsed.pathname.split("/")[2] ?? "";
+    return (
+      !parsed.pathname.includes("..") &&
+      repoSegment !== "." &&
+      PINNED_MELODIC_RAW_PATH_RE.test(parsed.pathname)
+    );
   }
   return false;
 }

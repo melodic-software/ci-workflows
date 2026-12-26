@@ -8,7 +8,12 @@ if [[ ! -s "$patch_file" ]]; then
   exit 0
 fi
 
-git apply --3way --whitespace=nowarn "$patch_file"
+if ! git apply --3way --whitespace=nowarn "$patch_file"; then
+  echo "::warning::Prior checkpoint patch '$PATCH_NAME' did not apply cleanly; resetting workspace to base and continuing."
+  git checkout -- . || true
+  git clean -fd -e .automation-context || true
+  exit 0
+fi
 mkdir -p .automation-context
 changed_files="$(git status --short | sed 's/^/  - /')"
 {

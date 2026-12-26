@@ -248,14 +248,6 @@ jobs:
           operation: stage-repos
           github-token: ${{ steps.mint.outputs.token || github.token }}
 
-      - name: Revoke cross-repo read token before agent execution
-        if: ${{ always() && steps.mint.outputs.token != '' }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: $/.github/actions/delete-lane-token
-        with:
-          token: ${{ steps.mint.outputs.token }}
-
       - name: Upload enriched ad-hoc context artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -266,13 +258,22 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke cross-repo read token before agent execution
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   run-ad-hoc-agent:
     name: Run Ad-Hoc Agent
     needs: [resolve-ad-hoc, stage-context-repos]
     if: >-
       ${{ always() && !cancelled()
       && needs.resolve-ad-hoc.outputs.should-run == 'true'
-      && (needs.stage-context-repos.result == 'success' || needs.stage-context-repos.result == 'skipped') }}
+      && needs.stage-context-repos.result != 'failure'
+      && needs.stage-context-repos.result != 'cancelled' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml

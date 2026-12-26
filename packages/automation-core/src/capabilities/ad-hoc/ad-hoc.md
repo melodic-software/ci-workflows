@@ -11,7 +11,7 @@ Execute the capability in `.automation-context/context.json` (`simplify-code`, `
 
 ## Rules
 
-1. Never read or edit `exclude_paths`, `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, or `lefthook.yml`.
+1. Never read or edit `exclude_paths`. Never edit `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, or `lefthook.yml`.
 2. In `mode: "readonly"`, leave the tree clean and report file-cited `findings` and `summary`.
 3. In `mode: "draft-pr"`, make minimal verified edits, run the verification command, and record `verification_command` and `verification_passed`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
 4. Capability rules:

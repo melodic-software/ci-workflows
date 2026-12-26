@@ -333,11 +333,14 @@ if [[ "$grant_mode" == "true" ]]; then
     fail "effect-mismatch: the broker granted $(one_line <<<"$got"), this job resolved ${want}"
   fi
 else
-  present_ok="$(jq -r --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson rids "$expected_repo_ids_json" '
+  present_ok="$(jq -r --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson rids "$expected_repo_ids_json" --argjson req "$repo_ids_json" '
     (if has("lane") and .lane != null then .lane == $lane else true end)
     and (if has("activity") and .activity != null then .activity == $activity else true end)
-    and (if has("repository_ids") and .repository_ids != null and $rids != null
-         then (.repository_ids | sort) == ($rids | sort) else true end)
+    and (if $req != null
+         then (has("repository_ids") and (.repository_ids | type) == "array" and (.repository_ids | sort) == ($rids | sort))
+         elif has("repository_ids") and .repository_ids != null and $rids != null
+         then ((.repository_ids | type) == "array" and (.repository_ids | sort) == ($rids | sort))
+         else true end)
     | tostring
   ' "$resp" 2>/dev/null || echo "false")"
   if [[ "$present_ok" != "true" ]]; then

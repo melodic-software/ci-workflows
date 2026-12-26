@@ -180,13 +180,18 @@ export function buildCheckpointComment({
   if (runUrl) {
     lines.push(`- **Run:** ${runUrl}`);
   }
-  if (runId && safePatch) {
+  if (runId && safePatch && !safeRejected) {
+    const safeRunId = String(runId).replace(/[^0-9]/gu, "");
+    const safeFile = safePatch.replace(/[^A-Za-z0-9._-]/gu, "");
     lines.push(
       "",
       "#### Resume Locally",
       "",
+      "Inspect the downloaded patch and exclude any restricted paths before applying:",
+      "",
       "```bash",
-      `gh run download ${String(runId).replace(/[^0-9]/gu, "")} -n ${safePatch.replace(/[^A-Za-z0-9._-]/gu, "")} && git apply ${safePatch.replace(/[^A-Za-z0-9._-]/gu, "")}`,
+      `gh run download ${safeRunId} -n ${safeFile}`,
+      `git apply --stat ${safeFile} && git apply ${safeFile}`,
       "```",
     );
   }

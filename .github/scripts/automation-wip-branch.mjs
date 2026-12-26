@@ -4,13 +4,22 @@ import {
   isRestrictedPath,
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
+  WEB_FLOW_USER_ID,
+  WEB_FLOW_USER_LOGIN,
 } from "#automation-core/code-hosting";
 
 const TRUSTED_CHECKPOINT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_COMPARE_FILES = 300;
-
-const GITHUB_WEB_FLOW_ID = 19_864_447;
+const AGENT_INSTRUCTION_BASENAMES = new Set([
+  "claude.md",
+  "agents.md",
+  "gemini.md",
+  "copilot.md",
+  ".cursorrules",
+  ".windsurfrules",
+  ".clinerules",
+]);
 
 function isTrustedBotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
@@ -28,8 +37,8 @@ function isTrustedCommitter(actor) {
   const login = String(actor.login || "")
     .trim()
     .toLowerCase();
-  if (login !== "web-flow") return false;
-  return actor.id === undefined || actor.id === GITHUB_WEB_FLOW_ID;
+  if (login !== WEB_FLOW_USER_LOGIN) return false;
+  return actor.id === undefined || actor.id === WEB_FLOW_USER_ID;
 }
 
 function isVerifiedCheckpointCommit(entry) {
@@ -38,12 +47,19 @@ function isVerifiedCheckpointCommit(entry) {
   return isTrustedBotActor(entry?.author) && isTrustedCommitter(entry?.committer);
 }
 
+function isDisallowedCheckpointPath(filePath) {
+  if (!filePath) return false;
+  if (isRestrictedPath(filePath)) return true;
+  const base = filePath.replaceAll("\\", "/").split("/").pop()?.toLowerCase() ?? "";
+  return AGENT_INSTRUCTION_BASENAMES.has(base);
+}
+
 function findRestrictedCompareFile(files) {
   for (const file of files) {
     const filename = typeof file?.filename === "string" ? file.filename : "";
     const previous = typeof file?.previous_filename === "string" ? file.previous_filename : "";
-    if (filename && isRestrictedPath(filename)) return filename;
-    if (previous && isRestrictedPath(previous)) return previous;
+    if (isDisallowedCheckpointPath(filename)) return filename;
+    if (isDisallowedCheckpointPath(previous)) return previous;
   }
   return "";
 }

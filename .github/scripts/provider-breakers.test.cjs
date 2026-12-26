@@ -119,7 +119,7 @@ const GATES = {
     },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(3).fill(ISSUE_SELECTED)],
+    steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
     jobs: {
       "implement-issue": SELECTED,
       "push-work": SELECTED,
