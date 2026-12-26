@@ -20,6 +20,9 @@ on:
       head-sha:
         description: Resolved 40-hex pull request head commit SHA, or empty.
         value: ${{ jobs.resolve.outputs.head-sha }}
+      budget-tier:
+        description: Optional active CI budget tier forwarded via `options-json` (`budget-tier`), or empty.
+        value: ${{ jobs.resolve.outputs.budget-tier }}
 
 permissions: {}
 
@@ -34,6 +37,7 @@ jobs:
     outputs:
       pr-number: ${{ steps.resolve-pr.outputs.pr-number }}
       head-sha: ${{ steps.resolve-pr.outputs.head-sha }}
+      budget-tier: ${{ steps.budget-tier.outputs.value }}
     steps:
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
@@ -48,6 +52,12 @@ jobs:
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
           top-level-only-keys: '["pr-number"]'
+      - name: Extract budget tier option
+        id: budget-tier
+        shell: bash
+        env:
+          RESOLVED_JSON: ${{ steps.opts.outputs.resolved-json }}
+        run: echo "value=$(jq -r '.["budget-tier"] // ""' <<<"$RESOLVED_JSON")" >>"$GITHUB_OUTPUT"
       - name: Resolve pull request number
         id: resolve-pr
         uses: $/.github/actions/run-automation-script

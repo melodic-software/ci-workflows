@@ -65,7 +65,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      issues: write
+      issues: read
     outputs:
       admitted-issue: ${{ steps.evaluate.outputs.admitted-issue }}
       slot-id: ${{ steps.evaluate.outputs.slot-id }}
