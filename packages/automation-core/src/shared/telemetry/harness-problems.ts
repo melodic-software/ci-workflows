@@ -7,9 +7,10 @@ export const MAX_TELEMETRY_HARNESS_PROBLEM_LEN = 200;
 
 const INVISIBLE_MARK = "\uFEFF";
 const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
-const URL_RE = /\b(?:https?|ftp|s3|ssh|file):\/\/[^\s"'`<>()[\]]+/giu;
+const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s"'`<>()[\]]|\[REDACTED\]|\[[0-9a-fA-F:]+\])+/giu;
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gu;
-const WIN_DRIVE_PATH_RE = /\b[A-Za-z]:(?:\\+|\/)[^\s"'`<>|)]+/gu;
+const WIN_DRIVE_PATH_RE =
+  /\b[A-Za-z]:(?:\\+(?:[^\s"'`<>|\\/:]+(?: [^\s"'`<>|\\/:]+){0,3}\\+)*[^\s"'`<>|)]+|\/[^\s"'`<>|)]+)/gu;
 const UNC_PATH_RE = /(?:^|(?<=[\s"'`(=]))\\\\[^\s"'`<>|)]+/gu;
 const POSIX_ABS_PATH_RE =
   /(?:(?<=^|[\s"'`(=,:;[{<>|])|(?<=(?:^|[\s"'`(=,:;[{<>|])-[A-Za-z]))\/[A-Za-z0-9._~<>+-]+\/[^\s"'`,;:|)]+/gu;

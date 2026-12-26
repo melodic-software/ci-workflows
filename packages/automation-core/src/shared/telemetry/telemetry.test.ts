@@ -543,4 +543,12 @@ test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets,
     colonAndHostCleaned[4],
     "HTTP [404] exit [127] in .claude/settings.local.json could not resolve [REDACTED_HOST].",
   );
+
+  const schemesAndWinSpaces = sanitizeTelemetryHarnessProblems([
+    "connect postgres://user:pass@db.internal:5432/app redis://10.0.0.5:6379 wss://socket.corp/live",
+    String.raw`exec D:\Work Dir\sub\app.exe and D:\\Work Dir\\sub\\tool.exe failed`,
+  ]);
+  assert.ok(schemesAndWinSpaces);
+  assert.equal(schemesAndWinSpaces[0], "connect [REDACTED_URL] [REDACTED_URL] [REDACTED_URL]");
+  assert.equal(schemesAndWinSpaces[1], "exec [REDACTED_PATH] and [REDACTED_PATH] failed");
 });

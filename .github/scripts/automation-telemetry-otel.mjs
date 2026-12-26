@@ -132,7 +132,7 @@ function extractLifecycleUsage(records) {
 
 function extractUsageFromOtelArchive(raw) {
   const entries = extractZipJsonlEntries(raw);
-  if (entries.length === 0) return emptyUsage();
+  if (entries.length === 0) return null;
   const lifecycleEntries = entries.filter((e) =>
     /(?:^|\/)lifecycle-event\.v1\.jsonl$/u.test(e.name),
   );
@@ -142,11 +142,15 @@ function extractUsageFromOtelArchive(raw) {
   if (lifecycleUsage !== null) return lifecycleUsage;
 
   const spanTotals = emptyUsage();
+  let parsedAnySpan = false;
   for (const rec of preferredRecords) {
     const spanUsage = extractSpanUsage(rec);
-    if (spanUsage !== null) addUsage(spanTotals, spanUsage);
+    if (spanUsage !== null) {
+      parsedAnySpan = true;
+      addUsage(spanTotals, spanUsage);
+    }
   }
-  return spanTotals;
+  return parsedAnySpan ? spanTotals : null;
 }
 
 function isSameRepoArtifact(artifact) {
@@ -161,31 +165,45 @@ function isSameRepoArtifact(artifact) {
   return true;
 }
 
-function isEligibleOtelArtifact(artifact) {
-  if (!artifact || artifact.expired || !artifact.id || !isSameRepoArtifact(artifact)) {
-    return false;
-  }
-  if (
-    typeof artifact.size_in_bytes === "number" &&
-    artifact.size_in_bytes > MAX_ARTIFACT_ZIP_BYTES
-  ) {
-    return false;
-  }
+function isMatchingOtelUsageArtifact(artifact) {
+  if (!artifact || !isSameRepoArtifact(artifact)) return false;
   const name = String(artifact.name || "");
   if (!name.startsWith(OTEL_ARTIFACT_PREFIX)) return false;
   return !NON_LLM_OTEL_ARTIFACT_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
-function deduplicateEligibleArtifacts(batch, seenArtifactIds) {
+function isAvailableOtelArtifact(artifact) {
+  if (artifact.expired || !artifact.id) return false;
+  return !(
+    typeof artifact.size_in_bytes === "number" && artifact.size_in_bytes > MAX_ARTIFACT_ZIP_BYTES
+  );
+}
+
+function deduplicateMatchingArtifacts(batch, seenArtifactIds) {
   const unique = [];
   for (const art of batch) {
-    if (!isEligibleOtelArtifact(art)) continue;
-    const key = String(art.id);
-    if (seenArtifactIds.has(key)) continue;
-    seenArtifactIds.add(key);
+    if (!isMatchingOtelUsageArtifact(art)) continue;
+    if (art.id) {
+      const key = String(art.id);
+      if (seenArtifactIds.has(key)) continue;
+      seenArtifactIds.add(key);
+    }
     unique.push(art);
   }
   return unique;
+}
+
+function classifyRunArtifacts(matching) {
+  if (matching.length === 0 || matching.every((art) => Boolean(art.expired))) {
+    return { status: "empty", artifacts: [] };
+  }
+  if (matching.some((art) => !isAvailableOtelArtifact(art))) {
+    return { status: "partial", artifacts: [] };
+  }
+  if (matching.length > MAX_ARTIFACTS_PER_RUN) {
+    return { status: "capped", artifacts: [] };
+  }
+  return { status: "ok", artifacts: matching };
 }
 
 async function listRunEligibleArtifacts({ github, context, core, run, seenArtifactIds }) {
@@ -203,14 +221,7 @@ async function listRunEligibleArtifacts({ github, context, core, run, seenArtifa
     if (totalCount > PAGE_SIZE) {
       return { status: "capped", artifacts: [] };
     }
-    const eligible = deduplicateEligibleArtifacts(batch, seenArtifactIds);
-    if (eligible.length === 0) {
-      return { status: "empty", artifacts: [] };
-    }
-    if (eligible.length > MAX_ARTIFACTS_PER_RUN) {
-      return { status: "capped", artifacts: [] };
-    }
-    return { status: "ok", artifacts: eligible };
+    return classifyRunArtifacts(deduplicateMatchingArtifacts(batch, seenArtifactIds));
   } catch (err) {
     core?.info?.(`Could not list artifacts for run ${run.id}: ${err?.message || err}`);
     return { status: "error", artifacts: [] };
@@ -229,8 +240,13 @@ async function downloadRunArtifacts({ github, context, core, artifacts }) {
           archive_format: "zip",
         }),
       );
-      addUsage(usage, extractUsageFromOtelArchive(dl?.data));
       downloaded += 1;
+      const parsed = extractUsageFromOtelArchive(dl?.data);
+      if (parsed === null) {
+        core?.info?.(`Could not parse OTel usage from artifact ${artifact.name}`);
+        return { ok: false, usage: null, downloaded };
+      }
+      addUsage(usage, parsed);
     } catch (err) {
       core?.info?.(`Could not download OTel artifact ${artifact.name}: ${err?.message || err}`);
       return { ok: false, usage: null, downloaded };
@@ -265,6 +281,10 @@ async function enrichSingleRun({
   }
   if (listed.status === "empty") {
     stats.expiredOrMissingRuns += 1;
+    return remainingBudget;
+  }
+  if (listed.status === "partial") {
+    stats.partialOrFailedRuns += 1;
     return remainingBudget;
   }
   if (listed.status === "capped" || listed.artifacts.length > remainingBudget) {

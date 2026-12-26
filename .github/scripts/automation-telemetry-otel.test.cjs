@@ -75,13 +75,7 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
         { id: 906, name: "automation-otel-review-42-203-1", expired: false },
       ],
     ],
-    [
-      202,
-      [
-        { id: 903, name: "automation-otel-pull-request-unblocking-p01-1", expired: false },
-        { id: 904, name: "automation-otel-expired-1", expired: true },
-      ],
-    ],
+    [202, [{ id: 903, name: "automation-otel-pull-request-unblocking-p01-1", expired: false }]],
     [206, [{ id: 905, name: "automation-otel-download-error-1", expired: false }]],
     [204, [{ id: 907, name: "automation-otel-code-review-fork-1", expired: false }]],
   ]);
@@ -473,5 +467,139 @@ test("telemetry:collect-runs skips paginated >100-artifact runs and listing erro
     listingError: true,
     downloadedArtifacts: 1,
     capHit: true,
+  });
+});
+
+test("telemetry:collect-runs rejects partial expired, oversized, and corrupt OTel archives as partialOrFailedRuns", async () => {
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-otel-partial-");
+  const telemetryPayload = path.join(tmpDir, "telemetry.json");
+  const legZip = zipOf(
+    "lifecycle-event.v1.jsonl",
+    `${JSON.stringify({
+      schemaVersion: 1,
+      eventType: "stage.completed",
+      stage: "code-review",
+      status: "completed",
+      dispatchMetadata: {
+        costUsd: 0.4,
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 500 },
+      },
+    })}\n`,
+    0,
+  );
+  const corruptArchive = Buffer.from("not-valid-jsonl-content", "utf8");
+
+  await telemetryOps.collectTelemetryRuns({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 501,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/mixed-expired",
+                  head_sha: "aaaa1111",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:00:00Z",
+                  updated_at: "2026-12-13T10:02:00Z",
+                },
+                {
+                  id: 502,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/oversized",
+                  head_sha: "bbbb2222",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:03:00Z",
+                  updated_at: "2026-12-13T10:05:00Z",
+                },
+                {
+                  id: 503,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/corrupt",
+                  head_sha: "cccc3333",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:06:00Z",
+                  updated_at: "2026-12-13T10:08:00Z",
+                },
+              ],
+            },
+          }),
+          listWorkflowRunArtifacts: async ({ run_id }) => {
+            if (run_id === 501) {
+              return {
+                data: {
+                  total_count: 2,
+                  artifacts: [
+                    { id: 3001, name: "automation-otel-code-review-p01-1", expired: false },
+                    { id: 3002, name: "automation-otel-security-review-p01-1", expired: true },
+                  ],
+                },
+              };
+            }
+            if (run_id === 502) {
+              return {
+                data: {
+                  total_count: 1,
+                  artifacts: [
+                    {
+                      id: 3003,
+                      name: "automation-otel-code-review-p01-1",
+                      expired: false,
+                      size_in_bytes: 6 * 1024 * 1024,
+                    },
+                  ],
+                },
+              };
+            }
+            return {
+              data: {
+                total_count: 1,
+                artifacts: [
+                  { id: 3004, name: "automation-otel-code-review-p01-1", expired: false },
+                ],
+              },
+            };
+          },
+          downloadArtifact: async ({ artifact_id }) => ({
+            data: artifact_id === 3004 ? corruptArchive : legZip,
+          }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: repoContext({ runId: 102 }),
+    core: silentCore,
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    now,
+  });
+
+  const doc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
+  assert.equal(doc.samples.find((s) => s.runId === "501").costUsd, 0);
+  assert.equal(doc.samples.find((s) => s.runId === "502").costUsd, 0);
+  assert.equal(doc.samples.find((s) => s.runId === "503").costUsd, 0);
+  assert.deepEqual(doc.otelEnrichment, {
+    eligibleRuns: 3,
+    enrichedRuns: 0,
+    expiredOrMissingRuns: 0,
+    unlistedRuns: 0,
+    partialOrFailedRuns: 3,
+    listingError: false,
+    downloadedArtifacts: 1,
+    capHit: false,
   });
 });
