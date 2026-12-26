@@ -717,4 +717,108 @@ describe("ai-review-status: edge case 10 — outage, usage-limit, and kill-switc
     assert.equal(invalid.action, "skip");
     assert.equal(invalid.reasonCode, "invalid-head-sha");
   });
+
+  test("hardened precedence: stage failures and pipeline fail beat Dependabot shortcuts, degradation, and owner release", () => {
+    const depSecurityFail = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      securitySensitive: false,
+      dependabot: {
+        isDependabot: true,
+        commitsVerified: true,
+        outcome: "daily-limit-reached",
+        dailyReviewCount: 30,
+      },
+      stages: {
+        code: { verdict: "pass" },
+        security: { verdict: "fail" },
+      },
+    });
+    assert.equal(depSecurityFail.state, "failure");
+    assert.equal(depSecurityFail.reasonCode, "stage-failed");
+
+    const ownerReleaseCannotClearPipelineFail = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "hold-critical",
+      pipelineOutcome: "fail",
+      ownerRelease: { valid: true, matchedSha: SHA_A, actorLogin: "owner", reason: "approved" },
+      stages: PASSING_STAGES,
+    });
+    assert.equal(ownerReleaseCannotClearPipelineFail.state, "failure");
+    assert.equal(ownerReleaseCannotClearPipelineFail.reasonCode, "pipeline-failed");
+
+    const degradedDoesNotClearHold = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      verifyHold: true,
+      pipelineOutcome: "hold",
+      stages: {
+        code: { verdict: "hold" },
+        security: { verdict: "skip", skipKind: "degraded" },
+      },
+    });
+    assert.equal(degradedDoesNotClearHold.state, "failure");
+    assert.equal(degradedDoesNotClearHold.reasonCode, "hold-critical");
+
+    const depOmittedCommitsVerified = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      dependabot: {
+        isDependabot: true,
+        outcome: "switch-off",
+      },
+    });
+    assert.equal(depOmittedCommitsVerified.state, "failure");
+    assert.equal(depOmittedCommitsVerified.reasonCode, "dependabot-commits-unverified");
+
+    const depCriticalLowRiskReleased = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      securitySensitive: true,
+      ownerRelease: { valid: true, matchedSha: SHA_A, actorLogin: "owner", reason: "approved" },
+      dependabot: {
+        isDependabot: true,
+        commitsVerified: true,
+        outcome: "low-risk-auto-skip",
+      },
+    });
+    assert.equal(depCriticalLowRiskReleased.state, "success");
+    assert.equal(depCriticalLowRiskReleased.reasonCode, "owner-release-cleared");
+
+    const mergeGroupOmittedHeadSha = evaluateAiReviewStatus({
+      headSha: "",
+      isSameRepo: true,
+      triggerKind: "merge-group",
+      mergeGroup: {
+        headSha: SHA_MG,
+        verifiedPrHeadSha: SHA_A,
+        verifiedPrStatusState: "success",
+      },
+    });
+    assert.equal(mergeGroupOmittedHeadSha.state, "failure");
+    assert.equal(mergeGroupOmittedHeadSha.reasonCode, "merge-group-sha-mismatch");
+
+    const unknownStageVerdict = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      stages: {
+        code: { verdict: "" as unknown as "pass" },
+        security: { verdict: "pass" },
+      },
+    });
+    assert.equal(unknownStageVerdict.state, "failure");
+    assert.equal(unknownStageVerdict.reasonCode, "unexpected-stage-skip");
+
+    const unknownPipelineOutcome = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      pipelineOutcome: "" as unknown as "pass",
+    });
+    assert.equal(unknownPipelineOutcome.state, "failure");
+    assert.equal(unknownPipelineOutcome.reasonCode, "pipeline-failed");
+  });
 });

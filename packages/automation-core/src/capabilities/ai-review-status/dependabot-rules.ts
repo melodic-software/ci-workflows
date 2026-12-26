@@ -2,7 +2,6 @@ import { buildDecision } from "./decision-builder.ts";
 import {
   hasExplicitCriticalSignal,
   isCriticalPathChange,
-  isExplicitFalse,
   isExplicitTrue,
   isOwnerReleaseValidForHead,
   shortSha,
@@ -29,7 +28,10 @@ function resolveCriticalOrOwnerRelease(params: {
   readonly targets: readonly CommitStatusTarget[];
   readonly config: ResolvedAiReviewStatusConfig;
   readonly idempotentRetry: boolean;
-  readonly failCode: "dependabot-switch-off-critical" | "dependabot-daily-limit-critical";
+  readonly failCode:
+    | "dependabot-critical-hold"
+    | "dependabot-switch-off-critical"
+    | "dependabot-daily-limit-critical";
   readonly failDescription: string;
   readonly failNote: string;
   readonly releasePrefix: string;
@@ -78,16 +80,12 @@ function evaluateDependabotLowRisk(
     });
   }
   if (hasExplicitCriticalSignal(params.input)) {
-    return buildDecision({
-      action: "publish",
-      state: "failure",
-      reasonCode: "dependabot-critical-hold",
-      description: "Dependabot update touches critical path; AI or owner review required",
-      targets: params.targets,
-      config: params.config,
-      requiresFreshReview: true,
-      idempotentRetry: params.idempotentRetry,
-      auditNotes: ["Critical or security-sensitive path cannot use low-risk auto-skip"],
+    return resolveCriticalOrOwnerRelease({
+      ...params,
+      failCode: "dependabot-critical-hold",
+      failDescription: "Dependabot update touches critical path; AI or owner review required",
+      failNote: "Critical or security-sensitive path cannot use low-risk auto-skip",
+      releasePrefix: "Dependabot critical path",
     });
   }
   return buildDecision({
@@ -179,7 +177,7 @@ export function evaluateDependabotShortCircuit(
     return null;
   }
 
-  if (isExplicitFalse(dep.commitsVerified)) {
+  if (!isExplicitTrue(dep.commitsVerified)) {
     return buildDecision({
       action: "publish",
       state: "failure",
@@ -189,7 +187,7 @@ export function evaluateDependabotShortCircuit(
       config: params.config,
       requiresFreshReview: true,
       idempotentRetry: params.idempotentRetry,
-      auditNotes: ["Dependabot commit provenance verification failed"],
+      auditNotes: ["Dependabot commit provenance verification required (commitsVerified !== true)"],
     });
   }
 

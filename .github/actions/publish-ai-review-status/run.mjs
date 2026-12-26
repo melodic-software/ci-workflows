@@ -51,8 +51,36 @@ function writeOutputsFile(outputPath, outputs) {
   fs.appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
+function assertOptionalBoolean(obj, key, prefix = "") {
+  if (!obj || typeof obj !== "object" || !(key in obj) || obj[key] === undefined) return;
+  if (typeof obj[key] !== "boolean") {
+    throw new Error(`${prefix}${key} must be a boolean, got ${typeof obj[key]}`);
+  }
+}
+
+function validatePayloadBooleans(raw) {
+  for (const key of [
+    "isSameRepo",
+    "isDraft",
+    "authorTrusted",
+    "exemptBotVerified",
+    "securitySensitive",
+    "verifyHold",
+    "mergeRiskHold",
+    "priorStatusAttemptFailed",
+    "priorStatusMissing",
+    "dryRun",
+  ]) {
+    assertOptionalBoolean(raw, key);
+  }
+  assertOptionalBoolean(raw.ownerRelease, "valid", "ownerRelease.");
+  assertOptionalBoolean(raw.dependabot, "isDependabot", "dependabot.");
+  assertOptionalBoolean(raw.dependabot, "commitsVerified", "dependabot.");
+}
+
 function resolveActionRequest(env) {
   const raw = loadRawPayload(env);
+  validatePayloadBooleans(raw);
   const inputHeadSha = String(env.INPUT_HEAD_SHA ?? "").trim();
   const inputContext = String(env.INPUT_CONTEXT ?? "").trim();
   const inputTargetUrl = String(env.INPUT_TARGET_URL ?? "").trim();

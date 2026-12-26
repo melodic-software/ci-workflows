@@ -52,7 +52,7 @@ export function resolveTargets(
     return { targets: [], mismatch: false };
   }
   const mismatch =
-    mgVerifiedPrHead === "" || (normalizedHeadSha !== "" && mgVerifiedPrHead !== normalizedHeadSha);
+    normalizedHeadSha === "" || mgVerifiedPrHead === "" || mgVerifiedPrHead !== normalizedHeadSha;
   return {
     targets: [{ sha: mgHead, kind: "merge-group" }],
     mismatch,

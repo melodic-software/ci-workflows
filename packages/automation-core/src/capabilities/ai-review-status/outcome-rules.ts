@@ -20,17 +20,23 @@ export interface OutcomeRuleContext {
   readonly idempotentRetry: boolean;
 }
 
-function hasActiveHold(
+export function hasExplicitHold(
   input: EvaluateAiReviewStatusInput,
   stageAnalysis: StageAnalysis | null,
 ): boolean {
   return (
-    input.policyTier === "hold-critical" ||
     isExplicitTrue(input.mergeRiskHold) ||
     isExplicitTrue(input.verifyHold) ||
     input.pipelineOutcome === "hold" ||
     (stageAnalysis?.heldStages.length ?? 0) > 0
   );
+}
+
+export function hasActiveHold(
+  input: EvaluateAiReviewStatusInput,
+  stageAnalysis: StageAnalysis | null,
+): boolean {
+  return input.policyTier === "hold-critical" || hasExplicitHold(input, stageAnalysis);
 }
 
 function evaluateActiveHold(
@@ -70,10 +76,6 @@ export function evaluateHoldOrPass(
   stageAnalysis: StageAnalysis | null,
 ): AiReviewStatusDecision {
   const notes = [...(stageAnalysis?.notes ?? []), ...(ctx.input.holdReasons ?? [])];
-  if (hasActiveHold(ctx.input, stageAnalysis)) {
-    return evaluateActiveHold(ctx, notes);
-  }
-
   if (ctx.input.pipelineOutcome === "fail") {
     return buildDecision({
       action: "publish",
@@ -85,6 +87,27 @@ export function evaluateHoldOrPass(
       requiresFreshReview: true,
       idempotentRetry: ctx.idempotentRetry,
       auditNotes: notes.length > 0 ? notes : ["pipelineOutcome reported fail"],
+    });
+  }
+
+  if (hasActiveHold(ctx.input, stageAnalysis)) {
+    return evaluateActiveHold(ctx, notes);
+  }
+
+  if (ctx.input.pipelineOutcome !== undefined && ctx.input.pipelineOutcome !== "pass") {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "pipeline-failed",
+      description: `AI review pipeline reported unrecognized outcome '${String(ctx.input.pipelineOutcome)}'`,
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: [
+        ...notes,
+        `unrecognized pipelineOutcome '${String(ctx.input.pipelineOutcome)}'; failing closed`,
+      ],
     });
   }
 

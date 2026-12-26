@@ -1,4 +1,4 @@
-name: Publish AI Review Commit Status
+name: Publish Ai Review Status
 description: >-
   Evaluate per-stage AI review verdicts, merge-risk policy tiers, exemptions,
   degradation rules, and merge-queue propagation, then publish the required
@@ -18,9 +18,11 @@ inputs:
     required: false
     default: ""
   context:
-    description: Commit status context name (defaults to `AI Review`).
+    description: >-
+      Optional commit-status context override. When empty, falls back to
+      `config.context` in the payload or `AI Review`.
     required: false
-    default: AI Review
+    default: ""
   target-url:
     description: Optional details URL linked from the published commit status.
     required: false
@@ -65,7 +67,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Evaluate and publish AI Review commit status
+    - name: Evaluate and publish AI review commit status
       id: publish
       shell: bash
       env:

@@ -419,4 +419,42 @@ describe("publish-ai-review-status contract tests across all 10 edge cases", () 
       },
     );
   });
+
+  test("rejects string-boolean payload flags and honors payload config.context when INPUT_CONTEXT is empty", async () => {
+    const { fetchImpl } = createMockFetch();
+    await assert.rejects(
+      () =>
+        runPublishAiReviewStatus({
+          env: {
+            GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+            INPUT_PAYLOAD_JSON: JSON.stringify({
+              headSha: SHA_HEAD,
+              isSameRepo: "false",
+              stages: { code: { verdict: "pass" }, security: { verdict: "pass" } },
+            }),
+          },
+          fetchImpl,
+        }),
+      /isSameRepo must be a boolean/u,
+    );
+
+    const { fetchImpl: ctxFetch, calls } = createMockFetch();
+    const res = await runPublishAiReviewStatus({
+      env: {
+        GH_TOKEN: "ghs_test_token",
+        GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+        INPUT_CONTEXT: "",
+        INPUT_PAYLOAD_JSON: JSON.stringify({
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          stages: { code: { verdict: "pass" }, security: { verdict: "pass" } },
+          config: { context: "Custom Review Gate" },
+        }),
+      },
+      fetchImpl: ctxFetch,
+    });
+    assert.equal(res.decision.context, "Custom Review Gate");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.context, "Custom Review Gate");
+  });
 });

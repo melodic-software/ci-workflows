@@ -120,9 +120,9 @@ export function isOwnerReleaseValidForHead(
   ownerRelease: OwnerReleaseVerification | undefined,
   headSha: string,
 ): boolean {
-  if (!ownerRelease?.valid) return false;
+  if (!isExplicitTrue(ownerRelease?.valid)) return false;
   const normalizedHead = normalizeSha40(headSha);
-  const matchedSha = normalizeSha40(ownerRelease.matchedSha);
+  const matchedSha = normalizeSha40(ownerRelease?.matchedSha);
   return normalizedHead !== "" && matchedSha === normalizedHead;
 }
 
@@ -179,6 +179,19 @@ function classifySkippedStage(params: {
   }
 }
 
+function recordUnexpectedStage(
+  key: StageKey,
+  isBlocking: boolean,
+  note: string,
+  buckets: StageClassificationBuckets,
+): { readonly hardSecurityFailure: boolean } {
+  if (isBlocking) {
+    buckets.unexpectedSkippedStages.push(key);
+    buckets.notes.push(note);
+  }
+  return { hardSecurityFailure: false };
+}
+
 function classifySingleStage(params: {
   readonly key: StageKey;
   readonly stage: StageVerdictInput;
@@ -187,38 +200,44 @@ function classifySingleStage(params: {
 }): { readonly hardSecurityFailure: boolean } {
   const { key, stage, securitySensitive, buckets } = params;
   const isBlocking =
-    key === "spec" ? isExplicitTrue(stage.blocking) : !isExplicitFalse(stage.blocking);
+    key === "spec" ? isExplicitTrue(stage?.blocking) : !isExplicitFalse(stage?.blocking);
 
-  if (stage.verdict === "fail" || stage.verdict === "changes-requested") {
-    if (isBlocking) {
-      buckets.failedStages.push(key);
-      buckets.notes.push(`${key} stage ended with '${stage.verdict}'`);
-      return { hardSecurityFailure: key === "security" && stage.verdict === "fail" };
-    }
-    buckets.notes.push(`non-blocking ${key} stage ended with '${stage.verdict}' (advisory)`);
-    return { hardSecurityFailure: false };
+  if (!stage || typeof stage !== "object") {
+    return recordUnexpectedStage(key, isBlocking, `${key} stage entry is missing`, buckets);
   }
 
-  if (stage.verdict === "hold" || stage.verdict === "escalate") {
-    if (isBlocking) {
-      buckets.heldStages.push(key);
-      buckets.notes.push(`${key} stage requested '${stage.verdict}'`);
-    }
-    return { hardSecurityFailure: false };
+  switch (stage.verdict) {
+    case "pass":
+      return { hardSecurityFailure: false };
+    case "fail":
+    case "changes-requested":
+      if (isBlocking) {
+        buckets.failedStages.push(key);
+        buckets.notes.push(`${key} stage ended with '${stage.verdict}'`);
+        return { hardSecurityFailure: key === "security" && stage.verdict === "fail" };
+      }
+      buckets.notes.push(`non-blocking ${key} stage ended with '${stage.verdict}' (advisory)`);
+      return { hardSecurityFailure: false };
+    case "hold":
+    case "escalate":
+      if (isBlocking) {
+        buckets.heldStages.push(key);
+        buckets.notes.push(`${key} stage requested '${stage.verdict}'`);
+      }
+      return { hardSecurityFailure: false };
+    case "missing":
+      return recordUnexpectedStage(key, isBlocking, `${key} stage verdict is missing`, buckets);
+    case "skip":
+      classifySkippedStage({ key, stage, isBlocking, securitySensitive, buckets });
+      return { hardSecurityFailure: false };
+    default:
+      return recordUnexpectedStage(
+        key,
+        isBlocking,
+        `${key} stage has unrecognized verdict '${String(stage.verdict ?? "")}'`,
+        buckets,
+      );
   }
-
-  if (stage.verdict === "missing") {
-    if (isBlocking) {
-      buckets.unexpectedSkippedStages.push(key);
-      buckets.notes.push(`${key} stage verdict is missing`);
-    }
-    return { hardSecurityFailure: false };
-  }
-
-  if (stage.verdict === "skip") {
-    classifySkippedStage({ key, stage, isBlocking, securitySensitive, buckets });
-  }
-  return { hardSecurityFailure: false };
 }
 
 export function analyzeReviewStages(

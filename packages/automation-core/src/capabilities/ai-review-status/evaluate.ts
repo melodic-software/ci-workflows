@@ -1,7 +1,7 @@
 import { buildDecision, resolveTargets } from "./decision-builder.ts";
 import { evaluateDegradationPath } from "./degradation-rules.ts";
 import { evaluateDependabotShortCircuit } from "./dependabot-rules.ts";
-import { evaluateHoldOrPass, type OutcomeRuleContext } from "./outcome-rules.ts";
+import { evaluateHoldOrPass, hasExplicitHold, type OutcomeRuleContext } from "./outcome-rules.ts";
 import {
   analyzeReviewStages,
   isExplicitFalse,
@@ -149,8 +149,10 @@ function evaluateExemptBot(ctx: RuleContext): AiReviewStatusDecision | null {
 }
 
 function evaluateLifecycleGuards(ctx: RuleContext): AiReviewStatusDecision | null {
-  if (!ctx.input.isSameRepo || isExplicitFalse(ctx.input.authorTrusted)) {
-    const cause = ctx.input.isSameRepo ? "untrusted PR author" : "cross-repository fork PR";
+  if (!isExplicitTrue(ctx.input.isSameRepo) || isExplicitFalse(ctx.input.authorTrusted)) {
+    const cause = isExplicitTrue(ctx.input.isSameRepo)
+      ? "untrusted PR author"
+      : "cross-repository fork PR";
     return buildDecision({
       action: "skip",
       state: null,
@@ -211,13 +213,74 @@ function evaluateLifecycleGuards(ctx: RuleContext): AiReviewStatusDecision | nul
   return evaluateRetargetGuard(ctx) ?? evaluatePartialSingleStage(ctx);
 }
 
+function evaluateStageFailureOrSkip(
+  ctx: RuleContext,
+  stageAnalysis: ReturnType<typeof analyzeReviewStages> | null,
+): AiReviewStatusDecision | null {
+  if (stageAnalysis && stageAnalysis.failedStages.length > 0) {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "stage-failed",
+      description: `AI review failed in stage(s): ${stageAnalysis.failedStages.join(", ")}`,
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: stageAnalysis.notes,
+    });
+  }
+  if (ctx.input.pipelineOutcome === "fail") {
+    return evaluateHoldOrPass(ctx, stageAnalysis);
+  }
+  return null;
+}
+
+function evaluatePostDependabotStages(
+  ctx: RuleContext,
+  stageAnalysis: ReturnType<typeof analyzeReviewStages> | null,
+): AiReviewStatusDecision {
+  if (stageAnalysis && stageAnalysis.unexpectedSkippedStages.length > 0) {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "unexpected-stage-skip",
+      description: `Required AI review stage(s) skipped unexpectedly: ${stageAnalysis.unexpectedSkippedStages.join(", ")}`,
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: stageAnalysis.notes,
+    });
+  }
+  if (hasExplicitHold(ctx.input, stageAnalysis)) {
+    return evaluateHoldOrPass(ctx, stageAnalysis);
+  }
+  const degradationDecision = evaluateDegradationPath({ ...ctx, stageAnalysis });
+  if (degradationDecision) return degradationDecision;
+
+  if (!stageAnalysis && ctx.input.pipelineOutcome === undefined) {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "unexpected-stage-skip",
+      description: "No per-stage verdicts or pipeline outcome supplied; failing closed",
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: ["Neither stages nor pipelineOutcome was provided"],
+    });
+  }
+  return evaluateHoldOrPass(ctx, stageAnalysis);
+}
+
 export function evaluateAiReviewStatus(
   input: EvaluateAiReviewStatusInput,
   config?: AiReviewStatusConfig,
 ): AiReviewStatusDecision {
   const resolvedConfig = resolveAiReviewStatusConfig(config, input.targetUrl);
-  const headSha =
-    normalizeSha40(input.headSha) || normalizeSha40(input.mergeGroup?.verifiedPrHeadSha);
+  const headSha = normalizeSha40(input.headSha);
   const idempotentRetry = Boolean(
     input.triggerKind === "status-retry" ||
       input.priorStatusAttemptFailed ||
@@ -243,58 +306,20 @@ export function evaluateAiReviewStatus(
   const earlyDecision =
     evaluateLifecycleGuards(ctx) ??
     evaluateMergeGroupPropagation(ctx, mergeGroupMismatch) ??
-    evaluateExemptBot(ctx) ??
-    evaluateDependabotShortCircuit(ctx);
+    evaluateExemptBot(ctx);
   if (earlyDecision) return earlyDecision;
 
   const stageAnalysis = input.stages
     ? analyzeReviewStages(input.stages, isExplicitTrue(input.securitySensitive))
     : null;
+  const hardFailure = evaluateStageFailureOrSkip(ctx, stageAnalysis);
+  if (hardFailure) return hardFailure;
 
-  if (stageAnalysis && stageAnalysis.failedStages.length > 0) {
-    return buildDecision({
-      action: "publish",
-      state: "failure",
-      reasonCode: "stage-failed",
-      description: `AI review failed in stage(s): ${stageAnalysis.failedStages.join(", ")}`,
-      targets,
-      config: resolvedConfig,
-      requiresFreshReview: true,
-      idempotentRetry,
-      auditNotes: stageAnalysis.notes,
-    });
-  }
+  const dependabotDecision =
+    stageAnalysis && stageAnalysis.heldStages.length > 0
+      ? null
+      : evaluateDependabotShortCircuit(ctx);
+  if (dependabotDecision) return dependabotDecision;
 
-  if (stageAnalysis && stageAnalysis.unexpectedSkippedStages.length > 0) {
-    return buildDecision({
-      action: "publish",
-      state: "failure",
-      reasonCode: "unexpected-stage-skip",
-      description: `Required AI review stage(s) skipped unexpectedly: ${stageAnalysis.unexpectedSkippedStages.join(", ")}`,
-      targets,
-      config: resolvedConfig,
-      requiresFreshReview: true,
-      idempotentRetry,
-      auditNotes: stageAnalysis.notes,
-    });
-  }
-
-  const degradationDecision = evaluateDegradationPath({ ...ctx, stageAnalysis });
-  if (degradationDecision) return degradationDecision;
-
-  if (!stageAnalysis && input.pipelineOutcome === undefined) {
-    return buildDecision({
-      action: "publish",
-      state: "failure",
-      reasonCode: "unexpected-stage-skip",
-      description: "No per-stage verdicts or pipeline outcome supplied; failing closed",
-      targets,
-      config: resolvedConfig,
-      requiresFreshReview: true,
-      idempotentRetry,
-      auditNotes: ["Neither stages nor pipelineOutcome was provided"],
-    });
-  }
-
-  return evaluateHoldOrPass(ctx, stageAnalysis);
+  return evaluatePostDependabotStages(ctx, stageAnalysis);
 }
