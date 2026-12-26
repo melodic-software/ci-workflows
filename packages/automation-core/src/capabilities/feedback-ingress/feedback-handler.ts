@@ -95,15 +95,45 @@ function defaultSubmissionId(): string {
   return `fb-${Date.now()}`;
 }
 
+function emitAudit(
+  onEvent: FeedbackAuditLogger | undefined,
+  event: Parameters<FeedbackAuditLogger>[0],
+): void {
+  if (!onEvent) return;
+  try {
+    onEvent(event);
+  } catch {}
+}
+
 async function rollbackAttachments(
   store: AttachmentStore | undefined,
   stored: readonly StoredFeedbackAttachment[],
+  submissionId: string,
+  onEvent: FeedbackAuditLogger | undefined,
 ): Promise<void> {
-  if (!store || typeof store.delete !== "function") return;
+  if (!store || stored.length === 0) return;
+  if (typeof store.delete !== "function") {
+    emitAudit(onEvent, {
+      kind: "attachment_orphaned",
+      submissionId,
+      reason: stored.map((item) => item.key).join(","),
+    });
+    return;
+  }
+  const failedKeys: string[] = [];
   for (const item of stored) {
     try {
       await store.delete(item.key);
-    } catch {}
+    } catch {
+      failedKeys.push(item.key);
+    }
+  }
+  if (failedKeys.length > 0) {
+    emitAudit(onEvent, {
+      kind: "attachment_orphaned",
+      submissionId,
+      reason: failedKeys.join(","),
+    });
   }
 }
 
@@ -128,7 +158,7 @@ async function persistDraftAttachments(
     }
     return { ok: true, stored, error: "" };
   } catch (error) {
-    await rollbackAttachments(config.attachmentStore, stored);
+    await rollbackAttachments(config.attachmentStore, stored, submissionId, config.onEvent);
     throw error;
   }
 }
@@ -164,7 +194,7 @@ async function checkRateLimitSafe(
   try {
     rate = await rateLimiter.checkAndConsume(identityKey, nowMs);
   } catch (error) {
-    onEvent?.({
+    emitAudit(onEvent, {
       kind: "rate_limit_error",
       reason: error instanceof Error ? error.message : String(error),
     });
@@ -175,7 +205,7 @@ async function checkRateLimitSafe(
     );
   }
   if (!rate.allowed) {
-    onEvent?.({ kind: "rate_limited", reason: identityKey });
+    emitAudit(onEvent, { kind: "rate_limited", reason: identityKey });
     return jsonResponse(
       429,
       { ok: false, error: "Rate limit exceeded", retryAfterSeconds: rate.retryAfterSeconds },
@@ -204,7 +234,7 @@ async function persistRecordWithRollback(
     }
     storedAttachments = attResult.stored;
   } catch (error) {
-    config.onEvent?.({
+    emitAudit(config.onEvent, {
       kind: "attachment_error",
       submissionId: record.id,
       reason: error instanceof Error ? error.message : String(error),
@@ -213,33 +243,40 @@ async function persistRecordWithRollback(
   }
 
   const finalRecord: SanitizedFeedbackRecord = { ...record, attachments: storedAttachments };
+  let sinkName: string;
   try {
     const sinkResult = await config.sink.persist(finalRecord);
-    config.onEvent?.({
-      kind: "submitted",
-      submissionId: finalRecord.id,
-      authMethod: finalRecord.authMethod,
-    });
-    return jsonResponse(
-      201,
-      {
-        ok: true,
-        id: finalRecord.id,
-        sink: sinkResult.sink,
-        attachmentsCount: storedAttachments.length,
-        redactionCount: finalRecord.redactionCount,
-      },
-      cors,
-    );
+    sinkName = sinkResult.sink;
   } catch (error) {
-    await rollbackAttachments(config.attachmentStore, storedAttachments);
-    config.onEvent?.({
+    await rollbackAttachments(
+      config.attachmentStore,
+      storedAttachments,
+      finalRecord.id,
+      config.onEvent,
+    );
+    emitAudit(config.onEvent, {
       kind: "sink_error",
       submissionId: finalRecord.id,
       reason: error instanceof Error ? error.message : String(error),
     });
     return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, cors);
   }
+  emitAudit(config.onEvent, {
+    kind: "submitted",
+    submissionId: finalRecord.id,
+    authMethod: finalRecord.authMethod,
+  });
+  return jsonResponse(
+    201,
+    {
+      ok: true,
+      id: finalRecord.id,
+      sink: sinkName,
+      attachmentsCount: storedAttachments.length,
+      redactionCount: finalRecord.redactionCount,
+    },
+    cors,
+  );
 }
 
 async function handleFeedbackPost(
@@ -251,7 +288,7 @@ async function handleFeedbackPost(
   const nowMs = deps.nowFn();
   const auth = await authenticateRequest(request, config, nowMs);
   if (!auth.ok || !auth.identity) {
-    config.onEvent?.({ kind: "auth_failed", reason: auth.error || "Unauthorized" });
+    emitAudit(config.onEvent, { kind: "auth_failed", reason: auth.error || "Unauthorized" });
     return jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors);
   }
   const rateError = await checkRateLimitSafe(
@@ -276,7 +313,7 @@ async function handleFeedbackPost(
   if (
     !isTargetAllowedForIdentity(auth.identity, sanitized.draft.targetNumber, deps.allowedTargets)
   ) {
-    config.onEvent?.({
+    emitAudit(config.onEvent, {
       kind: "target_denied",
       authMethod: auth.identity.authMethod,
       reason: `target=${String(sanitized.draft.targetNumber)}`,

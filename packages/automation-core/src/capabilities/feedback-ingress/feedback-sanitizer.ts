@@ -190,6 +190,20 @@ function isValidUnitCoord(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 }
 
+function readOptionalString(
+  value: unknown,
+  field: string,
+  errors: string[],
+  fallback = "",
+): string {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") {
+    errors.push(`${field} must be a string`);
+    return "";
+  }
+  return value;
+}
+
 function validatePins(rawPins: readonly FeedbackPinInput[] | undefined): {
   readonly pins: readonly FeedbackPin[];
   readonly redactions: number;
@@ -215,6 +229,10 @@ function validatePins(rawPins: readonly FeedbackPinInput[] | undefined): {
       errors.push(`pins[${i}] must have finite normalized coordinates within [0, 1]`);
       continue;
     }
+    if (pin.note !== undefined && typeof pin.note !== "string") {
+      errors.push(`pins[${i}].note must be a string`);
+      continue;
+    }
     const sanitizedNote = sanitizeUntrustedFeedbackText(
       pin.note ?? "",
       FEEDBACK_LIMITS.maxPinNoteChars,
@@ -230,11 +248,12 @@ function validatePins(rawPins: readonly FeedbackPinInput[] | undefined): {
   return { pins, redactions, errors };
 }
 
-function parseOptionalTargetNumber(raw: string | number | undefined): {
+function parseOptionalTargetNumber(raw: unknown): {
   readonly ok: boolean;
   readonly value: number | null;
 } {
   if (raw === undefined || raw === "") return { ok: true, value: null };
+  if (typeof raw !== "string" && typeof raw !== "number") return { ok: false, value: null };
   const text = String(raw).trim();
   if (text === "") return { ok: true, value: null };
   if (!/^[1-9][0-9]{0,9}$/u.test(text)) return { ok: false, value: null };
@@ -251,34 +270,37 @@ function trimPercentEncodedSafe(raw: string, maxChars: number): string {
 
 function validateScalarFields(raw: FeedbackSubmissionRaw) {
   const errors: string[] = [];
-  const categoryRaw = String(raw.category ?? "other")
+  const categoryRaw = readOptionalString(raw.category, "category", errors, "other")
     .trim()
     .toLowerCase();
-  if (!CATEGORY_SET.has(categoryRaw)) {
+  if (categoryRaw !== "" && !CATEGORY_SET.has(categoryRaw)) {
     errors.push(`category "${categoryRaw}" must be one of: ${FEEDBACK_CATEGORIES.join(", ")}`);
   }
-  const decisionRaw = String(raw.decision ?? "")
-    .trim()
-    .toLowerCase();
+  const decisionRaw = readOptionalString(raw.decision, "decision", errors).trim().toLowerCase();
   if (decisionRaw !== "" && !DECISION_SET.has(decisionRaw)) {
     errors.push(`decision "${decisionRaw}" must be one of: ${FEEDBACK_DECISIONS.join(", ")}`);
   }
+  const rawMessage = readOptionalString(raw.message, "message", errors);
   const messageResult = sanitizeUntrustedFeedbackText(
-    raw.message ?? "",
+    rawMessage,
     FEEDBACK_LIMITS.maxMessageChars,
     true,
   );
-  if (messageResult.text === "") {
+  if (typeof raw.message === "string" && messageResult.text === "") {
+    errors.push("message must be non-empty after sanitization");
+  } else if (raw.message === undefined) {
     errors.push("message must be non-empty after sanitization");
   }
+  const rawPagePath = readOptionalString(raw.pagePath, "pagePath", errors, "/");
   const pagePath = trimPercentEncodedSafe(
-    stripBiDiControlChars(String(raw.pagePath ?? "/")).trim() || "/",
+    stripBiDiControlChars(rawPagePath).trim() || "/",
     FEEDBACK_LIMITS.maxPagePathChars,
   );
   if (!SAFE_PATH_RE.test(pagePath) || pagePath.includes("..")) {
     errors.push(`pagePath "${pagePath}" must be a relative path starting with /`);
   }
-  const viewport = stripBiDiControlChars(String(raw.viewport ?? "")).trim();
+  const rawViewport = readOptionalString(raw.viewport, "viewport", errors);
+  const viewport = stripBiDiControlChars(rawViewport).trim();
   if (viewport !== "" && !VIEWPORT_RE.test(viewport)) {
     errors.push(`viewport "${viewport}" must match WxH (e.g. 1280x720)`);
   }

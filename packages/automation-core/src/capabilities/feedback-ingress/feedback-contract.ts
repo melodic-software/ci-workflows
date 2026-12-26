@@ -78,6 +78,7 @@ export interface FeedbackIngressAuditEvent {
     | "rate_limited"
     | "rate_limit_error"
     | "attachment_error"
+    | "attachment_orphaned"
     | "sink_error"
     | "submitted";
   readonly submissionId?: string | undefined;

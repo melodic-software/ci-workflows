@@ -65,17 +65,23 @@ function validateSingleAttachment(
   index: number,
   maxBytes: number,
 ): { readonly attachment: ValidatedFeedbackAttachment | null; readonly error: string | null } {
-  const mime = String(item?.mimeType ?? "")
-    .trim()
-    .toLowerCase();
-  const filename = String(item?.filename ?? "").trim();
+  if (
+    !item ||
+    typeof item.mimeType !== "string" ||
+    typeof item.filename !== "string" ||
+    typeof item.bytesBase64 !== "string"
+  ) {
+    return { attachment: null, error: `attachments[${index}] fields must be strings` };
+  }
+  const mime = item.mimeType.trim().toLowerCase();
+  const filename = item.filename.trim();
   if (!MIME_SET.has(mime)) {
     return { attachment: null, error: `attachments[${index}] unsupported mimeType "${mime}"` };
   }
   if (!SAFE_FILENAME_RE.test(filename) || filename.includes("..")) {
     return { attachment: null, error: `attachments[${index}] invalid filename "${filename}"` };
   }
-  const decoded = decodeBase64Strict(String(item?.bytesBase64 ?? ""));
+  const decoded = decodeBase64Strict(item.bytesBase64);
   if (!decoded || decoded.byteLength === 0) {
     return { attachment: null, error: `attachments[${index}] invalid or empty base64 payload` };
   }

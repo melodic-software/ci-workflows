@@ -10,6 +10,7 @@ import {
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
+const KV_LIMITERS_BY_BINDING = new WeakMap();
 
 function getIsolateMemoryLimiter(maxRequests) {
   let limiter = FALLBACK_MEMORY_LIMITERS.get(maxRequests);
@@ -19,6 +20,24 @@ function getIsolateMemoryLimiter(maxRequests) {
       windowMs: FEEDBACK_LIMITS.defaultRateLimitWindowMs,
     });
     FALLBACK_MEMORY_LIMITERS.set(maxRequests, limiter);
+  }
+  return limiter;
+}
+
+function getIsolateKvLimiter(kv, maxRequests) {
+  let byCap = KV_LIMITERS_BY_BINDING.get(kv);
+  if (!byCap) {
+    byCap = new Map();
+    KV_LIMITERS_BY_BINDING.set(kv, byCap);
+  }
+  let limiter = byCap.get(maxRequests);
+  if (!limiter) {
+    limiter = createKvRateLimiter({
+      kv,
+      maxRequests,
+      windowMs: FEEDBACK_LIMITS.defaultRateLimitWindowMs,
+    });
+    byCap.set(maxRequests, limiter);
   }
   return limiter;
 }
@@ -117,11 +136,7 @@ export function createWorkerHandler(env, overrides = {}) {
     (env?.FEEDBACK_RATELIMIT_KV
       ? createCompositeRateLimiter([
           isolateLimiter,
-          createKvRateLimiter({
-            kv: env.FEEDBACK_RATELIMIT_KV,
-            maxRequests: rateLimitPerHour,
-            windowMs: FEEDBACK_LIMITS.defaultRateLimitWindowMs,
-          }),
+          getIsolateKvLimiter(env.FEEDBACK_RATELIMIT_KV, rateLimitPerHour),
         ])
       : isolateLimiter);
 

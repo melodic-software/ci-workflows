@@ -1,9 +1,9 @@
 import type { FeedbackHttpFetch, FeedbackIdentity } from "./feedback-contract.ts";
+import { verifyJwtWithJwks } from "./feedback-jwks.ts";
 
 const CF_TEAM_DOMAIN_RE =
   /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/u;
 const DEFAULT_CLOCK_SKEW_SECONDS = 30;
-const JWKS_TIMEOUT_MS = 10_000;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
@@ -84,26 +84,13 @@ function audMatches(aud: unknown, expectedAud: string): boolean {
   return false;
 }
 
-async function pseudonymizeEmail(email: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest(
-    "SHA-256",
-    toArrayBuffer(textEncoder.encode(email.toLowerCase())),
-  );
-  const bytes = new Uint8Array(digest);
-  let hex = "";
-  for (let i = 0; i < 6; i += 1) {
-    hex += (bytes[i] ?? 0).toString(16).padStart(2, "0");
-  }
-  return `access-${hex}`;
-}
-
-async function validateAccessJwtClaims(
+function validateAccessJwtClaims(
   payload: Record<string, unknown>,
   teamDomain: string,
   policyAud: string,
   nowSeconds: number,
   skew: number,
-): Promise<FeedbackAuthResult> {
+): FeedbackAuthResult {
   if (payload.iss !== teamDomain) {
     return { ok: false, identity: null, error: "Cloudflare Access JWT iss mismatch" };
   }
@@ -127,14 +114,13 @@ async function validateAccessJwtClaims(
   }
   const email = typeof payload.email === "string" ? payload.email.trim() : "";
   const sub = typeof payload.sub === "string" ? payload.sub.trim() : "";
-  const subject = sub && !sub.includes("@") ? sub : email ? await pseudonymizeEmail(email) : "";
-  if (!subject) {
-    return { ok: false, identity: null, error: "Cloudflare Access JWT missing subject" };
+  if (!sub || sub.includes("@")) {
+    return { ok: false, identity: null, error: "Cloudflare Access JWT missing opaque subject" };
   }
   return {
     ok: true,
     identity: {
-      subject,
+      subject: sub,
       authMethod: "cloudflare-access",
       ...(email ? { email } : {}),
     },
@@ -144,56 +130,6 @@ async function validateAccessJwtClaims(
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-async function verifyJwtWithJwks(
-  teamDomain: string,
-  kid: string,
-  signingInput: string,
-  signature: Uint8Array,
-  fetchImpl: FeedbackHttpFetch,
-): Promise<{ readonly ok: boolean; readonly error: string }> {
-  try {
-    const res = await fetchImpl(`${teamDomain}/cdn-cgi/access/certs`, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      return { ok: false, error: `Failed to fetch Cloudflare Access JWKS (HTTP ${res.status})` };
-    }
-    const jwks = (await res.json()) as { readonly keys?: readonly JsonWebKey[] };
-    const jwk = Array.isArray(jwks.keys)
-      ? jwks.keys.find(
-          (key) =>
-            (key as { readonly kid?: string }).kid === kid &&
-            key.kty === "RSA" &&
-            (!key.alg || key.alg === "RS256") &&
-            (key.use === undefined || key.use === "sig"),
-        )
-      : undefined;
-    if (!jwk) {
-      return { ok: false, error: "Cloudflare Access JWT signing key not found" };
-    }
-    const cryptoKey = await globalThis.crypto.subtle.importKey(
-      "jwk",
-      jwk,
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"],
-    );
-    const validSig = await globalThis.crypto.subtle.verify(
-      "RSASSA-PKCS1-v1_5",
-      cryptoKey,
-      toArrayBuffer(signature),
-      toArrayBuffer(textEncoder.encode(signingInput)),
-    );
-    return validSig
-      ? { ok: true, error: "" }
-      : { ok: false, error: "Cloudflare Access JWT signature verification failed" };
-  } catch {
-    return { ok: false, error: "Cloudflare Access JWKS verification failed" };
-  }
 }
 
 export async function verifyCloudflareAccessJwt(
@@ -223,7 +159,7 @@ export async function verifyCloudflareAccessJwt(
     };
   }
   const skew = config.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
-  const claimsCheck = await validateAccessJwtClaims(
+  const claimsCheck = validateAccessJwtClaims(
     payload,
     teamDomain,
     policyAud,
@@ -233,13 +169,14 @@ export async function verifyCloudflareAccessJwt(
   if (!claimsCheck.ok) {
     return claimsCheck;
   }
-  const sigCheck = await verifyJwtWithJwks(
+  const sigCheck = await verifyJwtWithJwks({
     teamDomain,
     kid,
-    `${headerSeg}.${payloadSeg}`,
+    signingInput: `${headerSeg}.${payloadSeg}`,
     signature,
-    config.fetchImpl,
-  );
+    fetchImpl: config.fetchImpl,
+    nowMs,
+  });
   if (!sigCheck.ok) {
     return { ok: false, identity: null, error: sigCheck.error };
   }
@@ -262,6 +199,9 @@ export async function signHmacInviteToken(
 ): Promise<string> {
   if (!secret || secret.length < 16) {
     throw new Error("HMAC invite secret must be at least 16 characters");
+  }
+  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
+    throw new Error("HMAC invite targetNumber claim must be a positive safe integer");
   }
   const payloadSeg = bytesToBase64Url(textEncoder.encode(JSON.stringify(claims)));
   const key = await importHmacKey(secret, ["sign"]);
@@ -318,6 +258,9 @@ function validateHmacClaims(
   }
   if (config.expectedScope && claims.scope !== config.expectedScope) {
     return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
+  }
+  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
+    return { ok: false, identity: null, error: "HMAC invite token has invalid targetNumber claim" };
   }
   const allowedTargetNumber = parsePositiveTarget(claims.targetNumber);
   return {

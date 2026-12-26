@@ -50,6 +50,15 @@ function normalizeSafePrefix(raw: string, fallback: string): string {
   return value;
 }
 
+function sanitizeSubmissionSegment(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replaceAll(/[^A-Za-z0-9_-]+/gu, "-")
+    .replaceAll(/-+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return (cleaned || "submission").slice(0, 48);
+}
+
 export interface CloudflareKvAttachmentStoreConfig {
   readonly kv: KvNamespacePort;
   readonly keyPrefix?: string | undefined;
@@ -84,7 +93,8 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       );
     }
     const hash = await sha256Hex(input.attachment.bytes);
-    const key = `${this.keyPrefix}/${dateBucket(input.submittedAt)}/${hash}.${input.attachment.extension}`;
+    const safeSub = sanitizeSubmissionSegment(input.submissionId);
+    const key = `${this.keyPrefix}/${dateBucket(input.submittedAt)}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.kv.put(key, input.attachment.bytes, {
       expirationTtl: this.expirationTtlSeconds,
       metadata: {
@@ -111,15 +121,6 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       await this.kv.delete(key);
     }
   }
-}
-
-function sanitizeSubmissionSegment(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .replaceAll(/[^A-Za-z0-9_-]+/gu, "-")
-    .replaceAll(/-+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return (cleaned || "submission").slice(0, 48);
 }
 
 export interface GitHubRepoContentsAttachmentStoreConfig {
@@ -230,8 +231,9 @@ export class LocalFileAttachmentStore implements AttachmentStore {
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
     const hash = await sha256Hex(input.attachment.bytes);
     const bucket = dateBucket(input.submittedAt);
+    const safeSub = sanitizeSubmissionSegment(input.submissionId);
     const targetDir = `${this.baseDir}/${bucket}`;
-    const key = `${bucket}/${hash}.${input.attachment.extension}`;
+    const key = `${bucket}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.fs.mkdir(targetDir);
     await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
     return {

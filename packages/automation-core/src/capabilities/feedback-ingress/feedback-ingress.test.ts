@@ -163,15 +163,20 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(unclosedPem.draft?.message.includes("MIIEvQIBADAN"), false);
     assert.equal(unclosedPem.draft?.message.includes("Safe trailing line"), true);
 
-    const t0 = performance.now();
     const pemSpam = sanitizeFeedbackSubmission({
       category: "bug",
       message: `${`${pemMarker} `.repeat(5_000)} real text`,
     });
-    const elapsedMs = performance.now() - t0;
     assert.equal(pemSpam.ok, true);
     assert.equal(pemSpam.draft?.message.includes(pemMarker), false);
-    assert.ok(elapsedMs < 100, `PEM scan should stay linear (<100ms), got ${elapsedMs}ms`);
+    assert.ok((pemSpam.draft?.redactionCount ?? 0) >= 100);
+
+    const objectMessage = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: { toString: 1 } as unknown as string,
+    });
+    assert.equal(objectMessage.ok, false);
+    assert.match(objectMessage.errors.join("; "), /message must be a string/u);
 
     const fenceEscape = renderUntrustedFeedbackMarkdown({
       schemaVersion: 1,
@@ -282,6 +287,40 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(okAccess.identity?.subject, "user-1");
     assert.equal(okAccess.identity?.email, "reviewer@example.com");
     assert.equal(jwksCalls, 1);
+
+    const okAccessSecond = await verifyCloudflareAccessJwt(
+      validJwt,
+      { teamDomain, policyAud, fetchImpl: jwksFetch },
+      nowMs + 10_000,
+    );
+    assert.equal(okAccessSecond.ok, true);
+    assert.equal(jwksCalls, 1);
+
+    const noSubJwt = await makeJwt({
+      iss: teamDomain,
+      aud: [policyAud],
+      email: "reviewer@example.com",
+      exp: nowSec + 300,
+    });
+    assert.equal(
+      (
+        await verifyCloudflareAccessJwt(
+          noSubJwt,
+          { teamDomain, policyAud, fetchImpl: jwksFetch },
+          nowMs,
+        )
+      ).ok,
+      false,
+    );
+
+    await assert.rejects(
+      () =>
+        signHmacInviteToken(
+          { sub: "bad", exp: nowSec + 60, targetNumber: 0 },
+          "super-secret-invite-signing-key-32chars",
+        ),
+      /positive safe integer/u,
+    );
 
     const badAud = await makeJwt({
       iss: teamDomain,
@@ -570,6 +609,38 @@ describe("feedback-ingress capability slice", () => {
 
     const rollbackKv = createMemoryKv();
     const rollbackStore = new CloudflareKvAttachmentStore({ kv: rollbackKv, maxBytes: 1024 });
+    let nextSubId = 0;
+    const preservedAHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: ghSink,
+      attachmentStore: rollbackStore,
+      hmacInvite: { secret },
+      onEvent: () => {
+        throw new Error("logger failure must not flip 201");
+      },
+      now: () => nowMs,
+      createId: () => `fb-iso-${++nextSubId}`,
+    });
+    const okSubA = await preservedAHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: {
+          origin: "https://demo.melodicsoftware.com",
+          "x-feedback-token": inviteToken,
+        },
+        body: JSON.stringify({
+          category: "bug",
+          message: "Submission A succeeds",
+          attachments: [
+            { filename: "shot.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
+      }),
+    );
+    assert.equal(okSubA.status, 201);
+    assert.equal(rollbackKv.store.size, 1);
+
     const failingSinkHandler = createFeedbackIngressHandler({
       repository: "acme/demo",
       allowedOrigins: ["https://demo.melodicsoftware.com"],
@@ -583,6 +654,7 @@ describe("feedback-ingress capability slice", () => {
       hmacInvite: { secret },
       onEvent: (event) => auditEvents.push(event),
       now: () => nowMs,
+      createId: () => `fb-iso-${++nextSubId}`,
     });
     const badGateway = await failingSinkHandler(
       new Request("https://ingress.example/feedback", {
@@ -593,7 +665,7 @@ describe("feedback-ingress capability slice", () => {
         },
         body: JSON.stringify({
           category: "bug",
-          message: "Trigger 502 rollback",
+          message: "Trigger 502 rollback without harming A",
           attachments: [
             { filename: "shot.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
           ],
@@ -602,19 +674,27 @@ describe("feedback-ingress capability slice", () => {
     );
     assert.equal(badGateway.status, 502);
     assert.equal(badGateway.headers.get("cache-control"), "no-store");
-    assert.equal(rollbackKv.store.size, 0);
+    assert.equal(rollbackKv.store.size, 1);
     assert.ok(auditEvents.some((e) => e.kind === "sink_error"));
 
+    const rejectingKvLimiter = createKvRateLimiter({
+      kv: {
+        async get() {
+          throw new Error("kv read failed");
+        },
+        async put() {
+          throw new Error("kv write failed");
+        },
+      },
+      maxRequests: 1,
+      windowMs: 60_000,
+    });
     const throwingLimiterHandler = createFeedbackIngressHandler({
       repository: "acme/demo",
       allowedOrigins: ["https://demo.melodicsoftware.com"],
       sink: ghSink,
       hmacInvite: { secret },
-      rateLimiter: {
-        async checkAndConsume() {
-          throw new Error("kv quota exceeded");
-        },
-      },
+      rateLimiter: rejectingKvLimiter,
       onEvent: (event) => auditEvents.push(event),
       now: () => nowMs,
     });

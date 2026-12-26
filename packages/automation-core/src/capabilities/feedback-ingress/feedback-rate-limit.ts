@@ -94,11 +94,12 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
         () => consumeSerialized(identityKey, nowMs),
         () => consumeSerialized(identityKey, nowMs),
       );
-      const cleanup = nextRun.finally(() => {
+      const release = () => {
         if (inFlight.get(identityKey) === cleanup) {
           inFlight.delete(identityKey);
         }
-      });
+      };
+      const cleanup = nextRun.then(release, release);
       inFlight.set(identityKey, cleanup);
       return nextRun;
     },
