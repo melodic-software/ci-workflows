@@ -771,3 +771,91 @@ test("no production module in .github/scripts/ or .github/actions/ imports packa
     `direct relative imports into packages/automation-core/src bypass package exports; use #automation-core/* imports:\n${violations.join("\n")}`,
   );
 });
+
+function collectTransitiveLocalModules(entryFiles, importEntries) {
+  const visited = new Set(entryFiles);
+  const queue = [...entryFiles];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(current, "utf8"))) {
+      const target = resolveLocalModuleTarget(current, spec, importEntries);
+      if (target && !visited.has(target)) {
+        visited.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return [...visited]
+    .map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/"))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+test("every local module imported by check-trusted-trigger is covered by DEFAULT_CRITICAL_LIVE_PROD_PATHS and merge-paths.json", async () => {
+  const { evaluateBlastRadius } = await import("#automation-core/capabilities/merge-risk-policy");
+  const {
+    findListedPath,
+    readPathRules,
+  } = require("../actions/automerge-dependabot/merge-paths.cjs");
+  const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+  const importEntries = Object.entries(rootPkg.imports ?? {}).sort(
+    ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
+  );
+  const triggerEntries = walkFiles(path.join(ACTIONS_DIR, "check-trusted-trigger")).filter((file) =>
+    MODULE_EXT_SET.has(path.extname(file)),
+  );
+  assert.ok(triggerEntries.length > 0, "expected JS/TS modules under check-trusted-trigger");
+
+  const imported = collectTransitiveLocalModules(triggerEntries, importEntries);
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-guard.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-guard.mjs",
+  );
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-limit-classify.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-limit-classify.mjs",
+  );
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-limits.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-limits.mjs",
+  );
+
+  const rules = await readPathRules({
+    github: {},
+    repo: {},
+    fullName: "melodic-software/ci-workflows",
+    branch: "main",
+    isPublic: true,
+  });
+  const missingCritical = [];
+  const missingMergePath = [];
+  for (const relPath of imported) {
+    const listed = await findListedPath({
+      github: {},
+      repo: {},
+      mergeBase: "",
+      headSha: "",
+      files: [{ filename: relPath }],
+      rules,
+    });
+    if (!listed) {
+      missingMergePath.push(relPath);
+    }
+    if (relPath.startsWith(".github/")) {
+      const blast = evaluateBlastRadius({ files: [{ filename: relPath }] });
+      if (blast.radius !== "irreversible-live-prod") {
+        missingCritical.push(`${relPath} (radius=${blast.radius})`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    missingCritical,
+    [],
+    `check-trusted-trigger imports .github/ module(s) missing from DEFAULT_CRITICAL_LIVE_PROD_PATHS:\n${missingCritical.join("\n")}`,
+  );
+  assert.deepEqual(
+    missingMergePath,
+    [],
+    `check-trusted-trigger imports module(s) missing from automerge-dependabot/merge-paths.json:\n${missingMergePath.join("\n")}`,
+  );
+});
