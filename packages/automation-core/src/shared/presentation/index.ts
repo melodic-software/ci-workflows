@@ -6,7 +6,10 @@ export {
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
-export { ACCEPTANCE_CRITERIA_HEADINGS, findIssueBodySection } from "./markdown-sections.ts";
+export {
+  ACCEPTANCE_CRITERIA_HEADINGS,
+  extractMarkdownSectionByHeadings,
+} from "./markdown-sections.ts";
 export {
   MAX_PR_BRIEFING_LINES,
   type PrBriefingInput,

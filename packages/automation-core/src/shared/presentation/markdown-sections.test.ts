@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ACCEPTANCE_CRITERIA_HEADINGS,
   extractClosingIssueNumbers,
-  findIssueBodySection,
+  extractMarkdownSectionByHeadings,
   parseIssueBodySections,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
@@ -45,31 +46,43 @@ test("issue body sections split at levels 2 and 3 into a plain record", () => {
   assert.equal(Object.getPrototypeOf(sections), Object.prototype);
 });
 
-test("findIssueBodySection matches headings case-insensitively with candidate fallback", () => {
-  const sentenceCase = parseIssueBodySections(
-    "## Summary\nHi\n\n## Acceptance criteria\n- exits 0",
-  );
+test("extractMarkdownSectionByHeadings matches case-insensitively and preserves nested subheadings", () => {
   assert.equal(
-    findIssueBodySection(sentenceCase, ["Acceptance Criteria", "Done when"]),
+    extractMarkdownSectionByHeadings(
+      "## Summary\nHi\n\n## Acceptance criteria\n- exits 0",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
     "- exits 0",
   );
 
-  const extraSpaces = parseIssueBodySections("###   done   WHEN \n- tests pass");
   assert.equal(
-    findIssueBodySection(extraSpaces, ["Acceptance Criteria", "Done when"]),
+    extractMarkdownSectionByHeadings(
+      "## Acceptance Criteria (v1)\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Out of scope\n- other",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
+    "### CLI\n\n- [ ] CLI exits 0",
+  );
+
+  assert.equal(
+    extractMarkdownSectionByHeadings(
+      "####   done   WHEN \n- tests pass",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
     "- tests pass",
   );
 
-  const emptyFirst = parseIssueBodySections(
-    "## Acceptance Criteria\n   \n## Done when\n- verified",
-  );
   assert.equal(
-    findIssueBodySection(emptyFirst, ["Acceptance Criteria", "Done when"]),
+    extractMarkdownSectionByHeadings(
+      "## Acceptance Criteria\n   \n## Done when\n- verified",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
     "- verified",
   );
 
-  const missing = parseIssueBodySections("## Summary\nNo checks listed");
-  assert.equal(findIssueBodySection(missing, ["Acceptance Criteria", "Done when"]), "");
+  assert.equal(
+    extractMarkdownSectionByHeadings("## Summary\nNo checks listed", ACCEPTANCE_CRITERIA_HEADINGS),
+    "",
+  );
 });
 
 test("every PR template section takes its bullets from the briefing", () => {

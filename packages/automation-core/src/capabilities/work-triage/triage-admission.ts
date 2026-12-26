@@ -1,8 +1,7 @@
 import type { CapabilityTier } from "#shared/configuration/index.ts";
 import {
   ACCEPTANCE_CRITERIA_HEADINGS,
-  findIssueBodySection,
-  parseIssueBodySections,
+  extractMarkdownSectionByHeadings,
 } from "#shared/presentation/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
@@ -64,8 +63,10 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  const sections = parseIssueBodySections(workItem.body);
-  const criteriaText = findIssueBodySection(sections, ACCEPTANCE_CRITERIA_HEADINGS);
+  const criteriaText = extractMarkdownSectionByHeadings(
+    workItem.body,
+    ACCEPTANCE_CRITERIA_HEADINGS,
+  );
   const hasAcceptanceCriteria = criteriaText.trim().length > 0;
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria) {
     return {

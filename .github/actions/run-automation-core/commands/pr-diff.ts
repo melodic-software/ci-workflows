@@ -5,11 +5,10 @@ import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   type CombinedDiffFile,
   combineDiffNumstat,
-  findIssueBodySection,
+  extractMarkdownSectionByHeadings,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
   parseGitDiffRaw,
-  parseIssueBodySections,
   partitionPrDiff,
   renderStageStepSummary,
   selectPathsForPatchFetch,
@@ -85,7 +84,7 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
 }
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
-  const section = findIssueBodySection(parseIssueBodySections(body), ACCEPTANCE_CRITERIA_HEADINGS);
+  const section = extractMarkdownSectionByHeadings(body, ACCEPTANCE_CRITERIA_HEADINGS);
   if (section.length === 0) {
     return false;
   }
