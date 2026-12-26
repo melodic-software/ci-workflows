@@ -243,9 +243,9 @@ test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", as
   assert.equal(core2.outputs["pr-number"], "");
 });
 
-test("resolveUnblockPrNumber resolves PR number from display_title when review ran on pull_request", async () => {
+test("resolveUnblockPrNumber resolves PR number from display_title when pull_request head matches and rejects cross-PR spoofing", async () => {
   const { resolveUnblockPrNumber } = await loadOps();
-  const core = makeCore();
+  const core1 = makeCore();
   const github = {
     rest: {
       pulls: {
@@ -255,7 +255,11 @@ test("resolveUnblockPrNumber resolves PR number from display_title when review r
             state: "open",
             draft: false,
             base: { ref: "main" },
-            head: { sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
+            head: {
+              ref: "feat/pr-1811",
+              sha: SHA_PR,
+              repo: { full_name: REPO_FULL_NAME },
+            },
           },
         }),
       },
@@ -264,15 +268,45 @@ test("resolveUnblockPrNumber resolves PR number from display_title when review r
   const res = await resolveUnblockPrNumber({
     github,
     context: { repo: REPO, payload: {} },
-    core,
+    core: core1,
     env: sameRepoEnv({
       WORKFLOW_RUN_EVENT: "pull_request",
+      WORKFLOW_RUN_HEAD_BRANCH: "feat/pr-1811",
+      FAILED_HEAD_SHA: SHA_PR,
       WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
     }),
   });
   assert.deepEqual(res, { prNumber: "1811", headSha: SHA_PR, source: "display-title-pr" });
-  assert.equal(core.outputs["pr-number"], "1811");
-  assert.equal(core.outputs["head-sha"], SHA_PR);
+  assert.equal(core1.outputs["pr-number"], "1811");
+  assert.equal(core1.outputs["head-sha"], SHA_PR);
+
+  const core2 = makeCore();
+  const spoofed = await resolveUnblockPrNumber({
+    github,
+    context: { repo: REPO, payload: {} },
+    core: core2,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "pull_request",
+      WORKFLOW_RUN_HEAD_BRANCH: "feat/other-pr",
+      FAILED_HEAD_SHA: SHA_MAIN,
+      WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
+    }),
+  });
+  assert.deepEqual(spoofed, { prNumber: "", headSha: "", source: "none" });
+  assert.equal(core2.outputs["pr-number"], "");
+
+  const core3 = makeCore();
+  const dispatched = await resolveUnblockPrNumber({
+    github,
+    context: { repo: REPO, payload: {} },
+    core: core3,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "workflow_dispatch",
+      WORKFLOW_RUN_HEAD_BRANCH: "main",
+      WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
+    }),
+  });
+  assert.deepEqual(dispatched, { prNumber: "1811", headSha: SHA_PR, source: "display-title-pr" });
 });
 
 test("resolveUnblockPrNumber returns none when display_title PR number returns HTTP 404", async () => {
@@ -295,6 +329,8 @@ test("resolveUnblockPrNumber returns none when display_title PR number returns H
     core,
     env: sameRepoEnv({
       WORKFLOW_RUN_EVENT: "pull_request",
+      WORKFLOW_RUN_HEAD_BRANCH: "feat/pr-99999",
+      FAILED_HEAD_SHA: SHA_PR,
       WORKFLOW_RUN_DISPLAY_TITLE: "PR review 99999",
     }),
   });

@@ -37,7 +37,17 @@ function resolveTitleTarget({
   if (workflowPath !== REVIEW_WORKFLOW_PATH) return null;
   const titlePrMatch = REVIEW_TITLE_PR_RE.exec(displayTitle);
   if (titlePrMatch) {
-    return { kind: "pr", prNumber: Number.parseInt(titlePrMatch[1], 10) };
+    if (
+      workflowEvent === "pull_request" ||
+      (workflowEvent === "workflow_dispatch" && defaultBranch && headBranch === defaultBranch)
+    ) {
+      return {
+        kind: "pr",
+        prNumber: Number.parseInt(titlePrMatch[1], 10),
+        requireHeadMatch: workflowEvent === "pull_request",
+      };
+    }
+    return null;
   }
   const titleShaMatch = REVIEW_TITLE_SHA_RE.exec(displayTitle);
   if (
@@ -70,14 +80,29 @@ function emitResolvedPr(core, { prNumber, headSha, source }) {
   return { prNumber, headSha, source };
 }
 
-async function resolvePrByTitleNumber({ github, owner, repo, candidateNumber, eligibility }) {
+async function resolvePrByTitleNumber({
+  github,
+  owner,
+  repo,
+  candidateNumber,
+  eligibility,
+  requireHeadMatch,
+  expectedHeadBranch,
+  expectedHeadSha,
+}) {
+  if (requireHeadMatch && (!expectedHeadBranch || !SHA_RE.test(expectedHeadSha))) {
+    return { prNumber: "", headSha: "", source: "none" };
+  }
   try {
     const { data: pr } = await github.rest.pulls.get({
       owner,
       repo,
       pull_number: candidateNumber,
     });
-    if (isEligibleUnblockPullRequest(pr, eligibility)) {
+    const headMatches =
+      !requireHeadMatch ||
+      (pr?.head?.ref === expectedHeadBranch && pr?.head?.sha === expectedHeadSha);
+    if (isEligibleUnblockPullRequest(pr, eligibility) && headMatches) {
       return {
         prNumber: String(pr.number),
         headSha: String(pr.head?.sha || ""),
@@ -163,6 +188,9 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
       repo,
       candidateNumber: titleTarget.prNumber,
       eligibility,
+      requireHeadMatch: titleTarget.requireHeadMatch,
+      expectedHeadBranch: meta.headBranch,
+      expectedHeadSha: rawFailedHeadSha,
     });
     return emitResolvedPr(core, resolved);
   }

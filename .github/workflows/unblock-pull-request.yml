@@ -56,7 +56,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pull-request-unblocking-${{ inputs.pr-number || github.run_id }}-refused-${{ github.event_name != 'workflow_run' && inputs.verify-proceed != 'true' && github.run_id }}
+  group: pull-request-unblocking-${{ inputs.pr-number || (github.event.workflow_run.head_repository.id != '' && github.event.workflow_run.head_repository.id == github.repository_id && github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' && github.event.workflow_run.display_title) || github.run_id }}-refused-${{ github.event_name != 'workflow_run' && inputs.verify-proceed != 'true' && github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -65,8 +65,8 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-      && (inputs.pr-number != '' || github.event.workflow_run.head_repository.id == github.repository_id)
-      && (github.event_name == 'workflow_run'
+      && ((github.event_name == 'workflow_run'
+        && (inputs.pr-number != '' || github.event.workflow_run.event == 'workflow_run'))
       || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
     permissions:
       contents: read
