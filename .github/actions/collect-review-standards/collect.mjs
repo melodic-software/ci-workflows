@@ -14,8 +14,8 @@ import { composeReviewCriteria, DEFAULT_CRITERIA_FILE, DEFAULT_OUTPUT_NAME } fro
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
 const GLOSSARY_OUTPUT_NAME = "glossary.md";
-const SHARED_GLOSSARY_FILES = ["standards/process/automation-glossary.md"];
-const REPOSITORY_GLOSSARY_FILES = ["GLOSSARY.md", "docs/glossary.md"];
+const SHARED_GLOSSARY_GROUPS = [["standards/process/automation-glossary.md"]];
+const REPOSITORY_GLOSSARY_GROUPS = [["GLOSSARY.md", "GLOSSARY-MAP.md"], ["docs/glossary.md"]];
 const MAX_GLOSSARY_BYTES = 8192;
 
 function parseSafeRelativeSegments(relativePath) {
@@ -224,21 +224,33 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-function readGlossary({ rootDir, relativePaths, source }) {
-  for (const relativePath of relativePaths) {
-    const text = readConfinedRegularFile({ rootDir, relativePath });
-    if (text === null) {
+function readGlossary({ rootDir, relativePathGroups, source }) {
+  for (const group of relativePathGroups) {
+    const matched = [];
+    let totalBytes = 0;
+    for (const relativePath of group) {
+      const text = readConfinedRegularFile({ rootDir, relativePath });
+      if (text === null) {
+        continue;
+      }
+      matched.push({ relativePath, text });
+      totalBytes += Buffer.byteLength(text, "utf8");
+    }
+    if (matched.length === 0) {
       continue;
     }
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > MAX_GLOSSARY_BYTES) {
+    if (totalBytes > MAX_GLOSSARY_BYTES) {
+      const names = matched.map(({ relativePath }) => relativePath).join(" + ");
       throw new Error(
-        `${relativePath} has ${bytes} bytes, more than the limit of ${MAX_GLOSSARY_BYTES}`,
+        `${names} has ${totalBytes} bytes, more than the limit of ${MAX_GLOSSARY_BYTES}`,
       );
     }
-    return text.trim().length === 0
-      ? ""
-      : `<!-- ${source}: ${relativePath} -->\n\n${text.trim()}\n`;
+    return matched
+      .map(({ relativePath, text }) =>
+        text.trim().length === 0 ? "" : `<!-- ${source}: ${relativePath} -->\n\n${text.trim()}\n`,
+      )
+      .filter(Boolean)
+      .join("\n");
   }
   return "";
 }
@@ -255,12 +267,12 @@ function stageGlossaries({ standardsDir, cwd, targetDirs }) {
   const sources = [
     {
       rootDir: standardsDir,
-      relativePaths: SHARED_GLOSSARY_FILES,
+      relativePathGroups: SHARED_GLOSSARY_GROUPS,
       source: DEFAULT_STANDARDS_REPOSITORY,
     },
     {
       rootDir: cwd,
-      relativePaths: REPOSITORY_GLOSSARY_FILES,
+      relativePathGroups: REPOSITORY_GLOSSARY_GROUPS,
       source: "this repository",
     },
   ];

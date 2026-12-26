@@ -4,12 +4,22 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  CONFIGURATION_SWITCHES as KERNEL_CONFIGURATION_SWITCHES,
+  SWITCH_KINDS,
+} from "#shared/kernel/index.ts";
+import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
 
 import {
+  CONFIGURATION_SWITCHES as ROOT_CONFIGURATION_SWITCHES,
+  type SwitchKind as RootSwitchKind,
+} from "../../index.ts";
+import {
   CAPABILITY_TIERS,
+  CONFIGURATION_SWITCH_NAMES,
+  CONFIGURATION_SWITCHES,
   ConfigValidationError,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
@@ -19,6 +29,7 @@ import {
   parseAutomationConfig,
   resolveEffectiveSwitches,
   resolveStageGrants,
+  type SwitchKind,
 } from "./index.ts";
 
 const validate = compileAutomationSchema();
@@ -48,29 +59,83 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner, "ubuntu-slim");
 });
 
+test("switches share one canonical 9-switch catalog without SwitchKind shadowing or legacy aliases", () => {
+  assert.equal(CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
+  assert.equal(ROOT_CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
+  assert.deepEqual(CONFIGURATION_SWITCH_NAMES, [
+    "AUTOMATION_LANES_ENABLED",
+    "AUTOMATION_LANES_REPO_ENABLED",
+    "DEPENDABOT_REVIEW_ENABLED",
+    "QUEUE_REUSE_ENABLED",
+    "METERED_API_KEYS_ENABLED",
+    "PR_REVIEW_DISABLED",
+    "SECURITY_REVIEW_DISABLED",
+    "ANTHROPIC_PROVIDER_DISABLED",
+    "OPENAI_PROVIDER_DISABLED",
+  ]);
+  const configKinds: readonly SwitchKind[] = SWITCH_KINDS;
+  const rootKinds: readonly RootSwitchKind[] = SWITCH_KINDS;
+  assert.equal(configKinds, rootKinds);
+  for (const def of CONFIGURATION_SWITCHES) {
+    assert.equal("legacyAliases" in def, false);
+    assert.equal("invertedLegacyAliases" in def, false);
+    assert.ok(SWITCH_KINDS.includes(def.kind));
+    assert.equal(def.unsetState, def.polarity === "enabled" ? "disabled" : "enabled");
+    assert.equal(def.failClosed, def.polarity === "enabled");
+  }
+});
+
 test("switches honor canonical exact true matching and fail-closed defaults", () => {
   const defaultSwitches = resolveEffectiveSwitches({});
   assert.equal(defaultSwitches.automationLanesEnabled, false);
   assert.equal(defaultSwitches.automationLanesRepoEnabled, false);
+  assert.equal(defaultSwitches.dependabotReviewEnabled, false);
+  assert.equal(defaultSwitches.queueReuseEnabled, false);
   assert.equal(defaultSwitches.meteredApiKeysEnabled, false);
-  assert.equal(defaultSwitches.resolvedFrom.METERED_API_KEYS_ENABLED, "default");
+  assert.equal(defaultSwitches.prReviewDisabled, false);
+  assert.equal(defaultSwitches.securityReviewDisabled, false);
+  assert.equal(defaultSwitches.anthropicProviderDisabled, false);
+  assert.equal(defaultSwitches.openaiProviderDisabled, false);
+  for (const name of CONFIGURATION_SWITCH_NAMES) {
+    assert.equal(defaultSwitches.resolvedFrom[name], "default");
+  }
 
   const canonicalEnabled = resolveEffectiveSwitches({
     AUTOMATION_LANES_ENABLED: "true",
     AUTOMATION_LANES_REPO_ENABLED: "true",
+    DEPENDABOT_REVIEW_ENABLED: "true",
+    QUEUE_REUSE_ENABLED: "true",
     METERED_API_KEYS_ENABLED: "true",
+    PR_REVIEW_DISABLED: "true",
+    SECURITY_REVIEW_DISABLED: "true",
+    ANTHROPIC_PROVIDER_DISABLED: "true",
+    OPENAI_PROVIDER_DISABLED: "true",
   });
   assert.equal(canonicalEnabled.automationLanesEnabled, true);
   assert.equal(canonicalEnabled.automationLanesRepoEnabled, true);
+  assert.equal(canonicalEnabled.dependabotReviewEnabled, true);
+  assert.equal(canonicalEnabled.queueReuseEnabled, true);
   assert.equal(canonicalEnabled.meteredApiKeysEnabled, true);
-  assert.equal(canonicalEnabled.resolvedFrom.METERED_API_KEYS_ENABLED, "canonical");
+  assert.equal(canonicalEnabled.prReviewDisabled, true);
+  assert.equal(canonicalEnabled.securityReviewDisabled, true);
+  assert.equal(canonicalEnabled.anthropicProviderDisabled, true);
+  assert.equal(canonicalEnabled.openaiProviderDisabled, true);
+  for (const name of CONFIGURATION_SWITCH_NAMES) {
+    assert.equal(canonicalEnabled.resolvedFrom[name], "canonical");
+  }
 
   const nonTrueIgnored = resolveEffectiveSwitches({
     AUTOMATION_LANES_ENABLED: "1",
+    DEPENDABOT_REVIEW_ENABLED: "yes",
+    QUEUE_REUSE_ENABLED: "false",
     METERED_API_KEYS_ENABLED: "false",
   });
   assert.equal(nonTrueIgnored.automationLanesEnabled, false);
+  assert.equal(nonTrueIgnored.dependabotReviewEnabled, false);
+  assert.equal(nonTrueIgnored.queueReuseEnabled, false);
   assert.equal(nonTrueIgnored.meteredApiKeysEnabled, false);
+  assert.equal(nonTrueIgnored.resolvedFrom.DEPENDABOT_REVIEW_ENABLED, "canonical");
+  assert.equal(nonTrueIgnored.resolvedFrom.QUEUE_REUSE_ENABLED, "canonical");
   assert.equal(nonTrueIgnored.resolvedFrom.METERED_API_KEYS_ENABLED, "canonical");
 });
 

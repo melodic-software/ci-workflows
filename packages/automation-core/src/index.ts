@@ -100,7 +100,6 @@ export {
 export {
   CAPABILITY_TIER_RANK,
   CONFIG_DISCOVERY_PATHS,
-  CONFIGURATION_SWITCH_DEFINITIONS,
   CONFIGURATION_SWITCH_NAMES,
   type ConfigLoadResult,
   type ConfigSourceFormat,
@@ -126,8 +125,6 @@ export {
   resolveStageGrants,
   resolveTierForAdapter,
   type StageGrantResolution,
-  type SwitchDefinition,
-  type SwitchKind,
 } from "./shared/configuration/index.ts";
 export * from "./shared/kernel/index.ts";
 export * from "./shared/presentation/index.ts";

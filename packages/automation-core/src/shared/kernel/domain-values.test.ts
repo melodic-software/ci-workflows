@@ -17,6 +17,7 @@ import {
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   CAPABILITY_TIERS,
+  CONFIGURATION_SWITCHES,
   COST_SOURCES,
   DEFAULT_CAPABILITY_TIER,
   EFFORT_LEVELS,
@@ -30,6 +31,8 @@ import {
   SECRET_PROVIDERS,
   STAGE_IDS,
   STOP_REASONS,
+  SWITCH_KINDS,
+  type SwitchKind,
   WORK_TYPES,
 } from "./index.ts";
 
@@ -163,6 +166,106 @@ test("automation schema accepts integer per-file workflow input limits and rejec
   assert.equal(validate(withLimit(13)), true);
   assert.equal(validate(withLimit(13.5)), false);
   assert.equal(validate(withLimit("13")), false);
+});
+
+test("CONFIGURATION_SWITCHES matches all 9 canonical switches, kinds, and unset states from standards switches.json", () => {
+  const expectedKinds = [
+    "safety-brake",
+    "cost-gate",
+    "capability-opt-in",
+    "stage-opt-out",
+    "circuit-breaker",
+  ] as const satisfies readonly SwitchKind[];
+  assert.deepEqual(SWITCH_KINDS, expectedKinds);
+
+  assert.deepEqual(CONFIGURATION_SWITCHES, [
+    {
+      name: "AUTOMATION_LANES_ENABLED",
+      scope: "organization",
+      kind: "safety-brake",
+      polarity: "enabled",
+      failClosed: true,
+      unsetState: "disabled",
+      activationValue: "true",
+    },
+    {
+      name: "AUTOMATION_LANES_REPO_ENABLED",
+      scope: "repository",
+      kind: "safety-brake",
+      polarity: "enabled",
+      failClosed: true,
+      unsetState: "disabled",
+      activationValue: "true",
+    },
+    {
+      name: "DEPENDABOT_REVIEW_ENABLED",
+      scope: "repository",
+      kind: "capability-opt-in",
+      polarity: "enabled",
+      failClosed: true,
+      unsetState: "disabled",
+      activationValue: "true",
+    },
+    {
+      name: "QUEUE_REUSE_ENABLED",
+      scope: "organization",
+      overrideScopes: ["repository"],
+      kind: "capability-opt-in",
+      polarity: "enabled",
+      failClosed: true,
+      unsetState: "disabled",
+      activationValue: "true",
+    },
+    {
+      name: "METERED_API_KEYS_ENABLED",
+      scope: "organization",
+      kind: "cost-gate",
+      polarity: "enabled",
+      failClosed: true,
+      unsetState: "disabled",
+      activationValue: "true",
+    },
+    {
+      name: "PR_REVIEW_DISABLED",
+      scope: "repository",
+      overrideScopes: ["organization"],
+      kind: "stage-opt-out",
+      polarity: "disabled",
+      failClosed: false,
+      unsetState: "enabled",
+      activationValue: "true",
+    },
+    {
+      name: "SECURITY_REVIEW_DISABLED",
+      scope: "repository",
+      overrideScopes: ["organization"],
+      kind: "stage-opt-out",
+      polarity: "disabled",
+      failClosed: false,
+      unsetState: "enabled",
+      activationValue: "true",
+    },
+    {
+      name: "ANTHROPIC_PROVIDER_DISABLED",
+      scope: "organization",
+      overrideScopes: ["repository"],
+      kind: "circuit-breaker",
+      polarity: "disabled",
+      failClosed: false,
+      unsetState: "enabled",
+      activationValue: "true",
+    },
+    {
+      name: "OPENAI_PROVIDER_DISABLED",
+      scope: "organization",
+      overrideScopes: ["repository"],
+      kind: "circuit-breaker",
+      polarity: "disabled",
+      failClosed: false,
+      unsetState: "enabled",
+      activationValue: "true",
+    },
+  ]);
 });
 
 test("inferAgentEffectsForStage enables write effects for coding stages and keeps reviews read-only", () => {
