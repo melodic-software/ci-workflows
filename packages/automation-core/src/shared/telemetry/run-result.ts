@@ -22,22 +22,9 @@ import {
   type StopReason,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { redactSensitiveTokens } from "#shared/runtime/index.ts";
 
+import { sanitizeHarnessProblems } from "./harness-problems.ts";
 import { deriveTraceContext, toNonNegativeInt } from "./otel-telemetry.ts";
-
-const MAX_HARNESS_PROBLEMS = 10;
-const MAX_HARNESS_PROBLEM_LEN = 300;
-
-function stripControlCharacters(text: string): string {
-  let out = "";
-  for (let idx = 0; idx < text.length; idx += 1) {
-    const code = text.charCodeAt(idx);
-    const isControl = (code >= 0 && code <= 31) || code === 127;
-    out += isControl ? " " : (text[idx] ?? "");
-  }
-  return out;
-}
 
 export interface BuildRunResultInput {
   readonly runId: string;
@@ -65,25 +52,6 @@ export interface BuildRunResultInput {
   readonly rework?: ReworkMetrics | undefined;
   readonly artifacts?: AgentExecutionArtifacts | undefined;
   readonly recordedAt?: string | undefined;
-}
-
-export function sanitizeHarnessProblems(
-  problems: readonly string[] | undefined,
-): readonly string[] | undefined {
-  if (problems === undefined || problems.length === 0) {
-    return undefined;
-  }
-  const sanitized: string[] = [];
-  for (const raw of problems) {
-    const cleaned = redactSensitiveTokens(stripControlCharacters(raw)).trim();
-    if (cleaned !== "") {
-      sanitized.push(cleaned.slice(0, MAX_HARNESS_PROBLEM_LEN));
-    }
-    if (sanitized.length >= MAX_HARNESS_PROBLEMS) {
-      break;
-    }
-  }
-  return sanitized.length > 0 ? Object.freeze(sanitized) : undefined;
 }
 
 export function resolveCostAttribution(params: {

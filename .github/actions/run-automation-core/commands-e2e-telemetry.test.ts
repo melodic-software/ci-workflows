@@ -196,7 +196,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
   }
 });
 
-test("report-harness-problems reads run-result.v1.json and publishes only a count; emit-telemetry keeps the count and drops problem text", async () => {
+test("report-harness-problems and emit-telemetry propagate bounded, sanitized harnessProblems without leaking secrets or machine paths", async () => {
   const tmp = makeTempDir("telemetry-harness-problems-");
   try {
     const otelOutputFile = path.join(tmp, "telemetry.jsonl");
@@ -206,7 +206,10 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
     writeFileSync(
       runResultFile,
       JSON.stringify({
-        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
+        harnessProblems: [
+          `curl failed with ${leakedToken} in /opt/actions-runner/_work/repo`,
+          "bwrap denied /tmp",
+        ],
       }),
       "utf8",
     );
@@ -218,8 +221,10 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
       payloadFile: runResultFile,
     });
     assert.equal(reported.outputs["harness-problems"], "2");
-    assert.equal("harness-problems-json" in reported.outputs, false);
+    const reportedJson = JSON.parse(reported.outputs["harness-problems-json"] ?? "[]") as string[];
+    assert.equal(reportedJson.length, 2);
     assert.equal(JSON.stringify(reported).includes(leakedToken), false);
+    assert.equal(JSON.stringify(reportedJson).includes("/opt/actions-runner"), false);
 
     await executeCommandAsync({
       command: "emit-telemetry",
@@ -234,7 +239,10 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
         stopReason: "max-turns",
         harnessProblemsCount: 2,
         effort: "high",
-        harnessProblems: [`curl failed with ${leakedToken}`, "bwrap denied /tmp"],
+        harnessProblems: [
+          `curl failed with ${leakedToken} in /opt/actions-runner/_work/repo`,
+          "bwrap denied /tmp",
+        ],
         otelOutputFile,
         lifecycleOutputFile,
       },
@@ -250,13 +258,22 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
     assert.deepEqual(spanAttrs.get("automation.harness_problems_count"), {
       intValue: "2",
     });
+    const spanProblems = JSON.parse(
+      String(
+        (spanAttrs.get("automation.harness_problems") as { stringValue?: string })?.stringValue,
+      ),
+    ) as string[];
+    assert.equal(spanProblems.length, 2);
+    assert.equal(spanProblems[1], "bwrap denied /tmp");
 
     const meta = lifecycleRecord?.dispatchMetadata as Record<string, unknown>;
     assert.equal(meta.harnessProblemsCount, 2);
     assert.equal(meta.effort, "high");
-    assert.equal("harnessProblems" in meta, false);
+    assert.deepEqual(meta.harnessProblems, spanProblems);
     for (const file of [otelOutputFile, lifecycleOutputFile]) {
-      assert.doesNotMatch(readFileSync(file, "utf8"), /curl failed|bwrap/u);
+      const content = readFileSync(file, "utf8");
+      assert.equal(content.includes(leakedToken), false);
+      assert.equal(content.includes("/opt/actions-runner"), false);
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });

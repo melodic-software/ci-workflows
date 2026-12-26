@@ -157,11 +157,14 @@ test("joined tokens stay redacted in harness problems", async () => {
   const { sanitizeHarnessProblemLine } = await load(
     ".github/actions/run-automation-core/commands/harness-problems.ts",
   );
-  const { sanitizeHarnessProblems } = await loadShared("shared/telemetry/run-result.ts");
+  const { sanitizeHarnessProblems, sanitizeTelemetryHarnessProblems } = await loadShared(
+    "shared/telemetry/harness-problems.ts",
+  );
   const softHyphen = `${COOKIE}ghp_ZZtail\u00ad${TAIL}`;
   for (const text of [...JOINED_TO_COOKIE, softHyphen]) {
     const scrubbed = redactSensitiveTokens(text);
     assert.doesNotMatch(sanitizeHarnessProblemLine(scrubbed), /Ztail/u);
     assert.doesNotMatch(sanitizeHarnessProblems([scrubbed]).join(), /Ztail/u);
+    assert.doesNotMatch((sanitizeTelemetryHarnessProblems([scrubbed]) ?? []).join(), /Ztail/u);
   }
 });

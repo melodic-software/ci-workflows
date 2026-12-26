@@ -175,6 +175,7 @@ export interface AutomationSpanAttributeInput {
   readonly entityId?: string | undefined;
   readonly repository?: string | undefined;
   readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
 }
 
 export type TelemetryPrimitive = string | number | boolean;

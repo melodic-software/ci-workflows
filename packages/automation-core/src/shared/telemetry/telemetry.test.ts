@@ -16,9 +16,12 @@ import {
   buildRunResult,
   deriveTraceContext,
   exportOtlpPayload,
+  MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
+  MAX_TELEMETRY_HARNESS_PROBLEMS,
   OtlpEndpointError,
   sanitizeCredentialName,
   sanitizeHarnessProblems,
+  sanitizeTelemetryHarnessProblems,
   sha256Hex,
   validateOtlpEndpoint,
 } from "./index.ts";
@@ -460,4 +463,92 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
   assert.equal(span?.spanId, "1ac4cfceb318a1a3");
   assert.throws(() => build("not-a-traceparent"), /otel-span:traceparent/);
   assert.throws(() => build(""), /otel-span:traceparent/);
+});
+
+test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, IPs, URLs, and emails", () => {
+  const token = ["ghp", "1234567890abcdefghijklmn"].join("_");
+  const longLine = `error ${"x".repeat(260)}`;
+  const cleaned = sanitizeTelemetryHarnessProblems([
+    `curl failed with ${token} at /opt/actions-runner/_work/app`,
+    `curl failed with ${token} at /opt/actions-runner/_work/app`,
+    "contact ops@example.com about /root/.ssh/config and /home/<user>/app",
+    longLine,
+    String.raw`win D:\work\secret.txt and D:\\work\\nested.txt on 10.0.4.12 and 2001:db8::1`,
+    "fetch https://internal.corp.local/api/v1 vs https://github.com/melodic-software/ci-workflows?token=secret",
+    "problem 6 dropped",
+  ]);
+  assert.ok(cleaned);
+  assert.equal(cleaned.length, MAX_TELEMETRY_HARNESS_PROBLEMS);
+  assert.equal(cleaned[0]?.includes(token), false);
+  assert.equal(cleaned[0]?.includes("/opt/actions-runner"), false);
+  assert.match(cleaned[0] ?? "", /\[REDACTED\]/u);
+  assert.match(cleaned[0] ?? "", /\[REDACTED_PATH\]/u);
+  assert.equal(cleaned[1]?.includes("ops@example.com"), false);
+  assert.equal(cleaned[1]?.includes("/root/"), false);
+  assert.equal(cleaned[1]?.includes("/home/"), false);
+  assert.match(cleaned[1] ?? "", /\[REDACTED_EMAIL\]/u);
+  assert.equal(cleaned[2]?.length, MAX_TELEMETRY_HARNESS_PROBLEM_LEN);
+  assert.equal(cleaned[3]?.includes("D:\\"), false);
+  assert.equal(cleaned[3]?.includes("10.0.4.12"), false);
+  assert.equal(cleaned[3]?.includes("2001:db8::1"), false);
+  assert.match(
+    cleaned[3] ?? "",
+    /\[REDACTED_PATH\].*\[REDACTED_PATH\].*\[REDACTED_IP\].*\[REDACTED_IP\]/u,
+  );
+  assert.equal(cleaned[4]?.includes("internal.corp.local"), false);
+  assert.equal(cleaned[4]?.includes("token=secret"), false);
+  assert.match(cleaned[4] ?? "", /\[REDACTED_URL\]/u);
+  assert.match(cleaned[4] ?? "", /https:\/\/github\.com\/melodic-software\/ci-workflows/u);
+
+  const attrs = buildAutomationSpanAttributes({
+    stage: "code-review",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "opus",
+    workType: "review",
+    capabilityTier: "frontier",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "123",
+    turnsUsed: 4,
+    durationMs: 1000,
+    inputTokens: 100,
+    outputTokens: 50,
+    harnessProblemsCount: 7,
+    harnessProblems: cleaned,
+  });
+  assert.equal(attrs["automation.harness_problems_count"], 7);
+  assert.deepEqual(JSON.parse(String(attrs["automation.harness_problems"])), [...cleaned]);
+
+  const colonAndHostCleaned = sanitizeTelemetryHarnessProblems([
+    "error:/opt/actions-runner/_work/app failed on build.corp.local",
+    "PATH=/usr/local/bin:/home/<user>/bin db.prod.internal:5432",
+    "cannot reach 10.0.4.12. gcc -I/opt/actions-runner/_work/inc -L/usr/local/lib",
+    "cannot read `/opt/actions-runner/_work/app` >/var/log/out.txt |/usr/bin/tee",
+    "HTTP [404] exit [127] in .claude/settings.local.json could not resolve build.corp.local.",
+  ]);
+  assert.ok(colonAndHostCleaned);
+  assert.equal(colonAndHostCleaned[0], "error:[REDACTED_PATH] failed on [REDACTED_HOST]");
+  assert.equal(colonAndHostCleaned[1], "PATH=[REDACTED_PATH]:[REDACTED_PATH] [REDACTED_HOST]");
+  assert.equal(
+    colonAndHostCleaned[2],
+    "cannot reach [REDACTED_IP]. gcc -I[REDACTED_PATH] -L[REDACTED_PATH]",
+  );
+  assert.equal(
+    colonAndHostCleaned[3],
+    "cannot read `[REDACTED_PATH]` >[REDACTED_PATH] |[REDACTED_PATH]",
+  );
+  assert.equal(
+    colonAndHostCleaned[4],
+    "HTTP [404] exit [127] in .claude/settings.local.json could not resolve [REDACTED_HOST].",
+  );
+
+  const schemesAndWinSpaces = sanitizeTelemetryHarnessProblems([
+    "connect postgres://user:pass@db.internal:5432/app redis://10.0.0.5:6379 wss://socket.corp/live",
+    String.raw`exec D:\Work Dir\sub\app.exe and D:\\Work Dir\\sub\\tool.exe failed`,
+  ]);
+  assert.ok(schemesAndWinSpaces);
+  assert.equal(schemesAndWinSpaces[0], "connect [REDACTED_URL] [REDACTED_URL] [REDACTED_URL]");
+  assert.equal(schemesAndWinSpaces[1], "exec [REDACTED_PATH] and [REDACTED_PATH] failed");
 });

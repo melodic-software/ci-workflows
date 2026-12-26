@@ -692,6 +692,43 @@ test("incremental stage configuration parses on both stages and execution.stages
     },
     /stages\.code-review\.incremental\.unknownField/u,
   );
+
+  const defaulted = loadConfigStrict({ schemaVersion: 1 });
+  assert.deepEqual(defaulted.stages["code-review"]?.incremental, {
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: false,
+    followUpMode: "delta-focused",
+    convergeAfterRound: 2,
+  });
+  assert.deepEqual(
+    defaulted.execution.stages["security-review"]?.incremental,
+    defaulted.stages["code-review"]?.incremental,
+  );
+
+  const optedOutStages = loadConfigStrict({
+    schemaVersion: 1,
+    stages: {
+      "code-review": { incremental: { enabled: false } },
+      "security-review": { incremental: { enabled: false } },
+    },
+  });
+  assert.equal(optedOutStages.stages["code-review"]?.incremental?.enabled, false);
+  assert.equal(optedOutStages.execution.stages["code-review"]?.incremental?.enabled, false);
+  assert.equal(optedOutStages.stages["security-review"]?.incremental?.enabled, false);
+  assert.equal(optedOutStages.execution.stages["security-review"]?.incremental?.enabled, false);
+
+  const optedOutExecution = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      stages: {
+        "code-review": { incremental: { enabled: false } },
+      },
+    },
+  });
+  assert.equal(optedOutExecution.execution.stages["code-review"]?.incremental?.enabled, false);
+  assert.equal(optedOutExecution.stages["code-review"]?.incremental?.enabled, false);
 });
 
 test("checks.codeql and checks.prContract parse, validate against schema, and reject invalid fields", () => {

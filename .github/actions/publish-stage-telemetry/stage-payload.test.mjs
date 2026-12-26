@@ -661,22 +661,30 @@ test("buildTelemetryPayload applies the shared token rules to the resolved model
   }
 });
 
-test("buildTelemetryPayload publishes the harness problem count and never the problem text", () => {
+test("buildTelemetryPayload propagates bounded, sanitized harnessProblems alongside harnessProblemsCount", () => {
   const dir = makeTemporaryDirectory("stage-payload-hp-");
   const runResultFile = path.join(dir, "run-result.v1.json");
+  const leakedToken = ["ghp", "1234567890abcdefghijklmn"].join("_");
   fs.writeFileSync(
     runResultFile,
-    JSON.stringify({ harnessProblems: ["stderr from /home/runner"] }),
+    JSON.stringify({ harnessProblems: ["stderr from /opt/actions-runner"] }),
   );
   const payload = buildTelemetryPayload({
     PIPELINE_NAME: "run-agent-stage",
     STAGE: "code-review",
     TASK_RESULT: "failure",
     HARNESS_PROBLEMS: "2",
-    HARNESS_PROBLEMS_JSON: JSON.stringify(["broken tool"]),
+    HARNESS_PROBLEMS_JSON: JSON.stringify([
+      `broken tool at /opt/actions-runner/_work with ${leakedToken}`,
+      "missing ripgrep",
+    ]),
     AUTOMATION_RUN_RESULT_FILE: runResultFile,
   });
   assert.equal(payload.harnessProblemsCount, 2);
-  assert.equal("harnessProblems" in payload, false);
-  assert.doesNotMatch(JSON.stringify(payload), /broken tool|stderr from/u);
+  assert.equal(Array.isArray(payload.harnessProblems), true);
+  assert.equal(payload.harnessProblems.length, 2);
+  assert.equal(payload.harnessProblems[1], "missing ripgrep");
+  assert.equal(JSON.stringify(payload).includes(leakedToken), false);
+  assert.equal(JSON.stringify(payload).includes("/opt/actions-runner"), false);
+  assert.doesNotMatch(JSON.stringify(payload), /stderr from/u);
 });

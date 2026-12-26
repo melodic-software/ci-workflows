@@ -1,3 +1,4 @@
+import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import type { StageExecutionConfig } from "./types.ts";
 
 export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = Object.freeze([
@@ -64,6 +65,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     effort: "medium",
     maxTurns: 35,
     mode: "enforcing",
+    incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     prompt: "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
     schema: "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
   }),
@@ -73,6 +75,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     effort: "high",
     maxTurns: 40,
     mode: "enforcing",
+    incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     prompt: "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
     schema:
       "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json",
@@ -81,8 +84,8 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   specVerify: DEFAULT_SPEC_VERIFY_EXECUTION,
   "merge-risk-classifier": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "frontier" }),
-    effort: "medium",
+    profile: Object.freeze({ capabilityTier: "balanced" }),
+    effort: "low",
     maxTurns: 12,
     mode: "advisory",
     prompt:

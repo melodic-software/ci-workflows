@@ -57,7 +57,7 @@ test("each default stage names its level", () => {
     "security-review": "frontier",
     "spec-verify": "frontier",
     specVerify: "frontier",
-    "merge-risk-classifier": "frontier",
+    "merge-risk-classifier": "balanced",
     "pull-request-unblocking": "balanced",
     "code-simplification": "balanced",
     "code-tidying": "balanced",
@@ -67,6 +67,26 @@ test("each default stage names its level", () => {
   });
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.effort, "medium");
+  assert.equal(DEFAULT_STAGE_ROUTING["merge-risk-classifier"]?.effort, "low");
+});
+
+test("code-review and security-review enable incremental review by default", () => {
+  const expected = {
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: false,
+    followUpMode: "delta-focused",
+    convergeAfterRound: 2,
+  };
+  for (const stage of ["code-review", "security-review"] as const) {
+    assert.deepEqual(DEFAULT_STAGE_ROUTING[stage]?.incremental, expected, `${stage} routing`);
+    assert.deepEqual(
+      DEFAULT_AUTOMATION_CONFIG.stages[stage]?.incremental,
+      expected,
+      `${stage} policy`,
+    );
+  }
 });
 
 test("the stage defaults and the routing defaults give each stage the same mode", () => {

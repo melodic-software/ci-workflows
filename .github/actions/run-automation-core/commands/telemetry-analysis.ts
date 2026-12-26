@@ -2,6 +2,7 @@ import process from "node:process";
 
 import {
   buildTelemetrySummaryV1,
+  type OtelEnrichmentCoverage,
   renderTelemetrySummaryReport,
   type SemanticClassifierCalibrationOptions,
   type TelemetrySampleExtended,
@@ -29,6 +30,32 @@ function parseCalibrationOptions(raw: unknown): SemanticClassifierCalibrationOpt
   return {
     ...(maxEffectiveFpRate === undefined ? {} : { maxEffectiveFpRate }),
     ...(minResolvedFlaggedSamples === undefined ? {} : { minResolvedFlaggedSamples }),
+  };
+}
+
+function parseNonNegIntField(raw: unknown): number {
+  const num = optionalFiniteNumber(raw);
+  return num !== undefined && num >= 0 ? Math.trunc(num) : 0;
+}
+
+function parseOtelEnrichmentCoverage(raw: unknown): OtelEnrichmentCoverage | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const rec = raw as Record<string, unknown>;
+  const eligibleRuns = parseNonNegIntField(rec.eligibleRuns);
+  if (eligibleRuns === 0 && optionalFiniteNumber(rec.eligibleRuns) === undefined) {
+    return undefined;
+  }
+  return {
+    eligibleRuns,
+    enrichedRuns: parseNonNegIntField(rec.enrichedRuns),
+    expiredOrMissingRuns: parseNonNegIntField(rec.expiredOrMissingRuns),
+    unlistedRuns: parseNonNegIntField(rec.unlistedRuns),
+    partialOrFailedRuns: parseNonNegIntField(rec.partialOrFailedRuns),
+    listingError: typeof rec.listingError === "boolean" && rec.listingError,
+    downloadedArtifacts: parseNonNegIntField(rec.downloadedArtifacts),
+    capHit: typeof rec.capHit === "boolean" && rec.capHit,
   };
 }
 
@@ -71,6 +98,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   if (outputFile !== "") {
     writePrettyJsonFile(outputFile, summary);
   }
+  const otelEnrichment = parseOtelEnrichmentCoverage(payload.otelEnrichment);
   return {
     outputs: {
       "result-json": JSON.stringify(summary),
@@ -79,7 +107,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
       "deployment-frequency": String(summary.dora.deploymentFrequencyPerDay),
       "rework-rate": String(summary.rework.reworkRate),
     },
-    summaryMarkdown: renderTelemetrySummaryReport(summary),
+    summaryMarkdown: renderTelemetrySummaryReport(summary, { otelEnrichment }),
   };
 }
 

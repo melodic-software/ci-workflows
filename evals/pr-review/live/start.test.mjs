@@ -121,12 +121,21 @@ for (const [name, expected, ...changes] of [
     [LANE_SETTINGS, '"security-review": 50', '"security-review": 51'],
   ],
   [
-    "a level names another model",
-    LANES,
+    "the frontier level names another model",
+    ["code-review", "security-review"],
     [
       ".github/actions/run-automation-core/levels.json",
       '"frontier": "best"',
       '"frontier": "other"',
+    ],
+  ],
+  [
+    "the balanced level names another model",
+    ["merge-risk-classifier"],
+    [
+      ".github/actions/run-automation-core/levels.json",
+      '"balanced": "sonnet"',
+      '"balanced": "other"',
     ],
   ],
 ]) {

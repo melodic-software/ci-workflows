@@ -157,6 +157,7 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
     ...(metrics.harnessProblemsCount === undefined
       ? {}
       : { harnessProblemsCount: metrics.harnessProblemsCount }),
+    ...(metrics.harnessProblems === undefined ? {} : { harnessProblems: metrics.harnessProblems }),
   });
 
   const spanRecord = buildOtlpSpanRecord({
@@ -256,6 +257,9 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
       ...(metrics.harnessProblemsCount === undefined
         ? {}
         : { harnessProblemsCount: metrics.harnessProblemsCount }),
+      ...(metrics.harnessProblems === undefined
+        ? {}
+        : { harnessProblems: metrics.harnessProblems }),
       runId,
       runAttempt,
     },

@@ -24,7 +24,10 @@ export {
   type SemanticClassifierPromotionStatus,
   type SemanticClassifierPrResolution,
 } from "./kpi-metrics.ts";
-export { renderTelemetrySummaryReport } from "./telemetry-report.ts";
+export {
+  type OtelEnrichmentCoverage,
+  renderTelemetrySummaryReport,
+} from "./telemetry-report.ts";
 export {
   type BuildTelemetrySummaryInput,
   buildTelemetrySummaryV1,

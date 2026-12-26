@@ -544,6 +544,9 @@ outputs:
   harness-problems:
     description: Count of task or environment problems reported in `harness_problems`.
     value: ${{ steps.run.outputs.harness-problems }}
+  harness-problems-json:
+    description: JSON array of bounded, redacted harness problems (max 5 entries, 200 chars each) for OTel telemetry.
+    value: ${{ steps.run.outputs.harness-problems-json }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}

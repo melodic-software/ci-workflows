@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import {
+  AI_WORKFLOW_STAGE_PATTERN,
+  collectOtelMetricsByRunId,
+} from "./automation-telemetry-otel.mjs";
 import { isPrivateRepoWithoutReadToken, withBoundedRetry } from "./automation-work-queue.mjs";
 
 const MAX_RUN_PAGES = 5;
@@ -35,6 +39,25 @@ function toSampleStatus(conclusion) {
   if (normalized === "skipped" || normalized === "neutral") return "skip";
   if (normalized === "action_required") return "hold";
   return "fail";
+}
+
+function isSameRepoWorkflowRun(run, repoSlug) {
+  const headRepoName = String(run?.head_repository?.full_name || "")
+    .trim()
+    .toLowerCase();
+  if (headRepoName !== "") {
+    if (headRepoName !== repoSlug) return false;
+  } else if (String(run?.event || "").toLowerCase() === "pull_request") {
+    return false;
+  }
+  if (
+    run?.repository?.id != null &&
+    run?.head_repository?.id != null &&
+    run.repository.id !== run.head_repository.id
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function durationBetweenMs(startIso, endIso) {
@@ -116,6 +139,7 @@ function buildSingleRunSample({
   windowEndIso,
   openFailureStartByKey,
   lastFailedShaByBranchStage,
+  otelMetricsByRunId,
 }) {
   const stageId = toStageId(run);
   const status = toSampleStatus(run.conclusion);
@@ -123,7 +147,8 @@ function buildSingleRunSample({
   const headSha = String(run.head_sha || "").trim();
   const isDefaultBranch =
     (headBranch !== "" && baseBranches.has(headBranch)) || run.event === "merge_group";
-  const unblockAttempt = UNBLOCK_STAGE_PATTERN.test(stageId);
+  const isUnblockStage = UNBLOCK_STAGE_PATTERN.test(stageId);
+  const unblockAttempt = isUnblockStage && status !== "skip";
   const runAttempt = Number.isInteger(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1;
 
   let recoveryTimeMs;
@@ -137,7 +162,7 @@ function buildSingleRunSample({
     }
   }
 
-  let fixupCommitCount = !unblockAttempt && runAttempt > 1 ? runAttempt - 1 : 0;
+  let fixupCommitCount = !isUnblockStage && runAttempt > 1 ? runAttempt - 1 : 0;
   if (!isDefaultBranch && headBranch !== "" && headSha !== "") {
     const branchKey = `${stageId}::${headBranch}`;
     const priorFailedSha = lastFailedShaByBranchStage.get(branchKey);
@@ -153,15 +178,16 @@ function buildSingleRunSample({
   const durationMs = durationBetweenMs(run.run_started_at || run.created_at, run.updated_at);
   const failureClass =
     String(run.conclusion || "").toLowerCase() === "timed_out" ? "timeout" : undefined;
+  const otelMetrics = otelMetricsByRunId?.get(String(run.id));
   return {
     runId: String(run.id),
     stageId,
     status,
     durationMs,
-    costUsd: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
+    costUsd: otelMetrics?.costUsd ?? 0,
+    inputTokens: otelMetrics?.inputTokens ?? 0,
+    outputTokens: otelMetrics?.outputTokens ?? 0,
+    cacheReadTokens: otelMetrics?.cacheReadTokens ?? 0,
     ...(unblockAttempt ? { unblockAttempt: true } : {}),
     ...(fixupCommitCount > 0 ? { fixupCommitCount } : {}),
     ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),
@@ -170,7 +196,12 @@ function buildSingleRunSample({
   };
 }
 
-function buildWorkflowRunSamples({ completedRuns, baseBranches, windowEndIso }) {
+function buildWorkflowRunSamples({
+  completedRuns,
+  baseBranches,
+  windowEndIso,
+  otelMetricsByRunId,
+}) {
   const samples = [];
   const openFailureStartByKey = new Map();
   const lastFailedShaByBranchStage = new Map();
@@ -183,6 +214,7 @@ function buildWorkflowRunSamples({ completedRuns, baseBranches, windowEndIso }) 
         windowEndIso,
         openFailureStartByKey,
         lastFailedShaByBranchStage,
+        otelMetricsByRunId,
       }),
     );
   }
@@ -255,16 +287,32 @@ export async function collectTelemetryRuns({
     const baseRef = String(pr?.base?.ref || "").trim();
     if (baseRef) baseBranches.add(baseRef);
   }
+  const repoSlug = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
   const completedRuns = await fetchCompletedRunsInWindow({
     github,
     context,
     windowStartMs,
     windowStartIso,
   });
+  const eligibleAiRuns = completedRuns
+    .map(({ run }) => run)
+    .filter(
+      (run) =>
+        isSameRepoWorkflowRun(run, repoSlug) &&
+        toSampleStatus(run.conclusion) !== "skip" &&
+        AI_WORKFLOW_STAGE_PATTERN.test(toStageId(run)),
+    );
+  const { byRunId: otelMetricsByRunId, stats: otelEnrichment } = await collectOtelMetricsByRunId({
+    github,
+    context,
+    core,
+    eligibleRuns: eligibleAiRuns,
+  });
   const runSamples = buildWorkflowRunSamples({
     completedRuns,
     baseBranches,
     windowEndIso,
+    otelMetricsByRunId,
   });
   const prSamples = buildMergedPullSamples(mergedPulls);
   const samples = [...runSamples, ...prSamples];
@@ -277,6 +325,7 @@ export async function collectTelemetryRuns({
     windowEndIso,
     generatedAt: windowEndIso,
     samples,
+    otelEnrichment,
     ...(outputFile ? { outputFile } : {}),
   };
   if (!env.PAYLOAD_FILE) {
