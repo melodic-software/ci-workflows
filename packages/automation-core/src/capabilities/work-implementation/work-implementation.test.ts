@@ -197,3 +197,62 @@ test("a pull request names its work item between comment markers that people see
   ]);
   assert.deepEqual([...activeWorkItemIds], ["42"]);
 });
+
+test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked unless explicitManualDispatch is set", () => {
+  const cases = [
+    {
+      name: "size-large",
+      fields: { size: "large" as const },
+      expectedSkip: "size-large",
+    },
+    {
+      name: "parent-has-open-sub-issues",
+      fields: { openSubIssuesCount: 2 },
+      expectedSkip: "parent-has-open-sub-issues",
+    },
+    {
+      name: "blocked",
+      fields: { blockedByCount: 1 },
+      expectedSkip: "blocked",
+    },
+  ];
+
+  for (const tc of cases) {
+    const autoResult = allocateWipSlots({
+      maxOpenWorkPullRequests: 4,
+      openPullRequests: [],
+      candidates: [
+        {
+          workItemId: asWorkItemId("901"),
+          state: "open",
+          workStatus: "agent-ready",
+          labels: [],
+          ...tc.fields,
+        },
+      ],
+    });
+    assert.deepEqual(autoResult.allocations, [], `auto ${tc.name} should not allocate`);
+    assert.equal(autoResult.skipped["901"], tc.expectedSkip, `auto ${tc.name}`);
+
+    const manualResult = allocateWipSlots({
+      maxOpenWorkPullRequests: 4,
+      openPullRequests: [],
+      candidates: [
+        {
+          workItemId: asWorkItemId("901"),
+          state: "open",
+          workStatus: "agent-ready",
+          labels: [],
+          explicitManualDispatch: true,
+          ...tc.fields,
+        },
+      ],
+    });
+    assert.deepEqual(
+      manualResult.allocations.map((entry) => entry.workItemId),
+      ["901"],
+      `manual ${tc.name} should allocate`,
+    );
+    assert.equal(manualResult.skipped["901"], undefined, `manual ${tc.name}`);
+  }
+});

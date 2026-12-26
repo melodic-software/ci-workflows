@@ -101,10 +101,14 @@ function handleEvaluateWorkTriageDedup(ctx: CommandExecutionContext): CommandRes
     typeof payload.lastTriagedBodySha === "string" && payload.lastTriagedBodySha !== ""
       ? payload.lastTriagedBodySha
       : trustedTriage?.marker.meta.body_sha;
+  const repository =
+    nonBlankString(payload.repository)?.trim() ??
+    nonBlankString(process.env.GITHUB_REPOSITORY)?.trim();
   const decision = evaluateWorkTriageDeduplication({
     workItem,
     openPullRequests: normalizeOpenPrRefs(payload.openPullRequests),
     ...(lastTriagedBodySha ? { lastTriagedBodySha } : {}),
+    ...(repository ? { repository } : {}),
   });
   return {
     outputs: {

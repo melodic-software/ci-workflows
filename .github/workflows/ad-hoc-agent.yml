@@ -445,6 +445,7 @@ jobs:
           CAPABILITY: ${{ needs.resolve-ad-hoc.outputs.capability }}
           MODE: ${{ needs.resolve-ad-hoc.outputs.mode }}
           HOLD: ${{ needs.resolve-ad-hoc.outputs.hold }}
+          ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}

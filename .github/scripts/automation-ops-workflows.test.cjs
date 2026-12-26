@@ -563,6 +563,7 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
     `\${{ steps.prepare.outputs.hold || 'false' }}`,
   );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
+  assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
 });
 
 test("unblock-pull-request.yml enforces non-public budget-tier guard and visibility-based max-rounds defaults", () => {

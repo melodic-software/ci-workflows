@@ -52,17 +52,28 @@ const IMPLEMENTATION_WORKFLOW_PATTERN =
   /(?:^|\/)(?:on-)?(?:implement-work-item|work-implement)\.ya?ml$/iu;
 const SUB_ISSUE_SCHEMA_ERROR_PATTERN = /\b(?:subIssuesSummary|parent)\b/iu;
 
+const CONFIG_PROBE_CANDIDATES = Object.freeze(["automation.json", ".github/automation.json"]);
+const MAX_ACTIVE_RUN_PAGES = 5;
+const ACTIVE_RUN_PAGE_SIZE = 100;
+
 function resolveAutomationConfigPath(env) {
   const explicitPath = String(env.AUTOMATION_CONFIG_PATH || "").trim();
   const workspace = String(env.GITHUB_WORKSPACE || "").trim();
-  if (explicitPath) {
-    const filePath =
-      path.isAbsolute(explicitPath) || !workspace
-        ? explicitPath
-        : path.resolve(workspace, explicitPath);
-    return { explicitPath, filePath };
+  if (explicitPath === "" || explicitPath === "automation.json") {
+    if (!workspace) return { explicitPath: "", filePath: "" };
+    for (const candidate of CONFIG_PROBE_CANDIDATES) {
+      const candidatePath = path.join(workspace, candidate);
+      if (fs.existsSync(candidatePath)) {
+        return { explicitPath: candidate, filePath: candidatePath };
+      }
+    }
+    return { explicitPath: "", filePath: "" };
   }
-  return { explicitPath: "", filePath: workspace ? path.join(workspace, "automation.json") : "" };
+  const filePath =
+    path.isAbsolute(explicitPath) || !workspace
+      ? explicitPath
+      : path.resolve(workspace, explicitPath);
+  return { explicitPath, filePath };
 }
 
 function readRawAutomationConfig(env = process.env, core) {
@@ -340,37 +351,54 @@ function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
   return isImplementationWorkflowRun(run);
 }
 
+async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
+  let hitCap = false;
+  for (let page = 1; page <= MAX_ACTIVE_RUN_PAGES; page += 1) {
+    const response = await withBoundedRetry(() => listPage(page));
+    const runs = response.data?.workflow_runs || [];
+    for (const run of runs) {
+      if (filterRun(run)) runsById.set(run.id, run);
+    }
+    if (runs.length < ACTIVE_RUN_PAGE_SIZE) {
+      return false;
+    }
+    hitCap = page === MAX_ACTIVE_RUN_PAGES;
+  }
+  return hitCap;
+}
+
 async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
   const runsById = new Map();
-  if (typeof github.rest?.actions?.listWorkflowRunsForRepo === "function") {
-    const repoRuns = await withBoundedRetry(() =>
-      github.rest.actions.listWorkflowRunsForRepo({
+  const hasRepoList = typeof github.rest?.actions?.listWorkflowRunsForRepo === "function";
+  const hasWorkflowList =
+    Boolean(currentWorkflowId) && typeof github.rest?.actions?.listWorkflowRuns === "function";
+  if (hasRepoList) {
+    const hitCap = await collectPaginatedRuns({
+      listPage: (page) =>
+        github.rest.actions.listWorkflowRunsForRepo({
+          ...context.repo,
+          status: "in_progress",
+          per_page: ACTIVE_RUN_PAGE_SIZE,
+          page,
+        }),
+      filterRun: (run) => shouldCountActiveRun(run, currentWorkflowId, context.runId),
+      runsById,
+    });
+    if (!hitCap || !hasWorkflowList) return runsById;
+  }
+  if (!hasWorkflowList) return runsById;
+  await collectPaginatedRuns({
+    listPage: (page) =>
+      github.rest.actions.listWorkflowRuns({
         ...context.repo,
+        workflow_id: currentWorkflowId,
         status: "in_progress",
-        per_page: 50,
+        per_page: ACTIVE_RUN_PAGE_SIZE,
+        page,
       }),
-    );
-    for (const run of repoRuns.data?.workflow_runs || []) {
-      if (shouldCountActiveRun(run, currentWorkflowId, context.runId)) {
-        runsById.set(run.id, run);
-      }
-    }
-    return runsById;
-  }
-  if (!currentWorkflowId || typeof github.rest?.actions?.listWorkflowRuns !== "function") {
-    return runsById;
-  }
-  const activeRuns = await withBoundedRetry(() =>
-    github.rest.actions.listWorkflowRuns({
-      ...context.repo,
-      workflow_id: currentWorkflowId,
-      status: "in_progress",
-      per_page: 50,
-    }),
-  );
-  for (const run of activeRuns.data?.workflow_runs || []) {
-    if (run && run.id < context.runId) runsById.set(run.id, run);
-  }
+    filterRun: (run) => Boolean(run && run.id < context.runId),
+    runsById,
+  });
   return runsById;
 }
 
@@ -776,6 +804,18 @@ export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
   return named;
 }
 
+export function buildOpenNumberSet(issues, openPullRequests = []) {
+  const openNumbers = new Set(
+    issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
+  );
+  for (const pr of openPullRequests) {
+    if (pr && pr.number !== undefined) {
+      openNumbers.add(String(pr.number));
+    }
+  }
+  return openNumbers;
+}
+
 export async function fetchCandidateQueue({
   github,
   context,
@@ -798,9 +838,7 @@ export async function fetchCandidateQueue({
       .toLowerCase() === "true";
   if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
-    const openIssueNumbers = new Set(
-      issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
-    );
+    const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
     const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
     for (const item of issues) {
       if (!item) continue;

@@ -265,3 +265,47 @@ test("work triage admission accepts Bug issues with Steps to reproduce + Expecte
   assert.equal(nativeFeature.issueTypeName, "Feature");
   assert.equal(preclassifyWorkTriage(nativeFeature).workType, "feature");
 });
+
+test("work triage deduplication scopes body closing references to the target repository", () => {
+  const workItem = normalizeGitHubIssueSnapshot({
+    number: 24,
+    title: "Local issue",
+    body: "## Acceptance criteria\n- Done",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+
+  const crossRepo = evaluateWorkTriageDeduplication({
+    workItem,
+    repository: "example/app",
+    openPullRequests: [
+      {
+        number: 500,
+        title: "Cross-repo follow-up",
+        headRefName: "feat/cross-repo",
+        body: "Closes example/other#24",
+      },
+    ],
+  });
+  assert.equal(crossRepo.skipTriage, false);
+  assert.equal(crossRepo.reason, "none");
+  assert.deepEqual(crossRepo.matchingPrNumbers, []);
+
+  const sameRepo = evaluateWorkTriageDeduplication({
+    workItem,
+    repository: "example/app",
+    openPullRequests: [
+      {
+        number: 501,
+        title: "Same-repo fix",
+        headRefName: "feat/same-repo",
+        body: "Closes example/app#24",
+      },
+    ],
+  });
+  assert.equal(sameRepo.skipTriage, true);
+  assert.equal(sameRepo.reason, "active-open-pr");
+  assert.deepEqual(sameRepo.matchingPrNumbers, [501]);
+});

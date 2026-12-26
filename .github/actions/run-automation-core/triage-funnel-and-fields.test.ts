@@ -218,6 +218,7 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
     assert.equal(restCommentsCalled, 0, "must not double-fetch issue comments via REST");
     const dedupInput = JSON.parse(readFileSync(dedupFile, "utf8"));
     assert.equal(dedupInput.state, "open");
+    assert.equal(dedupInput.repository, "acme/demo");
     assert.equal(dedupInput.url, "https://github.com/acme/demo/issues/77");
     assert.equal(dedupInput.openPullRequests.length, 1);
 
@@ -228,6 +229,61 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
     });
     assert.equal(dedupRes.outputs["already-triaged"], "true");
     assert.equal(dedupRes.outputs["dedup-reason"], "active-open-pr");
+
+    const warnings: string[] = [];
+    const failDedupFile = path.join(dir, "dedup-pr-fail.json");
+    await ops.stageWorkTriageContext?.({
+      github: {
+        graphql: async (query: string) => ({
+          repository: {
+            issue: query.includes("comments(")
+              ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
+              : { issueFieldValues: { nodes: [] } },
+          },
+        }),
+        paginate: async () => {
+          throw new Error("Resource not accessible by integration (403)");
+        },
+        rest: {
+          issues: {
+            get: async () => ({
+              data: {
+                title: "Open issue",
+                body: "Body",
+                state: "open",
+                html_url: "https://github.com/acme/demo/issues/78",
+                labels: [],
+                user: { type: "User", login: "member" },
+                author_association: "MEMBER",
+              },
+            }),
+          },
+          pulls: {
+            list: () => {
+              throw new Error("Resource not accessible by integration (403)");
+            },
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        setOutput() {},
+        warning: (msg: string) => warnings.push(msg),
+      },
+      env: {
+        STANDARDS_DIR,
+        ISSUE_NUMBER: "78",
+        RUN_ATTEMPT: "1",
+        CONTEXT_DIR: path.join(dir, "ctx-fail"),
+        DEDUP_INPUT_FILE: failDedupFile,
+      },
+    });
+    assert.ok(
+      warnings.some((w) => /skipping active-open-pr dedup/u.test(w) && /403/u.test(w)),
+      `expected open-PR failure warning, got: ${JSON.stringify(warnings)}`,
+    );
+    const failDedup = JSON.parse(readFileSync(failDedupFile, "utf8"));
+    assert.deepEqual(failDedup.openPullRequests, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

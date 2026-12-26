@@ -55,6 +55,44 @@ test("emitInvestigationEvents strips both exploration and research labels when C
   });
   assert.deepEqual(removed, ["needs-exploration", "needs-research"]);
   assert.equal(comments.length, 1);
+
+  for (const [runExplore, runResearch, expectedRemoved] of [
+    ["true", "false", ["needs-exploration"]],
+    ["false", "true", ["needs-research"]],
+  ]) {
+    const partialRemoved = [];
+    await emitInvestigationEvents({
+      github: {
+        paginate: async () => [{ name: "needs-exploration" }, { name: "needs-research" }],
+        rest: {
+          issues: {
+            listLabelsForRepo: "repoLabels",
+            listLabelsOnIssue: "issueLabels",
+            addLabels: async () => ({}),
+            createComment: async () => ({}),
+            removeLabel: async ({ name }) => {
+              partialRemoved.push(name);
+            },
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" }, runId: 78 },
+      core: { setOutput() {}, warning() {} },
+      env: {
+        ISSUE_NUMBER: "55",
+        COMMAND_LABEL: "all",
+        EVENTS: "explored",
+        RUN_EXPLORE: runExplore,
+        RUN_RESEARCH: runResearch,
+        SUMMARY_PAYLOAD: path.join(dir, `inv-summary-${runExplore}-${runResearch}.json`),
+      },
+    });
+    assert.deepEqual(
+      partialRemoved,
+      expectedRemoved,
+      `RUN_EXPLORE=${runExplore}, RUN_RESEARCH=${runResearch}`,
+    );
+  }
 });
 
 test("automation-investigation-plan-phases.sh requires both STAGE_ENABLED and INVESTIGATION_ENABLED", () => {

@@ -57,7 +57,12 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     }),
     fetchIssueComments(github, context.repo, issueNumber),
     typeof github.rest?.pulls?.list === "function"
-      ? listAllOpenPullRequests(github, context.repo, trustedList).catch(() => [])
+      ? listAllOpenPullRequests(github, context.repo, trustedList).catch((error) => {
+          core?.warning?.(
+            `Could not list open pull requests for triage deduplication (${error?.message || error}); skipping active-open-pr dedup.`,
+          );
+          return [];
+        })
       : Promise.resolve([]),
   ]);
   const issue = issueRes.data;
@@ -111,6 +116,10 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     },
     2,
   );
+  const repository =
+    context?.repo?.owner && context?.repo?.repo
+      ? `${context.repo.owner}/${context.repo.repo}`
+      : String(env.GITHUB_REPOSITORY || "").trim();
   writeJson(env.DEDUP_INPUT_FILE, {
     issueNumber,
     title,
@@ -118,6 +127,7 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     state,
     workStatus,
     url,
+    ...(repository ? { repository } : {}),
     openPullRequests,
     comments: threaded
       .filter((c) => c && typeof c === "object")

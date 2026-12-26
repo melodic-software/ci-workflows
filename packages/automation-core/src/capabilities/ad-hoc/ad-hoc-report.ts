@@ -59,6 +59,7 @@ export interface RenderAdHocPrBodyInput {
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
   readonly relatedIssueNumber?: number | undefined;
+  readonly relatedIssueRef?: string | undefined;
 }
 
 const CLOSING_KEYWORD_RE =
@@ -211,13 +212,17 @@ function buildAdHocPrVerifyLines(
 }
 
 function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
+  const explicitRef = params.relatedIssueRef?.trim() ?? "";
   const hasIssue =
     typeof params.relatedIssueNumber === "number" &&
     Number.isInteger(params.relatedIssueNumber) &&
     params.relatedIssueNumber > 0;
-  const relatedLine = hasIssue
-    ? `Refs: #${params.relatedIssueNumber}`
-    : `No related issue: ad-hoc dispatch (${params.capability})`;
+  const relatedLine =
+    explicitRef === ""
+      ? hasIssue
+        ? `Refs: #${params.relatedIssueNumber}`
+        : `No related issue: ad-hoc dispatch (${params.capability})`
+      : `Refs: ${explicitRef}`;
   return [
     relatedLine,
     ...(params.mode === "pr" && params.hold

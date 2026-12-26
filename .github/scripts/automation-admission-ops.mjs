@@ -15,6 +15,7 @@ import {
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
 import {
+  buildOpenNumberSet,
   collectIssueDependencies,
   fetchExplicitIssueNode,
   fetchIssueCommentsByRest,
@@ -202,9 +203,7 @@ export async function fetchAdmissionState({
   const candidates = [];
   if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
-    const openIssueNumbers = new Set(
-      issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
-    );
+    const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
     const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
     for (const item of issues) {
       if (!item) continue;

@@ -86,13 +86,19 @@ function parseHoldEnv(env) {
   return raw === "true";
 }
 
-function resolveRelatedIssueNumber(env) {
+function resolveRelatedIssueRef(env) {
   const direct = Number.parseInt(String(env.ISSUE_NUMBER ?? "").trim(), 10);
-  if (Number.isInteger(direct) && direct > 0) return direct;
+  if (Number.isInteger(direct) && direct > 0) return `#${direct}`;
   const refRaw = (env.ISSUE_ARTIFACT_REF ?? "").trim();
   if (!refRaw) return undefined;
-  const parsed = parseIssueArtifactRef(refRaw, (env.GITHUB_REPOSITORY ?? "").trim());
-  return parsed.ok && parsed.ref ? parsed.ref.issueNumber : undefined;
+  const currentRepo = (env.GITHUB_REPOSITORY ?? "").trim();
+  const parsed = parseIssueArtifactRef(refRaw, currentRepo);
+  if (!parsed.ok || !parsed.ref) return undefined;
+  const targetRepo = `${parsed.ref.owner}/${parsed.ref.repo}`;
+  if (currentRepo && targetRepo.toLowerCase() === currentRepo.toLowerCase()) {
+    return `#${parsed.ref.issueNumber}`;
+  }
+  return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
 function githubHeaders(token) {
@@ -319,14 +325,14 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, openD
     evaluation.shouldPublishPr;
   if (!shouldOpen) return { number: "", url: "" };
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID ?? "run";
-  const relatedIssueNumber = resolveRelatedIssueNumber(env);
+  const relatedIssueRef = resolveRelatedIssueRef(env);
   const prBody = renderAdHocPrBody({
     capability,
     mode,
     hold,
     output: evaluation.output,
     benchmarkGate: evaluation.benchmarkGate,
-    ...(relatedIssueNumber === undefined ? {} : { relatedIssueNumber }),
+    ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),
   });
   return openDraftPr({
     apiUrl: (env.GITHUB_API_URL ?? "https://api.github.com").trim(),

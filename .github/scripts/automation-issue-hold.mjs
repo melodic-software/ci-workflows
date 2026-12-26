@@ -17,10 +17,15 @@ const isMarkedReady = (event, statusFieldNorm) =>
   isWorkStatusEvent(event, statusFieldNorm) &&
   normalize(event?.value ?? event?.newValue) === "agent-ready";
 
-const findReadyMark = (events, statusFieldNorm) =>
-  events.findLast(
-    (event) => isMarkedReady(event, statusFieldNorm) && event.actor?.__typename === "User",
-  );
+const findReadyMarkAfter = (events, statusFieldNorm, afterIndex) => {
+  for (let i = events.length - 1; i > afterIndex; i -= 1) {
+    const event = events[i];
+    if (isMarkedReady(event, statusFieldNorm) && event.actor?.__typename === "User") {
+      return event;
+    }
+  }
+  return undefined;
+};
 
 const readCurrentWorkStatus = (issue, statusFieldNorm) => {
   const nodes = issue?.issueFieldValues?.nodes;
@@ -44,7 +49,10 @@ function reasonToHold(issue, statusField = "Work status") {
     const latestValue = normalize(latestStatusEvent.value ?? latestStatusEvent.newValue);
     return `its ${statusField} moved to '${latestValue || "unset"}' after being marked ready; ${RELEASE}`;
   }
-  const mark = findReadyMark(nodes, statusFieldNorm);
+  const lastNonReadyIndex = nodes.findLastIndex(
+    (event) => isWorkStatusEvent(event, statusFieldNorm) && !isMarkedReady(event, statusFieldNorm),
+  );
+  const mark = findReadyMarkAfter(nodes, statusFieldNorm, lastNonReadyIndex);
   if (!mark) {
     return `no person's change of its ${statusField} to agent-ready was found; ${RELEASE}`;
   }

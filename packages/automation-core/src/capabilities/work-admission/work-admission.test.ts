@@ -373,4 +373,48 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
   );
   assert.equal(circuitBreaker.eligible, false);
   assert.equal(circuitBreaker.reasonCode, "failure-circuit-breaker");
+
+  const manualOverrideCases = [
+    {
+      name: "size-large",
+      fields: { size: "large" as const },
+      expectedCode: "size-exceeds-cap" as const,
+    },
+    {
+      name: "parent-has-open-sub-issues",
+      fields: { openSubIssuesCount: 2 },
+      expectedCode: "parent-has-open-sub-issues" as const,
+    },
+    {
+      name: "blockedByCount",
+      fields: { blockedByCount: 1 },
+      expectedCode: "blocked-by-dependency" as const,
+    },
+  ];
+  for (const tc of manualOverrideCases) {
+    const autoDecision = evaluateWorkEligibility(
+      {
+        workItemId: asWorkItemId("20"),
+        state: "open",
+        workStatus: "agent-ready",
+        ...tc.fields,
+      },
+      { policy },
+    );
+    assert.equal(autoDecision.eligible, false, `auto ${tc.name}`);
+    assert.equal(autoDecision.reasonCode, tc.expectedCode, `auto ${tc.name}`);
+
+    const manualDecision = evaluateWorkEligibility(
+      {
+        workItemId: asWorkItemId("20"),
+        state: "open",
+        workStatus: "agent-ready",
+        explicitManualDispatch: true,
+        ...tc.fields,
+      },
+      { policy },
+    );
+    assert.equal(manualDecision.eligible, true, `manual ${tc.name}`);
+    assert.equal(manualDecision.reasonCode, "admitted-explicit-dispatch", `manual ${tc.name}`);
+  }
 });

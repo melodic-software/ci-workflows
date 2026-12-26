@@ -784,3 +784,163 @@ test("manual dispatch of a blocked issue allocates a WIP slot through fetchCandi
   assert.equal(allocRes.outputs["selected-issue"], "7");
   assert.equal(allocRes.outputs["slot-id"], "slot-1");
 });
+
+test("issue hold stays active when a person withdraws agent-ready and a bot later re-applies it", async () => {
+  const { readIssueHold } = await import("./automation-issue-hold.mjs");
+  const { readTrustedList } = await import("../actions/check-trusted-trigger/trusted-actors.mjs");
+  const trustedList = readTrustedList({ STANDARDS_DIR }, () => {});
+  const result = await readIssueHold({
+    github: {
+      graphql: async () => ({
+        repository: {
+          issue: {
+            title: "Outsider bug",
+            body: "Details",
+            bodyText: "Details",
+            lastEditedAt: null,
+            issueFieldValues: {
+              nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
+            },
+            timelineItems: {
+              nodes: [
+                {
+                  __typename: "IssueFieldChangedEvent",
+                  createdAt: "2026-12-01T03:00:00Z",
+                  actor: { __typename: "User" },
+                  newValue: "agent-ready",
+                  issueField: { name: "Work status" },
+                },
+                {
+                  __typename: "IssueFieldChangedEvent",
+                  createdAt: "2026-12-01T04:00:00Z",
+                  actor: { __typename: "User" },
+                  newValue: "needs-owner-decision",
+                  issueField: { name: "Work status" },
+                },
+                {
+                  __typename: "IssueFieldChangedEvent",
+                  createdAt: "2026-12-01T05:00:00Z",
+                  actor: { __typename: "Bot" },
+                  newValue: "agent-ready",
+                  issueField: { name: "Work status" },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    },
+    repo: { owner: "acme", repo: "demo" },
+    number: 88,
+    author: OUTSIDER,
+    association: "NONE",
+    trustedList,
+  });
+  assert.notEqual(result.reason, "");
+  assert.match(result.reason, /no person's change/u);
+});
+
+test("work queue probes .github/automation.json, paginates >100 active runs, and treats open PRs as Depends on blockers", async () => {
+  const { fetchCandidateQueue, listActiveWork, loadQueuePolicyConfig } = await import(
+    "./automation-work-queue.mjs"
+  );
+  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
+  const dir = makeTemporaryDirectory("work-probe-paginate-deps-");
+  fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".github", "automation.json"),
+    JSON.stringify({ workTracking: { statusField: "Queue stage" } }),
+  );
+  const loaded = loadQueuePolicyConfig(
+    { GITHUB_WORKSPACE: dir, AUTOMATION_CONFIG_PATH: "automation.json" },
+    { warning() {} },
+  );
+  assert.equal(loaded.statusField, "Queue stage");
+
+  const page1Runs = Array.from({ length: 100 }, (_, i) => ({
+    id: 1000 + i,
+    workflow_id: 99,
+    path: ".github/workflows/ci.yml",
+  }));
+  const page2Runs = [
+    {
+      id: 200,
+      workflow_id: 42,
+      path: ".github/workflows/implement-work-item.yml",
+      run_attempt: 1,
+    },
+  ];
+  const requestedPages = [];
+  const active = await listActiveWork({
+    github: {
+      rest: {
+        actions: {
+          getWorkflowRun: async () => ({ data: { workflow_id: 42 } }),
+          listWorkflowRunsForRepo: async ({ page, per_page }) => {
+            requestedPages.push({ page, per_page });
+            return { data: { workflow_runs: page === 1 ? page1Runs : page2Runs } };
+          },
+          listWorkflowRunArtifacts: async () => ({
+            data: { artifacts: [{ name: "automation-work-context-77-1" }] },
+          }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
+    core: { warning() {} },
+  });
+  assert.deepEqual(requestedPages, [
+    { page: 1, per_page: 100 },
+    { page: 2, per_page: 100 },
+  ]);
+  assert.deepEqual(active, [{ issueNumber: 77, slotId: "slot-1" }]);
+
+  const dependentIssue = readyIssue({
+    number: 30,
+    author: MEMBER,
+    authorAssociation: "MEMBER",
+    body: "Depends on #404",
+  });
+  const baseGithub = githubWith(dependentIssue);
+  const githubWithOpenPr = {
+    ...baseGithub,
+    rest: {
+      ...baseGithub.rest,
+      pulls: {
+        list: async () => ({
+          data: [
+            {
+              number: 404,
+              title: "Prerequisite PR",
+              body: "",
+              head: { ref: "feat/prereq", repo: { full_name: "acme/demo" } },
+              user: { login: "member", type: "User" },
+              author_association: "MEMBER",
+            },
+          ],
+        }),
+      },
+    },
+  };
+  const queuePayload = path.join(dir, "queue-pr-dep.json");
+  await fetchCandidateQueue({
+    github: githubWithOpenPr,
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
+    core: { info() {}, warning() {} },
+    env: { STANDARDS_DIR, PAYLOAD_FILE: queuePayload },
+  });
+  const queueResult = JSON.parse(fs.readFileSync(queuePayload, "utf8"));
+  assert.deepEqual(queueResult.candidates, []);
+
+  const admissionPayload = path.join(dir, "admission-pr-dep.json");
+  await fetchAdmissionState({
+    github: githubWithOpenPr,
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
+    core: { info() {}, warning() {} },
+    env: { STANDARDS_DIR, PAYLOAD_FILE: admissionPayload },
+  });
+  const admissionResult = JSON.parse(fs.readFileSync(admissionPayload, "utf8"));
+  assert.equal(admissionResult.candidates.length, 1);
+  assert.equal(admissionResult.candidates[0].blockedByCount, 1);
+  assert.deepEqual(admissionResult.candidates[0].blockedByIds, ["404"]);
+});

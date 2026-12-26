@@ -82,7 +82,7 @@ function sanitizeArtifactBody(rawBody) {
   return `${cleaned.slice(0, cut)}${ARTIFACT_TRUNCATION_SUFFIX}`;
 }
 
-function hasTrustedArtifactProvenance(entry) {
+export function hasTrustedArtifactProvenance(entry) {
   if (!isTrustedArtifactActor(entry?.creator)) return false;
   return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
 }

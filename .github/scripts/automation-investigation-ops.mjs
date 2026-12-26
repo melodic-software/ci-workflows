@@ -256,7 +256,7 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
     }
     const labelsToRemove =
       env.COMMAND_LABEL === "all"
-        ? ["needs-exploration", "needs-research"]
+        ? [...(runExplore ? ["needs-exploration"] : []), ...(runResearch ? ["needs-research"] : [])]
         : env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune"
           ? [env.COMMAND_LABEL]
           : [];

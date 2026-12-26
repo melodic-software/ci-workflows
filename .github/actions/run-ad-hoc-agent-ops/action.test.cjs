@@ -14,9 +14,21 @@ test("prepare.mjs stages context.json, exclude-paths, and untrusted-issue-artifa
     calls.push(args);
     if (args[2] === "list") {
       return JSON.stringify([
-        { number: 3, name: "RESEARCH.md" },
-        { number: 12, name: "RESEARCH.md" },
-        { number: 7, name: "RESEARCH.md" },
+        {
+          number: 3,
+          name: "RESEARCH.md",
+          creator: { login: "melodic-automation-lanes[bot]", __typename: "Bot" },
+        },
+        {
+          number: 12,
+          name: "RESEARCH.md",
+          creator: { login: "melodic-automation-lanes[bot]", __typename: "Bot" },
+        },
+        {
+          number: 7,
+          name: "RESEARCH.md",
+          creator: { login: "melodic-automation-lanes[bot]", __typename: "Bot" },
+        },
       ]);
     }
     const dirIdx = args.indexOf("--dir");
@@ -47,7 +59,7 @@ test("prepare.mjs stages context.json, exclude-paths, and untrusted-issue-artifa
     "--repo",
     "melodic-software/automation-console",
     "--json",
-    "number,name",
+    "number,name,creator,updatedByActor",
   ]);
   assert.equal(calls[1][3], "42");
   assert.equal(calls[1][4], "12");
@@ -523,4 +535,116 @@ test("prepare.mjs strictly validates hold option values and rejects malformed tr
       invalid,
     );
   }
+});
+
+test("prepare.mjs rejects untrusted issue-artifact-ref provenance and forces hold=true in pr mode when external context is attached", async () => {
+  const { downloadIssueArtifactText, runPrepare } = await import("./prepare.mjs");
+
+  assert.throws(
+    () =>
+      downloadIssueArtifactText({
+        ref: {
+          owner: "melodic-software",
+          repo: "ci-workflows",
+          issueNumber: 42,
+          artifactNumber: 5,
+          artifactName: null,
+          canonical: "melodic-software/ci-workflows#42:5",
+        },
+        token: "tok",
+        currentRepository: "melodic-software/ci-workflows",
+        execImpl: () =>
+          JSON.stringify([
+            {
+              number: 5,
+              name: "RESEARCH.md",
+              creator: { login: "outsider-user", __typename: "User" },
+              updatedByActor: null,
+            },
+          ]),
+      }),
+    /untrusted creator or editor provenance/u,
+  );
+
+  const contextDir = makeTemporaryDirectory("adhoc-ext-hold-");
+  const prepared = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "simplify-code",
+      MODE: "pr",
+      HOLD: "false",
+      ISSUE_ARTIFACT_REF: "#42:RESEARCH.md",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "99",
+      GITHUB_RUN_ATTEMPT: "1",
+      BROKER_URL: "https://broker.example.test",
+      BROKER_AUDIENCE: "melodic-lanes-broker",
+      GH_TOKEN: "tok",
+      CONTEXT_DIR: contextDir,
+    },
+    countOpenPrs: async () => 0,
+    resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+    fetchIssueArtifact: () => "Trusted bot research text",
+  });
+  assert.equal(prepared.outputs.hold, "true");
+  const staged = JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"));
+  assert.equal(staged.hold, true);
+});
+
+test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified owner/repo#N for cross-repo ref", async () => {
+  const { runPublish } = await import("./publish.mjs");
+  const root = makeTemporaryDirectory("adhoc-ref-scope-");
+  const structuredDir = path.join(root, "structured");
+  const patchDir = path.join(root, "patch");
+  fs.mkdirSync(structuredDir, { recursive: true });
+  fs.mkdirSync(patchDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(structuredDir, "output.json"),
+    JSON.stringify({
+      status: "changes-proposed",
+      capability: "simplify-code",
+      mode: "draft-pr",
+      summary: "Simplified helper.",
+      findings: [],
+      files_changed: ["src/a.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(patchDir, "patch.diff"),
+    "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n",
+  );
+  const bodies = [];
+  for (const [ref, repo] of [
+    ["Melodic-Software/CI-Workflows#42:RESEARCH.md", "melodic-software/ci-workflows"],
+    ["other-org/other-repo#42:RESEARCH.md", "melodic-software/ci-workflows"],
+  ]) {
+    await runPublish({
+      env: {
+        AD_HOC_OPERATION: "publish",
+        CAPABILITY: "simplify-code",
+        MODE: "draft-pr",
+        AGENT_OUTCOME: "success",
+        PUSHED: "true",
+        TARGET_BRANCH: "automation/ad-hoc-simplify-code-1",
+        BASE_BRANCH: "main",
+        GITHUB_REPOSITORY: repo,
+        ISSUE_ARTIFACT_REF: ref,
+        STRUCTURED_OUTPUT_PATH: structuredDir,
+        PATCH_PATH: patchDir,
+        REPORT_DIR: path.join(root, `report-${bodies.length}`),
+      },
+      openDraftPr: async ({ body }) => {
+        bodies.push(body);
+        return { number: "10", url: "https://github.com/org/repo/pull/10" };
+      },
+    });
+  }
+  assert.match(bodies[0], /^Refs: #42$/mu);
+  assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
 });
