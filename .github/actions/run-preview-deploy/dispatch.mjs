@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  DEFAULT_PREVIEW_PROVIDER,
   evaluateProviderReadiness,
   formatPreviewMarker,
   PREVIEW_RESULT_SCHEMA_VERSION,
@@ -17,7 +18,7 @@ import {
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
-import { deployCloudflarePages } from "./adapters/cloudflare-pages.mjs";
+import { deployCloudflareWorkersAssets } from "./adapters/cloudflare-workers-assets.mjs";
 import { publishPreviewComment } from "./publish.mjs";
 
 const { escapeData } = workflowCommands;
@@ -25,7 +26,7 @@ const { escapeData } = workflowCommands;
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
 
 const ADAPTER_REGISTRY = Object.freeze({
-  "cloudflare-pages": ({ plan, descriptor, env, fetchImpl }) => {
+  "cloudflare-workers-assets": ({ plan, descriptor, env, fetchImpl }) => {
     const extractDir = envStr(env, "PREVIEW_ARTIFACT_EXTRACT_DIR");
     const workspaceDir = extractDir
       ? envStr(env, "RUNNER_TEMP") || path.dirname(extractDir)
@@ -33,20 +34,18 @@ const ADAPTER_REGISTRY = Object.freeze({
     const buildDir = extractDir
       ? path.resolve(extractDir)
       : path.resolve(workspaceDir, plan.buildDir);
-    const pollDelayRaw = envStr(env, "PREVIEW_POLL_DELAY_MS");
-    const pollDelayMs =
-      pollDelayRaw !== "" && /^\d+$/u.test(pollDelayRaw) ? Number(pollDelayRaw) : undefined;
-    return deployCloudflarePages({
+    return deployCloudflareWorkersAssets({
       projectName: plan.projectName,
+      previewAlias: plan.previewAlias,
       buildDir,
       workspaceDir,
-      branchName: plan.branchName,
       commitSha: plan.commitSha,
-      apiToken: envStr(env, "CLOUDFLARE_API_TOKEN"),
-      accountId: envStr(env, "CLOUDFLARE_ACCOUNT_ID"),
+      repositoryVisibility: plan.repositoryVisibility,
+      apiToken: envStr(env, "PREVIEW_DEPLOY_TOKEN"),
+      accountId: envStr(env, "PREVIEW_DEPLOY_ACCOUNT_ID"),
       allowedHostSuffixes: descriptor.allowedHostSuffixes,
-      apiBaseUrl: envStr(env, "CLOUDFLARE_API_BASE_URL") || undefined,
-      ...(pollDelayMs === undefined ? {} : { pollDelayMs }),
+      minHostnameLabels: descriptor.minHostnameLabels,
+      apiBaseUrl: envStr(env, "PREVIEW_DEPLOY_API_BASE_URL") || undefined,
       fetchImpl,
     });
   },
@@ -91,12 +90,14 @@ async function writeSummaryIfConfigured(markdown, env) {
 function resolveValidatedPlan(env) {
   const opts = parseOptionsJson(env.OPTIONS_JSON);
   const validation = validatePreviewInput({
-    provider: envStr(env, "PREVIEW_PROVIDER", "cloudflare-pages"),
+    provider: envStr(env, "PREVIEW_PROVIDER", DEFAULT_PREVIEW_PROVIDER),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
     buildDir: envStr(env, "PREVIEW_BUILD_DIR", "dist"),
-    prNumber: envStr(env, "PREVIEW_PR_NUMBER"),
+    targetNumber: envStr(env, "PREVIEW_TARGET_NUMBER"),
     commitSha: envStr(env, "PREVIEW_COMMIT_SHA") || envStr(env, "GITHUB_SHA"),
-    branchName: envStr(env, "PREVIEW_BRANCH_NAME") || String(opts["branch-name"] ?? ""),
+    previewAlias: envStr(env, "PREVIEW_ALIAS") || String(opts["preview-alias"] ?? ""),
+    repository: envStr(env, "GITHUB_REPOSITORY"),
+    repositoryVisibility: envStr(env, "PREVIEW_REPO_VISIBILITY"),
   });
   if (!validation.ok || !validation.plan) {
     throw new Error(`Invalid preview-deploy input: ${validation.errors.join("; ")}`);
@@ -132,9 +133,9 @@ async function runPrepare(env) {
       provider: plan.provider,
       "project-name": plan.projectName,
       "build-dir": plan.buildDir,
-      "branch-name": plan.branchName,
+      "preview-alias": plan.previewAlias,
       "commit-sha": plan.commitSha,
-      "pr-number": plan.prNumber === null ? "" : String(plan.prNumber),
+      "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
       "preview-url": "",
       "deployment-id": "",
       marker: "",
@@ -152,9 +153,9 @@ async function runPrepare(env) {
     provider: plan.provider,
     "project-name": plan.projectName,
     "build-dir": plan.buildDir,
-    "branch-name": plan.branchName,
+    "preview-alias": plan.previewAlias,
     "commit-sha": plan.commitSha,
-    "pr-number": plan.prNumber === null ? "" : String(plan.prNumber),
+    "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
     "preview-url": "",
     "deployment-id": "",
     marker: "",
@@ -186,10 +187,11 @@ async function runDeploy(env, fetchImpl) {
     outcome: "deployed",
     provider: plan.provider,
     project_name: plan.projectName,
+    preview_alias: plan.previewAlias,
     preview_url: deployed.previewUrl,
     deployment_id: deployed.deploymentId,
     commit_sha: plan.commitSha,
-    pr_number: plan.prNumber,
+    target_number: plan.targetNumber,
     marker,
     reason: "",
   };
@@ -204,9 +206,9 @@ async function runDeploy(env, fetchImpl) {
     provider: plan.provider,
     "project-name": plan.projectName,
     "build-dir": plan.buildDir,
-    "branch-name": plan.branchName,
+    "preview-alias": plan.previewAlias,
     "commit-sha": plan.commitSha,
-    "pr-number": plan.prNumber === null ? "" : String(plan.prNumber),
+    "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
     "preview-url": deployed.previewUrl,
     "deployment-id": deployed.deploymentId,
     marker,
@@ -218,10 +220,10 @@ async function runDeploy(env, fetchImpl) {
 }
 
 async function runPublish(env, fetchImpl) {
-  const prRaw = envStr(env, "PREVIEW_PR_NUMBER");
-  const prNumber = Number.parseInt(prRaw, 10);
-  if (!/^[1-9][0-9]*$/u.test(prRaw) || !Number.isSafeInteger(prNumber)) {
-    throw new Error(`Invalid PREVIEW_PR_NUMBER "${prRaw}" for preview comment publication`);
+  const targetRaw = envStr(env, "PREVIEW_TARGET_NUMBER");
+  const targetNumber = Number.parseInt(targetRaw, 10);
+  if (!/^[1-9][0-9]*$/u.test(targetRaw) || !Number.isSafeInteger(targetNumber)) {
+    throw new Error(`Invalid PREVIEW_TARGET_NUMBER "${targetRaw}" for preview comment publication`);
   }
   const serverUrl = envStr(env, "GITHUB_SERVER_URL", "https://github.com");
   const repository = envStr(env, "GITHUB_REPOSITORY");
@@ -232,11 +234,12 @@ async function runPublish(env, fetchImpl) {
     apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
     token: envStr(env, "GH_TOKEN"),
     repository,
-    prNumber,
+    targetNumber,
     provider: envStr(env, "PREVIEW_PROVIDER"),
     previewUrl: envStr(env, "PREVIEW_URL"),
     commitSha: envStr(env, "PREVIEW_COMMIT_SHA"),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
+    previewAlias: envStr(env, "PREVIEW_ALIAS"),
     deploymentId: envStr(env, "PREVIEW_DEPLOYMENT_ID"),
     runUrl,
     fetchImpl,

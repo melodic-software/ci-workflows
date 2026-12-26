@@ -1,15 +1,16 @@
 name: Run Preview Deploy
 description: >-
   Validate preview deployment inputs, check provider credential readiness
-  (failing soft as skipped-unconfigured when secrets are absent), deploy via
-  capability-registered provider adapters, and upsert sticky PR preview comments.
+  (failing soft as skipped-unconfigured when secrets are absent), scan static
+  assets for credentials and public machine paths, deploy via registered
+  provider adapters, and upsert sticky issue or PR preview comments.
 
 inputs:
   operation:
     description: Operation to execute (`prepare`, `deploy`, or `publish`).
     required: true
   github-token:
-    description: GitHub token used for sticky PR preview comment publication.
+    description: GitHub token used for sticky issue or PR preview comment publication.
     required: false
     default: ""
 
@@ -24,25 +25,25 @@ outputs:
     description: Validated preview provider slug.
     value: ${{ steps.run.outputs.provider }}
   project-name:
-    description: Validated preview project name.
+    description: Validated preview target project or Worker name.
     value: ${{ steps.run.outputs.project-name }}
   build-dir:
     description: Validated relative static build directory path.
     value: ${{ steps.run.outputs.build-dir }}
-  branch-name:
-    description: Validated preview branch label.
-    value: ${{ steps.run.outputs.branch-name }}
+  preview-alias:
+    description: Validated DNS-safe preview alias label.
+    value: ${{ steps.run.outputs.preview-alias }}
   commit-sha:
     description: Validated 40-hex commit SHA.
     value: ${{ steps.run.outputs.commit-sha }}
-  pr-number:
-    description: Validated positive integer PR number, or empty.
-    value: ${{ steps.run.outputs.pr-number }}
+  target-number:
+    description: Validated positive integer Issue or PR number, or empty.
+    value: ${{ steps.run.outputs.target-number }}
   preview-url:
     description: Verified HTTPS preview URL returned by the provider adapter, or empty.
     value: ${{ steps.run.outputs.preview-url }}
   deployment-id:
-    description: Provider deployment identifier, or empty.
+    description: Provider version or deployment identifier, or empty.
     value: ${{ steps.run.outputs.deployment-id }}
   marker:
     description: Canonical `<!-- automation-preview:v1 ... -->` HTML marker, or empty.

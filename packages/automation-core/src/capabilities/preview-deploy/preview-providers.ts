@@ -1,8 +1,13 @@
+export const DEFAULT_PREVIEW_PROVIDER = "cloudflare-workers-assets";
+export const DEFAULT_PUBLIC_PREVIEW_PROJECT = "melodic-previews-public";
+export const DEFAULT_PRIVATE_PREVIEW_PROJECT = "melodic-previews-private";
+
 export interface PreviewProviderDescriptor {
   readonly id: string;
   readonly displayName: string;
   readonly requiredCredentialKeys: readonly string[];
   readonly allowedHostSuffixes: readonly string[];
+  readonly minHostnameLabels: number;
 }
 
 export interface PreviewProviderReadiness {
@@ -13,11 +18,12 @@ export interface PreviewProviderReadiness {
 
 export const PREVIEW_PROVIDER_REGISTRY: Readonly<Record<string, PreviewProviderDescriptor>> =
   Object.freeze({
-    "cloudflare-pages": Object.freeze({
-      id: "cloudflare-pages",
-      displayName: "Cloudflare Pages",
-      requiredCredentialKeys: Object.freeze(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]),
-      allowedHostSuffixes: Object.freeze([".pages.dev"]),
+    "cloudflare-workers-assets": Object.freeze({
+      id: "cloudflare-workers-assets",
+      displayName: "Cloudflare Workers Static Assets",
+      requiredCredentialKeys: Object.freeze(["PREVIEW_DEPLOY_TOKEN", "PREVIEW_DEPLOY_ACCOUNT_ID"]),
+      allowedHostSuffixes: Object.freeze([".workers.dev"]),
+      minHostnameLabels: 4,
     }),
   });
 

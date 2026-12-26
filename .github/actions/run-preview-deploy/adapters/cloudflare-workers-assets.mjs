@@ -1,0 +1,216 @@
+import process from "node:process";
+
+import {
+  DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  validatePreviewUrl,
+} from "#automation-core/capabilities/preview-deploy";
+
+import { scanPreviewAssets } from "./content-scan.mjs";
+import { collectStaticFiles } from "./static-assets.mjs";
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 90_000;
+const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
+const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+function maskSecretInActions(secret) {
+  if (secret && process.env.GITHUB_ACTIONS === "true") {
+    process.stdout.write(`::add-mask::${secret}\n`);
+  }
+}
+
+async function fetchCloudflareJson({
+  url,
+  method = "GET",
+  token,
+  body,
+  headers = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  fetchImpl,
+}) {
+  const res = await fetchImpl(url, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...headers,
+    },
+    ...(body === undefined ? {} : { body }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  if (!res.ok || (typeof parsed?.success === "boolean" && !parsed.success)) {
+    const firstErr = Array.isArray(parsed?.errors) ? parsed.errors[0]?.message : "";
+    throw new Error(
+      `Cloudflare Workers API request failed (HTTP ${res.status})${firstErr ? `: ${firstErr}` : ""}`,
+    );
+  }
+  return parsed?.result;
+}
+
+async function uploadAssetBuckets({ accountBase, uploadJwt, buckets, filesByHash, fetchImpl }) {
+  let completionJwt = "";
+  for (const bucket of buckets) {
+    if (!Array.isArray(bucket) || bucket.length === 0) continue;
+    const form = new FormData();
+    for (const hash of bucket) {
+      const file = filesByHash.get(hash);
+      if (!file) {
+        throw new Error(`Workers asset upload session returned unknown hash "${hash}"`);
+      }
+      form.append(hash, new Blob([file.base64], { type: file.contentType }), hash);
+    }
+    const result = await fetchCloudflareJson({
+      url: `${accountBase}/workers/assets/upload?base64=true`,
+      method: "POST",
+      token: uploadJwt,
+      body: form,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+      fetchImpl,
+    });
+    if (typeof result?.jwt === "string" && result.jwt.trim() !== "") {
+      completionJwt = result.jwt.trim();
+      maskSecretInActions(completionJwt);
+    }
+  }
+  if (!completionJwt) {
+    throw new Error("Workers asset upload completed without returning a completion jwt");
+  }
+  return completionJwt;
+}
+
+async function resolveAccountSubdomain({ accountBase, apiToken, fetchImpl }) {
+  const result = await fetchCloudflareJson({
+    url: `${accountBase}/workers/subdomain`,
+    method: "GET",
+    token: apiToken,
+    fetchImpl,
+  });
+  const subdomain =
+    typeof result?.subdomain === "string" ? result.subdomain.trim().toLowerCase() : "";
+  if (!SUBDOMAIN_RE.test(subdomain)) {
+    throw new Error(`Cloudflare Workers account returned invalid subdomain "${subdomain}"`);
+  }
+  return subdomain;
+}
+
+export async function deployCloudflareWorkersAssets({
+  projectName,
+  previewAlias,
+  buildDir,
+  workspaceDir = process.cwd(),
+  commitSha,
+  repositoryVisibility = "private",
+  apiToken,
+  accountId,
+  allowedHostSuffixes,
+  minHostnameLabels = 4,
+  apiBaseUrl = DEFAULT_API_BASE,
+  fetchImpl = fetch,
+}) {
+  if (!apiToken || !accountId) {
+    throw new Error(
+      "PREVIEW_DEPLOY_TOKEN and PREVIEW_DEPLOY_ACCOUNT_ID are required for deployment",
+    );
+  }
+  const files = collectStaticFiles(buildDir, workspaceDir);
+  const isPublic =
+    repositoryVisibility === "public" || projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT;
+  scanPreviewAssets(files, { isPublic });
+
+  const manifest = {};
+  const filesByHash = new Map();
+  for (const file of files) {
+    manifest[file.manifestPath] = { hash: file.hash, size: file.rawBytes };
+    if (!filesByHash.has(file.hash)) {
+      filesByHash.set(file.hash, file);
+    }
+  }
+
+  const apiBase = apiBaseUrl.replace(/\/+$/u, "");
+  const accountBase = `${apiBase}/accounts/${encodeURIComponent(accountId)}`;
+  const scriptBase = `${accountBase}/workers/scripts/${encodeURIComponent(projectName)}`;
+
+  const session = await fetchCloudflareJson({
+    url: `${scriptBase}/assets-upload-session`,
+    method: "POST",
+    token: apiToken,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ manifest }),
+    fetchImpl,
+  });
+  const uploadJwt = typeof session?.jwt === "string" ? session.jwt.trim() : "";
+  if (!uploadJwt) {
+    throw new Error("Cloudflare Workers assets-upload-session response missing jwt");
+  }
+  maskSecretInActions(uploadJwt);
+  if (!Array.isArray(session?.buckets)) {
+    throw new Error("Cloudflare Workers assets-upload-session response missing buckets array");
+  }
+
+  const nonEmptyBuckets = session.buckets.filter(
+    (bucket) => Array.isArray(bucket) && bucket.length > 0,
+  );
+  const completionJwt =
+    nonEmptyBuckets.length === 0
+      ? uploadJwt
+      : await uploadAssetBuckets({
+          accountBase,
+          uploadJwt,
+          buckets: nonEmptyBuckets,
+          filesByHash,
+          fetchImpl,
+        });
+
+  const metadata = {
+    assets: {
+      jwt: completionJwt,
+      config: {
+        html_handling: "auto-trailing-slash",
+      },
+    },
+    annotations: {
+      "workers/alias": previewAlias,
+      "workers/tag": commitSha.slice(0, 12),
+      "workers/commit_sha": commitSha,
+      "workers/message": `Interactive preview for ${previewAlias} (${commitSha.slice(0, 12)})`,
+    },
+  };
+  const versionForm = new FormData();
+  versionForm.append(
+    "metadata",
+    new Blob([JSON.stringify(metadata)], { type: "application/json" }),
+    "metadata",
+  );
+
+  const version = await fetchCloudflareJson({
+    url: `${scriptBase}/versions`,
+    method: "POST",
+    token: apiToken,
+    body: versionForm,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const versionId = typeof version?.id === "string" ? version.id.trim() : "";
+  if (!versionId) {
+    throw new Error("Cloudflare Workers version upload response missing id");
+  }
+
+  const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
+  const rawUrl = `https://${previewAlias}-${projectName}.${subdomain}.workers.dev/`;
+  const urlCheck = validatePreviewUrl(rawUrl, allowedHostSuffixes, minHostnameLabels);
+  if (!urlCheck.ok) {
+    throw new Error(`Constructed Workers preview URL is invalid: ${urlCheck.error}`);
+  }
+
+  return {
+    previewUrl: urlCheck.url,
+    deploymentId: versionId,
+    filesUploaded: files.length,
+  };
+}
