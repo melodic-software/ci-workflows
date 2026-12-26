@@ -173,3 +173,34 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
   );
 });
+
+test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitizes clone failures", async () => {
+  const { cloneContextRepo } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/stage-repos.mjs")).href
+  );
+  const targetDir = path.join(makeTemporaryDirectory("stage-repos-"), "acme", "lib");
+  const captured = [];
+  const sha = cloneContextRepo({
+    repo: "acme/lib",
+    targetDir,
+    token: "ghs_secret_test_token",
+    serverUrl: "https://github.com",
+    execImpl(cmd, args, opts) {
+      captured.push({ cmd, args, env: opts?.env });
+      if (args.includes("clone")) {
+        fs.mkdirSync(path.join(targetDir, ".git"), { recursive: true });
+        return "";
+      }
+      return `${"a".repeat(40)}\n`;
+    },
+  });
+  assert.equal(sha, "a".repeat(40));
+  assert.equal(fs.existsSync(path.join(targetDir, ".git")), false);
+  const cloneCall = captured[0];
+  assert.equal(cloneCall.args.join(" ").includes("AUTHORIZATION"), false);
+  assert.equal(cloneCall.args.join(" ").includes("ghs_secret_test_token"), false);
+  assert.equal(cloneCall.env.GIT_CONFIG_COUNT, "1");
+  assert.equal(cloneCall.env.GIT_CONFIG_KEY_0, "http.https://github.com/.extraheader");
+  assert.match(cloneCall.env.GIT_CONFIG_VALUE_0, /^AUTHORIZATION: basic /u);
+  assert.equal(cloneCall.env.GIT_TERMINAL_PROMPT, "0");
+});

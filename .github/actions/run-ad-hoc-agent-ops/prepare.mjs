@@ -188,9 +188,32 @@ function resolveOptionField(env, envKey, optKeys) {
   }
 }
 
+async function readBoundedResponseText(response, maxBytes) {
+  if (!response.body) {
+    return (await response.text()).slice(0, maxBytes);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - total;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      chunks.push(slice);
+      total += slice.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
+}
+
 async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
   const response = await fetchImpl(url, {
     redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
     headers: {
       accept: "text/plain, text/markdown, text/html;q=0.8",
       "user-agent": "melodic-ci-workflows-prefetch",
@@ -201,19 +224,49 @@ async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
     const target = new URL(location, url);
     if (
       target.protocol !== "https:" ||
+      target.username !== "" ||
+      target.password !== "" ||
       !ALLOWED_PREFETCH_HOSTS.has(target.hostname.toLowerCase())
     ) {
-      throw new Error(`Prefetch URL "${url}" redirected to disallowed host "${target.hostname}"`);
+      throw new Error(`Prefetch URL "${url}" redirected to disallowed target "${target.hostname}"`);
     }
-    const follow = await fetchImpl(target.toString(), { redirect: "error" });
+    const follow = await fetchImpl(target.toString(), {
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!follow.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${follow.status})`);
-    return (await follow.text()).slice(0, MAX_PREFETCH_BYTES);
+    return readBoundedResponseText(follow, MAX_PREFETCH_BYTES);
   }
   if (!response.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${response.status})`);
-  return (await response.text()).slice(0, MAX_PREFETCH_BYTES);
+  return readBoundedResponseText(response, MAX_PREFETCH_BYTES);
 }
 
-async function resolveContextRepoIds({ apiUrl, token, repos, fetchImpl = fetch }) {
+function parseExplicitRepoIds(raw) {
+  if (raw === undefined || raw === null || raw === "") return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/u);
+  const ids = [];
+  const seen = new Set();
+  for (const item of items) {
+    const text = String(item).trim();
+    if (!text) continue;
+    if (!/^[1-9][0-9]*$/u.test(text)) {
+      throw new Error(`Invalid context-repo-ids entry "${text}": expected positive integer`);
+    }
+    const id = Number.parseInt(text, 10);
+    if (!seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  if (ids.length > 20) {
+    throw new Error("context-repo-ids may name at most 20 repositories");
+  }
+  return ids;
+}
+
+async function resolveContextRepoIds({ apiUrl, token, repos, explicitIds, fetchImpl = fetch }) {
+  const parsedExplicit = parseExplicitRepoIds(explicitIds);
+  if (parsedExplicit.length > 0) return parsedExplicit;
   if (!repos || repos.length === 0) return [];
   const ids = [];
   for (const slug of repos) {
@@ -225,10 +278,13 @@ async function resolveContextRepoIds({ apiUrl, token, repos, fetchImpl = fetch }
           accept: "application/vnd.github+json",
           "user-agent": "melodic-ci-workflows-ad-hoc-agent",
         };
-    const response = await fetchImpl(url, { headers });
+    const response = await fetchImpl(url, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
     if (!response.ok) {
       throw new Error(
-        `Failed to resolve context_repo "${slug}" metadata (HTTP ${response.status})`,
+        `Failed to resolve context_repo "${slug}" metadata (HTTP ${response.status}); for private sibling repos pass explicit context-repo-ids in options-json`,
       );
     }
     const data = await response.json();
@@ -265,6 +321,11 @@ function readPrepareParams(env) {
       "context-repos",
       "contextRepos",
       "context_repos",
+    ]),
+    contextRepoIds: resolveOptionField(env, "CONTEXT_REPO_IDS", [
+      "context-repo-ids",
+      "contextRepoIds",
+      "context_repo_ids",
     ]),
     prefetchUrls: resolveOptionField(env, "PREFETCH_URLS", [
       "prefetch-urls",
@@ -394,6 +455,7 @@ export async function runPrepare({
           apiUrl: params.apiUrl,
           token: params.token,
           repos: ctx.context_repos,
+          explicitIds: params.contextRepoIds,
         })
       : [];
   const artifactName = await stageContextFiles({

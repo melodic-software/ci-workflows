@@ -9,21 +9,40 @@ import { fileURLToPath } from "node:url";
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
-function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFileSync }) {
+export function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFileSync }) {
   mkdirSync(path.dirname(targetDir), { recursive: true });
   rmSync(targetDir, { recursive: true, force: true });
   const base = (serverUrl || "https://github.com").replace(/\/+$/u, "");
   const cloneUrl = `${base}/${repo}.git`;
-  const args = ["-c", "credential.helper="];
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   if (token) {
     const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
-    args.push("-c", `http.${base}/.extraheader=AUTHORIZATION: basic ${basic}`);
+    if (process.env.GITHUB_ACTIONS === "true") {
+      process.stdout.write(`::add-mask::${basic}\n`);
+    }
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = `http.${base}/.extraheader`;
+    env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
   }
-  args.push("clone", "--depth", "1", "--no-tags", cloneUrl, targetDir);
-  execImpl("git", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const args = [
+    "-c",
+    "credential.helper=",
+    "clone",
+    "--depth",
+    "1",
+    "--no-tags",
+    cloneUrl,
+    targetDir,
+  ];
+  try {
+    execImpl("git", args, {
+      encoding: "utf8",
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch {
+    throw new Error(`Failed to clone read-only context repository "${repo}"`);
+  }
   const sha = execImpl("git", ["-C", targetDir, "rev-parse", "HEAD"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
