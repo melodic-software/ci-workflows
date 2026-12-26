@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 5
     cache-mode: none
     permissions:
+      actions: read
       pull-requests: read
     outputs:
       proceed: ${{ steps.resolve.outputs.proceed }}

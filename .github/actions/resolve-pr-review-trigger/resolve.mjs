@@ -20,7 +20,11 @@ import {
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
-import { resolveWorkflowRunReview } from "./workflow-run-review.mjs";
+import {
+  hasPassedChecksRun,
+  isAlreadyReviewed,
+  resolveWorkflowRunReview,
+} from "./workflow-run-review.mjs";
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
@@ -218,6 +222,29 @@ export function evaluateReviewTrigger(options) {
   };
 }
 
+async function gateReadyForReview({ decision, options, request }) {
+  if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
+    return { proceed: false, reason: "checks-not-successful" };
+  }
+  const { repository, runId } = options;
+  const checksPassed = await hasPassedChecksRun({
+    request,
+    repository,
+    headSha: decision.headSha,
+  });
+  if (!checksPassed) {
+    return { proceed: false, reason: "checks-not-successful" };
+  }
+  const reviewed = await isAlreadyReviewed({
+    request,
+    repository,
+    prNumber: decision.prNumber,
+    headSha: decision.headSha,
+    runId,
+  });
+  return reviewed ? { proceed: false, reason: "already-reviewed" } : decision;
+}
+
 export async function resolveReviewTrigger(options, request) {
   if (options.eventName === "workflow_run") {
     if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
@@ -244,20 +271,27 @@ export async function resolveReviewTrigger(options, request) {
     }
     return resolveWorkflowRunReview({ ...options, request });
   }
-  const decision = evaluateReviewTrigger(options);
+  let finalDecision = evaluateReviewTrigger(options);
   const { eventName, repository, payload } = options;
   if (
     eventName === "pull_request" &&
-    decision.reason === STANDARDS_SYNC_STOP &&
+    finalDecision.reason === STANDARDS_SYNC_STOP &&
     (await standardsSyncNeedsReview({
       request,
       repository,
       pullRequest: payload.pull_request,
     }))
   ) {
-    return evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
+    finalDecision = evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
   }
-  return decision;
+  if (
+    eventName === "pull_request" &&
+    payload.action === "ready_for_review" &&
+    finalDecision.proceed
+  ) {
+    return await gateReadyForReview({ decision: finalDecision, options, request });
+  }
+  return finalDecision;
 }
 
 function createRequest({ apiUrl, token }) {
