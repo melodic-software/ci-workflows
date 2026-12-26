@@ -465,30 +465,40 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
   assert.throws(() => build(""), /otel-span:traceparent/);
 });
 
-test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, and emails", () => {
+test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, IPs, URLs, and emails", () => {
   const token = ["ghp", "1234567890abcdefghijklmn"].join("_");
-  const runnerPath = ["", "home", "runner", "work", "app"].join("/");
-  const userPath = ["", "Users", "alice", "repo"].join("/");
   const longLine = `error ${"x".repeat(260)}`;
   const cleaned = sanitizeTelemetryHarnessProblems([
-    `curl failed with ${token} at ${runnerPath}`,
-    `curl failed with ${token} at ${runnerPath}`,
-    `contact ops@example.com about ${userPath}`,
+    `curl failed with ${token} at /opt/actions-runner/_work/app`,
+    `curl failed with ${token} at /opt/actions-runner/_work/app`,
+    "contact ops@example.com about /root/.ssh/config and /home/<user>/app",
     longLine,
-    "problem 4",
-    "problem 5",
+    String.raw`win D:\work\secret.txt and D:\\work\\nested.txt on 10.0.4.12 and 2001:db8::1`,
+    "fetch https://internal.corp.local/api/v1 vs https://github.com/melodic-software/ci-workflows?token=secret",
     "problem 6 dropped",
   ]);
   assert.ok(cleaned);
   assert.equal(cleaned.length, MAX_TELEMETRY_HARNESS_PROBLEMS);
   assert.equal(cleaned[0]?.includes(token), false);
-  assert.equal(cleaned[0]?.includes(runnerPath), false);
+  assert.equal(cleaned[0]?.includes("/opt/actions-runner"), false);
   assert.match(cleaned[0] ?? "", /\[REDACTED\]/u);
   assert.match(cleaned[0] ?? "", /\[REDACTED_PATH\]/u);
   assert.equal(cleaned[1]?.includes("ops@example.com"), false);
-  assert.equal(cleaned[1]?.includes(userPath), false);
+  assert.equal(cleaned[1]?.includes("/root/"), false);
+  assert.equal(cleaned[1]?.includes("/home/"), false);
   assert.match(cleaned[1] ?? "", /\[REDACTED_EMAIL\]/u);
   assert.equal(cleaned[2]?.length, MAX_TELEMETRY_HARNESS_PROBLEM_LEN);
+  assert.equal(cleaned[3]?.includes("D:\\"), false);
+  assert.equal(cleaned[3]?.includes("10.0.4.12"), false);
+  assert.equal(cleaned[3]?.includes("2001:db8::1"), false);
+  assert.match(
+    cleaned[3] ?? "",
+    /\[REDACTED_PATH\].*\[REDACTED_PATH\].*\[REDACTED_IP\].*\[REDACTED_IP\]/u,
+  );
+  assert.equal(cleaned[4]?.includes("internal.corp.local"), false);
+  assert.equal(cleaned[4]?.includes("token=secret"), false);
+  assert.match(cleaned[4] ?? "", /\[REDACTED_URL\]/u);
+  assert.match(cleaned[4] ?? "", /https:\/\/github\.com\/melodic-software\/ci-workflows/u);
 
   const attrs = buildAutomationSpanAttributes({
     stage: "code-review",

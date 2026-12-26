@@ -1,18 +1,15 @@
-import zlib from "node:zlib";
-
 import { withBoundedRetry } from "./automation-work-queue.mjs";
+import { extractZipJsonlEntries, MAX_ARTIFACT_ZIP_BYTES } from "./automation-zip-jsonl.mjs";
+
+export { extractZipJsonlEntries };
 
 const PAGE_SIZE = 100;
 const MAX_ARTIFACT_PAGES = 5;
 const MAX_OTEL_RUNS = 50;
 const MAX_OTEL_ARTIFACTS = 75;
-const MAX_ARTIFACT_ZIP_BYTES = 5 * 1024 * 1024;
-const MAX_OTEL_ENTRY_BYTES = 256 * 1024;
-const MAX_ZIP_ENTRIES = 32;
-const ZIP_EOCD_SIG = 0x06054b50;
-const ZIP_CD_SIG = 0x02014b50;
-const ZIP_LOCAL_SIG = 0x04034b50;
+const MAX_ARTIFACTS_PER_RUN = 20;
 const OTEL_ARTIFACT_PREFIX = "automation-otel-";
+const NON_LLM_OTEL_ARTIFACT_PREFIXES = ["automation-otel-review-", "automation-otel-telemetry-"];
 
 export const AI_WORKFLOW_STAGE_PATTERN =
   /(?:review|unblock|implement|triage|explore|research|simplify|tidy|architecture|mutation|ad-hoc|eval|agent)/iu;
@@ -22,16 +19,6 @@ const CACHE_READ_ATTR_KEYS = new Set([
   "gen_ai.usage.cache_read_input_tokens",
   "gen_ai.usage.cache_read.input_tokens",
 ]);
-
-function toBuffer(raw) {
-  if (Buffer.isBuffer(raw)) return raw;
-  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
-  if (ArrayBuffer.isView(raw)) {
-    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  }
-  if (typeof raw === "string") return Buffer.from(raw, "utf8");
-  return null;
-}
 
 function readNonNegNumber(value) {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
@@ -44,85 +31,6 @@ function readNonNegNumber(value) {
 
 function readNonNegInt(value) {
   return Math.trunc(readNonNegNumber(value));
-}
-
-function findZipEocdOffset(buf) {
-  const minOffset = Math.max(0, buf.length - 65557);
-  for (let offset = buf.length - 22; offset >= minOffset; offset -= 1) {
-    if (buf.readUInt32LE(offset) === ZIP_EOCD_SIG) return offset;
-  }
-  return -1;
-}
-
-function inflateZipEntry(buf, localOffset, method, compressedSize) {
-  if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== ZIP_LOCAL_SIG) {
-    return null;
-  }
-  const nameLen = buf.readUInt16LE(localOffset + 26);
-  const extraLen = buf.readUInt16LE(localOffset + 28);
-  const dataStart = localOffset + 30 + nameLen + extraLen;
-  const dataEnd = dataStart + compressedSize;
-  if (dataEnd > buf.length) return null;
-  const payload = buf.subarray(dataStart, dataEnd);
-  if (method === 0) return payload.toString("utf8");
-  if (method === 8) {
-    return zlib.inflateRawSync(payload, { maxOutputLength: MAX_OTEL_ENTRY_BYTES }).toString("utf8");
-  }
-  return null;
-}
-
-function readCentralDirEntry(buf, cursor, eocdOffset) {
-  if (buf.readUInt32LE(cursor) !== ZIP_CD_SIG) return null;
-  const nameLen = buf.readUInt16LE(cursor + 28);
-  const extraLen = buf.readUInt16LE(cursor + 30);
-  const commentLen = buf.readUInt16LE(cursor + 32);
-  const nameStart = cursor + 46;
-  const nameEnd = nameStart + nameLen;
-  if (nameEnd > eocdOffset) return null;
-  return {
-    nextCursor: nameEnd + extraLen + commentLen,
-    name: buf.subarray(nameStart, nameEnd).toString("utf8"),
-    method: buf.readUInt16LE(cursor + 10),
-    compressedSize: buf.readUInt32LE(cursor + 20),
-    uncompressedSize: buf.readUInt32LE(cursor + 24),
-    localOffset: buf.readUInt32LE(cursor + 42),
-  };
-}
-
-function tryReadJsonlEntry(buf, header) {
-  if (
-    header.name.endsWith("/") ||
-    !header.name.endsWith(".jsonl") ||
-    header.uncompressedSize > MAX_OTEL_ENTRY_BYTES
-  ) {
-    return null;
-  }
-  try {
-    const text = inflateZipEntry(buf, header.localOffset, header.method, header.compressedSize);
-    return text === null ? null : { name: header.name, text };
-  } catch {
-    return null;
-  }
-}
-
-export function extractZipJsonlEntries(raw) {
-  const buf = toBuffer(raw);
-  if (!buf || buf.length === 0 || buf.length > MAX_ARTIFACT_ZIP_BYTES) return [];
-  const eocdOffset = buf.length >= 22 ? findZipEocdOffset(buf) : -1;
-  if (eocdOffset < 0) {
-    return [{ name: "raw.jsonl", text: buf.subarray(0, MAX_OTEL_ENTRY_BYTES).toString("utf8") }];
-  }
-  const totalEntries = Math.min(buf.readUInt16LE(eocdOffset + 10), MAX_ZIP_ENTRIES);
-  let cursor = buf.readUInt32LE(eocdOffset + 16);
-  const entries = [];
-  for (let idx = 0; idx < totalEntries && cursor + 46 <= eocdOffset; idx += 1) {
-    const header = readCentralDirEntry(buf, cursor, eocdOffset);
-    if (header === null) break;
-    cursor = header.nextCursor;
-    const entry = tryReadJsonlEntry(buf, header);
-    if (entry !== null) entries.push(entry);
-  }
-  return entries;
 }
 
 function parseJsonlObjects(text) {
@@ -242,18 +150,34 @@ export function extractUsageFromOtelArchive(raw) {
   return spanTotals;
 }
 
+function isSameRepoArtifact(artifact) {
+  const runMeta = artifact?.workflow_run;
+  if (
+    runMeta?.repository_id != null &&
+    runMeta?.head_repository_id != null &&
+    runMeta.repository_id !== runMeta.head_repository_id
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isEligibleOtelArtifact(artifact) {
-  if (!artifact || artifact.expired || !artifact.id) return false;
+  if (!artifact || artifact.expired || !artifact.id || !isSameRepoArtifact(artifact)) {
+    return false;
+  }
   if (
     typeof artifact.size_in_bytes === "number" &&
     artifact.size_in_bytes > MAX_ARTIFACT_ZIP_BYTES
   ) {
     return false;
   }
-  return String(artifact.name || "").startsWith(OTEL_ARTIFACT_PREFIX);
+  const name = String(artifact.name || "");
+  if (!name.startsWith(OTEL_ARTIFACT_PREFIX)) return false;
+  return !NON_LLM_OTEL_ARTIFACT_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
-function collectMatchingPageArtifacts(batch, eligibleRunIds, windowStartMs, matched) {
+function collectPageArtifactsByRun(batch, eligibleRunIds, windowStartMs, byRun) {
   let reachedOlder = false;
   for (const art of batch) {
     const createdMs = Date.parse(art?.created_at || "");
@@ -262,28 +186,44 @@ function collectMatchingPageArtifacts(batch, eligibleRunIds, windowStartMs, matc
       continue;
     }
     const runId = String(art?.workflow_run?.id ?? "");
-    if (eligibleRunIds.has(runId) && isEligibleOtelArtifact(art)) {
-      matched.push({ runId, artifact: art });
-      if (matched.length >= MAX_OTEL_ARTIFACTS) break;
-    }
+    if (!eligibleRunIds.has(runId) || !isEligibleOtelArtifact(art)) continue;
+    const list = byRun.get(runId) ?? [];
+    if (list.length < MAX_ARTIFACTS_PER_RUN) list.push(art);
+    byRun.set(runId, list);
   }
   return reachedOlder;
+}
+
+function selectWholeRunsUnderCap(orderedRunIds, artifactsByRun) {
+  const selected = [];
+  let capHit = false;
+  for (const runId of orderedRunIds) {
+    const runArtifacts = artifactsByRun.get(runId);
+    if (!runArtifacts || runArtifacts.length === 0) continue;
+    if (selected.length >= MAX_OTEL_ARTIFACTS) {
+      capHit = true;
+      break;
+    }
+    for (const artifact of runArtifacts) {
+      selected.push({ runId, artifact });
+    }
+  }
+  return { targets: selected, capHit };
 }
 
 async function listMatchingArtifactsViaRepo({
   github,
   context,
   core,
-  eligibleRunIds,
+  eligibleRuns,
   windowStartMs,
 }) {
-  const matched = [];
+  const orderedRunIds = [...eligibleRuns].reverse().map((run) => String(run.id));
+  const eligibleRunIds = new Set(orderedRunIds);
+  const artifactsByRun = new Map();
+  let pageCapHit = false;
   try {
-    for (
-      let page = 1;
-      page <= MAX_ARTIFACT_PAGES && matched.length < MAX_OTEL_ARTIFACTS;
-      page += 1
-    ) {
+    for (let page = 1; page <= MAX_ARTIFACT_PAGES; page += 1) {
       const res = await withBoundedRetry(() =>
         github.rest.actions.listArtifactsForRepo({
           ...context.repo,
@@ -292,27 +232,34 @@ async function listMatchingArtifactsViaRepo({
         }),
       );
       const batch = res?.data?.artifacts || [];
-      const reachedOlder = collectMatchingPageArtifacts(
+      const reachedOlder = collectPageArtifactsByRun(
         batch,
         eligibleRunIds,
         windowStartMs,
-        matched,
+        artifactsByRun,
       );
       if (reachedOlder || batch.length < PAGE_SIZE) break;
+      if (page === MAX_ARTIFACT_PAGES) pageCapHit = true;
     }
   } catch (err) {
     core?.info?.(
       `Could not list repo artifacts for OTel telemetry enrichment: ${err?.message || err}`,
     );
   }
-  return matched;
+  const { targets, capHit } = selectWholeRunsUnderCap(orderedRunIds, artifactsByRun);
+  return { targets, capHit: capHit || pageCapHit };
 }
 
 async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRuns }) {
-  const matched = [];
-  const boundedRuns = [...eligibleRuns].reverse().slice(0, MAX_OTEL_RUNS);
+  const reversed = [...eligibleRuns].reverse();
+  const boundedRuns = reversed.slice(0, MAX_OTEL_RUNS);
+  const targets = [];
+  let capHit = reversed.length > MAX_OTEL_RUNS;
   for (const run of boundedRuns) {
-    if (matched.length >= MAX_OTEL_ARTIFACTS) break;
+    if (targets.length >= MAX_OTEL_ARTIFACTS) {
+      capHit = true;
+      break;
+    }
     try {
       const res = await withBoundedRetry(() =>
         github.rest.actions.listWorkflowRunArtifacts({
@@ -321,17 +268,17 @@ async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRun
           per_page: PAGE_SIZE,
         }),
       );
-      const batch = res?.data?.artifacts || [];
-      for (const art of batch) {
-        if (!isEligibleOtelArtifact(art)) continue;
-        matched.push({ runId: String(run.id), artifact: art });
-        if (matched.length >= MAX_OTEL_ARTIFACTS) break;
+      const eligible = (res?.data?.artifacts || [])
+        .filter(isEligibleOtelArtifact)
+        .slice(0, MAX_ARTIFACTS_PER_RUN);
+      for (const artifact of eligible) {
+        targets.push({ runId: String(run.id), artifact });
       }
     } catch (err) {
       core?.info?.(`Could not list artifacts for run ${run.id}: ${err?.message || err}`);
     }
   }
-  return matched;
+  return { targets, capHit };
 }
 
 export async function collectOtelMetricsByRunId({
@@ -342,17 +289,23 @@ export async function collectOtelMetricsByRunId({
   windowStartMs,
 }) {
   const byRunId = new Map();
+  const stats = {
+    eligibleRuns: eligibleRuns.length,
+    enrichedRuns: 0,
+    downloadedArtifacts: 0,
+    capHit: false,
+  };
   if (eligibleRuns.length === 0 || typeof github?.rest?.actions?.downloadArtifact !== "function") {
-    return byRunId;
+    return { byRunId, stats };
   }
   const hasRepoList = typeof github?.rest?.actions?.listArtifactsForRepo === "function";
   const hasRunList = typeof github?.rest?.actions?.listWorkflowRunArtifacts === "function";
-  if (!hasRepoList && !hasRunList) return byRunId;
+  if (!hasRepoList && !hasRunList) return { byRunId, stats };
 
-  const eligibleRunIds = new Set(eligibleRuns.map((run) => String(run.id)));
-  const targets = hasRepoList
-    ? await listMatchingArtifactsViaRepo({ github, context, core, eligibleRunIds, windowStartMs })
+  const { targets, capHit } = hasRepoList
+    ? await listMatchingArtifactsViaRepo({ github, context, core, eligibleRuns, windowStartMs })
     : await listMatchingArtifactsViaRuns({ github, context, core, eligibleRuns });
+  stats.capHit = capHit;
 
   for (const { runId, artifact } of targets) {
     try {
@@ -368,9 +321,14 @@ export async function collectOtelMetricsByRunId({
       addUsage(existing, usage);
       existing.costUsd = Number(existing.costUsd.toFixed(6));
       byRunId.set(runId, existing);
+      stats.downloadedArtifacts += 1;
     } catch (err) {
       core?.info?.(`Could not download OTel artifact ${artifact.name}: ${err?.message || err}`);
     }
   }
-  return byRunId;
+  stats.enrichedRuns = byRunId.size;
+  core?.info?.(
+    `OTel enrichment covered ${stats.enrichedRuns}/${stats.eligibleRuns} eligible AI run(s) (${stats.downloadedArtifacts} artifact(s), capHit=${stats.capHit}).`,
+  );
+  return { byRunId, stats };
 }

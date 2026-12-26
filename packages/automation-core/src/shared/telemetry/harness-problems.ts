@@ -7,9 +7,23 @@ export const MAX_TELEMETRY_HARNESS_PROBLEM_LEN = 200;
 
 const INVISIBLE_MARK = "\uFEFF";
 const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
-const MACHINE_PATH_RE =
-  /(?:\/(?:home|Users)\/[^\s"'`,;:|)]+|\/mnt\/[a-zA-Z]\/Users\/[^\s"'`,;:|)]+|[A-Za-z]:\\Users\\[^\s"'`,;:|)]+|\/(?:runner|home\/runner)\/_work\/[^\s"'`,;:|)]+)/gu;
+const URL_RE = /\b(?:https?|ftp|s3|ssh|file):\/\/[^\s"'`<>()[\]]+/giu;
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gu;
+const WIN_DRIVE_PATH_RE = /\b[A-Za-z]:(?:\\+|\/)[^\s"'`<>|)]+/gu;
+const UNC_PATH_RE = /(?:^|(?<=[\s"'`(=]))\\\\[^\s"'`<>|)]+/gu;
+const POSIX_ABS_PATH_RE = /(?<![A-Za-z0-9_:/-])\/[A-Za-z0-9._~<>+-]+\/[^\s"'`,;:|)]+/gu;
+const IPV4_RE =
+  /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?(?![\w.])/gu;
+const IPV6_BRACKET_RE = /\[[0-9a-fA-F:]{2,39}\](?::\d{1,5})?/gu;
+const IPV6_BARE_RE =
+  /(?<![\w:])(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?|:(?::[0-9a-fA-F]{1,4}){1,7}|::)(?![\w:])/gu;
+
+const ALLOWED_PUBLIC_URL_HOSTS: ReadonlySet<string> = new Set([
+  "github.com",
+  "api.github.com",
+  "docs.github.com",
+  "registry.npmjs.org",
+]);
 
 function stripControlCharacters(text: string): string {
   let out = "";
@@ -19,6 +33,50 @@ function stripControlCharacters(text: string): string {
     out += isControl ? " " : (text[idx] ?? "");
   }
   return out;
+}
+
+function scrubUrls(text: string): { readonly text: string; readonly preserved: readonly string[] } {
+  const preserved: string[] = [];
+  const replaced = text.replace(URL_RE, (match) => {
+    try {
+      const parsed = new URL(match);
+      if (
+        parsed.protocol === "https:" &&
+        parsed.username === "" &&
+        parsed.password === "" &&
+        parsed.port === "" &&
+        ALLOWED_PUBLIC_URL_HOSTS.has(parsed.hostname.toLowerCase())
+      ) {
+        const cleanUrl = `${parsed.origin}${parsed.pathname}`;
+        const slot = `\uE000URL_${preserved.length}\uE001`;
+        preserved.push(cleanUrl);
+        return slot;
+      }
+    } catch {}
+    return "[REDACTED_URL]";
+  });
+  return { text: replaced, preserved };
+}
+
+function restorePreservedUrls(text: string, preserved: readonly string[]): string {
+  let restored = text;
+  for (let idx = 0; idx < preserved.length; idx += 1) {
+    restored = restored.replaceAll(`\uE000URL_${idx}\uE001`, preserved[idx] ?? "");
+  }
+  return restored;
+}
+
+function scrubPrivateTelemetryDetails(text: string): string {
+  const { text: urlScrubbed, preserved } = scrubUrls(text);
+  const scrubbed = urlScrubbed
+    .replace(EMAIL_RE, "[REDACTED_EMAIL]")
+    .replace(WIN_DRIVE_PATH_RE, "[REDACTED_PATH]")
+    .replace(UNC_PATH_RE, "[REDACTED_PATH]")
+    .replace(IPV6_BRACKET_RE, "[REDACTED_IP]")
+    .replace(IPV4_RE, "[REDACTED_IP]")
+    .replace(IPV6_BARE_RE, "[REDACTED_IP]")
+    .replace(POSIX_ABS_PATH_RE, "[REDACTED_PATH]");
+  return restorePreservedUrls(scrubbed, preserved);
 }
 
 export function sanitizeHarnessProblems(
@@ -68,9 +126,7 @@ export function sanitizeTelemetryHarnessProblems(
   for (const raw of problems) {
     if (typeof raw !== "string") continue;
     const base = sanitizeHarnessProblemLine(raw, Number.MAX_SAFE_INTEGER);
-    const cleaned = base
-      .replace(MACHINE_PATH_RE, "[REDACTED_PATH]")
-      .replace(EMAIL_RE, "[REDACTED_EMAIL]")
+    const cleaned = scrubPrivateTelemetryDetails(base)
       .replace(/\s+/gu, " ")
       .trim()
       .slice(0, MAX_TELEMETRY_HARNESS_PROBLEM_LEN);

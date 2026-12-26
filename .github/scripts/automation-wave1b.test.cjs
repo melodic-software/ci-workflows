@@ -566,11 +566,21 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
     ],
   });
 
+  const spoofedOversizedStoredZip = zipOf("lifecycle-event.v1.jsonl", "x".repeat(260 * 1024), 0);
+  const cdOffset = spoofedOversizedStoredZip.readUInt32LE(spoofedOversizedStoredZip.length - 6);
+  spoofedOversizedStoredZip.writeUInt32LE(0, cdOffset + 24);
+  const { extractZipJsonlEntries } = await import("./automation-telemetry-otel.mjs");
+  assert.deepEqual(extractZipJsonlEntries(spoofedOversizedStoredZip), []);
+
   const artifactDataById = new Map([
     [901, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n${lifecycleEventA}\n`, 8)],
     [902, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventB}\n`, 0)],
     [903, zipOf("telemetry.jsonl", `${spanOnlyRecord}\n`, 8)],
+    [906, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n`, 0)],
+    [907, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n`, 0)],
   ]);
+  const downloadedIds = [];
+  const infos = [];
 
   await telemetryOps.collectTelemetryRuns({
     github: {
@@ -597,6 +607,7 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
                   head_branch: "feat/real-fix",
                   head_sha: "bbbb2222",
                   event: "workflow_run",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
                   status: "completed",
                   conclusion: "success",
                   run_attempt: 1,
@@ -609,11 +620,37 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
                   head_branch: "feat/real-fix",
                   head_sha: "bbbb2222",
                   event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
                   status: "completed",
                   conclusion: "success",
                   run_attempt: 1,
                   run_started_at: "2026-12-13T10:00:00Z",
                   updated_at: "2026-12-13T10:04:00Z",
+                },
+                {
+                  id: 204,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/fork-spoof",
+                  head_sha: "cccc3333",
+                  event: "pull_request",
+                  head_repository: { full_name: "outsider/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:05:00Z",
+                  updated_at: "2026-12-13T10:06:00Z",
+                },
+                {
+                  id: 205,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/missing-head-repo",
+                  head_sha: "dddd4444",
+                  event: "pull_request",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:07:00Z",
+                  updated_at: "2026-12-13T10:08:00Z",
                 },
               ],
             },
@@ -656,10 +693,25 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
                   created_at: "2026-12-13T09:57:00Z",
                   workflow_run: { id: 202 },
                 },
+                {
+                  id: 906,
+                  name: "automation-otel-review-42-203-1",
+                  expired: false,
+                  created_at: "2026-12-13T10:04:00Z",
+                  workflow_run: { id: 203 },
+                },
+                {
+                  id: 907,
+                  name: "automation-otel-code-review-fork-1",
+                  expired: false,
+                  created_at: "2026-12-13T10:06:00Z",
+                  workflow_run: { id: 204 },
+                },
               ],
             },
           }),
           downloadArtifact: async ({ artifact_id }) => {
+            downloadedIds.push(artifact_id);
             if (artifact_id === 905) throw new Error("artifact temporarily unavailable");
             return { data: artifactDataById.get(artifact_id) };
           },
@@ -668,7 +720,7 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
       },
     },
     context: repoContext({ runId: 99 }),
-    core: silentCore,
+    core: { setOutput: () => {}, info: (msg) => infos.push(msg) },
     env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
     now,
   });
@@ -677,6 +729,8 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
   const skippedUnblock = doc.samples.find((s) => s.runId === "201");
   const realUnblock = doc.samples.find((s) => s.runId === "202");
   const reviewRun = doc.samples.find((s) => s.runId === "203");
+  const forkRun = doc.samples.find((s) => s.runId === "204");
+  const missingHeadRepoRun = doc.samples.find((s) => s.runId === "205");
 
   assert.equal(skippedUnblock.status, "skip");
   assert.equal("unblockAttempt" in skippedUnblock, false);
@@ -691,4 +745,16 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
   assert.equal(reviewRun.inputTokens, 2000);
   assert.equal(reviewRun.outputTokens, 500);
   assert.equal(reviewRun.cacheReadTokens, 12000);
+
+  assert.equal(forkRun.costUsd, 0);
+  assert.equal(missingHeadRepoRun.costUsd, 0);
+  assert.equal(downloadedIds.includes(906), false, "skips verdict-only automation-otel-review-*");
+  assert.equal(downloadedIds.includes(907), false, "rejects fork PR OTel artifacts");
+  assert.deepEqual(doc.otelEnrichment, {
+    eligibleRuns: 2,
+    enrichedRuns: 2,
+    downloadedArtifacts: 3,
+    capHit: false,
+  });
+  assert.ok(infos.some((m) => /OTel enrichment covered 2\/2 eligible AI run/u.test(m)));
 });

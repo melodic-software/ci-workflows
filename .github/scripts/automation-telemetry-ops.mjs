@@ -41,6 +41,25 @@ function toSampleStatus(conclusion) {
   return "fail";
 }
 
+function isSameRepoWorkflowRun(run, repoSlug) {
+  const headRepoName = String(run?.head_repository?.full_name || "")
+    .trim()
+    .toLowerCase();
+  if (headRepoName !== "") {
+    if (headRepoName !== repoSlug) return false;
+  } else if (String(run?.event || "").toLowerCase() === "pull_request") {
+    return false;
+  }
+  if (
+    run?.repository?.id != null &&
+    run?.head_repository?.id != null &&
+    run.repository.id !== run.head_repository.id
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function durationBetweenMs(startIso, endIso) {
   const start = Date.parse(startIso || "");
   const end = Date.parse(endIso || "");
@@ -268,6 +287,7 @@ export async function collectTelemetryRuns({
     const baseRef = String(pr?.base?.ref || "").trim();
     if (baseRef) baseBranches.add(baseRef);
   }
+  const repoSlug = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
   const completedRuns = await fetchCompletedRunsInWindow({
     github,
     context,
@@ -278,9 +298,11 @@ export async function collectTelemetryRuns({
     .map(({ run }) => run)
     .filter(
       (run) =>
-        toSampleStatus(run.conclusion) !== "skip" && AI_WORKFLOW_STAGE_PATTERN.test(toStageId(run)),
+        isSameRepoWorkflowRun(run, repoSlug) &&
+        toSampleStatus(run.conclusion) !== "skip" &&
+        AI_WORKFLOW_STAGE_PATTERN.test(toStageId(run)),
     );
-  const otelMetricsByRunId = await collectOtelMetricsByRunId({
+  const { byRunId: otelMetricsByRunId, stats: otelEnrichment } = await collectOtelMetricsByRunId({
     github,
     context,
     core,
@@ -304,6 +326,7 @@ export async function collectTelemetryRuns({
     windowEndIso,
     generatedAt: windowEndIso,
     samples,
+    otelEnrichment,
     ...(outputFile ? { outputFile } : {}),
   };
   if (!env.PAYLOAD_FILE) {

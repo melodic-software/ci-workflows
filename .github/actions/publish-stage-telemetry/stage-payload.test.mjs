@@ -667,7 +667,7 @@ test("buildTelemetryPayload propagates bounded, sanitized harnessProblems alongs
   const leakedToken = ["ghp", "1234567890abcdefghijklmn"].join("_");
   fs.writeFileSync(
     runResultFile,
-    JSON.stringify({ harnessProblems: ["stderr from /home/runner"] }),
+    JSON.stringify({ harnessProblems: ["stderr from /opt/actions-runner"] }),
   );
   const payload = buildTelemetryPayload({
     PIPELINE_NAME: "run-agent-stage",
@@ -675,7 +675,7 @@ test("buildTelemetryPayload propagates bounded, sanitized harnessProblems alongs
     TASK_RESULT: "failure",
     HARNESS_PROBLEMS: "2",
     HARNESS_PROBLEMS_JSON: JSON.stringify([
-      `broken tool at /home/runner/work with ${leakedToken}`,
+      `broken tool at /opt/actions-runner/_work with ${leakedToken}`,
       "missing ripgrep",
     ]),
     AUTOMATION_RUN_RESULT_FILE: runResultFile,
@@ -685,6 +685,6 @@ test("buildTelemetryPayload propagates bounded, sanitized harnessProblems alongs
   assert.equal(payload.harnessProblems.length, 2);
   assert.equal(payload.harnessProblems[1], "missing ripgrep");
   assert.equal(JSON.stringify(payload).includes(leakedToken), false);
-  assert.equal(JSON.stringify(payload).includes("/home/runner"), false);
+  assert.equal(JSON.stringify(payload).includes("/opt/actions-runner"), false);
   assert.doesNotMatch(JSON.stringify(payload), /stderr from/u);
 });

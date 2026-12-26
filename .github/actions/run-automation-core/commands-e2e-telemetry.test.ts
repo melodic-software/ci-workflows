@@ -207,7 +207,7 @@ test("report-harness-problems and emit-telemetry propagate bounded, sanitized ha
       runResultFile,
       JSON.stringify({
         harnessProblems: [
-          `curl failed with ${leakedToken} in /home/runner/work/repo`,
+          `curl failed with ${leakedToken} in /opt/actions-runner/_work/repo`,
           "bwrap denied /tmp",
         ],
       }),
@@ -224,7 +224,7 @@ test("report-harness-problems and emit-telemetry propagate bounded, sanitized ha
     const reportedJson = JSON.parse(reported.outputs["harness-problems-json"] ?? "[]") as string[];
     assert.equal(reportedJson.length, 2);
     assert.equal(JSON.stringify(reported).includes(leakedToken), false);
-    assert.equal(JSON.stringify(reportedJson).includes("/home/runner"), false);
+    assert.equal(JSON.stringify(reportedJson).includes("/opt/actions-runner"), false);
 
     await executeCommandAsync({
       command: "emit-telemetry",
@@ -240,7 +240,7 @@ test("report-harness-problems and emit-telemetry propagate bounded, sanitized ha
         harnessProblemsCount: 2,
         effort: "high",
         harnessProblems: [
-          `curl failed with ${leakedToken} in /home/runner/work/repo`,
+          `curl failed with ${leakedToken} in /opt/actions-runner/_work/repo`,
           "bwrap denied /tmp",
         ],
         otelOutputFile,
@@ -273,7 +273,7 @@ test("report-harness-problems and emit-telemetry propagate bounded, sanitized ha
     for (const file of [otelOutputFile, lifecycleOutputFile]) {
       const content = readFileSync(file, "utf8");
       assert.equal(content.includes(leakedToken), false);
-      assert.equal(content.includes("/home/runner"), false);
+      assert.equal(content.includes("/opt/actions-runner"), false);
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
