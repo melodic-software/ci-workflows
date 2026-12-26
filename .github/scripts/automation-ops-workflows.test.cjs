@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
@@ -325,5 +326,370 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
     `\${{ steps.opts.outputs.block-outside-reads }}`,
+  );
+});
+
+test("triage-work-item.yml should-invoke-investigation triggers on all as well as needs-exploration and needs-research", () => {
+  const wf = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/triage-work-item.yml"), "utf8"),
+  );
+  const expr = wf.jobs["apply-triage"].outputs["should-invoke-investigation"];
+  const run = (allowed, cmd) =>
+    evaluate(expr, {
+      steps: {
+        apply: {
+          outputs: {
+            "investigation-chain-allowed": allowed,
+            "investigation-command": cmd,
+          },
+        },
+      },
+    });
+  assert.equal(run("true", "needs-exploration"), true);
+  assert.equal(run("true", "needs-research"), true);
+  assert.equal(run("true", "all"), true);
+  assert.equal(run("false", "all"), false);
+  assert.equal(run("true", ""), false);
+});
+
+test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {
+  const wf = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
+  );
+  const steps = wf.jobs["select-work-slot"].steps;
+  for (const name of [
+    "Download standards",
+    "Fetch candidate queue and WIP counts",
+    "Allocate WIP slot",
+  ]) {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, `missing step ${name}`);
+    assert.equal(
+      evaluate(step.if, {
+        steps: {
+          config: { outputs: { "stage-enabled": "true" } },
+          mint: { outputs: { "skip-status": "skipped-kill-switch" } },
+        },
+      }),
+      false,
+      `${name} must skip on kill-switch`,
+    );
+    assert.equal(
+      evaluate(step.if, {
+        steps: {
+          config: { outputs: { "stage-enabled": "true" } },
+          mint: { outputs: { "skip-status": "" } },
+        },
+      }),
+      true,
+      `${name} must run when not kill-switched`,
+    );
+  }
+
+  const fetchStep = steps.find((s) => s.name === "Fetch candidate queue and WIP counts");
+  assert.notEqual(fetchStep.env.MAX_CONCURRENT, "4");
+  assert.match(fetchStep.env.MAX_CONCURRENT, /work-admission-high-water/u);
+  assert.match(fetchStep.env.CONWIP_ENABLED, /work-admission-enabled/u);
+  assert.match(fetchStep.env.LOW_WATER, /work-admission-low-water/u);
+  assert.match(fetchStep.env.HIGH_WATER, /work-admission-high-water/u);
+  assert.match(fetchStep.env.BYPASS_LABELS, /work-admission-bypass-tags/u);
+  assert.equal(fetchStep.env.WORK_STATUS_FIELD, `\${{ steps.work-status-field.outputs.value }}`);
+
+  const extractStep = steps.find((s) => s.id === "work-status-field");
+  assert.ok(extractStep?.run);
+  const runExtract = (configJson) => {
+    const outFile = path.join(makeTemporaryDirectory("work-status-field-"), "out.txt");
+    execFileSync("bash", ["-euo", "pipefail", "-c", extractStep.run], {
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, CONFIG_JSON: configJson },
+    });
+    return fs.readFileSync(outFile, "utf8").trim();
+  };
+  assert.equal(runExtract('{"workTracking":{"statusField":"Status"}}'), "value=");
+  assert.equal(runExtract('{"workTracking":{"statusField":"Work status"}}'), "value=Work status");
+  assert.equal(runExtract('{"workTracking":{"statusField":"Stage"}}'), "value=Stage");
+  assert.equal(runExtract("{}"), "value=");
+});
+
+test("explore.yml and research.yml honor kill-switch skip and research.yml stages trusted explore.md artifact", () => {
+  for (const [file, runKey, agentJob] of [
+    ["explore.yml", "run-explore", "explore-issue"],
+    ["research.yml", "run-research", "research-issue"],
+  ]) {
+    const wf = parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
+    const resolve = wf.jobs["resolve-config"];
+    assert.equal(resolve.outputs["skip-status"], `\${{ steps.mint.outputs.skip-status }}`);
+    const stageStep = resolve.steps.find((s) => s.id === "stage");
+    assert.equal(
+      evaluate(stageStep.if, {
+        steps: {
+          plan: { outputs: { [runKey]: "true" } },
+          mint: { outputs: { "skip-status": "skipped-kill-switch" } },
+        },
+      }),
+      false,
+      `${file}: stage must skip on kill-switch`,
+    );
+    assert.equal(
+      evaluate(wf.jobs[agentJob].if, {
+        needs: {
+          "resolve-config": {
+            outputs: {
+              [runKey]: "true",
+              "existing-fix-pivot": "false",
+              "skip-status": "skipped-kill-switch",
+            },
+          },
+        },
+      }),
+      false,
+      `${file}: ${agentJob} must skip on kill-switch`,
+    );
+    assert.equal(
+      evaluate(wf.jobs["publish-investigation"].if.replace("always() && !cancelled()", "true"), {
+        needs: {
+          "resolve-config": {
+            outputs: { enabled: "true", "skip-status": "skipped-kill-switch" },
+          },
+        },
+      }),
+      false,
+      `${file}: publish-investigation must skip on kill-switch`,
+    );
+    const pubMint = wf.jobs["publish-investigation"].steps.find((s) => s.id === "mint");
+    assert.equal(pubMint.with["allow-kill-switch-skip"], "true");
+    const pubStep = wf.jobs["publish-investigation"].steps.find((s) => s.id === "publish");
+    assert.equal(
+      evaluate(pubStep.if, {
+        steps: { mint: { outputs: { "skip-status": "skipped-kill-switch" } } },
+      }),
+      false,
+    );
+  }
+
+  const research = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/research.yml"), "utf8"),
+  );
+  const artifactStep = research.jobs["resolve-config"].steps.find(
+    (s) => s.id === "explore-artifact",
+  );
+  assert.ok(artifactStep?.run);
+  assert.equal(
+    research.jobs["resolve-config"].outputs["context-artifact"],
+    `\${{ steps.explore-artifact.outputs.artifact-name || steps.stage.outputs.artifact-name }}`,
+  );
+
+  const tmpDir = makeTemporaryDirectory("research-explore-artifact-");
+  const binDir = path.join(tmpDir, "bin");
+  const ctxDir = path.join(tmpDir, "ctx");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(ctxDir, { recursive: true });
+  fs.writeFileSync(path.join(ctxDir, "context.json"), JSON.stringify({ kind: "investigation" }));
+  const ghStub = path.join(binDir, "gh");
+  fs.writeFileSync(ghStub, `#!/usr/bin/env bash\nprintf '%s' "$FAKE_ARTIFACTS"\n`, { mode: 0o755 });
+  const outFile = path.join(tmpDir, "out.txt");
+  execFileSync("bash", ["-euo", "pipefail", "-c", artifactStep.run], {
+    env: {
+      PATH: `${binDir}:${process.env.PATH}`,
+      GITHUB_OUTPUT: outFile,
+      ISSUE_NUMBER: "42",
+      REPO: "acme/demo",
+      CONTEXT_DIR: ctxDir,
+      BASE_ARTIFACT_NAME: "automation-investigation-context-42-1",
+      FAKE_ARTIFACTS: JSON.stringify([
+        {
+          number: 1,
+          name: "explore.md",
+          body: "# Findings\n<!-- hidden -->\nVerified.",
+          creator: { login: "melodic-automation-lanes[bot]" },
+          updatedByActor: null,
+        },
+        {
+          number: 2,
+          name: "explore.md",
+          body: "# Tampered",
+          creator: { login: "melodic-automation-lanes[bot]" },
+          updatedByActor: { login: "outsider" },
+        },
+      ]),
+    },
+  });
+  assert.equal(
+    fs.readFileSync(outFile, "utf8").trim(),
+    "artifact-name=automation-investigation-context-42-1-explore",
+  );
+  const stagedMd = fs.readFileSync(path.join(ctxDir, "explore.md"), "utf8");
+  assert.match(stagedMd, /Verified\./u);
+  assert.doesNotMatch(stagedMd, /Tampered|hidden/u);
+  const stagedCtx = JSON.parse(fs.readFileSync(path.join(ctxDir, "context.json"), "utf8"));
+  assert.deepEqual(stagedCtx.staged_artifacts, ["explore.md"]);
+  assert.match(stagedCtx.explore_artifact, /Verified\./u);
+});
+
+test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT_CREDENTIAL", () => {
+  const wf = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/ad-hoc-agent.yml"), "utf8"),
+  );
+  assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
+  assert.ok(Object.hasOwn(wf.on.workflow_call.secrets, "AGENT_CREDENTIAL"));
+  assert.ok(Object.hasOwn(wf.on.workflow_call.secrets, "FALLBACK_AGENT_CREDENTIAL"));
+  assert.equal(
+    wf.jobs["run-ad-hoc-agent"].secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN,
+    `\${{ secrets.FALLBACK_AGENT_CREDENTIAL || secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}`,
+  );
+
+  const stageExpr = wf.jobs["run-ad-hoc-agent"].with.stage;
+  for (const [mode, expected] of [
+    ["readonly", "ad-hoc"],
+    ["draft-pr", "ad-hoc-draft"],
+    ["pr", "ad-hoc-draft"],
+  ]) {
+    assert.equal(
+      evaluate(stageExpr, { needs: { "resolve-ad-hoc": { outputs: { mode } } } }),
+      expected,
+      `mode=${mode}`,
+    );
+  }
+  const pushIf = wf.jobs["push-ad-hoc-draft"].if.replace("!cancelled()", "true");
+  for (const [mode, canPublish, expected] of [
+    ["pr", "true", true],
+    ["draft-pr", "true", true],
+    ["readonly", "true", false],
+    ["pr", "false", false],
+  ]) {
+    assert.equal(
+      evaluate(pushIf, {
+        needs: {
+          "resolve-ad-hoc": { outputs: { "can-publish": canPublish, mode } },
+          "run-ad-hoc-agent": { outputs: { "patch-artifact": "patch.diff" } },
+        },
+      }),
+      expected,
+    );
+  }
+  const prepareStep = wf.jobs["resolve-ad-hoc"].steps.find((s) => s.id === "prepare");
+  const publishStep = wf.jobs["publish-ad-hoc-result"].steps.find((s) => s.id === "publish");
+  assert.equal(prepareStep.env.HOLD, `\${{ steps.hold-opt.outputs.value }}`);
+  assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
+
+  const holdStep = wf.jobs["resolve-ad-hoc"].steps.find((s) => s.id === "hold-opt");
+  const runHold = (resolvedJson) => {
+    const outFile = path.join(makeTemporaryDirectory("ad-hoc-hold-"), "out.txt");
+    execFileSync("bash", ["-euo", "pipefail", "-c", holdStep.run], {
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, RESOLVED_JSON: resolvedJson },
+    });
+    return fs.readFileSync(outFile, "utf8").trim();
+  };
+  assert.equal(runHold('{"hold":true}'), "value=true");
+  assert.equal(runHold('{"hold":"true"}'), "value=true");
+  assert.equal(runHold("{}"), "value=false");
+});
+
+test("unblock-pull-request.yml enforces non-public budget-tier guard and visibility-based max-rounds defaults", () => {
+  const wf = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+  );
+  const resolveIf = wf.jobs["resolve-unblock"].if;
+  const runs = ({ eventName, visibility, budgetTier }) =>
+    evaluate(resolveIf, {
+      github: { event_name: eventName, event: { repository: { visibility } } },
+      needs: { "resolve-pr": { outputs: { "pr-number": "42", "budget-tier": budgetTier } } },
+    });
+  assert.equal(
+    runs({ eventName: "workflow_run", visibility: "private", budgetTier: "tier-1-overflow" }),
+    false,
+  );
+  assert.equal(
+    runs({ eventName: "workflow_run", visibility: "private", budgetTier: "pause" }),
+    false,
+  );
+  assert.equal(
+    runs({ eventName: "workflow_run", visibility: "private", budgetTier: "tier-0-ghec" }),
+    true,
+  );
+  assert.equal(runs({ eventName: "workflow_run", visibility: "private", budgetTier: "" }), true);
+  assert.equal(
+    runs({ eventName: "workflow_run", visibility: "public", budgetTier: "tier-1-overflow" }),
+    true,
+  );
+  assert.equal(
+    runs({ eventName: "workflow_dispatch", visibility: "private", budgetTier: "tier-1-overflow" }),
+    true,
+  );
+
+  const collectStep = wf.jobs["resolve-unblock"].steps.find((s) => s.id === "collect");
+  const renderMaxRounds = (visibility, explicit) =>
+    JSON.parse(
+      evaluate(collectStep.with["options-json"], {
+        github: { event: { repository: { visibility } } },
+        needs: { "resolve-pr": { outputs: { "head-sha": "" } } },
+        steps: {
+          config: { outputs: { "stage-enabled": "true", "reviewers-trusted-bots": "[]" } },
+          opts: { outputs: { "max-rounds": explicit } },
+        },
+      }),
+    )["max-rounds"];
+  assert.equal(renderMaxRounds("public", ""), "3");
+  assert.equal(renderMaxRounds("private", ""), "2");
+  assert.equal(renderMaxRounds("private", "4"), "4");
+});
+
+test("admit-work-items.yml keeps issues: read and on-work-implement.yml short-circuits non-push workflow_run events", () => {
+  const admit = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/admit-work-items.yml"), "utf8"),
+  );
+  assert.equal(admit.jobs["admit-work-items"].permissions.issues, "read");
+
+  const onWork = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/on-work-implement.yml"), "utf8"),
+  );
+  const expr = `\${{ ${onWork.jobs["verify-trigger"].if} }}`;
+  const runs = ({ eventName, runEvent = "", headBranch = "", conclusion = "" }) =>
+    evaluate(expr, {
+      vars: { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" },
+      github: {
+        event_name: eventName,
+        event: {
+          repository: { default_branch: "main" },
+          workflow_run: { event: runEvent, head_branch: headBranch, conclusion },
+        },
+      },
+    });
+  assert.equal(runs({ eventName: "issues" }), true);
+  assert.equal(runs({ eventName: "workflow_dispatch" }), true);
+  assert.equal(
+    runs({
+      eventName: "workflow_run",
+      runEvent: "push",
+      headBranch: "main",
+      conclusion: "success",
+    }),
+    true,
+  );
+  assert.equal(
+    runs({
+      eventName: "workflow_run",
+      runEvent: "pull_request",
+      headBranch: "main",
+      conclusion: "success",
+    }),
+    false,
+  );
+  assert.equal(
+    runs({
+      eventName: "workflow_run",
+      runEvent: "push",
+      headBranch: "feat/x",
+      conclusion: "success",
+    }),
+    false,
+  );
+  assert.equal(
+    runs({
+      eventName: "workflow_run",
+      runEvent: "push",
+      headBranch: "main",
+      conclusion: "failure",
+    }),
+    false,
   );
 });

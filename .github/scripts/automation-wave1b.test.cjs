@@ -182,7 +182,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
     "admit-work-items.yml": {
       inputs: ["issue-number", "work-item-id", "options-json"],
       secrets: [],
-      permissions: { contents: "read", "id-token": "write", issues: "write" },
+      permissions: { contents: "read", "id-token": "write", issues: "read" },
     },
     "analyze-telemetry.yml": {
       inputs: [

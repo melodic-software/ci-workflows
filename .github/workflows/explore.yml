@@ -64,6 +64,7 @@ jobs:
       enabled: ${{ steps.plan.outputs.enabled }}
       investigation-branch: ''
       run-explore: ${{ steps.plan.outputs.run-explore }}
+      skip-status: ${{ steps.mint.outputs.skip-status }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -147,7 +148,7 @@ jobs:
 
       - name: Collect exploration context
         id: stage
-        if: ${{ steps.plan.outputs.run-explore == 'true' }}
+        if: ${{ steps.plan.outputs.run-explore == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/collect-investigation-context
         with:
           mode: explore
@@ -166,7 +167,7 @@ jobs:
   explore-issue:
     name: Explore Issue
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -184,7 +185,7 @@ jobs:
   publish-investigation:
     name: Publish Investigation
     needs: [resolve-config, explore-issue]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -210,9 +211,11 @@ jobs:
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: explore
           activity: explore
+          allow-kill-switch-skip: 'true'
 
       - name: Publish investigation
         id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/publish-investigation
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}

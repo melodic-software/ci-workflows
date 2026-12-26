@@ -64,10 +64,11 @@ jobs:
       enabled: ${{ steps.plan.outputs.enabled }}
       investigation-branch: ''
       run-research: ${{ steps.plan.outputs.run-research }}
+      skip-status: ${{ steps.mint.outputs.skip-status }}
       strict-clean-room: ${{ steps.config.outputs.discovery-strict-clean-room || 'false' }}
       allow-web-research: ${{ steps.config.outputs.discovery-strict-clean-room != 'true' && steps.stage.outputs.trusted-issue-context == 'true' && github.event.repository.visibility == 'public' }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
-      context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      context-artifact: ${{ steps.explore-artifact.outputs.artifact-name || steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
@@ -149,13 +150,39 @@ jobs:
 
       - name: Collect research context
         id: stage
-        if: ${{ steps.plan.outputs.run-research == 'true' }}
+        if: ${{ steps.plan.outputs.run-research == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/collect-investigation-context
         with:
           mode: research
           issue-number: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           command-label: ${{ steps.opts.outputs.command-label }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
+
+      - name: Stage explore.md issue artifact
+        id: explore-artifact
+        if: ${{ steps.plan.outputs.run-research == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && steps.stage.outputs.existing-fix-pivot != 'true' && steps.stage.outputs.artifact-name != '' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          REPO: ${{ github.repository }}
+          CONTEXT_DIR: ${{ runner.temp }}/research-context
+          BASE_ARTIFACT_NAME: ${{ steps.stage.outputs.artifact-name }}
+          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
+        run: |
+          body="$(gh issue artifact list "$ISSUE_NUMBER" --repo "$REPO" --json number,name,body,creator,updatedByActor 2>/dev/null | jq -r 'def ok: type=="object" and ((.__typename=="Bot" or .type=="Bot" or .is_bot==true or ((.login//"")|test("\\[bot\\]$|^app/";"i"))) and (((.login//"")|ascii_downcase|sub("^app/";"")|sub("\\[bot\\]$";"")) as $l | ["github-actions","melodic-automation-lanes","melodic-release"]|index($l)!=null)); [.[]|select(.name=="explore.md" and (.creator|ok) and (.updatedByActor==null or (.updatedByActor|ok)))]|sort_by(.number)|last|.body//""|gsub("\u0000";"")|gsub("<!--(.|\\n)*?(-->|$)";"[HTML comment removed]")|sub("^\\s+";"")|sub("\\s+$";"")|.[0:32000]' || true)"
+          [[ -n "$body" ]] || exit 0
+          printf '%s\n' "$body" >"$CONTEXT_DIR/explore.md" && jq --arg b "$body" '. + {explore_artifact:$b,staged_artifacts:((.staged_artifacts//[])+["explore.md"]|unique)}' "$CONTEXT_DIR/context.json" >"$CONTEXT_DIR/context.tmp" && mv "$CONTEXT_DIR/context.tmp" "$CONTEXT_DIR/context.json" && echo "artifact-name=${BASE_ARTIFACT_NAME}-explore" >>"$GITHUB_OUTPUT"
+
+      - name: Upload enriched research context artifact
+        if: ${{ steps.explore-artifact.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.explore-artifact.outputs.artifact-name }}
+          path: ${{ runner.temp }}/research-context
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
 
       - name: Revoke pre-check lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
@@ -168,7 +195,7 @@ jobs:
   research-issue:
     name: Research Issue
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -189,7 +216,7 @@ jobs:
   publish-investigation:
     name: Publish Investigation
     needs: [resolve-config, research-issue]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -215,9 +242,11 @@ jobs:
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: research
           activity: research
+          allow-kill-switch-skip: 'true'
 
       - name: Publish investigation
         id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/publish-investigation
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
