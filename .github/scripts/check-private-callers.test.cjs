@@ -15,6 +15,7 @@ const {
   collectPrivateIndicators,
   findPrivateLeaks,
   parseOptions,
+  postCommitStatus,
   sanitizePublicLine,
 } = require("./check-private-callers.cjs");
 const { evaluate } = require("./actions-expression.cjs");
@@ -758,6 +759,114 @@ jobs:
   assert.equal(status, 1, combined);
   assert.match(combined, /failed to post commit status to target repository/u);
   assert.ok(!combined.includes(privateRepo), combined);
+});
+
+test("private hub workflow naming the configured status-context or default context does not self-trip the leak guard", () => {
+  const hubRepo = "secret-control-hub";
+  const customContext = "Private Callers Contract";
+  const customRun = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [hubRepo]: {
+        ".github/workflows/check-private-callers.yml": `on: workflow_dispatch
+jobs:
+  verify:
+    name: Private Callers
+    uses: ${REPOSITORY}/.github/workflows/pr-check-contract-private-callers.yml@main
+    with:
+      base-ref: main
+      head-ref: HEAD
+      report-status: true
+      status-context: ${customContext}
+`,
+      },
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": customContext,
+      }),
+    },
+  });
+  assert.equal(customRun.status, 0, customRun.combined);
+  assert.equal(customRun.statusRequests.length, 1);
+  assert.equal(customRun.statusRequests[0].fields.context, customContext);
+  assert.equal(customRun.statusRequests[0].fields.state, "success");
+  assert.ok(!customRun.combined.includes(hubRepo), customRun.combined);
+
+  const defaultRun = runCheck({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok2") },
+    privateRepos: {
+      [hubRepo]: {
+        ".github/workflows/check-private-callers.yml": `on: workflow_dispatch
+jobs:
+  verify:
+    name: Private Callers
+    uses: ${REPOSITORY}/${REUSABLE}@main
+    with:
+      runner: x
+`,
+      },
+    },
+    env: {
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+    },
+  });
+  assert.equal(defaultRun.status, 0, defaultRun.combined);
+  assert.equal(defaultRun.statusRequests.length, 1);
+  assert.equal(defaultRun.statusRequests[0].fields.context, "Private Callers");
+  assert.equal(defaultRun.statusRequests[0].fields.state, "success");
+  assert.ok(!defaultRun.combined.includes(hubRepo), defaultRun.combined);
+
+  const hubIndicators = [hubRepo, customContext, "secret-billing"];
+  const validSha = "0123456789abcdef0123456789abcdef01234567";
+  assert.throws(
+    () =>
+      postCommitStatus({
+        repository: REPOSITORY,
+        sha: validSha,
+        payload: {
+          state: "failure",
+          context: customContext,
+          description: `Failed for ${hubRepo}`,
+        },
+        indicators: hubIndicators,
+        configuredContext: customContext,
+      }),
+    PrivateLeakError,
+  );
+  assert.throws(
+    () =>
+      postCommitStatus({
+        repository: REPOSITORY,
+        sha: validSha,
+        payload: {
+          state: "failure",
+          context: customContext,
+          description: `Violation in ${customContext}`,
+        },
+        indicators: hubIndicators,
+        configuredContext: customContext,
+      }),
+    PrivateLeakError,
+  );
+  assert.throws(
+    () =>
+      postCommitStatus({
+        repository: REPOSITORY,
+        sha: validSha,
+        payload: {
+          state: "failure",
+          context: `${customContext} (${hubRepo})`,
+          description: "All private callers are compatible",
+        },
+        indicators: hubIndicators,
+        configuredContext: customContext,
+      }),
+    PrivateLeakError,
+  );
 });
 
 test("check-private-callers action and workflow honor input/comment/run-line ratchets", () => {

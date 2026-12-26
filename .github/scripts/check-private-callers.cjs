@@ -38,6 +38,8 @@ const SAFE_PUBLIC_WORDS = new Set([
   "output",
   "outputs",
   "private",
+  "private caller",
+  "private callers",
   "pull_request",
   "repo",
   "repository",
@@ -275,7 +277,22 @@ function buildPublicStatusPayload({
   };
 }
 
-function postCommitStatus({ repository, sha, payload, token = "", indicators = [] }) {
+function filterConfiguredContextIndicator(indicators, configuredContext = "") {
+  const allowedContext = String(configuredContext ?? "")
+    .trim()
+    .toLowerCase();
+  if (!allowedContext) return indicators;
+  return indicators.filter((indicator) => String(indicator ?? "").toLowerCase() !== allowedContext);
+}
+
+function postCommitStatus({
+  repository,
+  sha,
+  payload,
+  token = "",
+  indicators = [],
+  configuredContext = "",
+}) {
   if (!REPO_PATTERN.test(String(repository ?? ""))) {
     throw new StatusReportError(
       "failed to post commit status because target repository is not in owner/repo form",
@@ -286,7 +303,13 @@ function postCommitStatus({ repository, sha, payload, token = "", indicators = [
       "failed to post commit status because head commit SHA could not be resolved",
     );
   }
-  assertZeroPrivateLeak(JSON.stringify(payload), indicators, "commit status payload");
+  assertZeroPrivateLeak(payload?.description, indicators, "commit status description");
+  assertZeroPrivateLeak(payload?.state, indicators, "commit status state");
+  assertZeroPrivateLeak(
+    payload?.context,
+    filterConfiguredContextIndicator(indicators, configuredContext),
+    "commit status context",
+  );
   const env = token ? { ...process.env, GH_TOKEN: token } : process.env;
   try {
     execFileSync(
@@ -427,6 +450,7 @@ function reportStatusIfEnabled({ options, repository, headSha, payload, statusTo
       payload,
       token: statusToken,
       indicators,
+      configuredContext: options.statusContext,
     });
     report(
       sanitizePublicLine(

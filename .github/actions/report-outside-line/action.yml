@@ -25,8 +25,9 @@ inputs:
   output-mode:
     description: >-
       Output mode for outside-line notifications: `digest` (default, writes to
-      GITHUB_STEP_SUMMARY with zero issue writes) or `issue` (manages per-group
-      GitHub issues).
+      GITHUB_STEP_SUMMARY with zero issue writes; previously open outside-line
+      issues require one-time manual closeout when migrating from `issue`) or
+      `issue` (manages per-group GitHub issues).
     required: false
     default: digest
   github-token:
