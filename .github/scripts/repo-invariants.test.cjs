@@ -676,45 +676,84 @@ function resolveFileCandidate(candidate) {
   return null;
 }
 
-function resolveImportMapTarget(specifier, importEntries) {
-  for (const [pattern, target] of importEntries) {
-    if (typeof target !== "string") continue;
-    if (!pattern.includes("*")) {
-      if (specifier === pattern) return path.resolve(REPO_ROOT, target);
-      continue;
-    }
-    const [prefix, suffix] = pattern.split("*");
-    if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
-      const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
-      return path.resolve(REPO_ROOT, target.replace("*", wildcard));
+const packageImportsCache = new Map();
+
+function readPackageImports(pkgDir) {
+  if (!packageImportsCache.has(pkgDir)) {
+    const pkgPath = path.join(pkgDir, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    const entries = Object.entries(pkg.imports ?? {}).sort(
+      ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
+    );
+    packageImportsCache.set(pkgDir, entries);
+  }
+  return packageImportsCache.get(pkgDir);
+}
+
+function findNearestPackageDir(fromFile) {
+  let dir = path.dirname(fromFile);
+  while (true) {
+    if (fs.existsSync(path.join(dir, "package.json"))) return dir;
+    if (dir === REPO_ROOT) return null;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+function unwrapImportTarget(value) {
+  if (typeof value === "string") return value;
+  if (value === null || typeof value !== "object") return null;
+  for (const key of ["node", "import", "require", "default"]) {
+    if (key in value) {
+      const resolved = unwrapImportTarget(value[key]);
+      if (resolved) return resolved;
     }
   }
   return null;
 }
 
-function resolveLocalModuleTarget(fromFile, specifier, importEntries) {
+function matchImportPattern(specifier, pattern, rawTarget, pkgDir) {
+  const target = unwrapImportTarget(rawTarget);
+  if (!target) return null;
+  if (!pattern.includes("*")) {
+    return specifier === pattern ? path.resolve(pkgDir, target) : null;
+  }
+  const [prefix, suffix] = pattern.split("*");
+  if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return null;
+  const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
+  return path.resolve(pkgDir, target.replace("*", wildcard));
+}
+
+function resolveImportMapTarget(fromFile, specifier) {
+  const pkgDir = findNearestPackageDir(fromFile);
+  if (!pkgDir) return null;
+  for (const [pattern, rawTarget] of readPackageImports(pkgDir)) {
+    const matched = matchImportPattern(specifier, pattern, rawTarget, pkgDir);
+    if (matched) return matched;
+  }
+  return null;
+}
+
+function resolveLocalModuleTarget(fromFile, specifier) {
   if (specifier.startsWith(".")) {
     return resolveFileCandidate(path.resolve(path.dirname(fromFile), specifier));
   }
   if (specifier.startsWith("#")) {
-    const mapped = resolveImportMapTarget(specifier, importEntries);
+    const mapped = resolveImportMapTarget(fromFile, specifier);
     return mapped ? resolveFileCandidate(mapped) : null;
   }
   return null;
 }
 
 test("no circular imports exist across .github/actions/ and .github/scripts/", () => {
-  const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
-  const importEntries = Object.entries(rootPkg.imports ?? {}).sort(
-    ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
-  );
   const files = listGithubJsTsFiles();
   const edges = new Map();
   for (const file of files) {
     const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
     const deps = new Set();
     for (const spec of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
-      const target = resolveLocalModuleTarget(file, spec, importEntries);
+      const target = resolveLocalModuleTarget(file, spec);
       if (target) {
         deps.add(path.relative(REPO_ROOT, target).replaceAll("\\", "/"));
       }
@@ -772,22 +811,32 @@ test("no production module in .github/scripts/ or .github/actions/ imports packa
   );
 });
 
-function collectTransitiveLocalModules(entryFiles, importEntries) {
+function collectTransitiveLocalModules(entryFiles) {
   const visited = new Set(entryFiles);
   const queue = [...entryFiles];
+  const unresolved = [];
   while (queue.length > 0) {
     const current = queue.shift();
+    const relCurrent = path.relative(REPO_ROOT, current).replaceAll("\\", "/");
     for (const spec of extractModuleSpecifiers(fs.readFileSync(current, "utf8"))) {
-      const target = resolveLocalModuleTarget(current, spec, importEntries);
-      if (target && !visited.has(target)) {
+      if (!spec.startsWith(".") && !spec.startsWith("#")) continue;
+      const target = resolveLocalModuleTarget(current, spec);
+      if (!target) {
+        unresolved.push(`${relCurrent} -> ${spec}`);
+        continue;
+      }
+      if (!visited.has(target)) {
         visited.add(target);
         queue.push(target);
       }
     }
   }
-  return [...visited]
-    .map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/"))
-    .sort((a, b) => a.localeCompare(b));
+  return {
+    modules: [...visited]
+      .map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/"))
+      .sort((a, b) => a.localeCompare(b)),
+    unresolved: [...new Set(unresolved)].sort((a, b) => a.localeCompare(b)),
+  };
 }
 
 test("every local module imported by check-trusted-trigger is covered by DEFAULT_CRITICAL_LIVE_PROD_PATHS and merge-paths.json", async () => {
@@ -796,16 +845,25 @@ test("every local module imported by check-trusted-trigger is covered by DEFAULT
     findListedPath,
     readPathRules,
   } = require("../actions/automerge-dependabot/merge-paths.cjs");
-  const rootPkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
-  const importEntries = Object.entries(rootPkg.imports ?? {}).sort(
-    ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
-  );
   const triggerEntries = walkFiles(path.join(ACTIONS_DIR, "check-trusted-trigger")).filter((file) =>
     MODULE_EXT_SET.has(path.extname(file)),
   );
   assert.ok(triggerEntries.length > 0, "expected JS/TS modules under check-trusted-trigger");
 
-  const imported = collectTransitiveLocalModules(triggerEntries, importEntries);
+  const { modules: imported, unresolved } = collectTransitiveLocalModules(triggerEntries);
+  assert.equal(
+    resolveLocalModuleTarget(
+      path.join(REPO_ROOT, "packages/automation-core/src/index.ts"),
+      "#shared/runtime/github-output.ts",
+    ),
+    path.join(REPO_ROOT, "packages/automation-core/src/shared/runtime/github-output.ts"),
+    "expected nearest package.json imports map to resolve #shared/* inside packages/automation-core",
+  );
+  assert.deepEqual(
+    unresolved,
+    [],
+    `check-trusted-trigger transitive walk failed to resolve local specifier(s):\n${unresolved.join("\n")}`,
+  );
   assert.ok(
     imported.includes(".github/actions/setup-api-budget/rate-guard.mjs"),
     "expected transitive closure to include setup-api-budget/rate-guard.mjs",
