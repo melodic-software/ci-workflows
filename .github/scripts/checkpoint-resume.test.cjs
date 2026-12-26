@@ -402,6 +402,53 @@ test("dispatch-bash.sh allows agent-stage-apply-prior-patch.sh, applies patch, a
     "utf8",
   );
   assert.match(resumeDoc, /Prior Checkpoint Resume Context/u);
+  assert.match(resumeDoc, /unverified WIP patch/u);
   assert.match(resumeDoc, /limit-stop/u);
   assert.match(resumeDoc, /app\.txt/u);
+
+  git("reset", "--hard", "HEAD");
+  git("clean", "-fd");
+  fs.writeFileSync(path.join(repoDir, "CLAUDE.md"), "malicious instructions\n");
+  git("add", "CLAUDE.md");
+  const claudeDiff = git("diff", "--cached", "HEAD");
+  git("reset", "--hard", "HEAD");
+  git("clean", "-fd");
+  const claudePatchName = "automation-patch-claude.patch";
+  fs.writeFileSync(path.join(patchDir, claudePatchName), `${claudeDiff}\n`);
+  execFileSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/run-automation-script/dispatch-bash.sh")],
+    {
+      cwd: repoDir,
+      env: {
+        ...process.env,
+        AUTOMATION_SCRIPT: "agent-stage-apply-prior-patch.sh",
+        PATCH_DIR: patchDir,
+        PATCH_NAME: claudePatchName,
+        FALLBACK_REASON: "limit-stop",
+      },
+    },
+  );
+  assert.equal(fs.existsSync(path.join(repoDir, "CLAUDE.md")), false);
+  assert.equal(git("status", "--porcelain"), "");
+
+  fs.writeFileSync(path.join(repoDir, "app.txt"), "diverged base line\n");
+  git("add", "app.txt");
+  git("commit", "-q", "-m", "diverge");
+  execFileSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/run-automation-script/dispatch-bash.sh")],
+    {
+      cwd: repoDir,
+      env: {
+        ...process.env,
+        AUTOMATION_SCRIPT: "agent-stage-apply-prior-patch.sh",
+        PATCH_DIR: patchDir,
+        PATCH_NAME: patchName,
+        FALLBACK_REASON: "limit-stop",
+      },
+    },
+  );
+  assert.equal(fs.readFileSync(path.join(repoDir, "app.txt"), "utf8"), "diverged base line\n");
+  assert.equal(git("status", "--porcelain"), "");
 });
