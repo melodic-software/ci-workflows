@@ -1,6 +1,6 @@
 import {
   formatPreviewProjectKeyMarker,
-  renderPreviewPrComment,
+  renderPreviewComment,
   resolvePreviewProvider,
   validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
@@ -8,6 +8,8 @@ import { upsertStickyComment } from "#automation-core/code-hosting";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
+const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{0,53}$/u;
+const PREVIEW_ALIAS_RE = /^[a-z][a-z0-9-]{0,62}$/u;
 
 function buildGitHubHeaders(token) {
   return {
@@ -75,21 +77,17 @@ function createFetchOctokit({ apiUrl, token, fetchImpl }) {
   };
 }
 
-export async function publishPreviewComment({
-  apiUrl,
+function validatePublishInputs({
   token,
   repository,
-  prNumber,
   provider,
-  previewUrl,
   commitSha,
+  previewUrl,
   projectName,
-  deploymentId,
-  runUrl,
-  fetchImpl = fetch,
+  previewAlias,
 }) {
   if (!token) {
-    throw new Error("GH_TOKEN is required to publish preview PR comment");
+    throw new Error("GH_TOKEN is required to publish preview comment");
   }
   const [owner = "", repo = ""] = String(repository || "").split("/");
   if (!owner || !repo) {
@@ -105,30 +103,79 @@ export async function publishPreviewComment({
   if (!COMMIT_SHA_RE.test(normalizedSha)) {
     throw new Error(`Invalid preview commit SHA "${commitSha}" for comment publication`);
   }
-  const urlCheck = validatePreviewUrl(String(previewUrl || ""), descriptor.allowedHostSuffixes);
+  const urlCheck = validatePreviewUrl(
+    String(previewUrl || ""),
+    descriptor.allowedHostSuffixes,
+    descriptor.minHostnameLabels,
+  );
   if (!urlCheck.ok) {
     throw new Error(`Invalid preview URL for comment publication: ${urlCheck.error}`);
   }
   const normalizedProject = String(projectName || "")
     .trim()
     .toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/u.test(normalizedProject)) {
+  if (!PROJECT_NAME_RE.test(normalizedProject)) {
     throw new Error(`Invalid preview project-name "${projectName}" for comment publication`);
   }
-  const body = renderPreviewPrComment({
-    provider: descriptor.id,
-    url: urlCheck.url,
-    sha: normalizedSha,
-    projectName: normalizedProject,
+  const normalizedAlias = String(previewAlias || "")
+    .trim()
+    .toLowerCase();
+  if (normalizedAlias !== "" && !PREVIEW_ALIAS_RE.test(normalizedAlias)) {
+    throw new Error(`Invalid preview-alias "${previewAlias}" for comment publication`);
+  }
+  return {
+    owner,
+    repo,
+    descriptor,
+    normalizedSha,
+    verifiedUrl: urlCheck.url,
+    normalizedProject,
+    normalizedAlias,
+  };
+}
+
+export async function publishPreviewComment({
+  apiUrl,
+  token,
+  repository,
+  targetNumber,
+  provider,
+  previewUrl,
+  commitSha,
+  projectName,
+  previewAlias,
+  deploymentId,
+  runUrl,
+  fetchImpl = fetch,
+}) {
+  const checked = validatePublishInputs({
+    token,
+    repository,
+    provider,
+    commitSha,
+    previewUrl,
+    projectName,
+    previewAlias,
+  });
+  const body = renderPreviewComment({
+    provider: checked.descriptor.id,
+    url: checked.verifiedUrl,
+    sha: checked.normalizedSha,
+    projectName: checked.normalizedProject,
+    previewAlias: checked.normalizedAlias,
     deploymentId,
     runUrl,
   });
-  const projectKeyMarker = formatPreviewProjectKeyMarker(descriptor.id, normalizedProject);
+  const projectKeyMarker = formatPreviewProjectKeyMarker(
+    checked.descriptor.id,
+    checked.normalizedProject,
+    checked.normalizedAlias,
+  );
   const github = createFetchOctokit({ apiUrl, token, fetchImpl });
   return await upsertStickyComment({
     github,
-    repo: { owner, repo },
-    issueNumber: prNumber,
+    repo: { owner: checked.owner, repo: checked.repo },
+    issueNumber: targetNumber,
     body,
     markers: [projectKeyMarker],
   });

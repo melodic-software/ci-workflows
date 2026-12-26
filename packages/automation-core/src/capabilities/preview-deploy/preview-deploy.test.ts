@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  DEFAULT_PREVIEW_PROVIDER,
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  DEFAULT_PUBLIC_PREVIEW_PROJECT,
   evaluateProviderReadiness,
   formatPreviewMarker,
   formatPreviewProjectKeyMarker,
   listPreviewProviders,
   parsePreviewMarker,
-  renderPreviewPrComment,
+  renderPreviewComment,
   renderUnconfiguredSummary,
+  resolveDefaultProjectName,
+  resolvePreviewAlias,
   resolvePreviewProvider,
   validatePreviewInput,
   validatePreviewUrl,
@@ -17,142 +22,126 @@ import {
 describe("preview-deploy capability seam", () => {
   const sampleSha = "a".repeat(40);
 
-  it("validates inputs cleanly and rejects path traversal, bad project slugs, or non-40-hex SHAs", () => {
-    const ok = validatePreviewInput({
-      provider: "cloudflare-pages",
-      projectName: "demo-preview-app",
+  it("defaults project by visibility, namespaces aliases within 63-char DNS limit, and rejects unsafe inputs", () => {
+    const pub = validatePreviewInput({
       buildDir: "./dist/site/",
-      prNumber: "42",
+      targetNumber: "42",
       commitSha: sampleSha,
+      repository: "acme/demo-app",
+      repositoryVisibility: "public",
     });
-    assert.equal(ok.ok, true);
-    assert.deepEqual(ok.plan, {
-      provider: "cloudflare-pages",
-      projectName: "demo-preview-app",
-      buildDir: "dist/site",
-      prNumber: 42,
-      commitSha: sampleSha,
-      branchName: "pr-42",
-    });
+    assert.equal(pub.ok, true);
+    assert.equal(pub.plan?.provider, DEFAULT_PREVIEW_PROVIDER);
+    assert.equal(pub.plan?.projectName, DEFAULT_PUBLIC_PREVIEW_PROJECT);
+    assert.equal(pub.plan?.buildDir, "dist/site");
+    assert.equal(pub.plan?.targetNumber, 42);
+    assert.equal(pub.plan?.repositoryVisibility, "public");
+    assert.match(pub.plan?.previewAlias ?? "", /^demo-app-n42-[0-9a-f]{8}$/u);
 
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "../outside",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: ".",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "/",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "///",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: ".git/objects",
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    const prodBranchGuarded = validatePreviewInput({
-      projectName: "demo",
-      buildDir: "dist",
-      branchName: "main",
+    const priv = validatePreviewInput({
       commitSha: sampleSha,
+      repository: "acme/secret-app",
+      repositoryVisibility: "private",
     });
-    assert.equal(prodBranchGuarded.ok, true);
-    assert.equal(prodBranchGuarded.plan?.branchName, "preview-main");
+    assert.equal(priv.ok, true);
+    assert.equal(priv.plan?.projectName, DEFAULT_PRIVATE_PREVIEW_PROJECT);
+    assert.match(priv.plan?.previewAlias ?? "", /^secret-app-aaaaaaa-[0-9a-f]{8}$/u);
 
-    assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "dist",
-        branchName: "a".repeat(125),
-        commitSha: sampleSha,
-      }).ok,
-      false,
-    );
-    const maxLenPrefixed = validatePreviewInput({
-      projectName: "demo",
-      buildDir: "dist",
-      branchName: "a".repeat(120),
+    const unknownVis = validatePreviewInput({
       commitSha: sampleSha,
+      repository: "acme/unknown-app",
     });
-    assert.equal(maxLenPrefixed.ok, true);
+    assert.equal(unknownVis.ok, true);
+    assert.equal(unknownVis.plan?.repositoryVisibility, "unknown");
+    assert.equal(unknownVis.plan?.projectName, resolveDefaultProjectName("unknown"));
+
+    const dotRepo = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "1",
+      repository: "acme/foo.bar",
+    });
+    const dashRepo = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "1",
+      repository: "acme/foo-bar",
+    });
+    const spoofAlias = validatePreviewInput({
+      commitSha: sampleSha,
+      previewAlias: "bar-n1",
+      repository: "acme/foo",
+    });
+    assert.notEqual(dotRepo.plan?.previewAlias, dashRepo.plan?.previewAlias);
+    assert.notEqual(dashRepo.plan?.previewAlias, spoofAlias.plan?.previewAlias);
+
+    const digitRepoPass1 = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "42",
+      repository: "acme/3d-app",
+    });
+    assert.equal(digitRepoPass1.ok, true);
+    assert.match(digitRepoPass1.plan?.previewAlias ?? "", /^p-3d-app-n42-[0-9a-f]{8}$/u);
+    const digitRepoPass2 = validatePreviewInput({
+      commitSha: sampleSha,
+      targetNumber: "42",
+      repository: "acme/3d-app",
+      previewAlias: digitRepoPass1.plan?.previewAlias,
+    });
+    assert.equal(digitRepoPass2.plan?.previewAlias, digitRepoPass1.plan?.previewAlias);
+
+    const longAlias = resolvePreviewAlias({
+      rawAlias: "very-long-feature-branch-preview-name-for-monorepo-workspace",
+      repository: "acme/extremely-long-repository-name-here",
+      targetNumber: 123,
+      commitSha: sampleSha,
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+    });
+    assert.equal(longAlias.error, null);
+    assert.ok(longAlias.value.length + 1 + DEFAULT_PRIVATE_PREVIEW_PROJECT.length <= 63);
+    assert.match(longAlias.value, /^[a-z][a-z0-9-]*-[0-9a-f]{4}-[0-9a-f]{8}$/u);
+    const longAliasRoundTrip = resolvePreviewAlias({
+      rawAlias: longAlias.value,
+      repository: "acme/extremely-long-repository-name-here",
+      targetNumber: 123,
+      commitSha: sampleSha,
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+    });
+    assert.equal(longAliasRoundTrip.value, longAlias.value);
+
+    assert.equal(validatePreviewInput({ buildDir: "../outside", commitSha: sampleSha }).ok, false);
+    assert.equal(validatePreviewInput({ buildDir: ".", commitSha: sampleSha }).ok, false);
+    assert.equal(validatePreviewInput({ buildDir: "", commitSha: sampleSha }).ok, false);
+    assert.equal(validatePreviewInput({ buildDir: "/", commitSha: sampleSha }).ok, false);
+    assert.equal(validatePreviewInput({ buildDir: "///", commitSha: sampleSha }).ok, false);
     assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "dist",
-        branchName: maxLenPrefixed.plan?.branchName,
-        commitSha: sampleSha,
-      }).ok,
-      true,
-    );
-    assert.equal(
-      formatPreviewProjectKeyMarker("cloudflare-pages", "demo"),
-      "<!-- automation-preview-key:cloudflare-pages/demo -->",
-    );
-    assert.equal(
-      validatePreviewInput({
-        projectName: "Bad_Project!",
-        buildDir: "dist",
-        commitSha: sampleSha,
-      }).ok,
+      validatePreviewInput({ buildDir: ".git/objects", commitSha: sampleSha }).ok,
       false,
     );
     assert.equal(
-      validatePreviewInput({
-        projectName: "demo",
-        buildDir: "dist",
-        commitSha: "not-a-sha",
-      }).ok,
+      validatePreviewInput({ projectName: "Bad_Project!", commitSha: sampleSha }).ok,
       false,
     );
+    assert.equal(validatePreviewInput({ commitSha: "not-a-sha" }).ok, false);
+    assert.equal(validatePreviewInput({ targetNumber: "0", commitSha: sampleSha }).ok, false);
   });
 
-  it("resolves registered providers and reports skipped-unconfigured when secrets are absent", () => {
-    assert.ok(listPreviewProviders().some((p) => p.id === "cloudflare-pages"));
-    const provider = resolvePreviewProvider("cloudflare-pages");
+  it("resolves cloudflare-workers-assets and reports skipped-unconfigured when secrets are absent", () => {
+    assert.ok(listPreviewProviders().some((p) => p.id === "cloudflare-workers-assets"));
+    const provider = resolvePreviewProvider("cloudflare-workers-assets");
     assert.ok(provider);
+    assert.equal(resolvePreviewProvider("cloudflare-pages"), null);
     assert.equal(resolvePreviewProvider("unknown-provider"), null);
 
-    const unconfigured = evaluateProviderReadiness(provider, new Set(["CLOUDFLARE_ACCOUNT_ID"]));
+    const unconfigured = evaluateProviderReadiness(
+      provider,
+      new Set(["PREVIEW_DEPLOY_ACCOUNT_ID"]),
+    );
     assert.equal(unconfigured.ready, false);
     assert.equal(unconfigured.outcome, "skipped-unconfigured");
-    assert.deepEqual(unconfigured.missingCredentials, ["CLOUDFLARE_API_TOKEN"]);
+    assert.deepEqual(unconfigured.missingCredentials, ["PREVIEW_DEPLOY_TOKEN"]);
 
     const ready = evaluateProviderReadiness(
       provider,
-      new Set(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]),
+      new Set(["PREVIEW_DEPLOY_TOKEN", "PREVIEW_DEPLOY_ACCOUNT_ID"]),
     );
     assert.equal(ready.ready, true);
     assert.equal(ready.outcome, "ready");
@@ -163,41 +152,58 @@ describe("preview-deploy capability seam", () => {
       missingCredentials: unconfigured.missingCredentials,
     });
     assert.match(summary, /skipped-unconfigured/u);
-    assert.match(summary, /CLOUDFLARE_API_TOKEN/u);
+    assert.match(summary, /PREVIEW_DEPLOY_TOKEN/u);
   });
 
-  it("validates HTTPS preview URLs against provider host suffixes and round-trips canonical markers", () => {
-    const validUrl = validatePreviewUrl("https://abc123.demo-app.pages.dev/", [".pages.dev"]);
+  it("enforces 4+ DNS labels on workers.dev URLs and round-trips canonical markers", () => {
+    const validUrl = validatePreviewUrl(
+      "https://demo-n42-melodic-previews-public.acctsub.workers.dev/",
+      [".workers.dev"],
+      4,
+    );
     assert.equal(validUrl.ok, true);
-    assert.equal(validUrl.url, "https://abc123.demo-app.pages.dev/");
+    assert.equal(validUrl.url, "https://demo-n42-melodic-previews-public.acctsub.workers.dev/");
 
-    assert.equal(validatePreviewUrl("http://abc.pages.dev", [".pages.dev"]).ok, false);
-    assert.equal(validatePreviewUrl("https://user:pass@abc.pages.dev", [".pages.dev"]).ok, false);
-    assert.equal(validatePreviewUrl("https://pages.dev", [".pages.dev"]).ok, false);
-    assert.equal(validatePreviewUrl("https://evil.example.com", [".pages.dev"]).ok, false);
+    assert.equal(validatePreviewUrl("https://acctsub.workers.dev/", [".workers.dev"], 4).ok, false);
+    assert.equal(validatePreviewUrl("https://workers.dev/", [".workers.dev"], 4).ok, false);
+    assert.equal(validatePreviewUrl("http://a-b.sub.workers.dev/", [".workers.dev"], 4).ok, false);
+    assert.equal(
+      validatePreviewUrl("https://user:pass@a-b.sub.workers.dev/", [".workers.dev"], 4).ok,
+      false,
+    );
+    assert.equal(validatePreviewUrl("https://evil.example.com/", [".workers.dev"], 4).ok, false);
 
     const marker = formatPreviewMarker({
-      provider: "cloudflare-pages",
-      url: "https://abc123.demo-app.pages.dev/",
+      provider: "cloudflare-workers-assets",
+      url: validUrl.url,
       sha: sampleSha,
     });
     assert.equal(
       marker,
-      `<!-- automation-preview:v1 provider=cloudflare-pages url=https://abc123.demo-app.pages.dev/ sha=${sampleSha} -->`,
+      `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} -->`,
+    );
+    assert.equal(
+      formatPreviewProjectKeyMarker(
+        "cloudflare-workers-assets",
+        "melodic-previews-public",
+        "demo-n42",
+      ),
+      "<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/demo-n42 -->",
     );
 
-    const comment = renderPreviewPrComment({
-      provider: "cloudflare-pages",
-      url: "https://abc123.demo-app.pages.dev/",
+    const comment = renderPreviewComment({
+      provider: "cloudflare-workers-assets",
+      url: validUrl.url,
       sha: sampleSha,
-      projectName: "demo-app",
-      deploymentId: "dep-99",
+      projectName: "melodic-previews-public",
+      previewAlias: "demo-n42",
+      deploymentId: "ver-123",
+      runUrl: "https://github.com/acme/demo/actions/runs/99",
     });
     assert.ok(comment.startsWith(marker));
-    const parsed = parsePreviewMarker(comment, [".pages.dev"]);
-    assert.deepEqual(parsed, {
-      provider: "cloudflare-pages",
-      url: "https://abc123.demo-app.pages.dev/",
+    assert.deepEqual(parsePreviewMarker(comment, [".workers.dev"], 4), {
+      provider: "cloudflare-workers-assets",
+      url: validUrl.url,
       sha: sampleSha,
     });
   });
