@@ -29,6 +29,11 @@ export function parseMarkdownSections(
   return sections;
 }
 
+export const ACCEPTANCE_CRITERIA_HEADINGS: readonly string[] = Object.freeze([
+  "Acceptance Criteria",
+  "Done when",
+]);
+
 function normalizeSectionHeading(heading: string): string {
   return heading.trim().replaceAll(/\s+/gu, " ").toLowerCase();
 }

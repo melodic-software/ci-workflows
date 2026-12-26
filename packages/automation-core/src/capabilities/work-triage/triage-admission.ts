@@ -1,5 +1,9 @@
 import type { CapabilityTier } from "#shared/configuration/index.ts";
-import { findIssueBodySection, parseIssueBodySections } from "#shared/presentation/index.ts";
+import {
+  ACCEPTANCE_CRITERIA_HEADINGS,
+  findIssueBodySection,
+  parseIssueBodySections,
+} from "#shared/presentation/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
 export type TriageWorkType = "bug" | "feature" | "refactor" | "docs" | "chore" | "security";
@@ -28,7 +32,6 @@ const SECURITY_TERMS = ["security", "vulnerability", "secret", "cve", "auth", "t
 const BUG_TERMS = ["bug", "fix", "regression", "crash", "broken", "fail"];
 const DOCS_TERMS = ["docs", "readme", "documentation", "typo"];
 const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
-const ACCEPTANCE_CRITERIA_HEADINGS = Object.freeze(["Acceptance Criteria", "Done when"]);
 
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
