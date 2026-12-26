@@ -1,10 +1,13 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
-const { run } = require("./report.cjs");
+const { resolveOutputMode, run } = require("./report.cjs");
 
 const TITLE = "Review the release of node outside its allowed line";
 const marker = (group) => `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
@@ -18,9 +21,13 @@ const row = (over) => ({
   ...over,
 });
 
-function tracker(openIssues) {
+function tracker(openIssues, { outputMode = "issue" } = {}) {
   const { issues, comments, writes, client } = issueTracker(openIssues);
-  const report = async (outside, unfinished = []) => {
+  const outputs = {};
+  client.core.setOutput = (name, value) => {
+    outputs[name] = value;
+  };
+  const report = async (outside, unfinished = [], extraEnv = {}) => {
     writes.length = 0;
     await run({
       ...client,
@@ -28,11 +35,13 @@ function tracker(openIssues) {
         OUTSIDE_LINE: JSON.stringify(outside),
         UNFINISHED_GROUPS: JSON.stringify(unfinished),
         LABELS: "recurring",
+        OUTPUT_MODE: outputMode,
+        ...extraEnv,
       },
     });
     return [...writes];
   };
-  return { issues, comments, report };
+  return { issues, comments, outputs, report };
 }
 
 test("one issue per group names every release, its pin, the fix and what is no fix", async () => {
@@ -98,10 +107,145 @@ test("a group with a failed tool still gets its first issue", async () => {
 });
 
 test("a group whose name starts another's keeps its own issue", async () => {
-  const { report } = tracker([
+  const { report, outputs } = tracker([
     { number: 1, body: marker("node-image") },
     { number: 2, body: "An issue that somebody else wrote" },
     { number: 3, body: null },
   ]);
   assert.deepEqual(await report([row()], ["node-image"]), [["create", TITLE]]);
+  assert.equal(outputs["output-mode"], "issue");
+  assert.equal(outputs["outside-line-count"], "1");
+  assert.equal(outputs["digest-written"], "false");
+});
+
+test("default digest mode writes Markdown + JSON telemetry to GITHUB_STEP_SUMMARY with zero GitHub issue calls", async () => {
+  const summaryFile = path.join(makeTemporaryDirectory("outside-line-digest-"), "summary.md");
+  const outputs = {};
+  const throwingGithub = {
+    hook: {
+      after() {
+        throw new Error("github hook must not be called in digest mode");
+      },
+      error() {
+        throw new Error("github hook must not be called in digest mode");
+      },
+    },
+    paginate() {
+      throw new Error("github.paginate must not be called in digest mode");
+    },
+    rest: {
+      issues: {
+        listForRepo() {
+          throw new Error("listForRepo must not be called in digest mode");
+        },
+        create() {
+          throw new Error("create must not be called in digest mode");
+        },
+        createComment() {
+          throw new Error("createComment must not be called in digest mode");
+        },
+        update() {
+          throw new Error("update must not be called in digest mode");
+        },
+      },
+    },
+  };
+  const core = {
+    setOutput(name, value) {
+      outputs[name] = value;
+    },
+    warning() {},
+  };
+
+  await run({
+    github: throwingGithub,
+    context: { repo: { owner: "o", repo: "r" } },
+    core,
+    env: {
+      OUTSIDE_LINE: JSON.stringify([row(), row({ tool: "node-image", file: "Dockerfile" })]),
+      UNFINISHED_GROUPS: JSON.stringify(["node"]),
+      LABELS: "recurring",
+      GITHUB_STEP_SUMMARY: summaryFile,
+    },
+  });
+
+  assert.deepEqual(outputs, {
+    "output-mode": "digest",
+    "outside-line-count": "2",
+    "digest-written": "true",
+  });
+  const written = fs.readFileSync(summaryFile, "utf8");
+  assert.match(written, /^### Version Bump Outside-Line Digest/mu);
+  assert.match(
+    written,
+    /\| `node` \| `node` \| `24\.21\.0` \| `26\.15\.0` \| `\.node-version` \| `bumps\/policy\.yaml` \| yes \|/u,
+  );
+  assert.match(
+    written,
+    /\| `node` \| `node-image` \| `24\.21\.0` \| `26\.15\.0` \| `Dockerfile` \| `bumps\/policy\.yaml` \| yes \|/u,
+  );
+  const jsonMatch = /```json\n([\s\S]+?)\n```/u.exec(written);
+  assert.ok(jsonMatch, `expected fenced JSON telemetry in summary:\n${written}`);
+  const parsed = JSON.parse(jsonMatch[1]);
+  assert.equal(parsed.kind, "version-bump-outside-line-digest");
+  assert.equal(parsed.outputMode, "digest");
+  assert.equal(parsed.outsideLineCount, 2);
+  assert.equal(parsed.groupCount, 1);
+  assert.deepEqual(parsed.unfinishedGroups, ["node"]);
+  assert.equal(parsed.items.length, 2);
+});
+
+test("digest mode uses core.summary when available and handles empty outside-line lists", async () => {
+  const chunks = [];
+  const outputs = {};
+  const core = {
+    setOutput(name, value) {
+      outputs[name] = value;
+    },
+    summary: {
+      addRaw(text) {
+        chunks.push(text);
+        return this;
+      },
+      async write() {},
+    },
+  };
+  await run({
+    github: null,
+    context: { repo: { owner: "o", repo: "r" } },
+    core,
+    env: {
+      OUTSIDE_LINE: "[]",
+      UNFINISHED_GROUPS: "[]",
+      OUTPUT_MODE: "digest",
+    },
+  });
+  assert.deepEqual(outputs, {
+    "output-mode": "digest",
+    "outside-line-count": "0",
+    "digest-written": "true",
+  });
+  const text = chunks.join("");
+  assert.match(text, /No releases outside their allowed policy line past cooldown\./u);
+  const parsed = JSON.parse(/```json\n([\s\S]+?)\n```/u.exec(text)[1]);
+  assert.equal(parsed.outsideLineCount, 0);
+  assert.deepEqual(parsed.items, []);
+});
+
+test("invalid output-mode is rejected cleanly", async () => {
+  assert.throws(() => resolveOutputMode("email"), /Invalid output-mode "email"/u);
+  await assert.rejects(
+    () =>
+      run({
+        github: null,
+        context: { repo: { owner: "o", repo: "r" } },
+        core: { setOutput() {} },
+        env: {
+          OUTSIDE_LINE: "[]",
+          UNFINISHED_GROUPS: "[]",
+          OUTPUT_MODE: "slack",
+        },
+      }),
+    /Invalid output-mode "slack"/u,
+  );
 });

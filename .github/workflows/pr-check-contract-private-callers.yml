@@ -16,12 +16,25 @@ on:
         description: Head commit SHA or ref of the target repository pull request.
         required: true
         type: string
+      report-status:
+        description: Post a zero-leak pass/fail commit status back onto the target repository head commit SHA.
+        required: false
+        type: boolean
+        default: false
+      status-context:
+        description: Commit-status context name posted to target-repository when report-status is true.
+        required: false
+        type: string
+        default: Private Callers
     secrets:
       PRIVATE_CALLERS_TOKEN:
         description: Read-only token scoped to private caller repositories and branch rulesets.
         required: true
       PRIVATE_CALLERS_REPOSITORIES:
         description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
+        required: false
+      STATUS_TOKEN:
+        description: Optional token with commit-status write access on target-repository; defaults to PRIVATE_CALLERS_TOKEN.
         required: false
 
 permissions: {}
@@ -42,4 +55,6 @@ jobs:
           base-ref: ${{ inputs.base-ref }}
           head-ref: ${{ inputs.head-ref }}
           private-repositories: ${{ secrets.PRIVATE_CALLERS_REPOSITORIES }}
+          options-json: ${{ format('{{"report-status":{0},"status-context":{1}}}', toJSON(inputs.report-status), toJSON(inputs.status-context)) }}
           token: ${{ secrets.PRIVATE_CALLERS_TOKEN }}
+          status-token: ${{ secrets.STATUS_TOKEN }}

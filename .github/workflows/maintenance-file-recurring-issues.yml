@@ -28,6 +28,14 @@ on:
         type: string
         required: false
         default: ''
+      output-mode:
+        description: >-
+          Optional fallback output mode (`digest` or `issue`) for due recurring
+          schedule rows that omit `outputMode` (precedence: row -> schedule ->
+          this input -> `issue`).
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -73,6 +81,7 @@ jobs:
           schedule-path: ${{ inputs.schedule-path }}
           call-budget: ${{ inputs.call-budget }}
           repository: ${{ github.repository }}
+          output-mode: ${{ inputs.output-mode }}
           token: ${{ github.token }}
 
       - name: Report API budget

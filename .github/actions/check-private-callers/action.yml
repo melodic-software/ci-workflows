@@ -19,13 +19,23 @@ inputs:
     description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
     required: false
     default: ''
-  detail-file:
-    description: Optional private-runner local path to write unredacted violation details.
+  options-json:
+    description: >-
+      Optional JSON object configuring zero-leak commit-status reporting and
+      runner-local diagnostics (`report-status`: boolean default false,
+      `status-context`: string default "Private Callers", `detail-file`:
+      optional private-runner local path for unredacted details).
     required: false
-    default: ''
+    default: '{}'
   token:
     description: Token with read access to private caller repositories and their branch rulesets.
     required: true
+  status-token:
+    description: >-
+      Optional token with commit-status write access (`statuses:write`) on
+      `target-repository` when `report-status` is true; defaults to `token`.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -52,8 +62,9 @@ runs:
         HEAD_REF: ${{ inputs.head-ref }}
         CALLER_VISIBILITY: ${{ github.event.repository.visibility }}
         PRIVATE_REPOSITORIES: ${{ inputs.private-repositories }}
-        PRIVATE_CALLER_DETAIL_FILE: ${{ inputs.detail-file }}
+        PRIVATE_CALLER_OPTIONS_JSON: ${{ inputs.options-json }}
         GH_TOKEN: ${{ inputs.token }}
+        PRIVATE_CALLER_STATUS_TOKEN: ${{ inputs.status-token }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
 
     - name: Clean up target repository checkout

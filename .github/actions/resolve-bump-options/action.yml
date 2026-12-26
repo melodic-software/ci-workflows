@@ -6,8 +6,8 @@ description: >-
 inputs:
   options-json:
     description: >-
-      JSON object with the keys tools, policy, issue-labels, dry-run,
-      osslsigncode and report-failure, each of them optional.
+      JSON object with the keys tools, policy, issue-labels, output-mode,
+      dry-run, osslsigncode and report-failure, each of them optional.
     required: true
 
 outputs:
@@ -17,6 +17,9 @@ outputs:
   issue-labels:
     description: Comma-separated labels of every issue that the run opens.
     value: ${{ steps.resolve.outputs.issue-labels }}
+  output-mode:
+    description: Output mode for outside-line notifications (`digest` or `issue`, default `digest`).
+    value: ${{ steps.resolve.outputs.output-mode }}
   full-run:
     description: "`true` when the run covers every tool and is not a dry run."
     value: ${{ steps.resolve.outputs.full-run }}

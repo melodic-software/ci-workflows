@@ -106,10 +106,14 @@ test("omitted and null options leave every default to bump-versions", () => {
   assert.deepEqual(new Set(Object.values(JSON.parse(prepare))), new Set([null]));
   assert.deepEqual(rest, {
     "issue-labels": "recurring",
+    "output-mode": "digest",
     "full-run": "true",
     report: "true",
   });
-  assert.deepEqual(readOptions({ tools: null, "dry-run": null }).outputs, omitted.outputs);
+  assert.deepEqual(
+    readOptions({ tools: null, "dry-run": null, "output-mode": null }).outputs,
+    omitted.outputs,
+  );
 });
 
 test("the options reach bump-versions under its own names", () => {
@@ -119,6 +123,7 @@ test("the options reach bump-versions under its own names", () => {
     osslsigncode: true,
     policy: "tools/policy.yaml",
     "issue-labels": "dependencies, recurring",
+    "output-mode": "issue",
   });
   assert.deepEqual(JSON.parse(outputs["prepare-options"]), {
     only: "jq,uv",
@@ -127,6 +132,7 @@ test("the options reach bump-versions under its own names", () => {
     policy: "tools/policy.yaml",
   });
   assert.equal(outputs["issue-labels"], "dependencies, recurring");
+  assert.equal(outputs["output-mode"], "issue");
   assert.equal(
     step(bump, "prepare").with["options-json"],
     `\${{ steps.options.outputs.prepare-options }}`,
@@ -186,6 +192,17 @@ for (const [name, options, problem] of [
   ["an unknown key", { dry_run: true }, /unknown key "dry_run" \(known: /u],
   ["a key with a percent sign", { "50%0A": true }, /unknown key "50%250A" \(known: /u],
   ["a wrong type", { "dry-run": "true" }, /dry-run must be a boolean/u],
+  ["a wrong output-mode type", { "output-mode": true }, /output-mode must be a string/u],
+  [
+    "an unknown output-mode value",
+    { "output-mode": "email" },
+    /output-mode must be "digest" or "issue" \(got "email"\)/u,
+  ],
+  [
+    "an empty output-mode value",
+    { "output-mode": "" },
+    /output-mode must be "digest" or "issue" \(got ""\)/u,
+  ],
   ["an array", [], /it is not a JSON object/u],
   ["broken JSON", "{", /it is not valid JSON/u],
   ["no text", "", /it is not valid JSON/u],
@@ -249,6 +266,17 @@ test("issues outside the line are touched only after a full run that got through
   assert.equal(touches("true", ""), false);
   assert.equal(touches("true", "[]", true), false);
   assert.match(groups.if, /cancelled\(\)/u);
-  for (const name of ["outside-line", "unfinished-groups"])
+  for (const name of ["outside-line", "unfinished-groups", "output-mode"])
     assert.equal(groups.with[name], `\${{ needs.bump.outputs.${name} }}`);
+});
+
+test("output-mode applies only to report-outside-line while broken-run failure alerts always remain issues", () => {
+  const failureStep = step(report, FAILURE_STEP);
+  const groupsStep = step(report, GROUPS_STEP);
+  assert.equal(failureStep.uses, "$/.github/actions/report-failure-issue");
+  assert.equal(Object.hasOwn(failureStep.with ?? {}, "output-mode"), false);
+  assert.equal(groupsStep.uses, "$/.github/actions/report-outside-line");
+  assert.equal(groupsStep.with["output-mode"], `\${{ needs.bump.outputs.output-mode }}`);
+  assert.equal(readOptions({ "output-mode": "digest" }).outputs.report, "true");
+  assert.equal(readOptions({ "output-mode": "issue" }).outputs["output-mode"], "issue");
 });
