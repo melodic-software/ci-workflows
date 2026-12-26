@@ -625,10 +625,17 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
   };
 
   try {
-    const registry = createHarnessRegistry({ "custom-harness": fakeDriver });
-    assert.equal(registry.hasDriver("custom-harness"), true);
+    assert.throws(
+      () => createHarnessRegistry({ "mismatched-alias": fakeDriver }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "HARNESS_KEY_MISMATCH",
+    );
+
+    const registry = createHarnessRegistry({ "claude-code": fakeDriver });
+    assert.equal(registry.hasDriver("claude-code"), true);
+    assert.equal(registry.hasDriver("anthropic"), true);
     assert.equal(registry.hasDriver("missing-harness"), false);
-    assert.equal(registry.getDriver("custom-harness"), fakeDriver);
+    assert.equal(registry.getDriver("claude-code"), fakeDriver);
     assert.deepEqual(registry.listDrivers(), [fakeDriver]);
     assert.throws(
       () => registry.getDriver("missing-harness"),
@@ -653,8 +660,8 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     const report = await pipeline.run({
       runId: "di-test-1",
       stage: "work-implementation",
-      harness: "custom-harness",
-      provider: "custom-provider",
+      harness: "claude-code",
+      provider: "anthropic",
       routing: {
         workType: "coding",
         capabilityTier: "balanced",
@@ -667,6 +674,7 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     assert.equal(preparedCount, 1);
     assert.equal(cleanedUp, true);
     assert.equal(report.prepared.command, "custom-agent");
+    assert.equal(report.runResult.harness, "claude-code");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

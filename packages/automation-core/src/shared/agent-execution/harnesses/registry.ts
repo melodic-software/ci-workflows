@@ -24,7 +24,15 @@ export function createHarnessRegistry(
 ): HarnessRegistry {
   const byKey = new Map<string, HarnessDriver>();
   for (const [key, driver] of Object.entries(drivers)) {
-    byKey.set(key.trim().toLowerCase(), driver);
+    const normalizedKey = key.trim().toLowerCase();
+    const normalizedDriverId = driver.id.trim().toLowerCase();
+    if (normalizedKey !== normalizedDriverId) {
+      throw new SecurityGuardError(
+        "HARNESS_KEY_MISMATCH",
+        `harness registry key "${key}" must match driver.id "${driver.id}"`,
+      );
+    }
+    byKey.set(normalizedKey, driver);
   }
 
   const resolveKey = (harnessOrProvider: string): HarnessDriver | undefined => {
