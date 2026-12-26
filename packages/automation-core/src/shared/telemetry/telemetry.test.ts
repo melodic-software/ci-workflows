@@ -520,4 +520,12 @@ test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets,
   });
   assert.equal(attrs["automation.harness_problems_count"], 7);
   assert.deepEqual(JSON.parse(String(attrs["automation.harness_problems"])), [...cleaned]);
+
+  const colonAndHostCleaned = sanitizeTelemetryHarnessProblems([
+    "error:/opt/actions-runner/_work/app failed on build.corp.local",
+    "PATH=/usr/local/bin:/home/<user>/bin db.prod.internal:5432",
+  ]);
+  assert.ok(colonAndHostCleaned);
+  assert.equal(colonAndHostCleaned[0], "error:[REDACTED_PATH] failed on [REDACTED_HOST]");
+  assert.equal(colonAndHostCleaned[1], "PATH=[REDACTED_PATH]:[REDACTED_PATH] [REDACTED_HOST]");
 });

@@ -1,7 +1,7 @@
 import zlib from "node:zlib";
 
 export const MAX_ARTIFACT_ZIP_BYTES = 5 * 1024 * 1024;
-export const MAX_OTEL_ENTRY_BYTES = 256 * 1024;
+const MAX_OTEL_ENTRY_BYTES = 256 * 1024;
 const MAX_ZIP_ENTRIES = 32;
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CD_SIG = 0x02014b50;

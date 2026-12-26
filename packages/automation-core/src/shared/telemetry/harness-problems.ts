@@ -11,7 +11,9 @@ const URL_RE = /\b(?:https?|ftp|s3|ssh|file):\/\/[^\s"'`<>()[\]]+/giu;
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/gu;
 const WIN_DRIVE_PATH_RE = /\b[A-Za-z]:(?:\\+|\/)[^\s"'`<>|)]+/gu;
 const UNC_PATH_RE = /(?:^|(?<=[\s"'`(=]))\\\\[^\s"'`<>|)]+/gu;
-const POSIX_ABS_PATH_RE = /(?<![A-Za-z0-9_:/-])\/[A-Za-z0-9._~<>+-]+\/[^\s"'`,;:|)]+/gu;
+const POSIX_ABS_PATH_RE = /(?<![A-Za-z0-9_/-])\/[A-Za-z0-9._~<>+-]+\/[^\s"'`,;:|)]+/gu;
+const INTERNAL_HOST_RE =
+  /\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:local|internal|corp|lan)(?::\d{1,5})?\b/giu;
 const IPV4_RE =
   /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?(?![\w.])/gu;
 const IPV6_BRACKET_RE = /\[[0-9a-fA-F:]{2,39}\](?::\d{1,5})?/gu;
@@ -75,7 +77,8 @@ function scrubPrivateTelemetryDetails(text: string): string {
     .replace(IPV6_BRACKET_RE, "[REDACTED_IP]")
     .replace(IPV4_RE, "[REDACTED_IP]")
     .replace(IPV6_BARE_RE, "[REDACTED_IP]")
-    .replace(POSIX_ABS_PATH_RE, "[REDACTED_PATH]");
+    .replace(POSIX_ABS_PATH_RE, "[REDACTED_PATH]")
+    .replace(INTERNAL_HOST_RE, "[REDACTED_HOST]");
   return restorePreservedUrls(scrubbed, preserved);
 }
 

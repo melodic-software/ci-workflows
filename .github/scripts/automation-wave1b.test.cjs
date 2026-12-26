@@ -753,8 +753,119 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
   assert.deepEqual(doc.otelEnrichment, {
     eligibleRuns: 2,
     enrichedRuns: 2,
+    expiredOrMissingRuns: 0,
     downloadedArtifacts: 3,
     capHit: false,
   });
-  assert.ok(infos.some((m) => /OTel enrichment covered 2\/2 eligible AI run/u.test(m)));
+  assert.ok(
+    infos.some((m) =>
+      /OTel enrichment covered 2\/2 eligible AI run\(s\) \(3 artifact\(s\), expiredOrMissing=0, capHit=false\)/u.test(
+        m,
+      ),
+    ),
+  );
+});
+
+test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run without truncating and counts expired runs", async () => {
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-otel-partitioned-");
+  const telemetryPayload = path.join(tmpDir, "telemetry.json");
+  const legZip = zipOf(
+    "lifecycle-event.v1.jsonl",
+    `${JSON.stringify({
+      schemaVersion: 1,
+      eventType: "stage.completed",
+      stage: "code-review",
+      status: "completed",
+      dispatchMetadata: {
+        costUsd: 0.1,
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 500 },
+      },
+    })}\n`,
+    0,
+  );
+  const partitionedArtifacts = Array.from({ length: 25 }, (_, i) => ({
+    id: 1000 + i,
+    name: `automation-otel-code-review-p${String(i + 1).padStart(2, "0")}-1`,
+    expired: false,
+    created_at: "2026-12-13T10:02:00Z",
+    workflow_run: { id: 301 },
+  }));
+  const infos = [];
+
+  await telemetryOps.collectTelemetryRuns({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 300,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/old-expired",
+                  head_sha: "aaaa0000",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-03T10:00:00Z",
+                  updated_at: "2026-12-03T10:04:00Z",
+                },
+                {
+                  id: 301,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/large-pr",
+                  head_sha: "bbbb0000",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:00:00Z",
+                  updated_at: "2026-12-13T10:04:00Z",
+                },
+              ],
+            },
+          }),
+          listArtifactsForRepo: async () => ({
+            data: {
+              artifacts: [
+                ...partitionedArtifacts,
+                {
+                  id: 999,
+                  name: "automation-otel-code-review-p01-1",
+                  expired: true,
+                  created_at: "2026-12-03T10:02:00Z",
+                  workflow_run: { id: 300 },
+                },
+              ],
+            },
+          }),
+          downloadArtifact: async () => ({ data: legZip }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: repoContext({ runId: 100 }),
+    core: { setOutput: () => {}, info: (msg) => infos.push(msg) },
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    now,
+  });
+
+  const doc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
+  const largeRun = doc.samples.find((s) => s.runId === "301");
+  assert.equal(largeRun.costUsd, 2.5);
+  assert.equal(largeRun.inputTokens, 2500);
+  assert.equal(largeRun.outputTokens, 500);
+  assert.equal(largeRun.cacheReadTokens, 12500);
+  assert.deepEqual(doc.otelEnrichment, {
+    eligibleRuns: 2,
+    enrichedRuns: 1,
+    expiredOrMissingRuns: 1,
+    downloadedArtifacts: 25,
+    capHit: false,
+  });
+  assert.ok(infos.some((m) => /expiredOrMissing=1, capHit=false/u.test(m)));
 });

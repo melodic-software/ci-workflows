@@ -26,13 +26,6 @@ import {
 import { sanitizeHarnessProblems } from "./harness-problems.ts";
 import { deriveTraceContext, toNonNegativeInt } from "./otel-telemetry.ts";
 
-export {
-  MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
-  MAX_TELEMETRY_HARNESS_PROBLEMS,
-  sanitizeHarnessProblems,
-  sanitizeTelemetryHarnessProblems,
-} from "./harness-problems.ts";
-
 export interface BuildRunResultInput {
   readonly runId: string;
   readonly runAttempt?: number | undefined;

@@ -7,7 +7,7 @@ const PAGE_SIZE = 100;
 const MAX_ARTIFACT_PAGES = 5;
 const MAX_OTEL_RUNS = 50;
 const MAX_OTEL_ARTIFACTS = 75;
-const MAX_ARTIFACTS_PER_RUN = 20;
+const MAX_ARTIFACTS_PER_RUN = 64;
 const OTEL_ARTIFACT_PREFIX = "automation-otel-";
 const NON_LLM_OTEL_ARTIFACT_PREFIXES = ["automation-otel-review-", "automation-otel-telemetry-"];
 
@@ -131,7 +131,7 @@ function extractLifecycleUsage(records) {
   return found ? totals : null;
 }
 
-export function extractUsageFromOtelArchive(raw) {
+function extractUsageFromOtelArchive(raw) {
   const entries = extractZipJsonlEntries(raw);
   if (entries.length === 0) return emptyUsage();
   const lifecycleEntries = entries.filter((e) =>
@@ -188,7 +188,7 @@ function collectPageArtifactsByRun(batch, eligibleRunIds, windowStartMs, byRun) 
     const runId = String(art?.workflow_run?.id ?? "");
     if (!eligibleRunIds.has(runId) || !isEligibleOtelArtifact(art)) continue;
     const list = byRun.get(runId) ?? [];
-    if (list.length < MAX_ARTIFACTS_PER_RUN) list.push(art);
+    list.push(art);
     byRun.set(runId, list);
   }
   return reachedOlder;
@@ -197,10 +197,18 @@ function collectPageArtifactsByRun(batch, eligibleRunIds, windowStartMs, byRun) 
 function selectWholeRunsUnderCap(orderedRunIds, artifactsByRun) {
   const selected = [];
   let capHit = false;
+  let expiredOrMissingRuns = 0;
   for (const runId of orderedRunIds) {
     const runArtifacts = artifactsByRun.get(runId);
-    if (!runArtifacts || runArtifacts.length === 0) continue;
-    if (selected.length >= MAX_OTEL_ARTIFACTS) {
+    if (!runArtifacts || runArtifacts.length === 0) {
+      expiredOrMissingRuns += 1;
+      continue;
+    }
+    if (runArtifacts.length > MAX_ARTIFACTS_PER_RUN) {
+      capHit = true;
+      continue;
+    }
+    if (selected.length > 0 && selected.length + runArtifacts.length > MAX_OTEL_ARTIFACTS) {
       capHit = true;
       break;
     }
@@ -208,7 +216,7 @@ function selectWholeRunsUnderCap(orderedRunIds, artifactsByRun) {
       selected.push({ runId, artifact });
     }
   }
-  return { targets: selected, capHit };
+  return { targets: selected, capHit, expiredOrMissingRuns };
 }
 
 async function listMatchingArtifactsViaRepo({
@@ -246,8 +254,11 @@ async function listMatchingArtifactsViaRepo({
       `Could not list repo artifacts for OTel telemetry enrichment: ${err?.message || err}`,
     );
   }
-  const { targets, capHit } = selectWholeRunsUnderCap(orderedRunIds, artifactsByRun);
-  return { targets, capHit: capHit || pageCapHit };
+  const { targets, capHit, expiredOrMissingRuns } = selectWholeRunsUnderCap(
+    orderedRunIds,
+    artifactsByRun,
+  );
+  return { targets, capHit: capHit || pageCapHit, expiredOrMissingRuns };
 }
 
 async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRuns }) {
@@ -255,11 +266,8 @@ async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRun
   const boundedRuns = reversed.slice(0, MAX_OTEL_RUNS);
   const targets = [];
   let capHit = reversed.length > MAX_OTEL_RUNS;
+  let expiredOrMissingRuns = 0;
   for (const run of boundedRuns) {
-    if (targets.length >= MAX_OTEL_ARTIFACTS) {
-      capHit = true;
-      break;
-    }
     try {
       const res = await withBoundedRetry(() =>
         github.rest.actions.listWorkflowRunArtifacts({
@@ -268,9 +276,19 @@ async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRun
           per_page: PAGE_SIZE,
         }),
       );
-      const eligible = (res?.data?.artifacts || [])
-        .filter(isEligibleOtelArtifact)
-        .slice(0, MAX_ARTIFACTS_PER_RUN);
+      const eligible = (res?.data?.artifacts || []).filter(isEligibleOtelArtifact);
+      if (eligible.length === 0) {
+        expiredOrMissingRuns += 1;
+        continue;
+      }
+      if (eligible.length > MAX_ARTIFACTS_PER_RUN) {
+        capHit = true;
+        continue;
+      }
+      if (targets.length > 0 && targets.length + eligible.length > MAX_OTEL_ARTIFACTS) {
+        capHit = true;
+        break;
+      }
       for (const artifact of eligible) {
         targets.push({ runId: String(run.id), artifact });
       }
@@ -278,7 +296,7 @@ async function listMatchingArtifactsViaRuns({ github, context, core, eligibleRun
       core?.info?.(`Could not list artifacts for run ${run.id}: ${err?.message || err}`);
     }
   }
-  return { targets, capHit };
+  return { targets, capHit, expiredOrMissingRuns };
 }
 
 export async function collectOtelMetricsByRunId({
@@ -292,6 +310,7 @@ export async function collectOtelMetricsByRunId({
   const stats = {
     eligibleRuns: eligibleRuns.length,
     enrichedRuns: 0,
+    expiredOrMissingRuns: 0,
     downloadedArtifacts: 0,
     capHit: false,
   };
@@ -302,10 +321,11 @@ export async function collectOtelMetricsByRunId({
   const hasRunList = typeof github?.rest?.actions?.listWorkflowRunArtifacts === "function";
   if (!hasRepoList && !hasRunList) return { byRunId, stats };
 
-  const { targets, capHit } = hasRepoList
+  const { targets, capHit, expiredOrMissingRuns } = hasRepoList
     ? await listMatchingArtifactsViaRepo({ github, context, core, eligibleRuns, windowStartMs })
     : await listMatchingArtifactsViaRuns({ github, context, core, eligibleRuns });
   stats.capHit = capHit;
+  stats.expiredOrMissingRuns = expiredOrMissingRuns;
 
   for (const { runId, artifact } of targets) {
     try {
@@ -328,7 +348,7 @@ export async function collectOtelMetricsByRunId({
   }
   stats.enrichedRuns = byRunId.size;
   core?.info?.(
-    `OTel enrichment covered ${stats.enrichedRuns}/${stats.eligibleRuns} eligible AI run(s) (${stats.downloadedArtifacts} artifact(s), capHit=${stats.capHit}).`,
+    `OTel enrichment covered ${stats.enrichedRuns}/${stats.eligibleRuns} eligible AI run(s) (${stats.downloadedArtifacts} artifact(s), expiredOrMissing=${stats.expiredOrMissingRuns}, capHit=${stats.capHit}).`,
   );
   return { byRunId, stats };
 }
