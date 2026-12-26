@@ -9,7 +9,7 @@ const { now, repoContext, silentCore } = require("./automation-wave1b-fixtures.c
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
-test("telemetry:collect-runs excludes skipped unblock runs from rework and enriches AI runs from OTel artifacts", async () => {
+test("telemetry:collect-runs excludes skipped unblock runs from rework and enriches AI runs via per-run OTel artifacts", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-otel-enrich-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
@@ -65,6 +65,26 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
   const { extractZipJsonlEntries } = await import("./automation-telemetry-otel.mjs");
   assert.deepEqual(extractZipJsonlEntries(spoofedOversizedStoredZip), []);
 
+  const artifactsByRun = new Map([
+    [
+      203,
+      [
+        { id: 901, name: "automation-otel-code-review-p01-1", expired: false },
+        { id: 901, name: "automation-otel-code-review-p01-1", expired: false },
+        { id: 902, name: "automation-otel-security-review-p01-1", expired: false },
+        { id: 906, name: "automation-otel-review-42-203-1", expired: false },
+      ],
+    ],
+    [
+      202,
+      [
+        { id: 903, name: "automation-otel-pull-request-unblocking-p01-1", expired: false },
+        { id: 904, name: "automation-otel-expired-1", expired: true },
+      ],
+    ],
+    [206, [{ id: 905, name: "automation-otel-download-error-1", expired: false }]],
+    [204, [{ id: 907, name: "automation-otel-code-review-fork-1", expired: false }]],
+  ]);
   const artifactDataById = new Map([
     [901, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n${lifecycleEventA}\n`, 8)],
     [902, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventB}\n`, 0)],
@@ -72,6 +92,7 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
     [906, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n`, 0)],
     [907, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n`, 0)],
   ]);
+  const listedRunIds = [];
   const downloadedIds = [];
   const infos = [];
 
@@ -161,61 +182,11 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
               ],
             },
           }),
-          listArtifactsForRepo: async () => ({
-            data: {
-              artifacts: [
-                {
-                  id: 901,
-                  name: "automation-otel-code-review-p01-1",
-                  expired: false,
-                  created_at: "2026-12-13T10:02:00Z",
-                  workflow_run: { id: 203 },
-                },
-                {
-                  id: 902,
-                  name: "automation-otel-security-review-p01-1",
-                  expired: false,
-                  created_at: "2026-12-13T10:03:00Z",
-                  workflow_run: { id: 203 },
-                },
-                {
-                  id: 903,
-                  name: "automation-otel-pull-request-unblocking-p01-1",
-                  expired: false,
-                  created_at: "2026-12-13T09:57:00Z",
-                  workflow_run: { id: 202 },
-                },
-                {
-                  id: 904,
-                  name: "automation-otel-expired-1",
-                  expired: true,
-                  created_at: "2026-12-13T09:57:00Z",
-                  workflow_run: { id: 202 },
-                },
-                {
-                  id: 905,
-                  name: "automation-otel-download-error-1",
-                  expired: false,
-                  created_at: "2026-12-13T10:09:30Z",
-                  workflow_run: { id: 206 },
-                },
-                {
-                  id: 906,
-                  name: "automation-otel-review-42-203-1",
-                  expired: false,
-                  created_at: "2026-12-13T10:04:00Z",
-                  workflow_run: { id: 203 },
-                },
-                {
-                  id: 907,
-                  name: "automation-otel-code-review-fork-1",
-                  expired: false,
-                  created_at: "2026-12-13T10:06:00Z",
-                  workflow_run: { id: 204 },
-                },
-              ],
-            },
-          }),
+          listWorkflowRunArtifacts: async ({ run_id }) => {
+            listedRunIds.push(run_id);
+            const list = artifactsByRun.get(run_id) || [];
+            return { data: { total_count: list.length, artifacts: list } };
+          },
           downloadArtifact: async ({ artifact_id }) => {
             downloadedIds.push(artifact_id);
             if (artifact_id === 905) throw new Error("artifact temporarily unavailable");
@@ -256,8 +227,14 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
   assert.equal(forkRun.costUsd, 0);
   assert.equal(missingHeadRepoRun.costUsd, 0);
   assert.equal(failedDownloadRun.costUsd, 0);
+  assert.equal(listedRunIds.includes(204), false, "never lists artifacts for fork runs");
+  assert.equal(listedRunIds.includes(205), false, "never lists artifacts without head_repository");
   assert.equal(downloadedIds.includes(906), false, "skips verdict-only automation-otel-review-*");
-  assert.equal(downloadedIds.includes(907), false, "rejects fork PR OTel artifacts");
+  assert.equal(
+    downloadedIds.filter((id) => id === 901).length,
+    1,
+    "deduplicates repeated artifact IDs",
+  );
   assert.deepEqual(doc.otelEnrichment, {
     eligibleRuns: 3,
     enrichedRuns: 2,
@@ -299,8 +276,6 @@ test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run witho
     id: 1000 + i,
     name: `automation-otel-code-review-p${String(i + 1).padStart(2, "0")}-1`,
     expired: false,
-    created_at: "2026-12-13T10:02:00Z",
-    workflow_run: { id: 301 },
   }));
   const infos = [];
 
@@ -340,20 +315,17 @@ test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run witho
               ],
             },
           }),
-          listArtifactsForRepo: async () => ({
-            data: {
-              artifacts: [
-                ...partitionedArtifacts,
-                {
-                  id: 999,
-                  name: "automation-otel-code-review-p01-1",
-                  expired: true,
-                  created_at: "2026-12-03T10:02:00Z",
-                  workflow_run: { id: 300 },
+          listWorkflowRunArtifacts: async ({ run_id }) =>
+            run_id === 301
+              ? { data: { total_count: 25, artifacts: partitionedArtifacts } }
+              : {
+                  data: {
+                    total_count: 1,
+                    artifacts: [
+                      { id: 999, name: "automation-otel-code-review-p01-1", expired: true },
+                    ],
+                  },
                 },
-              ],
-            },
-          }),
           downloadArtifact: async () => ({ data: legZip }),
         },
         pulls: { list: async () => ({ data: [] }) },
@@ -386,9 +358,9 @@ test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run witho
   );
 });
 
-test("telemetry:collect-runs drops page-boundary runs on listing error and counts unlistedRuns", async () => {
+test("telemetry:collect-runs skips paginated >100-artifact runs and listing errors cleanly without partial totals", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-otel-boundary-");
+  const tmpDir = makeTemporaryDirectory("wave1b-otel-capped-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   const legZip = zipOf(
     "lifecycle-event.v1.jsonl",
@@ -404,29 +376,6 @@ test("telemetry:collect-runs drops page-boundary runs on listing error and count
     })}\n`,
     0,
   );
-  const page1Artifacts = [
-    {
-      id: 2001,
-      name: "automation-otel-code-review-p01-1",
-      expired: false,
-      created_at: "2026-12-13T10:10:00Z",
-      workflow_run: { id: 402 },
-    },
-    ...Array.from({ length: 98 }, (_, i) => ({
-      id: 2100 + i,
-      name: `unrelated-artifact-${i}`,
-      expired: false,
-      created_at: "2026-12-13T10:05:00Z",
-      workflow_run: { id: 999 },
-    })),
-    {
-      id: 2002,
-      name: "automation-otel-code-review-p01-1",
-      expired: false,
-      created_at: "2026-12-13T10:01:00Z",
-      workflow_run: { id: 401 },
-    },
-  ];
 
   await telemetryOps.collectTelemetryRuns({
     github: {
@@ -438,7 +387,7 @@ test("telemetry:collect-runs drops page-boundary runs on listing error and count
                 {
                   id: 401,
                   path: ".github/workflows/on-pull-request-review.yml",
-                  head_branch: "feat/boundary",
+                  head_branch: "feat/paginated-over-100",
                   head_sha: "aaaa1111",
                   event: "pull_request",
                   head_repository: { full_name: "melodic-software/ci-workflows" },
@@ -451,8 +400,21 @@ test("telemetry:collect-runs drops page-boundary runs on listing error and count
                 {
                   id: 402,
                   path: ".github/workflows/on-pull-request-review.yml",
-                  head_branch: "feat/complete",
+                  head_branch: "feat/list-error",
                   head_sha: "bbbb2222",
+                  event: "pull_request",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:05:00Z",
+                  updated_at: "2026-12-13T10:07:00Z",
+                },
+                {
+                  id: 403,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/complete",
+                  head_sha: "cccc3333",
                   event: "pull_request",
                   head_repository: { full_name: "melodic-software/ci-workflows" },
                   status: "completed",
@@ -464,9 +426,28 @@ test("telemetry:collect-runs drops page-boundary runs on listing error and count
               ],
             },
           }),
-          listArtifactsForRepo: async ({ page }) => {
-            if (page === 1) return { data: { artifacts: page1Artifacts } };
-            throw new Error("transient API outage on page 2");
+          listWorkflowRunArtifacts: async ({ run_id }) => {
+            if (run_id === 401) {
+              return {
+                data: {
+                  total_count: 105,
+                  artifacts: [
+                    { id: 2001, name: "automation-otel-code-review-p01-1", expired: false },
+                  ],
+                },
+              };
+            }
+            if (run_id === 402) {
+              throw new Error("transient API outage");
+            }
+            return {
+              data: {
+                total_count: 1,
+                artifacts: [
+                  { id: 2002, name: "automation-otel-code-review-p01-1", expired: false },
+                ],
+              },
+            };
           },
           downloadArtifact: async () => ({ data: legZip }),
         },
@@ -480,18 +461,17 @@ test("telemetry:collect-runs drops page-boundary runs on listing error and count
   });
 
   const doc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
-  const boundaryRun = doc.samples.find((s) => s.runId === "401");
-  const completeRun = doc.samples.find((s) => s.runId === "402");
-  assert.equal(boundaryRun.costUsd, 0);
-  assert.equal(completeRun.costUsd, 0.5);
+  assert.equal(doc.samples.find((s) => s.runId === "401").costUsd, 0);
+  assert.equal(doc.samples.find((s) => s.runId === "402").costUsd, 0);
+  assert.equal(doc.samples.find((s) => s.runId === "403").costUsd, 0.5);
   assert.deepEqual(doc.otelEnrichment, {
-    eligibleRuns: 2,
+    eligibleRuns: 3,
     enrichedRuns: 1,
     expiredOrMissingRuns: 0,
-    unlistedRuns: 1,
+    unlistedRuns: 2,
     partialOrFailedRuns: 0,
     listingError: true,
     downloadedArtifacts: 1,
-    capHit: false,
+    capHit: true,
   });
 });

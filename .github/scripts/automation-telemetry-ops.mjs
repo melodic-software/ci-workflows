@@ -307,7 +307,6 @@ export async function collectTelemetryRuns({
     context,
     core,
     eligibleRuns: eligibleAiRuns,
-    windowStartMs,
   });
   const runSamples = buildWorkflowRunSamples({
     completedRuns,
