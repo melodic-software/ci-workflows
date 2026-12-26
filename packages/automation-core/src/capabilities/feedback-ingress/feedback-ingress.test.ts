@@ -791,5 +791,51 @@ describe("feedback-ingress capability slice", () => {
     });
     assert.equal(localRes.sink, "local-jsonl");
     assert.match(fsPort.appended.get("/tmp/feedback/feedback.jsonl") ?? "", /"id":"fb-local-1"/u);
+
+    const truncatedSink = new GitHubIssueSink({
+      repository: "acme/demo",
+      token: "ghs_test",
+      fetchImpl: async () => new Response("truncated-not-json", { status: 201 }),
+    });
+    const truncatedRes = await truncatedSink.persist({
+      schemaVersion: 1,
+      id: "fb-trunc-1",
+      submittedAt: new Date(nowMs).toISOString(),
+      actor: "reviewer-1",
+      authMethod: "hmac-invite",
+      repository: "acme/demo",
+      targetNumber: null,
+      category: "bug",
+      decision: null,
+      message: "Truncated 201 body should still succeed",
+      pagePath: "/",
+      viewport: "",
+      pins: [],
+      attachments: [],
+      redactionCount: 0,
+    });
+    assert.equal(truncatedRes.sink, "github-issue");
+    assert.equal(truncatedRes.location, "https://api.github.com/repos/acme/demo/issues");
+
+    let kvCallCount = 0;
+    const hungKv = {
+      get: async () => {
+        kvCallCount += 1;
+        if (kvCallCount === 1) {
+          return await new Promise<string | null>(() => {});
+        }
+        return "0";
+      },
+      put: async () => {},
+    };
+    const boundedLimiter = createKvRateLimiter({
+      kv: hungKv,
+      maxRequests: 5,
+      windowMs: 60_000,
+      queueTimeoutMs: 25,
+    });
+    void boundedLimiter.checkAndConsume("user-hung", nowMs);
+    const unblockedDecision = await boundedLimiter.checkAndConsume("user-hung", nowMs);
+    assert.equal(unblockedDecision.allowed, true);
   });
 });

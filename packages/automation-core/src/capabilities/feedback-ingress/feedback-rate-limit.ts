@@ -47,14 +47,32 @@ export function createMemoryRateLimiter(config: RateLimiterConfig = {}): Feedbac
   };
 }
 
+const DEFAULT_QUEUE_TIMEOUT_MS = 2_000;
+
 export interface KvRateLimiterConfig extends RateLimiterConfig {
   readonly kv: KvNamespacePort;
   readonly keyPrefix?: string | undefined;
+  readonly queueTimeoutMs?: number | undefined;
+}
+
+function waitWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    promise.then(done, done);
+  });
 }
 
 export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLimiter {
   const maxRequests = Math.max(1, config.maxRequests ?? FEEDBACK_LIMITS.defaultRateLimitPerWindow);
   const windowMs = Math.max(1_000, config.windowMs ?? FEEDBACK_LIMITS.defaultRateLimitWindowMs);
+  const queueTimeoutMs = Math.max(10, config.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS);
   const prefix = (config.keyPrefix ?? "feedback-rl").trim() || "feedback-rl";
   const inFlight = new Map<string, Promise<unknown>>();
 
@@ -89,11 +107,10 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
 
   return {
     checkAndConsume(identityKey: string, nowMs: number): Promise<FeedbackRateLimitDecision> {
-      const prior = inFlight.get(identityKey) ?? Promise.resolve();
-      const nextRun = prior.then(
-        () => consumeSerialized(identityKey, nowMs),
-        () => consumeSerialized(identityKey, nowMs),
-      );
+      const prior = inFlight.get(identityKey);
+      const ready =
+        prior === undefined ? Promise.resolve() : waitWithTimeout(prior, queueTimeoutMs);
+      const nextRun = ready.then(() => consumeSerialized(identityKey, nowMs));
       const release = () => {
         if (inFlight.get(identityKey) === cleanup) {
           inFlight.delete(identityKey);

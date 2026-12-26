@@ -16,7 +16,7 @@ const OVERLAY_CSS = [
   ":host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc}",
   ".fb-pill{position:fixed;right:16px;bottom:16px;z-index:99991;background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.35)}",
   ".fb-canvas,.fb-pins{position:fixed;inset:0;z-index:99990;width:100vw;height:100vh;pointer-events:none}",
-  '.fb-canvas[data-active="true"]{pointer-events:auto;cursor:crosshair}',
+  '.fb-canvas[data-active="true"]{pointer-events:auto;cursor:crosshair;touch-action:none}',
   ".fb-pin-dot{position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#ef4444;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}",
   ".fb-panel{position:fixed;right:16px;bottom:60px;z-index:99992;width:320px;max-width:calc(100vw - 32px);background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(15,23,42,.45);display:none;flex-direction:column;gap:10px;font-size:13px}",
   '.fb-panel[data-open="true"]{display:flex}',
@@ -155,6 +155,9 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._activeStroke = null;
     this._pins = [];
     this._files = [];
+    this._fileSelectionSeq = 0;
+    this._pendingFileRead = Promise.resolve();
+    this._submitting = false;
     this._onKeyDown = (event) => this._handleKeyDown(event);
   }
 
@@ -232,6 +235,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._canvas.addEventListener("pointerdown", (event) => this._handlePointerDown(event));
     this._canvas.addEventListener("pointermove", (event) => this._handlePointerMove(event));
     this._canvas.addEventListener("pointerup", () => this._handlePointerUp());
+    this._canvas.addEventListener("pointercancel", () => this._handlePointerUp());
   }
 
   _handleKeyDown(event) {
@@ -283,6 +287,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
       return;
     }
     if (this._mode === "draw") {
+      if (event.pointerId !== undefined) this._canvas.setPointerCapture?.(event.pointerId);
       this._activeStroke = [{ x, y }];
       this._strokes.push(this._activeStroke);
     }
@@ -330,29 +335,44 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._strokes = [];
     this._pins = [];
     this._files = [];
+    this._fileSelectionSeq += 1;
     this._fileInput.value = "";
     this._redrawStrokes();
     this._renderPins();
   }
 
-  async _handleFileSelection() {
+  _handleFileSelection() {
+    this._files = [];
+    const seq = ++this._fileSelectionSeq;
     const maxBytes =
       Number.parseInt(this.getAttribute("max-attachment-bytes") || "", 10) ||
       DEFAULT_MAX_FILE_BYTES;
     const file = this._fileInput.files?.[0];
-    if (!file) return;
+    if (!file) {
+      this._pendingFileRead = Promise.resolve();
+      return;
+    }
     if (file.size > maxBytes) {
       this._statusEl.textContent = `File exceeds ${maxBytes} byte limit.`;
       this._fileInput.value = "";
+      this._pendingFileRead = Promise.resolve();
       return;
     }
-    const bytesBase64 = await readFileAsBase64(file);
-    const filename = sanitizeAttachmentFilename(file.name);
-    this._files = [{ filename, mimeType: file.type, bytesBase64 }];
-    this._statusEl.textContent = `Attached ${filename}.`;
+    this._pendingFileRead = readFileAsBase64(file)
+      .then((bytesBase64) => {
+        if (seq !== this._fileSelectionSeq) return;
+        const filename = sanitizeAttachmentFilename(file.name);
+        this._files = [{ filename, mimeType: file.type, bytesBase64 }];
+        this._statusEl.textContent = `Attached ${filename}.`;
+      })
+      .catch((error) => {
+        if (seq !== this._fileSelectionSeq) return;
+        this._fileInput.value = "";
+        this._statusEl.textContent = `Error: ${error instanceof Error ? error.message : String(error)}`;
+      });
   }
 
-  async _submit() {
+  _collectAttachments() {
     const attachments = [...this._files];
     if (this._strokes.length > 0 && typeof this._canvas.toDataURL === "function") {
       const dataUrl = this._canvas.toDataURL("image/png");
@@ -365,33 +385,44 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
         });
       }
     }
-    const transport = createFeedbackTransport({
-      mode: this.getAttribute("transport") || "cloudflare",
-      endpoint: this.getAttribute("endpoint") || "/feedback",
-      authToken: this.getAttribute("auth-token") || "",
-    });
-    const viewport =
-      globalThis.innerWidth && globalThis.innerHeight
-        ? `${globalThis.innerWidth}x${globalThis.innerHeight}`
-        : "";
-    const payload = buildFeedbackPayload({
-      category: this._categorySelect.value,
-      decision: this._decisionSelect.value,
-      message: this._messageInput.value,
-      pagePath: globalThis.location?.pathname || "/",
-      viewport,
-      targetNumber: this.getAttribute("target-number") || "",
-      pins: this._pins,
-      attachments,
-    });
+    return attachments;
+  }
+
+  async _submit() {
+    if (this._submitting) return;
+    this._submitting = true;
+    this._submitBtn.disabled = true;
     this._statusEl.textContent = "Sending...";
     try {
+      await this._pendingFileRead;
+      const transport = createFeedbackTransport({
+        mode: this.getAttribute("transport") || "cloudflare",
+        endpoint: this.getAttribute("endpoint") || "/feedback",
+        authToken: this.getAttribute("auth-token") || "",
+      });
+      const viewport =
+        globalThis.innerWidth && globalThis.innerHeight
+          ? `${globalThis.innerWidth}x${globalThis.innerHeight}`
+          : "";
+      const payload = buildFeedbackPayload({
+        category: this._categorySelect.value,
+        decision: this._decisionSelect.value,
+        message: this._messageInput.value,
+        pagePath: globalThis.location?.pathname || "/",
+        viewport,
+        targetNumber: this.getAttribute("target-number") || "",
+        pins: this._pins,
+        attachments: this._collectAttachments(),
+      });
       const res = await transport.submit(payload);
       this._statusEl.textContent = `Sent (${res.id || "ok"}).`;
       this._messageInput.value = "";
       this._clearAnnotations();
     } catch (error) {
       this._statusEl.textContent = `Error: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      this._submitting = false;
+      this._submitBtn.disabled = false;
     }
   }
 }

@@ -11,6 +11,7 @@ import {
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
 const KV_LIMITERS_BY_BINDING = new WeakMap();
+const DEFAULT_FETCH = (url, init) => globalThis.fetch(url, init);
 
 function getIsolateMemoryLimiter(maxRequests) {
   let limiter = FALLBACK_MEMORY_LIMITERS.get(maxRequests);
@@ -79,7 +80,11 @@ function buildAuthConfig(env, fetchImpl) {
 function defaultAuditLogger(event) {
   if (event.kind === "submitted") return;
   const payload = JSON.stringify({ service: "feedback-ingress", ...event });
-  if (event.kind === "sink_error" || event.kind === "attachment_error") {
+  if (
+    event.kind === "sink_error" ||
+    event.kind === "attachment_error" ||
+    event.kind === "attachment_orphaned"
+  ) {
     console.error(payload);
   } else {
     console.warn(payload);
@@ -89,7 +94,7 @@ function defaultAuditLogger(event) {
 export function createWorkerHandler(env, overrides = {}) {
   const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
   const githubToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
-  const fetchImpl = overrides.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+  const fetchImpl = overrides.fetchImpl ?? DEFAULT_FETCH;
   const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl);
 
   if (!targetRepo || !githubToken || (!cloudflareAccess && !hmacInvite)) {

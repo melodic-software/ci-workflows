@@ -120,13 +120,15 @@ export class GitHubIssueSink implements FeedbackSink {
     if (!res.ok) {
       throw new Error(`GitHubIssueSink POST ${endpoint} failed (HTTP ${res.status})`);
     }
-    const created = (await res.json()) as { readonly html_url?: string; readonly id?: number };
+    const parsed: unknown = await res.json().catch(() => null);
+    const htmlUrl =
+      parsed !== null && typeof parsed === "object" && "html_url" in parsed
+        ? (parsed as { readonly html_url?: unknown }).html_url
+        : undefined;
     return {
       sink: this.name,
       location:
-        typeof created.html_url === "string" && created.html_url !== ""
-          ? created.html_url
-          : `${this.apiBaseUrl}${endpoint}`,
+        typeof htmlUrl === "string" && htmlUrl !== "" ? htmlUrl : `${this.apiBaseUrl}${endpoint}`,
       recordId: record.id,
     };
   }

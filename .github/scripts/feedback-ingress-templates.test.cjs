@@ -102,11 +102,89 @@ test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E a
   assert.ok(posted[0].url.endsWith("/repos/acme/demo/issues/12/comments"));
 });
 
+test("templates/feedback-ingress/worker.mjs default export reuses JWKS cache across requests", async () => {
+  const workerMod = await import(pathToFileURL(path.join(TEMPLATE_DIR, "worker.mjs")).href);
+  const keyPair = await globalThis.crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const publicJwk = await globalThis.crypto.subtle.exportKey("jwk", keyPair.publicKey);
+  const b64u = (buf) => Buffer.from(buf).toString("base64url");
+  const nowSec = Math.floor(Date.now() / 1000);
+  const headerSeg = b64u(JSON.stringify({ alg: "RS256", kid: "worker-k1" }));
+  const payloadSeg = b64u(
+    JSON.stringify({
+      iss: "https://cachetest.cloudflareaccess.com",
+      aud: ["aud-worker-cache"],
+      sub: "opaque-worker-user",
+      exp: nowSec + 300,
+    }),
+  );
+  const sigBuf = await globalThis.crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    keyPair.privateKey,
+    new TextEncoder().encode(`${headerSeg}.${payloadSeg}`),
+  );
+  const jwt = `${headerSeg}.${payloadSeg}.${b64u(new Uint8Array(sigBuf))}`;
+
+  let jwksFetches = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const href = String(url);
+    if (href.endsWith("/cdn-cgi/access/certs")) {
+      jwksFetches += 1;
+      return new Response(
+        JSON.stringify({ keys: [{ ...publicJwk, kid: "worker-k1", alg: "RS256", use: "sig" }] }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({ id: 77, html_url: "https://github.com/acme/demo/issues/77" }),
+      { status: 201 },
+    );
+  };
+  try {
+    const env = {
+      TARGET_REPOSITORY: "acme/demo",
+      GITHUB_FEEDBACK_TOKEN: "ghs_test",
+      CF_ACCESS_TEAM_DOMAIN: "https://cachetest.cloudflareaccess.com",
+      CF_ACCESS_POLICY_AUD: "aud-worker-cache",
+      ALLOWED_ORIGINS: "https://demo.melodicsoftware.com",
+      RATE_LIMIT_PER_HOUR: "5",
+    };
+    const makeReq = () =>
+      new Request("https://fb.workers.dev/feedback", {
+        method: "POST",
+        headers: {
+          origin: "https://demo.melodicsoftware.com",
+          "cf-access-jwt-assertion": jwt,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ category: "bug", message: "Cache test request" }),
+      });
+    const r1 = await workerMod.default.fetch(makeReq(), env);
+    const r2 = await workerMod.default.fetch(makeReq(), env);
+    assert.equal(r1.status, 201);
+    assert.equal(r2.status, 201);
+    assert.equal(jwksFetches, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test("templates/feedback-ingress/feedback-overlay.js is zero-dependency, Shadow-DOM isolated, free of innerHTML, and transport-pluggable", async () => {
   const raw = fs.readFileSync(path.join(TEMPLATE_DIR, "feedback-overlay.js"), "utf8");
   assert.equal(/\binnerHTML\b/u.test(raw), false);
   assert.equal(/^\s*import\s+/mu.test(raw), false);
   assert.match(raw, /attachShadow\(/u);
+  assert.match(raw, /touch-action:none/u);
+  assert.match(raw, /pointercancel/u);
 
   const mod = await import(pathToFileURL(path.join(TEMPLATE_DIR, "feedback-overlay.js")).href);
   assert.equal(mod.OVERLAY_SHORTCUT_KEY, "u");
