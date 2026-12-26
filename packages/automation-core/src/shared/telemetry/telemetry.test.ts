@@ -524,8 +524,13 @@ test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets,
   const colonAndHostCleaned = sanitizeTelemetryHarnessProblems([
     "error:/opt/actions-runner/_work/app failed on build.corp.local",
     "PATH=/usr/local/bin:/home/<user>/bin db.prod.internal:5432",
+    "cannot reach 10.0.4.12. gcc -I/opt/actions-runner/_work/inc -L/usr/local/lib",
   ]);
   assert.ok(colonAndHostCleaned);
   assert.equal(colonAndHostCleaned[0], "error:[REDACTED_PATH] failed on [REDACTED_HOST]");
   assert.equal(colonAndHostCleaned[1], "PATH=[REDACTED_PATH]:[REDACTED_PATH] [REDACTED_HOST]");
+  assert.equal(
+    colonAndHostCleaned[2],
+    "cannot reach [REDACTED_IP]. gcc -I[REDACTED_PATH] -L[REDACTED_PATH]",
+  );
 });

@@ -6,6 +6,29 @@ import {
 
 import type { TelemetrySummaryV1 } from "./telemetry-summary.ts";
 
+export interface OtelEnrichmentCoverage {
+  readonly eligibleRuns: number;
+  readonly enrichedRuns: number;
+  readonly expiredOrMissingRuns: number;
+  readonly unlistedRuns: number;
+  readonly partialOrFailedRuns: number;
+  readonly listingError: boolean;
+  readonly downloadedArtifacts: number;
+  readonly capHit: boolean;
+}
+
+function formatOtelCoverageLine(coverage: OtelEnrichmentCoverage | undefined): string {
+  if (!coverage || coverage.eligibleRuns <= 0) {
+    return "";
+  }
+  const flags = [
+    ...(coverage.capHit ? ["cap hit"] : []),
+    ...(coverage.listingError ? ["listing error"] : []),
+  ];
+  const flagSuffix = flags.length > 0 ? `, ${flags.join(", ")}` : "";
+  return `OTel Coverage: ${coverage.enrichedRuns}/${coverage.eligibleRuns} AI runs enriched (${coverage.downloadedArtifacts} artifacts; expired/missing=${coverage.expiredOrMissingRuns}, unlisted=${coverage.unlistedRuns}, partial/failed=${coverage.partialOrFailedRuns}${flagSuffix})`;
+}
+
 function buildStageTableMarkdown(summary: TelemetrySummaryV1): string {
   if (summary.stages.length === 0) {
     return "No stage runs recorded within the lookback window.";
@@ -50,7 +73,10 @@ function buildRemediationsLines(summary: TelemetrySummaryV1): readonly string[] 
   );
 }
 
-export function renderTelemetrySummaryReport(summary: TelemetrySummaryV1): string {
+export function renderTelemetrySummaryReport(
+  summary: TelemetrySummaryV1,
+  options?: { readonly otelEnrichment?: OtelEnrichmentCoverage | undefined },
+): string {
   const hasCriticalOrHigh = summary.remediations.some(
     (r) => r.severity === "critical" || r.severity === "high",
   );
@@ -59,11 +85,13 @@ export function renderTelemetrySummaryReport(summary: TelemetrySummaryV1): strin
     : summary.remediations.length > 0
       ? "warn"
       : "pass";
+  const otelCoverageLine = formatOtelCoverageLine(options?.otelEnrichment);
   const overview = [
     `Window: ${summary.window.lookbackDays}d (${summary.window.runsAnalyzed} runs analyzed)`,
     `DORA: ${summary.dora.deploymentFrequencyPerDay}/day, Lead ${summary.dora.leadTimeMedianMs} ms, MTTR ${summary.dora.mttrMedianMs} ms`,
     `Rework: ${(summary.rework.reworkRate * 100).toFixed(1)}% (${summary.rework.unblockAttemptsTotal} unblock, ${summary.rework.fixupCommitsTotal} fixup)`,
     `Cost / Cache: $${summary.totals.totalCostUsd.toFixed(4)} (${(summary.totals.cacheHitRatio * 100).toFixed(1)}% cache hit)`,
+    ...(otelCoverageLine === "" ? [] : [otelCoverageLine]),
   ].join("\n");
   const calibrationTable = buildCalibrationTableMarkdown(summary);
   const detailsSections = [overview, "", buildStageTableMarkdown(summary)];

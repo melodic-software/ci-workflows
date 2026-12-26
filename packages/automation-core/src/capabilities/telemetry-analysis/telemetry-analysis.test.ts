@@ -472,4 +472,22 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
   const report = renderTelemetrySummaryReport(summary);
   assert.match(report, /Semantic Classifier Calibration \(target FP < 5%, min n=5\)/u);
   assert.match(report, /\| cost-risk \| 5 \| 4\/1 \| 1 \| 20\.0% \| hold-advisory \|/u);
+  assert.doesNotMatch(report, /OTel Coverage:/u);
+
+  const reportWithCoverage = renderTelemetrySummaryReport(summary, {
+    otelEnrichment: {
+      eligibleRuns: 10,
+      enrichedRuns: 7,
+      expiredOrMissingRuns: 1,
+      unlistedRuns: 1,
+      partialOrFailedRuns: 1,
+      listingError: false,
+      downloadedArtifacts: 22,
+      capHit: true,
+    },
+  });
+  assert.match(
+    reportWithCoverage,
+    /OTel Coverage: 7\/10 AI runs enriched \(22 artifacts; expired\/missing=1, unlisted=1, partial\/failed=1, cap hit\)/u,
+  );
 });
