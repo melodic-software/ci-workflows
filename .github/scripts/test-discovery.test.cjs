@@ -25,7 +25,18 @@ const TEST_ROOTS = [".github/actions", ".github/scripts"];
 
 const readWorkflow = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
 
-const workflowSteps = flattenSteps(readWorkflow(WORKFLOW).jobs["test-contracts"].steps);
+const jobStartsOnPr = (job) =>
+  job.if === undefined ||
+  Boolean(
+    evaluate(String(job.if), {
+      github: { event_name: "pull_request" },
+      inputs: { skipped: "" },
+    }),
+  );
+
+const workflowSteps = Object.values(readWorkflow(WORKFLOW).jobs)
+  .filter(jobStartsOnPr)
+  .flatMap((job) => flattenSteps(job.steps ?? []));
 
 const readScripts = (directory) =>
   JSON.parse(fs.readFileSync(path.join(REPO_ROOT, directory, "package.json"), "utf8")).scripts;

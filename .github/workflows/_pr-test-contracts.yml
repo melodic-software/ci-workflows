@@ -202,19 +202,16 @@ jobs:
         with:
           budget-seconds: '240'
       - parallel:
-          - name: Test selector and generated workflow contracts
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: npm run test:scripts
           - name: Test standards engine delegation against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
               REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
             run: node --test .github/scripts/load-standards-engine.test.cjs
-          - name: Test composite actions
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+          - name: Test dead-suppression detector against real zizmor
+            if: ${{ steps.zizmor.outputs.zizmor-path != '' }}
             env:
               ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
-            run: npm run test:actions
+            run: node --test .github/actions/detect-dead-suppressions/run.test.mjs
           - name: Test shell scripts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm run test:shell
@@ -238,28 +235,88 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+
+  test-actions:
+    name: Test Composite Actions
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install bubblewrap for the agent sandbox tests
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: '240'
+      - name: Test composite actions
+        run: npm run test:actions
+
+  test-scripts:
+    name: Test Scripts & Callers
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download standards for caller and reader checks
+        id: standards
+        uses: $/.github/actions/download-standards
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install bubblewrap for the agent sandbox tests
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: '240'
+      - parallel:
+          - name: Test selector and generated workflow contracts
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm run test:scripts
           - name: Test that standards can still read this repository
             if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
             env:
               BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-              STANDARDS: ${{ steps.comment-policy-standards.outputs.path }}
+              STANDARDS: ${{ steps.standards.outputs.path }}
             run: node .github/scripts/check-standards-reader.ts "$STANDARDS" "$BASE_SHA"
-      - name: Check reusable workflow_call surfaces against the runner-policy contract and the current callers
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && !contains(inputs.skipped, ',workflow-call-surface,') }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
-      - name: Check the settings of every public caller with the schema reader of standards and the loader
-        if: ${{ !contains(inputs.skipped, ',caller-settings,') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          STANDARDS: ${{ steps.comment-policy-standards.outputs.path }}
-        run: |
-          npm ci --prefix "$STANDARDS" --ignore-scripts --no-audit --no-fund
-          node .github/scripts/check-caller-settings.ts "$STANDARDS" "$REPOSITORY"
+          - name: Check reusable workflow_call surfaces against the runner-policy contract and the current callers
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && !contains(inputs.skipped, ',workflow-call-surface,') }}
+            env:
+              BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+              GH_TOKEN: ${{ github.token }}
+              REPOSITORY: ${{ github.repository }}
+            run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
+          - name: Check the settings of every public caller with the schema reader of standards and the loader
+            if: ${{ !contains(inputs.skipped, ',caller-settings,') }}
+            env:
+              GH_TOKEN: ${{ github.token }}
+              REPOSITORY: ${{ github.repository }}
+              STANDARDS: ${{ steps.standards.outputs.path }}
+            run: |
+              npm ci --prefix "$STANDARDS" --ignore-scripts --no-audit --no-fund
+              node .github/scripts/check-caller-settings.ts "$STANDARDS" "$REPOSITORY"
 
   install-claude-code:
     name: Install Claude Code

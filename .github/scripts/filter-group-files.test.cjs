@@ -226,8 +226,15 @@ for (const { script, group, usedFile, inQueue } of [
   },
 ]) {
   test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
-    const contractsJob = parseWorkflow(read(contractsWorkflow)).jobs["test-contracts"];
-    const liveStep = flattenSteps(contractsJob.steps).find(({ run }) => run?.includes(script));
+    const parsedContractsJobs = Object.values(parseWorkflow(read(contractsWorkflow)).jobs);
+    const match = parsedContractsJobs
+      .map((job) => ({
+        job,
+        step: flattenSteps(job.steps ?? []).find(({ run }) => run?.includes(script)),
+      }))
+      .find(({ step }) => Boolean(step));
+    const contractsJob = match?.job;
+    const liveStep = match?.step;
     assert.ok(
       liveStep,
       `No step of ${contractsWorkflow} runs ${script}. Fix: add a step whose \`run\` starts it. Not a fix: removing this test.`,
