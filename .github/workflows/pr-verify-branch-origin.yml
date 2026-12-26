@@ -13,13 +13,13 @@ concurrency:
 jobs:
   verify-branch-origin:
     name: Verify Branch Origin
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions: {}
     steps:
       - name: Reject reserved merge-queue head branches on pull requests
-        if: github.event_name == 'pull_request'
         uses: $/.github/actions/check-branch-origin
         with:
           head-ref: ${{ github.event.pull_request.head.ref }}
