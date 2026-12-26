@@ -102,16 +102,16 @@ function resolveBranchName(
 ): { readonly value: string; readonly error: string | null } {
   const cleaned = stripBiDiControlChars(rawBranch ?? "").trim();
   const baseName = cleaned || (prNumber === null ? "preview" : `pr-${prNumber}`);
-  if (!BRANCH_NAME_RE.test(baseName) || baseName.includes("..")) {
-    return {
-      value: baseName,
-      error: `branch-name "${baseName}" is not a valid git branch identifier`,
-    };
-  }
   const normalized =
     baseName === "preview" || baseName.startsWith("preview-") || baseName.startsWith("pr-")
       ? baseName
       : `preview-${baseName}`;
+  if (!BRANCH_NAME_RE.test(normalized) || normalized.includes("..")) {
+    return {
+      value: normalized,
+      error: `branch-name "${normalized}" is not a valid git branch identifier`,
+    };
+  }
   return { value: normalized, error: null };
 }
 

@@ -91,6 +91,32 @@ describe("preview-deploy capability seam", () => {
     });
     assert.equal(prodBranchGuarded.ok, true);
     assert.equal(prodBranchGuarded.plan?.branchName, "preview-main");
+
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: "dist",
+        branchName: "a".repeat(125),
+        commitSha: sampleSha,
+      }).ok,
+      false,
+    );
+    const maxLenPrefixed = validatePreviewInput({
+      projectName: "demo",
+      buildDir: "dist",
+      branchName: "a".repeat(120),
+      commitSha: sampleSha,
+    });
+    assert.equal(maxLenPrefixed.ok, true);
+    assert.equal(
+      validatePreviewInput({
+        projectName: "demo",
+        buildDir: "dist",
+        branchName: maxLenPrefixed.plan?.branchName,
+        commitSha: sampleSha,
+      }).ok,
+      true,
+    );
     assert.equal(
       formatPreviewProjectKeyMarker("cloudflare-pages", "demo"),
       "<!-- automation-preview-key:cloudflare-pages/demo -->",

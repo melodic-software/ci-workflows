@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       build-dir:
-        description: Relative directory containing built static/prototype assets to deploy.
+        description: Relative subdirectory containing built static/prototype assets when deploying from checkout (ignored when `options-json.artifact-name` is set, which deploys the extracted artifact root).
         type: string
         default: dist
       pr-number:
@@ -24,7 +24,7 @@ on:
         type: string
         default: ''
       options-json:
-        description: Optional JSON object (`branch-name`, `artifact-name`) for extensible provider/artifact overrides.
+        description: Optional JSON object (`branch-name` preview label override, `artifact-name` prebuilt static-site artifact deployed directly from its extracted root).
         type: string
         default: '{}'
     secrets:

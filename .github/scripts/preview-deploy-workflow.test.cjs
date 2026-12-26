@@ -68,6 +68,28 @@ test("run-preview-deploy skips cleanly as skipped-unconfigured when Cloudflare s
   assert.match(fs.readFileSync(sumFile, "utf8"), /skipped-unconfigured/u);
 });
 
+function buildMockDeployResponse(init) {
+  const manifest = JSON.parse(String(init.body.get("manifest")));
+  assert.ok(Object.hasOwn(manifest, "/index.html"));
+  assert.equal(Object.hasOwn(manifest, "/escape-link"), false);
+  assert.equal(Object.hasOwn(manifest, "/.git/config"), false);
+  assert.equal(Object.hasOwn(manifest, "/.env.local"), false);
+  assert.equal(Object.hasOwn(manifest, "/_redirects"), false);
+  assert.ok(init.body.get("_redirects"));
+  return new Response(
+    JSON.stringify({
+      success: true,
+      result: {
+        id: "dep-777",
+        environment: "preview",
+        latest_stage: { name: "deploy", status: "active" },
+        url: "https://pr-42.demo-preview.pages.dev",
+      },
+    }),
+    { status: 200 },
+  );
+}
+
 test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, skips symlinks, writes preview-result.json, and upserts sticky marker comment", async () => {
   const { runPreviewDeployOperation } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
@@ -85,41 +107,28 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
 
   const sha = "b".repeat(40);
   const calls = [];
+  let statusPolls = 0;
+  const jsonOk = (result) =>
+    new Response(JSON.stringify({ success: true, result }), { status: 200 });
   const cfFetch = async (url, init = {}) => {
     calls.push({ url, method: init.method ?? "GET" });
-    if (url.endsWith("/upload-token")) {
-      return new Response(JSON.stringify({ success: true, result: { jwt: "jwt-123" } }), {
-        status: 200,
-      });
-    }
+    if (url.endsWith("/pages/projects/demo-preview")) return jsonOk({ production_branch: "main" });
+    if (url.endsWith("/upload-token")) return jsonOk({ jwt: "jwt-123" });
     if (url.endsWith("/pages/assets/check-missing")) {
-      const parsed = JSON.parse(String(init.body));
-      return new Response(JSON.stringify({ success: true, result: parsed.hashes }), {
-        status: 200,
-      });
+      return jsonOk(JSON.parse(String(init.body)).hashes);
     }
     if (url.endsWith("/pages/assets/upload") || url.endsWith("/pages/assets/upsert-hashes")) {
-      return new Response(JSON.stringify({ success: true, result: {} }), { status: 200 });
+      return jsonOk({});
     }
-    if (url.endsWith("/deployments")) {
-      const manifest = JSON.parse(String(init.body.get("manifest")));
-      assert.ok(Object.hasOwn(manifest, "/index.html"));
-      assert.equal(Object.hasOwn(manifest, "/escape-link"), false);
-      assert.equal(Object.hasOwn(manifest, "/.git/config"), false);
-      assert.equal(Object.hasOwn(manifest, "/.env.local"), false);
-      assert.equal(Object.hasOwn(manifest, "/_redirects"), false);
-      assert.ok(init.body.get("_redirects"));
-      return new Response(
-        JSON.stringify({
-          success: true,
-          result: {
-            id: "dep-777",
-            environment: "preview",
-            url: "https://pr-42.demo-preview.pages.dev",
-          },
-        }),
-        { status: 200 },
-      );
+    if (url.endsWith("/deployments")) return buildMockDeployResponse(init);
+    if (url.endsWith("/deployments/dep-777")) {
+      statusPolls += 1;
+      return jsonOk({
+        id: "dep-777",
+        environment: "preview",
+        latest_stage: { name: "deploy", status: "success" },
+        url: "https://pr-42.demo-preview.pages.dev",
+      });
     }
     return new Response("not found", { status: 404 });
   };
@@ -134,6 +143,7 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
       PREVIEW_COMMIT_SHA: sha,
       WORKSPACE_DIR: workspaceDir,
       PREVIEW_ARTIFACT_DIR: artifactDir,
+      PREVIEW_POLL_DELAY_MS: "0",
       CLOUDFLARE_API_TOKEN: "cf-test-token",
       CLOUDFLARE_ACCOUNT_ID: "acct-123",
     },
@@ -151,7 +161,8 @@ test("run-preview-deploy deploys static assets via Cloudflare Direct Upload, ski
   );
   assert.equal(resultJson.outcome, "deployed");
   assert.equal(resultJson.deployment_id, "dep-777");
-  assert.equal(calls.length, 5);
+  assert.equal(statusPolls, 1);
+  assert.equal(calls.length, 7);
 
   const updatedComments = [];
   const ghFetch = async (url, init = {}) => {
@@ -300,4 +311,135 @@ test("run-preview-deploy rejects invalid artifact-name, escaping symlink build-d
       }),
     /Invalid preview commit SHA/u,
   );
+});
+
+test("run-preview-deploy blocks production_branch collisions before upload, rejects malformed check-missing, and deploys from PREVIEW_ARTIFACT_EXTRACT_DIR", async () => {
+  const { runPreviewDeployOperation } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
+  );
+  const sha = "d".repeat(40);
+  const runnerTemp = makeTemporaryDirectory("preview-runner-temp-");
+  const extractDir = path.join(runnerTemp, "preview-artifact");
+  const outDir = path.join(runnerTemp, "preview-result");
+  fs.mkdirSync(extractDir, { recursive: true });
+  fs.writeFileSync(path.join(extractDir, "index.html"), "<h1>Artifact</h1>");
+
+  let uploadTokenCalled = false;
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          RUNNER_TEMP: runnerTemp,
+          PREVIEW_ARTIFACT_EXTRACT_DIR: extractDir,
+          PREVIEW_POLL_DELAY_MS: "0",
+          CLOUDFLARE_API_TOKEN: "cf-test-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: async (url) => {
+          if (url.endsWith("/pages/projects/demo-preview")) {
+            return new Response(
+              JSON.stringify({ success: true, result: { production_branch: "preview" } }),
+              { status: 200 },
+            );
+          }
+          uploadTokenCalled = true;
+          return new Response("unexpected", { status: 500 });
+        },
+      }),
+    /matches project production_branch/u,
+  );
+  assert.equal(uploadTokenCalled, false);
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROVIDER: "cloudflare-pages",
+          PREVIEW_PROJECT_NAME: "demo-preview",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          RUNNER_TEMP: runnerTemp,
+          PREVIEW_ARTIFACT_EXTRACT_DIR: extractDir,
+          PREVIEW_POLL_DELAY_MS: "0",
+          CLOUDFLARE_API_TOKEN: "cf-test-token",
+          CLOUDFLARE_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: async (url) => {
+          if (url.endsWith("/pages/projects/demo-preview")) {
+            return new Response(
+              JSON.stringify({ success: true, result: { production_branch: "main" } }),
+              { status: 200 },
+            );
+          }
+          if (url.endsWith("/upload-token")) {
+            return new Response(JSON.stringify({ success: true, result: { jwt: "jwt-1" } }), {
+              status: 200,
+            });
+          }
+          if (url.endsWith("/pages/assets/check-missing")) {
+            return new Response(JSON.stringify({ success: true, result: null }), { status: 200 });
+          }
+          return new Response("unexpected", { status: 500 });
+        },
+      }),
+    /check-missing response missing hash array/u,
+  );
+
+  const ok = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "deploy",
+      PREVIEW_PROVIDER: "cloudflare-pages",
+      PREVIEW_PROJECT_NAME: "demo-preview",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_COMMIT_SHA: sha,
+      RUNNER_TEMP: runnerTemp,
+      PREVIEW_ARTIFACT_EXTRACT_DIR: extractDir,
+      PREVIEW_ARTIFACT_DIR: outDir,
+      PREVIEW_POLL_DELAY_MS: "0",
+      CLOUDFLARE_API_TOKEN: "cf-test-token",
+      CLOUDFLARE_ACCOUNT_ID: "acct-123",
+    },
+    fetchImpl: async (url) => {
+      if (url.endsWith("/pages/projects/demo-preview")) {
+        return new Response(
+          JSON.stringify({ success: true, result: { production_branch: "main" } }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/upload-token")) {
+        return new Response(JSON.stringify({ success: true, result: { jwt: "jwt-1" } }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith("/pages/assets/check-missing")) {
+        return new Response(JSON.stringify({ success: true, result: [] }), { status: 200 });
+      }
+      if (url.endsWith("/pages/assets/upsert-hashes")) {
+        return new Response(JSON.stringify({ success: true, result: {} }), { status: 200 });
+      }
+      if (url.endsWith("/deployments")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            result: {
+              id: "dep-art-1",
+              environment: "preview",
+              latest_stage: { name: "deploy", status: "success" },
+              url: "https://preview.demo-preview.pages.dev",
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    },
+  });
+  assert.equal(ok.outputs.outcome, "deployed");
+  assert.equal(ok.outputs["preview-url"], "https://preview.demo-preview.pages.dev/");
 });

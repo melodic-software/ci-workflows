@@ -15,9 +15,12 @@ import {
   validatePreviewInput,
 } from "#automation-core/capabilities/preview-deploy";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
+import workflowCommands from "#scripts/workflow-commands";
 
 import { deployCloudflarePages } from "./adapters/cloudflare-pages.mjs";
 import { publishPreviewComment } from "./publish.mjs";
+
+const { escapeData } = workflowCommands;
 
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
 
@@ -30,6 +33,9 @@ const ADAPTER_REGISTRY = Object.freeze({
     const buildDir = extractDir
       ? path.resolve(extractDir)
       : path.resolve(workspaceDir, plan.buildDir);
+    const pollDelayRaw = envStr(env, "PREVIEW_POLL_DELAY_MS");
+    const pollDelayMs =
+      pollDelayRaw !== "" && /^\d+$/u.test(pollDelayRaw) ? Number(pollDelayRaw) : undefined;
     return deployCloudflarePages({
       projectName: plan.projectName,
       buildDir,
@@ -40,6 +46,7 @@ const ADAPTER_REGISTRY = Object.freeze({
       accountId: envStr(env, "CLOUDFLARE_ACCOUNT_ID"),
       allowedHostSuffixes: descriptor.allowedHostSuffixes,
       apiBaseUrl: envStr(env, "CLOUDFLARE_API_BASE_URL") || undefined,
+      ...(pollDelayMs === undefined ? {} : { pollDelayMs }),
       fetchImpl,
     });
   },
@@ -247,7 +254,8 @@ export async function runPreviewDeployOperation({ env = process.env, fetchImpl =
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   runPreviewDeployOperation().catch((error) => {
-    process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`::error::${escapeData(rawMsg)}\n`);
     process.exitCode = 1;
   });
 }
