@@ -8,13 +8,9 @@ export {
 } from "./attachment-stores.ts";
 export {
   type CloudflareAccessAuthConfig,
-  createKvRateLimiter,
-  createMemoryRateLimiter,
   type FeedbackAuthResult,
   type HmacInviteAuthConfig,
   type HmacInviteClaims,
-  type KvRateLimiterConfig,
-  type RateLimiterConfig,
   signHmacInviteToken,
   verifyCloudflareAccessJwt,
   verifyHmacInviteToken,
@@ -60,6 +56,12 @@ export {
   type FeedbackIngressHandlerConfig,
 } from "./feedback-handler.ts";
 export { renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+export {
+  createKvRateLimiter,
+  createMemoryRateLimiter,
+  type KvRateLimiterConfig,
+  type RateLimiterConfig,
+} from "./feedback-rate-limit.ts";
 export {
   type FeedbackSanitizeOptions,
   type FeedbackSanitizeResult,

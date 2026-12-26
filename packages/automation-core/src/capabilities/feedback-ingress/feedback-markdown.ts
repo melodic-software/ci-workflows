@@ -16,14 +16,25 @@ function computeSafeTildeFence(text: string): string {
   return "~".repeat(maxRun + 1);
 }
 
+function sanitizeMarkerValue(value: string): string {
+  return sanitizeInlineText(value)
+    .replaceAll("-->", "")
+    .replaceAll(/[\s`<>]/gu, "")
+    .slice(0, 80);
+}
+
+function sanitizeCodeToken(value: string): string {
+  return sanitizeInlineText(value).replaceAll("`", "'");
+}
+
 export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord): string {
-  const safeId = sanitizeInlineText(record.id);
-  const safeActor = sanitizeInlineText(record.actor);
-  const safePath = sanitizeInlineText(record.pagePath);
-  const safeViewport = sanitizeInlineText(record.viewport);
+  const safeMarkerId = sanitizeMarkerValue(record.id) || "unknown";
+  const safeActor = sanitizeCodeToken(record.actor);
+  const safePath = sanitizeCodeToken(record.pagePath);
+  const safeViewport = sanitizeCodeToken(record.viewport);
   const fence = computeSafeTildeFence(record.message);
   const lines = [
-    `${FEEDBACK_MARKER_PREFIX} id=${safeId} category=${record.category} auth=${record.authMethod} -->`,
+    `${FEEDBACK_MARKER_PREFIX} id=${safeMarkerId} category=${record.category} auth=${record.authMethod} -->`,
     "> [!CAUTION]",
     `> ${FEEDBACK_UNTRUSTED_DATA_BANNER}`,
     "",
@@ -45,21 +56,21 @@ export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord)
   lines.push("", "#### Untrusted Feedback Payload", "", `${fence}text`, record.message, fence);
 
   if (record.pins.length > 0) {
-    lines.push("", "#### Coordinate Pins", "");
-    for (let i = 0; i < record.pins.length; i += 1) {
-      const pin = record.pins[i];
-      if (!pin) continue;
+    const pinLines = record.pins.map((pin, idx) => {
       const pctX = (pin.x * 100).toFixed(1);
       const pctY = (pin.y * 100).toFixed(1);
-      lines.push(`${i + 1}. \`(${pctX}%, ${pctY}%)\` — ${pin.note || "(no note)"}`);
-    }
+      return `${idx + 1}. (${pctX}%, ${pctY}%) - ${pin.note || "(no note)"}`;
+    });
+    const pinBody = pinLines.join("\n");
+    const pinFence = computeSafeTildeFence(pinBody);
+    lines.push("", "#### Untrusted Coordinate Pins", "", `${pinFence}text`, pinBody, pinFence);
   }
 
   if (record.attachments.length > 0) {
     lines.push("", "#### Attachments (Stored Out-of-Band)", "");
     for (const att of record.attachments) {
       lines.push(
-        `- \`${sanitizeInlineText(att.filename)}\` (\`${att.mimeType}\`, ${att.sizeBytes} bytes, store: \`${sanitizeInlineText(att.storage)}\`, key: \`${sanitizeInlineText(att.key)}\`, sha256: \`${att.sha256.slice(0, 12)}\`)`,
+        `- \`${sanitizeCodeToken(att.filename)}\` (\`${att.mimeType}\`, ${att.sizeBytes} bytes, store: \`${sanitizeCodeToken(att.storage)}\`, key: \`${sanitizeCodeToken(att.key)}\`, sha256: \`${att.sha256.slice(0, 12)}\`)`,
       );
     }
   }

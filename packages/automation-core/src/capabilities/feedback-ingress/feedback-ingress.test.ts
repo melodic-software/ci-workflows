@@ -118,7 +118,18 @@ describe("feedback-ingress capability slice", () => {
     });
     assert.ok(rendered.includes(FEEDBACK_UNTRUSTED_DATA_BANNER));
     assert.match(rendered, /~~~~text/u);
-    assert.match(rendered, /`\(25\.1%, 76\.0%\)`/u);
+    assert.match(rendered, /#### Untrusted Coordinate Pins\n\n~~~~text\n1\. \(25\.1%, 76\.0%\)/u);
+
+    const pemMarker = ["-----BEGIN ", "PRIVATE KEY----- "].join("");
+    const t0 = performance.now();
+    const pemSpam = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: `${pemMarker.repeat(5_000)} real text`,
+    });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(pemSpam.ok, true);
+    assert.equal(pemSpam.draft?.message.includes(pemMarker.trim()), false);
+    assert.ok(elapsedMs < 100, `PEM scan should stay linear (<100ms), got ${elapsedMs}ms`);
 
     const fenceEscape = renderUntrustedFeedbackMarkdown({
       schemaVersion: 1,
@@ -205,7 +216,9 @@ describe("feedback-ingress capability slice", () => {
       return `${headerSeg}.${payloadSeg}.${toBase64Url(new Uint8Array(sig))}`;
     };
 
+    let jwksCalls = 0;
     const jwksFetch = async (url: string) => {
+      jwksCalls += 1;
       assert.equal(url, `${teamDomain}/cdn-cgi/access/certs`);
       return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
     };
@@ -225,6 +238,7 @@ describe("feedback-ingress capability slice", () => {
     );
     assert.equal(okAccess.ok, true);
     assert.equal(okAccess.identity?.subject, "reviewer@example.com");
+    assert.equal(jwksCalls, 1);
 
     const badAud = await makeJwt({
       iss: teamDomain,
@@ -242,6 +256,7 @@ describe("feedback-ingress capability slice", () => {
       ).ok,
       false,
     );
+    assert.equal(jwksCalls, 1);
 
     const expiredJwt = await makeJwt({
       iss: teamDomain,
@@ -259,6 +274,20 @@ describe("feedback-ingress capability slice", () => {
       ).ok,
       false,
     );
+    assert.equal(jwksCalls, 1);
+
+    const throwingJwks = await verifyCloudflareAccessJwt(
+      validJwt,
+      {
+        teamDomain,
+        policyAud,
+        fetchImpl: async () => {
+          throw new Error("network timeout");
+        },
+      },
+      nowMs,
+    );
+    assert.equal(throwingJwks.ok, false);
 
     const ssrfCheck = await verifyCloudflareAccessJwt(
       validJwt,
@@ -378,10 +407,15 @@ describe("feedback-ingress capability slice", () => {
 
     const handler = createFeedbackIngressHandler({
       repository: "acme/demo",
-      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      allowedOrigins: [
+        "*",
+        "https://*.workers.dev",
+        "https://demo.melodicsoftware.com",
+        "https://*-melodic-previews-public.acctsub.workers.dev",
+      ],
       sink: ghSink,
       attachmentStore: kvStore,
-      hmacInvite: { secret, expectedRepo: "acme/demo" },
+      hmacInvite: { secret },
       rateLimiter: kvLimiter,
       now: () => nowMs,
       createId: () => "fb-e2e-1",
@@ -394,6 +428,27 @@ describe("feedback-ingress capability slice", () => {
       }),
     );
     assert.equal(badOrigin.status, 403);
+
+    const badWildcardWorker = await handler(
+      new Request("https://ingress.example/feedback", {
+        method: "OPTIONS",
+        headers: { origin: "https://evil.acctsub.workers.dev" },
+      }),
+    );
+    assert.equal(badWildcardWorker.status, 403);
+
+    const goodWildcardPreflight = await handler(
+      new Request("https://ingress.example/feedback", {
+        method: "OPTIONS",
+        headers: { origin: "https://pr-42-melodic-previews-public.acctsub.workers.dev" },
+      }),
+    );
+    assert.equal(goodWildcardPreflight.status, 204);
+    assert.equal(goodWildcardPreflight.headers.get("access-control-allow-credentials"), "true");
+    assert.equal(
+      goodWildcardPreflight.headers.get("access-control-allow-origin"),
+      "https://pr-42-melodic-previews-public.acctsub.workers.dev",
+    );
 
     const health = await handler(new Request("https://ingress.example/health", { method: "GET" }));
     assert.equal(health.status, 200);
@@ -411,7 +466,7 @@ describe("feedback-ingress capability slice", () => {
       new Request("https://ingress.example/feedback", {
         method: "POST",
         headers: {
-          origin: "https://demo.melodicsoftware.com",
+          origin: "https://pr-42-melodic-previews-public.acctsub.workers.dev",
           "x-feedback-token": inviteToken,
           "content-type": "application/json",
         },
@@ -425,6 +480,32 @@ describe("feedback-ingress capability slice", () => {
       }),
     );
     assert.equal(created.status, 201);
+    assert.equal(created.headers.get("access-control-allow-credentials"), "true");
+
+    const failingSinkHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: {
+        name: "boom",
+        async persist() {
+          throw new Error("github 500");
+        },
+      },
+      hmacInvite: { secret },
+      now: () => nowMs,
+    });
+    const badGateway = await failingSinkHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: {
+          origin: "https://demo.melodicsoftware.com",
+          "x-feedback-token": inviteToken,
+        },
+        body: JSON.stringify({ category: "bug", message: "Trigger 502" }),
+      }),
+    );
+    assert.equal(badGateway.status, 502);
+    assert.equal(badGateway.headers.get("cache-control"), "no-store");
     const createdJson = (await created.json()) as {
       readonly ok: boolean;
       readonly attachmentsCount: number;

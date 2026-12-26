@@ -6,25 +6,21 @@ import {
   stripBiDiControlChars,
 } from "#shared/presentation/index.ts";
 
+import { validateFeedbackAttachments } from "./feedback-attachments.ts";
 import {
-  FEEDBACK_ALLOWED_MIME_TYPES,
   FEEDBACK_CATEGORIES,
   FEEDBACK_DECISIONS,
   FEEDBACK_LIMITS,
-  type FeedbackAttachmentInput,
-  type FeedbackAttachmentMimeType,
   type FeedbackCategory,
   type FeedbackDecision,
   type FeedbackPin,
   type FeedbackPinInput,
   type FeedbackSubmissionRaw,
   type SanitizedFeedbackDraft,
-  type ValidatedFeedbackAttachment,
 } from "./feedback-contract.ts";
 
 const CATEGORY_SET: ReadonlySet<string> = new Set(FEEDBACK_CATEGORIES);
 const DECISION_SET: ReadonlySet<string> = new Set(FEEDBACK_DECISIONS);
-const MIME_SET: ReadonlySet<string> = new Set(FEEDBACK_ALLOWED_MIME_TYPES);
 
 const MARKDOWN_LINK_RE =
   /!?\[([^\]\r\n]{0,120})\]\(\s*(?:https?|javascript|data|file):[^)\s]*\s*\)/giu;
@@ -36,12 +32,14 @@ const EXTRA_SECRET_PATTERNS: readonly RegExp[] = Object.freeze([
   /\bAKIA[0-9A-Z]{16}\b/gu,
   /\bsk-[A-Za-z0-9_-]{20,200}\b/gu,
   /\bAIza[0-9A-Za-z_-]{35}\b/gu,
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gu,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/giu,
 ]);
+const PEM_BEGIN_MARKER = "-----BEGIN ";
+const PEM_KEY_MARKER = "PRIVATE KEY-----";
+const PEM_END_MARKER = "-----END ";
+const MAX_PEM_BLOCK_SCAN = 16_384;
 const SAFE_PATH_RE = /^\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=-]{0,239}$/u;
 const VIEWPORT_RE = /^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$/u;
-const SAFE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 export interface FeedbackSanitizeOptions {
   readonly maxAttachmentBytes?: number | undefined;
@@ -70,12 +68,48 @@ function stripAsciiControlChars(text: string): string {
   return out;
 }
 
-function stripControlsAndLinks(raw: string): {
+function redactPemBlocksLinear(text: string): {
   readonly text: string;
   readonly redactions: number;
 } {
+  let out = "";
+  let pos = 0;
   let redactions = 0;
-  let cleaned = stripAsciiControlChars(stripBiDiControlChars(raw));
+  while (pos < text.length) {
+    const start = text.indexOf(PEM_BEGIN_MARKER, pos);
+    if (start < 0) {
+      out += text.slice(pos);
+      break;
+    }
+    const headerEnd = text.indexOf(PEM_KEY_MARKER, start + PEM_BEGIN_MARKER.length);
+    if (headerEnd < 0 || headerEnd - start > 64) {
+      out += text.slice(pos, start + PEM_BEGIN_MARKER.length);
+      pos = start + PEM_BEGIN_MARKER.length;
+      continue;
+    }
+    out += text.slice(pos, start);
+    const afterHeader = headerEnd + PEM_KEY_MARKER.length;
+    const endStart = text.indexOf(PEM_END_MARKER, afterHeader);
+    const endKey =
+      endStart >= 0 && endStart - afterHeader <= MAX_PEM_BLOCK_SCAN
+        ? text.indexOf(PEM_KEY_MARKER, endStart + PEM_END_MARKER.length)
+        : -1;
+    out += "[REDACTED]";
+    redactions += 1;
+    pos = endKey >= 0 && endKey - endStart <= 64 ? endKey + PEM_KEY_MARKER.length : afterHeader;
+  }
+  return { text: out, redactions };
+}
+
+function stripControlsAndLinks(
+  raw: string,
+  maxScanChars: number,
+): { readonly text: string; readonly redactions: number } {
+  let redactions = 0;
+  const bounded = raw.length > maxScanChars ? raw.slice(0, maxScanChars) : raw;
+  const pemStripped = redactPemBlocksLinear(stripAsciiControlChars(stripBiDiControlChars(bounded)));
+  let cleaned = pemStripped.text;
+  redactions += pemStripped.redactions;
   cleaned = cleaned.replaceAll(MARKDOWN_LINK_RE, (_m, label: string) => {
     redactions += 1;
     const safeLabel = label.trim();
@@ -103,64 +137,14 @@ export function sanitizeUntrustedFeedbackText(
   maxChars: number,
   multiline: boolean,
 ): { readonly text: string; readonly redactions: number } {
-  const { text: stripped, redactions } = stripControlsAndLinks(String(raw ?? ""));
+  const maxScanChars = Math.max(maxChars * 4, 16_384);
+  const { text: stripped, redactions } = stripControlsAndLinks(String(raw ?? ""), maxScanChars);
   const formatted = multiline
     ? sanitizeMultilineText(stripped, maxChars)
     : sanitizeInlineText(stripped).slice(0, maxChars);
   const safe = neutralizeMentions(neutralizeHtmlComments(formatted)).trim();
   const tokenRedacted = safe !== formatted.trim() && safe.includes("[REDACTED]") ? 1 : 0;
   return { text: safe, redactions: redactions + tokenRedacted };
-}
-
-function decodeBase64Strict(raw: string): Uint8Array | null {
-  const cleaned = raw.replaceAll(/\s+/gu, "");
-  if (cleaned === "" || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(cleaned)) {
-    return null;
-  }
-  try {
-    const binary = globalThis.atob(cleaned);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  } catch {
-    return null;
-  }
-}
-
-function matchesImageMagicBytes(
-  mimeType: FeedbackAttachmentMimeType,
-  bytes: Uint8Array,
-): "png" | "jpg" | "webp" | null {
-  if (mimeType === "image/png") {
-    const isPng =
-      bytes.length >= 8 &&
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a;
-    return isPng ? "png" : null;
-  }
-  if (mimeType === "image/jpeg") {
-    const isJpg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-    return isJpg ? "jpg" : null;
-  }
-  const isWebp =
-    bytes.length >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50;
-  return isWebp ? "webp" : null;
 }
 
 function isValidUnitCoord(value: unknown): value is number {
@@ -205,81 +189,6 @@ function validatePins(rawPins: readonly FeedbackPinInput[] | undefined): {
     });
   }
   return { pins, redactions, errors };
-}
-
-function validateSingleAttachment(
-  item: FeedbackAttachmentInput | undefined,
-  index: number,
-  maxBytes: number,
-): { readonly attachment: ValidatedFeedbackAttachment | null; readonly error: string | null } {
-  const mime = String(item?.mimeType ?? "")
-    .trim()
-    .toLowerCase();
-  const filename = String(item?.filename ?? "").trim();
-  if (!MIME_SET.has(mime)) {
-    return { attachment: null, error: `attachments[${index}] unsupported mimeType "${mime}"` };
-  }
-  if (!SAFE_FILENAME_RE.test(filename) || filename.includes("..")) {
-    return { attachment: null, error: `attachments[${index}] invalid filename "${filename}"` };
-  }
-  const decoded = decodeBase64Strict(String(item?.bytesBase64 ?? ""));
-  if (!decoded || decoded.byteLength === 0) {
-    return { attachment: null, error: `attachments[${index}] invalid or empty base64 payload` };
-  }
-  if (decoded.byteLength > maxBytes) {
-    return {
-      attachment: null,
-      error: `attachments[${index}] exceeds maximum size of ${maxBytes} bytes`,
-    };
-  }
-  const typedMime = mime as FeedbackAttachmentMimeType;
-  const ext = matchesImageMagicBytes(typedMime, decoded);
-  if (!ext) {
-    return {
-      attachment: null,
-      error: `attachments[${index}] content does not match declared mimeType "${typedMime}"`,
-    };
-  }
-  return {
-    attachment: {
-      filename,
-      mimeType: typedMime,
-      bytes: decoded,
-      sizeBytes: decoded.byteLength,
-      extension: ext,
-    },
-    error: null,
-  };
-}
-
-function validateAttachments(
-  rawAttachments: readonly FeedbackAttachmentInput[] | undefined,
-  maxBytes: number,
-): {
-  readonly attachments: readonly ValidatedFeedbackAttachment[];
-  readonly errors: readonly string[];
-} {
-  if (rawAttachments === undefined) return { attachments: [], errors: [] };
-  if (!Array.isArray(rawAttachments)) {
-    return { attachments: [], errors: ["attachments must be an array"] };
-  }
-  if (rawAttachments.length > FEEDBACK_LIMITS.maxAttachmentsPerSubmission) {
-    return {
-      attachments: [],
-      errors: [`attachments exceeds maximum of ${FEEDBACK_LIMITS.maxAttachmentsPerSubmission}`],
-    };
-  }
-  const out: ValidatedFeedbackAttachment[] = [];
-  const errors: string[] = [];
-  for (let i = 0; i < rawAttachments.length; i += 1) {
-    const check = validateSingleAttachment(rawAttachments[i], i, maxBytes);
-    if (check.error !== null) {
-      errors.push(check.error);
-    } else if (check.attachment) {
-      out.push(check.attachment);
-    }
-  }
-  return { attachments: out, errors };
 }
 
 function parseOptionalTargetNumber(raw: string | number | undefined): {
@@ -346,7 +255,7 @@ export function sanitizeFeedbackSubmission(
     FEEDBACK_LIMITS.hardMaxAttachmentBytes,
   );
   const pinsCheck = validatePins(raw.pins);
-  const attachmentsCheck = validateAttachments(raw.attachments, maxAttachmentBytes);
+  const attachmentsCheck = validateFeedbackAttachments(raw.attachments, maxAttachmentBytes);
   const errors = [...scalars.errors, ...pinsCheck.errors, ...attachmentsCheck.errors];
 
   if (errors.length > 0) {

@@ -1,11 +1,4 @@
-import {
-  FEEDBACK_LIMITS,
-  type FeedbackHttpFetch,
-  type FeedbackIdentity,
-  type FeedbackRateLimitDecision,
-  type FeedbackRateLimiter,
-  type KvNamespacePort,
-} from "./feedback-contract.ts";
+import type { FeedbackHttpFetch, FeedbackIdentity } from "./feedback-contract.ts";
 
 const CF_TEAM_DOMAIN_RE =
   /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/u;
@@ -134,6 +127,60 @@ function validateAccessJwtClaims(
   };
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+async function verifyJwtWithJwks(
+  teamDomain: string,
+  kid: string,
+  signingInput: string,
+  signature: Uint8Array,
+  fetchImpl: FeedbackHttpFetch,
+): Promise<{ readonly ok: boolean; readonly error: string }> {
+  try {
+    const res = await fetchImpl(`${teamDomain}/cdn-cgi/access/certs`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Failed to fetch Cloudflare Access JWKS (HTTP ${res.status})` };
+    }
+    const jwks = (await res.json()) as { readonly keys?: readonly JsonWebKey[] };
+    const jwk = Array.isArray(jwks.keys)
+      ? jwks.keys.find(
+          (key) =>
+            (key as { readonly kid?: string }).kid === kid &&
+            key.kty === "RSA" &&
+            (!key.alg || key.alg === "RS256") &&
+            (key.use === undefined || key.use === "sig"),
+        )
+      : undefined;
+    if (!jwk) {
+      return { ok: false, error: "Cloudflare Access JWT signing key not found" };
+    }
+    const cryptoKey = await globalThis.crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const validSig = await globalThis.crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      cryptoKey,
+      toArrayBuffer(signature),
+      toArrayBuffer(textEncoder.encode(signingInput)),
+    );
+    return validSig
+      ? { ok: true, error: "" }
+      : { ok: false, error: "Cloudflare Access JWT signature verification failed" };
+  } catch {
+    return { ok: false, error: "Cloudflare Access JWKS verification failed" };
+  }
+}
+
 export async function verifyCloudflareAccessJwt(
   token: string,
   config: CloudflareAccessAuthConfig,
@@ -149,66 +196,40 @@ export async function verifyCloudflareAccessJwt(
     return { ok: false, identity: null, error: "Malformed Cloudflare Access JWT" };
   }
   const [headerSeg = "", payloadSeg = "", sigSeg = ""] = parts;
-  const header = decodeJsonSegment<{ readonly alg?: string; readonly kid?: string }>(headerSeg);
-  const payload = decodeJsonSegment<Record<string, unknown>>(payloadSeg);
+  const header = decodeJsonSegment<{ readonly alg?: unknown; readonly kid?: unknown }>(headerSeg);
+  const payload = decodeJsonSegment<unknown>(payloadSeg);
   const signature = base64UrlToBytes(sigSeg);
-  if (!header || !payload || !signature || header.alg !== "RS256" || !header.kid) {
+  const kid = typeof header?.kid === "string" ? header.kid.trim() : "";
+  if (!header || !isPlainRecord(payload) || !signature || header.alg !== "RS256" || !kid) {
     return {
       ok: false,
       identity: null,
       error: "Unsupported or malformed Cloudflare Access JWT header",
     };
   }
-
-  const fetchImpl = config.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
-  const res = await fetchImpl(`${teamDomain}/cdn-cgi/access/certs`, {
-    method: "GET",
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    return {
-      ok: false,
-      identity: null,
-      error: `Failed to fetch Cloudflare Access JWKS (HTTP ${res.status})`,
-    };
-  }
-  const jwks = (await res.json()) as {
-    readonly keys?: readonly JsonWebKey[];
-  };
-  const jwk = Array.isArray(jwks.keys)
-    ? jwks.keys.find(
-        (key) =>
-          (key as { readonly kid?: string }).kid === header.kid &&
-          key.kty === "RSA" &&
-          (!key.alg || key.alg === "RS256"),
-      )
-    : undefined;
-  if (!jwk) {
-    return { ok: false, identity: null, error: "Cloudflare Access JWT signing key not found" };
-  }
-  const cryptoKey = await globalThis.crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["verify"],
-  );
-  const validSig = await globalThis.crypto.subtle.verify(
-    "RSASSA-PKCS1-v1_5",
-    cryptoKey,
-    toArrayBuffer(signature),
-    toArrayBuffer(textEncoder.encode(`${headerSeg}.${payloadSeg}`)),
-  );
-  if (!validSig) {
-    return {
-      ok: false,
-      identity: null,
-      error: "Cloudflare Access JWT signature verification failed",
-    };
-  }
   const skew = config.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
-  return validateAccessJwtClaims(payload, teamDomain, policyAud, Math.floor(nowMs / 1000), skew);
+  const claimsCheck = validateAccessJwtClaims(
+    payload,
+    teamDomain,
+    policyAud,
+    Math.floor(nowMs / 1000),
+    skew,
+  );
+  if (!claimsCheck.ok) {
+    return claimsCheck;
+  }
+  const fetchImpl = config.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+  const sigCheck = await verifyJwtWithJwks(
+    teamDomain,
+    kid,
+    `${headerSeg}.${payloadSeg}`,
+    signature,
+    fetchImpl,
+  );
+  if (!sigCheck.ok) {
+    return { ok: false, identity: null, error: sigCheck.error };
+  }
+  return claimsCheck;
 }
 
 async function importHmacKey(secret: string, usages: readonly KeyUsage[]): Promise<CryptoKey> {
@@ -307,85 +328,4 @@ export async function verifyHmacInviteToken(
     return { ok: false, identity: null, error: "HMAC invite token signature invalid" };
   }
   return validateHmacClaims(claims, config, nowMs);
-}
-
-export interface RateLimiterConfig {
-  readonly maxRequests?: number | undefined;
-  readonly windowMs?: number | undefined;
-}
-
-export function createMemoryRateLimiter(config: RateLimiterConfig = {}): FeedbackRateLimiter {
-  const maxRequests = Math.max(1, config.maxRequests ?? FEEDBACK_LIMITS.defaultRateLimitPerWindow);
-  const windowMs = Math.max(1_000, config.windowMs ?? FEEDBACK_LIMITS.defaultRateLimitWindowMs);
-  const buckets = new Map<string, { count: number; resetAtMs: number }>();
-
-  return {
-    async checkAndConsume(identityKey: string, nowMs: number): Promise<FeedbackRateLimitDecision> {
-      const existing = buckets.get(identityKey);
-      if (!existing || nowMs >= existing.resetAtMs) {
-        const resetAtMs = nowMs + windowMs;
-        buckets.set(identityKey, { count: 1, resetAtMs });
-        return {
-          allowed: true,
-          remaining: maxRequests - 1,
-          resetAtMs,
-          retryAfterSeconds: 0,
-        };
-      }
-      if (existing.count >= maxRequests) {
-        return {
-          allowed: false,
-          remaining: 0,
-          resetAtMs: existing.resetAtMs,
-          retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAtMs - nowMs) / 1000)),
-        };
-      }
-      existing.count += 1;
-      return {
-        allowed: true,
-        remaining: maxRequests - existing.count,
-        resetAtMs: existing.resetAtMs,
-        retryAfterSeconds: 0,
-      };
-    },
-  };
-}
-
-export interface KvRateLimiterConfig extends RateLimiterConfig {
-  readonly kv: KvNamespacePort;
-  readonly keyPrefix?: string | undefined;
-}
-
-export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLimiter {
-  const maxRequests = Math.max(1, config.maxRequests ?? FEEDBACK_LIMITS.defaultRateLimitPerWindow);
-  const windowMs = Math.max(1_000, config.windowMs ?? FEEDBACK_LIMITS.defaultRateLimitWindowMs);
-  const prefix = (config.keyPrefix ?? "feedback-rl").trim() || "feedback-rl";
-
-  return {
-    async checkAndConsume(identityKey: string, nowMs: number): Promise<FeedbackRateLimitDecision> {
-      const bucketId = Math.floor(nowMs / windowMs);
-      const resetAtMs = (bucketId + 1) * windowMs;
-      const key = `${prefix}:${bucketId}:${identityKey}`;
-      const raw = await config.kv.get(key);
-      const current = raw ? Number.parseInt(raw, 10) : 0;
-      const count = Number.isFinite(current) && current > 0 ? current : 0;
-      if (count >= maxRequests) {
-        return {
-          allowed: false,
-          remaining: 0,
-          resetAtMs,
-          retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
-        };
-      }
-      const next = count + 1;
-      const ttlSeconds = Math.max(60, Math.ceil(windowMs / 1000) + 60);
-      await config.kv.put(key, String(next), { expirationTtl: ttlSeconds });
-      return {
-        allowed: true,
-        remaining: maxRequests - next,
-        resetAtMs,
-        retryAfterSeconds: 0,
-      };
-    },
-  };
 }

@@ -107,6 +107,15 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
   }
 }
 
+function sanitizeSubmissionSegment(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replaceAll(/[^A-Za-z0-9_-]+/gu, "-")
+    .replaceAll(/-+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return (cleaned || "submission").slice(0, 48);
+}
+
 export interface GitHubRepoContentsAttachmentStoreConfig {
   readonly repository: string;
   readonly token: string;
@@ -153,11 +162,12 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
     const hash = await sha256Hex(input.attachment.bytes);
-    const key = `${this.pathPrefix}/${dateBucket(input.submittedAt)}/${hash}.${input.attachment.extension}`;
+    const safeSub = sanitizeSubmissionSegment(input.submissionId);
+    const key = `${this.pathPrefix}/${dateBucket(input.submittedAt)}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     const encodedPath = key.split("/").map(encodeURIComponent).join("/");
     const endpoint = `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${encodedPath}`;
     const payload = {
-      message: `chore(feedback): store attachment ${hash.slice(0, 12)} for ${input.submissionId}`,
+      message: `chore(feedback): store attachment ${hash.slice(0, 12)} for ${safeSub}`,
       content: encodeBase64(input.attachment.bytes),
       ...(this.branch ? { branch: this.branch } : {}),
     };

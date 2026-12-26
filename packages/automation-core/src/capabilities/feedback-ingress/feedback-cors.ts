@@ -1,0 +1,90 @@
+const SINGLE_LABEL_WILDCARD_RE =
+  /^https:\/\/\*(-[a-z0-9](?:[a-z0-9-]{0,52}[a-z0-9])?)?\.([a-z0-9.-]+)$/u;
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+export interface OriginAllowlist {
+  readonly exact: ReadonlySet<string>;
+  readonly wildcardSuffixes: readonly string[];
+}
+
+function parseWildcardOriginSuffix(trimmed: string): string | null {
+  const wildcardMatch = SINGLE_LABEL_WILDCARD_RE.exec(trimmed);
+  if (!wildcardMatch) return null;
+  const labelSuffix = wildcardMatch[1] ?? "";
+  const domain = wildcardMatch[2] ?? "";
+  const domainLabels = domain.split(".");
+  const minDomainLabels = domain.endsWith("workers.dev") ? 3 : 2;
+  if (
+    domainLabels.length < minDomainLabels ||
+    !domainLabels.every((seg) => DNS_LABEL_RE.test(seg))
+  ) {
+    return null;
+  }
+  return `${labelSuffix}.${domain}`;
+}
+
+function isSafeExactOrigin(trimmed: string): boolean {
+  try {
+    const parsed = new URL(trimmed);
+    const isLocalHttp =
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
+    return (parsed.protocol === "https:" || isLocalHttp) && parsed.origin.toLowerCase() === trimmed;
+  } catch {
+    return false;
+  }
+}
+
+export function compileOriginAllowlist(origins: readonly string[]): OriginAllowlist {
+  const exact = new Set<string>();
+  const wildcardSuffixes: string[] = [];
+  for (const raw of origins) {
+    const trimmed = raw.trim().toLowerCase().replace(/\/+$/u, "");
+    if (!trimmed || trimmed === "*") continue;
+    const wildcard = parseWildcardOriginSuffix(trimmed);
+    if (wildcard !== null) {
+      wildcardSuffixes.push(wildcard);
+    } else if (isSafeExactOrigin(trimmed)) {
+      exact.add(trimmed);
+    }
+  }
+  return { exact, wildcardSuffixes };
+}
+
+export function isOriginAllowed(origin: string, allowlist: OriginAllowlist): boolean {
+  const normalized = origin.trim().toLowerCase();
+  if (allowlist.exact.has(normalized)) return true;
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.port !== "" || parsed.origin !== normalized) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  return allowlist.wildcardSuffixes.some((suffix) => {
+    if (!host.endsWith(suffix) || host.length <= suffix.length) return false;
+    const prefix = host.slice(0, host.length - suffix.length);
+    return !prefix.includes(".") && DNS_LABEL_RE.test(prefix);
+  });
+}
+
+export function buildCorsHeaders(
+  origin: string | null,
+  allowlist: OriginAllowlist,
+): Record<string, string> {
+  if (!origin || !isOriginAllowed(origin, allowlist)) {
+    return {};
+  }
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-credentials": "true",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers":
+      "Content-Type, Authorization, X-Feedback-Token, Cf-Access-Jwt-Assertion",
+    "access-control-max-age": "600",
+    vary: "Origin",
+  };
+}

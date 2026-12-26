@@ -1,6 +1,5 @@
 import {
   type CloudflareAccessAuthConfig,
-  createMemoryRateLimiter,
   type FeedbackAuthResult,
   type HmacInviteAuthConfig,
   verifyCloudflareAccessJwt,
@@ -17,6 +16,8 @@ import {
   type StoredFeedbackAttachment,
   type ValidatedFeedbackAttachment,
 } from "./feedback-contract.ts";
+import { buildCorsHeaders, compileOriginAllowlist, isOriginAllowed } from "./feedback-cors.ts";
+import { createMemoryRateLimiter } from "./feedback-rate-limit.ts";
 import { sanitizeFeedbackSubmission } from "./feedback-sanitizer.ts";
 
 const JSON_HEADERS = Object.freeze({
@@ -37,23 +38,6 @@ export interface FeedbackIngressHandlerConfig {
   readonly maxRequestBodyBytes?: number | undefined;
   readonly now?: (() => number) | undefined;
   readonly createId?: (() => string) | undefined;
-}
-
-function buildCorsHeaders(
-  origin: string | null,
-  allowedSet: ReadonlySet<string>,
-): Record<string, string> {
-  if (!origin || !allowedSet.has(origin)) {
-    return {};
-  }
-  return {
-    "access-control-allow-origin": origin,
-    "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers":
-      "Content-Type, Authorization, X-Feedback-Token, Cf-Access-Jwt-Assertion",
-    "access-control-max-age": "600",
-    vary: "Origin",
-  };
 }
 
 function jsonResponse(
@@ -88,7 +72,11 @@ async function authenticateRequest(
   }
   const inviteToken = extractInviteToken(request);
   if (inviteToken !== "" && config.hmacInvite) {
-    return await verifyHmacInviteToken(inviteToken, config.hmacInvite, nowMs);
+    const hmacConfig: HmacInviteAuthConfig = {
+      ...config.hmacInvite,
+      expectedRepo: config.hmacInvite.expectedRepo ?? config.repository,
+    };
+    return await verifyHmacInviteToken(inviteToken, hmacConfig, nowMs);
   }
   return { ok: false, identity: null, error: "Authentication required" };
 }
@@ -226,14 +214,20 @@ async function handleFeedbackPost(
   }
   const submissionId = deps.idFn();
   const submittedAt = new Date(nowMs).toISOString();
-  const attResult = await persistDraftAttachments(
-    config,
-    submissionId,
-    submittedAt,
-    sanitized.draft.attachments,
-  );
-  if (!attResult.ok) {
-    return jsonResponse(400, { ok: false, error: attResult.error }, cors);
+  let storedAttachments: readonly StoredFeedbackAttachment[] = [];
+  try {
+    const attResult = await persistDraftAttachments(
+      config,
+      submissionId,
+      submittedAt,
+      sanitized.draft.attachments,
+    );
+    if (!attResult.ok) {
+      return jsonResponse(400, { ok: false, error: attResult.error }, cors);
+    }
+    storedAttachments = attResult.stored;
+  } catch {
+    return jsonResponse(502, { ok: false, error: "Feedback attachment storage failed" }, cors);
   }
   const record: SanitizedFeedbackRecord = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
@@ -249,17 +243,22 @@ async function handleFeedbackPost(
     pagePath: sanitized.draft.pagePath,
     viewport: sanitized.draft.viewport,
     pins: sanitized.draft.pins,
-    attachments: attResult.stored,
+    attachments: storedAttachments,
     redactionCount: sanitized.draft.redactionCount,
   };
-  const sinkResult = await config.sink.persist(record);
+  let sinkResult: { readonly sink: string };
+  try {
+    sinkResult = await config.sink.persist(record);
+  } catch {
+    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, cors);
+  }
   return jsonResponse(
     201,
     {
       ok: true,
       id: record.id,
       sink: sinkResult.sink,
-      attachmentsCount: attResult.stored.length,
+      attachmentsCount: storedAttachments.length,
       redactionCount: record.redactionCount,
     },
     cors,
@@ -269,9 +268,7 @@ async function handleFeedbackPost(
 export function createFeedbackIngressHandler(
   config: FeedbackIngressHandlerConfig,
 ): (request: Request) => Promise<Response> {
-  const allowedOrigins = new Set(
-    config.allowedOrigins.map((origin) => origin.trim()).filter(Boolean),
-  );
+  const allowlist = compileOriginAllowlist(config.allowedOrigins);
   const deps = {
     rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
     maxBodyBytes: Math.min(
@@ -285,10 +282,10 @@ export function createFeedbackIngressHandler(
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const origin = request.headers.get("origin");
-    if (origin !== null && !allowedOrigins.has(origin)) {
+    if (origin !== null && !isOriginAllowed(origin, allowlist)) {
       return jsonResponse(403, { ok: false, error: "Origin not allowed" });
     }
-    const cors = buildCorsHeaders(origin, allowedOrigins);
+    const cors = buildCorsHeaders(origin, allowlist);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }

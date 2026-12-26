@@ -16,7 +16,7 @@
   ],
   "vars": {
     "TARGET_REPOSITORY": "melodic-software/pr-pipeline-sandbox",
-    "ALLOWED_ORIGINS": "https://melodic-previews-public.melodicsoftware.workers.dev,https://melodic-previews-shared.melodicsoftware.workers.dev",
+    "ALLOWED_ORIGINS": "https://*-melodic-previews-public.<subdomain>.workers.dev,https://*-melodic-previews-shared.<subdomain>.workers.dev",
     "CF_ACCESS_TEAM_DOMAIN": "https://<team-name>.cloudflareaccess.com",
     "CF_ACCESS_POLICY_AUD": "<REPLACE_WITH_ACCESS_POLICY_AUD>",
     "RATE_LIMIT_PER_HOUR": "20",

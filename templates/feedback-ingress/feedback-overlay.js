@@ -12,45 +12,36 @@ export const OVERLAY_DECISIONS = Object.freeze([
 export const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const OVERLAY_ELEMENT_TAG = "feedback-overlay";
 
-const OVERLAY_CSS = `
-:host { all: initial; font-family: system-ui, -apple-system, sans-serif; color: #f8fafc; }
-.fb-pill {
-  position: fixed; right: 16px; bottom: 16px; z-index: 2147483645;
-  background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 999px;
-  padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.35);
+const OVERLAY_CSS = [
+  ":host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc}",
+  ".fb-pill{position:fixed;right:16px;bottom:16px;z-index:99991;background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(15,23,42,.35)}",
+  ".fb-canvas,.fb-pins{position:fixed;inset:0;z-index:99990;width:100vw;height:100vh;pointer-events:none}",
+  '.fb-canvas[data-active="true"]{pointer-events:auto;cursor:crosshair}',
+  ".fb-pin-dot{position:fixed;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#ef4444;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}",
+  ".fb-panel{position:fixed;right:16px;bottom:60px;z-index:99992;width:320px;max-width:calc(100vw - 32px);background:#0f172a;color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:14px;box-shadow:0 12px 32px rgba(15,23,42,.45);display:none;flex-direction:column;gap:10px;font-size:13px}",
+  '.fb-panel[data-open="true"]{display:flex}',
+  ".fb-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}",
+  ".fb-btn{background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:5px 9px;font-size:12px;cursor:pointer}",
+  '.fb-btn[data-selected="true"]{background:#2563eb;border-color:#60a5fa}',
+  ".fb-input,.fb-select,.fb-textarea{width:100%;box-sizing:border-box;background:#1e293b;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:6px 8px;font-size:12px}",
+  ".fb-textarea{min-height:76px;resize:vertical}",
+  ".fb-status{font-size:12px;color:#cbd5e1;min-height:16px}",
+].join("\n");
+
+export function sanitizeAttachmentFilename(rawName) {
+  const base =
+    String(rawName ?? "")
+      .replaceAll("\\", "/")
+      .split("/")
+      .pop() || "";
+  const cleaned = base
+    .replaceAll("..", "-")
+    .replaceAll(/[^A-Za-z0-9._-]+/gu, "-")
+    .replaceAll(/-+/gu, "-")
+    .replace(/^[^A-Za-z0-9]+/u, "")
+    .slice(0, 64);
+  return cleaned || "attachment.png";
 }
-.fb-canvas {
-  position: fixed; inset: 0; z-index: 2147483644; width: 100vw; height: 100vh;
-  pointer-events: none;
-}
-.fb-canvas[data-active="true"] { pointer-events: auto; cursor: crosshair; }
-.fb-pins { position: fixed; inset: 0; z-index: 2147483644; pointer-events: none; }
-.fb-pin-dot {
-  position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
-  background: #ef4444; color: #fff; font-size: 11px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center; border: 2px solid #fff;
-}
-.fb-panel {
-  position: fixed; right: 16px; bottom: 60px; z-index: 2147483646; width: 320px; max-width: calc(100vw - 32px);
-  background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 12px;
-  padding: 14px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.45); display: none;
-  flex-direction: column; gap: 10px; font-size: 13px;
-}
-.fb-panel[data-open="true"] { display: flex; }
-.fb-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.fb-btn {
-  background: #1e293b; color: #f8fafc; border: 1px solid #475569; border-radius: 6px;
-  padding: 5px 9px; font-size: 12px; cursor: pointer;
-}
-.fb-btn[data-selected="true"] { background: #2563eb; border-color: #60a5fa; }
-.fb-input, .fb-select, .fb-textarea {
-  width: 100%; box-sizing: border-box; background: #1e293b; color: #f8fafc;
-  border: 1px solid #475569; border-radius: 6px; padding: 6px 8px; font-size: 12px;
-}
-.fb-textarea { min-height: 76px; resize: vertical; }
-.fb-status { font-size: 12px; color: #cbd5e1; min-height: 16px; }
-`;
 
 export function createFeedbackTransport({
   mode = "cloudflare",
@@ -65,9 +56,7 @@ export function createFeedbackTransport({
     endpoint: targetUrl,
     async submit(payload) {
       const headers = { "content-type": "application/json" };
-      if (authToken) {
-        headers["x-feedback-token"] = authToken;
-      }
+      if (authToken) headers["x-feedback-token"] = authToken;
       const res = await fetchImpl(targetUrl, {
         method: "POST",
         headers,
@@ -99,7 +88,7 @@ export function buildFeedbackPayload({
   pins = [],
   attachments = [],
 } = {}) {
-  const payload = {
+  return {
     category,
     message,
     pagePath,
@@ -109,7 +98,14 @@ export function buildFeedbackPayload({
     ...(pins.length > 0 ? { pins } : {}),
     ...(attachments.length > 0 ? { attachments } : {}),
   };
-  return payload;
+}
+
+export function resolveEventOriginTarget(event) {
+  if (event && typeof event.composedPath === "function") {
+    const path = event.composedPath();
+    if (Array.isArray(path) && path.length > 0) return path[0];
+  }
+  return event?.target ?? null;
 }
 
 export function shouldIgnoreShortcutTarget(target) {
@@ -121,9 +117,7 @@ export function shouldIgnoreShortcutTarget(target) {
 
 function el(doc, tag, attrs = {}, text = "") {
   const node = doc.createElement(tag);
-  for (const [key, val] of Object.entries(attrs)) {
-    node.setAttribute(key, String(val));
-  }
+  for (const [key, val] of Object.entries(attrs)) node.setAttribute(key, String(val));
   if (text !== "") node.textContent = text;
   return node;
 }
@@ -169,12 +163,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     const doc = this.ownerDocument;
     this._shadow = this.attachShadow({ mode: "open" });
     this._shadow.appendChild(el(doc, "style", {}, OVERLAY_CSS));
-
     this._canvas = el(doc, "canvas", { class: "fb-canvas", "data-active": "false" });
     this._pinsLayer = el(doc, "div", { class: "fb-pins" });
     this._pill = el(doc, "button", { type: "button", class: "fb-pill" }, "Feedback [U]");
     this._panel = this._buildPanel(doc);
-
     this._shadow.append(this._canvas, this._pinsLayer, this._panel, this._pill);
     this._bindEvents();
     globalThis.addEventListener?.("keydown", this._onKeyDown);
@@ -206,7 +198,6 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     const clearBtn = el(doc, "button", { type: "button", class: "fb-btn" }, "Clear");
     clearBtn.addEventListener("click", () => this._clearAnnotations());
     modeRow.appendChild(clearBtn);
-
     this._categorySelect = buildSelect(doc, "fb-select", OVERLAY_CATEGORIES, "Feedback category");
     this._decisionSelect = buildSelect(doc, "fb-select", OVERLAY_DECISIONS, "Feedback decision");
     this._messageInput = el(doc, "textarea", {
@@ -220,7 +211,6 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     });
     this._submitBtn = el(doc, "button", { type: "button", class: "fb-btn" }, "Send Feedback");
     this._statusEl = el(doc, "div", { class: "fb-status", role: "status" });
-
     panel.append(
       modeRow,
       this._categorySelect,
@@ -244,7 +234,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
 
   _handleKeyDown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (shouldIgnoreShortcutTarget(event.target)) return;
+    if (shouldIgnoreShortcutTarget(resolveEventOriginTarget(event))) return;
     if (String(event.key ?? "").toLowerCase() === OVERLAY_SHORTCUT_KEY) {
       event.preventDefault?.();
       this._toggleOpen();
@@ -318,18 +308,14 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
       if (stroke.length < 2) continue;
       ctx.beginPath();
       ctx.moveTo(stroke[0].x, stroke[0].y);
-      for (let i = 1; i < stroke.length; i += 1) {
-        ctx.lineTo(stroke[i].x, stroke[i].y);
-      }
+      for (let i = 1; i < stroke.length; i += 1) ctx.lineTo(stroke[i].x, stroke[i].y);
       ctx.stroke();
     }
   }
 
   _renderPins() {
     const doc = this.ownerDocument;
-    while (this._pinsLayer.firstChild) {
-      this._pinsLayer.removeChild(this._pinsLayer.firstChild);
-    }
+    while (this._pinsLayer.firstChild) this._pinsLayer.removeChild(this._pinsLayer.firstChild);
     this._pins.forEach((pin, idx) => {
       const dot = el(doc, "div", { class: "fb-pin-dot" }, String(idx + 1));
       dot.style.left = `${(pin.x * 100).toFixed(2)}%`;
@@ -359,8 +345,9 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
       return;
     }
     const bytesBase64 = await readFileAsBase64(file);
-    this._files = [{ filename: file.name, mimeType: file.type, bytesBase64 }];
-    this._statusEl.textContent = `Attached ${file.name}.`;
+    const filename = sanitizeAttachmentFilename(file.name);
+    this._files = [{ filename, mimeType: file.type, bytesBase64 }];
+    this._statusEl.textContent = `Attached ${filename}.`;
   }
 
   async _submit() {

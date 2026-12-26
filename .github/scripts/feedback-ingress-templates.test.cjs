@@ -106,6 +106,17 @@ test("templates/feedback-ingress/feedback-overlay.js is zero-dependency, Shadow-
   assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "TEXTAREA" }), true);
   assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "DIV", isContentEditable: true }), true);
   assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "DIV" }), false);
+  const shadowTextarea = { tagName: "TEXTAREA" };
+  const shadowEvent = {
+    target: { tagName: "FEEDBACK-OVERLAY" },
+    composedPath: () => [shadowTextarea, { tagName: "FEEDBACK-OVERLAY" }],
+  };
+  assert.equal(mod.shouldIgnoreShortcutTarget(mod.resolveEventOriginTarget(shadowEvent)), true);
+  assert.equal(
+    mod.sanitizeAttachmentFilename("Screenshot 2026-12-26 at 1.23.45 PM.png"),
+    "Screenshot-2026-12-26-at-1.23.45-PM.png",
+  );
+  assert.equal(mod.sanitizeAttachmentFilename("../../.."), "attachment.png");
 
   const seen = [];
   const fakeFetch = async (url, init) => {
