@@ -473,7 +473,7 @@ test("threads are closed in the shared push-unblock control job using one unbloc
   assert.equal(step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH, `\${{ ${hasPatch} }}`);
   const { env } = step("resolve-threads");
   assert.equal(env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
-  assert.equal(env.PR_NUMBER, `\${{ inputs.pr-number }}`);
+  assert.equal(env.PR_NUMBER, `\${{ needs.resolve-unblock.outputs.pr-number }}`);
   assert.equal(
     env.UNBLOCK_CONTEXT_FILE,
     step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,

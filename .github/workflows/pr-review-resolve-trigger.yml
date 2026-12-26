@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ''
+      require-checks-for-ready:
+        description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so `ready_for_review` requires passing checks and skips already-reviewed heads."
+        required: false
+        type: string
+        default: 'false'
     outputs:
       proceed:
         description: "`true` when the review workflow should execute."
@@ -48,6 +53,7 @@ jobs:
     timeout-minutes: 5
     cache-mode: none
     permissions:
+      actions: read
       pull-requests: read
     outputs:
       proceed: ${{ steps.resolve.outputs.proceed }}
@@ -60,6 +66,8 @@ jobs:
       - name: Evaluate review trigger and resolve head SHA
         id: resolve
         uses: $/.github/actions/resolve-pr-review-trigger
+        env:
+          REQUIRE_CHECKS_FOR_READY: ${{ inputs.require-checks-for-ready }}
         with:
           event-name: ${{ github.event_name }}
           verify-proceed: ${{ inputs.verify-proceed }}

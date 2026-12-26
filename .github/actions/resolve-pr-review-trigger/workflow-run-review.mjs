@@ -21,6 +21,7 @@ const {
 } = require("../automerge-dependabot/gate.cjs");
 
 const REVIEW_JOB_PREFIX = "Review Pull Request / ";
+const PR_CHECKS_WORKFLOW_FILE = "pr-require-checks.yml";
 const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
 const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
 const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
@@ -182,7 +183,16 @@ async function hasConfirmedReviewRun({ request, repository, headSha, runId, allo
   return false;
 }
 
-async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
+export async function hasPassedChecksRun({ request, repository, headSha }) {
+  const response = await request(
+    `/repos/${repository}/actions/workflows/${PR_CHECKS_WORKFLOW_FILE}/runs?event=pull_request&head_sha=${encodeURIComponent(headSha)}&status=completed&per_page=100`,
+  );
+  const { workflow_runs: runs } = await response.json();
+  if (!Array.isArray(runs)) return false;
+  return runs.some((run) => run?.head_sha === headSha && run?.conclusion === "success");
+}
+
+export async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
   const comments = await readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
   const summary = summarizeVerdictComments(comments, headSha);
   if (summary.hasRealLanesVerdict) return true;

@@ -521,7 +521,10 @@ test("countPushedRounds counts only commits the automation bots pushed for unblo
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"), "utf8"),
   ).jobs["push-unblock"].steps.find(({ id }) => id === "push");
   const headlineFor = (number) =>
-    pushStep.with["commit-headline"].replace(`\${{ inputs.pr-number }}`, String(number));
+    pushStep.with["commit-headline"].replace(
+      `\${{ needs.resolve-unblock.outputs.pr-number }}`,
+      String(number),
+    );
   const headline = headlineFor(42);
   assert.equal(
     countPushedRounds(

@@ -548,3 +548,95 @@ test("allowWorkflowRun: false fails closed on workflow_run without calling the A
   );
   assert.equal(called, false);
 });
+
+test("ready_for_review proceeds only when requireChecksForReady is true, checks passed, and head is unreviewed", async () => {
+  const readyOptions = {
+    eventName: "pull_request",
+    requireChecksForReady: true,
+    repository: REPO,
+    repositoryId: REPO_ID,
+    runId: 900,
+    payload: {
+      action: "ready_for_review",
+      sender: MEMBER,
+      repository: { default_branch: "main" },
+      pull_request: {
+        number: 42,
+        draft: false,
+        labels: [],
+        user: MEMBER,
+        author_association: "MEMBER",
+        base: { ref: "main" },
+        head: { sha: SHA_A, ref: "feat/ready", repo: { full_name: REPO, id: REPO_ID } },
+      },
+    },
+    trustedIds: new Set([MEMBER.id]),
+  };
+
+  const makeRequest =
+    ({ checksRuns = [], comments = [], reviewRuns = [] }) =>
+    async (route) => {
+      if (route.includes("/workflows/pr-require-checks.yml/runs")) {
+        return Response.json({ workflow_runs: checksRuns });
+      }
+      if (route.includes("/issues/42/comments")) {
+        return Response.json(comments);
+      }
+      if (route.includes("/workflows/on-pull-request-review.yml/runs")) {
+        return Response.json({ workflow_runs: reviewRuns });
+      }
+      throw new Error(`unexpected route: ${route}`);
+    };
+
+  const defaultOptOut = await resolveReviewTrigger(
+    { ...readyOptions, requireChecksForReady: false },
+    async () => {
+      throw new Error("should not call API when requireChecksForReady is false");
+    },
+  );
+  assert.equal(defaultOptOut.proceed, true);
+  assert.equal(defaultOptOut.prNumber, "42");
+
+  const inlineCaller = await resolveReviewTrigger(
+    { ...readyOptions, allowWorkflowRun: false },
+    async () => {
+      throw new Error("should not call API when allowWorkflowRun is false");
+    },
+  );
+  assert.equal(inlineCaller.proceed, true);
+  assert.equal(inlineCaller.prNumber, "42");
+
+  const noChecks = await resolveReviewTrigger(readyOptions, makeRequest({ checksRuns: [] }));
+  assert.equal(noChecks.proceed, false);
+  assert.equal(noChecks.reason, "checks-not-successful");
+
+  const failedChecks = await resolveReviewTrigger(
+    readyOptions,
+    makeRequest({ checksRuns: [{ head_sha: SHA_A, conclusion: "failure" }] }),
+  );
+  assert.equal(failedChecks.proceed, false);
+  assert.equal(failedChecks.reason, "checks-not-successful");
+
+  const passedChecks = await resolveReviewTrigger(
+    readyOptions,
+    makeRequest({ checksRuns: [{ head_sha: SHA_A, conclusion: "success" }] }),
+  );
+  assert.equal(passedChecks.proceed, true);
+  assert.equal(passedChecks.prNumber, "42");
+  assert.equal(passedChecks.headSha, SHA_A);
+
+  const alreadyReviewed = await resolveReviewTrigger(
+    readyOptions,
+    makeRequest({
+      checksRuns: [{ head_sha: SHA_A, conclusion: "success" }],
+      comments: [
+        {
+          user: { login: "melodic-automation-lanes[bot]" },
+          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass code_findings=0 security=pass security_findings=0 -->`,
+        },
+      ],
+    }),
+  );
+  assert.equal(alreadyReviewed.proceed, false);
+  assert.equal(alreadyReviewed.reason, "already-reviewed");
+});

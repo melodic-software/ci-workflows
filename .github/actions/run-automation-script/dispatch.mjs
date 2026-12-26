@@ -64,6 +64,10 @@ export const OPERATIONS = Object.freeze({
   "unblock:publish-update": async (runtime) => (await unblock()).publishUnblockUpdate(runtime),
   "unblock:rearm-automerge": async (runtime) => (await unblock()).rearmUnblockAutoMerge(runtime),
   "unblock:reply-threads": async (runtime) => (await unblock()).replyToResolvedThreads(runtime),
+  "unblock:resolve-pr-number": async (runtime) =>
+    (await import("../../scripts/automation-unblock-resolve-pr.mjs")).resolveUnblockPrNumber(
+      runtime,
+    ),
   "unblock:resolve-threads": async (runtime) =>
     (await unblock()).resolveAllowlistedThreads(runtime),
   "unblock:snapshot-auto-merge": async (runtime) =>
