@@ -36,7 +36,11 @@ inputs:
       Optional JSON object carrying security and mint options (`require-broker`,
       `existing-token`, `release`, `repository-ids`, `effect`, `contents`,
       `pull-requests`, `issues`, `actions`, `actions-variables`, `kill-switch-ok`,
-      `closed-pr-ok`, `verify-grant`, `require-mint-id`).
+      `closed-pr-ok`, `verify-grant`, `require-mint-id`). Setting `closed-pr-ok`
+      to `true` treats an HTTP 403 `pr-not-eligible` broker response with exact
+      detail `pull request <pr-number> is not open` as a clean skip
+      (`skip-status=skipped-pr-closed`, `skip-reason=pr-not-open`) while keeping
+      all other `pr-not-eligible` denials fail-closed.
     required: false
     default: '{}'
 
