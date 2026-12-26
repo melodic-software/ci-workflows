@@ -245,7 +245,7 @@ jobs:
   merge-pull-request:
     name: Merge Pull Request
     needs: [resolve-pr-context, publish-pipeline-verdict]
-    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && needs.publish-pipeline-verdict.outputs.pipeline-outcome != '' }}
+    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && (needs.publish-pipeline-verdict.outputs.pipeline-outcome != '' || needs.publish-pipeline-verdict.result != 'success') }}
     permissions:
       contents: read
       id-token: write
