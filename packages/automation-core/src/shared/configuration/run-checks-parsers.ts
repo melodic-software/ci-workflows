@@ -118,7 +118,6 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   commentHygiene: parseCheckSwitch,
   commentLint: parseCheckSwitch,
   lycheeOffline: parseCheckSwitch,
-  maxFileLines: parseCheckSwitch,
   policyRatchets: parseCheckSwitch,
   tsc: parseCheckSwitch,
   pyright: parseCheckSwitch,

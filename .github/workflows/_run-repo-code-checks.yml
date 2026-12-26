@@ -19,10 +19,6 @@ on:
         description: Forwarded opt-in toggle for `resolve-run-checks-options`.
         type: boolean
         default: false
-      run-zizmor:
-        description: Forwarded `zizmor` toggle for `resolve-run-checks-options`.
-        type: boolean
-        default: false
     outputs:
       outcome:
         description: '`success` when no enabled repository-code check failed, `failure` otherwise.'
@@ -57,7 +53,6 @@ jobs:
         with:
           options-json: ${{ inputs.options-json }}
           run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-          run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/resolve-checks-trace

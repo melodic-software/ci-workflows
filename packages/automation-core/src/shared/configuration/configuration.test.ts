@@ -458,7 +458,6 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
         commentLint: false,
         policyRatchets: true,
         policyRatchetsMode: "enforcing",
-        maxFileLines: true,
         workflowPolicies: "enforcing",
         shfmt: true,
         typosExclude: "vendor/**",
@@ -495,6 +494,17 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
       },
     },
     /checks\.runChecks\.tyMode/u,
+  );
+
+  assertConfigRejected(
+    {
+      checks: {
+        runChecks: {
+          maxFileLines: false,
+        },
+      },
+    },
+    /checks\.runChecks\.maxFileLines/u,
   );
 
   assertConfigRejected(

@@ -264,6 +264,7 @@ function camelToKebab(name: string): string {
 const CALLER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
   "managed-files-guard",
   "managed-files-guard-standards-ref",
+  "max-file-lines",
   "zizmor",
   "zizmor-fail-on-severity",
   "zizmor-paths",

@@ -880,7 +880,6 @@
         },
         "lycheeOffline": { "$ref": "#/$defs/checkSwitch" },
         "lycheeOfflineExclude": { "type": "string" },
-        "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
         "maxFileLinesMode": { "enum": ["auto", "enforcing"] },
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {

@@ -49,7 +49,6 @@ export interface RunChecksConfig {
   readonly commentLint?: boolean | undefined;
   readonly lycheeOffline?: boolean | undefined;
   readonly lycheeOfflineExclude?: string | undefined;
-  readonly maxFileLines?: boolean | undefined;
   readonly maxFileLinesMode?: Exclude<StaticAnalysisMode, "advisory"> | undefined;
   readonly policyRatchets?: boolean | undefined;
   readonly workflowPolicies?: "advisory" | "enforcing" | undefined;
