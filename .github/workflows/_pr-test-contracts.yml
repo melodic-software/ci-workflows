@@ -184,11 +184,6 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Set up uv for static-analysis tests
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(inputs.skipped, ',python,') }}
-        uses: $/.github/actions/setup-uv
-        with:
-          python-version: '3.14.11'
       - name: Install test dependencies
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -253,6 +248,10 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Set up uv for static-analysis tests
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: '3.14.11'
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install bubblewrap for the agent sandbox tests
