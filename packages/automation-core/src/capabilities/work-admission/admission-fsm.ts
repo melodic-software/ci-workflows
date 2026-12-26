@@ -24,6 +24,8 @@ import {
 import {
   ADMISSION_ACTIVE_WORK_STATUSES,
   ADMISSION_SOURCE_WORK_STATUS,
+  ADMISSION_TARGET_WORK_STATUS,
+  evaluateWorkEligibility,
 } from "./work-eligibility.ts";
 
 const ACTIVE_STATUS_SET = new Set<string>(ADMISSION_ACTIVE_WORK_STATUSES);
@@ -42,14 +44,29 @@ export {
   type WorkAdmissionState,
 };
 
-function collectActiveWorkWithQueuedStatus(
-  candidates: readonly AdmissionCandidateInput[],
-  activeWork: readonly AdmissionActiveWorkInput[],
-  requiredWorkStatus: string,
-): readonly AdmissionActiveWorkInput[] {
-  if (requiredWorkStatus !== ADMISSION_SOURCE_WORK_STATUS) {
-    return activeWork;
-  }
+function isQueuedCandidateCountedInOccupancy(
+  candidate: AdmissionCandidateInput,
+  status: string,
+  input: EvaluateWorkAdmissionInput,
+  openIds: ReadonlySet<WorkItemId>,
+  nowMs: number,
+): boolean {
+  if (status !== ADMISSION_TARGET_WORK_STATUS) return true;
+  const decision = evaluateWorkEligibility(candidate, {
+    policy: {
+      ...input.policy,
+      enabled: true,
+      requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS,
+    },
+    openIds,
+    readyLabels: [ADMISSION_TARGET_WORK_STATUS],
+    holdLabels: input.holdLabels,
+    nowMs,
+  });
+  return decision.eligible;
+}
+
+function collectExistingActiveIds(activeWork: readonly AdmissionActiveWorkInput[]): Set<string> {
   const existingIds = new Set<string>();
   for (const entry of activeWork) {
     if (entry.workItemId) existingIds.add(String(entry.workItemId));
@@ -57,12 +74,28 @@ function collectActiveWorkWithQueuedStatus(
       existingIds.add(String(entry.issueNumber));
     }
   }
+  return existingIds;
+}
+
+function collectActiveWorkWithQueuedStatus(
+  input: EvaluateWorkAdmissionInput,
+  requiredWorkStatus: string,
+): readonly AdmissionActiveWorkInput[] {
+  const activeWork = input.activeWork ?? [];
+  if (requiredWorkStatus !== ADMISSION_SOURCE_WORK_STATUS) {
+    return activeWork;
+  }
+  const existingIds = collectExistingActiveIds(activeWork);
+  const openIds = new Set(
+    input.candidates.filter((c) => c.state === "open").map((c) => c.workItemId),
+  );
+  const nowMs = input.nowIso ? Date.parse(input.nowIso) : Number.NaN;
   const merged: AdmissionActiveWorkInput[] = [...activeWork];
-  for (const candidate of candidates) {
-    if (candidate.state !== "open") continue;
+  for (const candidate of input.candidates) {
+    if (candidate.state !== "open" || candidate.explicitManualDispatch) continue;
     const status = candidate.workStatus?.trim().toLowerCase() ?? "";
-    if (!ACTIVE_STATUS_SET.has(status)) continue;
-    if (existingIds.has(String(candidate.workItemId))) continue;
+    if (!ACTIVE_STATUS_SET.has(status) || existingIds.has(String(candidate.workItemId))) continue;
+    if (!isQueuedCandidateCountedInOccupancy(candidate, status, input, openIds, nowMs)) continue;
     existingIds.add(String(candidate.workItemId));
     merged.push({ workItemId: candidate.workItemId });
   }
@@ -252,11 +285,7 @@ export function evaluateWorkAdmission(input: EvaluateWorkAdmissionInput): WorkAd
   const requiredWorkStatus = (input.policy.requiredWorkStatus ?? ADMISSION_SOURCE_WORK_STATUS)
     .trim()
     .toLowerCase();
-  const effectiveActiveWork = collectActiveWorkWithQueuedStatus(
-    input.candidates,
-    input.activeWork ?? [],
-    requiredWorkStatus,
-  );
+  const effectiveActiveWork = collectActiveWorkWithQueuedStatus(input, requiredWorkStatus);
   const slotPool = Array.from({ length: effectiveHighWater + 1 }, (_, i) => `slot-${i + 1}`);
   const occupied = resolveOccupiedState(
     input.openPullRequests ?? [],

@@ -486,4 +486,44 @@ test("evaluateWorkAdmission 2-stage funnel admits unblocked ready leaf while hol
   assert.equal(queuedById.get(asWorkItemId("601"))?.state, "claimed-active");
   assert.equal(queuedById.get(asWorkItemId("602"))?.state, "claimed-active");
   assert.equal(queuedById.get(asWorkItemId("607"))?.reasonCode, "conwip-ceiling-reached");
+
+  const withHeldAgentReady = evaluateWorkAdmission({
+    policy: { ...policy, lowWater: 1, highWater: 1 },
+    candidates: [
+      {
+        workItemId: asWorkItemId("603"),
+        state: "open",
+        workStatus: "agent-ready",
+        labels: ["needs-human"],
+      },
+      {
+        workItemId: asWorkItemId("604"),
+        state: "open",
+        workStatus: "agent-ready",
+        size: "large",
+      },
+      {
+        workItemId: asWorkItemId("607"),
+        state: "open",
+        priority: "high",
+        workStatus: "ready",
+      },
+    ],
+  });
+  assert.equal(withHeldAgentReady.occupiedCount, 0);
+  assert.deepEqual(withHeldAgentReady.admittedWorkItemIds, [asWorkItemId("607")]);
+
+  const manualAgentReady = evaluateWorkAdmission({
+    policy: { ...policy, lowWater: 1, highWater: 1 },
+    candidates: [
+      {
+        workItemId: asWorkItemId("605"),
+        state: "open",
+        workStatus: "agent-ready",
+        explicitManualDispatch: true,
+      },
+    ],
+  });
+  assert.deepEqual(manualAgentReady.admittedWorkItemIds, [asWorkItemId("605")]);
+  assert.equal(manualAgentReady.admitted[0]?.reasonCode, "admitted-explicit-dispatch");
 });

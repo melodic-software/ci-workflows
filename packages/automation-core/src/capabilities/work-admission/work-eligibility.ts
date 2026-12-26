@@ -17,7 +17,7 @@ export const ADMISSION_ACTIVE_WORK_STATUSES = Object.freeze([
   ADMISSION_TARGET_WORK_STATUS,
   "in-progress",
 ] as const);
-export const DEFAULT_REQUIRED_WORK_STATUS = ADMISSION_TARGET_WORK_STATUS;
+const DEFAULT_REQUIRED_WORK_STATUS = ADMISSION_TARGET_WORK_STATUS;
 export const DEFAULT_MAX_FAILURE_ATTEMPTS = 2;
 
 export const WORK_SIZES = Object.freeze(["small", "medium", "large"] as const);

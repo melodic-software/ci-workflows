@@ -209,3 +209,241 @@ test("promoteAdmittedWorkItems promotes each admitted issue using configured sta
     /Failed to promote admitted work item\(s\) to agent-ready: #607/u,
   );
 });
+
+test("explicit admission enforces repo-wide queued occupancy while manual dispatch of agent-ready does not self-claim", async () => {
+  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
+  const dir = makeTemporaryDirectory("admission-explicit-occupancy-");
+  const configPath = path.join(dir, "automation.json");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      workAdmission: { enabled: true, lowWater: 1, highWater: 1, bypassTags: [] },
+    }),
+  );
+
+  const openNodes = [
+    {
+      number: 605,
+      body: "Already queued agent-ready leaf",
+      author: MEMBER,
+      authorAssociation: "MEMBER",
+      labels: { nodes: [] },
+      blockedBy: { nodes: [] },
+      issueFieldValues: { nodes: [{ name: "agent-ready", field: WORK_STATUS }] },
+      comments: { totalCount: 0, nodes: [] },
+    },
+    {
+      number: 607,
+      body: "Ready leaf issue",
+      author: MEMBER,
+      authorAssociation: "MEMBER",
+      labels: { nodes: [] },
+      blockedBy: { nodes: [] },
+      issueFieldValues: { nodes: [{ name: "ready", field: WORK_STATUS }] },
+      comments: { totalCount: 0, nodes: [] },
+    },
+  ];
+  const makeGithub = () => ({
+    rest: {
+      pulls: { list: async () => ({ data: [] }) },
+      issues: {
+        get: async ({ issue_number }) => {
+          const found = openNodes.find((n) => n.number === issue_number);
+          return {
+            data: {
+              number: found.number,
+              state: "open",
+              body: found.body,
+              labels: [],
+              user: { type: "User", login: "member" },
+              author_association: "MEMBER",
+            },
+          };
+        },
+        listComments: async () => ({ data: [] }),
+      },
+    },
+    graphql: async (query, vars = {}) => {
+      if (query.includes("issues(states: OPEN")) {
+        return {
+          repository: {
+            issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: openNodes },
+          },
+        };
+      }
+      return {
+        repository: {
+          issue: openNodes.find((n) => n.number === vars.number) ?? null,
+        },
+      };
+    },
+  });
+
+  const explicitPayload = path.join(dir, "explicit-at-ceiling.json");
+  await fetchAdmissionState({
+    github: makeGithub(),
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 10 },
+    core: { info: () => {}, warning: () => {}, setOutput: () => {} },
+    env: {
+      STANDARDS_DIR,
+      AUTOMATION_CONFIG_PATH: configPath,
+      EXPLICIT_ISSUE: "607",
+      IS_MANUAL_DISPATCH: "false",
+      PAYLOAD_FILE: explicitPayload,
+      RUN_ATTEMPT: "1",
+    },
+  });
+  const explicitRes = await executeCommandAsync({
+    command: "admit-work-items",
+    workspaceDir: dir,
+    configPath: "automation.json",
+    payloadFile: explicitPayload,
+  });
+  assert.equal(explicitRes.outputs["admitted-ids"], "[]");
+  assert.equal(explicitRes.outputs["reason-code"], "conwip-ceiling-reached");
+
+  const manualPayload = path.join(dir, "manual-agent-ready.json");
+  await fetchAdmissionState({
+    github: makeGithub(),
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 11 },
+    core: { info: () => {}, warning: () => {}, setOutput: () => {} },
+    env: {
+      STANDARDS_DIR,
+      AUTOMATION_CONFIG_PATH: configPath,
+      EXPLICIT_ISSUE: "605",
+      IS_MANUAL_DISPATCH: "true",
+      PAYLOAD_FILE: manualPayload,
+      RUN_ATTEMPT: "1",
+    },
+  });
+  const manualRes = await executeCommandAsync({
+    command: "admit-work-items",
+    workspaceDir: dir,
+    configPath: "automation.json",
+    payloadFile: manualPayload,
+  });
+  assert.equal(manualRes.outputs["admitted-ids"], '["605"]');
+  assert.equal(manualRes.outputs["reason-code"], "admitted-explicit-dispatch");
+});
+
+test("fetchAdmissionState excludes label-held agent-ready from occupancy, blocks github-actions[bot] auto-promotion, and fails closed on explicit GraphQL errors", async () => {
+  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
+  const dir = makeTemporaryDirectory("admission-guards-");
+  const configPath = path.join(dir, "automation.json");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      workAdmission: { enabled: true, lowWater: 1, highWater: 1, bypassTags: [] },
+    }),
+  );
+
+  const payloadFile = path.join(dir, "held-and-gha-bot.json");
+  await fetchAdmissionState({
+    github: {
+      rest: { pulls: { list: async () => ({ data: [] }) } },
+      graphql: async () => ({
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 701,
+                body: "Held agent-ready issue",
+                author: MEMBER,
+                authorAssociation: "MEMBER",
+                labels: { nodes: [{ name: "needs-human" }] },
+                blockedBy: { nodes: [] },
+                issueFieldValues: { nodes: [{ name: "agent-ready", field: WORK_STATUS }] },
+                comments: { totalCount: 0, nodes: [] },
+              },
+              {
+                number: 702,
+                body: "Issue created by generic github-actions workflow",
+                author: { __typename: "Bot", login: "github-actions" },
+                authorAssociation: "NONE",
+                labels: { nodes: [] },
+                blockedBy: { nodes: [] },
+                issueFieldValues: { nodes: [{ name: "ready", field: WORK_STATUS }] },
+                comments: { totalCount: 0, nodes: [] },
+              },
+              {
+                number: 703,
+                body: "Trusted ready leaf",
+                author: MEMBER,
+                authorAssociation: "MEMBER",
+                labels: { nodes: [] },
+                blockedBy: { nodes: [] },
+                issueFieldValues: { nodes: [{ name: "ready", field: WORK_STATUS }] },
+                comments: { totalCount: 0, nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 20 },
+    core: { info: () => {}, warning: () => {}, setOutput: () => {} },
+    env: {
+      STANDARDS_DIR,
+      AUTOMATION_CONFIG_PATH: configPath,
+      PAYLOAD_FILE: payloadFile,
+      RUN_ATTEMPT: "1",
+    },
+  });
+  const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+  assert.deepEqual(payload.activeWork, []);
+  assert.deepEqual(
+    payload.candidates.map((c) => c.number),
+    [703],
+  );
+  const res = await executeCommandAsync({
+    command: "admit-work-items",
+    workspaceDir: dir,
+    configPath: "automation.json",
+    payloadFile,
+  });
+  assert.equal(res.outputs["admitted-ids"], '["703"]');
+
+  const failClosedPayload = path.join(dir, "explicit-gql-fail.json");
+  const warnings = [];
+  await fetchAdmissionState({
+    github: {
+      rest: {
+        pulls: { list: async () => ({ data: [] }) },
+        issues: {
+          get: async () => ({
+            data: {
+              number: 704,
+              state: "open",
+              body: "Has stale ready label",
+              labels: [{ name: "ready" }],
+              user: { type: "User", login: "member" },
+              author_association: "MEMBER",
+            },
+          }),
+          listComments: async () => ({ data: [] }),
+        },
+      },
+      graphql: async () => {
+        throw new Error("GraphQL 502 outage");
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 21 },
+    core: { info: () => {}, warning: (m) => warnings.push(m), setOutput: () => {} },
+    env: {
+      STANDARDS_DIR,
+      AUTOMATION_CONFIG_PATH: configPath,
+      EXPLICIT_ISSUE: "704",
+      IS_MANUAL_DISPATCH: "false",
+      PAYLOAD_FILE: failClosedPayload,
+      RUN_ATTEMPT: "1",
+    },
+  });
+  const failClosed = JSON.parse(fs.readFileSync(failClosedPayload, "utf8"));
+  assert.deepEqual(failClosed.candidates, []);
+  assert.ok(warnings.some((w) => /could not verify current Work status via GraphQL/u.test(w)));
+});

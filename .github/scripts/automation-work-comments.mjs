@@ -61,6 +61,13 @@ export const isTrustedAuthor = (author, association, trustedList) =>
 export const isTrustedPerson = (author, association, trustedList) =>
   trustKindOf(readActor(author), association, trustedList) === "org-member";
 
+export function isTrustedPromotionAuthor(author, association, trustedList) {
+  const actor = readActor(author);
+  const kind = trustKindOf(actor, association, trustedList);
+  if (kind === "org-member") return true;
+  return kind === "org-bot" && actor.login !== WORKFLOW_BOT;
+}
+
 const asShown = (corePkg, body, bodyText) => corePkg.replaceUnshownText(body || "", bodyText || "");
 
 const COMMENT_NOTE = "[HTML comment removed]";

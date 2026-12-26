@@ -10,7 +10,7 @@ import {
 import { asWorkItemId } from "#automation-core/types";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { isTrustedAuthor } from "./automation-work-comments.mjs";
+import { isTrustedPromotionAuthor } from "./automation-work-comments.mjs";
 import {
   parseLatestFailureMarker,
   readIssueField,
@@ -55,7 +55,7 @@ function isMarkedSourceReady(workStatus, labels) {
 }
 
 function isTrustedIssueItem(item, trustedList) {
-  return isTrustedAuthor(
+  return isTrustedPromotionAuthor(
     item?.author ?? item?.user,
     item?.authorAssociation ?? item?.author_association,
     trustedList,
@@ -125,6 +125,7 @@ async function fetchExplicitAdmissionCandidate({
   const issue = res.data;
   const labels = readLabelNames(issue.labels);
   let workStatus = "";
+  let statusLookupSucceeded = false;
   let latestFailure;
   let gqlBlockedByNodes = [];
   let openSubIssuesCount = 0;
@@ -132,6 +133,7 @@ async function fetchExplicitAdmissionCandidate({
   try {
     const node = await fetchExplicitIssueNode(github, repo, issueNumber);
     if (node) {
+      statusLookupSucceeded = true;
       workStatus = readIssueField(node, statusFieldLower);
       gqlBlockedByNodes = node.blockedBy?.nodes || [];
       openSubIssuesCount = readOpenSubIssuesCount(node);
@@ -140,6 +142,12 @@ async function fetchExplicitAdmissionCandidate({
     }
   } catch {
     latestFailure = undefined;
+  }
+  if (!isManualDispatch && !statusLookupSucceeded) {
+    core?.warning?.(
+      `Skipping explicit work item #${issue.number}: could not verify current ${statusField} via GraphQL.`,
+    );
+    return [];
   }
   if (latestFailure === undefined) {
     latestFailure = parseLatestFailureMarker(
@@ -219,6 +227,99 @@ async function fetchExplicitAdmissionCandidate({
   ];
 }
 
+async function isQueuedAgentReadyOccupied({
+  github,
+  repo,
+  core,
+  item,
+  labels,
+  openIssueNumbers,
+  openIds,
+  trustedList,
+  policyConfig,
+  nowMs,
+}) {
+  const statusField = policyConfig.statusField;
+  const size = readIssueSize(item, labels);
+  const openSubIssuesCount = readOpenSubIssuesCount(item);
+  const deps = collectIssueDependencies(item.body, labels, item.blockedBy?.nodes, openIssueNumbers);
+  const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
+  const eligibility = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId(String(item.number)),
+      state: "open",
+      workStatus: ADMISSION_TARGET_WORK_STATUS,
+      ...(size ? { size } : {}),
+      priority: readIssuePriority(item, labels),
+      labels,
+      blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
+      blockedByCount: deps.blockedByCount,
+      openSubIssuesCount,
+      latestFailure: toEligibilityFailure(latestFailure),
+    },
+    {
+      policy: {
+        ...policyConfig.workAdmission,
+        enabled: true,
+        statusField,
+        requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS,
+      },
+      readyLabels: [ADMISSION_TARGET_WORK_STATUS],
+      openIds,
+      nowMs,
+    },
+  );
+  if (!eligibility.eligible) return false;
+  return !(await isIssueHeld({ github, repo, core, item, trustedList, statusField }));
+}
+
+async function collectQueuedActiveOccupancy({
+  github,
+  repo,
+  core,
+  issues,
+  openIssueNumbers,
+  openIds,
+  activeWork,
+  trustedList,
+  policyConfig,
+  nowMs,
+  excludeIssueNumber,
+}) {
+  const statusFieldLower = policyConfig.statusField.toLowerCase();
+  const seenActive = new Set(
+    activeWork
+      .map((entry) => entry?.issueNumber)
+      .filter((num) => Number.isSafeInteger(num) && num > 0),
+  );
+  for (const item of issues) {
+    if (!item || !Number.isSafeInteger(item.number)) continue;
+    if (excludeIssueNumber !== null && item.number === excludeIssueNumber) continue;
+    if (seenActive.has(item.number)) continue;
+    const workStatus = readIssueField(item, statusFieldLower);
+    if (!ACTIVE_WORK_STATUS_SET.has(workStatus)) continue;
+    const labels = readLabelNames(item.labels?.nodes);
+    const occupied =
+      workStatus !== ADMISSION_TARGET_WORK_STATUS ||
+      (await isQueuedAgentReadyOccupied({
+        github,
+        repo,
+        core,
+        item,
+        labels,
+        openIssueNumbers,
+        openIds,
+        trustedList,
+        policyConfig,
+        nowMs,
+      }));
+    if (occupied) {
+      seenActive.add(item.number);
+      activeWork.push({ issueNumber: item.number });
+    }
+  }
+}
+
 export async function fetchAdmissionState({
   github,
   context,
@@ -248,41 +349,35 @@ export async function fetchAdmissionState({
     String(env.IS_MANUAL_DISPATCH || "")
       .trim()
       .toLowerCase() === "true";
+  const issues =
+    explicitIssue === ""
+      ? await fetchReadyOpenIssueNodes(github, context.repo)
+      : typeof github.graphql === "function"
+        ? await fetchReadyOpenIssueNodes(github, context.repo).catch(() => [])
+        : [];
+  const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
+  const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
+  await collectQueuedActiveOccupancy({
+    github,
+    repo: context.repo,
+    core,
+    issues,
+    openIssueNumbers,
+    openIds,
+    activeWork,
+    trustedList,
+    policyConfig,
+    nowMs,
+    excludeIssueNumber: isManualDispatch && explicitIssue !== "" ? Number(explicitIssue) : null,
+  });
+
   const candidates = [];
-  const seenActiveIssueNumbers = new Set(
-    activeWork
-      .map((entry) => entry?.issueNumber)
-      .filter((num) => Number.isSafeInteger(num) && num > 0),
-  );
   if (explicitIssue === "") {
-    const issues = await fetchReadyOpenIssueNodes(github, context.repo);
-    const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
-    const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
     for (const item of issues) {
       if (!item) continue;
       const workStatus = readIssueField(item, statusFieldLower);
+      if (ACTIVE_WORK_STATUS_SET.has(workStatus)) continue;
       const labels = readLabelNames(item.labels?.nodes);
-      if (ACTIVE_WORK_STATUS_SET.has(workStatus)) {
-        const held =
-          workStatus === ADMISSION_TARGET_WORK_STATUS &&
-          (await isIssueHeld({
-            github,
-            repo: context.repo,
-            core,
-            item,
-            trustedList,
-            statusField,
-          }));
-        if (
-          !held &&
-          Number.isSafeInteger(item.number) &&
-          !seenActiveIssueNumbers.has(item.number)
-        ) {
-          seenActiveIssueNumbers.add(item.number);
-          activeWork.push({ issueNumber: item.number });
-        }
-        continue;
-      }
       const sourceReady = isMarkedSourceReady(workStatus, labels);
       if (sourceReady && !isTrustedIssueItem(item, trustedList)) {
         core?.info?.(
