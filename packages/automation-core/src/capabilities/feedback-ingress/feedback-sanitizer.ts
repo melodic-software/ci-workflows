@@ -25,7 +25,8 @@ const DECISION_SET: ReadonlySet<string> = new Set(FEEDBACK_DECISIONS);
 const MARKDOWN_LINK_RE =
   /!?\[([^\]\r\n]{0,120})\]\(\s*(?:https?|javascript|data|file):[^)\s]*\s*\)/giu;
 const RAW_URL_RE = /\b(?:https?|ftp|file):\/\/[^\s<>)"']+/giu;
-const DANGEROUS_SCHEME_RE = /\b(?:javascript|vbscript|data):[^\s<>)"']*/giu;
+const DANGEROUS_SCHEME_RE =
+  /\b(?:javascript|vbscript):[^\s<>)"']+|data:[a-z]+\/[a-z0-9.+-]+[;,][^\s<>)"']*/giu;
 const EXTRA_SECRET_PATTERNS: readonly RegExp[] = Object.freeze([
   /\bgh[pousr]_[A-Za-z0-9]{20,255}\b/gu,
   /\bgithub_pat_[A-Za-z0-9_]{20,255}\b/gu,
@@ -38,7 +39,7 @@ const PEM_BEGIN_MARKER = "-----BEGIN ";
 const PEM_KEY_MARKER = "PRIVATE KEY-----";
 const PEM_END_MARKER = "-----END ";
 const MAX_PEM_BLOCK_SCAN = 16_384;
-const SAFE_PATH_RE = /^\/[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=-]{0,239}$/u;
+const SAFE_PATH_RE = /^\/(?:[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2}){0,239}$/u;
 const VIEWPORT_RE = /^[1-9][0-9]{1,4}x[1-9][0-9]{1,4}$/u;
 
 export interface FeedbackSanitizeOptions {
@@ -66,6 +67,26 @@ function stripAsciiControlChars(text: string): string {
     }
   }
   return out;
+}
+
+function skipUnclosedPemBody(text: string, start: number): number {
+  const limit = Math.min(text.length, start + MAX_PEM_BLOCK_SCAN);
+  let pos = start;
+  while (pos < limit) {
+    const nl = text.indexOf("\n", pos);
+    const lineEnd = nl < 0 || nl > limit ? limit : nl;
+    const line = text.slice(pos, lineEnd).trim();
+    if (line === "") {
+      pos = lineEnd < limit ? lineEnd + 1 : limit;
+      continue;
+    }
+    if (/^[A-Za-z0-9+/=]{16,}$/u.test(line)) {
+      pos = lineEnd < limit ? lineEnd + 1 : limit;
+      continue;
+    }
+    break;
+  }
+  return pos;
 }
 
 function redactPemBlocksLinear(text: string): {
@@ -96,7 +117,10 @@ function redactPemBlocksLinear(text: string): {
         : -1;
     out += "[REDACTED]";
     redactions += 1;
-    pos = endKey >= 0 && endKey - endStart <= 64 ? endKey + PEM_KEY_MARKER.length : afterHeader;
+    pos =
+      endKey >= 0 && endKey - endStart <= 64
+        ? endKey + PEM_KEY_MARKER.length
+        : skipUnclosedPemBody(text, afterHeader);
   }
   return { text: out, redactions };
 }
@@ -132,6 +156,19 @@ function stripControlsAndLinks(
   return { text: cleaned, redactions };
 }
 
+function countRedactedTokens(text: string): number {
+  let count = 0;
+  let pos = 0;
+  const marker = "[REDACTED]";
+  while (pos < text.length) {
+    const idx = text.indexOf(marker, pos);
+    if (idx < 0) break;
+    count += 1;
+    pos = idx + marker.length;
+  }
+  return count;
+}
+
 export function sanitizeUntrustedFeedbackText(
   raw: string,
   maxChars: number,
@@ -139,12 +176,14 @@ export function sanitizeUntrustedFeedbackText(
 ): { readonly text: string; readonly redactions: number } {
   const maxScanChars = Math.max(maxChars * 4, 16_384);
   const { text: stripped, redactions } = stripControlsAndLinks(String(raw ?? ""), maxScanChars);
-  const formatted = multiline
+  const beforeSharedCount = countRedactedTokens(stripped);
+  const fullFormatted = multiline ? sanitizeMultilineText(stripped) : sanitizeInlineText(stripped);
+  const sharedRedactions = Math.max(0, countRedactedTokens(fullFormatted) - beforeSharedCount);
+  const bounded = multiline
     ? sanitizeMultilineText(stripped, maxChars)
-    : sanitizeInlineText(stripped).slice(0, maxChars);
-  const safe = neutralizeMentions(neutralizeHtmlComments(formatted)).trim();
-  const tokenRedacted = safe !== formatted.trim() && safe.includes("[REDACTED]") ? 1 : 0;
-  return { text: safe, redactions: redactions + tokenRedacted };
+    : fullFormatted.slice(0, maxChars);
+  const safe = neutralizeMentions(neutralizeHtmlComments(bounded)).trim();
+  return { text: safe, redactions: redactions + sharedRedactions };
 }
 
 function isValidUnitCoord(value: unknown): value is number {
@@ -205,6 +244,11 @@ function parseOptionalTargetNumber(raw: string | number | undefined): {
     : { ok: false, value: null };
 }
 
+function trimPercentEncodedSafe(raw: string, maxChars: number): string {
+  const sliced = raw.slice(0, maxChars);
+  return sliced.replace(/%[0-9A-Fa-f]?$/u, "");
+}
+
 function validateScalarFields(raw: FeedbackSubmissionRaw) {
   const errors: string[] = [];
   const categoryRaw = String(raw.category ?? "other")
@@ -227,8 +271,8 @@ function validateScalarFields(raw: FeedbackSubmissionRaw) {
   if (messageResult.text === "") {
     errors.push("message must be non-empty after sanitization");
   }
-  const pagePath = (stripBiDiControlChars(String(raw.pagePath ?? "/")).trim() || "/").slice(
-    0,
+  const pagePath = trimPercentEncodedSafe(
+    stripBiDiControlChars(String(raw.pagePath ?? "/")).trim() || "/",
     FEEDBACK_LIMITS.maxPagePathChars,
   );
   if (!SAFE_PATH_RE.test(pagePath) || pagePath.includes("..")) {

@@ -19,6 +19,7 @@ export {
   type AttachmentStore,
   type AttachmentWriteInput,
   CLOUDFLARE_KV_FREE_LIMITS,
+  computeMaxRequestBodyBytes,
   FEEDBACK_ALLOWED_MIME_TYPES,
   FEEDBACK_AUTH_METHODS,
   FEEDBACK_CATEGORIES,
@@ -29,11 +30,13 @@ export {
   FEEDBACK_UNTRUSTED_DATA_BANNER,
   type FeedbackAttachmentInput,
   type FeedbackAttachmentMimeType,
+  type FeedbackAuditLogger,
   type FeedbackAuthMethod,
   type FeedbackCategory,
   type FeedbackDecision,
   type FeedbackHttpFetch,
   type FeedbackIdentity,
+  type FeedbackIngressAuditEvent,
   type FeedbackPin,
   type FeedbackPinInput,
   type FeedbackRateLimitCheckFn,
@@ -57,6 +60,7 @@ export {
 } from "./feedback-handler.ts";
 export { renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
 export {
+  createCompositeRateLimiter,
   createKvRateLimiter,
   createMemoryRateLimiter,
   type KvRateLimiterConfig,

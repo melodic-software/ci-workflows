@@ -1,10 +1,23 @@
 const SINGLE_LABEL_WILDCARD_RE =
   /^https:\/\/\*(-[a-z0-9](?:[a-z0-9-]{0,52}[a-z0-9])?)?\.([a-z0-9.-]+)$/u;
 const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+const SHARED_MULTI_TENANT_SUFFIXES: readonly string[] = Object.freeze([
+  "workers.dev",
+  "pages.dev",
+  "vercel.app",
+  "netlify.app",
+  "github.io",
+]);
 
 export interface OriginAllowlist {
   readonly exact: ReadonlySet<string>;
   readonly wildcardSuffixes: readonly string[];
+}
+
+function isSharedMultiTenantDomain(domain: string): boolean {
+  return SHARED_MULTI_TENANT_SUFFIXES.some(
+    (suffix) => domain === suffix || domain.endsWith(`.${suffix}`),
+  );
 }
 
 function parseWildcardOriginSuffix(trimmed: string): string | null {
@@ -13,14 +26,15 @@ function parseWildcardOriginSuffix(trimmed: string): string | null {
   const labelSuffix = wildcardMatch[1] ?? "";
   const domain = wildcardMatch[2] ?? "";
   const domainLabels = domain.split(".");
-  const minDomainLabels = domain.endsWith("workers.dev") ? 3 : 2;
-  if (
-    domainLabels.length < minDomainLabels ||
-    !domainLabels.every((seg) => DNS_LABEL_RE.test(seg))
-  ) {
+  if (!domainLabels.every((seg) => DNS_LABEL_RE.test(seg))) {
     return null;
   }
-  return `${labelSuffix}.${domain}`;
+  if (isSharedMultiTenantDomain(domain)) {
+    const isAccountWorkersSubdomain =
+      domain.endsWith(".workers.dev") && domainLabels.length >= 3 && labelSuffix !== "";
+    return isAccountWorkersSubdomain ? `${labelSuffix}.${domain}` : null;
+  }
+  return domainLabels.length >= 2 ? `${labelSuffix}.${domain}` : null;
 }
 
 function isSafeExactOrigin(trimmed: string): boolean {

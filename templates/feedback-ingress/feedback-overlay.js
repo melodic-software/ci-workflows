@@ -159,16 +159,18 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
   }
 
   connectedCallback() {
-    if (this._shadow) return;
-    const doc = this.ownerDocument;
-    this._shadow = this.attachShadow({ mode: "open" });
-    this._shadow.appendChild(el(doc, "style", {}, OVERLAY_CSS));
-    this._canvas = el(doc, "canvas", { class: "fb-canvas", "data-active": "false" });
-    this._pinsLayer = el(doc, "div", { class: "fb-pins" });
-    this._pill = el(doc, "button", { type: "button", class: "fb-pill" }, "Feedback [U]");
-    this._panel = this._buildPanel(doc);
-    this._shadow.append(this._canvas, this._pinsLayer, this._panel, this._pill);
-    this._bindEvents();
+    if (!this._shadow) {
+      const doc = this.ownerDocument;
+      this._shadow = this.attachShadow({ mode: "open" });
+      this._shadow.appendChild(el(doc, "style", {}, OVERLAY_CSS));
+      this._canvas = el(doc, "canvas", { class: "fb-canvas", "data-active": "false" });
+      this._pinsLayer = el(doc, "div", { class: "fb-pins" });
+      this._pill = el(doc, "button", { type: "button", class: "fb-pill" }, "Feedback [U]");
+      this._panel = this._buildPanel(doc);
+      this._shadow.append(this._canvas, this._pinsLayer, this._panel, this._pill);
+      this._bindEvents();
+    }
+    globalThis.removeEventListener?.("keydown", this._onKeyDown);
     globalThis.addEventListener?.("keydown", this._onKeyDown);
   }
 

@@ -59,7 +59,13 @@ test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E a
   const nowMs = 1_800_000_000_000;
   const secret = "worker-template-secret-at-least-32-bytes";
   const token = await signHmacInviteToken(
-    { sub: "external-reviewer", exp: Math.floor(nowMs / 1000) + 600, repo: "acme/demo" },
+    {
+      sub: "external-reviewer",
+      exp: Math.floor(nowMs / 1000) + 600,
+      repo: "acme/demo",
+      scope: "feedback",
+      targetNumber: 12,
+    },
     secret,
   );
   const handler = createWorkerHandler(
@@ -68,11 +74,12 @@ test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E a
       GITHUB_FEEDBACK_TOKEN: "ghs_test",
       HMAC_INVITE_SECRET: secret,
       ALLOWED_ORIGINS: "https://demo-shared.workers.dev",
+      ALLOWED_TARGET_NUMBERS: "12",
       FEEDBACK_ATTACHMENTS_KV: mockKv,
       FEEDBACK_RATELIMIT_KV: mockKv,
       RATE_LIMIT_PER_HOUR: "2",
     },
-    { fetchImpl: mockFetch, now: () => nowMs, createId: () => "fb-worker-1" },
+    { fetchImpl: mockFetch, now: () => nowMs, createId: () => "fb-worker-1", onEvent: () => {} },
   );
 
   const res = await handler(

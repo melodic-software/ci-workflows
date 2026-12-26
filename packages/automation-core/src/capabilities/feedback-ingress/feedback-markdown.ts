@@ -23,13 +23,19 @@ function sanitizeMarkerValue(value: string): string {
     .slice(0, 80);
 }
 
+const EMAIL_LIKE_RE = /[^\s@`]+@[^\s@`]+\.[^\s@`]+/gu;
+
 function sanitizeCodeToken(value: string): string {
   return sanitizeInlineText(value).replaceAll("`", "'");
 }
 
+function sanitizePublicActor(actor: string): string {
+  return sanitizeCodeToken(actor).replaceAll(EMAIL_LIKE_RE, "[redacted-actor]");
+}
+
 export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord): string {
   const safeMarkerId = sanitizeMarkerValue(record.id) || "unknown";
-  const safeActor = sanitizeCodeToken(record.actor);
+  const safeActor = sanitizePublicActor(record.actor);
   const safePath = sanitizeCodeToken(record.pagePath);
   const safeViewport = sanitizeCodeToken(record.viewport);
   const fence = computeSafeTildeFence(record.message);

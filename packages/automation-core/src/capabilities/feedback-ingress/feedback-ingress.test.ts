@@ -3,10 +3,13 @@ import { describe, it } from "node:test";
 
 import {
   CloudflareKvAttachmentStore,
+  computeMaxRequestBodyBytes,
+  createCompositeRateLimiter,
   createFeedbackIngressHandler,
   createKvRateLimiter,
   createMemoryRateLimiter,
   FEEDBACK_UNTRUSTED_DATA_BANNER,
+  type FeedbackIngressAuditEvent,
   GitHubIssueSink,
   GitHubRepoContentsAttachmentStore,
   LocalFileAttachmentStore,
@@ -43,6 +46,9 @@ function createMemoryKv() {
     ): Promise<void> {
       store.set(key, { value, metadata: options?.metadata });
     },
+    async delete(key: string): Promise<void> {
+      store.delete(key);
+    },
   };
 }
 
@@ -73,7 +79,7 @@ describe("feedback-ingress capability slice", () => {
       category: "ux",
       decision: "yes-but",
       message: `Button overlaps\u0007 at @admin see [click](https://evil.example/phish) or https://evil.example/raw <!-- automation-preview:v1 url=https://evil.example --> token ${fakeGh}`,
-      pagePath: "/settings/profile",
+      pagePath: "/docs/my%20page",
       viewport: "1440x900",
       targetNumber: "42",
       pins: [{ x: 0.25123, y: 0.75999, note: "Fix @owner https://bad.example" }],
@@ -84,6 +90,7 @@ describe("feedback-ingress capability slice", () => {
     });
     assert.equal(result.ok, true);
     assert.ok(result.draft);
+    assert.equal(result.draft.pagePath, "/docs/my%20page");
     assert.equal(result.draft.category, "ux");
     assert.equal(result.draft.decision, "yes-but");
     assert.equal(result.draft.targetNumber, 42);
@@ -117,18 +124,53 @@ describe("feedback-ingress capability slice", () => {
       ],
     });
     assert.ok(rendered.includes(FEEDBACK_UNTRUSTED_DATA_BANNER));
+    assert.equal(rendered.includes("tester@example.com"), false);
     assert.match(rendered, /~~~~text/u);
     assert.match(rendered, /#### Untrusted Coordinate Pins\n\n~~~~text\n1\. \(25\.1%, 76\.0%\)/u);
 
-    const pemMarker = ["-----BEGIN ", "PRIVATE KEY----- "].join("");
+    const proseData = sanitizeFeedbackSubmission({
+      category: "copy",
+      message: "Form data: the total is wrong",
+    });
+    assert.equal(proseData.ok, true);
+    assert.equal(proseData.draft?.message, "Form data: the total is wrong");
+    assert.equal(proseData.draft?.redactionCount, 0);
+
+    const dataUri = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: "Payload data:text/html,<script>alert(1)</script> here",
+    });
+    assert.equal(dataUri.ok, true);
+    assert.equal(dataUri.draft?.message.includes("data:text/html"), false);
+
+    const fakeSlack = ["xoxb", "123456789012", "123456789012", "abcdefghijklmnopqrstuvwx"].join(
+      "-",
+    );
+    const sharedRedacted = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: `Leaked ${fakeSlack}`,
+    });
+    assert.equal(sharedRedacted.ok, true);
+    assert.equal(sharedRedacted.draft?.message.includes(fakeSlack), false);
+    assert.ok((sharedRedacted.draft?.redactionCount ?? 0) >= 1);
+
+    const pemMarker = ["-----BEGIN ", "PRIVATE KEY-----"].join("");
+    const unclosedPem = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: `${pemMarker}\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC\nSafe trailing line`,
+    });
+    assert.equal(unclosedPem.ok, true);
+    assert.equal(unclosedPem.draft?.message.includes("MIIEvQIBADAN"), false);
+    assert.equal(unclosedPem.draft?.message.includes("Safe trailing line"), true);
+
     const t0 = performance.now();
     const pemSpam = sanitizeFeedbackSubmission({
       category: "bug",
-      message: `${pemMarker.repeat(5_000)} real text`,
+      message: `${`${pemMarker} `.repeat(5_000)} real text`,
     });
     const elapsedMs = performance.now() - t0;
     assert.equal(pemSpam.ok, true);
-    assert.equal(pemSpam.draft?.message.includes(pemMarker.trim()), false);
+    assert.equal(pemSpam.draft?.message.includes(pemMarker), false);
     assert.ok(elapsedMs < 100, `PEM scan should stay linear (<100ms), got ${elapsedMs}ms`);
 
     const fenceEscape = renderUntrustedFeedbackMarkdown({
@@ -237,7 +279,8 @@ describe("feedback-ingress capability slice", () => {
       nowMs,
     );
     assert.equal(okAccess.ok, true);
-    assert.equal(okAccess.identity?.subject, "reviewer@example.com");
+    assert.equal(okAccess.identity?.subject, "user-1");
+    assert.equal(okAccess.identity?.email, "reviewer@example.com");
     assert.equal(jwksCalls, 1);
 
     const badAud = await makeJwt({
@@ -395,21 +438,49 @@ describe("feedback-ingress capability slice", () => {
 
     const secret = "handler-test-hmac-secret-at-least-32-chars";
     const inviteToken = await signHmacInviteToken(
-      { sub: "reviewer-1", exp: nowSec + 600, repo: "acme/demo" },
+      { sub: "reviewer-1", exp: nowSec + 600, repo: "acme/demo", scope: "feedback" },
+      secret,
+    );
+    const scopedTargetToken = await signHmacInviteToken(
+      {
+        sub: "reviewer-2",
+        exp: nowSec + 600,
+        repo: "acme/demo",
+        scope: "feedback",
+        targetNumber: 42,
+      },
       secret,
     );
     const rlKv = createMemoryKv();
     const kvLimiter = createKvRateLimiter({ kv: rlKv, maxRequests: 1, windowMs: 60_000 });
-    const memLimiter = createMemoryRateLimiter({ maxRequests: 2, windowMs: 60_000 });
-    assert.equal((await memLimiter.checkAndConsume("id1", nowMs)).allowed, true);
-    assert.equal((await memLimiter.checkAndConsume("id1", nowMs)).allowed, true);
-    assert.equal((await memLimiter.checkAndConsume("id1", nowMs)).allowed, false);
+    const concurrentKv = createKvRateLimiter({
+      kv: createMemoryKv(),
+      maxRequests: 1,
+      windowMs: 60_000,
+    });
+    const concurrentDecisions = await Promise.all(
+      Array.from({ length: 20 }, () => concurrentKv.checkAndConsume("race-user", nowMs)),
+    );
+    assert.equal(concurrentDecisions.filter((d) => d.allowed).length, 1);
+    assert.equal(concurrentDecisions.filter((d) => !d.allowed).length, 19);
 
+    const memLimiter = createMemoryRateLimiter({ maxRequests: 2, windowMs: 60_000 });
+    const composite = createCompositeRateLimiter([memLimiter]);
+    assert.equal((await composite.checkAndConsume("id1", nowMs)).allowed, true);
+    assert.equal((await composite.checkAndConsume("id1", nowMs)).allowed, true);
+    assert.equal((await composite.checkAndConsume("id1", nowMs)).allowed, false);
+    assert.ok(computeMaxRequestBodyBytes(2 * 1024 * 1024, 3) > 8 * 1024 * 1024);
+
+    const auditEvents: FeedbackIngressAuditEvent[] = [];
     const handler = createFeedbackIngressHandler({
       repository: "acme/demo",
       allowedOrigins: [
         "*",
         "https://*.workers.dev",
+        "https://*.pages.dev",
+        "https://*.vercel.app",
+        "https://*.netlify.app",
+        "https://*.github.io",
         "https://demo.melodicsoftware.com",
         "https://*-melodic-previews-public.acctsub.workers.dev",
       ],
@@ -417,25 +488,40 @@ describe("feedback-ingress capability slice", () => {
       attachmentStore: kvStore,
       hmacInvite: { secret },
       rateLimiter: kvLimiter,
+      onEvent: (event) => auditEvents.push(event),
       now: () => nowMs,
       createId: () => "fb-e2e-1",
     });
 
-    const badOrigin = await handler(
+    for (const badMultiTenantOrigin of [
+      "https://evil.example",
+      "https://evil.acctsub.workers.dev",
+      "https://attacker.pages.dev",
+      "https://attacker.vercel.app",
+      "https://attacker.netlify.app",
+      "https://attacker.github.io",
+    ]) {
+      const blocked = await handler(
+        new Request("https://ingress.example/feedback", {
+          method: "OPTIONS",
+          headers: { origin: badMultiTenantOrigin },
+        }),
+      );
+      assert.equal(blocked.status, 403);
+    }
+
+    const forbiddenTarget = await handler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: { origin: "https://evil.example" },
+        headers: {
+          origin: "https://demo.melodicsoftware.com",
+          "x-feedback-token": scopedTargetToken,
+        },
+        body: JSON.stringify({ category: "bug", message: "Wrong issue", targetNumber: "99" }),
       }),
     );
-    assert.equal(badOrigin.status, 403);
-
-    const badWildcardWorker = await handler(
-      new Request("https://ingress.example/feedback", {
-        method: "OPTIONS",
-        headers: { origin: "https://evil.acctsub.workers.dev" },
-      }),
-    );
-    assert.equal(badWildcardWorker.status, 403);
+    assert.equal(forbiddenTarget.status, 403);
+    assert.ok(auditEvents.some((e) => e.kind === "target_denied"));
 
     const goodWildcardPreflight = await handler(
       new Request("https://ingress.example/feedback", {
@@ -482,6 +568,8 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(created.status, 201);
     assert.equal(created.headers.get("access-control-allow-credentials"), "true");
 
+    const rollbackKv = createMemoryKv();
+    const rollbackStore = new CloudflareKvAttachmentStore({ kv: rollbackKv, maxBytes: 1024 });
     const failingSinkHandler = createFeedbackIngressHandler({
       repository: "acme/demo",
       allowedOrigins: ["https://demo.melodicsoftware.com"],
@@ -491,7 +579,9 @@ describe("feedback-ingress capability slice", () => {
           throw new Error("github 500");
         },
       },
+      attachmentStore: rollbackStore,
       hmacInvite: { secret },
+      onEvent: (event) => auditEvents.push(event),
       now: () => nowMs,
     });
     const badGateway = await failingSinkHandler(
@@ -501,11 +591,50 @@ describe("feedback-ingress capability slice", () => {
           origin: "https://demo.melodicsoftware.com",
           "x-feedback-token": inviteToken,
         },
-        body: JSON.stringify({ category: "bug", message: "Trigger 502" }),
+        body: JSON.stringify({
+          category: "bug",
+          message: "Trigger 502 rollback",
+          attachments: [
+            { filename: "shot.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
       }),
     );
     assert.equal(badGateway.status, 502);
     assert.equal(badGateway.headers.get("cache-control"), "no-store");
+    assert.equal(rollbackKv.store.size, 0);
+    assert.ok(auditEvents.some((e) => e.kind === "sink_error"));
+
+    const throwingLimiterHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: ghSink,
+      hmacInvite: { secret },
+      rateLimiter: {
+        async checkAndConsume() {
+          throw new Error("kv quota exceeded");
+        },
+      },
+      onEvent: (event) => auditEvents.push(event),
+      now: () => nowMs,
+    });
+    const limiterDown = await throwingLimiterHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: {
+          origin: "https://demo.melodicsoftware.com",
+          "x-feedback-token": inviteToken,
+        },
+        body: JSON.stringify({ category: "bug", message: "Limiter failure" }),
+      }),
+    );
+    assert.equal(limiterDown.status, 503);
+    assert.equal(limiterDown.headers.get("retry-after"), "60");
+    assert.equal(
+      limiterDown.headers.get("access-control-allow-origin"),
+      "https://demo.melodicsoftware.com",
+    );
+    assert.ok(auditEvents.some((e) => e.kind === "rate_limit_error"));
     const createdJson = (await created.json()) as {
       readonly ok: boolean;
       readonly attachmentsCount: number;

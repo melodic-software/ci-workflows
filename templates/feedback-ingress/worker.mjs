@@ -1,5 +1,7 @@
 import {
   CloudflareKvAttachmentStore,
+  computeMaxRequestBodyBytes,
+  createCompositeRateLimiter,
   createFeedbackIngressHandler,
   createKvRateLimiter,
   createMemoryRateLimiter,
@@ -9,7 +11,7 @@ import {
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
 
-function getFallbackMemoryLimiter(maxRequests) {
+function getIsolateMemoryLimiter(maxRequests) {
   let limiter = FALLBACK_MEMORY_LIMITERS.get(maxRequests);
   if (!limiter) {
     limiter = createMemoryRateLimiter({
@@ -33,6 +35,12 @@ function parsePositiveInt(raw, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseTargetNumbers(raw) {
+  return parseCsv(raw)
+    .map((item) => Number.parseInt(item, 10))
+    .filter((n) => Number.isSafeInteger(n) && n > 0);
+}
+
 function buildAuthConfig(env, fetchImpl) {
   const teamDomain = String(env?.CF_ACCESS_TEAM_DOMAIN ?? "").trim();
   const policyAud = String(env?.CF_ACCESS_POLICY_AUD ?? "").trim();
@@ -43,14 +51,27 @@ function buildAuthConfig(env, fetchImpl) {
   const hmacSecret = String(env?.HMAC_INVITE_SECRET ?? "").trim();
   const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
   const hmacInvite =
-    hmacSecret.length >= 16 ? { secret: hmacSecret, expectedRepo: targetRepo } : undefined;
+    hmacSecret.length >= 16
+      ? { secret: hmacSecret, expectedRepo: targetRepo, expectedScope: "feedback" }
+      : undefined;
   return { cloudflareAccess, hmacInvite };
+}
+
+function defaultAuditLogger(event) {
+  if (event.kind === "submitted") return;
+  const payload = JSON.stringify({ service: "feedback-ingress", ...event });
+  if (event.kind === "sink_error" || event.kind === "attachment_error") {
+    console.error(payload);
+  } else {
+    console.warn(payload);
+  }
 }
 
 export function createWorkerHandler(env, overrides = {}) {
   const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
   const githubToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
-  const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, overrides.fetchImpl);
+  const fetchImpl = overrides.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+  const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl);
 
   if (!targetRepo || !githubToken || (!cloudflareAccess && !hmacInvite)) {
     return async () =>
@@ -78,7 +99,7 @@ export function createWorkerHandler(env, overrides = {}) {
       repository: targetRepo,
       token: githubToken,
       apiBaseUrl: String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined,
-      fetchImpl: overrides.fetchImpl,
+      fetchImpl,
     });
 
   const attachmentStore =
@@ -90,25 +111,32 @@ export function createWorkerHandler(env, overrides = {}) {
         })
       : undefined);
 
+  const isolateLimiter = getIsolateMemoryLimiter(rateLimitPerHour);
   const rateLimiter =
     overrides.rateLimiter ??
     (env?.FEEDBACK_RATELIMIT_KV
-      ? createKvRateLimiter({
-          kv: env.FEEDBACK_RATELIMIT_KV,
-          maxRequests: rateLimitPerHour,
-          windowMs: FEEDBACK_LIMITS.defaultRateLimitWindowMs,
-        })
-      : getFallbackMemoryLimiter(rateLimitPerHour));
+      ? createCompositeRateLimiter([
+          isolateLimiter,
+          createKvRateLimiter({
+            kv: env.FEEDBACK_RATELIMIT_KV,
+            maxRequests: rateLimitPerHour,
+            windowMs: FEEDBACK_LIMITS.defaultRateLimitWindowMs,
+          }),
+        ])
+      : isolateLimiter);
 
   return createFeedbackIngressHandler({
     repository: targetRepo,
     allowedOrigins: parseCsv(env?.ALLOWED_ORIGINS),
+    allowedTargetNumbers: parseTargetNumbers(env?.ALLOWED_TARGET_NUMBERS),
     sink,
     attachmentStore,
     cloudflareAccess,
     hmacInvite,
     rateLimiter,
+    onEvent: overrides.onEvent ?? defaultAuditLogger,
     maxAttachmentBytes,
+    maxRequestBodyBytes: computeMaxRequestBodyBytes(maxAttachmentBytes),
     now: overrides.now,
     createId: overrides.createId,
   });

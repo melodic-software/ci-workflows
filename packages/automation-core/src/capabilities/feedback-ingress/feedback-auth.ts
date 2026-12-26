@@ -16,13 +16,14 @@ export interface FeedbackAuthResult {
 export interface CloudflareAccessAuthConfig {
   readonly teamDomain: string;
   readonly policyAud: string;
-  readonly fetchImpl?: FeedbackHttpFetch | undefined;
+  readonly fetchImpl: FeedbackHttpFetch;
   readonly clockSkewSeconds?: number | undefined;
 }
 
 export interface HmacInviteAuthConfig {
   readonly secret: string;
   readonly expectedRepo?: string | undefined;
+  readonly expectedScope?: string | undefined;
   readonly clockSkewSeconds?: number | undefined;
 }
 
@@ -32,6 +33,7 @@ export interface HmacInviteClaims {
   readonly nbf?: number | undefined;
   readonly repo?: string | undefined;
   readonly scope?: string | undefined;
+  readonly targetNumber?: number | undefined;
 }
 
 function base64UrlToBytes(segment: string): Uint8Array | null {
@@ -82,13 +84,26 @@ function audMatches(aud: unknown, expectedAud: string): boolean {
   return false;
 }
 
-function validateAccessJwtClaims(
+async function pseudonymizeEmail(email: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    toArrayBuffer(textEncoder.encode(email.toLowerCase())),
+  );
+  const bytes = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < 6; i += 1) {
+    hex += (bytes[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return `access-${hex}`;
+}
+
+async function validateAccessJwtClaims(
   payload: Record<string, unknown>,
   teamDomain: string,
   policyAud: string,
   nowSeconds: number,
   skew: number,
-): FeedbackAuthResult {
+): Promise<FeedbackAuthResult> {
   if (payload.iss !== teamDomain) {
     return { ok: false, identity: null, error: "Cloudflare Access JWT iss mismatch" };
   }
@@ -112,7 +127,7 @@ function validateAccessJwtClaims(
   }
   const email = typeof payload.email === "string" ? payload.email.trim() : "";
   const sub = typeof payload.sub === "string" ? payload.sub.trim() : "";
-  const subject = email || sub;
+  const subject = sub && !sub.includes("@") ? sub : email ? await pseudonymizeEmail(email) : "";
   if (!subject) {
     return { ok: false, identity: null, error: "Cloudflare Access JWT missing subject" };
   }
@@ -208,7 +223,7 @@ export async function verifyCloudflareAccessJwt(
     };
   }
   const skew = config.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
-  const claimsCheck = validateAccessJwtClaims(
+  const claimsCheck = await validateAccessJwtClaims(
     payload,
     teamDomain,
     policyAud,
@@ -218,13 +233,12 @@ export async function verifyCloudflareAccessJwt(
   if (!claimsCheck.ok) {
     return claimsCheck;
   }
-  const fetchImpl = config.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
   const sigCheck = await verifyJwtWithJwks(
     teamDomain,
     kid,
     `${headerSeg}.${payloadSeg}`,
     signature,
-    fetchImpl,
+    config.fetchImpl,
   );
   if (!sigCheck.ok) {
     return { ok: false, identity: null, error: sigCheck.error };
@@ -259,19 +273,21 @@ export async function signHmacInviteToken(
   return `${payloadSeg}.${bytesToBase64Url(new Uint8Array(sigBuf))}`;
 }
 
-function validateHmacClaims(
+function parsePositiveTarget(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? raw : undefined;
+}
+
+function checkHmacTimeWindow(
   claims: HmacInviteClaims,
-  config: HmacInviteAuthConfig,
-  nowMs: number,
-): FeedbackAuthResult {
-  const nowSeconds = Math.floor(nowMs / 1000);
-  const skew = config.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS;
+  nowSeconds: number,
+  skew: number,
+): string | null {
   if (
     typeof claims.exp !== "number" ||
     !Number.isFinite(claims.exp) ||
     claims.exp <= nowSeconds - skew
   ) {
-    return { ok: false, identity: null, error: "HMAC invite token expired" };
+    return "HMAC invite token expired";
   }
   if (
     claims.nbf !== undefined &&
@@ -279,21 +295,38 @@ function validateHmacClaims(
       !Number.isFinite(claims.nbf) ||
       claims.nbf > nowSeconds + skew)
   ) {
-    return { ok: false, identity: null, error: "HMAC invite token not yet valid" };
+    return "HMAC invite token not yet valid";
   }
+  return null;
+}
+
+function validateHmacClaims(
+  claims: HmacInviteClaims,
+  config: HmacInviteAuthConfig,
+  nowMs: number,
+): FeedbackAuthResult {
+  const timeErr = checkHmacTimeWindow(
+    claims,
+    Math.floor(nowMs / 1000),
+    config.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS,
+  );
+  if (timeErr !== null) return { ok: false, identity: null, error: timeErr };
   const subject = typeof claims.sub === "string" ? claims.sub.trim() : "";
-  if (!subject) {
-    return { ok: false, identity: null, error: "HMAC invite token missing subject" };
-  }
+  if (!subject) return { ok: false, identity: null, error: "HMAC invite token missing subject" };
   if (config.expectedRepo && claims.repo !== config.expectedRepo) {
     return { ok: false, identity: null, error: "HMAC invite token repository scope mismatch" };
   }
+  if (config.expectedScope && claims.scope !== config.expectedScope) {
+    return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
+  }
+  const allowedTargetNumber = parsePositiveTarget(claims.targetNumber);
   return {
     ok: true,
     identity: {
       subject,
       authMethod: "hmac-invite",
       ...(claims.scope ? { scope: claims.scope } : {}),
+      ...(allowedTargetNumber === undefined ? {} : { allowedTargetNumber }),
     },
     error: "",
   };

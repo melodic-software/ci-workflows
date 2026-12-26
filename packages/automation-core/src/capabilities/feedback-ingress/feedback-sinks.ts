@@ -63,9 +63,9 @@ function buildFeedbackIssueTitle(record: SanitizedFeedbackRecord): string {
 export interface GitHubIssueSinkConfig {
   readonly repository: string;
   readonly token: string;
+  readonly fetchImpl: FeedbackHttpFetch;
   readonly apiBaseUrl?: string | undefined;
   readonly defaultLabels?: readonly string[] | undefined;
-  readonly fetchImpl?: FeedbackHttpFetch | undefined;
 }
 
 export class GitHubIssueSink implements FeedbackSink {
@@ -87,7 +87,7 @@ export class GitHubIssueSink implements FeedbackSink {
     this.token = config.token.trim();
     this.apiBaseUrl = assertSafeApiBaseUrl(config.apiBaseUrl ?? DEFAULT_GITHUB_API_BASE);
     this.defaultLabels = filterIssueLabels(config.defaultLabels ?? DEFAULT_ISSUE_LABELS);
-    this.fetchImpl = config.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+    this.fetchImpl = config.fetchImpl;
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {

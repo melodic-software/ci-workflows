@@ -5,10 +5,14 @@ import {
   verifyCloudflareAccessJwt,
   verifyHmacInviteToken,
 } from "./feedback-auth.ts";
+import { readBoundedJsonObject } from "./feedback-body.ts";
 import {
   type AttachmentStore,
-  FEEDBACK_LIMITS,
+  computeMaxRequestBodyBytes,
   FEEDBACK_SCHEMA_VERSION,
+  type FeedbackAuditLogger,
+  type FeedbackIdentity,
+  type FeedbackRateLimitDecision,
   type FeedbackRateLimiter,
   type FeedbackSink,
   type FeedbackSubmissionRaw,
@@ -29,11 +33,13 @@ const JSON_HEADERS = Object.freeze({
 export interface FeedbackIngressHandlerConfig {
   readonly repository: string;
   readonly allowedOrigins: readonly string[];
+  readonly allowedTargetNumbers?: readonly number[] | undefined;
   readonly sink: FeedbackSink;
   readonly attachmentStore?: AttachmentStore | undefined;
   readonly cloudflareAccess?: CloudflareAccessAuthConfig | undefined;
   readonly hmacInvite?: HmacInviteAuthConfig | undefined;
   readonly rateLimiter?: FeedbackRateLimiter | undefined;
+  readonly onEvent?: FeedbackAuditLogger | undefined;
   readonly maxAttachmentBytes?: number | undefined;
   readonly maxRequestBodyBytes?: number | undefined;
   readonly now?: (() => number) | undefined;
@@ -75,76 +81,11 @@ async function authenticateRequest(
     const hmacConfig: HmacInviteAuthConfig = {
       ...config.hmacInvite,
       expectedRepo: config.hmacInvite.expectedRepo ?? config.repository,
+      expectedScope: config.hmacInvite.expectedScope ?? "feedback",
     };
     return await verifyHmacInviteToken(inviteToken, hmacConfig, nowMs);
   }
   return { ok: false, identity: null, error: "Authentication required" };
-}
-
-async function readBoundedText(
-  request: Request,
-  maxBytes: number,
-): Promise<{ readonly ok: boolean; readonly text: string }> {
-  if (!request.body) {
-    const rawText = await request.text();
-    const ok = new TextEncoder().encode(rawText).byteLength <= maxBytes;
-    return { ok, text: ok ? rawText : "" };
-  }
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return { ok: false, text: "" };
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, text: new TextDecoder().decode(merged) };
-}
-
-async function readBoundedJson(
-  request: Request,
-  maxBytes: number,
-): Promise<{
-  readonly ok: boolean;
-  readonly value: unknown;
-  readonly status: number;
-  readonly error: string;
-}> {
-  const contentLenRaw = request.headers.get("content-length");
-  if (contentLenRaw !== null) {
-    const declared = Number.parseInt(contentLenRaw, 10);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      return { ok: false, value: null, status: 413, error: "Request payload too large" };
-    }
-  }
-  const raw = await readBoundedText(request, maxBytes);
-  if (!raw.ok) {
-    return { ok: false, value: null, status: 413, error: "Request payload too large" };
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw.text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { ok: false, value: null, status: 400, error: "Request body must be a JSON object" };
-    }
-    return { ok: true, value: parsed, status: 200, error: "" };
-  } catch {
-    return { ok: false, value: null, status: 400, error: "Malformed JSON request body" };
-  }
 }
 
 function defaultSubmissionId(): string {
@@ -152,6 +93,18 @@ function defaultSubmissionId(): string {
     return globalThis.crypto.randomUUID();
   }
   return `fb-${Date.now()}`;
+}
+
+async function rollbackAttachments(
+  store: AttachmentStore | undefined,
+  stored: readonly StoredFeedbackAttachment[],
+): Promise<void> {
+  if (!store || typeof store.delete !== "function") return;
+  for (const item of stored) {
+    try {
+      await store.delete(item.key);
+    } catch {}
+  }
 }
 
 async function persistDraftAttachments(
@@ -169,40 +122,148 @@ async function persistDraftAttachments(
     return { ok: false, stored: [], error: "Attachments are not enabled on this ingress" };
   }
   const stored: StoredFeedbackAttachment[] = [];
-  for (const attachment of attachments) {
-    stored.push(await config.attachmentStore.put({ submissionId, submittedAt, attachment }));
+  try {
+    for (const attachment of attachments) {
+      stored.push(await config.attachmentStore.put({ submissionId, submittedAt, attachment }));
+    }
+    return { ok: true, stored, error: "" };
+  } catch (error) {
+    await rollbackAttachments(config.attachmentStore, stored);
+    throw error;
   }
-  return { ok: true, stored, error: "" };
 }
 
-async function handleFeedbackPost(
-  request: Request,
-  config: FeedbackIngressHandlerConfig,
-  deps: {
-    readonly rateLimiter: FeedbackRateLimiter;
-    readonly maxBodyBytes: number;
-    readonly nowFn: () => number;
-    readonly idFn: () => string;
-  },
-  cors: Readonly<Record<string, string>>,
-): Promise<Response> {
-  const nowMs = deps.nowFn();
-  const auth = await authenticateRequest(request, config, nowMs);
-  if (!auth.ok || !auth.identity) {
-    return jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors);
+function isTargetAllowedForIdentity(
+  identity: FeedbackIdentity,
+  targetNumber: number | null,
+  allowedTargets: ReadonlySet<number>,
+): boolean {
+  if (identity.allowedTargetNumber !== undefined) {
+    return targetNumber === identity.allowedTargetNumber;
   }
-  const rate = await deps.rateLimiter.checkAndConsume(
-    `${auth.identity.authMethod}:${auth.identity.subject}`,
-    nowMs,
-  );
+  if (targetNumber === null) return true;
+  return allowedTargets.has(targetNumber);
+}
+
+interface HandlerDeps {
+  readonly rateLimiter: FeedbackRateLimiter;
+  readonly allowedTargets: ReadonlySet<number>;
+  readonly maxBodyBytes: number;
+  readonly nowFn: () => number;
+  readonly idFn: () => string;
+}
+
+async function checkRateLimitSafe(
+  rateLimiter: FeedbackRateLimiter,
+  identityKey: string,
+  nowMs: number,
+  onEvent: FeedbackAuditLogger | undefined,
+  cors: Readonly<Record<string, string>>,
+): Promise<Response | null> {
+  let rate: FeedbackRateLimitDecision;
+  try {
+    rate = await rateLimiter.checkAndConsume(identityKey, nowMs);
+  } catch (error) {
+    onEvent?.({
+      kind: "rate_limit_error",
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return jsonResponse(
+      503,
+      { ok: false, error: "Rate limiter unavailable" },
+      { ...cors, "retry-after": "60" },
+    );
+  }
   if (!rate.allowed) {
+    onEvent?.({ kind: "rate_limited", reason: identityKey });
     return jsonResponse(
       429,
       { ok: false, error: "Rate limit exceeded", retryAfterSeconds: rate.retryAfterSeconds },
       { ...cors, "retry-after": String(rate.retryAfterSeconds) },
     );
   }
-  const bodyCheck = await readBoundedJson(request, deps.maxBodyBytes);
+  return null;
+}
+
+async function persistRecordWithRollback(
+  config: FeedbackIngressHandlerConfig,
+  record: SanitizedFeedbackRecord,
+  attachments: readonly ValidatedFeedbackAttachment[],
+  cors: Readonly<Record<string, string>>,
+): Promise<Response> {
+  let storedAttachments: readonly StoredFeedbackAttachment[] = [];
+  try {
+    const attResult = await persistDraftAttachments(
+      config,
+      record.id,
+      record.submittedAt,
+      attachments,
+    );
+    if (!attResult.ok) {
+      return jsonResponse(400, { ok: false, error: attResult.error }, cors);
+    }
+    storedAttachments = attResult.stored;
+  } catch (error) {
+    config.onEvent?.({
+      kind: "attachment_error",
+      submissionId: record.id,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return jsonResponse(502, { ok: false, error: "Feedback attachment storage failed" }, cors);
+  }
+
+  const finalRecord: SanitizedFeedbackRecord = { ...record, attachments: storedAttachments };
+  try {
+    const sinkResult = await config.sink.persist(finalRecord);
+    config.onEvent?.({
+      kind: "submitted",
+      submissionId: finalRecord.id,
+      authMethod: finalRecord.authMethod,
+    });
+    return jsonResponse(
+      201,
+      {
+        ok: true,
+        id: finalRecord.id,
+        sink: sinkResult.sink,
+        attachmentsCount: storedAttachments.length,
+        redactionCount: finalRecord.redactionCount,
+      },
+      cors,
+    );
+  } catch (error) {
+    await rollbackAttachments(config.attachmentStore, storedAttachments);
+    config.onEvent?.({
+      kind: "sink_error",
+      submissionId: finalRecord.id,
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, cors);
+  }
+}
+
+async function handleFeedbackPost(
+  request: Request,
+  config: FeedbackIngressHandlerConfig,
+  deps: HandlerDeps,
+  cors: Readonly<Record<string, string>>,
+): Promise<Response> {
+  const nowMs = deps.nowFn();
+  const auth = await authenticateRequest(request, config, nowMs);
+  if (!auth.ok || !auth.identity) {
+    config.onEvent?.({ kind: "auth_failed", reason: auth.error || "Unauthorized" });
+    return jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors);
+  }
+  const rateError = await checkRateLimitSafe(
+    deps.rateLimiter,
+    `${auth.identity.authMethod}:${auth.identity.subject}`,
+    nowMs,
+    config.onEvent,
+    cors,
+  );
+  if (rateError) return rateError;
+
+  const bodyCheck = await readBoundedJsonObject(request, deps.maxBodyBytes);
   if (!bodyCheck.ok) {
     return jsonResponse(bodyCheck.status, { ok: false, error: bodyCheck.error }, cors);
   }
@@ -212,27 +273,24 @@ async function handleFeedbackPost(
   if (!sanitized.ok || !sanitized.draft) {
     return jsonResponse(400, { ok: false, errors: sanitized.errors }, cors);
   }
-  const submissionId = deps.idFn();
-  const submittedAt = new Date(nowMs).toISOString();
-  let storedAttachments: readonly StoredFeedbackAttachment[] = [];
-  try {
-    const attResult = await persistDraftAttachments(
-      config,
-      submissionId,
-      submittedAt,
-      sanitized.draft.attachments,
+  if (
+    !isTargetAllowedForIdentity(auth.identity, sanitized.draft.targetNumber, deps.allowedTargets)
+  ) {
+    config.onEvent?.({
+      kind: "target_denied",
+      authMethod: auth.identity.authMethod,
+      reason: `target=${String(sanitized.draft.targetNumber)}`,
+    });
+    return jsonResponse(
+      403,
+      { ok: false, error: "Target issue/PR is not authorized for this credential" },
+      cors,
     );
-    if (!attResult.ok) {
-      return jsonResponse(400, { ok: false, error: attResult.error }, cors);
-    }
-    storedAttachments = attResult.stored;
-  } catch {
-    return jsonResponse(502, { ok: false, error: "Feedback attachment storage failed" }, cors);
   }
   const record: SanitizedFeedbackRecord = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
-    id: submissionId,
-    submittedAt,
+    id: deps.idFn(),
+    submittedAt: new Date(nowMs).toISOString(),
     actor: auth.identity.subject,
     authMethod: auth.identity.authMethod,
     repository: config.repository,
@@ -243,38 +301,24 @@ async function handleFeedbackPost(
     pagePath: sanitized.draft.pagePath,
     viewport: sanitized.draft.viewport,
     pins: sanitized.draft.pins,
-    attachments: storedAttachments,
+    attachments: [],
     redactionCount: sanitized.draft.redactionCount,
   };
-  let sinkResult: { readonly sink: string };
-  try {
-    sinkResult = await config.sink.persist(record);
-  } catch {
-    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, cors);
-  }
-  return jsonResponse(
-    201,
-    {
-      ok: true,
-      id: record.id,
-      sink: sinkResult.sink,
-      attachmentsCount: storedAttachments.length,
-      redactionCount: record.redactionCount,
-    },
-    cors,
-  );
+  return await persistRecordWithRollback(config, record, sanitized.draft.attachments, cors);
 }
 
 export function createFeedbackIngressHandler(
   config: FeedbackIngressHandlerConfig,
 ): (request: Request) => Promise<Response> {
   const allowlist = compileOriginAllowlist(config.allowedOrigins);
-  const deps = {
+  const allowedTargets = new Set(
+    (config.allowedTargetNumbers ?? []).filter((n) => Number.isSafeInteger(n) && n > 0),
+  );
+  const defaultBodyCap = computeMaxRequestBodyBytes(config.maxAttachmentBytes);
+  const deps: HandlerDeps = {
     rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
-    maxBodyBytes: Math.min(
-      config.maxRequestBodyBytes ?? FEEDBACK_LIMITS.maxRequestBodyBytes,
-      FEEDBACK_LIMITS.hardMaxAttachmentBytes + 1_048_576,
-    ),
+    allowedTargets,
+    maxBodyBytes: config.maxRequestBodyBytes ?? defaultBodyCap,
     nowFn: config.now ?? (() => Date.now()),
     idFn: config.createId ?? defaultSubmissionId,
   };

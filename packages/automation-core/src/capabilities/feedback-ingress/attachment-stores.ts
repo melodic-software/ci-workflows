@@ -105,6 +105,12 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       sha256: hash,
     };
   }
+
+  async delete(key: string): Promise<void> {
+    if (typeof this.kv.delete === "function") {
+      await this.kv.delete(key);
+    }
+  }
 }
 
 function sanitizeSubmissionSegment(raw: string): string {
@@ -119,10 +125,10 @@ function sanitizeSubmissionSegment(raw: string): string {
 export interface GitHubRepoContentsAttachmentStoreConfig {
   readonly repository: string;
   readonly token: string;
+  readonly fetchImpl: FeedbackHttpFetch;
   readonly pathPrefix?: string | undefined;
   readonly branch?: string | undefined;
   readonly apiBaseUrl?: string | undefined;
-  readonly fetchImpl?: FeedbackHttpFetch | undefined;
 }
 
 export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
@@ -157,7 +163,7 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
       throw new Error("GitHubRepoContentsAttachmentStore apiBaseUrl must use https:");
     }
     this.apiBaseUrl = parsed.toString().replace(/\/+$/u, "");
-    this.fetchImpl = config.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+    this.fetchImpl = config.fetchImpl;
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {

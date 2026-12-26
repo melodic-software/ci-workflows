@@ -59,6 +59,34 @@ export const FEEDBACK_UNTRUSTED_DATA_BANNER =
 
 export const FEEDBACK_MARKER_PREFIX = "<!-- automation-feedback:v1";
 
+export function computeMaxRequestBodyBytes(
+  maxAttachmentBytes: number = FEEDBACK_LIMITS.defaultMaxAttachmentBytes,
+  maxAttachments: number = FEEDBACK_LIMITS.maxAttachmentsPerSubmission,
+): number {
+  const clampedAttachment = Math.min(
+    Math.max(0, maxAttachmentBytes),
+    FEEDBACK_LIMITS.hardMaxAttachmentBytes,
+  );
+  const base64Budget = Math.ceil((clampedAttachment * Math.max(1, maxAttachments) * 4) / 3);
+  return base64Budget + 262_144;
+}
+
+export interface FeedbackIngressAuditEvent {
+  readonly kind:
+    | "auth_failed"
+    | "target_denied"
+    | "rate_limited"
+    | "rate_limit_error"
+    | "attachment_error"
+    | "sink_error"
+    | "submitted";
+  readonly submissionId?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly authMethod?: FeedbackAuthMethod | undefined;
+}
+
+export type FeedbackAuditLogger = (event: FeedbackIngressAuditEvent) => void;
+
 export type FeedbackHttpFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface FeedbackPinInput {
@@ -114,6 +142,7 @@ export interface FeedbackIdentity {
   readonly authMethod: FeedbackAuthMethod;
   readonly email?: string | undefined;
   readonly scope?: string | undefined;
+  readonly allowedTargetNumber?: number | undefined;
 }
 
 export interface SanitizedFeedbackDraft {
@@ -166,6 +195,7 @@ export interface AttachmentWriteInput {
 export interface AttachmentStore {
   readonly name: string;
   readonly put: (input: AttachmentWriteInput) => Promise<StoredFeedbackAttachment>;
+  readonly delete?: ((key: string) => Promise<void>) | undefined;
 }
 
 export interface FeedbackRateLimitDecision {
@@ -198,6 +228,7 @@ export type KvPutFn = (
 export interface KvNamespacePort {
   readonly get: (key: string) => Promise<string | null>;
   readonly put: KvPutFn;
+  readonly delete?: ((key: string) => Promise<void>) | undefined;
 }
 
 export interface LocalFileSystemPort {

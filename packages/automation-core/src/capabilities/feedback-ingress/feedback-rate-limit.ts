@@ -56,32 +56,74 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
   const maxRequests = Math.max(1, config.maxRequests ?? FEEDBACK_LIMITS.defaultRateLimitPerWindow);
   const windowMs = Math.max(1_000, config.windowMs ?? FEEDBACK_LIMITS.defaultRateLimitWindowMs);
   const prefix = (config.keyPrefix ?? "feedback-rl").trim() || "feedback-rl";
+  const inFlight = new Map<string, Promise<unknown>>();
+
+  const consumeSerialized = async (
+    identityKey: string,
+    nowMs: number,
+  ): Promise<FeedbackRateLimitDecision> => {
+    const bucketId = Math.floor(nowMs / windowMs);
+    const resetAtMs = (bucketId + 1) * windowMs;
+    const key = `${prefix}:${bucketId}:${identityKey}`;
+    const raw = await config.kv.get(key);
+    const current = raw ? Number.parseInt(raw, 10) : 0;
+    const count = Number.isFinite(current) && current > 0 ? current : 0;
+    if (count >= maxRequests) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAtMs,
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
+      };
+    }
+    const next = count + 1;
+    const ttlSeconds = Math.max(60, Math.ceil(windowMs / 1000) + 60);
+    await config.kv.put(key, String(next), { expirationTtl: ttlSeconds });
+    return {
+      allowed: true,
+      remaining: maxRequests - next,
+      resetAtMs,
+      retryAfterSeconds: 0,
+    };
+  };
 
   return {
+    checkAndConsume(identityKey: string, nowMs: number): Promise<FeedbackRateLimitDecision> {
+      const prior = inFlight.get(identityKey) ?? Promise.resolve();
+      const nextRun = prior.then(
+        () => consumeSerialized(identityKey, nowMs),
+        () => consumeSerialized(identityKey, nowMs),
+      );
+      const cleanup = nextRun.finally(() => {
+        if (inFlight.get(identityKey) === cleanup) {
+          inFlight.delete(identityKey);
+        }
+      });
+      inFlight.set(identityKey, cleanup);
+      return nextRun;
+    },
+  };
+}
+
+export function createCompositeRateLimiter(
+  limiters: readonly FeedbackRateLimiter[],
+): FeedbackRateLimiter {
+  return {
     async checkAndConsume(identityKey: string, nowMs: number): Promise<FeedbackRateLimitDecision> {
-      const bucketId = Math.floor(nowMs / windowMs);
-      const resetAtMs = (bucketId + 1) * windowMs;
-      const key = `${prefix}:${bucketId}:${identityKey}`;
-      const raw = await config.kv.get(key);
-      const current = raw ? Number.parseInt(raw, 10) : 0;
-      const count = Number.isFinite(current) && current > 0 ? current : 0;
-      if (count >= maxRequests) {
-        return {
-          allowed: false,
-          remaining: 0,
-          resetAtMs,
-          retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
-        };
-      }
-      const next = count + 1;
-      const ttlSeconds = Math.max(60, Math.ceil(windowMs / 1000) + 60);
-      await config.kv.put(key, String(next), { expirationTtl: ttlSeconds });
-      return {
+      let lastAllowed: FeedbackRateLimitDecision = {
         allowed: true,
-        remaining: maxRequests - next,
-        resetAtMs,
+        remaining: Number.MAX_SAFE_INTEGER,
+        resetAtMs: nowMs,
         retryAfterSeconds: 0,
       };
+      for (const limiter of limiters) {
+        const decision = await limiter.checkAndConsume(identityKey, nowMs);
+        if (!decision.allowed) return decision;
+        if (decision.remaining < lastAllowed.remaining) {
+          lastAllowed = decision;
+        }
+      }
+      return lastAllowed;
     },
   };
 }
