@@ -85,6 +85,28 @@ test("mechanical leak guard detects private repo, workflow, check name, and YAML
   assert.doesNotThrow(() =>
     assertZeroPrivateLeak(JSON.stringify(safePayload), indicators, "commit status payload"),
   );
+
+  const compositeActionIndicators = collectPrivateIndicators({
+    repository: REPOSITORY,
+    repositories: [`${OWNER}/secret-ops-vault`],
+    callers: [
+      {
+        repository: `${OWNER}/secret-ops-vault`,
+        files: new Map([[".github/actions/secret-deploy/action.yml", {}]]),
+        rules: [],
+      },
+    ],
+  });
+  assert.ok(compositeActionIndicators.includes(".github/actions/secret-deploy/action.yml"));
+  assert.ok(!compositeActionIndicators.includes("action.yml"));
+  assert.equal(
+    sanitizePublicLine(
+      ".github/actions/public-check/action.yml: it does not accept input 'foo'; this would break 1 private caller(s) on main",
+      compositeActionIndicators,
+      "fallback",
+    ),
+    ".github/actions/public-check/action.yml: it does not accept input 'foo'; this would break 1 private caller(s) on main",
+  );
 });
 
 test("postCommitStatus rejects private indicators in custom descriptions, context substrings, or immutable repo names", () => {
@@ -154,6 +176,22 @@ test("postCommitStatus rejects private indicators in custom descriptions, contex
         indicators: hubIndicators,
         immutableIndicators: [hubRepo],
         configuredContext: hubRepo,
+      }),
+    PrivateLeakError,
+  );
+  assert.throws(
+    () =>
+      postCommitStatus({
+        repository: REPOSITORY,
+        sha: validSha,
+        payload: {
+          state: "success",
+          context: customContext,
+          description: "All private callers are compatible",
+        },
+        indicators: [],
+        immutableIndicators: [],
+        configuredContext: customContext,
       }),
     PrivateLeakError,
   );

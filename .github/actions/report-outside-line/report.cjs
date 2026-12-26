@@ -100,7 +100,14 @@ function formatDigest({ rows, unfinishedGroups }) {
       "",
     );
   }
-  lines.push("```json", JSON.stringify(telemetry, null, 2), "```", "");
+  lines.push(
+    "_Note: when switching from `issue` to `digest` mode, close any pre-existing open outside-line issues once by hand or set `output-mode` to `issue`._",
+    "",
+    "```json",
+    JSON.stringify(telemetry, null, 2),
+    "```",
+    "",
+  );
   return { markdown: `${lines.join("\n")}\n`, telemetry };
 }
 

@@ -18,6 +18,8 @@ const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const SAFE_PUBLIC_WORDS = new Set([
   "action",
+  "action.yaml",
+  "action.yml",
   "actions",
   "all",
   "base",
@@ -360,13 +362,18 @@ function postCommitStatus({
   if (payload?.state !== "success" && payload?.state !== "failure") {
     assertZeroPrivateLeak(payload?.state, indicators, "commit status state");
   }
+  const configuredTrimmed = String(configuredContext ?? "").trim();
+  const payloadContext = String(payload?.context ?? "").trim();
+  if (immutableIndicators.length === 0 && payloadContext !== DEFAULT_STATUS_CONTEXT) {
+    throw new PrivateLeakError(
+      "refused to emit custom commit status context without private repository indicators; set PRIVATE_REPOSITORIES or use the default status-context",
+    );
+  }
   assertZeroPrivateLeak(
     payload?.context,
     immutableIndicators,
     "commit status context (change status-context so it does not match a private repository or workflow path)",
   );
-  const configuredTrimmed = String(configuredContext ?? "").trim();
-  const payloadContext = String(payload?.context ?? "").trim();
   if (!configuredTrimmed || payloadContext !== configuredTrimmed) {
     assertZeroPrivateLeak(
       payload?.context,
@@ -547,6 +554,18 @@ function reportStatusIfEnabled({
   }
 }
 
+function seedInitialIndicators(repositories, repository, env) {
+  const hubRepository =
+    env.GITHUB_REPOSITORY && env.GITHUB_REPOSITORY !== repository ? env.GITHUB_REPOSITORY : "";
+  const seededRepositories = hubRepository
+    ? [...new Set([...repositories, hubRepository])]
+    : repositories;
+  return collectImmutablePrivateIndicators({
+    repositories: seededRepositories,
+    repository,
+  });
+}
+
 function main(argv, env = process.env) {
   const [baseRef, headRef = "HEAD", repository = env.GITHUB_REPOSITORY] = argv;
   if (!baseRef || !repository) {
@@ -566,7 +585,7 @@ function main(argv, env = process.env) {
   const repositories = parseRepositories(env.PRIVATE_REPOSITORIES);
   const detailFile = options.detailFile || env.PRIVATE_CALLER_DETAIL_FILE || "";
   const statusToken = env.PRIVATE_CALLER_STATUS_TOKEN || env.GH_TOKEN || "";
-  const initialIndicators = collectPrivateIndicators({ repositories, repository });
+  const initialIndicators = seedInitialIndicators(repositories, repository, env);
 
   let result;
   try {
@@ -630,8 +649,8 @@ function main(argv, env = process.env) {
       context: options.statusContext,
     }),
     statusToken,
-    indicators: result.privateIndicators,
-    immutableIndicators: result.immutableIndicators,
+    indicators: [...new Set([...result.privateIndicators, ...initialIndicators])],
+    immutableIndicators: [...new Set([...result.immutableIndicators, ...initialIndicators])],
   });
 
   return result.redactedFindings.length === 0 && statusPosted ? 0 : 1;
