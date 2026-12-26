@@ -68,10 +68,13 @@ runs:
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMAND_LABEL: ${{ inputs.command-label }}
+        INVESTIGATION_MODE: ${{ inputs.mode }}
         INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         CONTEXT_DIR: ${{ runner.temp }}/${{ inputs.mode }}-context
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
       with:
         github-token: ${{ inputs.github-token }}
         script: investigation:stage-context
@@ -81,7 +84,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.stage.outputs.artifact-name }}
-        path: ${{ runner.temp }}/${{ inputs.mode }}-context/context.json
+        path: ${{ runner.temp }}/${{ inputs.mode }}-context
         retention-days: 1
         if-no-files-found: error
         overwrite: false

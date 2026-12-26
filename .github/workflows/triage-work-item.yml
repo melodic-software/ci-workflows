@@ -169,6 +169,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           TARGETS: ${{ steps.opts.outputs.targets }}
           SCOPE: ${{ steps.opts.outputs.scope }}
           COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
@@ -306,6 +307,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ needs.resolve-config.outputs.issue-number }}
+          AUTOMATION_CONFIG_PATH: ${{ needs.resolve-config.outputs.config-path }}
           ENABLED: ${{ needs.resolve-config.outputs.enabled }}
           ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ needs.resolve-config.outputs.deterministic-feature }}

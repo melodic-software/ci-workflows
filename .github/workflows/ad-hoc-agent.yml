@@ -106,7 +106,7 @@ jobs:
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
-      hold: ${{ steps.hold-opt.outputs.value }}
+      hold: ${{ steps.prepare.outputs.hold || 'false' }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
@@ -148,13 +148,6 @@ jobs:
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":true,"config-path":"automation.json"}'
           top-level-only-keys: '["capability","mode","task-instructions","issue-artifact-ref","exclude-paths","base-branch"]'
 
-      - name: Extract hold option
-        id: hold-opt
-        shell: bash
-        env:
-          RESOLVED_JSON: ${{ steps.opts.outputs.resolved-json }}
-        run: echo "value=$(jq -r 'if (.hold == true or .hold == "true") then "true" else "false" end' <<<"$RESOLVED_JSON")" >>"$GITHUB_OUTPUT"
-
       - name: Resolve repository automation configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -189,7 +182,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           CAPABILITY: ${{ inputs.capability }}
           MODE: ${{ inputs.mode }}
-          HOLD: ${{ steps.hold-opt.outputs.value }}
           TASK_INSTRUCTIONS: ${{ inputs.task-instructions }}
           ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
           EXCLUDE_PATHS: ${{ inputs.exclude-paths }}

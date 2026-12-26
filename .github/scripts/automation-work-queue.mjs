@@ -29,13 +29,13 @@ import {
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_READY_ISSUES_FALLBACK_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
@@ -52,27 +52,43 @@ const IMPLEMENTATION_WORKFLOW_PATTERN =
   /(?:^|\/)(?:on-)?(?:implement-work-item|work-implement)\.ya?ml$/iu;
 const SUB_ISSUE_SCHEMA_ERROR_PATTERN = /\b(?:subIssuesSummary|parent)\b/iu;
 
-function readRawAutomationConfig(env = process.env) {
+function resolveAutomationConfigPath(env) {
   const explicitPath = String(env.AUTOMATION_CONFIG_PATH || "").trim();
   const workspace = String(env.GITHUB_WORKSPACE || "").trim();
-  const candidates = [];
   if (explicitPath) {
-    candidates.push(
+    const filePath =
       path.isAbsolute(explicitPath) || !workspace
         ? explicitPath
-        : path.resolve(workspace, explicitPath),
-    );
-  } else if (workspace) {
-    candidates.push(path.join(workspace, "automation.json"));
+        : path.resolve(workspace, explicitPath);
+    return { explicitPath, filePath };
   }
-  for (const filePath of candidates) {
-    if (!fs.existsSync(filePath)) continue;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed;
-      }
-    } catch {}
+  return { explicitPath: "", filePath: workspace ? path.join(workspace, "automation.json") : "" };
+}
+
+function readRawAutomationConfig(env = process.env, core) {
+  const { explicitPath, filePath } = resolveAutomationConfigPath(env);
+  if (!filePath) return null;
+  const warn = (message) => {
+    if (explicitPath) core?.warning?.(message);
+  };
+  if (!fs.existsSync(filePath)) {
+    warn(
+      `Configured AUTOMATION_CONFIG_PATH '${explicitPath}' not found at '${filePath}'; falling back to default queue policy.`,
+    );
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    warn(
+      `Configured AUTOMATION_CONFIG_PATH '${explicitPath}' is not a JSON object; falling back to default queue policy.`,
+    );
+  } catch (error) {
+    warn(
+      `Configured AUTOMATION_CONFIG_PATH '${explicitPath}' could not be parsed (${error?.message || error}); falling back to default queue policy.`,
+    );
   }
   return null;
 }
@@ -116,8 +132,8 @@ function resolveConwipEnabled(env, rawAdmission, defaultEnabled) {
   return typeof rawAdmission.enabled === "boolean" ? rawAdmission.enabled : defaultEnabled;
 }
 
-export function loadQueuePolicyConfig(env = process.env) {
-  const rawConfig = asPlainObject(readRawAutomationConfig(env));
+export function loadQueuePolicyConfig(env = process.env, core) {
+  const rawConfig = asPlainObject(readRawAutomationConfig(env, core));
   const defaults = DEFAULT_AUTOMATION_CONFIG.workAdmission;
   const rawAdmission = asPlainObject(rawConfig.workAdmission);
   const rawTracking = asPlainObject(rawConfig.workTracking);
@@ -223,9 +239,11 @@ export function readParentIssue(item) {
   const parent = item?.parent;
   const number = Number(parent?.number);
   if (!Number.isSafeInteger(number) || number <= 0) return null;
+  const repository = String(parent?.repository?.nameWithOwner || "").trim();
   return {
     number,
     title: String(parent?.title || "").trim(),
+    ...(repository ? { repository } : {}),
     ...(typeof parent?.body === "string" ? { body: parent.body } : {}),
   };
 }
@@ -767,7 +785,7 @@ export async function fetchCandidateQueue({
 }) {
   const nowMs = now();
   const explicitIssue = readExplicitIssue(env);
-  const policyConfig = loadQueuePolicyConfig(env);
+  const policyConfig = loadQueuePolicyConfig(env, core);
   const statusField = policyConfig.statusField;
   const statusFieldLower = statusField.toLowerCase();
   const trustedList = readTrustedList(env, (message) => core.warning(message));

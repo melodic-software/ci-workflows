@@ -333,7 +333,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   assert.equal(reused.number, "123");
 });
 
-test("publish.mjs opens non-draft PRs for mode=pr, normalizes PR contract body, and applies needs-human when hold=true", async () => {
+test("publish.mjs opens PR as draft first when mode=pr && hold=true, labels needs-human, then marks ready (and fails closed if labeling fails)", async () => {
   const { ensureDraftPullRequest, runPublish } = await import("./publish.mjs");
   const root = makeTemporaryDirectory("ad-hoc-pr-hold-");
   const structuredFile = path.join(root, "structured.json");
@@ -370,39 +370,59 @@ test("publish.mjs opens non-draft PRs for mode=pr, normalizes PR contract body, 
     if (url.endsWith("/pulls")) {
       return {
         ok: true,
-        json: async () => ({ number: 321, html_url: "https://github.com/org/repo/pull/321" }),
+        json: async () => ({
+          number: 321,
+          html_url: "https://github.com/org/repo/pull/321",
+          node_id: "PR_node_321",
+        }),
+      };
+    }
+    if (url.endsWith("/graphql")) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } },
+        }),
       };
     }
     return { ok: true, json: async () => [] };
   };
 
+  const baseEnv = {
+    AD_HOC_OPERATION: "publish",
+    CAPABILITY: "simplify-code",
+    MODE: "pr",
+    HOLD_INPUT: "",
+    HOLD: "true",
+    ISSUE_ARTIFACT_REF: "#42:RESEARCH.md",
+    AGENT_OUTCOME: "success",
+    PUSHED: "true",
+    FINAL_REPORT: "true",
+    GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+    GITHUB_RUN_ID: "900",
+    GH_TOKEN: "tok",
+    TARGET_BRANCH: "automation/ad-hoc-simplify-code-900",
+    BASE_BRANCH: "main",
+    STRUCTURED_OUTPUT_PATH: structuredFile,
+    PATCH_PATH: patchFile,
+    REPORT_DIR: reportDir,
+    GITHUB_OUTPUT: outputFile,
+  };
+
   const published = await runPublish({
-    env: {
-      AD_HOC_OPERATION: "publish",
-      CAPABILITY: "simplify-code",
-      MODE: "pr",
-      HOLD: "true",
-      ISSUE_ARTIFACT_REF: "#42:RESEARCH.md",
-      AGENT_OUTCOME: "success",
-      PUSHED: "true",
-      FINAL_REPORT: "true",
-      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
-      GITHUB_RUN_ID: "900",
-      GH_TOKEN: "tok",
-      TARGET_BRANCH: "automation/ad-hoc-simplify-code-900",
-      BASE_BRANCH: "main",
-      STRUCTURED_OUTPUT_PATH: structuredFile,
-      PATCH_PATH: patchFile,
-      REPORT_DIR: reportDir,
-      GITHUB_OUTPUT: outputFile,
-    },
+    env: baseEnv,
     openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: fakeFetch }),
   });
 
   assert.equal(published.outputs["pr-number"], "321");
+  const postOrder = requests.filter((r) => r.method === "POST").map((r) => r.url);
+  assert.equal(postOrder.length, 3);
+  assert.match(postOrder[0], /\/pulls$/u);
+  assert.match(postOrder[1], /\/issues\/321\/labels$/u);
+  assert.match(postOrder[2], /\/graphql$/u);
+
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
-  assert.ok(prReq);
-  assert.equal(prReq.body.draft, false);
+  assert.equal(prReq.body.draft, true, "held non-draft PR must be created as draft first");
   assert.match(prReq.body.body, /^## Summary$/mu);
   assert.match(prReq.body.body, /^## Fix$/mu);
   assert.match(prReq.body.body, /^## Verification$/mu);
@@ -412,6 +432,95 @@ test("publish.mjs opens non-draft PRs for mode=pr, normalizes PR contract body, 
   const labelReq = requests.find(
     (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
   );
-  assert.ok(labelReq, "mode=pr && hold=true must apply needs-human label");
   assert.deepEqual(labelReq.body, { labels: ["needs-human"] });
+
+  const gqlReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/graphql"));
+  assert.match(gqlReq.body.query, /markPullRequestReadyForReview/u);
+  assert.deepEqual(gqlReq.body.variables, { pullRequestId: "PR_node_321" });
+
+  const failRequests = [];
+  const labelFailFetch = async (url, init = {}) => {
+    failRequests.push({ method: init.method ?? "GET", url });
+    if ((init.method ?? "GET") === "GET") {
+      return { ok: true, json: async () => [] };
+    }
+    if (url.endsWith("/pulls")) {
+      return {
+        ok: true,
+        json: async () => ({
+          number: 322,
+          html_url: "https://github.com/org/repo/pull/322",
+          node_id: "PR_node_322",
+        }),
+      };
+    }
+    if (url.endsWith("/labels")) {
+      return { ok: false, status: 500, text: async () => "label write outage" };
+    }
+    throw new Error("must not call markPullRequestReadyForReview when labeling fails");
+  };
+  const failOutFile = path.join(root, "fail-output");
+  fs.writeFileSync(failOutFile, "");
+  await assert.rejects(
+    runPublish({
+      env: { ...baseEnv, GITHUB_OUTPUT: failOutFile },
+      openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: labelFailFetch }),
+    }),
+    /Failed to apply label\(s\) \[needs-human\]/u,
+  );
+  assert.equal(
+    failRequests.some((r) => r.url.endsWith("/graphql")),
+    false,
+    "PR must remain in draft when needs-human labeling fails",
+  );
+  const failOutputs = fs.readFileSync(failOutFile, "utf8");
+  assert.match(failOutputs, /pr-number=322/u);
+  assert.match(failOutputs, /pr-url=https:\/\/github\.com\/org\/repo\/pull\/322/u);
+  assert.match(failOutputs, /outcome=failed/u);
+});
+
+test("prepare.mjs strictly validates hold option values and rejects malformed truthy/non-boolean values", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const baseEnv = {
+    GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+    EVENT_NAME: "workflow_dispatch",
+    CAPABILITY: "simplify-code",
+    MODE: "pr",
+    BASE_BRANCH: "main",
+    DEFAULT_BRANCH: "main",
+    HEAD_SHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    GITHUB_RUN_ID: "55",
+    GITHUB_RUN_ATTEMPT: "1",
+    BROKER_URL: "https://broker.example.test",
+    BROKER_AUDIENCE: "melodic-lanes-broker",
+    GH_TOKEN: "test-token",
+  };
+  for (const [optionsJson, expectedHold] of [
+    ['{"hold":true}', "true"],
+    ['{"hold":"true"}', "true"],
+    ['{"hold":false}', "false"],
+    ['{"hold":"false"}', "false"],
+    ['{"hold":""}', "false"],
+    ["{}", "false"],
+  ]) {
+    const contextDir = makeTemporaryDirectory("adhoc-hold-ok-");
+    const result = await runPrepare({
+      env: { ...baseEnv, OPTIONS_JSON: optionsJson, CONTEXT_DIR: contextDir },
+      countOpenPrs: async () => 0,
+      resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+    });
+    assert.equal(result.outputs.hold, expectedHold, optionsJson);
+  }
+  for (const invalid of ['{"hold":"True"}', '{"hold":1}', '{"hold":"yes"}']) {
+    const contextDir = makeTemporaryDirectory("adhoc-hold-bad-");
+    await assert.rejects(
+      runPrepare({
+        env: { ...baseEnv, OPTIONS_JSON: invalid, CONTEXT_DIR: contextDir },
+        countOpenPrs: async () => 0,
+        resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+      }),
+      /Invalid hold option/u,
+      invalid,
+    );
+  }
 });

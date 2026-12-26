@@ -82,10 +82,12 @@ test("automation-investigation-plan-phases.sh requires both STAGE_ENABLED and IN
   assert.match(runPlan("true", "true"), /^enabled=true$/mu);
 });
 
-test("publish-investigation action wires failure env vars and runs emit when agent fails with empty events", () => {
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/publish-investigation/action.yml"), "utf8"),
+test("publish-investigation action wires failure env vars, runs emit on failure, and uses only declared resolve-workflow-options outputs", () => {
+  const actionRaw = fs.readFileSync(
+    path.join(__dirname, "../actions/publish-investigation/action.yml"),
+    "utf8",
   );
+  const action = parseWorkflow(actionRaw);
   const emitStep = action.runs.steps.find((s) => s.id === "emit");
   assert.ok(emitStep);
   assert.match(emitStep.if, /explore-outcome == 'failure'/u);
@@ -100,4 +102,122 @@ test("publish-investigation action wires failure env vars and runs emit when age
   ]) {
     assert.ok(emitStep.env[key], `missing ${key} in publish-investigation emit env`);
   }
+
+  const rwo = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../actions/resolve-workflow-options/action.yml"), "utf8"),
+  );
+  const declaredOutputs = new Set(Object.keys(rwo.outputs || {}));
+  for (const match of actionRaw.matchAll(/steps\.opts\.outputs\.([a-z0-9-]+)/gu)) {
+    assert.ok(
+      declaredOutputs.has(match[1]),
+      `publish-investigation references undeclared resolve-workflow-options output '${match[1]}'`,
+    );
+  }
+
+  for (const [file, outcomeKey, failureKey, runKey] of [
+    ["explore.yml", "explore-outcome", "explore-failure-class", "run-explore"],
+    ["research.yml", "research-outcome", "research-failure-class", "run-research"],
+  ]) {
+    const wf = parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
+    const pubStep = wf.jobs["publish-investigation"].steps.find((s) => s.id === "publish");
+    const optsJson = String(pubStep?.with?.["options-json"] || "");
+    assert.match(optsJson, new RegExp(`"${outcomeKey}"`, "u"), `${file} missing ${outcomeKey}`);
+    assert.match(optsJson, new RegExp(`"${failureKey}"`, "u"), `${file} missing ${failureKey}`);
+    assert.match(optsJson, new RegExp(`"${runKey}"`, "u"), `${file} missing ${runKey}`);
+  }
+});
+
+test("stageInvestigationContext stages trusted explore.md in research mode via downloadIssueArtifacts and honors GH_ARTIFACTS_DISABLED", async () => {
+  const { stageInvestigationContext } = await loadEsm("automation-investigation-ops.mjs");
+  const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+  const dir = makeTemporaryDirectory("inv-research-artifacts-");
+  const github = {
+    graphql: async () => ({
+      repository: {
+        issue: { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } },
+      },
+    }),
+    rest: {
+      issues: {
+        get: async () => ({
+          data: {
+            number: 42,
+            title: "Research task",
+            body: "Body",
+            body_text: "Body",
+            labels: [],
+            user: { type: "User", login: "member" },
+            author_association: "MEMBER",
+          },
+        }),
+      },
+    },
+  };
+  const fakeArtifacts = JSON.stringify([
+    {
+      number: 1,
+      name: "explore.md",
+      body: "# Findings\n<!-- hidden -->\nVerified.",
+      creator: { login: "melodic-automation-lanes[bot]" },
+      updatedByActor: null,
+    },
+    {
+      number: 2,
+      name: "explore.md",
+      body: "# Tampered",
+      creator: { login: "melodic-automation-lanes[bot]" },
+      updatedByActor: { login: "outsider" },
+    },
+    {
+      number: 3,
+      name: "research.md",
+      body: "# Old research",
+      creator: { login: "melodic-automation-lanes[bot]" },
+      updatedByActor: null,
+    },
+  ]);
+
+  const ctxDir = path.join(dir, "research-on");
+  await stageInvestigationContext({
+    github,
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput() {}, warning() {}, info() {} },
+    env: {
+      STANDARDS_DIR,
+      ISSUE_NUMBER: "42",
+      COMMAND_LABEL: "needs-research",
+      INVESTIGATION_MODE: "research",
+      RUN_ATTEMPT: "1",
+      CONTEXT_DIR: ctxDir,
+      GH_TOKEN: "tok",
+    },
+    execFileSyncFn: () => fakeArtifacts,
+  });
+  assert.equal(fs.existsSync(path.join(ctxDir, "explore.md")), true);
+  assert.equal(fs.existsSync(path.join(ctxDir, "research.md")), false);
+  const ctx = JSON.parse(fs.readFileSync(path.join(ctxDir, "context.json"), "utf8"));
+  assert.deepEqual(ctx.staged_artifacts, ["explore.md"]);
+  assert.match(ctx.explore_artifact, /Verified\./u);
+  assert.doesNotMatch(ctx.explore_artifact, /Tampered|hidden/u);
+
+  const disabledDir = path.join(dir, "research-disabled");
+  await stageInvestigationContext({
+    github,
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput() {}, warning() {}, info() {} },
+    env: {
+      STANDARDS_DIR,
+      ISSUE_NUMBER: "42",
+      COMMAND_LABEL: "needs-research",
+      INVESTIGATION_MODE: "research",
+      RUN_ATTEMPT: "1",
+      CONTEXT_DIR: disabledDir,
+      GH_TOKEN: "tok",
+      GH_ARTIFACTS_DISABLED: "true",
+    },
+    execFileSyncFn: () => {
+      throw new Error("should not call gh when GH_ARTIFACTS_DISABLED=true");
+    },
+  });
+  assert.equal(fs.existsSync(path.join(disabledDir, "explore.md")), false);
 });

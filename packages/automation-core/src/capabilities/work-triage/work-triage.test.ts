@@ -44,6 +44,38 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
   assert.equal(activePr.skipTriage, true);
   assert.equal(activePr.reason, "active-open-pr");
   assert.deepEqual(activePr.matchingPrNumbers, [55]);
+
+  const issue24 = normalizeGitHubIssueSnapshot({
+    number: 24,
+    title: "Fix queue policy",
+    body: "## Acceptance Criteria\n- Works",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+  const renovateNoise = evaluateWorkTriageDeduplication({
+    workItem: issue24,
+    openPullRequests: [
+      { number: 90, title: "chore(deps): update node to 24.x", headRefName: "renovate/node-24.x" },
+      {
+        number: 91,
+        title: "chore(deps): bump foo from 24.0.0 to 24.1.0",
+        headRefName: "dependabot/npm_and_yarn/foo-24.1.0",
+      },
+    ],
+  });
+  assert.equal(renovateNoise.skipTriage, false);
+  assert.equal(renovateNoise.reason, "none");
+
+  const bodyRefMatch = evaluateWorkTriageDeduplication({
+    workItem: issue24,
+    openPullRequests: [
+      { number: 92, title: "Fix policy", headRefName: "feat/policy", body: "Closes #24" },
+    ],
+  });
+  assert.equal(bodyRefMatch.skipTriage, true);
+  assert.deepEqual(bodyRefMatch.matchingPrNumbers, [92]);
 });
 
 test("work triage holds an issue a local session owns", () => {

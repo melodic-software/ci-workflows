@@ -197,8 +197,22 @@ function envStr(env, key, fallback = "") {
   return (env[key] ?? fallback).trim();
 }
 
+function parseStrictHoldOption(raw) {
+  if (typeof raw === "boolean") return raw;
+  if (raw === undefined || raw === null || raw === "" || raw === "false") {
+    return false;
+  }
+  if (raw === "true") {
+    return true;
+  }
+  throw new Error(
+    `Invalid hold option: expected true, false, or empty; got ${JSON.stringify(raw)}`,
+  );
+}
+
 function readPrepareParams(env) {
   const defaultTemp = path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-context");
+  const rawHold = envStr(env, "HOLD_INPUT") || resolveOptionField(env, "HOLD", ["hold"]);
   return {
     repository: envStr(env, "GITHUB_REPOSITORY"),
     apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
@@ -206,7 +220,7 @@ function readPrepareParams(env) {
     eventName: env.EVENT_NAME ?? env.GITHUB_EVENT_NAME ?? "",
     capability: envStr(env, "CAPABILITY", "simplify-code"),
     mode: envStr(env, "MODE", "readonly"),
-    hold: envStr(env, "HOLD_INPUT") || resolveOptionField(env, "HOLD", ["hold"]) || false,
+    hold: parseStrictHoldOption(rawHold),
     baseBranch: envStr(env, "BASE_BRANCH", "main") || "main",
     defaultBranch: envStr(env, "DEFAULT_BRANCH", "main") || "main",
     headSha: envStr(env, "HEAD_SHA") || envStr(env, "GITHUB_SHA"),

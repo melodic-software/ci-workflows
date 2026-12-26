@@ -7,7 +7,11 @@ import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
-import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
+import {
+  isTrustedAuthor,
+  readIssueText,
+  selectWorkContextComments,
+} from "./automation-work-comments.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
@@ -83,11 +87,11 @@ function hasTrustedArtifactProvenance(entry) {
   return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
 }
 
-function indexLatestTrustedArtifacts(entries, core) {
+function indexLatestTrustedArtifacts(entries, core, allowedNames = ALLOWED_ISSUE_ARTIFACTS) {
   const latestByName = new Map();
   for (const entry of entries) {
     const name = typeof entry?.name === "string" ? entry.name.trim() : "";
-    if (!ALLOWED_ISSUE_ARTIFACTS.has(name)) continue;
+    if (!allowedNames.has(name)) continue;
     if (!hasTrustedArtifactProvenance(entry)) {
       core?.warning?.(
         `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
@@ -102,10 +106,10 @@ function indexLatestTrustedArtifacts(entries, core) {
   return latestByName;
 }
 
-function selectTrustedIssueArtifacts(entries, core) {
+function selectTrustedIssueArtifacts(entries, core, allowedNames = ALLOWED_ISSUE_ARTIFACTS) {
   if (!Array.isArray(entries)) return [];
   const verified = [];
-  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core)) {
+  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core, allowedNames)) {
     const body = sanitizeArtifactBody(entry?.body);
     if (body !== "") verified.push({ name, body });
   }
@@ -156,6 +160,7 @@ export function downloadIssueArtifacts({
   ghBin = "gh",
   execFileSyncFn,
   core,
+  allowedNames = ALLOWED_ISSUE_ARTIFACTS,
 }) {
   if (disabled || !Number.isInteger(issueNumber) || issueNumber <= 0) return [];
   const resolvedToken = String(token || "").trim();
@@ -171,13 +176,51 @@ export function downloadIssueArtifacts({
     resolvedToken,
     core,
   });
-  const verified = selectTrustedIssueArtifacts(rawEntries, core);
+  const verified = selectTrustedIssueArtifacts(rawEntries, core, allowedNames);
   if (verified.length === 0) return [];
   fs.mkdirSync(artifactsDir, { recursive: true });
   for (const item of verified) {
     fs.writeFileSync(path.join(artifactsDir, item.name), `${item.body}\n`, "utf8");
   }
   return verified.map((item) => item.name);
+}
+
+async function fetchSameRepoParentIssue(github, repo, parentNumber) {
+  try {
+    const parentRes = await withBoundedRetry(() =>
+      github.rest.issues.get({
+        ...repo,
+        issue_number: parentNumber,
+        mediaType: { format: "full" },
+      }),
+    );
+    if (parentRes?.data && Number(parentRes.data.number) === parentNumber) {
+      return parentRes.data;
+    }
+  } catch {}
+  return null;
+}
+
+async function evaluateParentTrust({ github, repo, parentData, trustedList, statusField }) {
+  if (isTrustedAuthor(parentData.user, parentData.author_association, trustedList)) {
+    return { allowed: true, current: undefined };
+  }
+  try {
+    const { reason, current } = await withBoundedRetry(() =>
+      readIssueHold({
+        github,
+        repo,
+        number: parentData.number,
+        author: parentData.user,
+        association: parentData.author_association,
+        trustedList,
+        statusField,
+      }),
+    );
+    return { allowed: reason === "", current };
+  } catch {
+    return { allowed: false, current: undefined };
+  }
 }
 
 async function resolveParentIssueContext({
@@ -187,29 +230,39 @@ async function resolveParentIssueContext({
   core,
   trustedList,
   explicitNode,
+  statusField,
 }) {
   const rawParent = readParentIssue(explicitNode);
   if (!rawParent) return null;
-  let parentTitle = corePkg.sanitizePlainTitle(rawParent.title);
-  let parentSummary = "";
-  try {
-    const parentRes = await withBoundedRetry(() =>
-      github.rest.issues.get({
-        ...repo,
-        issue_number: rawParent.number,
-        mediaType: { format: "full" },
-      }),
+  const expectedRepo = `${repo.owner}/${repo.repo}`.toLowerCase();
+  if (rawParent.repository && rawParent.repository.toLowerCase() !== expectedRepo) {
+    core?.info?.(
+      `Skipping cross-repository parent issue ${rawParent.repository}#${rawParent.number}.`,
     );
-    if (parentRes?.data && Number(parentRes.data.number) === rawParent.number) {
-      const sanitizedParent = readIssueText(corePkg, parentRes.data, core, trustedList);
-      if (sanitizedParent.title) parentTitle = sanitizedParent.title;
-      const trimmed = sanitizedParent.body.trim();
-      parentSummary =
-        trimmed.length > 1500
-          ? `${trimmed.slice(0, 1500)}\n[text after this point removed]`
-          : trimmed;
-    }
-  } catch {}
+    return null;
+  }
+  const parentData = await fetchSameRepoParentIssue(github, repo, rawParent.number);
+  if (!parentData) {
+    return { number: rawParent.number };
+  }
+  const { allowed, current } = await evaluateParentTrust({
+    github,
+    repo,
+    parentData,
+    trustedList,
+    statusField,
+  });
+  if (!allowed) {
+    core?.info?.(
+      `Parent issue #${rawParent.number} is untrusted or held; staging parent number only.`,
+    );
+    return { number: rawParent.number };
+  }
+  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList, current);
+  const parentTitle = sanitizedParent.title || corePkg.sanitizePlainTitle(rawParent.title);
+  const trimmed = sanitizedParent.body.trim();
+  const parentSummary =
+    trimmed.length > 1500 ? `${trimmed.slice(0, 1500)}\n[text after this point removed]` : trimmed;
   return {
     number: rawParent.number,
     title: parentTitle,
@@ -225,7 +278,7 @@ export async function stageWorkContext({
   execFileSyncFn,
 }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const policyConfig = loadQueuePolicyConfig(env);
+  const policyConfig = loadQueuePolicyConfig(env, core);
   const [issueRes, rawComments, corePkg, explicitNode] = await Promise.all([
     withBoundedRetry(() =>
       github.rest.issues.get({
@@ -265,6 +318,7 @@ export async function stageWorkContext({
     core,
     trustedList,
     explicitNode,
+    statusField: policyConfig.statusField,
   });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];

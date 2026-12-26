@@ -830,6 +830,7 @@ test("org issue field write failure warns without aborting triage comment public
         TRUSTED_ORG_AUTHOR: "true",
         TRIAGE_ADMITTED: "true",
         ALLOWED_LABELS: "",
+        BODY_SHA256: "b".repeat(64),
         COMMENT_PAYLOAD: commentPayload,
         COMMENT_OUT: path.join(dir, "comment.md"),
         SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
@@ -839,6 +840,19 @@ test("org issue field write failure warns without aborting triage comment public
     assert.equal(outputs["should-comment"], "true");
     assert.equal(existsSync(commentPayload), true);
     assert.ok(warnings.some((w) => /simulated GraphQL outage/u.test(w)));
+    const payload = JSON.parse(readFileSync(commentPayload, "utf8")) as {
+      bodySha256?: string;
+      reasons?: string[];
+    };
+    assert.equal(
+      payload.bodySha256,
+      "",
+      "failed org field write must omit bodySha256 so the next rerun retries field writes",
+    );
+    assert.ok(
+      payload.reasons?.some((r) => /next run will retry/u.test(r)),
+      "failed org field write should record retry note in comment reasons",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

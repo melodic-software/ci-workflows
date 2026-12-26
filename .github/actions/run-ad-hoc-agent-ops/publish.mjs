@@ -82,7 +82,7 @@ function resolvePushStatus(env, mode) {
 }
 
 function parseHoldEnv(env) {
-  const raw = (env.HOLD_INPUT ?? env.HOLD ?? "").trim().toLowerCase();
+  const raw = (env.HOLD_INPUT || env.HOLD || "").trim().toLowerCase();
   return raw === "true";
 }
 
@@ -114,7 +114,86 @@ async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetc
   return {
     number: String(pulls[0]?.number ?? ""),
     url: String(pulls[0]?.html_url ?? ""),
+    nodeId: String(pulls[0]?.node_id ?? ""),
+    isDraft: Boolean(pulls[0]?.draft),
   };
+}
+
+const MARK_READY_FOR_REVIEW_MUTATION =
+  "mutation($pullRequestId: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $pullRequestId }) { pullRequest { isDraft } } }";
+
+async function markPullRequestReadyForReview({
+  apiUrl,
+  token,
+  nodeId,
+  prNumber,
+  fetchImpl = fetch,
+}) {
+  if (!nodeId) {
+    throw new Error(`Cannot mark PR #${prNumber} ready for review: missing GraphQL node_id`);
+  }
+  const url = `${apiUrl.replace(/\/$/u, "")}/graphql`;
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: githubHeaders(token),
+    body: JSON.stringify({
+      query: MARK_READY_FOR_REVIEW_MUTATION,
+      variables: { pullRequestId: nodeId },
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      `Failed to mark PR #${prNumber} ready for review (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
+  const payload = await response.json();
+  if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+    const msg = payload.errors.map((e) => e?.message || "GraphQL error").join("; ");
+    throw new Error(`Failed to mark PR #${prNumber} ready for review: ${msg}`);
+  }
+}
+
+function attachPrContext(error, pr) {
+  const wrapped = error instanceof Error ? error : new Error(String(error));
+  wrapped.pr = { number: pr.number, url: pr.url };
+  return wrapped;
+}
+
+async function applyLabelsAndFinalizePr({
+  apiUrl,
+  token,
+  owner,
+  repo,
+  pr,
+  labels,
+  promoteToReady,
+  fetchImpl,
+}) {
+  try {
+    if (labels.length > 0) {
+      await applyPullRequestLabels({
+        apiUrl,
+        token,
+        owner,
+        repo,
+        prNumber: pr.number,
+        labels,
+        fetchImpl,
+      });
+    }
+    if (promoteToReady) {
+      await markPullRequestReadyForReview({
+        apiUrl,
+        token,
+        nodeId: pr.nodeId,
+        prNumber: pr.number,
+        fetchImpl,
+      });
+    }
+  } catch (error) {
+    throw attachPrContext(error, pr);
+  }
 }
 
 async function applyPullRequestLabels({
@@ -157,6 +236,7 @@ export async function ensureDraftPullRequest({
   if (!owner || !repo || !token) {
     throw new Error("Pull request publication requires repository and scoped token");
   }
+  const failClosedHoldPromote = !draft && labels.length > 0;
   const existing = await findExistingOpenPr({
     apiUrl,
     token,
@@ -166,19 +246,19 @@ export async function ensureDraftPullRequest({
     fetchImpl,
   });
   if (existing?.number) {
-    if (labels.length > 0) {
-      await applyPullRequestLabels({
-        apiUrl,
-        token,
-        owner,
-        repo,
-        prNumber: existing.number,
-        labels,
-        fetchImpl,
-      });
-    }
-    return existing;
+    await applyLabelsAndFinalizePr({
+      apiUrl,
+      token,
+      owner,
+      repo,
+      pr: existing,
+      labels,
+      promoteToReady: failClosedHoldPromote && existing.isDraft,
+      fetchImpl,
+    });
+    return { number: existing.number, url: existing.url };
   }
+  const createAsDraft = Boolean(draft) || failClosedHoldPromote;
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   const response = await fetchImpl(url, {
     method: "POST",
@@ -188,7 +268,7 @@ export async function ensureDraftPullRequest({
       body,
       head: headBranch,
       base: baseBranch,
-      draft: Boolean(draft),
+      draft: createAsDraft,
     }),
   });
   if (!response.ok) {
@@ -199,19 +279,21 @@ export async function ensureDraftPullRequest({
   const pr = {
     number: String(created.number ?? ""),
     url: String(created.html_url ?? ""),
+    nodeId: String(created.node_id ?? ""),
   };
-  if (pr.number && labels.length > 0) {
-    await applyPullRequestLabels({
+  if (pr.number) {
+    await applyLabelsAndFinalizePr({
       apiUrl,
       token,
       owner,
       repo,
-      prNumber: pr.number,
+      pr,
       labels,
+      promoteToReady: failClosedHoldPromote,
       fetchImpl,
     });
   }
-  return pr;
+  return { number: pr.number, url: pr.url };
 }
 
 function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
@@ -276,6 +358,39 @@ function buildBaseOutputs(evaluation, reportDir) {
   };
 }
 
+function recordPublishFailure({ reportDir, evaluation, env, error }) {
+  const detail = error instanceof Error ? error.message : String(error);
+  const partialPr = error && typeof error === "object" ? error.pr : null;
+  const partialOutputs = partialPr?.number
+    ? { "pr-number": partialPr.number, "pr-url": partialPr.url || "" }
+    : {};
+  const partialFields = partialPr?.number
+    ? { prNumber: partialPr.number, prUrl: partialPr.url || "" }
+    : {};
+  const failedReason = `PR creation failed: ${detail}`;
+  const failedResult = {
+    ...evaluation.resultJson,
+    outcome: "failed",
+    shouldPublishPr: false,
+    publishBlockedReason: failedReason,
+    ...partialFields,
+  };
+  writeFileSync(path.join(reportDir, "result.json"), `${JSON.stringify(failedResult, null, 2)}\n`);
+  appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
+  if (env.GITHUB_OUTPUT) {
+    writeGithubOutputs(
+      {
+        outcome: "failed",
+        "task-result": "failure",
+        "should-publish": "false",
+        "publish-blocked-reason": failedReason,
+        ...partialOutputs,
+      },
+      env.GITHUB_OUTPUT,
+    );
+  }
+}
+
 export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
@@ -316,30 +431,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       openDraftPr,
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const failedReason = `PR creation failed: ${detail}`;
-    const failedResult = {
-      ...evaluation.resultJson,
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason: failedReason,
-    };
-    writeFileSync(
-      path.join(reportDir, "result.json"),
-      `${JSON.stringify(failedResult, null, 2)}\n`,
-    );
-    appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
-    if (env.GITHUB_OUTPUT) {
-      writeGithubOutputs(
-        {
-          outcome: "failed",
-          "task-result": "failure",
-          "should-publish": "false",
-          "publish-blocked-reason": failedReason,
-        },
-        env.GITHUB_OUTPUT,
-      );
-    }
+    recordPublishFailure({ reportDir, evaluation, env, error });
     throw error;
   }
   const outputs = { ...baseOutputs, "pr-number": pr.number, "pr-url": pr.url };

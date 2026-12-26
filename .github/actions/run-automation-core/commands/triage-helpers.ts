@@ -112,6 +112,7 @@ export function normalizeOpenPrRefs(raw: unknown): readonly OpenWorkPullRequestR
       number: Number(rec.number ?? 0),
       title: String(rec.title ?? ""),
       headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
+      ...(typeof rec.body === "string" ? { body: rec.body } : {}),
       ...(Array.isArray(rec.linkedWorkItemIds)
         ? { linkedWorkItemIds: toNonEmptyStrings(rec.linkedWorkItemIds) }
         : {}),

@@ -204,7 +204,7 @@ jobs:
     steps:
       - name: Mint OIDC investigation token
         id: mint
-        if: ${{ needs.explore-issue.outputs.structured-output-artifact != '' && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
+        if: ${{ (needs.explore-issue.outputs.structured-output-artifact != '' || needs.resolve-config.outputs.run-explore == 'true') && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
@@ -221,7 +221,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"explore-artifact":{2}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.explore-issue.outputs.structured-output-artifact)) }}
+          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"explore-artifact":{2},"explore-outcome":{3},"explore-failure-class":{4},"run-explore":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.explore-issue.outputs.structured-output-artifact), toJSON(needs.explore-issue.outputs.outcome || (needs.explore-issue.result == 'failure' && 'failure' || '')), toJSON(needs.explore-issue.outputs.failure-class), toJSON(needs.resolve-config.outputs.run-explore)) }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

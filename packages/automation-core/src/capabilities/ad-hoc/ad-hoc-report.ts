@@ -133,14 +133,24 @@ function formatOutputSections(
   ];
 }
 
+const MAX_PR_FIX_FILES = 12;
+
 export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): string {
   const publishLabel = params.mode === "pr" ? "Publish PR" : "Publish Draft PR";
+  const holdLines =
+    params.mode === "pr" && params.hold
+      ? [
+          params.shouldPublishPr
+            ? "- **Hold:** `true` (`needs-human` applied on non-draft PR)"
+            : "- **Hold requested:** `true` (PR not published)",
+        ]
+      : [];
   const lines = [
     `# Ad-Hoc Agent Report: \`${params.capability}\` (\`${params.mode}\`)`,
     "",
     `- **Outcome:** \`${params.outcome}\``,
     `- **${publishLabel}:** \`${params.shouldPublishPr}\``,
-    ...(params.hold ? ["- **Hold:** `true` (`needs-human` applied on non-draft PR)"] : []),
+    ...holdLines,
     ...(params.publishBlockedReason
       ? [`- **Publish Gate Note:** ${safeProse(params.publishBlockedReason)}`]
       : []),
@@ -164,7 +174,14 @@ function buildAdHocPrFixLines(
 ): string[] {
   const files = output?.files_changed ?? [];
   if (files.length > 0) {
-    return files.map((file) => `- Updated \`${safeCodeSpan(file)}\``);
+    const shown = files
+      .slice(0, MAX_PR_FIX_FILES)
+      .map((file) => `- Updated \`${safeCodeSpan(file)}\``);
+    const remaining = files.length - shown.length;
+    if (remaining > 0) {
+      shown.push(`- ... and ${remaining} more file(s)`);
+    }
+    return shown;
   }
   const findings = (output?.findings ?? []).slice(0, 5);
   if (findings.length > 0) {

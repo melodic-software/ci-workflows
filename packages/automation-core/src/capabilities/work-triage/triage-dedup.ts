@@ -1,9 +1,11 @@
+import { extractClosedIssueIds } from "#shared/presentation/index.ts";
 import { computeWorkItemBodySha256, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
 export interface OpenWorkPullRequestRef {
   readonly number: number;
   readonly title: string;
   readonly headRefName: string;
+  readonly body?: string;
   readonly linkedWorkItemIds?: readonly string[];
   readonly isDraft?: boolean;
 }
@@ -32,10 +34,18 @@ function prMentionsWorkItem(
   if (workItemNumber === undefined) {
     return false;
   }
-  const refPattern = new RegExp(`(?:^|\\D)#?${workItemNumber}(?:\\D|$)`);
-  return (
-    refPattern.test(pr.headRefName) || new RegExp(`#${workItemNumber}(?:\\D|$)`).test(pr.title)
+  const branchWorkRef = new RegExp(
+    `(?:^|/)(?:issue|item)-${workItemNumber}(?:[^0-9]|$)|#${workItemNumber}(?:[^0-9]|$)`,
+    "iu",
   );
+  const titleIssueRef = new RegExp(`#${workItemNumber}(?:[^0-9]|$)`, "u");
+  if (branchWorkRef.test(pr.headRefName) || titleIssueRef.test(pr.title)) {
+    return true;
+  }
+  if (typeof pr.body === "string" && pr.body.trim() !== "") {
+    return extractClosedIssueIds(pr.body).includes(String(workItemNumber));
+  }
+  return false;
 }
 
 export function evaluateWorkTriageDeduplication(

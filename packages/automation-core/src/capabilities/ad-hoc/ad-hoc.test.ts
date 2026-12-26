@@ -678,4 +678,41 @@ test("ad-hoc supports 4-state mode (readonly, draft-pr, pr + hold) and PR contra
     relatedIssueNumber: 99,
   });
   assert.match(bodyWithIssue, /Refs: #99/u);
+
+  assert.ok(evalPrHold.output, "expected parsed ad-hoc output");
+  const manyFiles = Array.from({ length: 30 }, (_, idx) => `src/module-${idx}.ts`);
+  const largePrBody = renderAdHocPrBody({
+    capability: "simplify-code",
+    mode: "pr",
+    hold: true,
+    output: {
+      ...evalPrHold.output,
+      files_changed: manyFiles,
+    },
+  });
+  assert.match(largePrBody, /\.\.\. and 18 more file\(s\)/u);
+  assert.match(largePrBody, /^## Verification$/mu);
+  assert.match(largePrBody, /^## Related$/mu);
+  assert.match(largePrBody, /No related issue: ad-hoc dispatch \(simplify-code\)/u);
+
+  const unPublishedHold = evaluateAdHocResult({
+    capability: "tidy-code",
+    mode: "pr",
+    hold: true,
+    agentOutcome: "success",
+    hasNonEmptyPatch: false,
+    rawOutput: {
+      status: "clean",
+      capability: "tidy-code",
+      mode: "pr",
+      summary: "Nothing to change.",
+      findings: [],
+      files_changed: [],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.match(unPublishedHold.reportMarkdown, /Hold requested/u);
+  assert.doesNotMatch(unPublishedHold.reportMarkdown, /needs-human` applied/u);
 });

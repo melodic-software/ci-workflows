@@ -389,11 +389,36 @@ test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmi
   const fetchStep = steps.find((s) => s.name === "Fetch candidate queue and WIP counts");
   assert.notEqual(fetchStep.env.MAX_CONCURRENT, "4");
   assert.match(fetchStep.env.MAX_CONCURRENT, /work-admission-high-water/u);
+  assert.equal(
+    evaluate(fetchStep.env.MAX_CONCURRENT, {
+      steps: {
+        opts: { outputs: { "max-concurrent": "" } },
+        config: {
+          outputs: { "work-admission-enabled": "false", "work-admission-high-water": "2" },
+        },
+      },
+    }),
+    "4",
+  );
+  assert.equal(
+    evaluate(fetchStep.env.MAX_CONCURRENT, {
+      steps: {
+        opts: { outputs: { "max-concurrent": "" } },
+        config: {
+          outputs: { "work-admission-enabled": "true", "work-admission-high-water": "2" },
+        },
+      },
+    }),
+    "2",
+  );
   assert.match(fetchStep.env.CONWIP_ENABLED, /work-admission-enabled/u);
   assert.match(fetchStep.env.LOW_WATER, /work-admission-low-water/u);
   assert.match(fetchStep.env.HIGH_WATER, /work-admission-high-water/u);
   assert.match(fetchStep.env.BYPASS_LABELS, /work-admission-bypass-tags/u);
   assert.equal(fetchStep.env.WORK_STATUS_FIELD, `\${{ steps.work-status-field.outputs.value }}`);
+  assert.equal(fetchStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
+  const stageWorkStep = steps.find((s) => s.id === "stage");
+  assert.equal(stageWorkStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
 
   const extractStep = steps.find((s) => s.id === "work-status-field");
   assert.ok(extractStep?.run);
@@ -469,60 +494,24 @@ test("explore.yml and research.yml honor kill-switch skip and research.yml stage
   const research = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/research.yml"), "utf8"),
   );
-  const artifactStep = research.jobs["resolve-config"].steps.find(
-    (s) => s.id === "explore-artifact",
+  assert.equal(
+    research.jobs["resolve-config"].steps.find((s) => s.id === "explore-artifact"),
+    undefined,
+    "research.yml must delegate explore.md staging to collect-investigation-context / downloadIssueArtifacts instead of inline jq",
   );
-  assert.ok(artifactStep?.run);
   assert.equal(
     research.jobs["resolve-config"].outputs["context-artifact"],
-    `\${{ steps.explore-artifact.outputs.artifact-name || steps.stage.outputs.artifact-name }}`,
+    `\${{ steps.stage.outputs.artifact-name }}`,
   );
-
-  const tmpDir = makeTemporaryDirectory("research-explore-artifact-");
-  const binDir = path.join(tmpDir, "bin");
-  const ctxDir = path.join(tmpDir, "ctx");
-  fs.mkdirSync(binDir, { recursive: true });
-  fs.mkdirSync(ctxDir, { recursive: true });
-  fs.writeFileSync(path.join(ctxDir, "context.json"), JSON.stringify({ kind: "investigation" }));
-  const ghStub = path.join(binDir, "gh");
-  fs.writeFileSync(ghStub, `#!/usr/bin/env bash\nprintf '%s' "$FAKE_ARTIFACTS"\n`, { mode: 0o755 });
-  const outFile = path.join(tmpDir, "out.txt");
-  execFileSync("bash", ["-euo", "pipefail", "-c", artifactStep.run], {
-    env: {
-      PATH: `${binDir}:${process.env.PATH}`,
-      GITHUB_OUTPUT: outFile,
-      ISSUE_NUMBER: "42",
-      REPO: "acme/demo",
-      CONTEXT_DIR: ctxDir,
-      BASE_ARTIFACT_NAME: "automation-investigation-context-42-1",
-      FAKE_ARTIFACTS: JSON.stringify([
-        {
-          number: 1,
-          name: "explore.md",
-          body: "# Findings\n<!-- hidden -->\nVerified.",
-          creator: { login: "melodic-automation-lanes[bot]" },
-          updatedByActor: null,
-        },
-        {
-          number: 2,
-          name: "explore.md",
-          body: "# Tampered",
-          creator: { login: "melodic-automation-lanes[bot]" },
-          updatedByActor: { login: "outsider" },
-        },
-      ]),
-    },
-  });
-  assert.equal(
-    fs.readFileSync(outFile, "utf8").trim(),
-    "artifact-name=automation-investigation-context-42-1-explore",
+  const collectAction = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/collect-investigation-context/action.yml"),
+      "utf8",
+    ),
   );
-  const stagedMd = fs.readFileSync(path.join(ctxDir, "explore.md"), "utf8");
-  assert.match(stagedMd, /Verified\./u);
-  assert.doesNotMatch(stagedMd, /Tampered|hidden/u);
-  const stagedCtx = JSON.parse(fs.readFileSync(path.join(ctxDir, "context.json"), "utf8"));
-  assert.deepEqual(stagedCtx.staged_artifacts, ["explore.md"]);
-  assert.match(stagedCtx.explore_artifact, /Verified\./u);
+  const stageActionStep = collectAction.runs.steps.find((s) => s.id === "stage");
+  assert.equal(stageActionStep.env.INVESTIGATION_MODE, `\${{ inputs.mode }}`);
+  assert.equal(stageActionStep.env.GH_ARTIFACTS_DISABLED, `\${{ env.GH_ARTIFACTS_DISABLED }}`);
 });
 
 test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT_CREDENTIAL", () => {
@@ -568,20 +557,12 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   }
   const prepareStep = wf.jobs["resolve-ad-hoc"].steps.find((s) => s.id === "prepare");
   const publishStep = wf.jobs["publish-ad-hoc-result"].steps.find((s) => s.id === "publish");
-  assert.equal(prepareStep.env.HOLD, `\${{ steps.hold-opt.outputs.value }}`);
+  assert.equal(prepareStep.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
+  assert.equal(
+    wf.jobs["resolve-ad-hoc"].outputs.hold,
+    `\${{ steps.prepare.outputs.hold || 'false' }}`,
+  );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
-
-  const holdStep = wf.jobs["resolve-ad-hoc"].steps.find((s) => s.id === "hold-opt");
-  const runHold = (resolvedJson) => {
-    const outFile = path.join(makeTemporaryDirectory("ad-hoc-hold-"), "out.txt");
-    execFileSync("bash", ["-euo", "pipefail", "-c", holdStep.run], {
-      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, RESOLVED_JSON: resolvedJson },
-    });
-    return fs.readFileSync(outFile, "utf8").trim();
-  };
-  assert.equal(runHold('{"hold":true}'), "value=true");
-  assert.equal(runHold('{"hold":"true"}'), "value=true");
-  assert.equal(runHold("{}"), "value=false");
 });
 
 test("unblock-pull-request.yml enforces non-public budget-tier guard and visibility-based max-rounds defaults", () => {
@@ -656,24 +637,37 @@ test("admit-work-items.yml keeps issues: read and on-work-implement.yml short-ci
     });
   assert.equal(runs({ eventName: "issues" }), true);
   assert.equal(runs({ eventName: "workflow_dispatch" }), true);
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "main",
-      conclusion: "success",
-    }),
-    true,
+  const prRequire = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/pr-require-checks.yml"), "utf8"),
   );
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "pull_request",
-      headBranch: "main",
-      conclusion: "success",
-    }),
-    false,
-  );
+  const prRequireEvents = Object.keys(prRequire.on || {});
+  assert.ok(prRequireEvents.includes("schedule"));
+  assert.ok(prRequireEvents.includes("workflow_dispatch"));
+  for (const allowedEvent of ["push", "schedule", "workflow_dispatch"]) {
+    assert.equal(
+      runs({
+        eventName: "workflow_run",
+        runEvent: allowedEvent,
+        headBranch: "main",
+        conclusion: "success",
+      }),
+      true,
+      `should allow ${allowedEvent}`,
+    );
+  }
+  for (const deniedEvent of ["pull_request", "merge_group"]) {
+    assert.ok(prRequireEvents.includes(deniedEvent));
+    assert.equal(
+      runs({
+        eventName: "workflow_run",
+        runEvent: deniedEvent,
+        headBranch: "main",
+        conclusion: "success",
+      }),
+      false,
+      `should deny ${deniedEvent}`,
+    );
+  }
   assert.equal(
     runs({
       eventName: "workflow_run",

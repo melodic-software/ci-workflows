@@ -184,7 +184,7 @@ export async function fetchAdmissionState({
       "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
     );
   }
-  const policyConfig = loadQueuePolicyConfig(env);
+  const policyConfig = loadQueuePolicyConfig(env, core);
   const statusField = policyConfig.statusField;
   const statusFieldLower = statusField.toLowerCase();
   const trustedList = readTrustedList(env, (message) => core.warning(message));

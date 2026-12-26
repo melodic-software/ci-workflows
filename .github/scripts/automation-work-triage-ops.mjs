@@ -17,6 +17,7 @@ import {
   fetchIssueComments,
   listAllOpenPullRequests,
   loadQueuePolicyConfig,
+  withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
@@ -39,7 +40,7 @@ function writeJson(file, value, indent) {
 
 export async function stageWorkTriageContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
-  const policyConfig = loadQueuePolicyConfig(env);
+  const policyConfig = loadQueuePolicyConfig(env, core);
   const statusFieldLower = policyConfig.statusField.toLowerCase();
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const [corePkg, issueRes, fieldData, threaded, openPullRequests] = await Promise.all([
@@ -297,31 +298,37 @@ async function applyOrgIssueFields({
   statusField,
 }) {
   if (typeof github.graphql !== "function" || typeof github.request !== "function") {
-    return;
+    return true;
   }
   try {
-    const res = await github.graphql(ISSUE_FIELDS_QUERY, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-    });
+    const res = await withBoundedRetry(() =>
+      github.graphql(ISSUE_FIELDS_QUERY, {
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+      }),
+    );
     const values = buildOrgFieldValues(
       res?.repository?.issueFields?.nodes || [],
       data,
       workStatus,
       statusField,
     );
-    if (values.length === 0) return;
-    await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      issue_number: issueNumber,
-      headers: { "X-GitHub-Api-Version": "2026-03-10" },
-      issue_field_values: values,
-    });
+    if (values.length === 0) return true;
+    await withBoundedRetry(() =>
+      github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        issue_number: issueNumber,
+        headers: { "X-GitHub-Api-Version": "2026-03-10" },
+        issue_field_values: values,
+      }),
+    );
+    return true;
   } catch (err) {
     core?.warning?.(
       `Could not apply org issue fields on #${issueNumber} (continuing triage comment publication): ${err?.message || err}`,
     );
+    return false;
   }
 }
 
@@ -348,7 +355,7 @@ async function applyNativeIssueTypeAndFields({
     : conwipAdmitted && !investigationCommand
       ? "ready"
       : "needs-triage";
-  await applyOrgIssueFields({
+  return applyOrgIssueFields({
     github,
     context,
     core,
@@ -425,7 +432,7 @@ export async function applyWorkTriage({ github, context, core, env = process.env
       ? labels
       : labels.filter((l) => !INVESTIGATION_COMMAND_LABELS.has(l));
     const issueNumber = Number(env.ISSUE_NUMBER);
-    const policyConfig = loadQueuePolicyConfig(env);
+    const policyConfig = loadQueuePolicyConfig(env, core);
     const issueUrl =
       String(env.ISSUE_URL || "").trim() ||
       (context?.repo?.owner && context?.repo?.repo
@@ -450,7 +457,7 @@ export async function applyWorkTriage({ github, context, core, env = process.env
         labels: labelsToApply,
       });
     }
-    await applyNativeIssueTypeAndFields({
+    const fieldsApplied = await applyNativeIssueTypeAndFields({
       github,
       context,
       core,
@@ -490,12 +497,13 @@ export async function applyWorkTriage({ github, context, core, env = process.env
           : "ready",
       nextAction,
       summary: sanitizedSummary,
-      bodySha256: env.BODY_SHA256 || "",
+      bodySha256: fieldsApplied ? env.BODY_SHA256 || "" : "",
       reasons: [
         `Type: ${out.issueType}`,
         ...(typeof data.priority === "string" ? [`Priority: ${data.priority}`] : []),
         ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
         `Labels applied: ${labelsToApply.join(", ") || "none"}`,
+        ...(fieldsApplied ? [] : ["Org issue fields could not be updated; next run will retry"]),
         ...(needsHuman ? [`Escalation: ${escalationReason || "no reason given"}`] : []),
         ...(!needsHuman && nextAction === "hold-human"
           ? [

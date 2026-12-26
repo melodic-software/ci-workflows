@@ -197,7 +197,7 @@ export function getWipCandidateSkipReason(
   if (candidate.activePullRequestExists || options.activeWorkItemIds.has(candidate.workItemId)) {
     return "active-open-pr";
   }
-  if ((candidate.blockedByCount ?? 0) > 0) {
+  if (!candidate.explicitManualDispatch && (candidate.blockedByCount ?? 0) > 0) {
     return "blocked";
   }
   if (!candidate.explicitManualDispatch && (candidate.openSubIssuesCount ?? 0) > 0) {
