@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   extractDelimitedBlocks,
   extractMarkdownHeading,
+  parseMarkdownHeading,
   replaceDelimitedBlocks,
   trimChar,
   trimTrailingChar,
@@ -54,4 +55,15 @@ test("extractMarkdownHeading matches ATX headings within bounds in linear time",
 
   const tabs = `##\t${"\t\t".repeat(20_000)}`;
   assertFast(() => assert.equal(extractMarkdownHeading(tabs, 2, 3), null));
+});
+
+test("parseMarkdownHeading returns level and strips optional ATX closing hashes in linear time", () => {
+  assert.deepEqual(parseMarkdownHeading("## Summary ##", 1, 6), { level: 2, text: "Summary" });
+  assert.deepEqual(parseMarkdownHeading("### C#", 1, 6), { level: 3, text: "C#" });
+  assert.equal(parseMarkdownHeading("## ###", 1, 6), null);
+
+  const adversarial = `#${" ".repeat(60_000)}\u2028a`;
+  assertFast(() =>
+    assert.deepEqual(parseMarkdownHeading(adversarial, 1, 6), { level: 1, text: "a" }),
+  );
 });

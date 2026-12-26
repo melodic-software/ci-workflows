@@ -57,6 +57,13 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
     assert.equal(linked.risk.hasLinkedIssueCriteria, true);
     assert.deepEqual(linked.context.linked_issues, withCriteria);
 
+    const withDoneWhen = [
+      { number: 6, body: "## Outcome\nAdd check\n\n## Done when\n- CLI exits 0\n" },
+    ];
+    const doneWhenLinked = await partition(tmp, "done-when", "## Summary\nNone.", withDoneWhen);
+    assert.equal(doneWhenLinked.risk.hasLinkedIssueCriteria, true);
+    assert.deepEqual(doneWhenLinked.context.linked_issues, withDoneWhen);
+
     const without = await partition(tmp, "without", "## Summary\nNone.", [
       { number: 4, body: "## Summary\nNo criteria here." },
     ]);

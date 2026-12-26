@@ -2,8 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  ACCEPTANCE_CRITERIA_HEADINGS,
   type CombinedDiffFile,
   combineDiffNumstat,
+  extractMarkdownSectionByHeadings,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
   parseGitDiffRaw,
@@ -82,13 +84,10 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
 }
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
-  const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(body);
-  if (!match) {
+  const section = extractMarkdownSectionByHeadings(body, ACCEPTANCE_CRITERIA_HEADINGS);
+  if (section.length === 0) {
     return false;
   }
-  const level = (match[1] ?? "##").length;
-  const endHeading = new RegExp(`\\n#{1,${level}}\\s`, "u");
-  const section = (match[2] ?? "").split(endHeading)[0] ?? "";
   return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);
 }
 

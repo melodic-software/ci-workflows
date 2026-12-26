@@ -1,4 +1,4 @@
-import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import { extractMarkdownHeading, parseMarkdownHeading } from "../runtime/string-scan.ts";
 import { sanitizeInlineText, textOutsideFences } from "./sanitizer.ts";
 
 export function parseMarkdownSections(
@@ -27,4 +27,89 @@ export function parseMarkdownSections(
     sections.set(currentHeading, buffer.join("\n").trim());
   }
   return sections;
+}
+
+export const ACCEPTANCE_CRITERIA_HEADINGS: readonly string[] = Object.freeze([
+  "Acceptance Criteria",
+  "Done when",
+]);
+
+function normalizeSectionHeading(heading: string): string {
+  return heading.trim().replaceAll(/\s+/gu, " ").toLowerCase();
+}
+
+function headingMatchesCandidate(normalizedHeading: string, normalizedCandidate: string): boolean {
+  if (normalizedHeading === normalizedCandidate) {
+    return true;
+  }
+  if (!normalizedHeading.startsWith(normalizedCandidate)) {
+    return false;
+  }
+  const boundaryChar = normalizedHeading.charAt(normalizedCandidate.length);
+  return boundaryChar.length > 0 && !/[\p{L}\p{N}_]/u.test(boundaryChar);
+}
+
+function parseHeadingLine(
+  trimmedLine: string,
+  minLevel: number,
+  maxLevel: number,
+): { readonly level: number; readonly text: string } | null {
+  const parsed = parseMarkdownHeading(trimmedLine, minLevel, maxLevel);
+  if (parsed === null) {
+    return null;
+  }
+  const text = sanitizeInlineText(parsed.text);
+  return text.length > 0 ? { level: parsed.level, text } : null;
+}
+
+function matchesAnyCandidate(text: string, normalizedCandidates: readonly string[]): boolean {
+  const normalized = normalizeSectionHeading(text);
+  return normalizedCandidates.some((candidate) => headingMatchesCandidate(normalized, candidate));
+}
+
+function collectSectionUntilLevel(
+  lines: readonly string[],
+  startIndex: number,
+  matchedLevel: number,
+): { readonly content: string; readonly nextIndex: number } {
+  const buffer: string[] = [];
+  let index = startIndex;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
+    const parsed = parseHeadingLine(line.trim(), 1, 6);
+    if (parsed !== null && parsed.level <= matchedLevel) {
+      break;
+    }
+    buffer.push(line);
+    index += 1;
+  }
+  return { content: buffer.join("\n").trim(), nextIndex: index };
+}
+
+export function extractMarkdownSectionByHeadings(
+  markdown: string,
+  headings: readonly string[],
+  maxLevel = 4,
+): string {
+  const normalizedCandidates = headings
+    .map((heading) => normalizeSectionHeading(heading))
+    .filter((heading) => heading.length > 0);
+  if (normalizedCandidates.length === 0) {
+    return "";
+  }
+  const lines = textOutsideFences(markdown).split(/\r?\n/u);
+  let index = 0;
+  while (index < lines.length) {
+    const parsed = parseHeadingLine((lines[index] ?? "").trim(), 1, maxLevel);
+    if (parsed === null || !matchesAnyCandidate(parsed.text, normalizedCandidates)) {
+      index += 1;
+      continue;
+    }
+    const { content, nextIndex } = collectSectionUntilLevel(lines, index + 1, parsed.level);
+    if (content.length > 0) {
+      return content;
+    }
+    index = nextIndex;
+  }
+  return "";
 }

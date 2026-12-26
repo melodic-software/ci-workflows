@@ -64,11 +64,33 @@ export function extractDelimitedBlocks(
   return blocks;
 }
 
-export function extractMarkdownHeading(
+function isHorizontalSpace(char: string | undefined): boolean {
+  return char === " " || char === "\t";
+}
+
+function stripClosingHeadingHashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && isHorizontalSpace(text[end - 1])) {
+    end -= 1;
+  }
+  let hashStart = end;
+  while (hashStart > 0 && text[hashStart - 1] === "#") {
+    hashStart -= 1;
+  }
+  if (hashStart < end && (hashStart === 0 || isHorizontalSpace(text[hashStart - 1]))) {
+    end = hashStart;
+    while (end > 0 && isHorizontalSpace(text[end - 1])) {
+      end -= 1;
+    }
+  }
+  return end === text.length ? text : text.slice(0, end);
+}
+
+export function parseMarkdownHeading(
   line: string,
   minHashes: number,
   maxHashes: number,
-): string | null {
+): { readonly level: number; readonly text: string } | null {
   let hashes = 0;
   while (hashes < line.length && line[hashes] === "#") {
     hashes += 1;
@@ -76,10 +98,17 @@ export function extractMarkdownHeading(
   if (hashes < minHashes || hashes > maxHashes) {
     return null;
   }
-  const sep = line[hashes];
-  if (sep !== " " && sep !== "\t") {
+  if (!isHorizontalSpace(line[hashes])) {
     return null;
   }
-  const heading = line.slice(hashes + 1).trim();
-  return heading.length > 0 ? heading : null;
+  const heading = stripClosingHeadingHashes(line.slice(hashes + 1).trim());
+  return heading.length > 0 ? { level: hashes, text: heading } : null;
+}
+
+export function extractMarkdownHeading(
+  line: string,
+  minHashes: number,
+  maxHashes: number,
+): string | null {
+  return parseMarkdownHeading(line, minHashes, maxHashes)?.text ?? null;
 }

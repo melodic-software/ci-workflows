@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  ACCEPTANCE_CRITERIA_HEADINGS,
   extractClosingIssueNumbers,
+  extractMarkdownSectionByHeadings,
   parseIssueBodySections,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
@@ -42,6 +44,54 @@ test("issue body sections split at levels 2 and 3 into a plain record", () => {
     JSON.stringify({ Summary: "last", Detail: "nested", Fix: "" }),
   );
   assert.equal(Object.getPrototypeOf(sections), Object.prototype);
+});
+
+test("extractMarkdownSectionByHeadings matches case-insensitively and preserves nested subheadings", () => {
+  assert.equal(
+    extractMarkdownSectionByHeadings(
+      "## Summary\nHi\n\n## Acceptance criteria\n- exits 0",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
+    "- exits 0",
+  );
+
+  assert.equal(
+    extractMarkdownSectionByHeadings(
+      "## Acceptance Criteria (v1)\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Out of scope\n- other",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
+    "### CLI\n\n- [ ] CLI exits 0",
+  );
+
+  assert.equal(
+    extractMarkdownSectionByHeadings(
+      "####   done   WHEN \n- tests pass",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
+    "- tests pass",
+  );
+
+  assert.equal(
+    extractMarkdownSectionByHeadings(
+      "## Acceptance Criteria\n   \n## Done when\n- verified",
+      ACCEPTANCE_CRITERIA_HEADINGS,
+    ),
+    "- verified",
+  );
+
+  assert.equal(
+    extractMarkdownSectionByHeadings("## Summary\nNo checks listed", ACCEPTANCE_CRITERIA_HEADINGS),
+    "",
+  );
+});
+
+test("extractMarkdownSectionByHeadings scans pathological whitespace headings in linear time", () => {
+  const adversarial = `#${" ".repeat(60_000)}\u2028a\n## Acceptance criteria ##\n- linear`;
+  const before = process.threadCpuUsage();
+  const section = extractMarkdownSectionByHeadings(adversarial, ACCEPTANCE_CRITERIA_HEADINGS);
+  const { user, system } = process.threadCpuUsage(before);
+  assert.equal(section, "- linear");
+  assert.ok(user + system < 50_000, `took ${(user + system) / 1000} ms of CPU time`);
 });
 
 test("every PR template section takes its bullets from the briefing", () => {
