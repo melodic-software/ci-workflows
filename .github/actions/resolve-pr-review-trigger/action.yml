@@ -44,7 +44,7 @@ inputs:
     required: false
     default: ''
   allow-workflow-run:
-    description: "Set to `false` when the calling job does not hold `actions:read` so `workflow_run` fails closed instead of hitting HTTP 403."
+    description: "Set to `false` when the calling job does not hold `actions:read` so `workflow_run` fails closed instead of hitting HTTP 403. Callers that also subscribe to `workflow_run: [completed]` for `PR Require Checks` may pass `REQUIRE_CHECKS_FOR_READY=true` in step env so `ready_for_review` waits for passing checks and skips already-reviewed heads."
     required: false
     default: 'true'
   token:

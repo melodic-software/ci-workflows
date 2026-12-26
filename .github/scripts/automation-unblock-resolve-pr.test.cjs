@@ -4,9 +4,12 @@ const { test } = require("node:test");
 const SHA_PR = "d3202abc6420ba73a1ab8563c95bb9ac557ad5e1";
 const SHA_MAIN = "1d0b5289d3b198fe876a15107533e5aff42dad91";
 const REPO = { owner: "melodic-software", repo: "standards" };
+const REPO_FULL_NAME = "melodic-software/standards";
+const REPO_ID = "1276312837";
+const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 
 async function loadOps() {
-  return await import("./automation-unblock-ops.mjs");
+  return await import("./automation-unblock-resolve-pr.mjs");
 }
 
 function makeCore() {
@@ -16,6 +19,21 @@ function makeCore() {
     setOutput(key, value) {
       outputs[key] = value;
     },
+  };
+}
+
+function sameRepoEnv(overrides = {}) {
+  return {
+    INPUT_PR_NUMBER: "",
+    WORKFLOW_RUN_CONCLUSION: "failure",
+    WORKFLOW_RUN_HEAD_REPO_ID: REPO_ID,
+    WORKFLOW_RUN_HEAD_REPO_FULL_NAME: REPO_FULL_NAME,
+    WORKFLOW_RUN_PATH: REVIEW_WORKFLOW_PATH,
+    WORKFLOW_RUN_EVENT: "workflow_run",
+    WORKFLOW_RUN_HEAD_BRANCH: "main",
+    REPO_ID,
+    DEFAULT_BRANCH: "main",
+    ...overrides,
   };
 }
 
@@ -42,63 +60,135 @@ test("resolveUnblockPrNumber returns explicit pr-number input without calling Gi
   assert.equal(core.outputs["head-sha"], SHA_PR);
 });
 
-test("resolveUnblockPrNumber resolves PR from workflow_run display_title SHA when pull_requests is empty", async () => {
+test("resolveUnblockPrNumber resolves PR from workflow_run display_title SHA across paginated open PRs", async () => {
   const { resolveUnblockPrNumber } = await loadOps();
   const core = makeCore();
-  const calls = [];
+  const paginateCalls = [];
   const github = {
-    rest: {
-      pulls: {
-        list: async (params) => {
-          calls.push(params);
-          return {
-            data: [
-              {
-                number: 1806,
-                state: "open",
-                draft: false,
-                base: { ref: "main" },
-                head: {
-                  sha: SHA_PR,
-                  repo: { full_name: "melodic-software/standards" },
-                },
-              },
-            ],
-          };
+    paginate: async (method, params) => {
+      paginateCalls.push({ method, params });
+      return [
+        {
+          number: 1805,
+          state: "open",
+          draft: false,
+          base: { ref: "main" },
+          head: { sha: SHA_MAIN, repo: { full_name: REPO_FULL_NAME } },
         },
-      },
+        {
+          number: 1806,
+          state: "open",
+          draft: false,
+          base: { ref: "main" },
+          head: { sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
+        },
+      ];
     },
+    rest: { pulls: { list: () => {} } },
   };
   const res = await resolveUnblockPrNumber({
     github,
     context: {
       repo: REPO,
       payload: {
-        repository: { default_branch: "main" },
+        repository: { id: Number(REPO_ID), default_branch: "main" },
         workflow_run: {
           conclusion: "failure",
           display_title: `PR review ${SHA_PR}`,
           head_branch: "main",
           head_sha: SHA_MAIN,
+          path: REVIEW_WORKFLOW_PATH,
+          event: "workflow_run",
+          head_repository: { id: Number(REPO_ID), full_name: REPO_FULL_NAME },
           pull_requests: [],
         },
       },
     },
     core,
-    env: {
-      INPUT_PR_NUMBER: "",
+    env: sameRepoEnv({
       FAILED_HEAD_SHA: SHA_MAIN,
-      WORKFLOW_RUN_CONCLUSION: "failure",
       WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
-      WORKFLOW_RUN_HEAD_BRANCH: "main",
-      DEFAULT_BRANCH: "main",
-    },
+    }),
   });
   assert.deepEqual(res, { prNumber: "1806", headSha: SHA_PR, source: "display-title-sha" });
   assert.equal(core.outputs["pr-number"], "1806");
   assert.equal(core.outputs["head-sha"], SHA_PR);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].head, undefined);
+  assert.equal(paginateCalls.length, 1);
+  assert.equal(paginateCalls[0].params.head, undefined);
+});
+
+test("resolveUnblockPrNumber rejects fork workflow_run even when display_title names a same-repo PR", async () => {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const core = makeCore();
+  const github = {
+    rest: {
+      pulls: {
+        get: async () => {
+          throw new Error("must not query pulls.get for a fork workflow_run");
+        },
+        list: async () => {
+          throw new Error("must not query pulls.list for a fork workflow_run");
+        },
+      },
+    },
+  };
+  const res = await resolveUnblockPrNumber({
+    github,
+    context: { repo: REPO, payload: {} },
+    core,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_HEAD_REPO_ID: "9999999",
+      WORKFLOW_RUN_HEAD_REPO_FULL_NAME: "attacker/standards",
+      WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
+    }),
+  });
+  assert.deepEqual(res, { prNumber: "", headSha: "", source: "none" });
+  assert.equal(core.outputs["pr-number"], "");
+});
+
+test("resolveUnblockPrNumber rejects title-derived targets from non-review workflows or non-default branches", async () => {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const core1 = makeCore();
+  const resWrongWorkflow = await resolveUnblockPrNumber({
+    github: {
+      rest: {
+        pulls: {
+          get: async () => {
+            throw new Error("must not trust title from another workflow");
+          },
+          list: async () => ({ data: [] }),
+        },
+      },
+    },
+    context: { repo: REPO, payload: {} },
+    core: core1,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_PATH: ".github/workflows/pr-require-checks.yml",
+      WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
+    }),
+  });
+  assert.equal(resWrongWorkflow.prNumber, "");
+
+  const core2 = makeCore();
+  const resWrongBranch = await resolveUnblockPrNumber({
+    github: {
+      rest: {
+        pulls: {
+          list: async () => {
+            throw new Error("must not trust SHA title from non-default branch");
+          },
+        },
+      },
+    },
+    context: { repo: REPO, payload: {} },
+    core: core2,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_HEAD_BRANCH: "feat/not-main",
+      WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
+      FAILED_HEAD_SHA: "",
+    }),
+  });
+  assert.equal(resWrongBranch.prNumber, "");
 });
 
 test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", async () => {
@@ -108,12 +198,10 @@ test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", as
     github: { rest: { pulls: { list: async () => ({ data: [] }) } } },
     context: { repo: REPO, payload: {} },
     core: core1,
-    env: {
-      INPUT_PR_NUMBER: "",
+    env: sameRepoEnv({
       FAILED_HEAD_SHA: SHA_PR,
       WORKFLOW_RUN_CONCLUSION: "success",
-      DEFAULT_BRANCH: "main",
-    },
+    }),
   });
   assert.equal(resSuccess.prNumber, "");
   assert.equal(core1.outputs["pr-number"], "");
@@ -137,7 +225,7 @@ test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", as
                 state: "open",
                 draft: true,
                 base: { ref: "main" },
-                head: { sha: SHA_PR, repo: { full_name: "melodic-software/standards" } },
+                head: { sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
               },
             ],
           }),
@@ -146,13 +234,10 @@ test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", as
     },
     context: { repo: REPO, payload: {} },
     core: core2,
-    env: {
-      INPUT_PR_NUMBER: "",
+    env: sameRepoEnv({
       FAILED_HEAD_SHA: SHA_PR,
-      WORKFLOW_RUN_CONCLUSION: "failure",
       WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
-      DEFAULT_BRANCH: "main",
-    },
+    }),
   });
   assert.equal(resFork.prNumber, "");
   assert.equal(core2.outputs["pr-number"], "");
@@ -170,7 +255,7 @@ test("resolveUnblockPrNumber resolves PR number from display_title when review r
             state: "open",
             draft: false,
             base: { ref: "main" },
-            head: { sha: SHA_PR, repo: { full_name: "melodic-software/standards" } },
+            head: { sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
           },
         }),
       },
@@ -180,12 +265,10 @@ test("resolveUnblockPrNumber resolves PR number from display_title when review r
     github,
     context: { repo: REPO, payload: {} },
     core,
-    env: {
-      INPUT_PR_NUMBER: "",
-      WORKFLOW_RUN_CONCLUSION: "failure",
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "pull_request",
       WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
-      DEFAULT_BRANCH: "main",
-    },
+    }),
   });
   assert.deepEqual(res, { prNumber: "1811", headSha: SHA_PR, source: "display-title-pr" });
   assert.equal(core.outputs["pr-number"], "1811");
@@ -210,12 +293,10 @@ test("resolveUnblockPrNumber returns none when display_title PR number returns H
     github,
     context: { repo: REPO, payload: {} },
     core,
-    env: {
-      INPUT_PR_NUMBER: "",
-      WORKFLOW_RUN_CONCLUSION: "failure",
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "pull_request",
       WORKFLOW_RUN_DISPLAY_TITLE: "PR review 99999",
-      DEFAULT_BRANCH: "main",
-    },
+    }),
   });
   assert.deepEqual(res, { prNumber: "", headSha: "", source: "none" });
   assert.equal(core.outputs["pr-number"], "");

@@ -549,9 +549,10 @@ test("allowWorkflowRun: false fails closed on workflow_run without calling the A
   assert.equal(called, false);
 });
 
-test("ready_for_review proceeds only when PR Require Checks passed and head is unreviewed", async () => {
+test("ready_for_review proceeds only when requireChecksForReady is true, checks passed, and head is unreviewed", async () => {
   const readyOptions = {
     eventName: "pull_request",
+    requireChecksForReady: true,
     repository: REPO,
     repositoryId: REPO_ID,
     runId: 900,
@@ -586,6 +587,24 @@ test("ready_for_review proceeds only when PR Require Checks passed and head is u
       }
       throw new Error(`unexpected route: ${route}`);
     };
+
+  const defaultOptOut = await resolveReviewTrigger(
+    { ...readyOptions, requireChecksForReady: false },
+    async () => {
+      throw new Error("should not call API when requireChecksForReady is false");
+    },
+  );
+  assert.equal(defaultOptOut.proceed, true);
+  assert.equal(defaultOptOut.prNumber, "42");
+
+  const inlineCaller = await resolveReviewTrigger(
+    { ...readyOptions, allowWorkflowRun: false },
+    async () => {
+      throw new Error("should not call API when allowWorkflowRun is false");
+    },
+  );
+  assert.equal(inlineCaller.proceed, true);
+  assert.equal(inlineCaller.prNumber, "42");
 
   const noChecks = await resolveReviewTrigger(readyOptions, makeRequest({ checksRuns: [] }));
   assert.equal(noChecks.proceed, false);

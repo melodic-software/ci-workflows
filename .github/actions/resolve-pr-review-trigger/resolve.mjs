@@ -223,8 +223,9 @@ export function evaluateReviewTrigger(options) {
 }
 
 async function gateReadyForReview({ decision, options, request }) {
+  if (!options.requireChecksForReady) return decision;
   if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
-    return { proceed: false, reason: "checks-not-successful" };
+    return decision;
   }
   const { repository, runId } = options;
   const checksPassed = await hasPassedChecksRun({
@@ -378,6 +379,7 @@ function buildResolveOptions(env, payload) {
     inputPrNumber: env.INPUT_PR_NUMBER || "",
     inputHeadSha: env.INPUT_HEAD_SHA || "",
     allowWorkflowRun,
+    requireChecksForReady: env.REQUIRE_CHECKS_FOR_READY === "true",
     payload,
     trustedIds: readTrustedIds(eventName, env),
     policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),

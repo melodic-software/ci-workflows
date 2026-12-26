@@ -1,0 +1,68 @@
+name: Resolve Unblock PR Number
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Optional explicit positive integer pull request number.
+        type: string
+        required: false
+        default: ""
+      options-json:
+        description: Optional JSON object of workflow option overrides forwarded from unblock-pull-request.yml.
+        type: string
+        required: false
+        default: "{}"
+    outputs:
+      pr-number:
+        description: Resolved positive integer pull request number, or empty when ineligible.
+        value: ${{ jobs.resolve.outputs.pr-number }}
+      head-sha:
+        description: Resolved 40-hex pull request head commit SHA, or empty.
+        value: ${{ jobs.resolve.outputs.head-sha }}
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      pr-number: ${{ steps.resolve-pr.outputs.pr-number }}
+      head-sha: ${{ steps.resolve-pr.outputs.head-sha }}
+    steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+          top-level-only-keys: '["pr-number"]'
+      - name: Resolve pull request number
+        id: resolve-pr
+        uses: $/.github/actions/run-automation-script
+        env:
+          INPUT_PR_NUMBER: ${{ inputs.pr-number }}
+          FAILED_HEAD_SHA: ${{ steps.opts.outputs.failed-head-sha }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
+          WORKFLOW_RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WORKFLOW_RUN_HEAD_REPO_ID: ${{ github.event.workflow_run.head_repository.id }}
+          WORKFLOW_RUN_HEAD_REPO_FULL_NAME: ${{ github.event.workflow_run.head_repository.full_name }}
+          WORKFLOW_RUN_PATH: ${{ github.event.workflow_run.path }}
+          WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          REPO_ID: ${{ github.repository_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        with:
+          github-token: ${{ github.token }}
+          script: unblock:resolve-pr-number
