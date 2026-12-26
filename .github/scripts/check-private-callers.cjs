@@ -360,12 +360,20 @@ function postCommitStatus({
   if (payload?.state !== "success" && payload?.state !== "failure") {
     assertZeroPrivateLeak(payload?.state, indicators, "commit status state");
   }
-  assertZeroPrivateLeak(payload?.context, immutableIndicators, "commit status context");
   assertZeroPrivateLeak(
     payload?.context,
-    filterConfiguredContextIndicator(indicators, configuredContext),
-    "commit status context",
+    immutableIndicators,
+    "commit status context (change status-context so it does not match a private repository or workflow path)",
   );
+  const configuredTrimmed = String(configuredContext ?? "").trim();
+  const payloadContext = String(payload?.context ?? "").trim();
+  if (!configuredTrimmed || payloadContext !== configuredTrimmed) {
+    assertZeroPrivateLeak(
+      payload?.context,
+      filterConfiguredContextIndicator(indicators, configuredContext),
+      "commit status context (change status-context)",
+    );
+  }
   const env = token ? { ...process.env, GH_TOKEN: token } : process.env;
   try {
     execFileSync(

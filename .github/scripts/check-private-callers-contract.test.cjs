@@ -203,6 +203,8 @@ test("check-private-callers action and workflow honor input/comment/run-line rat
     },
   );
   const uploadStep = wfDoc.jobs["check-private-callers"].steps[1];
-  assert.equal(uploadStep.if, "always()");
+  assert.match(uploadStep.if, /always\(\) && inputs\.upload-details/u);
+  assert.equal(uploadStep["continue-on-error"], true);
+  assert.equal(uploadStep.with["retention-days"], 1);
   assert.match(uploadStep.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
 });

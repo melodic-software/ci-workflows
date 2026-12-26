@@ -727,7 +727,7 @@ jobs:
         ".github/workflows/check-private-callers.yml": `on: workflow_dispatch
 jobs:
   verify:
-    name: Private Callers
+    name: Contract
     uses: ${REPOSITORY}/${REUSABLE}@main
     with:
       runner: x
@@ -735,12 +735,15 @@ jobs:
       },
     },
     env: {
-      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
+      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({
+        "report-status": true,
+        "status-context": customContext,
+      }),
     },
   });
   assert.equal(defaultRun.status, 0, defaultRun.combined);
   assert.equal(defaultRun.statusRequests.length, 1);
-  assert.equal(defaultRun.statusRequests[0].fields.context, "Private Callers");
+  assert.equal(defaultRun.statusRequests[0].fields.context, customContext);
   assert.equal(defaultRun.statusRequests[0].fields.state, "success");
   assert.ok(!defaultRun.combined.includes(hubRepo), defaultRun.combined);
 });
