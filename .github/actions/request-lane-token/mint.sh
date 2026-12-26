@@ -14,6 +14,7 @@ ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-}"
 OPTIONS_JSON="${OPTIONS_JSON:-}"
 REQUIRE_BROKER="${REQUIRE_BROKER:-}"
 RELEASE="${RELEASE:-}"
+REPOSITORY_IDS="${REPOSITORY_IDS:-}"
 EFFECT="${EFFECT:-}"
 CONTENTS="${CONTENTS:-}"
 PULL_REQUESTS="${PULL_REQUESTS:-}"
@@ -44,7 +45,7 @@ fail() {
 
 if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$OPTIONS_JSON" || fail "options-json must be a JSON object"
-  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
   [[ -z "$unknown_keys" ]] || fail "options-json contains unsupported key(s): ${unknown_keys}"
   opt_of() {
     jq -r --arg key "$1" 'if has($key) and (.[$key] | type) != "null" then (.[$key] | tostring) else "" end' <<<"$OPTIONS_JSON"
@@ -52,6 +53,9 @@ if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   [[ -n "$REQUIRE_BROKER" ]] || REQUIRE_BROKER="$(opt_of require-broker)"
   [[ -n "$EXISTING_TOKEN" ]] || EXISTING_TOKEN="$(opt_of existing-token)"
   [[ -n "$RELEASE" ]] || RELEASE="$(opt_of release)"
+  if [[ -z "$REPOSITORY_IDS" ]]; then
+    REPOSITORY_IDS="$(jq -rc 'if has("repository-ids") and (.["repository-ids"] | type) != "null" then .["repository-ids"] else "" end' <<<"$OPTIONS_JSON")"
+  fi
   [[ -n "$EFFECT" ]] || EFFECT="$(opt_of effect)"
   [[ -n "$CONTENTS" ]] || CONTENTS="$(opt_of contents)"
   [[ -n "$PULL_REQUESTS" ]] || PULL_REQUESTS="$(opt_of pull-requests)"
@@ -151,10 +155,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-body="$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --arg pr "$PR_NUMBER" --arg release "$RELEASE" \
+repo_ids_json="null"
+if [[ -n "$REPOSITORY_IDS" ]]; then
+  if [[ "$REPOSITORY_IDS" == \[* ]]; then
+    repo_ids_json="$(jq -ce 'if type == "array" and length > 0 and length <= 20 and all(.[]; (type == "number" and . > 0 and . == floor) or (type == "string" and test("^[1-9][0-9]*$"))) then map(tonumber) | unique else empty end' <<<"$REPOSITORY_IDS" 2>/dev/null)" ||
+      fail "repository-ids must be a non-empty array of 1..20 positive integers"
+  else
+    repo_ids_json="$(jq -Rce 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)) | if length > 0 and length <= 20 and all(.[]; test("^[1-9][0-9]*$")) then map(tonumber) | unique else empty end' <<<"$REPOSITORY_IDS" 2>/dev/null)" ||
+      fail "repository-ids must be a comma-separated list of 1..20 positive integers"
+  fi
+fi
+
+body="$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --arg pr "$PR_NUMBER" --arg release "$RELEASE" --argjson repo_ids "$repo_ids_json" \
   '{lane: $lane, activity: $activity}
     + (if $pr == "" then {} else {pr_number: ($pr | tonumber)} end)
-    + (if $release == "" then {} else {release: $release} end)')"
+    + (if $release == "" then {} else {release: $release} end)
+    + (if $repo_ids == null then {} else {repository_ids: $repo_ids} end)')"
 
 field_of() { jq -r --arg key "$1" 'if type == "object" and (.[$key] | type) == "string" then .[$key] else "" end' "$resp"; }
 reason_of() { field_of reason 2>/dev/null || true; }
@@ -304,23 +320,27 @@ tok="$(field_of token)"
 echo "::add-mask::$tok"
 issued="$tok"
 
+expected_repo_ids_json="$(jq -cn --arg repo "$GITHUB_REPOSITORY_ID" --argjson req "$repo_ids_json" 'if $req != null then $req elif ($repo | test("^[1-9][0-9]*$")) then [($repo | tonumber)] else null end')"
 if [[ "$grant_mode" == "true" ]]; then
-  got="$(jq -c '{effect, permissions, lane, activity, repository_ids}' "$resp")"
+  got="$(jq -c '{effect, permissions, lane, activity, repository_ids: (if (.repository_ids | type) == "array" then (.repository_ids | sort) else .repository_ids end)}' "$resp")"
   want="$(jq -cn --arg effect "$EFFECT" --arg c "$CONTENTS" --arg p "$PULL_REQUESTS" --arg i "$ISSUES" \
-    --arg a "$ACTIONS" --arg v "$ACTIONS_VARIABLES" --arg lane "$LANE" --arg activity "$ACTIVITY" --arg repo "$GITHUB_REPOSITORY_ID" \
+    --arg a "$ACTIONS" --arg v "$ACTIONS_VARIABLES" --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson rids "$expected_repo_ids_json" \
     '{effect: $effect, permissions: ({contents: $c, pull_requests: $p, issues: $i}
       + (if $a == "" then {} else {actions: $a} end)
       + (if $v == "" then {} else {actions_variables: $v} end)),
-      lane: $lane, activity: $activity, repository_ids: [($repo | tonumber)]}')"
+      lane: $lane, activity: $activity, repository_ids: ($rids | if type == "array" then sort else . end)}')"
   if [[ "$(jq -n --argjson got "$got" --argjson want "$want" '$got == $want')" != "true" ]]; then
     fail "effect-mismatch: the broker granted $(one_line <<<"$got"), this job resolved ${want}"
   fi
 else
-  present_ok="$(jq -r --arg lane "$LANE" --arg activity "$ACTIVITY" --arg repo "$GITHUB_REPOSITORY_ID" '
+  present_ok="$(jq -r --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson rids "$expected_repo_ids_json" --argjson req "$repo_ids_json" '
     (if has("lane") and .lane != null then .lane == $lane else true end)
     and (if has("activity") and .activity != null then .activity == $activity else true end)
-    and (if has("repository_ids") and .repository_ids != null and ($repo | test("^[1-9][0-9]*$"))
-         then .repository_ids == [($repo | tonumber)] else true end)
+    and (if $req != null
+         then (has("repository_ids") and (.repository_ids | type) == "array" and (.repository_ids | sort) == ($rids | sort))
+         elif has("repository_ids") and .repository_ids != null and $rids != null
+         then ((.repository_ids | type) == "array" and (.repository_ids | sort) == ($rids | sort))
+         else true end)
     | tostring
   ' "$resp" 2>/dev/null || echo "false")"
   if [[ "$present_ok" != "true" ]]; then

@@ -68,6 +68,7 @@ jobs:
     outputs:
       selected-issue: ${{ steps.allocate.outputs.selected-issue }}
       slot-id: ${{ steps.allocate.outputs.slot-id }}
+      wip-branch-sha: ${{ steps.wip-branch.outputs.head-sha }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -171,6 +172,18 @@ jobs:
           command: allocate-wip-slots
           payload-file: ${{ runner.temp }}/work-alloc-input.json
 
+      - name: Check existing WIP branch
+        id: wip-branch
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          BASE_SHA: ${{ github.sha }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: work:resolve-wip-branch
+
       - name: Fetch open PRs for existing-fix pre-check
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
         uses: $/.github/actions/run-automation-script
@@ -225,6 +238,7 @@ jobs:
           REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/work-context
+          WIP_BRANCH_SHA: ${{ steps.wip-branch.outputs.head-sha }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
           GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
@@ -261,7 +275,7 @@ jobs:
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-work-slot.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-work-slot.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -286,6 +300,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.select-work-slot.outputs.wip-branch-sha || github.sha }}
           persist-credentials: false
 
       - name: Download exported work patch
@@ -309,9 +324,9 @@ jobs:
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: automation/issue-${{ needs.select-work-slot.outputs.selected-issue }}
-          commit-headline: 'feat(automation): resolve issue #${{ needs.select-work-slot.outputs.selected-issue }}'
+          commit-headline: "${{ needs.implement-issue.outputs.patch-kind == 'checkpoint' && format('wip(automation): checkpoint issue #{0}', needs.select-work-slot.outputs.selected-issue) || format('feat(automation): resolve issue #{0}', needs.select-work-slot.outputs.selected-issue) }}"
           token: ${{ steps.mint.outputs.token || github.token }}
-          options-json: ${{ format('{{"create-branch":"true","reset-to-base":"true","patch-file":{0},"enforce-restricted-paths":"true"}}', toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":{1},"expected-head-oid":{2},"reset-to-base":{3},"patch-file":{4},"enforce-restricted-paths":"true","enforce-checkpoint-paths":{5}}}', toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact)), toJSON(needs.implement-issue.outputs.patch-kind == 'checkpoint' && 'true' || 'false')) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}
@@ -363,7 +378,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
-          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason)) }}
+          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

@@ -5,7 +5,8 @@ set -euo pipefail
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$AUTOMATION_SCRIPT" in
-  agent-stage-export-patch.sh | \
+  agent-stage-apply-prior-patch.sh | \
+    agent-stage-export-patch.sh | \
     agent-stage-normalize-outputs.sh | \
     automation-investigation-plan-phases.sh | \
     automation-pr-diff-stage.sh | \

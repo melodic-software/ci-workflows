@@ -102,6 +102,7 @@ export async function createVerifiedCommit(opts) {
     stageDir: opts.stageDir,
     stageSubdir: opts.stageSubdir,
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
+    disallowAgentInstructions: Boolean(opts.enforceCheckpointPaths),
     standardsDir: opts.standardsDir,
   });
   if (!staged.ready) {
@@ -255,6 +256,11 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
     defaultValue: "true",
   },
   {
+    key: "enforce-checkpoint-paths",
+    envVar: "ENFORCE_CHECKPOINT_PATHS",
+    defaultValue: "false",
+  },
+  {
     key: "expected-patch-sha256",
     envVar: "EXPECTED_PATCH_SHA256",
     defaultValue: "",
@@ -304,6 +310,7 @@ async function main() {
     stageDir: (env.STAGE_DIR || "").trim(),
     stageSubdir: (env.STAGE_SUBDIR || "").trim(),
     enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
+    enforceCheckpointPaths: env.ENFORCE_CHECKPOINT_PATHS === "true",
     expectedPatchSha256: (env.EXPECTED_PATCH_SHA256 || "").trim(),
     requireExpectedPatchSha256,
     standardsDir: (env.STANDARDS_DIR || "").trim(),

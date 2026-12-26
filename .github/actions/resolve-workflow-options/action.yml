@@ -166,6 +166,9 @@ outputs:
   explore-artifact:
     description: Resolved `explore-artifact` option.
     value: ${{ steps.resolve.outputs.explore-artifact }}
+  export-checkpoint:
+    description: Resolved `export-checkpoint` option (`true` opts into exporting WIP patches on non-success exits).
+    value: ${{ steps.resolve.outputs.export-checkpoint }}
   export-patch:
     description: Resolved `export-patch` option.
     value: ${{ steps.resolve.outputs.export-patch }}
@@ -292,9 +295,18 @@ outputs:
   partitions-artifact:
     description: Resolved `partitions-artifact` option.
     value: ${{ steps.resolve.outputs.partitions-artifact }}
+  patch-artifact:
+    description: Resolved `patch-artifact` option.
+    value: ${{ steps.resolve.outputs.patch-artifact }}
+  patch-kind:
+    description: Resolved `patch-kind` option.
+    value: ${{ steps.resolve.outputs.patch-kind }}
   patch-name:
     description: Resolved `patch-name` option.
     value: ${{ steps.resolve.outputs.patch-name }}
+  prior-patch-artifact:
+    description: Resolved `prior-patch-artifact` option.
+    value: ${{ steps.resolve.outputs.prior-patch-artifact }}
   permission-mode:
     description: Resolved `permission-mode` option.
     value: ${{ steps.resolve.outputs.permission-mode }}
@@ -502,6 +514,9 @@ outputs:
   verify-spec-result:
     description: Resolved `verify-spec-result` option.
     value: ${{ steps.resolve.outputs.verify-spec-result }}
+  wip-branch-sha:
+    description: Resolved `wip-branch-sha` option (verified 40-hex WIP checkpoint branch SHA, or empty).
+    value: ${{ steps.resolve.outputs.wip-branch-sha }}
   work-item-id:
     description: Resolved `work-item-id` option.
     value: ${{ steps.resolve.outputs.work-item-id }}

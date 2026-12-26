@@ -8,11 +8,16 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildContextManifest,
   formatUntrustedIssueArtifactDocument,
+  formatUntrustedPrefetchedDocument,
   MAX_ARTIFACT_BYTES,
+  prefetchFilenameForUrl,
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
+
+import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
 
@@ -167,15 +172,17 @@ export function downloadIssueArtifactText({
   }
 }
 
-function resolveMaxOpenPrsInput(env) {
-  if (env.MAX_OPEN_PRS !== undefined && env.MAX_OPEN_PRS !== "") return env.MAX_OPEN_PRS;
+function resolveOptionField(env, envKey, optKeys) {
+  if (env[envKey] !== undefined && env[envKey] !== "") return env[envKey];
   const rawOpts = (env.OPTIONS_JSON ?? "").trim();
   if (!rawOpts) return undefined;
   try {
     const parsed = JSON.parse(rawOpts);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed["max-open-prs"] ?? parsed.maxOpenPrs)
-      : undefined;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    for (const key of optKeys) {
+      if (parsed[key] !== undefined && parsed[key] !== null) return parsed[key];
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -202,14 +209,30 @@ function readPrepareParams(env) {
     taskInstructions: env.TASK_INSTRUCTIONS,
     issueArtifactRef: env.ISSUE_ARTIFACT_REF,
     excludePaths: env.EXCLUDE_PATHS,
-    maxOpenPrs: resolveMaxOpenPrsInput(env),
+    contextRepos: resolveOptionField(env, "CONTEXT_REPOS", [
+      "context-repos",
+      "contextRepos",
+      "context_repos",
+    ]),
+    contextRepoIds: resolveOptionField(env, "CONTEXT_REPO_IDS", [
+      "context-repo-ids",
+      "contextRepoIds",
+      "context_repo_ids",
+    ]),
+    prefetchUrls: resolveOptionField(env, "PREFETCH_URLS", [
+      "prefetch-urls",
+      "prefetchUrls",
+      "prefetch_urls",
+    ]),
+    maxOpenPrs: resolveOptionField(env, "MAX_OPEN_PRS", ["max-open-prs", "maxOpenPrs"]),
+    callerVisibility: envStr(env, "CALLER_REPO_VISIBILITY"),
     hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),
     contextDir: envStr(env, "CONTEXT_DIR", defaultTemp),
     githubOutput: env.GITHUB_OUTPUT ?? "",
   };
 }
 
-function stageContextFiles({ decision, params, fetchIssueArtifact }) {
+async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUrl }) {
   if (!decision.shouldRun || !decision.context) return "";
   mkdirSync(params.contextDir, { recursive: true });
   writeFileSync(
@@ -227,6 +250,34 @@ function stageContextFiles({ decision, params, fetchIssueArtifact }) {
       formatUntrustedIssueArtifactDocument(decision.parsedArtifactRef, rawArtifact),
     );
   }
+  const prefetchedRecords = [];
+  if (decision.context.prefetch_urls.length > 0) {
+    const fetchedDir = path.join(params.contextDir, "fetched");
+    mkdirSync(fetchedDir, { recursive: true });
+    for (let i = 0; i < decision.context.prefetch_urls.length; i += 1) {
+      const url = decision.context.prefetch_urls[i];
+      const rawText = await fetchUrl(url);
+      const doc = formatUntrustedPrefetchedDocument(url, rawText);
+      const fileName = prefetchFilenameForUrl(url, i);
+      writeFileSync(path.join(fetchedDir, fileName), doc.content);
+      prefetchedRecords.push({
+        url,
+        path: `.automation-context/fetched/${fileName}`,
+        bytes: doc.bytes,
+        sha256: doc.sha256,
+      });
+    }
+  }
+  if (prefetchedRecords.length > 0 || decision.context.context_repos.length > 0) {
+    const manifest = buildContextManifest({
+      contextRepos: [],
+      prefetchedUrls: prefetchedRecords,
+    });
+    writeFileSync(
+      path.join(params.contextDir, "MANIFEST.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+  }
   return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
 }
 
@@ -235,6 +286,8 @@ export async function runPrepare({
   countOpenPrs = countOpenCapabilityPrs,
   fetchIssueArtifact = downloadIssueArtifactText,
   resolveBaseSha = resolveBranchHeadSha,
+  fetchUrl = fetchAllowlistedDocUrl,
+  resolveRepoIds = resolveContextRepoIds,
 } = {}) {
   const params = readPrepareParams(env);
   const preliminary = prepareAdHocContext({ ...params, openPrCount: 0 });
@@ -252,6 +305,8 @@ export async function runPrepare({
           "head-sha": params.headSha,
           "target-branch": "",
           "exclude-paths": "[]",
+          "context-repos": "[]",
+          "context-repo-ids": "",
           "context-dir": "",
           "artifact-name": "",
         },
@@ -281,9 +336,28 @@ export async function runPrepare({
         })
       : 0;
 
-  const decision = prepareAdHocContext({ ...params, headSha: resolvedHeadSha, openPrCount });
-  const artifactName = stageContextFiles({ decision, params, fetchIssueArtifact });
+  const decision = prepareAdHocContext({
+    ...params,
+    headSha: resolvedHeadSha,
+    openPrCount,
+  });
   const ctx = decision.context ?? preliminary.context;
+  const repoIds =
+    decision.shouldRun && ctx.context_repos.length > 0
+      ? await resolveRepoIds({
+          apiUrl: params.apiUrl,
+          token: params.token,
+          repos: ctx.context_repos,
+          explicitIds: params.contextRepoIds,
+          callerVisibility: params.callerVisibility,
+        })
+      : [];
+  const artifactName = await stageContextFiles({
+    decision,
+    params,
+    fetchIssueArtifact,
+    fetchUrl,
+  });
   const canPublish = decision.shouldRun && ctx.mode === "draft-pr" && params.hasBroker;
   const outputs = {
     "should-run": String(decision.shouldRun),
@@ -295,6 +369,8 @@ export async function runPrepare({
     "head-sha": ctx.head_sha,
     "target-branch": ctx.target_branch,
     "exclude-paths": JSON.stringify(ctx.exclude_paths),
+    "context-repos": JSON.stringify(ctx.context_repos),
+    "context-repo-ids": repoIds.join(","),
     "context-dir": decision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
   };

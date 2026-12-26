@@ -3,9 +3,11 @@ import path from "node:path";
 import process from "node:process";
 
 import {
+  buildCheckpointComment,
   buildFailureComment,
   buildIssueOutcomeComment,
   buildRunUrl,
+  CHECKPOINT_COMMENT_MARKER,
   HOLD_WORK_STATUS_OPTION,
   INFRA_ESCALATED_COOLDOWN_MS,
   INFRA_ESCALATION_ATTEMPT_THRESHOLD,
@@ -144,6 +146,9 @@ function resolvePublishEnv(rawEnv) {
     ["resolve-failure-class", "RESOLVE_FAILURE_CLASS"],
     ["push-work-result", "PUSH_WORK_RESULT"],
     ["push-rejected-reason", "PUSH_REJECTED_REASON"],
+    ["patch-kind", "PATCH_KIND"],
+    ["patch-artifact", "PATCH_ARTIFACT"],
+    ["wip-branch-sha", "WIP_BRANCH_SHA"],
   ];
   for (const [optKey, envKey] of map) {
     if (
@@ -156,6 +161,27 @@ function resolvePublishEnv(rawEnv) {
     }
   }
   return merged;
+}
+
+async function upsertCheckpointComment({ issueClient, context, issueNumber, env, failureClass }) {
+  const { sanitizeInlineText } = await import("#automation-core");
+  const { upsertStickyComment } = await import("#automation-core/code-hosting");
+  const body = buildCheckpointComment({
+    branch: env.BRANCH || "",
+    patchArtifact: env.PATCH_ARTIFACT || "",
+    failureClass,
+    runId: context?.runId || "",
+    runUrl: buildRunUrl(context),
+    pushed: env.PUSHED === "true",
+    rejectedReason: sanitizeInlineText(env.PUSH_REJECTED_REASON || ""),
+  });
+  await upsertStickyComment({
+    github: issueClient,
+    repo: context.repo,
+    issueNumber,
+    body,
+    markers: [CHECKPOINT_COMMENT_MARKER],
+  });
 }
 
 export async function publishWork({
@@ -184,10 +210,11 @@ export async function publishWork({
 
   const pushWorkFailed = String(env.PUSH_WORK_RESULT || "").trim() === "failure";
   const resolveOutcome = String(env.RESOLVE_OUTCOME || "").trim();
+  const isCheckpoint = String(env.PATCH_KIND || "").trim() === "checkpoint";
   const filePath = env.ARTIFACT_NAME ? path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME) : "";
   const hasArtifact = Boolean(filePath && fs.existsSync(filePath));
 
-  if (hasArtifact && !pushWorkFailed) {
+  if (hasArtifact && !pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure") {
     const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
     status = normalizeWorkStatus(data.status);
     const tdd = data.tdd_proof || {};
@@ -202,11 +229,37 @@ export async function publishWork({
     const runUrl = buildRunUrl(context);
 
     if (status === "ready") {
-      if (env.PUSHED !== "true" || !env.BRANCH) {
+      const wipSha = String(env.WIP_BRANCH_SHA || "").trim();
+      let branchHeadValid = true;
+      if (
+        wipSha &&
+        String(env.PUSH_WORK_RESULT || "").trim() === "skipped" &&
+        env.PUSHED === "true" &&
+        env.BRANCH &&
+        typeof prClient.rest?.git?.getRef === "function"
+      ) {
+        try {
+          const refRes = await prClient.rest.git.getRef({
+            ...context.repo,
+            ref: `heads/${env.BRANCH}`,
+          });
+          branchHeadValid = String(refRes?.data?.object?.sha || "").trim() === wipSha;
+        } catch (error) {
+          if (error?.status === 404) {
+            branchHeadValid = false;
+          } else {
+            throw error;
+          }
+        }
+      }
+      if (env.PUSHED !== "true" || !env.BRANCH || !branchHeadValid) {
         status = "needs-human";
-        summary = rawSummary
+        const missingPatchSummary = rawSummary
           ? `Work stage reported ready without an applicable exported patch. ${rawSummary}`
           : "Work stage reported ready without an applicable exported patch";
+        summary = branchHeadValid
+          ? missingPatchSummary
+          : "Verified WIP branch head changed before PR publication";
       } else {
         const bodyFile = env.NORMALIZED_BODY_FILE || "";
         if (!bodyFile || !fs.existsSync(bodyFile)) {
@@ -282,9 +335,10 @@ export async function publishWork({
       issueAction = escalationAction(transition, HOLD_WORK_STATUS_OPTION);
     }
   } else if (issueNumber !== null && (pushWorkFailed || resolveOutcome !== "skipped")) {
-    const failureClass = pushWorkFailed
-      ? "push-work"
-      : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);
+    const failureClass =
+      pushWorkFailed && !isCheckpoint
+        ? "push-work"
+        : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);
     const recorded = await recordWorkFailure({
       issueClient,
       context,
@@ -294,6 +348,15 @@ export async function publishWork({
       failureClass,
       nowMs: now(),
     });
+    if (isCheckpoint && (env.PUSHED === "true" || Boolean(env.PATCH_ARTIFACT))) {
+      await upsertCheckpointComment({
+        issueClient,
+        context,
+        issueNumber,
+        env,
+        failureClass,
+      });
+    }
     status = recorded.status;
     summary = recorded.summary;
     issueAction = recorded.issueAction;

@@ -95,5 +95,11 @@ git_isolated update-index -z --add --remove --stdin <"$submodules"
 git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
 rm -rf "$isolated"
 if [[ -s "$patch_path" ]]; then
-  printf 'artifact-name=%s\nartifact-path=%s\n' "$patch_name" "$patch_path" >>"$GITHUB_OUTPUT"
+  patch_kind="final"
+  if [[ "${STAGE_OUTCOME:-success}" != "success" ]]; then
+    patch_kind="checkpoint"
+  fi
+  printf 'artifact-name=%s\nartifact-path=%s\npatch-kind=%s\n' "$patch_name" "$patch_path" "$patch_kind" >>"$GITHUB_OUTPUT"
+else
+  printf 'patch-kind=none\n' >>"$GITHUB_OUTPUT"
 fi

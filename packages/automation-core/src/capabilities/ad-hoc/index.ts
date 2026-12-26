@@ -1,4 +1,10 @@
 export {
+  formatUntrustedIssueArtifactDocument,
+  MAX_ARTIFACT_BYTES,
+  type ParsedIssueArtifactRef,
+  parseIssueArtifactRef,
+} from "./ad-hoc-artifacts.ts";
+export {
   AD_HOC_ALLOWED_EVENTS,
   AD_HOC_CAPABILITIES,
   AD_HOC_MODES,
@@ -9,18 +15,14 @@ export {
   type AdHocPrepareInput,
   buildAdHocBranchName,
   DEFAULT_DRAFT_PR_MAX_OPEN_PRS,
-  formatUntrustedIssueArtifactDocument,
   isAdHocCapability,
   isAdHocMode,
   MAX_ALLOWED_OPEN_PRS_CAP,
-  MAX_ARTIFACT_BYTES,
   MAX_EXCLUDE_PATHS,
   MAX_EXCLUDE_PATTERN_CHARS,
   MAX_TASK_INSTRUCTIONS_CHARS,
-  type ParsedIssueArtifactRef,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseExcludePaths,
-  parseIssueArtifactRef,
   prepareAdHocContext,
   resolveMaxOpenPrs,
   sanitizeTaskInstructions,
@@ -31,6 +33,21 @@ export {
   inspectPatchPaths,
   type ParsedPatchPaths,
 } from "./ad-hoc-patch.ts";
+export {
+  ALLOWED_PREFETCH_HOSTS,
+  type AutomationContextManifest,
+  buildContextManifest,
+  formatUntrustedPrefetchedDocument,
+  isAllowlistedPrefetchUrl,
+  MAX_CONTEXT_REPOS,
+  MAX_PREFETCH_BYTES,
+  MAX_PREFETCH_URLS,
+  parseContextRepos,
+  parsePrefetchUrls,
+  prefetchFilenameForUrl,
+  type StagedContextRepoRecord,
+  type StagedPrefetchRecord,
+} from "./ad-hoc-prefetch.ts";
 export {
   type AdHocEvaluation,
   type AdHocFinding,

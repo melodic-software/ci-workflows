@@ -3,6 +3,7 @@ export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
 export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
 export const FIELD_API_VERSION = "2026-03-10";
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
+export const CHECKPOINT_COMMENT_MARKER = "<!-- automation-checkpoint:v1 -->";
 export const REJECTED_REASON_PREFIX = "Nothing was pushed: ";
 export const RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
@@ -144,6 +145,55 @@ export function buildIssueOutcomeComment({
     for (const cmd of safeCommands) {
       lines.push(`- \`${cmd.replaceAll("`", "'")}\``);
     }
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+export function buildCheckpointComment({
+  branch,
+  patchArtifact,
+  failureClass,
+  runId,
+  runUrl,
+  pushed,
+  rejectedReason,
+}) {
+  const safeBranch = sanitizeCommentText(branch);
+  const safePatch = sanitizeCommentText(patchArtifact);
+  const safeReason = sanitizeCommentText(failureClass || "interrupted");
+  const safeRejected = sanitizeCommentText(rejectedReason || "");
+  const lines = [
+    CHECKPOINT_COMMENT_MARKER,
+    "### Automation Work: WIP Checkpoint Saved",
+    "",
+    `- **Reason:** \`${safeReason}\``,
+  ];
+  if (pushed && safeBranch) {
+    lines.push(`- **WIP Branch:** \`${safeBranch}\` (next run resumes from this branch)`);
+  }
+  if (safeRejected) {
+    lines.push(`- **Checkpoint Push Skipped:** ${safeRejected}`);
+  }
+  if (safePatch) {
+    lines.push(`- **Checkpoint Patch Artifact:** \`${safePatch}\``);
+  }
+  if (runUrl) {
+    lines.push(`- **Run:** ${runUrl}`);
+  }
+  if (runId && safePatch && !safeRejected) {
+    const safeRunId = String(runId).replace(/[^0-9]/gu, "");
+    const safeFile = safePatch.replace(/[^A-Za-z0-9._-]/gu, "");
+    lines.push(
+      "",
+      "#### Resume Locally",
+      "",
+      "Inspect the downloaded patch and exclude any restricted paths before applying:",
+      "",
+      "```bash",
+      `gh run download ${safeRunId} -n ${safeFile}`,
+      `git apply --stat ${safeFile} && git apply ${safeFile}`,
+      "```",
+    );
   }
   return `${lines.join("\n")}\n`;
 }

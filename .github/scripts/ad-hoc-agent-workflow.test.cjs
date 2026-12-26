@@ -75,8 +75,19 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 });
 
-test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 14-day report artifact", () => {
+test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 7-day report artifact", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const stageReposJob = wf.jobs["stage-context-repos"];
+  assert.ok(stageReposJob, "stage-context-repos conditional job must exist");
+  assert.match(stageReposJob.if, /context-repos != '\[\]'/u);
+  assert.equal(stageReposJob.permissions["id-token"], "write");
+  const mintCrossRepo = stageReposJob.steps.find((s) => s.id === "mint");
+  assert.equal(mintCrossRepo.with.activity, "cross-repo-read");
+  assert.ok(
+    stageReposJob.steps.some((s) => s.uses === "$/.github/actions/delete-lane-token"),
+    "stage-context-repos must revoke cross-repo read token before agent execution",
+  );
+
   const pushJob = wf.jobs["push-ad-hoc-draft"];
   assert.match(pushJob.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   const pushEval = pushJob.steps.find((s) => s.id === "evaluate");
@@ -104,7 +115,7 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   );
   assert.ok(uploadStep);
   assert.match(uploadStep.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
-  assert.equal(uploadStep.with["retention-days"], 14);
+  assert.equal(uploadStep.with["retention-days"], 7);
 });
 
 test("ad-hoc-agent.yml renders valid options-json with real newline-separated tool lists for readonly and draft-pr", () => {
@@ -131,6 +142,12 @@ test("ad-hoc-agent.yml renders valid options-json with real newline-separated to
             mode,
             "head-sha": "b".repeat(40),
             capability: "simplify-code",
+            "context-artifact": "ctx-base",
+          },
+        },
+        "stage-context-repos": {
+          outputs: {
+            "context-artifact": "",
           },
         },
       },

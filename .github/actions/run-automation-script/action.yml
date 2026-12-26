@@ -168,6 +168,9 @@ outputs:
   should-normalize:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}
+  patch-kind:
+    description: Exported patch classification (`final` or `checkpoint`), or empty.
+    value: ${{ steps.bash.outputs.patch-kind }}
   pivot:
     description: "`true` when an existing-fix pivot was detected."
     value: ${{ steps.js.outputs.pivot }}
@@ -469,6 +472,7 @@ runs:
     - name: Ensure Node for a script that runs it
       if: >-
         ${{ inputs.script == 'automation-pr-diff-stage.sh'
+        || inputs.script == 'agent-stage-apply-prior-patch.sh'
         || startsWith(inputs.script, 'stage-workflow-payload:') }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
