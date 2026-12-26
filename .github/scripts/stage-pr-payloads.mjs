@@ -4,15 +4,16 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { buildSemanticClassifierContext } from "../../packages/automation-core/src/capabilities/merge-risk-classifier/index.ts";
+import { buildSemanticClassifierContext } from "#automation-core/capabilities/merge-risk-classifier";
 import {
   buildPolicyDiscoveryPlan,
   evaluateBreakGlassEligibility,
   mergePolicyCascade,
-} from "../../packages/automation-core/src/capabilities/policy-cascade/index.ts";
-import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
-import { stagedPromptPath } from "../../packages/automation-core/src/shared/configuration/prompt-files.ts";
-import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
+} from "#automation-core/capabilities/policy-cascade";
+import { scoreMergeRisk } from "#automation-core/capabilities/pull-request-review";
+import { stagedPromptPath } from "#automation-core/config";
+import { sanitizeJudgeProvenance } from "#automation-core/presentation";
+
 import {
   DEFAULT_AUTOMATION_FILE,
   DEFAULT_SOURCE_CONTROL_FILE,

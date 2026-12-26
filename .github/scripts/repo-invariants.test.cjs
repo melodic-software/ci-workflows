@@ -624,3 +624,296 @@ test("every check with a settings file also uses the settings from before the ch
     }
   }
 });
+
+const SCRIPTS_DIR = path.join(REPO_ROOT, ".github", "scripts");
+const MODULE_EXTENSIONS = [".mjs", ".cjs", ".js", ".ts", ".mts"];
+const MODULE_EXT_SET = new Set(MODULE_EXTENSIONS);
+const COMMENTS_OR_STRINGS_RE =
+  /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//gu;
+const MODULE_SPECIFIER_RE =
+  /(?:(?:import|export)\s+(?:[^"'`;]*?\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/gu;
+const TEST_FILE_RE = /\.(?:test|spec)\.(?:c|m)?[jt]s$/u;
+
+function stripJsComments(source) {
+  return source.replace(COMMENTS_OR_STRINGS_RE, (match) =>
+    match.startsWith("//") || match.startsWith("/*") ? " " : match,
+  );
+}
+
+function extractModuleSpecifiers(source) {
+  const specifiers = [];
+  for (const match of stripJsComments(source).matchAll(MODULE_SPECIFIER_RE)) {
+    specifiers.push(match[1]);
+  }
+  return specifiers;
+}
+
+function listGithubJsTsFiles() {
+  const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
+  return [ACTIONS_DIR, SCRIPTS_DIR]
+    .flatMap((dir) => walkFiles(dir, { skipDirs }))
+    .filter((file) => MODULE_EXT_SET.has(path.extname(file)));
+}
+
+function resolveFileCandidate(candidate) {
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    return candidate;
+  }
+  for (const ext of MODULE_EXTENSIONS) {
+    const withExt = `${candidate}${ext}`;
+    if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
+      return withExt;
+    }
+  }
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+    for (const ext of MODULE_EXTENSIONS) {
+      const idx = path.join(candidate, `index${ext}`);
+      if (fs.existsSync(idx) && fs.statSync(idx).isFile()) {
+        return idx;
+      }
+    }
+  }
+  return null;
+}
+
+const packageImportsCache = new Map();
+
+function readPackageImports(pkgDir) {
+  if (!packageImportsCache.has(pkgDir)) {
+    const pkgPath = path.join(pkgDir, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    const entries = Object.entries(pkg.imports ?? {}).sort(
+      ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
+    );
+    packageImportsCache.set(pkgDir, entries);
+  }
+  return packageImportsCache.get(pkgDir);
+}
+
+function findNearestPackageDir(fromFile) {
+  let dir = path.dirname(fromFile);
+  while (true) {
+    if (fs.existsSync(path.join(dir, "package.json"))) return dir;
+    if (dir === REPO_ROOT) return null;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+function unwrapImportTarget(value) {
+  if (typeof value === "string") return value;
+  if (value === null || typeof value !== "object") return null;
+  for (const key of ["node", "import", "require", "default"]) {
+    if (key in value) {
+      const resolved = unwrapImportTarget(value[key]);
+      if (resolved) return resolved;
+    }
+  }
+  return null;
+}
+
+function matchImportPattern(specifier, pattern, rawTarget, pkgDir) {
+  const target = unwrapImportTarget(rawTarget);
+  if (!target) return null;
+  if (!pattern.includes("*")) {
+    return specifier === pattern ? path.resolve(pkgDir, target) : null;
+  }
+  const [prefix, suffix] = pattern.split("*");
+  if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return null;
+  const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
+  return path.resolve(pkgDir, target.replace("*", wildcard));
+}
+
+function resolveImportMapTarget(fromFile, specifier) {
+  const pkgDir = findNearestPackageDir(fromFile);
+  if (!pkgDir) return null;
+  for (const [pattern, rawTarget] of readPackageImports(pkgDir)) {
+    const matched = matchImportPattern(specifier, pattern, rawTarget, pkgDir);
+    if (matched) return matched;
+  }
+  return null;
+}
+
+function resolveLocalModuleTarget(fromFile, specifier) {
+  if (specifier.startsWith(".")) {
+    return resolveFileCandidate(path.resolve(path.dirname(fromFile), specifier));
+  }
+  if (specifier.startsWith("#")) {
+    const mapped = resolveImportMapTarget(fromFile, specifier);
+    return mapped ? resolveFileCandidate(mapped) : null;
+  }
+  return null;
+}
+
+test("no circular imports exist across .github/actions/ and .github/scripts/", () => {
+  const files = listGithubJsTsFiles();
+  const edges = new Map();
+  for (const file of files) {
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    const deps = new Set();
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+      const target = resolveLocalModuleTarget(file, spec);
+      if (target) {
+        deps.add(path.relative(REPO_ROOT, target).replaceAll("\\", "/"));
+      }
+    }
+    edges.set(
+      rel,
+      [...deps].sort((a, b) => a.localeCompare(b)),
+    );
+  }
+
+  const state = new Map();
+  const stack = [];
+  const cycles = [];
+  function visit(node) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const dep of edges.get(node) ?? []) {
+      if (!edges.has(dep)) continue;
+      if (state.get(dep) === 1) {
+        const cycle = [...stack.slice(stack.indexOf(dep)), dep].join(" -> ");
+        cycles.push(cycle);
+      } else if (!state.has(dep)) {
+        visit(dep);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+  for (const node of edges.keys()) {
+    if (!state.has(node)) visit(node);
+  }
+
+  assert.deepEqual(
+    cycles,
+    [],
+    `circular imports found in .github/actions/ or .github/scripts/:\n${cycles.join("\n")}`,
+  );
+});
+
+test("no production module in .github/scripts/ or .github/actions/ imports packages/automation-core/src directly", () => {
+  const violations = [];
+  for (const file of listGithubJsTsFiles()) {
+    if (TEST_FILE_RE.test(file)) continue;
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+      if (spec.includes("packages/automation-core/src")) {
+        violations.push(`${rel} -> ${spec}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `direct relative imports into packages/automation-core/src bypass package exports; use #automation-core/* imports:\n${violations.join("\n")}`,
+  );
+});
+
+function collectTransitiveLocalModules(entryFiles) {
+  const visited = new Set(entryFiles);
+  const queue = [...entryFiles];
+  const unresolved = [];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const relCurrent = path.relative(REPO_ROOT, current).replaceAll("\\", "/");
+    for (const spec of extractModuleSpecifiers(fs.readFileSync(current, "utf8"))) {
+      if (!spec.startsWith(".") && !spec.startsWith("#")) continue;
+      const target = resolveLocalModuleTarget(current, spec);
+      if (!target) {
+        unresolved.push(`${relCurrent} -> ${spec}`);
+        continue;
+      }
+      if (!visited.has(target)) {
+        visited.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return {
+    modules: [...visited]
+      .map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/"))
+      .sort((a, b) => a.localeCompare(b)),
+    unresolved: [...new Set(unresolved)].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+test("every local module imported by check-trusted-trigger is covered by DEFAULT_CRITICAL_LIVE_PROD_PATHS and merge-paths.json", async () => {
+  const { evaluateBlastRadius } = await import("#automation-core/capabilities/merge-risk-policy");
+  const {
+    findListedPath,
+    readPathRules,
+  } = require("../actions/automerge-dependabot/merge-paths.cjs");
+  const triggerEntries = walkFiles(path.join(ACTIONS_DIR, "check-trusted-trigger")).filter((file) =>
+    MODULE_EXT_SET.has(path.extname(file)),
+  );
+  assert.ok(triggerEntries.length > 0, "expected JS/TS modules under check-trusted-trigger");
+
+  const { modules: imported, unresolved } = collectTransitiveLocalModules(triggerEntries);
+  assert.equal(
+    resolveLocalModuleTarget(
+      path.join(REPO_ROOT, "packages/automation-core/src/index.ts"),
+      "#shared/runtime/github-output.ts",
+    ),
+    path.join(REPO_ROOT, "packages/automation-core/src/shared/runtime/github-output.ts"),
+    "expected nearest package.json imports map to resolve #shared/* inside packages/automation-core",
+  );
+  assert.deepEqual(
+    unresolved,
+    [],
+    `check-trusted-trigger transitive walk failed to resolve local specifier(s):\n${unresolved.join("\n")}`,
+  );
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-guard.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-guard.mjs",
+  );
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-limit-classify.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-limit-classify.mjs",
+  );
+  assert.ok(
+    imported.includes(".github/actions/setup-api-budget/rate-limits.mjs"),
+    "expected transitive closure to include setup-api-budget/rate-limits.mjs",
+  );
+
+  const rules = await readPathRules({
+    github: {},
+    repo: {},
+    fullName: "melodic-software/ci-workflows",
+    branch: "main",
+    isPublic: true,
+  });
+  const missingCritical = [];
+  const missingMergePath = [];
+  for (const relPath of imported) {
+    const listed = await findListedPath({
+      github: {},
+      repo: {},
+      mergeBase: "",
+      headSha: "",
+      files: [{ filename: relPath }],
+      rules,
+    });
+    if (!listed) {
+      missingMergePath.push(relPath);
+    }
+    if (relPath.startsWith(".github/")) {
+      const blast = evaluateBlastRadius({ files: [{ filename: relPath }] });
+      if (blast.radius !== "irreversible-live-prod") {
+        missingCritical.push(`${relPath} (radius=${blast.radius})`);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    missingCritical,
+    [],
+    `check-trusted-trigger imports .github/ module(s) missing from DEFAULT_CRITICAL_LIVE_PROD_PATHS:\n${missingCritical.join("\n")}`,
+  );
+  assert.deepEqual(
+    missingMergePath,
+    [],
+    `check-trusted-trigger imports module(s) missing from automerge-dependabot/merge-paths.json:\n${missingMergePath.join("\n")}`,
+  );
+});

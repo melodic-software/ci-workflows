@@ -1,8 +1,8 @@
 import { extractReviewStateFromZipBuffer } from "../../scripts/automation-pr-review-state.mjs";
 import { passFileName, reviewStateRefusal, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
-import gate from "./gate.cjs";
+import constants from "./constants.cjs";
 
-const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = gate;
+const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = constants;
 const UNREADABLE = new Set([403, 404]);
 const isFinishedReview = (run, { repository, headSha, baseRef }) =>
   run.path === `.github/workflows/${REVIEW_WORKFLOW_FILE}` &&

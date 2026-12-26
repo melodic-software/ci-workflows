@@ -1,5 +1,5 @@
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import { stripBiDiControlChars } from "#automation-core/presentation";
+import { redactSensitiveTokens } from "#automation-core/runtime";
 
 export function flattenAndRedact(value) {
   return redactSensitiveTokens(

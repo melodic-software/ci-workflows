@@ -68,6 +68,7 @@
         ".github/actions/run-automation-script/**",
         ".github/actions/run-claude-cli/**",
         ".github/actions/select-model-credential/**",
+        ".github/actions/setup-api-budget/**",
         ".github/actions/validate-pr-review-inputs/**",
         ".github/scripts/automation-pr-*",
         ".github/scripts/merge-action-options.mts",

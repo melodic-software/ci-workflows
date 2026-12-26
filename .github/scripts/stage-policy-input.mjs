@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { evaluateBlastRadius } from "../../packages/automation-core/src/capabilities/merge-risk-policy/blast-radius.ts";
-import { isPolicyControlOrIacPath } from "../../packages/automation-core/src/capabilities/merge-risk-policy/change-direction.ts";
-import { parseUnifiedDiffHunksStrict } from "../../packages/automation-core/src/capabilities/merge-risk-policy/diff-hunks.ts";
+import {
+  evaluateBlastRadius,
+  isPolicyControlOrIacPath,
+  parseUnifiedDiffHunksStrict,
+} from "#automation-core/capabilities/merge-risk-policy";
 
 function readJsonStrict(file) {
   if (!file || !fs.existsSync(file)) return { ok: false, data: null };
