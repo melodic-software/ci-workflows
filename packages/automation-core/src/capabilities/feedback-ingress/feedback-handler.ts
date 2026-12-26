@@ -153,8 +153,12 @@ async function persistDraftAttachments(
   }
   const stored: StoredFeedbackAttachment[] = [];
   try {
-    for (const attachment of attachments) {
-      stored.push(await config.attachmentStore.put({ submissionId, submittedAt, attachment }));
+    for (let index = 0; index < attachments.length; index += 1) {
+      const attachment = attachments[index];
+      if (!attachment) continue;
+      stored.push(
+        await config.attachmentStore.put({ submissionId, submittedAt, attachment, index }),
+      );
     }
     return { ok: true, stored, error: "" };
   } catch (error) {

@@ -20,6 +20,10 @@ test("templates/feedback-ingress/wrangler.jsonc declares valid $0 Workers KV tem
   assert.equal(Object.hasOwn(parsed.vars ?? {}, "HMAC_INVITE_SECRET"), false);
   assert.equal(raw.includes("ghp_"), false);
   assert.equal(raw.includes("friends"), false);
+  assert.equal(
+    String(parsed.vars?.ALLOWED_ORIGINS ?? "").includes("melodic-previews-public"),
+    false,
+  );
 });
 
 test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E and fails closed when unconfigured", async () => {
@@ -37,6 +41,16 @@ test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E a
     new Request("https://fb.workers.dev/feedback", { method: "POST" }),
   );
   assert.equal(unconfRes.status, 503);
+
+  const personalPatHandler = createWorkerHandler({
+    TARGET_REPOSITORY: "acme/demo",
+    GITHUB_FEEDBACK_TOKEN: ["ghp_", "0".repeat(36)].join(""),
+    HMAC_INVITE_SECRET: "worker-template-secret-at-least-32-bytes",
+  });
+  const patRes = await personalPatHandler(
+    new Request("https://fb.workers.dev/feedback", { method: "POST" }),
+  );
+  assert.equal(patRes.status, 503);
 
   const kvMap = new Map();
   const mockKv = {

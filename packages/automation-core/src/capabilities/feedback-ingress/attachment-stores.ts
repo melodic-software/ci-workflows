@@ -94,7 +94,8 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
     }
     const hash = await sha256Hex(input.attachment.bytes);
     const safeSub = sanitizeSubmissionSegment(input.submissionId);
-    const key = `${this.keyPrefix}/${dateBucket(input.submittedAt)}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
+    const indexPart = input.index === undefined ? "" : `-${input.index}`;
+    const key = `${this.keyPrefix}/${dateBucket(input.submittedAt)}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.kv.put(key, input.attachment.bytes, {
       expirationTtl: this.expirationTtlSeconds,
       metadata: {
@@ -170,7 +171,8 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
     const hash = await sha256Hex(input.attachment.bytes);
     const safeSub = sanitizeSubmissionSegment(input.submissionId);
-    const key = `${this.pathPrefix}/${dateBucket(input.submittedAt)}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
+    const indexPart = input.index === undefined ? "" : `-${input.index}`;
+    const key = `${this.pathPrefix}/${dateBucket(input.submittedAt)}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     const encodedPath = key.split("/").map(encodeURIComponent).join("/");
     const endpoint = `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/contents/${encodedPath}`;
     const payload = {
@@ -232,8 +234,9 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     const hash = await sha256Hex(input.attachment.bytes);
     const bucket = dateBucket(input.submittedAt);
     const safeSub = sanitizeSubmissionSegment(input.submissionId);
+    const indexPart = input.index === undefined ? "" : `-${input.index}`;
     const targetDir = `${this.baseDir}/${bucket}`;
-    const key = `${bucket}/${safeSub}-${hash.slice(0, 16)}.${input.attachment.extension}`;
+    const key = `${bucket}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.fs.mkdir(targetDir);
     await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
     return {

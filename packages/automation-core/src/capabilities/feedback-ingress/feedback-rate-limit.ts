@@ -48,11 +48,35 @@ export function createMemoryRateLimiter(config: RateLimiterConfig = {}): Feedbac
 }
 
 const DEFAULT_QUEUE_TIMEOUT_MS = 2_000;
+const DEFAULT_KV_MIN_WRITE_INTERVAL_MS = 1_000;
+const MAX_LOCAL_BUCKETS = 256;
 
 export interface KvRateLimiterConfig extends RateLimiterConfig {
   readonly kv: KvNamespacePort;
   readonly keyPrefix?: string | undefined;
   readonly queueTimeoutMs?: number | undefined;
+  readonly minWriteIntervalMs?: number | undefined;
+}
+
+interface LocalKvBucket {
+  readonly count: number;
+  readonly lastWriteAtMs: number;
+  readonly resetAtMs: number;
+}
+
+function isKvWriteLimitError(error: unknown): boolean {
+  if (error && typeof error === "object" && "status" in error && error.status === 429) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /\b429\b|too many requests|write limit/iu.test(message);
+}
+
+function pruneExpiredBuckets(buckets: Map<string, LocalKvBucket>, nowMs: number): void {
+  if (buckets.size <= MAX_LOCAL_BUCKETS) return;
+  for (const [k, entry] of buckets) {
+    if (nowMs >= entry.resetAtMs) buckets.delete(k);
+  }
 }
 
 function waitWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
@@ -73,19 +97,43 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
   const maxRequests = Math.max(1, config.maxRequests ?? FEEDBACK_LIMITS.defaultRateLimitPerWindow);
   const windowMs = Math.max(1_000, config.windowMs ?? FEEDBACK_LIMITS.defaultRateLimitWindowMs);
   const queueTimeoutMs = Math.max(10, config.queueTimeoutMs ?? DEFAULT_QUEUE_TIMEOUT_MS);
+  const minWriteIntervalMs = Math.max(
+    0,
+    config.minWriteIntervalMs ?? DEFAULT_KV_MIN_WRITE_INTERVAL_MS,
+  );
   const prefix = (config.keyPrefix ?? "feedback-rl").trim() || "feedback-rl";
   const inFlight = new Map<string, Promise<unknown>>();
+  const localBuckets = new Map<string, LocalKvBucket>();
+
+  const persistKvCount = async (
+    key: string,
+    next: number,
+    ttlSeconds: number,
+    nowMs: number,
+    resetAtMs: number,
+  ): Promise<void> => {
+    try {
+      await config.kv.put(key, String(next), { expirationTtl: ttlSeconds });
+    } catch (error) {
+      if (!isKvWriteLimitError(error)) throw error;
+    }
+    localBuckets.set(key, { count: next, lastWriteAtMs: nowMs, resetAtMs });
+  };
 
   const consumeSerialized = async (
     identityKey: string,
     nowMs: number,
   ): Promise<FeedbackRateLimitDecision> => {
+    pruneExpiredBuckets(localBuckets, nowMs);
     const bucketId = Math.floor(nowMs / windowMs);
     const resetAtMs = (bucketId + 1) * windowMs;
     const key = `${prefix}:${bucketId}:${identityKey}`;
     const raw = await config.kv.get(key);
-    const current = raw ? Number.parseInt(raw, 10) : 0;
-    const count = Number.isFinite(current) && current > 0 ? current : 0;
+    const parsedKv = raw ? Number.parseInt(raw, 10) : 0;
+    const kvCount = Number.isFinite(parsedKv) && parsedKv > 0 ? parsedKv : 0;
+    const existing = localBuckets.get(key);
+    const localCount = existing && existing.resetAtMs === resetAtMs ? existing.count : 0;
+    const count = Math.max(kvCount, localCount);
     if (count >= maxRequests) {
       return {
         allowed: false,
@@ -96,7 +144,16 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
     }
     const next = count + 1;
     const ttlSeconds = Math.max(60, Math.ceil(windowMs / 1000) + 60);
-    await config.kv.put(key, String(next), { expirationTtl: ttlSeconds });
+    const withinWriteWindow =
+      existing !== undefined &&
+      existing.resetAtMs === resetAtMs &&
+      minWriteIntervalMs > 0 &&
+      nowMs - existing.lastWriteAtMs < minWriteIntervalMs;
+    if (withinWriteWindow) {
+      localBuckets.set(key, { count: next, lastWriteAtMs: existing.lastWriteAtMs, resetAtMs });
+    } else {
+      await persistKvCount(key, next, ttlSeconds, nowMs, resetAtMs);
+    }
     return {
       allowed: true,
       remaining: maxRequests - next,

@@ -97,7 +97,12 @@ export function createWorkerHandler(env, overrides = {}) {
   const fetchImpl = overrides.fetchImpl ?? DEFAULT_FETCH;
   const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl);
 
-  if (!targetRepo || !githubToken || (!cloudflareAccess && !hmacInvite)) {
+  if (
+    !targetRepo ||
+    !githubToken ||
+    githubToken.startsWith("ghp_") ||
+    (!cloudflareAccess && !hmacInvite)
+  ) {
     return async () =>
       new Response(JSON.stringify({ ok: false, error: "Feedback ingress is not configured" }), {
         status: 503,

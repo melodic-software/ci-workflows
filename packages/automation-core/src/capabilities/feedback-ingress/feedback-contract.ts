@@ -191,6 +191,7 @@ export interface AttachmentWriteInput {
   readonly submissionId: string;
   readonly submittedAt: string;
   readonly attachment: ValidatedFeedbackAttachment;
+  readonly index?: number | undefined;
 }
 
 export interface AttachmentStore {

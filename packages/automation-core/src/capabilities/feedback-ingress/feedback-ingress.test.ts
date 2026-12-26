@@ -837,5 +837,95 @@ describe("feedback-ingress capability slice", () => {
     void boundedLimiter.checkAndConsume("user-hung", nowMs);
     const unblockedDecision = await boundedLimiter.checkAndConsume("user-hung", nowMs);
     assert.equal(unblockedDecision.allowed, true);
+
+    const strictWriteKvData = new Map<string, string>();
+    const strictWriteLastPutMs = new Map<string, number>();
+    let strictClockMs = nowMs;
+    const strictKv = {
+      get: async (key: string) => strictWriteKvData.get(key) ?? null,
+      put: async (key: string, value: string | ArrayBuffer | Uint8Array) => {
+        const last = strictWriteLastPutMs.get(key);
+        if (last !== undefined && strictClockMs - last < 1_000) {
+          throw new Error("KV 429: same-key write limit exceeded");
+        }
+        strictWriteLastPutMs.set(key, strictClockMs);
+        strictWriteKvData.set(key, String(value));
+      },
+    };
+    const strictLimiter = createKvRateLimiter({
+      kv: strictKv,
+      maxRequests: 5,
+      windowMs: 60_000,
+    });
+    const strictHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: ghSink,
+      hmacInvite: { secret, expectedRepo: "acme/demo" },
+      rateLimiter: strictLimiter,
+      now: () => strictClockMs,
+    });
+    const badFirst = await strictHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
+        body: JSON.stringify({ category: "invalid", message: "typo" }),
+      }),
+    );
+    assert.equal(badFirst.status, 400);
+    strictClockMs += 100;
+    const goodSecond = await strictHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
+        body: JSON.stringify({ category: "bug", message: "Fixed request 100ms later" }),
+      }),
+    );
+    assert.equal(goodSecond.status, 201);
+    strictClockMs += 1_100;
+    const thirdReconcile = await strictLimiter.checkAndConsume(
+      "hmac-invite:reviewer-1",
+      strictClockMs,
+    );
+    assert.equal(thirdReconcile.allowed, true);
+    assert.equal(thirdReconcile.remaining, 2);
+
+    const seenContentsPaths = new Set<string>();
+    const dupContentsStore = new GitHubRepoContentsAttachmentStore({
+      repository: "acme/demo",
+      token: "ghs_test",
+      fetchImpl: async (url) => {
+        if (seenContentsPaths.has(url)) {
+          return new Response("422 duplicate path", { status: 422 });
+        }
+        seenContentsPaths.add(url);
+        return new Response(JSON.stringify({ content: { html_url: url } }), { status: 201 });
+      },
+    });
+    const dupHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: ghSink,
+      attachmentStore: dupContentsStore,
+      hmacInvite: { secret, expectedRepo: "acme/demo" },
+      now: () => nowMs,
+      createId: () => "fb-dup-img",
+    });
+    const dupRes = await dupHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
+        body: JSON.stringify({
+          category: "bug",
+          message: "Two identical screenshots",
+          attachments: [
+            { filename: "a.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+            { filename: "b.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
+      }),
+    );
+    assert.equal(dupRes.status, 201);
+    assert.equal(seenContentsPaths.size, 2);
   });
 });

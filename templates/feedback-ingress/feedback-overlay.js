@@ -156,6 +156,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._pins = [];
     this._files = [];
     this._fileSelectionSeq = 0;
+    this._fileReadError = null;
     this._pendingFileRead = Promise.resolve();
     this._submitting = false;
     this._onKeyDown = (event) => this._handleKeyDown(event);
@@ -335,6 +336,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._strokes = [];
     this._pins = [];
     this._files = [];
+    this._fileReadError = null;
     this._fileSelectionSeq += 1;
     this._fileInput.value = "";
     this._redrawStrokes();
@@ -343,6 +345,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
 
   _handleFileSelection() {
     this._files = [];
+    this._fileReadError = null;
     const seq = ++this._fileSelectionSeq;
     const maxBytes =
       Number.parseInt(this.getAttribute("max-attachment-bytes") || "", 10) ||
@@ -367,8 +370,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
       })
       .catch((error) => {
         if (seq !== this._fileSelectionSeq) return;
+        const msg = error instanceof Error ? error.message : String(error);
+        this._fileReadError = msg;
         this._fileInput.value = "";
-        this._statusEl.textContent = `Error: ${error instanceof Error ? error.message : String(error)}`;
+        this._statusEl.textContent = `Error: ${msg}`;
       });
   }
 
@@ -395,6 +400,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._statusEl.textContent = "Sending...";
     try {
       await this._pendingFileRead;
+      if (this._fileReadError) {
+        this._statusEl.textContent = `Error: ${this._fileReadError}`;
+        return;
+      }
       const transport = createFeedbackTransport({
         mode: this.getAttribute("transport") || "cloudflare",
         endpoint: this.getAttribute("endpoint") || "/feedback",
