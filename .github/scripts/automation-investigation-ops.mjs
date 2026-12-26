@@ -223,14 +223,20 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
         );
       }
     }
-    if (env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune" && env.COMMAND_LABEL !== "all") {
+    const labelsToRemove =
+      env.COMMAND_LABEL === "all"
+        ? ["needs-exploration", "needs-research"]
+        : env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune"
+          ? [env.COMMAND_LABEL]
+          : [];
+    for (const labelName of labelsToRemove) {
       try {
         await github.rest.issues.removeLabel({
           ...context.repo,
           issue_number: issueNumber,
-          name: env.COMMAND_LABEL,
+          name: labelName,
         });
-        labelsRemoved.push(env.COMMAND_LABEL);
+        labelsRemoved.push(labelName);
       } catch (error) {
         if (error.status !== 404) throw error;
       }

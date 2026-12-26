@@ -52,6 +52,7 @@ export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkI
       ...(typeof rec.workStatus === "string" && rec.workStatus.trim() !== ""
         ? { workStatus: rec.workStatus.trim() }
         : {}),
+      ...(typeof rec.size === "string" && rec.size.trim() !== "" ? { size: rec.size.trim() } : {}),
       ...(typeof rec.ready === "boolean" ? { ready: rec.ready } : {}),
       ...(typeof rec.explicitManualDispatch === "boolean"
         ? { explicitManualDispatch: rec.explicitManualDispatch }
@@ -59,6 +60,9 @@ export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkI
       ...(priority === undefined ? {} : { priority }),
       ...(typeof rec.blockedByCount === "number" && Number.isFinite(rec.blockedByCount)
         ? { blockedByCount: rec.blockedByCount }
+        : {}),
+      ...(typeof rec.openSubIssuesCount === "number" && Number.isFinite(rec.openSubIssuesCount)
+        ? { openSubIssuesCount: rec.openSubIssuesCount }
         : {}),
       alreadyClaimed: Boolean(rec.alreadyClaimed),
       activePullRequestExists: Boolean(rec.activePullRequestExists),

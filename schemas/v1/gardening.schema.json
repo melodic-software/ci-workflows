@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gardening Configuration",
+  "description": "Periodic repository gardening and ad-hoc agent exclusion/concurrency settings for automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "description": "Enable periodic repository gardening (ad-hoc simplify/perf/doc-ablation runs)."
+    },
+    "maxOpenPrs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20,
+      "description": "Maximum concurrent open gardening/ad-hoc pull requests permitted for this repository."
+    },
+    "excludePaths": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "Relative path globs excluded from automated gardening reads and edits."
+    }
+  }
+}

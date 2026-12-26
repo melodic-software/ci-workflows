@@ -17,6 +17,7 @@ export {
   DEFAULT_DRAFT_PR_MAX_OPEN_PRS,
   isAdHocCapability,
   isAdHocMode,
+  isAdHocPrMode,
   MAX_ALLOWED_OPEN_PRS_CAP,
   MAX_EXCLUDE_PATHS,
   MAX_EXCLUDE_PATTERN_CHARS,
@@ -48,6 +49,12 @@ export {
   type StagedContextRepoRecord,
   type StagedPrefetchRecord,
 } from "./ad-hoc-prefetch.ts";
+export {
+  type RenderAdHocPrBodyInput,
+  type RenderAdHocReportInput,
+  renderAdHocPrBody,
+  renderAdHocReportMarkdown,
+} from "./ad-hoc-report.ts";
 export {
   type AdHocEvaluation,
   type AdHocFinding,

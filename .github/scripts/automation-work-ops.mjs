@@ -9,7 +9,13 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
-import { fetchIssueComments, withBoundedRetry } from "./automation-work-queue.mjs";
+import {
+  fetchExplicitIssueNode,
+  fetchIssueComments,
+  loadQueuePolicyConfig,
+  readParentIssue,
+  withBoundedRetry,
+} from "./automation-work-queue.mjs";
 
 export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
 
@@ -174,6 +180,43 @@ export function downloadIssueArtifacts({
   return verified.map((item) => item.name);
 }
 
+async function resolveParentIssueContext({
+  github,
+  repo,
+  corePkg,
+  core,
+  trustedList,
+  explicitNode,
+}) {
+  const rawParent = readParentIssue(explicitNode);
+  if (!rawParent) return null;
+  let parentTitle = corePkg.sanitizePlainTitle(rawParent.title);
+  let parentSummary = "";
+  try {
+    const parentRes = await withBoundedRetry(() =>
+      github.rest.issues.get({
+        ...repo,
+        issue_number: rawParent.number,
+        mediaType: { format: "full" },
+      }),
+    );
+    if (parentRes?.data && Number(parentRes.data.number) === rawParent.number) {
+      const sanitizedParent = readIssueText(corePkg, parentRes.data, core, trustedList);
+      if (sanitizedParent.title) parentTitle = sanitizedParent.title;
+      const trimmed = sanitizedParent.body.trim();
+      parentSummary =
+        trimmed.length > 1500
+          ? `${trimmed.slice(0, 1500)}\n[text after this point removed]`
+          : trimmed;
+    }
+  } catch {}
+  return {
+    number: rawParent.number,
+    title: parentTitle,
+    ...(parentSummary ? { summary: parentSummary } : {}),
+  };
+}
+
 export async function stageWorkContext({
   github,
   context,
@@ -182,7 +225,8 @@ export async function stageWorkContext({
   execFileSyncFn,
 }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const [issueRes, rawComments, corePkg] = await Promise.all([
+  const policyConfig = loadQueuePolicyConfig(env);
+  const [issueRes, rawComments, corePkg, explicitNode] = await Promise.all([
     withBoundedRetry(() =>
       github.rest.issues.get({
         ...context.repo,
@@ -192,6 +236,7 @@ export async function stageWorkContext({
     ),
     fetchIssueComments(github, context.repo, issueNumber),
     import("#automation-core"),
+    fetchExplicitIssueNode(github, context.repo, issueNumber).catch(() => null),
   ]);
   const issue = issueRes.data;
   const trustedList = readTrustedList(env, (message) => core.warning(message));
@@ -206,12 +251,21 @@ export async function stageWorkContext({
             author: issue.user,
             association: issue.author_association,
             trustedList,
+            statusField: policyConfig.statusField,
           }),
         );
   if (reason) {
     throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
   }
   const { title, body } = readIssueText(corePkg, issue, core, trustedList, current);
+  const parentIssue = await resolveParentIssueContext({
+    github,
+    repo: context.repo,
+    corePkg,
+    core,
+    trustedList,
+    explicitNode,
+  });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
@@ -239,6 +293,7 @@ export async function stageWorkContext({
     existing_fix_evidence: (env.EXISTING_FIX_EVIDENCE || "").split(",").filter(Boolean),
     title,
     body,
+    ...(parentIssue ? { parent_issue: parentIssue } : {}),
     labels: readLabelNames(issue.labels),
     comments: selectedComments.comments,
     comments_omitted: selectedComments.omittedCount,

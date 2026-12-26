@@ -32,6 +32,30 @@ const BUG_TERMS = ["bug", "fix", "regression", "crash", "broken", "fail"];
 const DOCS_TERMS = ["docs", "readme", "documentation", "typo"];
 const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
 
+const BUG_REPRO_HEADING_GROUPS: readonly (readonly string[])[] = Object.freeze([
+  ["Steps to reproduce"],
+  ["Expected behavior"],
+  ["Actual behavior"],
+]);
+
+function isNonEmptySection(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
+}
+
+function isBugWorkItem(workItem: WorkItemSnapshot): boolean {
+  if (workItem.issueTypeName?.trim().toLowerCase() === "bug") {
+    return true;
+  }
+  return workItem.labels.some((label) => label.trim().toLowerCase() === "bug");
+}
+
+function hasCompleteBugReproSections(body: string): boolean {
+  return BUG_REPRO_HEADING_GROUPS.every((headings) =>
+    isNonEmptySection(extractMarkdownSectionByHeadings(body, headings)),
+  );
+}
+
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
   options: {
@@ -67,12 +91,18 @@ export function evaluateWorkTriageAdmission(
     workItem.body,
     ACCEPTANCE_CRITERIA_HEADINGS,
   );
-  const hasAcceptanceCriteria = criteriaText.trim().length > 0;
-  if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria) {
+  const hasAcceptanceCriteria = isNonEmptySection(criteriaText);
+  const bugIssue = isBugWorkItem(workItem);
+  const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body);
+  if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria && !hasBugRepro) {
     return {
       admitted: false,
       outcome: "needs-clarification",
-      reasons: ["Missing non-empty Acceptance Criteria section"],
+      reasons: [
+        bugIssue
+          ? "Missing non-empty Acceptance Criteria or Bug reproduction sections (Steps to reproduce, Expected behavior, Actual behavior)"
+          : "Missing non-empty Acceptance Criteria section",
+      ],
       hasAcceptanceCriteria,
     };
   }
@@ -84,10 +114,27 @@ export function evaluateWorkTriageAdmission(
   };
 }
 
-function classifyWorkType(corpus: string, labels: readonly string[]): TriageWorkType {
+function classifyWorkType(
+  corpus: string,
+  labels: readonly string[],
+  issueTypeName?: string,
+): TriageWorkType {
   const lowerLabels = labels.map((label) => label.toLowerCase());
+  const normalizedType = issueTypeName?.trim().toLowerCase() ?? "";
   if (lowerLabels.includes("security") || SECURITY_TERMS.some((term) => corpus.includes(term))) {
     return "security";
+  }
+  if (normalizedType === "feature") {
+    return "feature";
+  }
+  if (normalizedType === "bug") {
+    return "bug";
+  }
+  if (normalizedType === "docs") {
+    return "docs";
+  }
+  if (normalizedType === "chore") {
+    return "chore";
   }
   if (lowerLabels.includes("bug") || BUG_TERMS.some((term) => corpus.includes(term))) {
     return "bug";
@@ -106,7 +153,7 @@ function classifyWorkType(corpus: string, labels: readonly string[]): TriageWork
 
 export function preclassifyWorkTriage(workItem: WorkItemSnapshot): WorkTriagePreclassification {
   const corpus = `${workItem.title}\n${workItem.body}`.toLowerCase();
-  const workType = classifyWorkType(corpus, workItem.labels);
+  const workType = classifyWorkType(corpus, workItem.labels, workItem.issueTypeName);
   const matchedKeywords = [
     ...SECURITY_TERMS,
     ...BUG_TERMS,

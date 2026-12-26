@@ -1,11 +1,12 @@
 import type { ResolvedAutomationConfig, WorkItemId } from "#shared/kernel/index.ts";
-import { hasIssueHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+import { PRIORITY_RANK } from "#shared/work-tracking/index.ts";
 
 import type {
   AdmissionCandidateInput,
   AdmissionReasonCode,
   WorkAdmissionState,
 } from "./admission-types.ts";
+import { evaluateWorkEligibility } from "./work-eligibility.ts";
 
 function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {
   const leftNum = /^\d+$/u.test(left) ? Number.parseInt(left, 10) : Number.NaN;
@@ -47,49 +48,6 @@ export function hasBypassTag(labels: readonly string[], bypassTags: readonly str
   return hasAnyLabel(labels, bypassTags);
 }
 
-function matchesTargetScope(
-  candidate: AdmissionCandidateInput,
-  targetsFilter: readonly string[],
-  scopeFilter: string,
-): boolean {
-  if (targetsFilter.length === 0 && scopeFilter === "") return true;
-  const candidateTargets = (candidate.targets ?? []).map((t) => t.trim().toLowerCase());
-  const candidateLabels = (candidate.labels ?? []).map((l) => l.trim().toLowerCase());
-  if (targetsFilter.length > 0) {
-    const matchedTarget = targetsFilter.some((target) => {
-      const needle = target.trim().toLowerCase();
-      return (
-        candidateTargets.some((ct) => ct === needle || ct.startsWith(`${needle}/`)) ||
-        candidateLabels.some((lbl) => lbl === `target:${needle}`)
-      );
-    });
-    if (!matchedTarget) return false;
-  }
-  if (scopeFilter === "") return true;
-  const scopeNeedle = scopeFilter.trim().toLowerCase();
-  return (
-    candidateTargets.some((ct) => ct.includes(scopeNeedle)) ||
-    candidateLabels.some((lbl) => lbl === scopeNeedle || lbl === `scope:${scopeNeedle}`)
-  );
-}
-
-function isCandidateReady(
-  candidate: AdmissionCandidateInput,
-  readyLabels: readonly string[],
-): boolean {
-  if (candidate.explicitManualDispatch) return true;
-  if (candidate.ready !== undefined) return Boolean(candidate.ready);
-  if (candidate.workStatus?.trim().toLowerCase() === "agent-ready") return true;
-  if (readyLabels.length === 0) return true;
-  return hasAnyLabel(candidate.labels ?? [], readyLabels);
-}
-
-function hasCooldownActive(candidate: AdmissionCandidateInput, nowMs: number): boolean {
-  if (!candidate.cooldownUntilIso || !Number.isFinite(nowMs)) return false;
-  const untilMs = Date.parse(candidate.cooldownUntilIso);
-  return Number.isFinite(untilMs) && untilMs > nowMs;
-}
-
 export function sortAdmissionCandidates(
   candidates: readonly AdmissionCandidateInput[],
   bypassTags: readonly string[],
@@ -123,40 +81,16 @@ export function classifyPreCapacityRejection(params: {
   readonly state: WorkAdmissionState;
   readonly reasonCode: AdmissionReasonCode;
 } | null {
-  const { candidate } = params;
-  const labels = candidate.labels ?? [];
-  if (!params.policy.enabled && !candidate.explicitManualDispatch) {
-    return { state: "closed", reasonCode: "admission-disabled" };
-  }
-  if (candidate.state !== "open") {
-    return { state: "closed", reasonCode: "item-closed" };
-  }
-  if (candidate.activePullRequestExists || params.prWorkIds.has(candidate.workItemId)) {
-    return { state: "claimed-active", reasonCode: "active-open-pr" };
-  }
-  if (candidate.alreadyClaimed || params.claimedIds.has(candidate.workItemId)) {
-    return { state: "claimed-active", reasonCode: "already-claimed" };
-  }
-  if (hasIssueHoldLabel(labels, params.holdLabels)) {
-    return { state: "skipped-hold", reasonCode: "human-hold" };
-  }
-  if (hasCooldownActive(candidate, params.nowMs)) {
-    return { state: "skipped-hold", reasonCode: "active-cooldown" };
-  }
-  const unresolvedDeps = (candidate.blockedByIds ?? []).some(
-    (dep) => dep !== candidate.workItemId && params.openIds.has(dep),
-  );
-  if ((candidate.blockedByCount ?? 0) > 0 || unresolvedDeps) {
-    return {
-      state: "blocked-dependency",
-      reasonCode: "blocked-by-dependency",
-    };
-  }
-  if (!matchesTargetScope(candidate, params.targetsFilter, params.scopeFilter)) {
-    return { state: "outside-scope", reasonCode: "outside-target-scope" };
-  }
-  if (!isCandidateReady(candidate, params.readyLabels)) {
-    return { state: "not-ready", reasonCode: "missing-ready-status" };
-  }
-  return null;
+  const decision = evaluateWorkEligibility(params.candidate, {
+    policy: params.policy,
+    openIds: params.openIds,
+    prWorkIds: params.prWorkIds,
+    claimedIds: params.claimedIds,
+    targetsFilter: params.targetsFilter,
+    scopeFilter: params.scopeFilter,
+    readyLabels: params.readyLabels,
+    holdLabels: params.holdLabels,
+    nowMs: params.nowMs,
+  });
+  return decision.eligible ? null : { state: decision.state, reasonCode: decision.reasonCode };
 }

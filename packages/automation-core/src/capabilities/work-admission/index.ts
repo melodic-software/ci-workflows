@@ -21,3 +21,19 @@ export {
   type ConwipReplenishmentInput,
   evaluateConwipReplenishment,
 } from "./admission-replenisher.ts";
+export type { SubIssuesSummary, WorkItemFailureMarker } from "./admission-types.ts";
+export {
+  DEFAULT_MAX_FAILURE_ATTEMPTS,
+  DEFAULT_REQUIRED_WORK_STATUS,
+  DEFAULT_WORK_STATUS_FIELD,
+  evaluateWorkEligibility,
+  extractBlockedByBodyRefs,
+  hasBlockedLabel,
+  normalizeWorkSize,
+  resolveOpenSubIssuesCount,
+  WORK_SIZES,
+  type WorkEligibilityContext,
+  type WorkEligibilityDecision,
+  type WorkEligibilityPolicy,
+  type WorkSize,
+} from "./work-eligibility.ts";

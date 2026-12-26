@@ -2,7 +2,7 @@
 
 ## Objective
 
-Execute the capability in `.automation-context/context.json` (`simplify-code`, `tidy-code`, `scan-architecture`, `doc-ablation`, `retro-audit`, `perf-hill-climb`, or `custom`) strictly within `mode` (`readonly` or `draft-pr`) and `exclude_paths`.
+Execute the capability in `.automation-context/context.json` (`simplify-code`, `tidy-code`, `scan-architecture`, `doc-ablation`, `retro-audit`, `perf-hill-climb`, or `custom`) strictly within `mode` (`readonly`, `draft-pr`, or `pr`) and `exclude_paths`.
 
 ## Inputs
 
@@ -13,7 +13,7 @@ Execute the capability in `.automation-context/context.json` (`simplify-code`, `
 
 1. Never read or edit `exclude_paths`. Never edit `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, or `lefthook.yml`.
 2. In `mode: "readonly"`, leave the tree clean and report file-cited `findings` and `summary`.
-3. In `mode: "draft-pr"`, make minimal verified edits, run the verification command, and record `verification_command` and `verification_passed`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
+3. In `mode: "draft-pr"` or `mode: "pr"`, make minimal verified edits, run the verification command, and record `verification_command` and `verification_passed`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
 4. Capability rules:
    - `simplify-code` / `tidy-code`: behavior-preserving simplification or dead-code removal only.
    - `scan-architecture` / `retro-audit`: evidence-backed findings with file paths and root causes.

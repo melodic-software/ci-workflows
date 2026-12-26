@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { normalizeWorkSize } from "#automation-core/capabilities/work-admission";
 import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -11,8 +12,12 @@ import {
   readIssueText,
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
-import { readLabelNames } from "./automation-work-markers.mjs";
-import { fetchIssueComments } from "./automation-work-queue.mjs";
+import { readIssueState, readLabelNames } from "./automation-work-markers.mjs";
+import {
+  fetchIssueComments,
+  listAllOpenPullRequests,
+  loadQueuePolicyConfig,
+} from "./automation-work-queue.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
@@ -34,17 +39,15 @@ function writeJson(file, value, indent) {
 
 export async function stageWorkTriageContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
-  const [corePkg, issueRes, comments, fieldData, threaded] = await Promise.all([
+  const policyConfig = loadQueuePolicyConfig(env);
+  const statusFieldLower = policyConfig.statusField.toLowerCase();
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const [corePkg, issueRes, fieldData, threaded, openPullRequests] = await Promise.all([
     import("#automation-core"),
     github.rest.issues.get({
       ...context.repo,
       issue_number: issueNumber,
       mediaType: { format: "full" },
-    }),
-    github.paginate(github.rest.issues.listComments, {
-      ...context.repo,
-      issue_number: issueNumber,
-      per_page: 100,
     }),
     github.graphql(ISSUE_WORK_STATUS_QUERY, {
       owner: context.repo.owner,
@@ -52,9 +55,11 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       number: issueNumber,
     }),
     fetchIssueComments(github, context.repo, issueNumber),
+    typeof github.rest?.pulls?.list === "function"
+      ? listAllOpenPullRequests(github, context.repo, trustedList).catch(() => [])
+      : Promise.resolve([]),
   ]);
   const issue = issueRes.data;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
   const authorTrusted = isTrustedPerson(issue.user, issue.author_association, trustedList);
   const shown = selectReporterContextComments(threaded, issue.user, corePkg, trustedList).slice(
     0,
@@ -62,6 +67,14 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
   );
   const title = issue.title || "";
   const body = issue.body || "";
+  const state = readIssueState(issue);
+  const issueTypeName = issue.type?.name || "";
+  const url =
+    typeof issue.html_url === "string" && issue.html_url.trim() !== ""
+      ? issue.html_url.trim()
+      : context?.repo?.owner && context?.repo?.repo
+        ? `https://github.com/${context.repo.owner}/${context.repo.repo}/issues/${issueNumber}`
+        : "";
   const labels = readLabelNames(issue.labels);
   const fieldNodes = fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
   const workStatus = String(
@@ -69,7 +82,7 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       (n) =>
         String(n?.field?.name || "")
           .trim()
-          .toLowerCase() === "work status",
+          .toLowerCase() === statusFieldLower,
     )?.name || "",
   ).trim();
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
@@ -98,24 +111,36 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     2,
   );
   writeJson(env.DEDUP_INPUT_FILE, {
+    issueNumber,
     title,
     body,
+    state,
     workStatus,
-    comments: comments.map((c) => ({
-      id: c.id,
-      authorLogin: c.user?.login || "",
-      authorType: c.user?.type || "User",
-      authorTrusted: isTrustedAutomationBotComment(c),
-      body: c.body || "",
-      createdAt: c.created_at || "",
-      updatedAt: c.updated_at || "",
-    })),
+    url,
+    openPullRequests,
+    comments: threaded
+      .filter((c) => c && typeof c === "object")
+      .map((c) => {
+        const actor = c.author ?? c.user;
+        return {
+          id: c.databaseId ?? c.id ?? "",
+          authorLogin: actor?.login || "",
+          authorType: actor?.__typename ?? actor?.type ?? "User",
+          authorTrusted: isTrustedAutomationBotComment(c),
+          body: c.body || "",
+          createdAt: c.createdAt ?? c.created_at ?? "",
+          updatedAt: c.lastEditedAt ?? c.updated_at ?? "",
+        };
+      }),
   });
   if (env.PRECHECK_INPUT_FILE) {
     writeJson(env.PRECHECK_INPUT_FILE, {
+      issueNumber,
       title,
-      issueTypeName: issue.type?.name || "",
+      issueTypeName,
       labels,
+      state,
+      url,
       authorLogin: issue.user?.login || "",
       authorType: issue.user?.type || "User",
       authorTrusted,
@@ -130,10 +155,13 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     // Only people count here: github-actions[bot] is any GITHUB_TOKEN workflow, which can copy an
     // outsider's text into an issue (https://docs.github.com/en/actions/concepts/security/github_token).
     writeJson(env.ADMISSION_INPUT_FILE, {
+      issueNumber,
       title,
       body,
       labels,
-      state: issue.state || "open",
+      state,
+      issueTypeName,
+      url,
       authorLogin: issue.user?.login || "",
       authorTrusted,
       needsHuman: false,
@@ -218,11 +246,16 @@ function matchOptionName(options, wanted) {
   return found ? String(found.name) : null;
 }
 
-function buildOrgFieldValues(nodes, data, workStatus) {
+function buildOrgFieldValues(nodes, data, workStatus, statusField = "Work status") {
+  const statusKey = String(statusField || "Work status")
+    .trim()
+    .toLowerCase();
+  const normalizedSize =
+    typeof data.size === "string" ? normalizeWorkSize(data.size) || data.size : "";
   const desired = {
-    "work status": workStatus,
+    [statusKey]: workStatus,
     priority: typeof data.priority === "string" ? data.priority : "",
-    size: typeof data.size === "string" ? data.size : "",
+    size: normalizedSize,
     complexity: typeof data.complexity === "string" ? data.complexity : "",
     uncertainty: typeof data.uncertainty === "string" ? data.uncertainty : "",
   };
@@ -254,23 +287,42 @@ async function applyNativeIssueType({ github, context, core, issueNumber, issueT
   }
 }
 
-async function applyOrgIssueFields({ github, context, issueNumber, data, workStatus }) {
+async function applyOrgIssueFields({
+  github,
+  context,
+  core,
+  issueNumber,
+  data,
+  workStatus,
+  statusField,
+}) {
   if (typeof github.graphql !== "function" || typeof github.request !== "function") {
     return;
   }
-  const res = await github.graphql(ISSUE_FIELDS_QUERY, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-  });
-  const values = buildOrgFieldValues(res?.repository?.issueFields?.nodes || [], data, workStatus);
-  if (values.length === 0) return;
-  await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    issue_number: issueNumber,
-    headers: { "X-GitHub-Api-Version": "2026-03-10" },
-    issue_field_values: values,
-  });
+  try {
+    const res = await github.graphql(ISSUE_FIELDS_QUERY, {
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+    });
+    const values = buildOrgFieldValues(
+      res?.repository?.issueFields?.nodes || [],
+      data,
+      workStatus,
+      statusField,
+    );
+    if (values.length === 0) return;
+    await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+      issue_number: issueNumber,
+      headers: { "X-GitHub-Api-Version": "2026-03-10" },
+      issue_field_values: values,
+    });
+  } catch (err) {
+    core?.warning?.(
+      `Could not apply org issue fields on #${issueNumber} (continuing triage comment publication): ${err?.message || err}`,
+    );
+  }
 }
 
 async function applyNativeIssueTypeAndFields({
@@ -282,6 +334,7 @@ async function applyNativeIssueTypeAndFields({
   needsHuman,
   conwipAdmitted,
   investigationCommand = "",
+  statusField = "Work status",
 }) {
   await applyNativeIssueType({
     github,
@@ -293,14 +346,16 @@ async function applyNativeIssueTypeAndFields({
   const workStatus = needsHuman
     ? "needs-owner-decision"
     : conwipAdmitted && !investigationCommand
-      ? "agent-ready"
+      ? "ready"
       : "needs-triage";
   await applyOrgIssueFields({
     github,
     context,
+    core,
     issueNumber,
     data,
     workStatus,
+    statusField,
   });
 }
 
@@ -370,6 +425,12 @@ export async function applyWorkTriage({ github, context, core, env = process.env
       ? labels
       : labels.filter((l) => !INVESTIGATION_COMMAND_LABELS.has(l));
     const issueNumber = Number(env.ISSUE_NUMBER);
+    const policyConfig = loadQueuePolicyConfig(env);
+    const issueUrl =
+      String(env.ISSUE_URL || "").trim() ||
+      (context?.repo?.owner && context?.repo?.repo
+        ? `https://github.com/${context.repo.owner}/${context.repo.repo}/issues/${issueNumber}`
+        : "");
     const investigationAction =
       out.investigationCommand === "needs-research" ? "research" : "explore";
     if (out.investigationCommand !== "" && out.investigationChainAllowed && env.HANDOFF_INPUT) {
@@ -377,6 +438,8 @@ export async function applyWorkTriage({ github, context, core, env = process.env
         issueNumber,
         commandLabel: out.investigationCommand,
         nextAction: investigationAction,
+        bodySha256: env.BODY_SHA256 || "",
+        url: issueUrl,
         outputFile: env.HANDOFF_OUT || "",
       });
     }
@@ -396,6 +459,7 @@ export async function applyWorkTriage({ github, context, core, env = process.env
       needsHuman,
       conwipAdmitted,
       investigationCommand: out.investigationCommand,
+      statusField: policyConfig.statusField,
     });
     const sanitizedSummary = String(data.triage_summary || "triage completed")
       .replace(/\s*\u2014\s*/gu, " - ")

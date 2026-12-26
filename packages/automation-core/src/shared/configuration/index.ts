@@ -94,6 +94,7 @@ export type {
   ConfigWarning,
   ConventionsConfig,
   EffortLevel,
+  GardeningConfig,
   HarnessId,
   IncrementalFollowUpMode,
   McpServerConfig,
@@ -119,4 +120,4 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
-export { parseInvestigationConfig } from "./work-parsers.ts";
+export { parseGardeningConfig, parseInvestigationConfig } from "./work-parsers.ts";

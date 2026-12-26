@@ -18,10 +18,12 @@ export interface WipCandidateWorkItem {
   readonly state: "open" | "closed";
   readonly labels: readonly string[];
   readonly workStatus?: string;
+  readonly size?: string;
   readonly ready?: boolean;
   readonly explicitManualDispatch?: boolean;
   readonly priority?: "critical" | "high" | "medium" | "low" | "none";
   readonly blockedByCount?: number;
+  readonly openSubIssuesCount?: number;
   readonly alreadyClaimed?: boolean;
   readonly activePullRequestExists?: boolean;
 }
@@ -197,6 +199,12 @@ export function getWipCandidateSkipReason(
   }
   if ((candidate.blockedByCount ?? 0) > 0) {
     return "blocked";
+  }
+  if (!candidate.explicitManualDispatch && (candidate.openSubIssuesCount ?? 0) > 0) {
+    return "parent-has-open-sub-issues";
+  }
+  if (!candidate.explicitManualDispatch && candidate.size?.trim().toLowerCase() === "large") {
+    return "size-large";
   }
   if (!isCandidateReady(candidate, options.readyLabels)) {
     return "missing-ready-label";

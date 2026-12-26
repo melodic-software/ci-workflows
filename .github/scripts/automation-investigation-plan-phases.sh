@@ -13,7 +13,7 @@ if [[ ! "$issue_number" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 enabled="false"
-if [[ "$stage_enabled" == "true" || "$investigation_enabled" == "true" ]]; then
+if [[ "$stage_enabled" == "true" && "$investigation_enabled" == "true" ]]; then
   enabled="true"
 fi
 

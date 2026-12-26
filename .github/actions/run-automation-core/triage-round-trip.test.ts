@@ -40,11 +40,34 @@ async function loadOps(): Promise<Ops> {
 }
 
 function fakeGithub(issueComments: unknown[]) {
+  const gqlComments = issueComments.map((c) => {
+    const rec = c as {
+      id?: number;
+      databaseId?: number;
+      user?: { type?: string; login?: string; id?: number };
+      author?: { __typename?: string; login?: string; databaseId?: number };
+      body?: string;
+      created_at?: string;
+      createdAt?: string;
+    };
+    const actor = rec.author ?? {
+      __typename: rec.user?.type ?? "User",
+      login: rec.user?.login ?? "",
+      ...(rec.user?.id === undefined ? {} : { databaseId: rec.user.id }),
+    };
+    return {
+      databaseId: rec.databaseId ?? rec.id ?? 0,
+      author: actor,
+      body: rec.body ?? "",
+      bodyText: rec.body ?? "",
+      createdAt: rec.createdAt ?? rec.created_at ?? "",
+    };
+  });
   return {
     graphql: async (query: string) => ({
       repository: {
         issue: query.includes("comments(")
-          ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
+          ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: gqlComments } }
           : { issueFieldValues: { nodes: [] } },
       },
     }),
@@ -761,7 +784,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
   }
 });
 
-test("org issue field write failure propagates before triage marks complete", async () => {
+test("org issue field write failure warns without aborting triage comment publication", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-field-err-"));
   try {
     const ops = await loadOps();
@@ -773,8 +796,12 @@ test("org issue field write failure propagates before triage marks complete", as
         needs_human: false,
         conwip_eligible: true,
         labels: [],
+        triage_summary: "Deterministic bug fix.",
       }),
     );
+    const warnings: string[] = [];
+    const outputs: Record<string, string> = {};
+    const commentPayload = path.join(dir, "comment.json");
     const github = {
       paginate: async () => [],
       rest: {
@@ -786,24 +813,32 @@ test("org issue field write failure propagates before triage marks complete", as
       request: async () => ({}),
     };
     assert.ok(ops.applyWorkTriage);
-    await assert.rejects(
-      ops.applyWorkTriage({
-        github,
-        context: { repo: { owner: "melodic-software", repo: "test" } },
-        core: { warning: () => {}, setOutput: () => {} },
-        env: {
-          ENABLED: "true",
-          ISSUE_NUMBER: "43",
-          OUTPUT_DIR: dir,
-          ARTIFACT_NAME: "triage.json",
-          TRUSTED_ORG_AUTHOR: "true",
-          TRIAGE_ADMITTED: "true",
-          ALLOWED_LABELS: "",
-          SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+    await ops.applyWorkTriage({
+      github,
+      context: { repo: { owner: "melodic-software", repo: "test" } },
+      core: {
+        warning: (m: string) => warnings.push(m),
+        setOutput: (k: string, v: string) => {
+          outputs[k] = String(v);
         },
-      }),
-      /simulated GraphQL outage/u,
-    );
+      },
+      env: {
+        ENABLED: "true",
+        ISSUE_NUMBER: "43",
+        OUTPUT_DIR: dir,
+        ARTIFACT_NAME: "triage.json",
+        TRUSTED_ORG_AUTHOR: "true",
+        TRIAGE_ADMITTED: "true",
+        ALLOWED_LABELS: "",
+        COMMENT_PAYLOAD: commentPayload,
+        COMMENT_OUT: path.join(dir, "comment.md"),
+        SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      },
+    });
+    assert.equal(outputs["triage-applied"], "true");
+    assert.equal(outputs["should-comment"], "true");
+    assert.equal(existsSync(commentPayload), true);
+    assert.ok(warnings.some((w) => /simulated GraphQL outage/u.test(w)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

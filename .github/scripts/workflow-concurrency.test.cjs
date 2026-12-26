@@ -69,7 +69,7 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   assert.doesNotMatch(workQueueWfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
   assert.match(workQueueOps, /github\.graphql\(/u);
   assert.match(workQueueOps, /issueFieldValues\(first:\s*20\)/u);
-  assert.match(workQueueOps, /work status/iu);
+  assert.match(workQueueOps, /DEFAULT_WORK_STATUS_FIELD|statusField/u);
   const simplifyWfText = readWorkflow("simplify-code.yml").text;
   const simplifyRunOps = readScript("automation-simplify-run.mjs");
   assert.doesNotMatch(simplifyWfText, /labels:\s*'agent-ready'/u);

@@ -9,7 +9,11 @@ inputs:
     description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
     required: true
   github-token:
-    description: Scoped GitHub token for API reads or draft PR publication.
+    description: Scoped GitHub token for API reads or pull request publication.
+    required: false
+    default: ""
+  hold:
+    description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
     required: false
     default: ""
 
@@ -18,7 +22,7 @@ outputs:
     description: "`true` when context validation and open-PR caps permit execution."
     value: ${{ steps.run.outputs.should-run }}
   can-publish:
-    description: "`true` when mode=draft-pr, context is runnable, and broker coordinates are configured."
+    description: "`true` when mode is `draft-pr` or `pr`, context is runnable, and broker coordinates are configured."
     value: ${{ steps.run.outputs.can-publish }}
   skip-reason:
     description: Machine-readable skip or validation failure reason, or empty.
@@ -27,8 +31,11 @@ outputs:
     description: Validated canonical capability identifier.
     value: ${{ steps.run.outputs.capability }}
   mode:
-    description: Validated execution mode (`readonly` or `draft-pr`).
+    description: Validated execution mode (`readonly`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
+  hold:
+    description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
+    value: ${{ steps.run.outputs.hold }}
   base-branch:
     description: Target base branch name.
     value: ${{ steps.run.outputs.base-branch }}
@@ -36,7 +43,7 @@ outputs:
     description: Resolved 40-hex base commit SHA.
     value: ${{ steps.run.outputs.head-sha }}
   target-branch:
-    description: Target branch for `draft-pr` mode, or empty in `readonly` mode.
+    description: Target branch for `draft-pr` or `pr` mode, or empty in `readonly` mode.
     value: ${{ steps.run.outputs.target-branch }}
   exclude-paths:
     description: JSON array of validated relative exclude_paths globs.
@@ -60,10 +67,10 @@ outputs:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
   should-publish:
-    description: "`true` when mode=draft-pr and verified patch passes all policy and benchmark gates."
+    description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
     value: ${{ steps.run.outputs.should-publish }}
   publish-blocked-reason:
-    description: Reason draft PR publication was blocked, or empty.
+    description: Reason pull request publication was blocked, or empty.
     value: ${{ steps.run.outputs.publish-blocked-reason }}
   harness-problems-count:
     description: Count of reported harness problems persisted in result.json.
@@ -72,10 +79,10 @@ outputs:
     description: Local directory containing canonical `result.json` and `report.md` artifacts.
     value: ${{ steps.run.outputs.report-dir }}
   pr-number:
-    description: Opened or reused draft pull request number, or empty.
+    description: Opened or reused pull request number, or empty.
     value: ${{ steps.run.outputs.pr-number }}
   pr-url:
-    description: Opened or reused draft pull request URL, or empty.
+    description: Opened or reused pull request URL, or empty.
     value: ${{ steps.run.outputs.pr-url }}
 
 runs:
@@ -91,4 +98,5 @@ runs:
       env:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
+        HOLD_INPUT: ${{ inputs.hold }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"

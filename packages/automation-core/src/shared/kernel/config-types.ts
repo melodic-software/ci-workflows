@@ -268,6 +268,12 @@ export interface DiscoveryConfig {
   readonly strictCleanRoom: boolean;
 }
 
+export interface GardeningConfig {
+  readonly enabled: boolean;
+  readonly maxOpenPrs?: number | undefined;
+  readonly excludePaths: readonly string[];
+}
+
 export interface ImplementationConfig {
   readonly inlineRefine: {
     readonly enabled: boolean;
@@ -317,6 +323,7 @@ export interface ResolvedAutomationConfig {
   readonly workAdmission: WorkAdmissionConfig;
   readonly investigation: InvestigationConfig;
   readonly discovery: DiscoveryConfig;
+  readonly gardening?: GardeningConfig | undefined;
   readonly implementation: ImplementationConfig;
   readonly simplification: SimplificationConfig;
   readonly telemetry: TelemetryConfig;

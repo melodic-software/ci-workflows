@@ -24,6 +24,7 @@ export interface WorkItemSnapshot {
   readonly title: string;
   readonly body: string;
   readonly state: "open" | "closed";
+  readonly issueTypeName?: string;
   readonly authorLogin: string;
   readonly authorAssociation?: string;
   readonly authorTrusted?: boolean;
@@ -108,6 +109,11 @@ export function normalizeGitHubIssueSnapshot(
   const stateRaw = typeof raw.state === "string" ? raw.state.toLowerCase() : "open";
   const state: "open" | "closed" = stateRaw === "closed" ? "closed" : "open";
   const authorAssociation = readFirstString(raw, "author_association", "authorAssociation");
+  const rawType = isPlainObject(raw.type) ? raw.type.name : undefined;
+  const issueTypeName =
+    readFirstString(raw, "issueTypeName")?.trim() ||
+    (typeof rawType === "string" ? rawType.trim() : "") ||
+    undefined;
   const fallbackUrl =
     context.owner !== undefined && context.repo !== undefined && number !== undefined
       ? `https://github.com/${context.owner}/${context.repo}/issues/${number}`
@@ -121,6 +127,7 @@ export function normalizeGitHubIssueSnapshot(
     title: title.trim(),
     body,
     state,
+    ...(issueTypeName === undefined ? {} : { issueTypeName }),
     authorLogin: readAuthorLogin(raw),
     ...(authorAssociation === undefined ? {} : { authorAssociation }),
     labels: readLabelNames(raw.labels),

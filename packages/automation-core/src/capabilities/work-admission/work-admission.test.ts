@@ -11,6 +11,7 @@ import {
   aggregateBufferedFindings,
   evaluateConwipReplenishment,
   evaluateWorkAdmission,
+  evaluateWorkEligibility,
   WORK_ADMISSION_STATES,
 } from "./index.ts";
 
@@ -279,4 +280,97 @@ test("evaluateWorkAdmission satisfies property-based FSM invariants across 200 r
       assert.ok(!rerun.admittedWorkItemIds.includes(id));
     }
   }
+});
+
+test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-issues, size cap, and failure breakers", () => {
+  const policy = {
+    ...DEFAULT_AUTOMATION_CONFIG.workAdmission,
+    enabled: true,
+    statusField: "Queue status",
+  };
+  const openIds = new Set([asWorkItemId("50"), asWorkItemId("51")]);
+
+  const notReady = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("10"),
+      state: "open",
+      workStatus: "ready",
+      labels: ["agent-ready"],
+    },
+    { policy },
+  );
+  assert.equal(notReady.eligible, false);
+  assert.equal(notReady.reasonCode, "missing-ready-status");
+  assert.match(notReady.reason, /Queue status/u);
+
+  const parentIssue = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("11"),
+      state: "open",
+      workStatus: "agent-ready",
+      subIssuesSummary: { total: 3, completed: 2 },
+    },
+    { policy },
+  );
+  assert.equal(parentIssue.eligible, false);
+  assert.equal(parentIssue.reasonCode, "parent-has-open-sub-issues");
+
+  const completedParent = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("12"),
+      state: "open",
+      workStatus: "agent-ready",
+      subIssuesSummary: { total: 2, completed: 2 },
+    },
+    { policy },
+  );
+  assert.equal(completedParent.eligible, true);
+
+  const largeIssue = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("13"),
+      state: "open",
+      workStatus: "agent-ready",
+      size: "large",
+    },
+    { policy },
+  );
+  assert.equal(largeIssue.eligible, false);
+  assert.equal(largeIssue.reasonCode, "size-exceeds-cap");
+
+  const blockedByBody = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("14"),
+      state: "open",
+      workStatus: "agent-ready",
+      body: "Depends on #50",
+    },
+    { policy, openIds },
+  );
+  assert.equal(blockedByBody.eligible, false);
+  assert.equal(blockedByBody.reasonCode, "blocked-by-dependency");
+
+  const blockedByLabel = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("15"),
+      state: "open",
+      workStatus: "agent-ready",
+      labels: ["status:blocked"],
+    },
+    { policy },
+  );
+  assert.equal(blockedByLabel.eligible, false);
+  assert.equal(blockedByLabel.reasonCode, "blocked-by-dependency");
+
+  const circuitBreaker = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId("16"),
+      state: "open",
+      workStatus: "agent-ready",
+      latestFailure: { failureClass: "max-turns", attempt: 1 },
+    },
+    { policy },
+  );
+  assert.equal(circuitBreaker.eligible, false);
+  assert.equal(circuitBreaker.reasonCode, "failure-circuit-breaker");
 });

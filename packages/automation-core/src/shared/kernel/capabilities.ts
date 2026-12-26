@@ -13,6 +13,7 @@ export const CAPABILITY_IDS = Object.freeze([
   "research",
   "work-implementation",
   "pull-request-review",
+  "merge-risk-classifier",
   "diff-partitioning",
   "pull-request-unblocking",
   "pull-request-merging",
@@ -134,6 +135,16 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
       defaultCapabilityTier: "balanced",
       defaultAutonomyTier: 1,
       allowedEffects: ["read-only", "comment", "label", "issue-write", "pull-request-write"],
+      usesAgentInference: true,
+      requiresSplitRunners: true,
+    }),
+    "merge-risk-classifier": defineCapability({
+      id: "merge-risk-classifier",
+      workflowFile: "review-pull-request.yml",
+      workType: "review",
+      defaultCapabilityTier: "balanced",
+      defaultAutonomyTier: 1,
+      allowedEffects: ["read-only"],
       usesAgentInference: true,
       requiresSplitRunners: true,
     }),
@@ -305,6 +316,7 @@ const AD_HOC_DRAFT_EFFECTS: readonly AllowedEffect[] = Object.freeze([
 const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = Object.freeze({
   "code-review": READ_ONLY_EFFECTS,
   "security-review": READ_ONLY_EFFECTS,
+  "merge-risk-classifier": READ_ONLY_EFFECTS,
   "spec-verify": READ_ONLY_EFFECTS,
   "review-pull-request": READ_ONLY_EFFECTS,
   review: READ_ONLY_EFFECTS,
@@ -336,6 +348,7 @@ const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = 
   tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
   "ad-hoc": READ_ONLY_EFFECTS,
   "ad-hoc-draft": AD_HOC_DRAFT_EFFECTS,
+  "ad-hoc-pr": AD_HOC_DRAFT_EFFECTS,
 });
 
 export function inferAgentEffectsForStage(stageOrCapability: string): readonly AllowedEffect[] {

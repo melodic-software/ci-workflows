@@ -1,31 +1,56 @@
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 
 export const ISSUE_CHANGES_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body bodyText lastEditedAt timelineItems(last: 100, itemTypes: [ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, RENAMED_TITLE_EVENT]) { nodes { __typename ... on IssueFieldAddedEvent { createdAt actor { __typename } value issueField { ... on IssueFieldSingleSelect { name } } } ... on IssueFieldChangedEvent { createdAt actor { __typename } newValue issueField { ... on IssueFieldSingleSelect { name } } } ... on RenamedTitleEvent { createdAt } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body bodyText lastEditedAt issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } timelineItems(last: 100, itemTypes: [ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, RENAMED_TITLE_EVENT]) { nodes { __typename ... on IssueFieldAddedEvent { createdAt actor { __typename } value issueField { ... on IssueFieldSingleSelect { name } } } ... on IssueFieldChangedEvent { createdAt actor { __typename } newValue issueField { ... on IssueFieldSingleSelect { name } } } ... on RenamedTitleEvent { createdAt } } } } } }";
 
 const normalize = (value) =>
   String(value || "")
     .trim()
     .toLowerCase();
 
-const isMarkedReady = (event) =>
-  normalize(event?.value ?? event?.newValue) === "agent-ready" &&
-  normalize(event.issueField?.name) === "work status";
+const isWorkStatusEvent = (event, statusFieldNorm) =>
+  (event?.__typename === "IssueFieldAddedEvent" ||
+    event?.__typename === "IssueFieldChangedEvent") &&
+  normalize(event.issueField?.name) === statusFieldNorm;
 
-const findReadyMark = (events) =>
-  events.findLast((event) => isMarkedReady(event) && event.actor?.__typename === "User");
+const isMarkedReady = (event, statusFieldNorm) =>
+  isWorkStatusEvent(event, statusFieldNorm) &&
+  normalize(event?.value ?? event?.newValue) === "agent-ready";
+
+const findReadyMark = (events, statusFieldNorm) =>
+  events.findLast(
+    (event) => isMarkedReady(event, statusFieldNorm) && event.actor?.__typename === "User",
+  );
+
+const readCurrentWorkStatus = (issue, statusFieldNorm) => {
+  const nodes = issue?.issueFieldValues?.nodes;
+  if (!Array.isArray(nodes)) return null;
+  const match = nodes.find((node) => normalize(node?.field?.name) === statusFieldNorm);
+  return normalize(match?.name);
+};
 
 const RELEASE = "to release it, a person sets Work status to another value and back to agent-ready";
 
-function reasonToHold(issue) {
+function reasonToHold(issue, statusField = "Work status") {
   if (!issue) return "its changes could not be read";
-  const mark = findReadyMark(issue.timelineItems.nodes);
+  const statusFieldNorm = normalize(statusField) || "work status";
+  const currentStatus = readCurrentWorkStatus(issue, statusFieldNorm);
+  if (currentStatus !== null && currentStatus !== "agent-ready") {
+    return `its current ${statusField} is '${currentStatus || "unset"}' instead of agent-ready; ${RELEASE}`;
+  }
+  const nodes = Array.isArray(issue.timelineItems?.nodes) ? issue.timelineItems.nodes : [];
+  const latestStatusEvent = nodes.findLast((event) => isWorkStatusEvent(event, statusFieldNorm));
+  if (latestStatusEvent && !isMarkedReady(latestStatusEvent, statusFieldNorm)) {
+    const latestValue = normalize(latestStatusEvent.value ?? latestStatusEvent.newValue);
+    return `its ${statusField} moved to '${latestValue || "unset"}' after being marked ready; ${RELEASE}`;
+  }
+  const mark = findReadyMark(nodes, statusFieldNorm);
   if (!mark) {
-    return `no person's change of its Work status to agent-ready was found; ${RELEASE}`;
+    return `no person's change of its ${statusField} to agent-ready was found; ${RELEASE}`;
   }
   const changes = [
     issue.lastEditedAt,
-    ...issue.timelineItems.nodes
+    ...nodes
       .filter((event) => event?.__typename === "RenamedTitleEvent")
       .map((event) => event.createdAt),
   ];
@@ -34,7 +59,15 @@ function reasonToHold(issue) {
     : "";
 }
 
-export async function readIssueHold({ github, repo, number, author, association, trustedList }) {
+export async function readIssueHold({
+  github,
+  repo,
+  number,
+  author,
+  association,
+  trustedList,
+  statusField = "Work status",
+}) {
   if (isTrustedAuthor(author, association, trustedList)) return { reason: "" };
   const data =
     typeof github?.graphql === "function"
@@ -45,5 +78,5 @@ export async function readIssueHold({ github, repo, number, author, association,
         })
       : null;
   const current = data?.repository?.issue;
-  return { reason: reasonToHold(current), current };
+  return { reason: reasonToHold(current, statusField), current };
 }

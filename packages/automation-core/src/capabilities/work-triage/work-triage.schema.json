@@ -18,7 +18,7 @@
   "properties": {
     "issue_type": { "enum": ["Bug", "Feature", "Task"] },
     "priority": { "enum": ["critical", "high", "medium", "low"] },
-    "size": { "enum": ["xs", "s", "m", "l", "xl"] },
+    "size": { "enum": ["small", "medium", "large"] },
     "labels": {
       "type": "array",
       "maxItems": 12,

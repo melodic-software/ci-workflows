@@ -174,3 +174,62 @@ test("work triage admission accepts sentence-case Acceptance criteria, level-3 f
     assert.equal(decision.hasAcceptanceCriteria, false, missingBody);
   }
 });
+
+test("work triage admission accepts Bug issues with Steps to reproduce + Expected behavior + Actual behavior", () => {
+  const bugBody = [
+    "### Steps to reproduce",
+    "1. Run `npm test`",
+    "",
+    "### Expected behavior",
+    "Tests exit 0.",
+    "",
+    "### Actual behavior",
+    "Throws TypeError on empty input.",
+  ].join("\n");
+
+  const nativeBug = {
+    ...normalizeGitHubIssueSnapshot({
+      number: 601,
+      title: "Parser crashes on empty payload",
+      body: bugBody,
+      state: "open",
+      type: { name: "Bug" },
+      user: { login: "alice" },
+      author_association: "MEMBER",
+      labels: [],
+    }),
+    authorTrusted: true,
+  };
+  const admitted = evaluateWorkTriageAdmission(nativeBug);
+  assert.equal(admitted.admitted, true);
+  assert.equal(admitted.outcome, "ready");
+
+  const incompleteBug = {
+    ...nativeBug,
+    body: "### Steps to reproduce\n1. Run\n\n### Expected behavior\n_No response_\n\n### Actual behavior\nCrashes",
+  };
+  const rejectedBug = evaluateWorkTriageAdmission(incompleteBug);
+  assert.equal(rejectedBug.admitted, false);
+  assert.equal(rejectedBug.outcome, "needs-clarification");
+
+  const taskWithBugBody = {
+    ...nativeBug,
+    issueTypeName: "Task",
+  };
+  const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody);
+  assert.equal(rejectedTask.admitted, false);
+  assert.equal(rejectedTask.outcome, "needs-clarification");
+
+  const nativeFeature = normalizeGitHubIssueSnapshot({
+    number: 602,
+    title: "Fix onboarding flow with new wizard",
+    body: "## Acceptance criteria\n- Wizard works",
+    state: "open",
+    type: { name: "Feature" },
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+  assert.equal(nativeFeature.issueTypeName, "Feature");
+  assert.equal(preclassifyWorkTriage(nativeFeature).workType, "feature");
+});

@@ -27,9 +27,13 @@ export const ADMISSION_REASON_CODES = Object.freeze([
   "item-closed",
   "human-hold",
   "active-cooldown",
+  "failure-circuit-breaker",
+  "unread-comments",
+  "size-exceeds-cap",
   "already-claimed",
   "active-open-pr",
   "blocked-by-dependency",
+  "parent-has-open-sub-issues",
   "outside-target-scope",
   "missing-ready-status",
   "conwip-above-low-water",
@@ -40,18 +44,35 @@ export type AdmissionReasonCode = (typeof ADMISSION_REASON_CODES)[number];
 
 export type AdmissionPriority = "critical" | "high" | "medium" | "low" | "none";
 
+export interface WorkItemFailureMarker {
+  readonly failureClass?: string | undefined;
+  readonly attempt?: number | undefined;
+  readonly nextAfter?: string | undefined;
+  readonly unreadComments?: boolean | undefined;
+}
+
+export interface SubIssuesSummary {
+  readonly total?: number | undefined;
+  readonly completed?: number | undefined;
+}
+
 export interface AdmissionCandidateInput {
   readonly workItemId: WorkItemId;
   readonly state: "open" | "closed";
   readonly priority?: AdmissionPriority | undefined;
   readonly labels?: readonly string[] | undefined;
   readonly workStatus?: string | undefined;
+  readonly size?: string | undefined;
   readonly ready?: boolean | undefined;
   readonly explicitManualDispatch?: boolean | undefined;
   readonly blockedByCount?: number | undefined;
   readonly blockedByIds?: readonly WorkItemId[] | undefined;
+  readonly body?: string | undefined;
+  readonly openSubIssuesCount?: number | undefined;
+  readonly subIssuesSummary?: SubIssuesSummary | null | undefined;
   readonly targets?: readonly string[] | undefined;
   readonly cooldownUntilIso?: string | undefined;
+  readonly latestFailure?: WorkItemFailureMarker | null | undefined;
   readonly alreadyClaimed?: boolean | undefined;
   readonly activePullRequestExists?: boolean | undefined;
 }

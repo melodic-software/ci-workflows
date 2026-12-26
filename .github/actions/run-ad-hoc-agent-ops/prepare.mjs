@@ -11,6 +11,7 @@ import {
   buildContextManifest,
   formatUntrustedIssueArtifactDocument,
   formatUntrustedPrefetchedDocument,
+  isAdHocPrMode,
   MAX_ARTIFACT_BYTES,
   prefetchFilenameForUrl,
   prepareAdHocContext,
@@ -120,9 +121,13 @@ function resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl = e
   );
   const parsed = JSON.parse(stdout);
   const list = Array.isArray(parsed) ? parsed : [];
-  const matched = list.find(
-    (item) => item?.name === ref.artifactName && Number.isInteger(item?.number),
-  );
+  let matched = null;
+  for (const item of list) {
+    if (item?.name !== ref.artifactName || !Number.isInteger(item?.number)) continue;
+    if (!matched || item.number >= matched.number) {
+      matched = item;
+    }
+  }
   if (!matched) {
     throw new Error(
       `Issue artifact named "${ref.artifactName}" not found on ${targetRepo}#${ref.issueNumber}`,
@@ -201,6 +206,7 @@ function readPrepareParams(env) {
     eventName: env.EVENT_NAME ?? env.GITHUB_EVENT_NAME ?? "",
     capability: envStr(env, "CAPABILITY", "simplify-code"),
     mode: envStr(env, "MODE", "readonly"),
+    hold: envStr(env, "HOLD_INPUT") || resolveOptionField(env, "HOLD", ["hold"]) || false,
     baseBranch: envStr(env, "BASE_BRANCH", "main") || "main",
     defaultBranch: envStr(env, "DEFAULT_BRANCH", "main") || "main",
     headSha: envStr(env, "HEAD_SHA") || envStr(env, "GITHUB_SHA"),
@@ -281,6 +287,38 @@ async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUr
   return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
 }
 
+function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
+  const ctx = preliminary.context;
+  const skipReason = `broker-not-configured: mode "${ctx.mode}" requires broker-url and broker-audience to publish a pull request`;
+  const outputs = {
+    "should-run": "false",
+    "can-publish": "false",
+    "skip-reason": skipReason,
+    capability: ctx.capability,
+    mode: ctx.mode,
+    hold: String(ctx.hold),
+    "base-branch": ctx.base_branch,
+    "head-sha": resolvedHeadSha,
+    "target-branch": "",
+    "exclude-paths": JSON.stringify(ctx.exclude_paths),
+    "context-repos": JSON.stringify(ctx.context_repos),
+    "context-repo-ids": "",
+    "context-dir": "",
+    "artifact-name": "",
+  };
+  if (params.githubOutput) {
+    writeGithubOutputs(outputs, params.githubOutput);
+  }
+  return {
+    decision: {
+      ...preliminary,
+      shouldRun: false,
+      skipReason,
+    },
+    outputs,
+  };
+}
+
 export async function runPrepare({
   env = process.env,
   countOpenPrs = countOpenCapabilityPrs,
@@ -301,6 +339,7 @@ export async function runPrepare({
           "skip-reason": message || "invalid-input",
           capability: params.capability,
           mode: params.mode,
+          hold: String(String(params.hold).trim().toLowerCase() === "true"),
           "base-branch": params.baseBranch,
           "head-sha": params.headSha,
           "target-branch": "",
@@ -325,16 +364,20 @@ export async function runPrepare({
     fallbackSha: params.headSha,
   });
 
-  const openPrCount =
-    preliminary.context.mode === "draft-pr" && params.hasBroker
-      ? await countOpenPrs({
-          apiUrl: params.apiUrl,
-          token: params.token,
-          repository: params.repository,
-          capability: preliminary.context.capability,
-          limit: preliminary.context.max_open_prs,
-        })
-      : 0;
+  const prMode = isAdHocPrMode(preliminary.context.mode);
+  if (prMode && !params.hasBroker) {
+    return failFastMissingBroker({ preliminary, params, resolvedHeadSha });
+  }
+
+  const openPrCount = prMode
+    ? await countOpenPrs({
+        apiUrl: params.apiUrl,
+        token: params.token,
+        repository: params.repository,
+        capability: preliminary.context.capability,
+        limit: preliminary.context.max_open_prs,
+      })
+    : 0;
 
   const decision = prepareAdHocContext({
     ...params,
@@ -358,13 +401,14 @@ export async function runPrepare({
     fetchIssueArtifact,
     fetchUrl,
   });
-  const canPublish = decision.shouldRun && ctx.mode === "draft-pr" && params.hasBroker;
+  const canPublish = decision.shouldRun && prMode && params.hasBroker;
   const outputs = {
     "should-run": String(decision.shouldRun),
     "can-publish": String(canPublish),
     "skip-reason": decision.skipReason,
     capability: ctx.capability,
     mode: ctx.mode,
+    hold: String(ctx.hold),
     "base-branch": ctx.base_branch,
     "head-sha": ctx.head_sha,
     "target-branch": ctx.target_branch,

@@ -155,8 +155,9 @@ function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResul
   const workItem = buildWorkItemSnapshot(payload);
   const pre = preclassifyWorkTriage(workItem);
   const trusted = workItem.authorTrusted ?? false;
-  const deterministicFeature =
-    pre.workType === "feature" && workItem.labels.some((l) => l.toLowerCase() === "feature");
+  const hasFeatureType = workItem.issueTypeName?.trim().toLowerCase() === "feature";
+  const hasFeatureLabel = workItem.labels.some((l) => l.toLowerCase() === "feature");
+  const deterministicFeature = hasFeatureType || (pre.workType === "feature" && hasFeatureLabel);
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -165,7 +166,9 @@ function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResul
         deterministicFeature,
       }),
       "deterministic-feature": String(deterministicFeature),
-      "preclassify-reason": `workType=${pre.workType}, tier=${pre.recommendedTier}`,
+      "preclassify-reason": hasFeatureType
+        ? `native-issue-type=Feature, workType=${pre.workType}, tier=${pre.recommendedTier}`
+        : `workType=${pre.workType}, tier=${pre.recommendedTier}`,
       "trusted-org-author": String(trusted),
       "trusted-actor-reason": trusted ? "trusted" : "untrusted",
     },

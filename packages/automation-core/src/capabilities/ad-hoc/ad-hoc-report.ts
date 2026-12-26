@@ -1,4 +1,4 @@
-import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import { normalizePrBody, sanitizeInlineText } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 
@@ -43,12 +43,22 @@ export interface BenchmarkGateEvaluation {
 export interface RenderAdHocReportInput {
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
+  readonly hold?: boolean | undefined;
   readonly outcome: string;
   readonly shouldPublishPr: boolean;
   readonly publishBlockedReason: string;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
+}
+
+export interface RenderAdHocPrBodyInput {
+  readonly capability: AdHocCapability;
+  readonly mode: AdHocMode;
+  readonly hold?: boolean | undefined;
+  readonly output: AdHocStructuredOutput | null;
+  readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
+  readonly relatedIssueNumber?: number | undefined;
 }
 
 const CLOSING_KEYWORD_RE =
@@ -124,11 +134,13 @@ function formatOutputSections(
 }
 
 export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): string {
+  const publishLabel = params.mode === "pr" ? "Publish PR" : "Publish Draft PR";
   const lines = [
     `# Ad-Hoc Agent Report: \`${params.capability}\` (\`${params.mode}\`)`,
     "",
     `- **Outcome:** \`${params.outcome}\``,
-    `- **Publish Draft PR:** \`${params.shouldPublishPr}\``,
+    `- **${publishLabel}:** \`${params.shouldPublishPr}\``,
+    ...(params.hold ? ["- **Hold:** `true` (`needs-human` applied on non-draft PR)"] : []),
     ...(params.publishBlockedReason
       ? [`- **Publish Gate Note:** ${safeProse(params.publishBlockedReason)}`]
       : []),
@@ -144,4 +156,75 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     "",
   ];
   return lines.join("\n");
+}
+
+function buildAdHocPrFixLines(
+  capability: AdHocCapability,
+  output: AdHocStructuredOutput | null,
+): string[] {
+  const files = output?.files_changed ?? [];
+  if (files.length > 0) {
+    return files.map((file) => `- Updated \`${safeCodeSpan(file)}\``);
+  }
+  const findings = (output?.findings ?? []).slice(0, 5);
+  if (findings.length > 0) {
+    return findings.map((finding) => {
+      const loc = finding.path ? ` (\`${safeCodeSpan(finding.path)}\`)` : "";
+      return `- ${safeProse(finding.title)}${loc}`;
+    });
+  }
+  return [`- Applied verified \`${capability}\` edits.`];
+}
+
+function buildAdHocPrVerifyLines(
+  output: AdHocStructuredOutput | null,
+  benchmarkGate: BenchmarkGateEvaluation | undefined,
+): string[] {
+  const verifyCmd = safeCodeSpan(output?.verification_command || "none");
+  const verifyStatus = output?.verification_passed ? "pass" : "fail";
+  const lines = [`- \`${verifyCmd}\` (\`${verifyStatus}\`)`];
+  if (output?.benchmark) {
+    const b = output.benchmark;
+    const speedup = benchmarkGate?.computedImprovementPct ?? b.improvement_pct;
+    lines.push(
+      `- Benchmark: \`${safeCodeSpan(b.command)}\` (${b.samples} samples, \`${b.baseline_median_ms} ms\` -> \`${b.candidate_median_ms} ms\`, \`${speedup}%\`, \`${b.sigma_separation}σ\`)`,
+    );
+  }
+  return lines;
+}
+
+function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
+  const hasIssue =
+    typeof params.relatedIssueNumber === "number" &&
+    Number.isInteger(params.relatedIssueNumber) &&
+    params.relatedIssueNumber > 0;
+  const relatedLine = hasIssue
+    ? `Refs: #${params.relatedIssueNumber}`
+    : `No related issue: ad-hoc dispatch (${params.capability})`;
+  return [
+    relatedLine,
+    ...(params.mode === "pr" && params.hold
+      ? ["- Hold: `needs-human` applied for operator review."]
+      : []),
+  ];
+}
+
+export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
+  const summary = params.output?.summary
+    ? safeProse(params.output.summary)
+    : `Ad-hoc \`${params.capability}\` changes (${params.mode}).`;
+  const raw = [
+    "## Summary",
+    `- ${summary}`,
+    "",
+    "## Fix",
+    ...buildAdHocPrFixLines(params.capability, params.output),
+    "",
+    "## Verification",
+    ...buildAdHocPrVerifyLines(params.output, params.benchmarkGate),
+    "",
+    "## Related",
+    ...buildAdHocPrRelatedLines(params),
+  ].join("\n");
+  return normalizePrBody(raw);
 }
