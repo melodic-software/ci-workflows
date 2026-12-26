@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -32,9 +33,34 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
   );
   assert.ok(partWf.on.workflow_call.outputs["patch-kind"]);
-  assert.match(
-    partWf.on.workflow_call.outputs["patch-artifact"].value,
-    /run-fallback\.outputs\.outcome != 'success'/u,
+  const patchArtifactExpr = partWf.on.workflow_call.outputs["patch-artifact"].value;
+  const patchKindExpr = partWf.on.workflow_call.outputs["patch-kind"].value;
+  assert.match(patchArtifactExpr, /run-fallback\.outputs\.outcome != 'success'/u);
+  assert.equal(
+    evaluate(patchKindExpr, {
+      jobs: {
+        "run-primary": {
+          outputs: { "patch-artifact": "primary.patch", "patch-kind": "checkpoint" },
+        },
+        "run-fallback": {
+          outputs: { outcome: "failure", "patch-artifact": "", "patch-kind": "none" },
+        },
+      },
+    }),
+    "checkpoint",
+  );
+  assert.equal(
+    evaluate(patchKindExpr, {
+      jobs: {
+        "run-primary": {
+          outputs: { "patch-artifact": "primary.patch", "patch-kind": "checkpoint" },
+        },
+        "run-fallback": {
+          outputs: { outcome: "success", "patch-artifact": "", "patch-kind": "none" },
+        },
+      },
+    }),
+    "none",
   );
   assert.match(partWf.on.workflow_call.outputs["has-structured-patch"].value, /== 'final'/u);
   assert.match(partWf.jobs["run-fallback"].with["options-json"], /prior-patch-artifact/u);
