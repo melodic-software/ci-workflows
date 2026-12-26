@@ -204,3 +204,60 @@ test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitize
   assert.match(cloneCall.env.GIT_CONFIG_VALUE_0, /^AUTHORIZATION: basic /u);
   assert.equal(cloneCall.env.GIT_TERMINAL_PROMPT, "0");
 });
+
+test("dispatch-bash.sh allows agent-stage-apply-prior-patch.sh, applies patch, and writes RESUME_CONTEXT.md", () => {
+  const repoDir = makeTemporaryDirectory("checkpoint-apply-");
+  const patchDir = makeTemporaryDirectory("checkpoint-patch-");
+  const patchName = "automation-patch-work-implementation-p01-primary-1.patch";
+
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: repoDir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    }).trim();
+
+  git("init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repoDir, "app.txt"), "initial\n");
+  git("add", "app.txt");
+  git("commit", "-q", "-m", "init");
+
+  fs.writeFileSync(path.join(repoDir, "app.txt"), "resumed checkpoint content\n");
+  const diffText = git("diff", "HEAD");
+  fs.writeFileSync(path.join(patchDir, patchName), `${diffText}\n`);
+  git("checkout", "--", "app.txt");
+  assert.equal(fs.readFileSync(path.join(repoDir, "app.txt"), "utf8"), "initial\n");
+
+  execFileSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/run-automation-script/dispatch-bash.sh")],
+    {
+      cwd: repoDir,
+      env: {
+        ...process.env,
+        AUTOMATION_SCRIPT: "agent-stage-apply-prior-patch.sh",
+        PATCH_DIR: patchDir,
+        PATCH_NAME: patchName,
+        FALLBACK_REASON: "limit-stop",
+      },
+    },
+  );
+
+  assert.equal(
+    fs.readFileSync(path.join(repoDir, "app.txt"), "utf8"),
+    "resumed checkpoint content\n",
+  );
+  const resumeDoc = fs.readFileSync(
+    path.join(repoDir, ".automation-context", "RESUME_CONTEXT.md"),
+    "utf8",
+  );
+  assert.match(resumeDoc, /Prior Checkpoint Resume Context/u);
+  assert.match(resumeDoc, /limit-stop/u);
+  assert.match(resumeDoc, /app\.txt/u);
+});
