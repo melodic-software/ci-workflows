@@ -11,6 +11,7 @@ ACTIVITY="${ACTIVITY:-}"
 PR_NUMBER="${PR_NUMBER:-}"
 EXISTING_TOKEN="${EXISTING_TOKEN:-}"
 ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-}"
+ALLOW_CLOSED_PR_SKIP="${ALLOW_CLOSED_PR_SKIP:-}"
 OPTIONS_JSON="${OPTIONS_JSON:-}"
 REQUIRE_BROKER="${REQUIRE_BROKER:-}"
 RELEASE="${RELEASE:-}"
@@ -45,7 +46,7 @@ fail() {
 
 if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$OPTIONS_JSON" || fail "options-json must be a JSON object"
-  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","closed-pr-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
   [[ -z "$unknown_keys" ]] || fail "options-json contains unsupported key(s): ${unknown_keys}"
   opt_of() {
     jq -r --arg key "$1" 'if has($key) and (.[$key] | type) != "null" then (.[$key] | tostring) else "" end' <<<"$OPTIONS_JSON"
@@ -68,10 +69,15 @@ if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   if [[ -n "$opt_ks" && (-z "$ALLOW_KILL_SWITCH_SKIP" || "$ALLOW_KILL_SWITCH_SKIP" == "false") ]]; then
     ALLOW_KILL_SWITCH_SKIP="$opt_ks"
   fi
+  opt_closed_pr="$(opt_of closed-pr-ok)"
+  if [[ -n "$opt_closed_pr" && (-z "$ALLOW_CLOSED_PR_SKIP" || "$ALLOW_CLOSED_PR_SKIP" == "false") ]]; then
+    ALLOW_CLOSED_PR_SKIP="$opt_closed_pr"
+  fi
 fi
 
 REQUIRE_BROKER="${REQUIRE_BROKER:-false}"
 ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-false}"
+ALLOW_CLOSED_PR_SKIP="${ALLOW_CLOSED_PR_SKIP:-false}"
 
 case "$REQUIRE_BROKER" in
   true | false) ;;
@@ -80,6 +86,10 @@ esac
 case "$ALLOW_KILL_SWITCH_SKIP" in
   true | false) ;;
   *) fail "Invalid allow-kill-switch-skip" ;;
+esac
+case "$ALLOW_CLOSED_PR_SKIP" in
+  true | false) ;;
+  *) fail "Invalid closed-pr-ok" ;;
 esac
 
 if [[ -n "$EXISTING_TOKEN" ]]; then
@@ -293,6 +303,7 @@ fi
 
 if [[ "$status" != 200 ]]; then
   raw_reason="$reason"
+  raw_detail="$(field_of detail 2>/dev/null || true)"
   reason="$(jq -r 'if type == "object" and .reason != null then (.reason | tostring | .[0:80]) else "unknown" end' "$resp" 2>/dev/null || echo "unknown")"
   [[ -n "$reason" ]] || reason="unknown"
   detail="$(detail_of)"
@@ -309,6 +320,17 @@ if [[ "$status" != 200 ]]; then
     {
       echo "skip-status=skipped-kill-switch"
       echo "skip-reason=kill-switch"
+    } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+    exit 0
+  fi
+  if [[ "$status" == "403" && "$ALLOW_CLOSED_PR_SKIP" == "true" && -n "$PR_NUMBER" && "$raw_reason" == "pr-not-eligible" && "$raw_detail" == "pull request ${PR_NUMBER} is not open" ]]; then
+    if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
+      printf -- '- Lane OIDC token mint skipped for %s/%s: PR #%s is no longer open (HTTP 403, reason: pr-not-eligible)\n' "$LANE" "$ACTIVITY" "$PR_NUMBER" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    echo "::notice::PR #${PR_NUMBER} is no longer open for ${LANE}/${ACTIVITY} (HTTP 403, reason: pr-not-eligible); skipping cleanly"
+    {
+      echo "skip-status=skipped-pr-closed"
+      echo "skip-reason=pr-not-open"
     } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
     exit 0
   fi

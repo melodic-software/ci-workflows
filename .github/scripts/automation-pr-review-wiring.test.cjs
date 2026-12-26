@@ -857,3 +857,46 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   assert.equal(crashedBeforeNormalize.reduced.verifyHold, true);
   assert.equal(crashedBeforeNormalize.reduced.pipelineOutcome, "hold");
 });
+
+test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish-pr-verdict skips work cleanly when mint skipped", () => {
+  const { jobs } = readWorkflow("review-pull-request.yml");
+  const mintStep = jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "mint");
+  assert.ok(mintStep, "expected mint step in publish-pipeline-verdict");
+  assert.equal(mintStep.with["allow-kill-switch-skip"], "true");
+  assert.deepEqual(JSON.parse(mintStep.with["options-json"]), { "closed-pr-ok": true });
+  assert.ok(
+    String(jobs["merge-pull-request"].if || "").includes(
+      "needs.publish-pipeline-verdict.outputs.pipeline-outcome != ''",
+    ),
+    "merge-pull-request must skip when verdict publication skipped with empty pipeline-outcome",
+  );
+
+  const verdictSteps = readAction("publish-pr-verdict").runs.steps;
+  for (const stepName of [
+    "Resolve verdict options",
+    "Download review artifacts",
+    "Download standards for policy and owner-release verification",
+    "Collect owner-release reviews and comments",
+    "Stage reduction input and poll Codex fallback",
+    "Await Codex fallback review when triggered",
+    "Reduce SHA-bound pipeline verdicts and render comment",
+    "Publish PR verdict comment and auto-resolve bot threads",
+    "Publish additive PR review artifact",
+  ]) {
+    const step = verdictSteps.find((s) => s.name === stepName);
+    assert.ok(step, `expected step ${stepName} in publish-pr-verdict`);
+    assert.match(
+      String(step.if || ""),
+      /inputs\.mint-skip-status == ''/u,
+      `step "${stepName}" must skip when mint-skip-status is set`,
+    );
+  }
+
+  const telemetryStep = verdictSteps.find((s) => s.id === "emit-telemetry");
+  assert.ok(
+    String(telemetryStep?.with?.["options-json"] || "").includes(
+      "inputs.mint-skip-status != '' && 'skipped'",
+    ),
+    "emit-telemetry must report task-result=skipped when mint-skip-status is set",
+  );
+});
