@@ -100,4 +100,6 @@ if [[ -s "$patch_path" ]]; then
     patch_kind="checkpoint"
   fi
   printf 'artifact-name=%s\nartifact-path=%s\npatch-kind=%s\n' "$patch_name" "$patch_path" "$patch_kind" >>"$GITHUB_OUTPUT"
+else
+  printf 'patch-kind=none\n' >>"$GITHUB_OUTPUT"
 fi

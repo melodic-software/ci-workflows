@@ -244,8 +244,12 @@ export async function publishWork({
             ref: `heads/${env.BRANCH}`,
           });
           branchHeadValid = String(refRes?.data?.object?.sha || "").trim() === wipSha;
-        } catch {
-          branchHeadValid = false;
+        } catch (error) {
+          if (error?.status === 404) {
+            branchHeadValid = false;
+          } else {
+            throw error;
+          }
         }
       }
       if (env.PUSHED !== "true" || !env.BRANCH || !branchHeadValid) {

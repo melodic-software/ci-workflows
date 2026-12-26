@@ -16,11 +16,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
+import { isAgentInstructionPath } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { isSiblingVisibilityAllowed } from "./prepare-prefetch.mjs";
 
-function stripSymlinks(rootDir) {
+function stripSymlinksAndInstructions(rootDir) {
   if (!existsSync(rootDir)) return 0;
   let removed = 0;
   const stack = [rootDir];
@@ -28,9 +29,13 @@ function stripSymlinks(rootDir) {
     const current = stack.pop();
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       const fullPath = path.join(current, entry.name);
+      const relPath = path.relative(rootDir, fullPath).replaceAll("\\", "/");
       const stats = lstatSync(fullPath);
       if (stats.isSymbolicLink()) {
         unlinkSync(fullPath);
+        removed += 1;
+      } else if (isAgentInstructionPath(relPath)) {
+        rmSync(fullPath, { recursive: true, force: true });
         removed += 1;
       } else if (stats.isDirectory()) {
         stack.push(fullPath);
@@ -153,7 +158,7 @@ function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFi
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   rmSync(path.join(targetDir, ".git"), { recursive: true, force: true });
-  stripSymlinks(targetDir);
+  stripSymlinksAndInstructions(targetDir);
   return sha;
 }
 

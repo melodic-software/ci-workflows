@@ -40,7 +40,11 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
       captured.push({ cmd, args });
       if (args.includes("clone")) {
         fs.mkdirSync(path.join(targetDir, ".git"), { recursive: true });
+        fs.mkdirSync(path.join(targetDir, "sub", ".claude"), { recursive: true });
         fs.writeFileSync(path.join(targetDir, "ok.txt"), "safe\n");
+        fs.writeFileSync(path.join(targetDir, "sub", "CLAUDE.md"), "injected\n");
+        fs.writeFileSync(path.join(targetDir, "CLAUDE.local.md"), "local\n");
+        fs.writeFileSync(path.join(targetDir, "sub", ".claude", "settings.json"), "{}\n");
         fs.symlinkSync("/etc/hosts", path.join(targetDir, "escape-link"));
         return "";
       }
@@ -49,6 +53,9 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
   });
   assert.ok(captured[0].args.includes("core.symlinks=false"));
   assert.equal(fs.existsSync(path.join(targetDir, "escape-link")), false);
+  assert.equal(fs.existsSync(path.join(targetDir, "sub", "CLAUDE.md")), false);
+  assert.equal(fs.existsSync(path.join(targetDir, "CLAUDE.local.md")), false);
+  assert.equal(fs.existsSync(path.join(targetDir, "sub", ".claude")), false);
   assert.equal(fs.existsSync(path.join(targetDir, "ok.txt")), true);
 
   await assert.rejects(

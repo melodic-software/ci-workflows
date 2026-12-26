@@ -79,6 +79,8 @@ export {
   type CreateCommitOnBranchVariables,
   EXECUTABLE_MODE,
   GITLINK_MODE,
+  isAgentInstructionPath,
+  isDisallowedCheckpointPath,
   isExpectedHeadMismatchError,
   isRestrictedPath,
   parseGitRawCachedDiff,

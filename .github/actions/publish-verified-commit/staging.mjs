@@ -49,6 +49,7 @@ export function prepareStagedChanges({
   stageDir,
   stageSubdir,
   enforceRestrictedPaths,
+  disallowAgentInstructions = false,
   standardsDir,
 }) {
   const gitEnv = { ...process.env, ...GIT_SAFE_ENV };
@@ -130,7 +131,10 @@ export function prepareStagedChanges({
   if (!rawDiff) return skip();
 
   const entries = parseGitRawCachedDiff(rawDiff);
-  const validation = validateStagedEntries(entries, { enforceRestrictedPaths });
+  const validation = validateStagedEntries(entries, {
+    enforceRestrictedPaths,
+    disallowAgentInstructions,
+  });
   if (!validation.ok) {
     resetWorkingTree(cwd);
     return skip(validation.reason.slice(0, 240));

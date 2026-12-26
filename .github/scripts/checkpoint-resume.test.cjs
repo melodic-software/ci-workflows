@@ -53,8 +53,9 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
   const publishStep = implWf.jobs["publish-work"].steps.find((s) => s.id === "publish");
   assert.match(
     publishStep.with["options-json"],
-    /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success'/u,
+    /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success' && needs\.implement-issue\.outputs\.patch-kind == 'none'/u,
   );
+  assert.match(pushStep.with["options-json"], /enforce-checkpoint-paths/u);
 
   const adHocWf = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
@@ -311,6 +312,13 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
   assert.equal(deleted.status, "needs-human");
   assert.match(deleted.summary, /head changed/u);
   assert.equal(deleted.opened, 0);
+
+  await assert.rejects(
+    runCompletedWip(async () => {
+      throw Object.assign(new Error("Internal Server Error"), { status: 500 });
+    }),
+    /Internal Server Error/u,
+  );
 });
 
 test("stage-repos.mjs passes git auth strictly via env (never argv) and sanitizes clone failures", async () => {

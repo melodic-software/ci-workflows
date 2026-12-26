@@ -1,7 +1,7 @@
 import process from "node:process";
 
 import {
-  isRestrictedPath,
+  isDisallowedCheckpointPath,
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
   WEB_FLOW_USER_ID,
@@ -11,15 +11,6 @@ import {
 const TRUSTED_CHECKPOINT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_COMPARE_FILES = 300;
-const AGENT_INSTRUCTION_BASENAMES = new Set([
-  "claude.md",
-  "agents.md",
-  "gemini.md",
-  "copilot.md",
-  ".cursorrules",
-  ".windsurfrules",
-  ".clinerules",
-]);
 
 function isTrustedBotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
@@ -47,19 +38,12 @@ function isVerifiedCheckpointCommit(entry) {
   return isTrustedBotActor(entry?.author) && isTrustedCommitter(entry?.committer);
 }
 
-function isDisallowedCheckpointPath(filePath) {
-  if (!filePath) return false;
-  if (isRestrictedPath(filePath)) return true;
-  const base = filePath.replaceAll("\\", "/").split("/").pop()?.toLowerCase() ?? "";
-  return AGENT_INSTRUCTION_BASENAMES.has(base);
-}
-
 function findRestrictedCompareFile(files) {
   for (const file of files) {
     const filename = typeof file?.filename === "string" ? file.filename : "";
     const previous = typeof file?.previous_filename === "string" ? file.previous_filename : "";
-    if (isDisallowedCheckpointPath(filename)) return filename;
-    if (isDisallowedCheckpointPath(previous)) return previous;
+    if (filename && isDisallowedCheckpointPath(filename)) return filename;
+    if (previous && isDisallowedCheckpointPath(previous)) return previous;
   }
   return "";
 }
