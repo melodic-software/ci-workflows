@@ -118,6 +118,69 @@ async function resolveAccountSubdomain({ accountBase, apiToken, fetchImpl }) {
   return subdomain;
 }
 
+async function createWorkersVersion({
+  scriptBase,
+  projectName,
+  previewAlias,
+  commitSha,
+  completionJwt,
+  controlConfigs,
+  apiToken,
+  fetchImpl,
+}) {
+  const metadata = {
+    assets: {
+      jwt: completionJwt,
+      config: {
+        html_handling: "auto-trailing-slash",
+        ...controlConfigs,
+      },
+    },
+    annotations: {
+      "workers/alias": previewAlias,
+      "workers/tag": commitSha.slice(0, 12),
+      "workers/commit_sha": commitSha,
+      "workers/message": `Interactive preview for ${previewAlias} (${commitSha.slice(0, 12)})`,
+    },
+  };
+  const versionForm = new FormData();
+  versionForm.append(
+    "metadata",
+    new Blob([JSON.stringify(metadata)], { type: "application/json" }),
+    "metadata",
+  );
+  const version = await fetchCloudflareJson({
+    url: `${scriptBase}/versions`,
+    method: "POST",
+    token: apiToken,
+    body: versionForm,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+    fetchImpl,
+  });
+  const versionId = typeof version?.id === "string" ? version.id.trim() : "";
+  if (!versionId) {
+    throw new Error("Cloudflare Workers version upload response missing id");
+  }
+  if (typeof version?.metadata?.has_preview === "boolean" && !version.metadata.has_preview) {
+    throw new Error(
+      `Cloudflare Workers Version URLs (preview_urls) are disabled on Worker "${projectName}"`,
+    );
+  }
+  return versionId;
+}
+
+function buildManifestAndIndex(assets) {
+  const manifest = {};
+  const filesByHash = new Map();
+  for (const file of assets) {
+    manifest[file.manifestPath] = { hash: file.hash, size: file.rawBytes };
+    if (!filesByHash.has(file.hash)) {
+      filesByHash.set(file.hash, file);
+    }
+  }
+  return { manifest, filesByHash };
+}
+
 export async function deployCloudflareWorkersAssets({
   projectName,
   previewAlias,
@@ -137,22 +200,25 @@ export async function deployCloudflareWorkersAssets({
       "PREVIEW_DEPLOY_TOKEN and PREVIEW_DEPLOY_ACCOUNT_ID are required for deployment",
     );
   }
+  const isDeclaredPrivate =
+    repositoryVisibility === "private" || repositoryVisibility === "internal";
+  if (isDeclaredPrivate && projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT) {
+    throw new Error(
+      `Refusing to deploy ${repositoryVisibility} repository preview to public Worker "${DEFAULT_PUBLIC_PREVIEW_PROJECT}"`,
+    );
+  }
   const allFiles = collectStaticFiles(buildDir, workspaceDir);
   const { assets, controlConfigs } = partitionWorkersAssets(allFiles);
-  const explicitlyPrivate =
-    (repositoryVisibility === "private" || repositoryVisibility === "internal") &&
-    projectName !== DEFAULT_PUBLIC_PREVIEW_PROJECT;
-  scanPreviewAssets(allFiles, { enforceMachineScan: !explicitlyPrivate });
-
-  const manifest = {};
-  const filesByHash = new Map();
-  for (const file of assets) {
-    manifest[file.manifestPath] = { hash: file.hash, size: file.rawBytes };
-    if (!filesByHash.has(file.hash)) {
-      filesByHash.set(file.hash, file);
-    }
+  if (assets.length === 0) {
+    throw new Error(
+      `Preview build directory "${buildDir}" contains no uploadable static assets after excluding control files`,
+    );
   }
+  scanPreviewAssets(allFiles, {
+    enforceMachineScan: !isDeclaredPrivate || projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  });
 
+  const { manifest, filesByHash } = buildManifestAndIndex(assets);
   const apiBase = apiBaseUrl.replace(/\/+$/u, "");
   const accountBase = `${apiBase}/accounts/${encodeURIComponent(accountId)}`;
   const scriptBase = `${accountBase}/workers/scripts/${encodeURIComponent(projectName)}`;
@@ -188,40 +254,16 @@ export async function deployCloudflareWorkersAssets({
           fetchImpl,
         });
 
-  const metadata = {
-    assets: {
-      jwt: completionJwt,
-      config: {
-        html_handling: "auto-trailing-slash",
-        ...controlConfigs,
-      },
-    },
-    annotations: {
-      "workers/alias": previewAlias,
-      "workers/tag": commitSha.slice(0, 12),
-      "workers/commit_sha": commitSha,
-      "workers/message": `Interactive preview for ${previewAlias} (${commitSha.slice(0, 12)})`,
-    },
-  };
-  const versionForm = new FormData();
-  versionForm.append(
-    "metadata",
-    new Blob([JSON.stringify(metadata)], { type: "application/json" }),
-    "metadata",
-  );
-
-  const version = await fetchCloudflareJson({
-    url: `${scriptBase}/versions`,
-    method: "POST",
-    token: apiToken,
-    body: versionForm,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+  const versionId = await createWorkersVersion({
+    scriptBase,
+    projectName,
+    previewAlias,
+    commitSha,
+    completionJwt,
+    controlConfigs,
+    apiToken,
     fetchImpl,
   });
-  const versionId = typeof version?.id === "string" ? version.id.trim() : "";
-  if (!versionId) {
-    throw new Error("Cloudflare Workers version upload response missing id");
-  }
 
   const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
   const rawUrl = `https://${previewAlias}-${projectName}.${subdomain}.workers.dev/`;

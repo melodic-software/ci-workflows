@@ -24,7 +24,7 @@ async function assertMockVersionRequest({
   assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
   assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
   if (expectRedirects) {
-    assert.match(meta.assets.config._redirects, /\/index\.html 200/u);
+    assert.match(meta.assets.config._redirects, /\/docs\/\* \/guide\/:splat 301/u);
   }
   assert.equal(meta.annotations["workers/alias"], expectedAlias);
   assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
@@ -158,10 +158,10 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   fs.mkdirSync(path.join(distDir, ".git"), { recursive: true });
   fs.writeFileSync(path.join(distDir, ".git", "config"), "[core]\n");
   fs.writeFileSync(path.join(distDir, ".env.local"), "SECRET=1\n");
-  fs.writeFileSync(path.join(distDir, "_redirects"), "/* /index.html 200\n");
+  fs.writeFileSync(path.join(distDir, "_redirects"), "/docs/* /guide/:splat 301\n");
   fs.writeFileSync(
     path.join(distDir, "index.html"),
-    "<h1>Hello Workers Preview</h1><p>Edit .env.local</p><script>const x = this.internal;</script>\n",
+    "<h1>Hello Workers Preview</h1><p>Edit .env.local</p><script>const x = this.internal; const cfg = { accessKeyId: env.K };</script>\n",
   );
   fs.symlinkSync("/etc/hosts", path.join(distDir, "escape-link"));
 
@@ -286,10 +286,18 @@ test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and ma
   const machineDir = path.join(workspaceDir, "machine-dist");
   const workerDir = path.join(workspaceDir, "worker-dist");
   const archiveDir = path.join(workspaceDir, "archive-dist");
+  const entityDir = path.join(workspaceDir, "entity-dist");
+  const attrDir = path.join(workspaceDir, "attr-dist");
+  const controlOnlyDir = path.join(workspaceDir, "control-only-dist");
+  const oddBomDir = path.join(workspaceDir, "odd-bom-dist");
   fs.mkdirSync(credDir, { recursive: true });
   fs.mkdirSync(machineDir, { recursive: true });
   fs.mkdirSync(workerDir, { recursive: true });
   fs.mkdirSync(archiveDir, { recursive: true });
+  fs.mkdirSync(entityDir, { recursive: true });
+  fs.mkdirSync(attrDir, { recursive: true });
+  fs.mkdirSync(controlOnlyDir, { recursive: true });
+  fs.mkdirSync(oddBomDir, { recursive: true });
   const fakeTok = ["ghp_", "a".repeat(36)].join("");
   fs.writeFileSync(
     path.join(credDir, "blob.dat"),
@@ -298,6 +306,17 @@ test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and ma
   fs.writeFileSync(path.join(machineDir, "index.html"), "<p>https://nas.local/api</p>");
   fs.writeFileSync(path.join(workerDir, "_worker.js"), "export default { fetch() {} };");
   fs.writeFileSync(path.join(archiveDir, "bundle.zip"), "PK\x03\x04");
+  fs.writeFileSync(
+    path.join(entityDir, "index.html"),
+    `foo&#10;gh<span>p_</span>${"a".repeat(36)}`,
+  );
+  fs.writeFileSync(
+    path.join(attrDir, "index.html"),
+    '<div data-props="{&quot;password&quot;:&quot;hunter2hunter2&quot;}"></div>',
+  );
+  fs.writeFileSync(path.join(controlOnlyDir, "_redirects"), "/docs/* /guide/:splat 301\n");
+  fs.writeFileSync(path.join(oddBomDir, "weird.bin"), Buffer.from([0xfe, 0xff, 0x00, 0x41, 0x00]));
+  fs.writeFileSync(path.join(oddBomDir, "index.html"), "<h1>Safe</h1>");
 
   let apiCalled = false;
   const neverFetch = async () => {
@@ -376,7 +395,115 @@ test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and ma
       }),
     /archive format "\.zip" is not permitted/u,
   );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_BUILD_DIR: "entity-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_REPOSITORY: "acme/pub-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /blocked by content scan at line 2: detected GitHub token/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_BUILD_DIR: "attr-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/priv-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /blocked by content scan at line 1: detected password or secret assignment/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROJECT_NAME: "melodic-previews-public",
+          PREVIEW_BUILD_DIR: "odd-bom-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/priv-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /Refusing to deploy private repository preview to public Worker/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_BUILD_DIR: "control-only-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_REPOSITORY: "acme/priv-app",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /no uploadable static assets after excluding control files/u,
+  );
   assert.equal(apiCalled, false);
+
+  const oddBomCalls = [];
+  const oddPrep = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_BUILD_DIR: "odd-bom-dist",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/priv-app",
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+  const oddRes = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "deploy",
+      PREVIEW_BUILD_DIR: "odd-bom-dist",
+      PREVIEW_ALIAS: oddPrep.outputs["preview-alias"],
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/priv-app",
+      WORKSPACE_DIR: workspaceDir,
+      PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "odd-out"),
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+    fetchImpl: buildMockWorkersFetch({
+      calls: oddBomCalls,
+      projectName: "melodic-previews-private",
+      expectedAlias: oddPrep.outputs["preview-alias"],
+      expectedSha: sha,
+      bucketsMode: "empty",
+    }),
+  });
+  assert.equal(oddRes.outputs.outcome, "deployed");
 });
 
 test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_ARTIFACT_EXTRACT_DIR, and rejects symlinks/bad publish URLs", async () => {
@@ -479,5 +606,59 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
         },
       }),
     /at least 4 DNS labels/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/demo-app",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-workers-assets",
+          PREVIEW_PROJECT_NAME: "melodic-previews-public",
+          PREVIEW_ALIAS: "demo-app-n42",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_TARGET_NUMBER: "42",
+          PREVIEW_URL: "https://a.b.evil.example.com/",
+        },
+      }),
+    /outside allowed host suffixes/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/demo-app",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-workers-assets",
+          PREVIEW_PROJECT_NAME: "melodic-previews-public",
+          PREVIEW_ALIAS: "Bad_Alias!",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_TARGET_NUMBER: "42",
+          PREVIEW_URL: "https://demo-app-n42-melodic-previews-public.melodicacct.workers.dev/",
+        },
+      }),
+    /Invalid preview-alias/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "publish",
+          GITHUB_REPOSITORY: "acme/demo-app",
+          GH_TOKEN: "ghs_test",
+          PREVIEW_PROVIDER: "cloudflare-workers-assets",
+          PREVIEW_PROJECT_NAME: "melodic-previews-public",
+          PREVIEW_ALIAS: "demo-app-n42",
+          PREVIEW_COMMIT_SHA: "not-a-sha",
+          PREVIEW_TARGET_NUMBER: "42",
+          PREVIEW_URL: "https://demo-app-n42-melodic-previews-public.melodicacct.workers.dev/",
+        },
+      }),
+    /Invalid preview commit SHA/u,
   );
 });
