@@ -57,7 +57,7 @@ read_sh_var() {
   ' "$file"
 }
 
-version_ge() {
+version_ge_flag() {
   local have="${1#v}"
   local want="${2#v}"
   have="${have%%[^0-9.]*}"
@@ -72,17 +72,18 @@ version_ge() {
   w2="${w2:-0}"
   w3="${w3:-0}"
   if [[ ! "$h1" =~ ^[0-9]+$ || ! "$h2" =~ ^[0-9]+$ || ! "$h3" =~ ^[0-9]+$ ]]; then
-    return 1
+    printf '0\n'
+    return 0
   fi
   if ((10#$h1 != 10#$w1)); then
-    ((10#$h1 > 10#$w1))
-    return
+    if ((10#$h1 > 10#$w1)); then printf '1\n'; else printf '0\n'; fi
+    return 0
   fi
   if ((10#$h2 != 10#$w2)); then
-    ((10#$h2 > 10#$w2))
-    return
+    if ((10#$h2 > 10#$w2)); then printf '1\n'; else printf '0\n'; fi
+    return 0
   fi
-  ((10#$h3 >= 10#$w3))
+  if ((10#$h3 >= 10#$w3)); then printf '1\n'; else printf '0\n'; fi
 }
 
 # shellcheck disable=SC2016 # false-positive: awk program intentionally uses literal $i field reference
@@ -178,10 +179,9 @@ tool_satisfies_floor() {
     if ((exact == 1)); then
       if [[ "${have#v}" == "${want#v}" ]]; then rc=0; fi
     else
-      set +e
-      version_ge "$have" "$want"
-      rc=$?
-      set -e
+      local ge_ok
+      ge_ok="$(version_ge_flag "$have" "$want")"
+      if [[ "$ge_ok" == "1" ]]; then rc=0; fi
     fi
   fi
   if ((cleanup_probe == 1)) && command -v rm >/dev/null 2>&1; then rm -rf -- "$probe_dir"; fi

@@ -373,6 +373,30 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
         }),
       /READ_ONLY_PATH_OVERLAPS_SECRET_ROOT|refuses readOnlyPath/u,
     );
+
+    const runnerWorkToolsDir = path.join(fakeRunnerRoot, "_work", "_temp", "ci-workflows");
+    fs.mkdirSync(runnerWorkToolsDir, { recursive: true });
+    const underRunnerWork = claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          ...isolatedSandbox("bwrap"),
+          readOnlyPaths: [runnerWorkToolsDir],
+        },
+      }),
+      promptText: "Verify self-hosted runner _work/_temp tools dir is allowed.",
+      runnerInstallRoot: fakeRunnerRoot,
+    });
+    try {
+      const args = underRunnerWork.args ?? [];
+      const settingsIdx = args.indexOf("--settings");
+      const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
+      const realWorkTools = fs.realpathSync(runnerWorkToolsDir);
+      assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realWorkTools]);
+      assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realWorkTools]);
+    } finally {
+      underRunnerWork.cleanup();
+    }
   } finally {
     fs.rmSync(toolsDir, { recursive: true, force: true });
     fs.rmSync(fakeRunnerRoot, { recursive: true, force: true });

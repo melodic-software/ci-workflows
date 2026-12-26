@@ -475,7 +475,7 @@ test("install-check-tools.sh runs version probes from an isolated temp directory
     `#!/bin/sh\npwd >"${probeCwdLog}"\nif [ -f conftest.py ]; then exit 99; fi\necho "pytest 9.2.0"\n`,
     { mode: 0o755 },
   );
-  const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_TOOLS_SCRIPT], {
+  const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
     cwd: checkout,
     encoding: "utf8",
     env: {

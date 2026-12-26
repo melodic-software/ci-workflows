@@ -277,7 +277,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const harnessRoot = fs.realpathSync(layout.rootDir);
       const readOnlyPaths = resolveSandboxReadOnlyPaths(invocation.sandbox.readOnlyPaths, [
         harnessRoot,
-        runnerRoot,
+        ...runnerRootDenyRead(runnerRoot),
       ]);
       const denyRead = [
         ...[manifestPath, settingsRelativePath, mcpConfigPath]
