@@ -124,7 +124,7 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
     ...(decision.metrics.rolling7DayProjected30DaySpendUsd !== undefined &&
     decision.metrics.rolling7DayProjected30DaySpendUsd !== null
       ? [
-          `- **Rolling 7-Day Projected 30-Day Spend**: ${formatOptionalCurrency(decision.metrics.rolling7DayProjected30DaySpendUsd)} (${formatOptionalCurrency(decision.metrics.rolling7DaySpendUsd ?? null)} over ${decision.metrics.rolling7DayWindowDays ?? 7}d)`,
+          `- **Rolling 7-Day Projected 30-Day Spend (MTD-bounded)**: ${formatOptionalCurrency(decision.metrics.rolling7DayProjected30DaySpendUsd)} (${formatOptionalCurrency(decision.metrics.rolling7DaySpendUsd ?? null)} over ${decision.metrics.rolling7DayWindowDays ?? 7}d)`,
         ]
       : []),
     `- **Protected Deploy Reserve**: $${decision.metrics.protectedReserveUsd.toFixed(2)}`,

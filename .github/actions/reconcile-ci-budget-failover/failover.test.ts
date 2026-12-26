@@ -423,10 +423,34 @@ describe("itemized enterprise billing aggregator", () => {
     const markdown = renderFailoverStepSummary(summaryCtx);
     assert.match(
       markdown,
-      /Rolling 7-Day Projected 30-Day Spend\*\*: \$360\.00 \(\$60\.00 over 5d\)/u,
+      /Rolling 7-Day Projected 30-Day Spend \(MTD-bounded\)\*\*: \$360\.00 \(\$60\.00 over 5d\)/u,
     );
     const outputs = serializeGitHubOutputs(summaryCtx);
     assert.match(outputs, /^rolling-7d-projected-30d-usd=360$/mu);
+
+    const earlyMonth = aggregatePrivateActionsBilling(
+      {
+        usageItems: [
+          {
+            date: "2026-07-04T00:00:00Z",
+            product: "Actions",
+            quantity: 500,
+            unitType: "Minutes",
+            grossAmount: 20,
+            netAmount: 0,
+            repositoryName: "private-core",
+            repositoryVisibility: "private",
+          },
+        ],
+      },
+      {
+        policy: DEFAULT_POLICY,
+        utcNow: new Date("2026-07-05T12:00:00Z"),
+      },
+    );
+    assert.equal(earlyMonth.rolling7DayWindowDays, 2);
+    assert.equal(earlyMonth.rolling7DaySpendUsd, 20);
+    assert.equal(earlyMonth.rolling7DayProjected30DaySpendUsd, 300);
   });
 });
 

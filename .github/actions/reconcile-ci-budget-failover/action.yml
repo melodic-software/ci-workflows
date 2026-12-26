@@ -72,7 +72,7 @@ outputs:
     description: Full serialized failover decision and requeue plan payload.
     value: ${{ steps.reconcile.outputs.decision-json }}
   rolling-7d-projected-30d-usd:
-    description: 30-day spend projection extrapolated from trailing dated private Actions usage (up to 7 UTC days), or empty when undated/simulated.
+    description: 30-day spend projection extrapolated from trailing dated private Actions usage within the current month (up to 7 UTC days), or empty when undated/simulated.
     value: ${{ steps.reconcile.outputs.rolling-7d-projected-30d-usd }}
 
 runs:

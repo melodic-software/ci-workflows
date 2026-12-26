@@ -183,7 +183,7 @@ function utcDateToDayIndex(year: number, month: number, day: number): number {
   return Math.floor(Date.UTC(year, month - 1, day) / MS_PER_UTC_DAY);
 }
 
-export function parseUtcDayIndex(rawDate: string | undefined): number | null {
+function parseUtcDayIndex(rawDate: string | undefined): number | null {
   if (typeof rawDate !== "string") {
     return null;
   }
@@ -205,7 +205,7 @@ export function parseUtcDayIndex(rawDate: string | undefined): number | null {
   return utcDateToDayIndex(year, month, day);
 }
 
-export function computeRollingSpendWindow(
+function computeRollingSpendWindow(
   datedRows: readonly DatedPrivateSpendRow[],
   extrapolationDays: number,
   utcNow: Date,
