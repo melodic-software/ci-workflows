@@ -1,9 +1,11 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
+import { readOptionalStringArray } from "./list-readers.ts";
+import type { GardeningConfig, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
   readObject,
   readOptionalBoolean,
+  readOptionalInteger,
   readShapedText,
   rejectUnknownKeys,
 } from "./validators.ts";
@@ -17,6 +19,12 @@ const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
   "crossRepoRead",
   "strictCleanRoom",
 ] satisfies (keyof ResolvedAutomationConfig["discovery"])[]);
+
+const GARDENING_KEYS: ReadonlySet<string> = new Set([
+  "enabled",
+  "maxOpenPrs",
+  "excludePaths",
+] satisfies (keyof GardeningConfig)[]);
 
 const BRANCH_PREFIX = {
   pattern: /^[a-z0-9][a-z0-9/_-]{0,63}$/u,
@@ -66,6 +74,26 @@ export function parseDiscoveryConfig(
     strictCleanRoom:
       readOptionalBoolean(raw, "strictCleanRoom", "discovery", rejections) ??
       defaults.strictCleanRoom,
+  };
+}
+
+export function parseGardeningConfig(
+  raw: unknown,
+  rejections: Rejection[],
+): GardeningConfig | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!acceptsObject(raw, "gardening", "gardening", rejections)) return undefined;
+  rejectUnknownKeys(raw, GARDENING_KEYS, "gardening", rejections, "gardening property");
+  const maxOpenPrs = readOptionalInteger(raw, "maxOpenPrs", "gardening", rejections, {
+    min: 0,
+    max: 20,
+  });
+  return {
+    enabled: readOptionalBoolean(raw, "enabled", "gardening", rejections) ?? false,
+    ...(maxOpenPrs === undefined ? {} : { maxOpenPrs }),
+    excludePaths: readOptionalStringArray(raw, "excludePaths", "gardening", rejections) ?? [],
   };
 }
 

@@ -58,7 +58,7 @@ runs:
       uses: $/.github/actions/resolve-workflow-options
       with:
         options-json: ${{ inputs.options-json }}
-        defaults-json: '{"command-label":"needs-exploration","existing-fix-pivot":"false"}'
+        defaults-json: '{"command-label":"needs-exploration","existing-fix-pivot":"false","explore-outcome":"","research-outcome":"","explore-failure-class":"","research-failure-class":"","run-explore":"false","run-research":"false"}'
 
     - name: Reject deprecated prototype trigger
       if: ${{ steps.opts.outputs.command-label == 'needs-prototype' }}
@@ -185,7 +185,7 @@ runs:
 
     - name: Emit investigation past-tense labels
       id: emit
-      if: ${{ steps.stage.outputs.events != '' }}
+      if: ${{ steps.stage.outputs.events != '' || steps.opts.outputs.explore-outcome == 'failure' || steps.opts.outputs.research-outcome == 'failure' || steps.opts.outputs.explore-failure-class != '' || steps.opts.outputs.research-failure-class != '' || steps.opts.outputs.run-explore == 'true' || steps.opts.outputs.run-research == 'true' }}
       uses: $/.github/actions/run-automation-script
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
@@ -193,6 +193,12 @@ runs:
         PRUNED: 'false'
         EVENTS: ${{ steps.stage.outputs.events }}
         PIVOT: ${{ steps.stage.outputs.pivot }}
+        EXPLORE_OUTCOME: ${{ steps.opts.outputs.explore-outcome }}
+        RESEARCH_OUTCOME: ${{ steps.opts.outputs.research-outcome }}
+        EXPLORE_FAILURE_CLASS: ${{ steps.opts.outputs.explore-failure-class }}
+        RESEARCH_FAILURE_CLASS: ${{ steps.opts.outputs.research-failure-class }}
+        RUN_EXPLORE: ${{ steps.opts.outputs.run-explore }}
+        RUN_RESEARCH: ${{ steps.opts.outputs.run-research }}
         ISSUE_LABELS: ''
         SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
       with:

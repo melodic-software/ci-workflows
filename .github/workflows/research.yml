@@ -64,6 +64,7 @@ jobs:
       enabled: ${{ steps.plan.outputs.enabled }}
       investigation-branch: ''
       run-research: ${{ steps.plan.outputs.run-research }}
+      skip-status: ${{ steps.mint.outputs.skip-status }}
       strict-clean-room: ${{ steps.config.outputs.discovery-strict-clean-room || 'false' }}
       allow-web-research: ${{ steps.config.outputs.discovery-strict-clean-room != 'true' && steps.stage.outputs.trusted-issue-context == 'true' && github.event.repository.visibility == 'public' }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
@@ -149,7 +150,7 @@ jobs:
 
       - name: Collect research context
         id: stage
-        if: ${{ steps.plan.outputs.run-research == 'true' }}
+        if: ${{ steps.plan.outputs.run-research == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/collect-investigation-context
         with:
           mode: research
@@ -168,7 +169,7 @@ jobs:
   research-issue:
     name: Research Issue
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -189,7 +190,7 @@ jobs:
   publish-investigation:
     name: Publish Investigation
     needs: [resolve-config, research-issue]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -208,22 +209,24 @@ jobs:
     steps:
       - name: Mint OIDC investigation token
         id: mint
-        if: ${{ needs.research-issue.outputs.structured-output-artifact != '' && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
+        if: ${{ (needs.research-issue.outputs.structured-output-artifact != '' || needs.resolve-config.outputs.run-research == 'true') && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-config.outputs.broker-url }}
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: research
           activity: research
+          allow-kill-switch-skip: 'true'
 
       - name: Publish investigation
         id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/publish-investigation
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact)) }}
+          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2},"research-outcome":{3},"research-failure-class":{4},"run-research":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact), toJSON(needs.research-issue.outputs.outcome || (needs.research-issue.result == 'failure' && 'failure' || '')), toJSON(needs.research-issue.outputs.failure-class), toJSON(needs.resolve-config.outputs.run-research)) }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

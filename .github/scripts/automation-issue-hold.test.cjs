@@ -295,6 +295,71 @@ test("the work context keeps a member's issue as written", async () => {
   assert.equal(body, "Earlier <!-- hidden --> body\nshown\nnot shown");
 });
 
+test("moving an outsider's issue from agent-ready back to needs-owner-decision re-engages the hold", async () => {
+  const { readIssueHold } = await import("./automation-issue-hold.mjs");
+  const { readTrustedList } = await import("../actions/check-trusted-trigger/trusted-actors.mjs");
+  const trustedList = readTrustedList({ STANDARDS_DIR });
+  const movedBack = issueBy(OUTSIDER, {
+    events: [
+      firstMarkedReady(3),
+      {
+        __typename: "IssueFieldChangedEvent",
+        createdAt: at(4),
+        actor: PERSON,
+        newValue: "needs-owner-decision",
+        issueField: WORK_STATUS,
+      },
+    ],
+  });
+  movedBack.issueFieldValues = {
+    nodes: [{ name: "needs-owner-decision", field: WORK_STATUS }],
+  };
+  const holdResult = await readIssueHold({
+    github: githubWith(movedBack),
+    repo: { owner: "acme", repo: "demo" },
+    number: 7,
+    author: OUTSIDER.author,
+    association: OUTSIDER.authorAssociation,
+    trustedList,
+  });
+  assert.match(holdResult.reason, /needs-owner-decision/u);
+
+  const clearedField = issueBy(OUTSIDER, { events: [firstMarkedReady(3)] });
+  clearedField.issueFieldValues = { nodes: [] };
+  const clearedResult = await readIssueHold({
+    github: githubWith(clearedField),
+    repo: { owner: "acme", repo: "demo" },
+    number: 7,
+    author: OUTSIDER.author,
+    association: OUTSIDER.authorAssociation,
+    trustedList,
+  });
+  assert.match(clearedResult.reason, /unset/u);
+
+  const releasedAgain = issueBy(OUTSIDER, {
+    events: [
+      firstMarkedReady(3),
+      {
+        __typename: "IssueFieldChangedEvent",
+        createdAt: at(4),
+        actor: PERSON,
+        newValue: "needs-owner-decision",
+        issueField: WORK_STATUS,
+      },
+      markedReady(5),
+    ],
+  });
+  const releasedResult = await readIssueHold({
+    github: githubWith(releasedAgain),
+    repo: { owner: "acme", repo: "demo" },
+    number: 7,
+    author: OUTSIDER.author,
+    association: OUTSIDER.authorAssociation,
+    trustedList,
+  });
+  assert.equal(releasedResult.reason, "");
+});
+
 test("the workflow exempts only an issue that a person named", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),

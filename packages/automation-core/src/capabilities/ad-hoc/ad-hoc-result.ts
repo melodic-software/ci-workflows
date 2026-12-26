@@ -1,6 +1,6 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
-import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
+import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
 import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
 import {
   type AdHocFinding,
@@ -27,6 +27,7 @@ export type AdHocPushStatus =
 export interface EvaluateAdHocResultInput {
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
+  readonly hold?: boolean | undefined;
   readonly rawOutput: unknown;
   readonly hasNonEmptyPatch: boolean;
   readonly patchText?: string | undefined;
@@ -39,6 +40,8 @@ export interface EvaluateAdHocResultInput {
 export interface AdHocEvaluation {
   readonly outcome: "changes-proposed" | "clean" | "findings-reported" | "skipped" | "failed";
   readonly shouldPublishPr: boolean;
+  readonly isDraftPr: boolean;
+  readonly applyHoldLabel: boolean;
   readonly publishBlockedReason: string;
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
@@ -139,7 +142,7 @@ export function evaluatePerfBenchmarkGate(
   mode: AdHocMode,
   output: AdHocStructuredOutput | null,
 ): BenchmarkGateEvaluation {
-  if (capability !== "perf-hill-climb" || mode !== "draft-pr") {
+  if (capability !== "perf-hill-climb" || !isAdHocPrMode(mode)) {
     return { required: false, passed: true, computedImprovementPct: null, reason: "" };
   }
   if (!output) return failGate("missing structured output for perf-hill-climb benchmark gate");
@@ -336,6 +339,7 @@ function resolveOutcomeAndPublish(
 }
 
 export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvaluation {
+  const hold = Boolean(input.hold);
   const output = parseStructuredOutput(input.rawOutput, input.capability, input.mode);
   const harnessProblems = output?.harness_problems ?? extractHarnessProblems(input.rawOutput);
   const benchmarkGate = evaluatePerfBenchmarkGate(input.capability, input.mode, output);
@@ -344,13 +348,18 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     output,
     benchmarkGate,
   );
+  const isDraftPr = input.mode === "draft-pr";
+  const applyHoldLabel = input.mode === "pr" && hold;
 
   const resultJson: Readonly<Record<string, unknown>> = {
     schemaVersion: 1,
     capability: input.capability,
     mode: input.mode,
+    hold,
     outcome,
     shouldPublishPr,
+    isDraftPr,
+    applyHoldLabel,
     publishBlockedReason,
     benchmarkGate,
     harnessProblems,
@@ -359,6 +368,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   const reportMarkdown = renderAdHocReportMarkdown({
     capability: input.capability,
     mode: input.mode,
+    hold,
     outcome,
     shouldPublishPr,
     publishBlockedReason,
@@ -370,6 +380,8 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   return {
     outcome,
     shouldPublishPr,
+    isDraftPr,
+    applyHoldLabel,
     publishBlockedReason,
     benchmarkGate,
     harnessProblems,

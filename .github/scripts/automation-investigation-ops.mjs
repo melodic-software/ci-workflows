@@ -14,7 +14,10 @@ import {
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
+import { downloadIssueArtifacts } from "./automation-work-ops.mjs";
 import { fetchIssueComments } from "./automation-work-queue.mjs";
+
+const EXPLORE_ONLY_ARTIFACTS = new Set(["explore.md"]);
 
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
@@ -34,7 +37,13 @@ export function truncateCommentBody(raw) {
   return `${text.slice(0, cut)}${TRUNCATION_SUFFIX}`;
 }
 
-export async function stageInvestigationContext({ github, context, core, env = process.env }) {
+export async function stageInvestigationContext({
+  github,
+  context,
+  core,
+  env = process.env,
+  execFileSyncFn,
+}) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const issue = (
     await github.rest.issues.get({
@@ -67,6 +76,27 @@ export async function stageInvestigationContext({ github, context, core, env = p
       body: truncateCommentBody(readCommentText(corePkg, c, trustedList)),
     };
   });
+  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  const stagedArtifacts =
+    String(env.INVESTIGATION_MODE || "")
+      .trim()
+      .toLowerCase() === "research"
+      ? downloadIssueArtifacts({
+          issueNumber,
+          repo: context.repo,
+          artifactsDir: env.CONTEXT_DIR,
+          token: env.GH_TOKEN,
+          disabled: env.GH_ARTIFACTS_DISABLED === "true",
+          ghBin: env.GH_BIN || "gh",
+          execFileSyncFn,
+          core,
+          allowedNames: EXPLORE_ONLY_ARTIFACTS,
+        })
+      : [];
+  const exploreFile = stagedArtifacts.includes("explore.md")
+    ? path.join(env.CONTEXT_DIR, "explore.md")
+    : "";
+  const exploreArtifact = exploreFile ? fs.readFileSync(exploreFile, "utf8").trim() : "";
   const payload = {
     kind: "investigation",
     issue_number: issueNumber,
@@ -76,8 +106,9 @@ export async function stageInvestigationContext({ github, context, core, env = p
     labels: readLabelNames(issue.labels),
     comments,
     comments_not_shown: rawComments.length - comments.length,
+    ...(stagedArtifacts.length > 0 ? { staged_artifacts: stagedArtifacts } : {}),
+    ...(exploreArtifact ? { explore_artifact: exploreArtifact } : {}),
   };
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "context.json"),
     JSON.stringify(payload, null, 2),
@@ -223,14 +254,20 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
         );
       }
     }
-    if (env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune" && env.COMMAND_LABEL !== "all") {
+    const labelsToRemove =
+      env.COMMAND_LABEL === "all"
+        ? [...(runExplore ? ["needs-exploration"] : []), ...(runResearch ? ["needs-research"] : [])]
+        : env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune"
+          ? [env.COMMAND_LABEL]
+          : [];
+    for (const labelName of labelsToRemove) {
       try {
         await github.rest.issues.removeLabel({
           ...context.repo,
           issue_number: issueNumber,
-          name: env.COMMAND_LABEL,
+          name: labelName,
         });
-        labelsRemoved.push(env.COMMAND_LABEL);
+        labelsRemoved.push(labelName);
       } catch (error) {
         if (error.status !== 404) throw error;
       }

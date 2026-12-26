@@ -166,6 +166,12 @@ outputs:
   explore-artifact:
     description: Resolved `explore-artifact` option.
     value: ${{ steps.resolve.outputs.explore-artifact }}
+  explore-failure-class:
+    description: Resolved `explore-failure-class` option.
+    value: ${{ steps.resolve.outputs.explore-failure-class }}
+  explore-outcome:
+    description: Resolved `explore-outcome` option.
+    value: ${{ steps.resolve.outputs.explore-outcome }}
   export-checkpoint:
     description: Resolved `export-checkpoint` option (`true` opts into exporting WIP patches on non-success exits).
     value: ${{ steps.resolve.outputs.export-checkpoint }}
@@ -352,6 +358,12 @@ outputs:
   research-artifact:
     description: Resolved `research-artifact` option.
     value: ${{ steps.resolve.outputs.research-artifact }}
+  research-failure-class:
+    description: Resolved `research-failure-class` option.
+    value: ${{ steps.resolve.outputs.research-failure-class }}
+  research-outcome:
+    description: Resolved `research-outcome` option.
+    value: ${{ steps.resolve.outputs.research-outcome }}
   resolve-failure-class:
     description: Resolved `resolve-failure-class` option.
     value: ${{ steps.resolve.outputs.resolve-failure-class }}
@@ -379,9 +391,15 @@ outputs:
   run-code-review:
     description: Resolved `run-code-review` option.
     value: ${{ steps.resolve.outputs.run-code-review }}
+  run-explore:
+    description: Resolved `run-explore` option.
+    value: ${{ steps.resolve.outputs.run-explore }}
   run-prune:
     description: Resolved `run-prune` option.
     value: ${{ steps.resolve.outputs.run-prune }}
+  run-research:
+    description: Resolved `run-research` option.
+    value: ${{ steps.resolve.outputs.run-research }}
   run-security-review:
     description: Resolved `run-security-review` option.
     value: ${{ steps.resolve.outputs.run-security-review }}

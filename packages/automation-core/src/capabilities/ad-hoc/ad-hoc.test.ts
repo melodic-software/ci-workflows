@@ -6,6 +6,7 @@ import { inferAgentEffectsForStage } from "#shared/kernel/index.ts";
 
 import {
   AD_HOC_CAPABILITIES,
+  AD_HOC_MODES,
   buildAdHocBranchName,
   evaluateAdHocResult,
   extractTouchedPathsFromPatch,
@@ -16,6 +17,7 @@ import {
   parseExcludePaths,
   parseIssueArtifactRef,
   prepareAdHocContext,
+  renderAdHocPrBody,
 } from "./index.ts";
 
 test("prepareAdHocContext accepts all 7 canonical capabilities, mixed-case base branches, and enforces event/mode/input rules", () => {
@@ -614,4 +616,103 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   });
   assert.equal(missingBenchPerf.shouldPublishPr, false);
   assert.match(missingBenchPerf.publishBlockedReason, /benchmark measurements/u);
+});
+
+test("ad-hoc supports 4-state mode (readonly, draft-pr, pr + hold) and PR contract body rendering", () => {
+  assert.deepEqual(AD_HOC_MODES, ["readonly", "draft-pr", "pr"]);
+
+  const prHoldPrepared = prepareAdHocContext({
+    eventName: "workflow_dispatch",
+    capability: "tidy-code",
+    mode: "pr",
+    hold: true,
+    headSha: "d".repeat(40),
+    repository: "melodic-software/ci-workflows",
+    runId: "4242",
+  });
+  assert.equal(prHoldPrepared.ok, true);
+  assert.equal(prHoldPrepared.shouldRun, true);
+  assert.equal(prHoldPrepared.context?.mode, "pr");
+  assert.equal(prHoldPrepared.context?.hold, true);
+  assert.equal(prHoldPrepared.context?.target_branch, "automation/ad-hoc-tidy-code-4242");
+
+  const evalPrHold = evaluateAdHocResult({
+    capability: "tidy-code",
+    mode: "pr",
+    hold: true,
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    patchText: "diff --git a/src/a.ts b/src/a.ts\n",
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "tidy-code",
+      mode: "pr",
+      summary: "Removed unused helper.",
+      findings: [],
+      files_changed: ["src/a.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.equal(evalPrHold.shouldPublishPr, true);
+  assert.equal(evalPrHold.isDraftPr, false);
+  assert.equal(evalPrHold.applyHoldLabel, true);
+
+  const bodyNoIssue = renderAdHocPrBody({
+    capability: "tidy-code",
+    mode: "pr",
+    hold: true,
+    output: evalPrHold.output,
+  });
+  assert.match(bodyNoIssue, /^## Summary$/mu);
+  assert.match(bodyNoIssue, /^## Fix$/mu);
+  assert.match(bodyNoIssue, /^## Verification$/mu);
+  assert.match(bodyNoIssue, /^## Related$/mu);
+  assert.match(bodyNoIssue, /No related issue: ad-hoc dispatch \(tidy-code\)/u);
+
+  const bodyWithIssue = renderAdHocPrBody({
+    capability: "simplify-code",
+    mode: "draft-pr",
+    output: evalPrHold.output,
+    relatedIssueNumber: 99,
+  });
+  assert.match(bodyWithIssue, /Refs: #99/u);
+
+  assert.ok(evalPrHold.output, "expected parsed ad-hoc output");
+  const manyFiles = Array.from({ length: 30 }, (_, idx) => `src/module-${idx}.ts`);
+  const largePrBody = renderAdHocPrBody({
+    capability: "simplify-code",
+    mode: "pr",
+    hold: true,
+    output: {
+      ...evalPrHold.output,
+      files_changed: manyFiles,
+    },
+  });
+  assert.match(largePrBody, /\.\.\. and 18 more file\(s\)/u);
+  assert.match(largePrBody, /^## Verification$/mu);
+  assert.match(largePrBody, /^## Related$/mu);
+  assert.match(largePrBody, /No related issue: ad-hoc dispatch \(simplify-code\)/u);
+
+  const unPublishedHold = evaluateAdHocResult({
+    capability: "tidy-code",
+    mode: "pr",
+    hold: true,
+    agentOutcome: "success",
+    hasNonEmptyPatch: false,
+    rawOutput: {
+      status: "clean",
+      capability: "tidy-code",
+      mode: "pr",
+      summary: "Nothing to change.",
+      findings: [],
+      files_changed: [],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.match(unPublishedHold.reportMarkdown, /Hold requested/u);
+  assert.doesNotMatch(unPublishedHold.reportMarkdown, /needs-human` applied/u);
 });

@@ -44,6 +44,38 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
   assert.equal(activePr.skipTriage, true);
   assert.equal(activePr.reason, "active-open-pr");
   assert.deepEqual(activePr.matchingPrNumbers, [55]);
+
+  const issue24 = normalizeGitHubIssueSnapshot({
+    number: 24,
+    title: "Fix queue policy",
+    body: "## Acceptance Criteria\n- Works",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+  const renovateNoise = evaluateWorkTriageDeduplication({
+    workItem: issue24,
+    openPullRequests: [
+      { number: 90, title: "chore(deps): update node to 24.x", headRefName: "renovate/node-24.x" },
+      {
+        number: 91,
+        title: "chore(deps): bump foo from 24.0.0 to 24.1.0",
+        headRefName: "dependabot/npm_and_yarn/foo-24.1.0",
+      },
+    ],
+  });
+  assert.equal(renovateNoise.skipTriage, false);
+  assert.equal(renovateNoise.reason, "none");
+
+  const bodyRefMatch = evaluateWorkTriageDeduplication({
+    workItem: issue24,
+    openPullRequests: [
+      { number: 92, title: "Fix policy", headRefName: "feat/policy", body: "Closes #24" },
+    ],
+  });
+  assert.equal(bodyRefMatch.skipTriage, true);
+  assert.deepEqual(bodyRefMatch.matchingPrNumbers, [92]);
 });
 
 test("work triage holds an issue a local session owns", () => {
@@ -173,4 +205,107 @@ test("work triage admission accepts sentence-case Acceptance criteria, level-3 f
     assert.equal(decision.outcome, "needs-clarification", missingBody);
     assert.equal(decision.hasAcceptanceCriteria, false, missingBody);
   }
+});
+
+test("work triage admission accepts Bug issues with Steps to reproduce + Expected behavior + Actual behavior", () => {
+  const bugBody = [
+    "### Steps to reproduce",
+    "1. Run `npm test`",
+    "",
+    "### Expected behavior",
+    "Tests exit 0.",
+    "",
+    "### Actual behavior",
+    "Throws TypeError on empty input.",
+  ].join("\n");
+
+  const nativeBug = {
+    ...normalizeGitHubIssueSnapshot({
+      number: 601,
+      title: "Parser crashes on empty payload",
+      body: bugBody,
+      state: "open",
+      type: { name: "Bug" },
+      user: { login: "alice" },
+      author_association: "MEMBER",
+      labels: [],
+    }),
+    authorTrusted: true,
+  };
+  const admitted = evaluateWorkTriageAdmission(nativeBug);
+  assert.equal(admitted.admitted, true);
+  assert.equal(admitted.outcome, "ready");
+
+  const incompleteBug = {
+    ...nativeBug,
+    body: "### Steps to reproduce\n1. Run\n\n### Expected behavior\n_No response_\n\n### Actual behavior\nCrashes",
+  };
+  const rejectedBug = evaluateWorkTriageAdmission(incompleteBug);
+  assert.equal(rejectedBug.admitted, false);
+  assert.equal(rejectedBug.outcome, "needs-clarification");
+
+  const taskWithBugBody = {
+    ...nativeBug,
+    issueTypeName: "Task",
+  };
+  const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody);
+  assert.equal(rejectedTask.admitted, false);
+  assert.equal(rejectedTask.outcome, "needs-clarification");
+
+  const nativeFeature = normalizeGitHubIssueSnapshot({
+    number: 602,
+    title: "Fix onboarding flow with new wizard",
+    body: "## Acceptance criteria\n- Wizard works",
+    state: "open",
+    type: { name: "Feature" },
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+  assert.equal(nativeFeature.issueTypeName, "Feature");
+  assert.equal(preclassifyWorkTriage(nativeFeature).workType, "feature");
+});
+
+test("work triage deduplication scopes body closing references to the target repository", () => {
+  const workItem = normalizeGitHubIssueSnapshot({
+    number: 24,
+    title: "Local issue",
+    body: "## Acceptance criteria\n- Done",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: [],
+  });
+
+  const crossRepo = evaluateWorkTriageDeduplication({
+    workItem,
+    repository: "example/app",
+    openPullRequests: [
+      {
+        number: 500,
+        title: "Cross-repo follow-up",
+        headRefName: "feat/cross-repo",
+        body: "Closes example/other#24",
+      },
+    ],
+  });
+  assert.equal(crossRepo.skipTriage, false);
+  assert.equal(crossRepo.reason, "none");
+  assert.deepEqual(crossRepo.matchingPrNumbers, []);
+
+  const sameRepo = evaluateWorkTriageDeduplication({
+    workItem,
+    repository: "example/app",
+    openPullRequests: [
+      {
+        number: 501,
+        title: "Same-repo fix",
+        headRefName: "feat/same-repo",
+        body: "Closes example/app#24",
+      },
+    ],
+  });
+  assert.equal(sameRepo.skipTriage, true);
+  assert.equal(sameRepo.reason, "active-open-pr");
+  assert.deepEqual(sameRepo.matchingPrNumbers, [501]);
 });

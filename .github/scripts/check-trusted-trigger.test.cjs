@@ -195,15 +195,6 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     issue_field_value: { option: { id: optionId } },
   });
 
-  const humanOut = await runIssueCase({
-    event: {
-      action: "field_added",
-      sender: { id: ACTORS.human.id, type: "User" },
-    },
-  });
-  assert.equal(humanOut.proceed, "true");
-  assert.equal(humanOut.reason, "ok");
-
   const appRoutes = {
     ...runRoute(ACTORS.lanesApp.id),
     "POST /graphql": {
@@ -226,6 +217,71 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       },
     },
   };
+  const humanRoutes = {
+    ...baseRoutes,
+    "POST /graphql": appRoutes["POST /graphql"],
+  };
+
+  const humanOut = await runIssueCase({
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000001 } },
+    },
+    routes: humanRoutes,
+  });
+  assert.equal(humanOut.proceed, "true");
+  assert.equal(humanOut.reason, "ok");
+
+  const humanWrongOpt = await runIssueCase({
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000002 } },
+    },
+    routes: humanRoutes,
+  });
+  assert.equal(humanWrongOpt.proceed, "false");
+  assert.equal(humanWrongOpt.reason, "unmatched-trigger");
+
+  const humanOtherField = await runIssueCase({
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue_field: { id: 48000099 },
+      issue_field_value: { option: { id: 84000099 } },
+    },
+    routes: humanRoutes,
+  });
+  assert.equal(humanOtherField.proceed, "false");
+  assert.equal(humanOtherField.reason, "unmatched-trigger");
+
+  const humanBenignLabel = await runIssueCase({
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.human.id, type: "User" },
+      label: { name: "documentation" },
+    },
+    APP_LABEL: "agent-ready",
+    routes: humanRoutes,
+  });
+  assert.equal(humanBenignLabel.proceed, "false");
+  assert.equal(humanBenignLabel.reason, "unmatched-trigger");
+
+  const humanMatchingLabel = await runIssueCase({
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.human.id, type: "User" },
+      label: { name: "agent-ready" },
+    },
+    APP_LABEL: "agent-ready",
+    routes: humanRoutes,
+  });
+  assert.equal(humanMatchingLabel.proceed, "true");
+  assert.equal(humanMatchingLabel.reason, "ok");
+
   const appPass = await runIssueCase({
     event: appFieldEvent(84000001),
     routes: appRoutes,

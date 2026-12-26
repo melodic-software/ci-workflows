@@ -7,9 +7,19 @@ import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
-import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
+import {
+  isTrustedAuthor,
+  readIssueText,
+  selectWorkContextComments,
+} from "./automation-work-comments.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
-import { fetchIssueComments, withBoundedRetry } from "./automation-work-queue.mjs";
+import {
+  fetchExplicitIssueNode,
+  fetchIssueComments,
+  loadQueuePolicyConfig,
+  readParentIssue,
+  withBoundedRetry,
+} from "./automation-work-queue.mjs";
 
 export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
 
@@ -72,16 +82,16 @@ function sanitizeArtifactBody(rawBody) {
   return `${cleaned.slice(0, cut)}${ARTIFACT_TRUNCATION_SUFFIX}`;
 }
 
-function hasTrustedArtifactProvenance(entry) {
+export function hasTrustedArtifactProvenance(entry) {
   if (!isTrustedArtifactActor(entry?.creator)) return false;
   return entry?.updatedByActor == null || isTrustedArtifactActor(entry.updatedByActor);
 }
 
-function indexLatestTrustedArtifacts(entries, core) {
+function indexLatestTrustedArtifacts(entries, core, allowedNames = ALLOWED_ISSUE_ARTIFACTS) {
   const latestByName = new Map();
   for (const entry of entries) {
     const name = typeof entry?.name === "string" ? entry.name.trim() : "";
-    if (!ALLOWED_ISSUE_ARTIFACTS.has(name)) continue;
+    if (!allowedNames.has(name)) continue;
     if (!hasTrustedArtifactProvenance(entry)) {
       core?.warning?.(
         `Dropped issue artifact '${name}' due to untrusted creator or editor provenance.`,
@@ -96,10 +106,10 @@ function indexLatestTrustedArtifacts(entries, core) {
   return latestByName;
 }
 
-function selectTrustedIssueArtifacts(entries, core) {
+function selectTrustedIssueArtifacts(entries, core, allowedNames = ALLOWED_ISSUE_ARTIFACTS) {
   if (!Array.isArray(entries)) return [];
   const verified = [];
-  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core)) {
+  for (const [name, entry] of indexLatestTrustedArtifacts(entries, core, allowedNames)) {
     const body = sanitizeArtifactBody(entry?.body);
     if (body !== "") verified.push({ name, body });
   }
@@ -150,6 +160,7 @@ export function downloadIssueArtifacts({
   ghBin = "gh",
   execFileSyncFn,
   core,
+  allowedNames = ALLOWED_ISSUE_ARTIFACTS,
 }) {
   if (disabled || !Number.isInteger(issueNumber) || issueNumber <= 0) return [];
   const resolvedToken = String(token || "").trim();
@@ -165,13 +176,98 @@ export function downloadIssueArtifacts({
     resolvedToken,
     core,
   });
-  const verified = selectTrustedIssueArtifacts(rawEntries, core);
+  const verified = selectTrustedIssueArtifacts(rawEntries, core, allowedNames);
   if (verified.length === 0) return [];
   fs.mkdirSync(artifactsDir, { recursive: true });
   for (const item of verified) {
     fs.writeFileSync(path.join(artifactsDir, item.name), `${item.body}\n`, "utf8");
   }
   return verified.map((item) => item.name);
+}
+
+async function fetchSameRepoParentIssue(github, repo, parentNumber) {
+  try {
+    const parentRes = await withBoundedRetry(() =>
+      github.rest.issues.get({
+        ...repo,
+        issue_number: parentNumber,
+        mediaType: { format: "full" },
+      }),
+    );
+    if (parentRes?.data && Number(parentRes.data.number) === parentNumber) {
+      return parentRes.data;
+    }
+  } catch {}
+  return null;
+}
+
+async function evaluateParentTrust({ github, repo, parentData, trustedList, statusField }) {
+  if (isTrustedAuthor(parentData.user, parentData.author_association, trustedList)) {
+    return { allowed: true, current: undefined };
+  }
+  try {
+    const { reason, current } = await withBoundedRetry(() =>
+      readIssueHold({
+        github,
+        repo,
+        number: parentData.number,
+        author: parentData.user,
+        association: parentData.author_association,
+        trustedList,
+        statusField,
+      }),
+    );
+    return { allowed: reason === "", current };
+  } catch {
+    return { allowed: false, current: undefined };
+  }
+}
+
+async function resolveParentIssueContext({
+  github,
+  repo,
+  corePkg,
+  core,
+  trustedList,
+  explicitNode,
+  statusField,
+}) {
+  const rawParent = readParentIssue(explicitNode);
+  if (!rawParent) return null;
+  const expectedRepo = `${repo.owner}/${repo.repo}`.toLowerCase();
+  if (rawParent.repository && rawParent.repository.toLowerCase() !== expectedRepo) {
+    core?.info?.(
+      `Skipping cross-repository parent issue ${rawParent.repository}#${rawParent.number}.`,
+    );
+    return null;
+  }
+  const parentData = await fetchSameRepoParentIssue(github, repo, rawParent.number);
+  if (!parentData) {
+    return { number: rawParent.number };
+  }
+  const { allowed, current } = await evaluateParentTrust({
+    github,
+    repo,
+    parentData,
+    trustedList,
+    statusField,
+  });
+  if (!allowed) {
+    core?.info?.(
+      `Parent issue #${rawParent.number} is untrusted or held; staging parent number only.`,
+    );
+    return { number: rawParent.number };
+  }
+  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList, current);
+  const parentTitle = sanitizedParent.title || corePkg.sanitizePlainTitle(rawParent.title);
+  const trimmed = sanitizedParent.body.trim();
+  const parentSummary =
+    trimmed.length > 1500 ? `${trimmed.slice(0, 1500)}\n[text after this point removed]` : trimmed;
+  return {
+    number: rawParent.number,
+    title: parentTitle,
+    ...(parentSummary ? { summary: parentSummary } : {}),
+  };
 }
 
 export async function stageWorkContext({
@@ -182,7 +278,8 @@ export async function stageWorkContext({
   execFileSyncFn,
 }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const [issueRes, rawComments, corePkg] = await Promise.all([
+  const policyConfig = loadQueuePolicyConfig(env, core);
+  const [issueRes, rawComments, corePkg, explicitNode] = await Promise.all([
     withBoundedRetry(() =>
       github.rest.issues.get({
         ...context.repo,
@@ -192,6 +289,7 @@ export async function stageWorkContext({
     ),
     fetchIssueComments(github, context.repo, issueNumber),
     import("#automation-core"),
+    fetchExplicitIssueNode(github, context.repo, issueNumber).catch(() => null),
   ]);
   const issue = issueRes.data;
   const trustedList = readTrustedList(env, (message) => core.warning(message));
@@ -206,12 +304,22 @@ export async function stageWorkContext({
             author: issue.user,
             association: issue.author_association,
             trustedList,
+            statusField: policyConfig.statusField,
           }),
         );
   if (reason) {
     throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
   }
   const { title, body } = readIssueText(corePkg, issue, core, trustedList, current);
+  const parentIssue = await resolveParentIssueContext({
+    github,
+    repo: context.repo,
+    corePkg,
+    core,
+    trustedList,
+    explicitNode,
+    statusField: policyConfig.statusField,
+  });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
@@ -239,6 +347,7 @@ export async function stageWorkContext({
     existing_fix_evidence: (env.EXISTING_FIX_EVIDENCE || "").split(",").filter(Boolean),
     title,
     body,
+    ...(parentIssue ? { parent_issue: parentIssue } : {}),
     labels: readLabelNames(issue.labels),
     comments: selectedComments.comments,
     comments_omitted: selectedComments.omittedCount,

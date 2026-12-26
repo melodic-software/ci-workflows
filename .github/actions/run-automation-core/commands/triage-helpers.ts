@@ -16,11 +16,23 @@ export function readWorkItemId(payload: Readonly<Record<string, unknown>>): Work
   return asWorkItemId(String(payload.workItemId ?? payload.issueNumber ?? "item-0"));
 }
 
+function readIssueTypeName(payload: Readonly<Record<string, unknown>>): string | undefined {
+  if (typeof payload.issueTypeName === "string" && payload.issueTypeName.trim() !== "") {
+    return payload.issueTypeName.trim();
+  }
+  const rawTypeObj = asRecord(payload.type);
+  if (typeof rawTypeObj?.name === "string" && rawTypeObj.name.trim() !== "") {
+    return rawTypeObj.name.trim();
+  }
+  return undefined;
+}
+
 export function buildWorkItemSnapshot(
   payload: Readonly<Record<string, unknown>>,
 ): WorkItemSnapshot {
   const num = Number(payload.issueNumber);
-  const rawState = String(payload.workStatus ?? payload.state ?? "open").toLowerCase();
+  const rawState = String(payload.state ?? payload.workStatus ?? "open").toLowerCase();
+  const issueTypeName = readIssueTypeName(payload);
   return {
     id: readWorkItemId(payload),
     provider: String(payload.provider ?? "github"),
@@ -28,6 +40,7 @@ export function buildWorkItemSnapshot(
     title: String(payload.title ?? ""),
     body: String(payload.body ?? ""),
     state: rawState === "closed" ? "closed" : "open",
+    ...(issueTypeName === undefined ? {} : { issueTypeName }),
     authorLogin: String(payload.authorLogin ?? ""),
     authorTrusted: typeof payload.authorTrusted === "boolean" && payload.authorTrusted,
     labels: toNonEmptyStrings(payload.labels),
@@ -99,6 +112,7 @@ export function normalizeOpenPrRefs(raw: unknown): readonly OpenWorkPullRequestR
       number: Number(rec.number ?? 0),
       title: String(rec.title ?? ""),
       headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
+      ...(typeof rec.body === "string" ? { body: rec.body } : {}),
       ...(Array.isArray(rec.linkedWorkItemIds)
         ? { linkedWorkItemIds: toNonEmptyStrings(rec.linkedWorkItemIds) }
         : {}),

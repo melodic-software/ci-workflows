@@ -293,6 +293,7 @@
         }
       }
     },
+    "gardening": { "$ref": "./gardening.schema.json" },
     "implementation": {
       "type": "object",
       "additionalProperties": false,

@@ -18,8 +18,12 @@ export const AD_HOC_CAPABILITIES = Object.freeze([
 ] as const);
 export type AdHocCapability = (typeof AD_HOC_CAPABILITIES)[number];
 
-export const AD_HOC_MODES = Object.freeze(["readonly", "draft-pr"] as const);
+export const AD_HOC_MODES = Object.freeze(["readonly", "draft-pr", "pr"] as const);
 export type AdHocMode = (typeof AD_HOC_MODES)[number];
+
+export function isAdHocPrMode(mode: string): mode is "draft-pr" | "pr" {
+  return mode === "draft-pr" || mode === "pr";
+}
 
 export const AD_HOC_ALLOWED_EVENTS = Object.freeze(["workflow_dispatch", "schedule"] as const);
 export const MAX_TASK_INSTRUCTIONS_CHARS = 4000;
@@ -46,6 +50,7 @@ export interface AdHocPrepareInput {
   readonly eventName: string;
   readonly capability: string;
   readonly mode: string;
+  readonly hold?: boolean | string | undefined;
   readonly taskInstructions?: string | undefined;
   readonly issueArtifactRef?: string | undefined;
   readonly excludePaths?: string | readonly string[] | undefined;
@@ -63,6 +68,7 @@ export interface AdHocContextEnvelope {
   readonly schema_version: 1;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
+  readonly hold: boolean;
   readonly base_branch: string;
   readonly head_sha: string;
   readonly target_branch: string;
@@ -249,9 +255,19 @@ function collectPrepareValidationErrors(params: {
   return errors;
 }
 
+function parseHoldFlag(raw: boolean | string | undefined): boolean {
+  if (typeof raw === "boolean") return raw;
+  return (
+    String(raw ?? "")
+      .trim()
+      .toLowerCase() === "true"
+  );
+}
+
 export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecision {
   const capability = input.capability.trim();
   const mode = input.mode.trim();
+  const hold = parseHoldFlag(input.hold);
   const baseBranch = (input.baseBranch ?? "main").trim() || "main";
   const excludeParsed = parseExcludePaths(input.excludePaths);
   const refParsed = parseIssueArtifactRef(input.issueArtifactRef, input.repository);
@@ -283,13 +299,15 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
 
   const maxOpenPrs = resolveMaxOpenPrs(capability, input.maxOpenPrs);
   const openPrCount = Math.max(0, Math.trunc(input.openPrCount ?? 0));
+  const prMode = isAdHocPrMode(mode);
   const context: AdHocContextEnvelope = {
     schema_version: 1,
     capability,
     mode,
+    hold,
     base_branch: baseBranch,
     head_sha: input.headSha.trim(),
-    target_branch: mode === "draft-pr" ? buildAdHocBranchName(capability, input.runId) : "",
+    target_branch: prMode ? buildAdHocBranchName(capability, input.runId) : "",
     exclude_paths: excludeParsed.paths,
     context_repos: contextReposParsed.repos,
     prefetch_urls: prefetchUrlsParsed.urls,
@@ -305,7 +323,7 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
     },
   };
 
-  if (mode === "draft-pr" && openPrCount >= maxOpenPrs) {
+  if (prMode && openPrCount >= maxOpenPrs) {
     return {
       ok: true,
       shouldRun: false,

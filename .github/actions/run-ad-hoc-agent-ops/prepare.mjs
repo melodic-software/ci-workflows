@@ -11,12 +11,14 @@ import {
   buildContextManifest,
   formatUntrustedIssueArtifactDocument,
   formatUntrustedPrefetchedDocument,
+  isAdHocPrMode,
   MAX_ARTIFACT_BYTES,
   prefetchFilenameForUrl,
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
+import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
@@ -99,7 +101,7 @@ async function resolveBranchHeadSha({
   return sha;
 }
 
-function resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl = execFileSync }) {
+function listIssueArtifactEntries({ ref, token, targetRepo, execImpl = execFileSync }) {
   const stdout = execImpl(
     "gh",
     [
@@ -110,7 +112,7 @@ function resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl = e
       "--repo",
       targetRepo,
       "--json",
-      "number,name",
+      "number,name,creator,updatedByActor",
     ],
     {
       encoding: "utf8",
@@ -119,13 +121,36 @@ function resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl = e
     },
   );
   const parsed = JSON.parse(stdout);
-  const list = Array.isArray(parsed) ? parsed : [];
-  const matched = list.find(
-    (item) => item?.name === ref.artifactName && Number.isInteger(item?.number),
-  );
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+function selectMatchingIssueArtifact(list, ref) {
+  let matched = null;
+  for (const item of list) {
+    if (!Number.isInteger(item?.number)) continue;
+    if (ref.artifactNumber !== null) {
+      if (item.number === ref.artifactNumber) return item;
+      continue;
+    }
+    if (ref.artifactName && item?.name !== ref.artifactName) continue;
+    if (!matched || item.number >= matched.number) {
+      matched = item;
+    }
+  }
+  return matched;
+}
+
+function resolveTrustedIssueArtifactNumber({ ref, token, targetRepo, execImpl = execFileSync }) {
+  const list = listIssueArtifactEntries({ ref, token, targetRepo, execImpl });
+  const matched = selectMatchingIssueArtifact(list, ref);
   if (!matched) {
     throw new Error(
-      `Issue artifact named "${ref.artifactName}" not found on ${targetRepo}#${ref.issueNumber}`,
+      `Issue artifact ${ref.artifactName ? `named "${ref.artifactName}"` : `#${ref.artifactNumber ?? "latest"}`} not found on ${targetRepo}#${ref.issueNumber}`,
+    );
+  }
+  if (!hasTrustedArtifactProvenance(matched)) {
+    throw new Error(
+      `Issue artifact ${ref.canonical} rejected due to untrusted creator or editor provenance`,
     );
   }
   return matched.number;
@@ -143,12 +168,12 @@ export function downloadIssueArtifactText({
       `issue-artifact-ref (${targetRepo}) must target the current repository (${currentRepository})`,
     );
   }
-  const artifactNumber =
-    ref.artifactNumber === null
-      ? ref.artifactName
-        ? resolveIssueArtifactNumberByName({ ref, token, targetRepo, execImpl })
-        : null
-      : ref.artifactNumber;
+  const artifactNumber = resolveTrustedIssueArtifactNumber({
+    ref,
+    token,
+    targetRepo,
+    execImpl,
+  });
   const workDir = mkdtempSync(path.join(tmpdir(), "ad-hoc-artifact-"));
   try {
     const args = ["issue", "artifact", "download", String(ref.issueNumber)];
@@ -192,8 +217,22 @@ function envStr(env, key, fallback = "") {
   return (env[key] ?? fallback).trim();
 }
 
+function parseStrictHoldOption(raw) {
+  if (typeof raw === "boolean") return raw;
+  if (raw === undefined || raw === null || raw === "" || raw === "false") {
+    return false;
+  }
+  if (raw === "true") {
+    return true;
+  }
+  throw new Error(
+    `Invalid hold option: expected true, false, or empty; got ${JSON.stringify(raw)}`,
+  );
+}
+
 function readPrepareParams(env) {
   const defaultTemp = path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-context");
+  const rawHold = envStr(env, "HOLD_INPUT") || resolveOptionField(env, "HOLD", ["hold"]);
   return {
     repository: envStr(env, "GITHUB_REPOSITORY"),
     apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
@@ -201,6 +240,7 @@ function readPrepareParams(env) {
     eventName: env.EVENT_NAME ?? env.GITHUB_EVENT_NAME ?? "",
     capability: envStr(env, "CAPABILITY", "simplify-code"),
     mode: envStr(env, "MODE", "readonly"),
+    hold: parseStrictHoldOption(rawHold),
     baseBranch: envStr(env, "BASE_BRANCH", "main") || "main",
     defaultBranch: envStr(env, "DEFAULT_BRANCH", "main") || "main",
     headSha: envStr(env, "HEAD_SHA") || envStr(env, "GITHUB_SHA"),
@@ -281,6 +321,52 @@ async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUr
   return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
 }
 
+function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
+  const ctx = preliminary.context;
+  const skipReason = `broker-not-configured: mode "${ctx.mode}" requires broker-url and broker-audience to publish a pull request`;
+  const outputs = {
+    "should-run": "false",
+    "can-publish": "false",
+    "skip-reason": skipReason,
+    capability: ctx.capability,
+    mode: ctx.mode,
+    hold: String(ctx.hold),
+    "base-branch": ctx.base_branch,
+    "head-sha": resolvedHeadSha,
+    "target-branch": "",
+    "exclude-paths": JSON.stringify(ctx.exclude_paths),
+    "context-repos": JSON.stringify(ctx.context_repos),
+    "context-repo-ids": "",
+    "context-dir": "",
+    "artifact-name": "",
+  };
+  if (params.githubOutput) {
+    writeGithubOutputs(outputs, params.githubOutput);
+  }
+  return {
+    decision: {
+      ...preliminary,
+      shouldRun: false,
+      skipReason,
+    },
+    outputs,
+  };
+}
+
+function applyExternalContextHold(decision, preliminary) {
+  const baseCtx = decision.context ?? preliminary.context;
+  const hasExternalContext = Boolean(
+    decision.parsedArtifactRef ||
+      baseCtx.context_repos.length > 0 ||
+      baseCtx.prefetch_urls.length > 0,
+  );
+  const effectiveHold = Boolean(baseCtx.hold || (baseCtx.mode === "pr" && hasExternalContext));
+  const ctx = effectiveHold === baseCtx.hold ? baseCtx : { ...baseCtx, hold: effectiveHold };
+  const effectiveDecision =
+    decision.context && ctx !== baseCtx ? { ...decision, context: ctx } : decision;
+  return { ctx, effectiveDecision };
+}
+
 export async function runPrepare({
   env = process.env,
   countOpenPrs = countOpenCapabilityPrs,
@@ -301,6 +387,7 @@ export async function runPrepare({
           "skip-reason": message || "invalid-input",
           capability: params.capability,
           mode: params.mode,
+          hold: String(String(params.hold).trim().toLowerCase() === "true"),
           "base-branch": params.baseBranch,
           "head-sha": params.headSha,
           "target-branch": "",
@@ -325,25 +412,29 @@ export async function runPrepare({
     fallbackSha: params.headSha,
   });
 
-  const openPrCount =
-    preliminary.context.mode === "draft-pr" && params.hasBroker
-      ? await countOpenPrs({
-          apiUrl: params.apiUrl,
-          token: params.token,
-          repository: params.repository,
-          capability: preliminary.context.capability,
-          limit: preliminary.context.max_open_prs,
-        })
-      : 0;
+  const prMode = isAdHocPrMode(preliminary.context.mode);
+  if (prMode && !params.hasBroker) {
+    return failFastMissingBroker({ preliminary, params, resolvedHeadSha });
+  }
+
+  const openPrCount = prMode
+    ? await countOpenPrs({
+        apiUrl: params.apiUrl,
+        token: params.token,
+        repository: params.repository,
+        capability: preliminary.context.capability,
+        limit: preliminary.context.max_open_prs,
+      })
+    : 0;
 
   const decision = prepareAdHocContext({
     ...params,
     headSha: resolvedHeadSha,
     openPrCount,
   });
-  const ctx = decision.context ?? preliminary.context;
+  const { ctx, effectiveDecision } = applyExternalContextHold(decision, preliminary);
   const repoIds =
-    decision.shouldRun && ctx.context_repos.length > 0
+    effectiveDecision.shouldRun && ctx.context_repos.length > 0
       ? await resolveRepoIds({
           apiUrl: params.apiUrl,
           token: params.token,
@@ -353,31 +444,32 @@ export async function runPrepare({
         })
       : [];
   const artifactName = await stageContextFiles({
-    decision,
+    decision: effectiveDecision,
     params,
     fetchIssueArtifact,
     fetchUrl,
   });
-  const canPublish = decision.shouldRun && ctx.mode === "draft-pr" && params.hasBroker;
+  const canPublish = effectiveDecision.shouldRun && prMode && params.hasBroker;
   const outputs = {
-    "should-run": String(decision.shouldRun),
+    "should-run": String(effectiveDecision.shouldRun),
     "can-publish": String(canPublish),
-    "skip-reason": decision.skipReason,
+    "skip-reason": effectiveDecision.skipReason,
     capability: ctx.capability,
     mode: ctx.mode,
+    hold: String(ctx.hold),
     "base-branch": ctx.base_branch,
     "head-sha": ctx.head_sha,
     "target-branch": ctx.target_branch,
     "exclude-paths": JSON.stringify(ctx.exclude_paths),
     "context-repos": JSON.stringify(ctx.context_repos),
     "context-repo-ids": repoIds.join(","),
-    "context-dir": decision.shouldRun ? params.contextDir : "",
+    "context-dir": effectiveDecision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
   };
   if (params.githubOutput) {
     writeGithubOutputs(outputs, params.githubOutput);
   }
-  return { decision, outputs };
+  return { decision: effectiveDecision, outputs };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

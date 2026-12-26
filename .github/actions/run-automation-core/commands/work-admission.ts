@@ -16,6 +16,36 @@ import {
   toStringArray,
 } from "./work-wip-normalize.ts";
 
+function parseSubIssuesSummary(raw: unknown): { total: number; completed: number } | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as { total?: unknown; completed?: unknown };
+  if (typeof rec.total !== "number") return undefined;
+  return {
+    total: rec.total,
+    completed: typeof rec.completed === "number" ? rec.completed : 0,
+  };
+}
+
+function enrichSingleCandidate(
+  base: AdmissionCandidateInput,
+  raw: Record<string, unknown> | undefined,
+): AdmissionCandidateInput {
+  const blockedByIds = toStringArray(raw?.blockedByIds).map((id) => asWorkItemId(id));
+  const targets = toStringArray(raw?.targets);
+  const cooldownUntilIso =
+    typeof raw?.cooldownUntilIso === "string" && raw.cooldownUntilIso.trim() !== ""
+      ? raw.cooldownUntilIso.trim()
+      : undefined;
+  const subIssuesSummary = parseSubIssuesSummary(raw?.subIssuesSummary);
+  return {
+    ...base,
+    ...(blockedByIds.length > 0 ? { blockedByIds } : {}),
+    ...(targets.length > 0 ? { targets } : {}),
+    ...(cooldownUntilIso === undefined ? {} : { cooldownUntilIso }),
+    ...(subIssuesSummary === undefined ? {} : { subIssuesSummary }),
+  };
+}
+
 function enrichCandidates(rawCandidates: unknown): readonly AdmissionCandidateInput[] {
   const baseList = normalizeWipCandidates(rawCandidates);
   if (!Array.isArray(rawCandidates)) return baseList;
@@ -26,21 +56,7 @@ function enrichCandidates(rawCandidates: unknown): readonly AdmissionCandidateIn
     const workItemId = candidateWorkItemId(rec);
     if (workItemId !== undefined) rawById.set(workItemId, rec);
   }
-  return baseList.map((base) => {
-    const raw = rawById.get(base.workItemId);
-    const blockedByIds = toStringArray(raw?.blockedByIds).map((id) => asWorkItemId(id));
-    const targets = toStringArray(raw?.targets);
-    const cooldownUntilIso =
-      typeof raw?.cooldownUntilIso === "string" && raw.cooldownUntilIso.trim() !== ""
-        ? raw.cooldownUntilIso.trim()
-        : undefined;
-    return {
-      ...base,
-      ...(blockedByIds.length > 0 ? { blockedByIds } : {}),
-      ...(targets.length > 0 ? { targets } : {}),
-      ...(cooldownUntilIso === undefined ? {} : { cooldownUntilIso }),
-    };
-  });
+  return baseList.map((base) => enrichSingleCandidate(base, rawById.get(base.workItemId)));
 }
 
 function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {

@@ -1,17 +1,22 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import { evaluateWorkEligibility } from "#automation-core/capabilities/work-admission";
+import { asWorkItemId } from "#automation-core/types";
+
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
-  getCandidateSkipReason,
   parseLatestFailureMarker,
   readIssueField,
   readIssuePriority,
   readIssueSize,
   readIssueState,
   readLabelNames,
+  UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
 import {
+  buildOpenNumberSet,
+  collectIssueDependencies,
   fetchExplicitIssueNode,
   fetchIssueCommentsByRest,
   fetchReadyOpenIssueNodes,
@@ -19,49 +24,21 @@ import {
   isPrivateRepoWithoutReadToken,
   listActiveWork,
   listAllOpenPullRequests,
+  loadQueuePolicyConfig,
   readExplicitIssue,
   readLatestFailure,
+  readOpenSubIssuesCount,
+  readParentIssue,
+  resolveExplicitOpenIssueNumbers,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
-const BLOCKED_BY_PATTERN = /\b(?:blocked\s+by|depends\s+on)\s+#([1-9][0-9]*)\b/giu;
-
-function collectIssueDependencies(body, labels, gqlBlockedByNodes, openIssueNumbers) {
-  const text = String(body || "");
-  const ids = new Set();
-  const openIds = new Set();
-  const closedIds = new Set();
-
-  for (const node of Array.isArray(gqlBlockedByNodes) ? gqlBlockedByNodes : []) {
-    const depNum = Number(node?.number);
-    if (!Number.isSafeInteger(depNum) || depNum <= 0) continue;
-    const id = String(depNum);
-    ids.add(id);
-    if (String(node?.state || "").toUpperCase() === "CLOSED") {
-      closedIds.add(id);
-    } else {
-      openIds.add(id);
-    }
-  }
-
-  for (const match of text.matchAll(BLOCKED_BY_PATTERN)) {
-    const id = match[1];
-    if (!id) continue;
-    ids.add(id);
-    if (closedIds.has(id)) continue;
-    if (openIssueNumbers === null || openIssueNumbers.has(id)) {
-      openIds.add(id);
-    }
-  }
-
-  const hasBlockedLabel = (labels || []).some((l) =>
-    /^(?:blocked|status:blocked)$/iu.test(String(l).trim()),
-  );
-  return {
-    blockedByIds: [...ids],
-    blockedByCount: openIds.size > 0 ? openIds.size : hasBlockedLabel ? 1 : 0,
-  };
-}
+const HARD_SKIP_REASONS = new Set([
+  "size-exceeds-cap",
+  "failure-circuit-breaker",
+  "unread-comments",
+  "parent-has-open-sub-issues",
+]);
 
 function splitCsvOrLines(raw) {
   return String(raw || "")
@@ -70,8 +47,16 @@ function splitCsvOrLines(raw) {
     .filter(Boolean);
 }
 
-function resolveCooldownIso(skipReason, latestFailure, nowMs) {
-  if (!skipReason || !/^in failure cooldown until /u.test(skipReason)) {
+function toEligibilityFailure(latestFailure) {
+  if (!latestFailure) return null;
+  if (latestFailure === UNREAD_COMMENTS) {
+    return { failureClass: "unread-comments", attempt: 0, unreadComments: true };
+  }
+  return latestFailure;
+}
+
+function resolveCooldownIso(eligibility, latestFailure, nowMs) {
+  if (eligibility.reasonCode !== "active-cooldown") {
     return "";
   }
   const nextAfter = String(latestFailure?.nextAfter || "").trim();
@@ -82,33 +67,6 @@ function resolveCooldownIso(skipReason, latestFailure, nowMs) {
   return nextAfter;
 }
 
-async function resolveExplicitOpenIssueNumbers({
-  github,
-  repo,
-  candidateNumbers,
-  gqlBlockedByNodes,
-}) {
-  const known = new Set();
-  const closed = new Set();
-  for (const node of Array.isArray(gqlBlockedByNodes) ? gqlBlockedByNodes : []) {
-    const id = String(node?.number);
-    known.add(id);
-    if (String(node?.state || "").toUpperCase() === "CLOSED") closed.add(id);
-  }
-  const missing = candidateNumbers.filter((id) => !known.has(id)).slice(0, 10);
-  for (const depId of missing) {
-    try {
-      const { data } = await withBoundedRetry(() =>
-        github.rest.issues.get({ ...repo, issue_number: Number(depId) }),
-      );
-      if (Number(data.number) === Number(depId) && readIssueState(data) === "closed") {
-        closed.add(depId);
-      }
-    } catch {}
-  }
-  return new Set(candidateNumbers.filter((id) => !closed.has(id)));
-}
-
 async function fetchExplicitAdmissionCandidate({
   github,
   repo,
@@ -117,7 +75,10 @@ async function fetchExplicitAdmissionCandidate({
   core,
   nowMs,
   trustedList,
+  policyConfig,
 }) {
+  const statusField = policyConfig.statusField;
+  const statusFieldLower = statusField.toLowerCase();
   const res = await withBoundedRetry(() =>
     github.rest.issues.get({ ...repo, issue_number: issueNumber }),
   );
@@ -126,11 +87,15 @@ async function fetchExplicitAdmissionCandidate({
   let workStatus = "";
   let latestFailure;
   let gqlBlockedByNodes = [];
+  let openSubIssuesCount = 0;
+  let parent = null;
   try {
     const node = await fetchExplicitIssueNode(github, repo, issueNumber);
     if (node) {
-      workStatus = readIssueField(node, "work status");
+      workStatus = readIssueField(node, statusFieldLower);
       gqlBlockedByNodes = node.blockedBy?.nodes || [];
+      openSubIssuesCount = readOpenSubIssuesCount(node);
+      parent = readParentIssue(node);
       latestFailure = await readLatestFailure(github, repo, issueNumber, node.comments);
     }
   } catch {
@@ -142,19 +107,6 @@ async function fetchExplicitAdmissionCandidate({
     );
   }
   const size = readIssueSize(issue, labels);
-  const skipReason = isManualDispatch ? "" : getCandidateSkipReason({ size, latestFailure, nowMs });
-  const cooldownUntilIso = resolveCooldownIso(skipReason, latestFailure, nowMs);
-  if (skipReason && !cooldownUntilIso) {
-    core?.info?.(`Skipping explicit work item #${issue.number}: ${skipReason}.`);
-    return [];
-  }
-  if (
-    !isManualDispatch &&
-    workStatus === "agent-ready" &&
-    (await isIssueHeld({ github, repo, core, item: issue, trustedList }))
-  ) {
-    return [];
-  }
   const rawDeps = collectIssueDependencies(issue.body, labels, gqlBlockedByNodes, null);
   const explicitOpenNumbers = await resolveExplicitOpenIssueNumbers({
     github,
@@ -163,6 +115,43 @@ async function fetchExplicitAdmissionCandidate({
     gqlBlockedByNodes,
   });
   const deps = collectIssueDependencies(issue.body, labels, gqlBlockedByNodes, explicitOpenNumbers);
+  const eligibility = evaluateWorkEligibility(
+    {
+      workItemId: asWorkItemId(String(issue.number)),
+      state: readIssueState(issue),
+      priority: readIssuePriority(issue, labels),
+      labels,
+      ...(workStatus ? { workStatus } : {}),
+      ...(size ? { size } : {}),
+      ready: isManualDispatch || workStatus === "agent-ready",
+      explicitManualDispatch: isManualDispatch,
+      blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
+      blockedByCount: deps.blockedByCount,
+      openSubIssuesCount,
+      latestFailure: toEligibilityFailure(latestFailure),
+    },
+    {
+      policy: {
+        ...policyConfig.workAdmission,
+        enabled: true,
+        statusField,
+      },
+      openIds: new Set([...explicitOpenNumbers].map((id) => asWorkItemId(id))),
+      nowMs,
+    },
+  );
+  const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
+  if (!isManualDispatch && HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
+    core?.info?.(`Skipping explicit work item #${issue.number}: ${eligibility.reason}.`);
+    return [];
+  }
+  if (
+    !isManualDispatch &&
+    workStatus === "agent-ready" &&
+    (await isIssueHeld({ github, repo, core, item: issue, trustedList, statusField }))
+  ) {
+    return [];
+  }
   return [
     {
       number: issue.number,
@@ -170,10 +159,13 @@ async function fetchExplicitAdmissionCandidate({
       priority: readIssuePriority(issue, labels),
       labels,
       ...(workStatus ? { workStatus } : {}),
+      ...(size ? { size } : {}),
       ready: isManualDispatch || workStatus === "agent-ready",
       explicitManualDispatch: isManualDispatch,
       blockedByIds: deps.blockedByIds,
       blockedByCount: deps.blockedByCount,
+      openSubIssuesCount,
+      ...(parent ? { parent } : {}),
       ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
     },
   ];
@@ -193,9 +185,13 @@ export async function fetchAdmissionState({
       "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
     );
   }
+  const policyConfig = loadQueuePolicyConfig(env, core);
+  const statusField = policyConfig.statusField;
+  const statusFieldLower = statusField.toLowerCase();
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, context.repo, trustedList);
   const activeWork =
+    typeof github.rest?.actions?.listWorkflowRunsForRepo === "function" ||
     typeof github.rest?.actions?.getWorkflowRun === "function"
       ? await listActiveWork({ github, context, core })
       : [];
@@ -207,25 +203,54 @@ export async function fetchAdmissionState({
   const candidates = [];
   if (explicitIssue === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
-    const openIssueNumbers = new Set(
-      issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
-    );
+    const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
+    const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
     for (const item of issues) {
       if (!item) continue;
-      const workStatus = readIssueField(item, "work status");
+      const workStatus = readIssueField(item, statusFieldLower);
       const labels = readLabelNames(item.labels?.nodes);
       const isMarkedReady = [workStatus, ...labels].some(
         (mark) => mark.trim().toLowerCase() === "agent-ready",
       );
       const size = readIssueSize(item, labels);
+      const openSubIssuesCount = readOpenSubIssuesCount(item);
+      const parent = readParentIssue(item);
       const latestFailure =
-        isMarkedReady && size !== "large"
+        isMarkedReady && size !== "large" && openSubIssuesCount === 0
           ? await readLatestFailure(github, context.repo, item.number, item.comments)
           : parseLatestFailureMarker(item.comments?.nodes);
-      const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
-      const cooldownUntilIso = resolveCooldownIso(skipReason, latestFailure, nowMs);
-      if (skipReason && !cooldownUntilIso) {
-        core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+      const deps = collectIssueDependencies(
+        item.body,
+        labels,
+        item.blockedBy?.nodes,
+        openIssueNumbers,
+      );
+      const eligibility = evaluateWorkEligibility(
+        {
+          workItemId: asWorkItemId(String(item.number)),
+          state: "open",
+          ...(workStatus ? { workStatus } : {}),
+          ...(size ? { size } : {}),
+          priority: readIssuePriority(item, labels),
+          labels,
+          blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
+          blockedByCount: deps.blockedByCount,
+          openSubIssuesCount,
+          latestFailure: toEligibilityFailure(latestFailure),
+        },
+        {
+          policy: {
+            ...policyConfig.workAdmission,
+            enabled: true,
+            statusField,
+          },
+          openIds,
+          nowMs,
+        },
+      );
+      const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
+      if (HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
+        core?.info?.(`Skipping work item #${item.number}: ${eligibility.reason}.`);
         continue;
       }
       if (
@@ -236,24 +261,22 @@ export async function fetchAdmissionState({
           core,
           item,
           trustedList,
+          statusField,
         }))
       ) {
         continue;
       }
-      const deps = collectIssueDependencies(
-        item.body,
-        labels,
-        item.blockedBy?.nodes,
-        openIssueNumbers,
-      );
       candidates.push({
         number: item.number,
         state: "open",
         ...(workStatus ? { workStatus } : {}),
+        ...(size ? { size } : {}),
         priority: readIssuePriority(item, labels),
         labels,
         blockedByIds: deps.blockedByIds,
         blockedByCount: deps.blockedByCount,
+        openSubIssuesCount,
+        ...(parent ? { parent } : {}),
         ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
       });
     }
@@ -267,6 +290,7 @@ export async function fetchAdmissionState({
         core,
         nowMs,
         trustedList,
+        policyConfig,
       })),
     );
   }
@@ -277,6 +301,7 @@ export async function fetchAdmissionState({
     activeWork,
     openPullRequests,
     nowIso: new Date(nowMs).toISOString(),
+    statusField,
     targetsFilter: splitCsvOrLines(env.TARGETS),
     scopeFilter: String(env.SCOPE || "").trim(),
     commandLabel: String(env.COMMAND_LABEL || "").trim(),

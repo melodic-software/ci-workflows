@@ -31,6 +31,25 @@ export function parseDeniedIds(value = "") {
 
 export const isListed = (ids, user) => Number.isInteger(user?.id) && ids.has(user.id);
 
+async function resolveMatchingIssueTrigger({
+  github,
+  repository,
+  event,
+  appLabel,
+  appField,
+  appFieldName,
+  appFieldConfig,
+}) {
+  let effectiveField = appField;
+  if (effectiveField === null && appFieldName !== null && event.action === "field_added") {
+    effectiveField =
+      appFieldConfig === ""
+        ? await resolveAppFieldFromGraphQL(github, repository, appFieldName)
+        : resolveAppFieldFromConfig(appFieldConfig, appFieldName);
+  }
+  return appTrigger(event, appLabel, effectiveField);
+}
+
 async function checkAppLabel({
   github,
   repository,
@@ -45,14 +64,15 @@ async function checkAppLabel({
   runId,
   runAttempt,
 }) {
-  let effectiveField = appField;
-  if (effectiveField === null && appFieldName !== null && event.action === "field_added") {
-    effectiveField =
-      appFieldConfig === ""
-        ? await resolveAppFieldFromGraphQL(github, repository, appFieldName)
-        : resolveAppFieldFromConfig(appFieldConfig, appFieldName);
-  }
-  const trigger = appTrigger(event, appLabel, effectiveField);
+  const trigger = await resolveMatchingIssueTrigger({
+    github,
+    repository,
+    event,
+    appLabel,
+    appField,
+    appFieldName,
+    appFieldConfig,
+  });
   if (trigger === null) {
     throw new Stop("bot-actor");
   }
@@ -156,10 +176,12 @@ export async function evaluateActors({
   ) {
     throw new Stop("untrusted-actor");
   }
+  const hasIssueFilter =
+    parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
   if (
     eventName === "issues" &&
     requireKind === "human" &&
-    (parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null) &&
+    hasIssueFilter &&
     lanesAppId !== null &&
     event.sender?.id === lanesAppId
   ) {
@@ -183,6 +205,27 @@ export async function evaluateActors({
     !(event.sender?.type === "Bot" && isListed(botSenderIds, event.sender))
   ) {
     throw new Stop("untrusted-actor");
+  }
+  if (
+    eventName === "issues" &&
+    hasIssueFilter &&
+    (event.action === "labeled" || event.action === "field_added")
+  ) {
+    const trigger = await resolveMatchingIssueTrigger({
+      github,
+      repository,
+      event,
+      appLabel,
+      appField,
+      appFieldName,
+      appFieldConfig,
+    });
+    if (trigger === null) {
+      throw new Stop("unmatched-trigger");
+    }
+    if (!PR_NUMBER.test(String(event.issue?.number ?? ""))) {
+      throw new Stop("untrusted-actor");
+    }
   }
   const rerunPool =
     String(runAttempt) === "1" && botSenderIds.has(event.sender?.id)

@@ -46,7 +46,7 @@ on:
         description: Resolved positive integer issue number or work item identifier.
         value: ${{ jobs.resolve-config.outputs.issue-number }}
       investigation-command:
-        description: Matched investigation command label (`needs-exploration`, `needs-research`, or empty).
+        description: Matched investigation command label (`needs-exploration`, `needs-research`, `all`, or empty).
         value: ${{ jobs.apply-triage.outputs.investigation-command }}
       investigation-chain-allowed:
         description: '`true` when trusted-actor policy approves emitting the investigation handoff.'
@@ -169,6 +169,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           TARGETS: ${{ steps.opts.outputs.targets }}
           SCOPE: ${{ steps.opts.outputs.scope }}
           COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
@@ -268,7 +269,7 @@ jobs:
       work-admission-admitted: ${{ steps.apply.outputs.work-admission-admitted }}
       investigation-command: ${{ steps.apply.outputs.investigation-command }}
       investigation-chain-allowed: ${{ steps.apply.outputs.investigation-chain-allowed }}
-      should-invoke-investigation: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' && (steps.apply.outputs.investigation-command == 'needs-exploration' || steps.apply.outputs.investigation-command == 'needs-research') }}
+      should-invoke-investigation: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' && (steps.apply.outputs.investigation-command == 'needs-exploration' || steps.apply.outputs.investigation-command == 'needs-research' || steps.apply.outputs.investigation-command == 'all') }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -306,6 +307,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ needs.resolve-config.outputs.issue-number }}
+          AUTOMATION_CONFIG_PATH: ${{ needs.resolve-config.outputs.config-path }}
           ENABLED: ${{ needs.resolve-config.outputs.enabled }}
           ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ needs.resolve-config.outputs.deterministic-feature }}

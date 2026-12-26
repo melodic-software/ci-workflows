@@ -15,7 +15,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { evaluateAdHocResult } from "#automation-core/capabilities/ad-hoc";
+import {
+  evaluateAdHocResult,
+  isAdHocPrMode,
+  parseIssueArtifactRef,
+  renderAdHocPrBody,
+} from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 function findFirstJsonFile(dirOrFile) {
@@ -65,7 +70,7 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
-  if (mode !== "draft-pr" || env.FINAL_REPORT !== "true") return "not-applicable";
+  if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
     const mintSkipped = (env.MINT_SKIP_STATUS ?? "").trim() !== "";
@@ -74,6 +79,26 @@ function resolvePushStatus(env, mode) {
   }
   if (env.PUSH_RESULT === "failure" || env.PUSH_RESULT === "cancelled") return "failed";
   return "not-pushed";
+}
+
+function parseHoldEnv(env) {
+  const raw = (env.HOLD_INPUT || env.HOLD || "").trim().toLowerCase();
+  return raw === "true";
+}
+
+function resolveRelatedIssueRef(env) {
+  const direct = Number.parseInt(String(env.ISSUE_NUMBER ?? "").trim(), 10);
+  if (Number.isInteger(direct) && direct > 0) return `#${direct}`;
+  const refRaw = (env.ISSUE_ARTIFACT_REF ?? "").trim();
+  if (!refRaw) return undefined;
+  const currentRepo = (env.GITHUB_REPOSITORY ?? "").trim();
+  const parsed = parseIssueArtifactRef(refRaw, currentRepo);
+  if (!parsed.ok || !parsed.ref) return undefined;
+  const targetRepo = `${parsed.ref.owner}/${parsed.ref.repo}`;
+  if (currentRepo && targetRepo.toLowerCase() === currentRepo.toLowerCase()) {
+    return `#${parsed.ref.issueNumber}`;
+  }
+  return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
 function githubHeaders(token) {
@@ -95,7 +120,110 @@ async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetc
   return {
     number: String(pulls[0]?.number ?? ""),
     url: String(pulls[0]?.html_url ?? ""),
+    nodeId: String(pulls[0]?.node_id ?? ""),
+    isDraft: Boolean(pulls[0]?.draft),
   };
+}
+
+const MARK_READY_FOR_REVIEW_MUTATION =
+  "mutation($pullRequestId: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $pullRequestId }) { pullRequest { isDraft } } }";
+
+async function markPullRequestReadyForReview({
+  apiUrl,
+  token,
+  nodeId,
+  prNumber,
+  fetchImpl = fetch,
+}) {
+  if (!nodeId) {
+    throw new Error(`Cannot mark PR #${prNumber} ready for review: missing GraphQL node_id`);
+  }
+  const url = `${apiUrl.replace(/\/$/u, "")}/graphql`;
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: githubHeaders(token),
+    body: JSON.stringify({
+      query: MARK_READY_FOR_REVIEW_MUTATION,
+      variables: { pullRequestId: nodeId },
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      `Failed to mark PR #${prNumber} ready for review (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
+  const payload = await response.json();
+  if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
+    const msg = payload.errors.map((e) => e?.message || "GraphQL error").join("; ");
+    throw new Error(`Failed to mark PR #${prNumber} ready for review: ${msg}`);
+  }
+}
+
+function attachPrContext(error, pr) {
+  const wrapped = error instanceof Error ? error : new Error(String(error));
+  wrapped.pr = { number: pr.number, url: pr.url };
+  return wrapped;
+}
+
+async function applyLabelsAndFinalizePr({
+  apiUrl,
+  token,
+  owner,
+  repo,
+  pr,
+  labels,
+  promoteToReady,
+  fetchImpl,
+}) {
+  try {
+    if (labels.length > 0) {
+      await applyPullRequestLabels({
+        apiUrl,
+        token,
+        owner,
+        repo,
+        prNumber: pr.number,
+        labels,
+        fetchImpl,
+      });
+    }
+    if (promoteToReady) {
+      await markPullRequestReadyForReview({
+        apiUrl,
+        token,
+        nodeId: pr.nodeId,
+        prNumber: pr.number,
+        fetchImpl,
+      });
+    }
+  } catch (error) {
+    throw attachPrContext(error, pr);
+  }
+}
+
+async function applyPullRequestLabels({
+  apiUrl,
+  token,
+  owner,
+  repo,
+  prNumber,
+  labels,
+  fetchImpl = fetch,
+}) {
+  if (!prNumber || !Array.isArray(labels) || labels.length === 0) return;
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(String(prNumber))}/labels`;
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers: githubHeaders(token),
+    body: JSON.stringify({ labels }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      `Failed to apply label(s) [${labels.join(", ")}] to PR #${prNumber} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
 }
 
 export async function ensureDraftPullRequest({
@@ -106,12 +234,15 @@ export async function ensureDraftPullRequest({
   body,
   headBranch,
   baseBranch,
+  draft = true,
+  labels = [],
   fetchImpl = fetch,
 }) {
   const [owner = "", repo = ""] = repository.split("/");
   if (!owner || !repo || !token) {
-    throw new Error("Draft PR publication requires repository and scoped token");
+    throw new Error("Pull request publication requires repository and scoped token");
   }
+  const failClosedHoldPromote = !draft && labels.length > 0;
   const existing = await findExistingOpenPr({
     apiUrl,
     token,
@@ -120,7 +251,20 @@ export async function ensureDraftPullRequest({
     headBranch,
     fetchImpl,
   });
-  if (existing?.number) return existing;
+  if (existing?.number) {
+    await applyLabelsAndFinalizePr({
+      apiUrl,
+      token,
+      owner,
+      repo,
+      pr: existing,
+      labels,
+      promoteToReady: failClosedHoldPromote && existing.isDraft,
+      fetchImpl,
+    });
+    return { number: existing.number, url: existing.url };
+  }
+  const createAsDraft = Boolean(draft) || failClosedHoldPromote;
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   const response = await fetchImpl(url, {
     method: "POST",
@@ -130,18 +274,32 @@ export async function ensureDraftPullRequest({
       body,
       head: headBranch,
       base: baseBranch,
-      draft: true,
+      draft: createAsDraft,
     }),
   });
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(`Failed to open draft PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
+    throw new Error(`Failed to open PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
   }
   const created = await response.json();
-  return {
+  const pr = {
     number: String(created.number ?? ""),
     url: String(created.html_url ?? ""),
+    nodeId: String(created.node_id ?? ""),
   };
+  if (pr.number) {
+    await applyLabelsAndFinalizePr({
+      apiUrl,
+      token,
+      owner,
+      repo,
+      pr,
+      labels,
+      promoteToReady: failClosedHoldPromote,
+      fetchImpl,
+    });
+  }
+  return { number: pr.number, url: pr.url };
 }
 
 function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
@@ -159,22 +317,33 @@ function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
   }
 }
 
-async function maybeOpenDraftPr({ env, capability, mode, evaluation, openDraftPr }) {
+async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, openDraftPr }) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
-    mode === "draft-pr" &&
+    isAdHocPrMode(mode) &&
     env.PUSHED === "true" &&
     evaluation.shouldPublishPr;
   if (!shouldOpen) return { number: "", url: "" };
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID ?? "run";
+  const relatedIssueRef = resolveRelatedIssueRef(env);
+  const prBody = renderAdHocPrBody({
+    capability,
+    mode,
+    hold,
+    output: evaluation.output,
+    benchmarkGate: evaluation.benchmarkGate,
+    ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),
+  });
   return openDraftPr({
     apiUrl: (env.GITHUB_API_URL ?? "https://api.github.com").trim(),
     token: (env.GH_TOKEN ?? "").trim(),
     repository: (env.GITHUB_REPOSITORY ?? "").trim(),
     title: `chore(ad-hoc): ${capability} (${runId})`,
-    body: evaluation.reportMarkdown,
+    body: prBody,
     headBranch: (env.TARGET_BRANCH ?? "").trim(),
     baseBranch: (env.BASE_BRANCH ?? "main").trim(),
+    draft: mode === "draft-pr",
+    labels: mode === "pr" && hold ? ["needs-human"] : [],
   });
 }
 
@@ -195,9 +364,43 @@ function buildBaseOutputs(evaluation, reportDir) {
   };
 }
 
+function recordPublishFailure({ reportDir, evaluation, env, error }) {
+  const detail = error instanceof Error ? error.message : String(error);
+  const partialPr = error && typeof error === "object" ? error.pr : null;
+  const partialOutputs = partialPr?.number
+    ? { "pr-number": partialPr.number, "pr-url": partialPr.url || "" }
+    : {};
+  const partialFields = partialPr?.number
+    ? { prNumber: partialPr.number, prUrl: partialPr.url || "" }
+    : {};
+  const failedReason = `PR creation failed: ${detail}`;
+  const failedResult = {
+    ...evaluation.resultJson,
+    outcome: "failed",
+    shouldPublishPr: false,
+    publishBlockedReason: failedReason,
+    ...partialFields,
+  };
+  writeFileSync(path.join(reportDir, "result.json"), `${JSON.stringify(failedResult, null, 2)}\n`);
+  appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
+  if (env.GITHUB_OUTPUT) {
+    writeGithubOutputs(
+      {
+        outcome: "failed",
+        "task-result": "failure",
+        "should-publish": "false",
+        "publish-blocked-reason": failedReason,
+        ...partialOutputs,
+      },
+      env.GITHUB_OUTPUT,
+    );
+  }
+}
+
 export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
+  const hold = parseHoldEnv(env);
   const patchFile = findNonEmptyPatchFile(env.PATCH_PATH ?? "");
   const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
   const reportDir = (
@@ -207,6 +410,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
   const evaluation = evaluateAdHocResult({
     capability,
     mode,
+    hold,
     rawOutput: readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? ""),
     hasNonEmptyPatch: patchFile !== "",
     patchText,
@@ -228,34 +432,12 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       env,
       capability,
       mode,
+      hold,
       evaluation,
       openDraftPr,
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const failedReason = `draft PR creation failed: ${detail}`;
-    const failedResult = {
-      ...evaluation.resultJson,
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason: failedReason,
-    };
-    writeFileSync(
-      path.join(reportDir, "result.json"),
-      `${JSON.stringify(failedResult, null, 2)}\n`,
-    );
-    appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
-    if (env.GITHUB_OUTPUT) {
-      writeGithubOutputs(
-        {
-          outcome: "failed",
-          "task-result": "failure",
-          "should-publish": "false",
-          "publish-blocked-reason": failedReason,
-        },
-        env.GITHUB_OUTPUT,
-      );
-    }
+    recordPublishFailure({ reportDir, evaluation, env, error });
     throw error;
   }
   const outputs = { ...baseOutputs, "pr-number": pr.number, "pr-url": pr.url };
