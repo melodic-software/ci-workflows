@@ -1,0 +1,73 @@
+name: Run Preview Deploy
+description: >-
+  Validate preview deployment inputs, check provider credential readiness
+  (failing soft as skipped-unconfigured when secrets are absent), deploy via
+  capability-registered provider adapters, and upsert sticky PR preview comments.
+
+inputs:
+  operation:
+    description: Operation to execute (`prepare`, `deploy`, or `publish`).
+    required: true
+  github-token:
+    description: GitHub token used for sticky PR preview comment publication.
+    required: false
+    default: ""
+
+outputs:
+  should-deploy:
+    description: "`true` when inputs are valid and provider credentials are present."
+    value: ${{ steps.run.outputs.should-deploy }}
+  outcome:
+    description: Preview deployment outcome (`deployed`, `skipped-unconfigured`, or `failed`).
+    value: ${{ steps.run.outputs.outcome }}
+  provider:
+    description: Validated preview provider slug.
+    value: ${{ steps.run.outputs.provider }}
+  project-name:
+    description: Validated preview project name.
+    value: ${{ steps.run.outputs.project-name }}
+  build-dir:
+    description: Validated relative static build directory path.
+    value: ${{ steps.run.outputs.build-dir }}
+  branch-name:
+    description: Validated preview branch label.
+    value: ${{ steps.run.outputs.branch-name }}
+  commit-sha:
+    description: Validated 40-hex commit SHA.
+    value: ${{ steps.run.outputs.commit-sha }}
+  pr-number:
+    description: Validated positive integer PR number, or empty.
+    value: ${{ steps.run.outputs.pr-number }}
+  preview-url:
+    description: Verified HTTPS preview URL returned by the provider adapter, or empty.
+    value: ${{ steps.run.outputs.preview-url }}
+  deployment-id:
+    description: Provider deployment identifier, or empty.
+    value: ${{ steps.run.outputs.deployment-id }}
+  marker:
+    description: Canonical `<!-- automation-preview:v1 ... -->` HTML marker, or empty.
+    value: ${{ steps.run.outputs.marker }}
+  artifact-dir:
+    description: Directory containing canonical `preview-result.json` artifact payload.
+    value: ${{ steps.run.outputs.artifact-dir }}
+  download-artifact-name:
+    description: Optional prebuilt static-site artifact name parsed from `options-json`.
+    value: ${{ steps.run.outputs.download-artifact-name }}
+  reason:
+    description: Human-readable status or skip reason, or empty.
+    value: ${{ steps.run.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run preview deploy operation
+      id: run
+      shell: bash
+      env:
+        PREVIEW_OPERATION: ${{ inputs.operation }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
