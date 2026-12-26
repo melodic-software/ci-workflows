@@ -91,3 +91,50 @@ test("the step summary is headed by the check it reports", () => {
     /^### Vars registry \(advisory\)\n.*unregistered-var: vars\.UNKNOWN_FLAG/su,
   );
 });
+
+test("allowed-case positive test: enforcing mode passes with zero findings for registered vars", () => {
+  const standards = makeStandards({ [VARS_REGISTRY]: reporting([]) });
+  const summary = path.join(makeTemporaryDirectory("policy-literals-ok-"), "summary.md");
+  const exitCode = main({
+    MODE: "enforcing",
+    STANDARDS_ROOT: standards,
+    TARGET_ROOT: makeTemporaryDirectory("policy-literals-clean-repo-"),
+    GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.equal(exitCode, 0);
+  assert.match(
+    fs.readFileSync(summary, "utf8"),
+    /^### Vars registry \(enforcing\)\n```text\nvars-registry: passed\n```/su,
+  );
+});
+
+test("enforcing mode blocks a planted unknown Actions variable", () => {
+  const standards = makeStandards({
+    [VARS_REGISTRY]: reporting([
+      {
+        file: ".github/workflows/ci.yml",
+        line: 9,
+        rule: "unregistered-var",
+        message: "Unregistered Actions variable `vars.UNKNOWN_NAME`.",
+      },
+    ]),
+  });
+  const exitCode = main({
+    MODE: "enforcing",
+    STANDARDS_ROOT: standards,
+    TARGET_ROOT: makeTemporaryDirectory("policy-literals-bad-repo-"),
+  });
+  assert.equal(exitCode, 1);
+});
+
+test("run-checks.yml and _run-checks-single.yml invoke Check vars registry in enforcing mode", () => {
+  const repoRoot = path.resolve(import.meta.dirname, "../../..");
+  for (const workflow of ["run-checks.yml", "_run-checks-single.yml"]) {
+    const content = fs.readFileSync(path.join(repoRoot, ".github/workflows", workflow), "utf8");
+    assert.match(
+      content,
+      /uses:\s*\$\/\.github\/actions\/check-policy-literals\r?\n\s+with:\r?\n\s+mode:\s*enforcing/u,
+      `${workflow} must run check-policy-literals in enforcing mode`,
+    );
+  }
+});

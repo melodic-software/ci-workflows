@@ -109,10 +109,17 @@ function readTimeoutMs(raw: unknown): number | undefined {
 
 function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
   const isExternal = payload.sandboxMode === "external" || payload.sandbox === false;
+  const checkToolsDir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
+  const readOnlyPaths = [
+    ...new Set([
+      ...toStringArray(payload.readOnlyPaths),
+      ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
+    ]),
+  ];
   return {
     workspaceDir: workingDir,
     allowNetworkHosts: toStringArray(payload.allowNetworkHosts),
-    readOnlyPaths: [],
+    readOnlyPaths,
     mode: isExternal ? "external" : "bwrap",
   };
 }

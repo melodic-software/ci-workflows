@@ -715,6 +715,9 @@ outputs:
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
+  spec-check-tools:
+    description: Batch-prefixed `check-tools` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-check-tools }}
   classifier-stage-config:
     description: Batch-prefixed `stage-config` output for step id `classifier`.
     value: ${{ steps.run.outputs.classifier-stage-config }}

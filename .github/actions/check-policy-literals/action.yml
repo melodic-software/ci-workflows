@@ -1,8 +1,10 @@
 name: Check Policy Literals
 description: >-
-  Report variables that workflows or actions read without a declaration in the
-  registries of melodic-software/standards or `.github/repo-vars.json`, and
-  declared repository variables that nothing reads.
+  Block or report Actions variables that workflows or actions read without a
+  declaration in melodic-software/standards or `.github/repo-vars.json`, and
+  declared repository variables that nothing reads. Enforcing mode blocks so
+  misspelled or undocumented `vars.*` names cannot silently evaluate empty
+  (melodic-software/ci-workflows#2185; standards#1714).
   `check-policy-ratchets` reports banned literals, model versions and magic IDs.
 
 inputs:

@@ -332,6 +332,86 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   }
 });
 
+test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite, and --add-dir while refusing secret root overlaps", () => {
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "check-tools-ro-"));
+  const fakeRunnerRoot = fs.mkdtempSync(path.join(os.tmpdir(), "runner-root-ro-"));
+  try {
+    const prepared = claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          ...isolatedSandbox("bwrap"),
+          readOnlyPaths: [toolsDir],
+        },
+      }),
+      promptText: "Run check tool.",
+      runnerInstallRoot: fakeRunnerRoot,
+    });
+    try {
+      const args = prepared.args ?? [];
+      const settingsIdx = args.indexOf("--settings");
+      const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
+      const realToolsDir = fs.realpathSync(toolsDir);
+      assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realToolsDir]);
+      assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realToolsDir]);
+      assert.ok(settings.permissions?.deny?.includes(`Edit(/${realToolsDir}/**)`));
+      assert.ok(settings.permissions?.deny?.includes(`Write(/${realToolsDir}/**)`));
+      assert.equal(settings.permissions?.blockReadsOutsideWorkingDirectories, true);
+      const addDirIdx = args.indexOf("--add-dir");
+      assert.ok(addDirIdx >= 0);
+      assert.equal(args[addDirIdx + 1], realToolsDir);
+    } finally {
+      prepared.cleanup();
+    }
+
+    for (const forbiddenPath of [fakeRunnerRoot, "/"]) {
+      assert.throws(
+        () =>
+          claude.prepareInvocation({
+            invocation: makeInvocation({
+              blockOutsideReads: true,
+              sandbox: {
+                ...isolatedSandbox("bwrap"),
+                readOnlyPaths: [forbiddenPath],
+              },
+            }),
+            promptText: "Attempt overlap.",
+            runnerInstallRoot: fakeRunnerRoot,
+          }),
+        /READ_ONLY_PATH_OVERLAPS_SECRET_ROOT|refuses readOnlyPath/u,
+      );
+    }
+
+    const runnerWorkToolsDir = path.join(fakeRunnerRoot, "_work", "_temp", "ci-workflows");
+    fs.mkdirSync(runnerWorkToolsDir, { recursive: true });
+    const underRunnerWork = claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          ...isolatedSandbox("bwrap"),
+          readOnlyPaths: [runnerWorkToolsDir],
+        },
+      }),
+      promptText: "Verify self-hosted runner _work/_temp tools dir is allowed.",
+      runnerInstallRoot: fakeRunnerRoot,
+    });
+    try {
+      const args = underRunnerWork.args ?? [];
+      const settingsIdx = args.indexOf("--settings");
+      const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
+      const realWorkTools = fs.realpathSync(runnerWorkToolsDir);
+      assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realWorkTools]);
+      assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realWorkTools]);
+    } finally {
+      underRunnerWork.cleanup();
+    }
+  } finally {
+    fs.rmSync(toolsDir, { recursive: true, force: true });
+    fs.rmSync(fakeRunnerRoot, { recursive: true, force: true });
+  }
+});
+
 test("claude-code strips unsupported top-level if/then/else keywords from --json-schema while keeping schema body", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   const specSchemaPath = path.resolve(

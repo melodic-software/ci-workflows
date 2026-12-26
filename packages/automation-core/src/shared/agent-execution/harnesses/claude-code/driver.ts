@@ -61,6 +61,131 @@ function harnessTempBase(): string | undefined {
   return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
 }
 
+function containsPath(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function pathsOverlap(a: string, b: string): boolean {
+  const normA = path.resolve(a);
+  const normB = path.resolve(b);
+  return containsPath(normA, normB) || containsPath(normB, normA);
+}
+
+function resolveSandboxReadOnlyPaths(
+  candidates: readonly string[],
+  protectedRoots: readonly (string | undefined)[],
+): readonly string[] {
+  const realProtected = protectedRoots
+    .filter((entry): entry is string => entry !== undefined && entry.trim() !== "")
+    .map((entry) => (fs.existsSync(entry) ? fs.realpathSync(entry) : path.resolve(entry)));
+  const resolved: string[] = [];
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (trimmed === "" || !path.isAbsolute(trimmed)) continue;
+    const real = fs.existsSync(trimmed) ? fs.realpathSync(trimmed) : path.resolve(trimmed);
+    if (realProtected.some((secretRoot) => pathsOverlap(real, secretRoot))) {
+      throw new SecurityGuardError(
+        "READ_ONLY_PATH_OVERLAPS_SECRET_ROOT",
+        `claude-code driver refuses readOnlyPath (${real}) overlapping harness or runner secret root`,
+      );
+    }
+    if (fs.existsSync(real) && !resolved.includes(real)) {
+      resolved.push(real);
+    }
+  }
+  return Object.freeze(resolved);
+}
+
+function buildSandboxFilesystemSettings(
+  denyRead: readonly string[],
+  readOnlyPaths: readonly string[],
+): Record<string, unknown> {
+  return {
+    denyRead,
+    ...(readOnlyPaths.length > 0 ? { allowRead: readOnlyPaths, denyWrite: readOnlyPaths } : {}),
+  };
+}
+
+function appendReadOnlyAddDirs(
+  args: string[],
+  blockOutsideReads: boolean | undefined,
+  readOnlyPaths: readonly string[],
+): void {
+  if (!blockOutsideReads) return;
+  for (const dir of readOnlyPaths) {
+    args.push("--add-dir", dir);
+  }
+}
+
+function resolveRunnerRootForDriver(
+  input: PrepareHarnessInput,
+  onActions: boolean,
+): string | undefined {
+  if (input.runnerInstallRoot !== undefined || !onActions) {
+    return input.runnerInstallRoot;
+  }
+  const runnerRoot = findRunnerInstallRoot();
+  const problem = missingRunnerRootProblem(runnerRoot);
+  if (problem !== undefined) {
+    throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `claude-code driver ${problem}`);
+  }
+  if (runnerRoot === undefined && process.platform === "linux") {
+    process.stderr.write(
+      "::warning::claude-code driver found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
+    );
+  }
+  return runnerRoot;
+}
+
+function assertHarnessTempReadBlocked(
+  blockOutsideReads: boolean | undefined,
+  sandboxEnabled: boolean,
+  onActions: boolean,
+  rootDir: string,
+): void {
+  if (blockOutsideReads && sandboxEnabled && onActions && !underReadBlockedRoot(rootDir)) {
+    throw new SecurityGuardError(
+      "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+      `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
+    );
+  }
+}
+
+function readOnlyWriteDenyRules(readOnlyPaths: readonly string[]): readonly string[] {
+  return readOnlyPaths.flatMap((dir) => [`Edit(/${dir}/**)`, `Write(/${dir}/**)`]);
+}
+
+function buildClaudeSettingsDocument(params: {
+  readonly sandboxEnabled: boolean;
+  readonly allowedDomains: readonly string[];
+  readonly denyRead: readonly string[];
+  readonly readOnlyPaths: readonly string[];
+  readonly permissionMode: string | undefined;
+  readonly blockOutsideReads: boolean | undefined;
+}): Record<string, unknown> {
+  return {
+    disableAllHooks: true,
+    cleanupPeriodDays: 1,
+    ...(params.sandboxEnabled
+      ? {
+          sandbox: {
+            enabled: true,
+            allowUnsandboxedCommands: false,
+            failIfUnavailable: true,
+            network: { allowedDomains: params.allowedDomains },
+            filesystem: buildSandboxFilesystemSettings(params.denyRead, params.readOnlyPaths),
+          },
+        }
+      : {}),
+    permissions: {
+      defaultMode: params.permissionMode ?? "acceptEdits",
+      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDenyRules(params.readOnlyPaths)],
+      ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
+    },
+  };
+}
+
 function sanitizeClaudeOutputSchema(
   schema: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
@@ -125,32 +250,15 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     }
 
     const onActions = process.env.GITHUB_ACTIONS === "true";
-    let runnerRoot = input.runnerInstallRoot;
-    if (runnerRoot === undefined && onActions) {
-      runnerRoot = findRunnerInstallRoot();
-      const problem = missingRunnerRootProblem(runnerRoot);
-      if (problem !== undefined) {
-        throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `claude-code driver ${problem}`);
-      }
-      if (runnerRoot === undefined && process.platform === "linux") {
-        process.stderr.write(
-          "::warning::claude-code driver found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
-        );
-      }
-    }
+    const runnerRoot = resolveRunnerRootForDriver(input, onActions);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
     try {
-      if (
-        invocation.blockOutsideReads &&
-        sandboxEnabled &&
-        onActions &&
-        !underReadBlockedRoot(layout.rootDir)
-      ) {
-        throw new SecurityGuardError(
-          "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
-          `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${layout.rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
-        );
-      }
+      assertHarnessTempReadBlocked(
+        invocation.blockOutsideReads,
+        sandboxEnabled,
+        onActions,
+        layout.rootDir,
+      );
       const stage = invocation.stage ?? "execution";
       const subset = buildHarnessManifestSubset({
         harness: "claude-code",
@@ -176,6 +284,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
+      const readOnlyPaths = resolveSandboxReadOnlyPaths(invocation.sandbox.readOnlyPaths, [
+        harnessRoot,
+        ...runnerRootDenyRead(runnerRoot),
+      ]);
       const denyRead = [
         ...[manifestPath, settingsRelativePath, mcpConfigPath]
           .filter((file): file is string => file !== undefined)
@@ -190,28 +302,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const settingsPath = layout.writeFile(
         settingsRelativePath,
         JSON.stringify(
-          {
-            disableAllHooks: true,
-            cleanupPeriodDays: 1,
-            ...(sandboxEnabled
-              ? {
-                  sandbox: {
-                    enabled: true,
-                    allowUnsandboxedCommands: false,
-                    failIfUnavailable: true,
-                    network: { allowedDomains },
-                    filesystem: { denyRead },
-                  },
-                }
-              : {}),
-            permissions: {
-              defaultMode: invocation.permissionMode ?? "acceptEdits",
-              deny: readDenyRules(denyRead),
-              ...(invocation.blockOutsideReads
-                ? { blockReadsOutsideWorkingDirectories: true }
-                : {}),
-            },
-          },
+          buildClaudeSettingsDocument({
+            sandboxEnabled,
+            allowedDomains,
+            denyRead,
+            readOnlyPaths,
+            permissionMode: invocation.permissionMode,
+            blockOutsideReads: invocation.blockOutsideReads,
+          }),
           null,
           2,
         ),
@@ -233,6 +331,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "--permission-prompts",
         "none",
       ];
+      appendReadOnlyAddDirs(args, invocation.blockOutsideReads, readOnlyPaths);
       if (mcpConfigPath !== undefined) {
         args.push("--mcp-config", mcpConfigPath);
       }

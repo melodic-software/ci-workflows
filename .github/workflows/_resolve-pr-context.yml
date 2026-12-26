@@ -160,6 +160,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-max-turns }}
       spec-prompt:
         value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
+      spec-check-tools:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-check-tools }}
       stage:
         value: ${{ jobs.resolve-pr-context.outputs.stage }}
       role:
@@ -266,6 +268,7 @@ jobs:
       spec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.spec-effort }}
       spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
       spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
+      spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
