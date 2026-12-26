@@ -1,6 +1,7 @@
 import {
   type AgentCredential,
   type AuthMode,
+  type HarnessId,
   type ProviderId,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
@@ -12,11 +13,12 @@ import {
 
 export interface ProviderMetadata {
   readonly id: ProviderId;
-  readonly defaultHarness: "claude-code";
+  readonly defaultHarness: HarnessId;
   readonly defaultAuthMode: AuthMode;
   readonly defaultEnvVar: string;
   readonly meteredEnvVar: string;
   readonly supportsFallbackCredential: boolean;
+  readonly oauthCredentialFormat: "token" | "json-document";
 }
 
 const ANTHROPIC: ProviderMetadata = Object.freeze({
@@ -26,20 +28,39 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   meteredEnvVar: "ANTHROPIC_API_KEY",
   supportsFallbackCredential: true,
+  oauthCredentialFormat: "token",
 });
 
+const OPENAI: ProviderMetadata = Object.freeze({
+  id: "openai",
+  defaultHarness: "codex",
+  defaultAuthMode: "oauth-secret",
+  defaultEnvVar: "CODEX_AUTH_JSON",
+  meteredEnvVar: "OPENAI_API_KEY",
+  supportsFallbackCredential: false,
+  oauthCredentialFormat: "json-document",
+});
+
+const PROVIDER_METADATA_BY_ALIAS: ReadonlyMap<string, ProviderMetadata> = new Map<
+  string,
+  ProviderMetadata
+>([
+  ["anthropic", ANTHROPIC],
+  ["claude", ANTHROPIC],
+  ["claude-code", ANTHROPIC],
+  ["openai", OPENAI],
+  ["codex", OPENAI],
+]);
+
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
-  switch (providerOrHarness.trim().toLowerCase()) {
-    case "anthropic":
-    case "claude":
-    case "claude-code":
-      return ANTHROPIC;
-    default:
-      throw new SecurityGuardError(
-        "UNKNOWN_PROVIDER",
-        `unknown agent provider "${providerOrHarness}"`,
-      );
+  const metadata = PROVIDER_METADATA_BY_ALIAS.get(providerOrHarness.trim().toLowerCase());
+  if (metadata === undefined) {
+    throw new SecurityGuardError(
+      "UNKNOWN_PROVIDER",
+      `unknown agent provider "${providerOrHarness}"`,
+    );
   }
+  return metadata;
 }
 
 export function providerSupportsFallbackCredential(providerOrHarness: string): boolean {
@@ -94,11 +115,14 @@ export async function resolveRunnerCredentialValue(params: {
   readonly oidcToken?: string | undefined;
   readonly executor?: SecretCommandExecutor | undefined;
 }): Promise<AgentCredential> {
+  const meta = getProviderMetadata(params.provider);
   const binding = resolveProviderCredentialBinding({
     provider: params.provider,
     authMode: params.authMode,
     envMapping: params.envMapping,
   });
+  const preserveJsonDocument =
+    binding.authMode === "oauth-secret" && meta.oauthCredentialFormat === "json-document";
   const secretProvider = params.secretProvider ?? "env";
   if (secretProvider === "env") {
     const raw = (params.env ?? process.env)[binding.envVar] ?? "";
@@ -107,6 +131,7 @@ export async function resolveRunnerCredentialValue(params: {
       authMode: binding.authMode,
       envVar: binding.envVar,
       secretName: binding.secretName,
+      preserveJsonDocument,
     });
   }
   return resolveSecretCredential({
@@ -114,6 +139,7 @@ export async function resolveRunnerCredentialValue(params: {
     authMode: binding.authMode,
     envVar: binding.envVar,
     secretName: binding.secretName,
+    preserveJsonDocument,
     env: params.env,
     command: params.command,
     brokerUrl: params.brokerUrl,

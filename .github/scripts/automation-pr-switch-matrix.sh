@@ -14,6 +14,7 @@ fi
 prov_off() {
   case "${1:-}" in
     claude | anthropic | claude-code) REPLY="${ANTHROPIC_OFF:-false}" ;;
+    openai | codex) REPLY="${OPENAI_OFF:-false}" ;;
     *) REPLY="false" ;;
   esac
 }

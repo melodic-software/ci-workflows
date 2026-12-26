@@ -50,6 +50,28 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   assert.match(outRepoUnset, /"automationOff":true/);
 });
 
+test("automation-pr-switch-matrix.sh honors OPENAI_OFF for openai/codex stages without masking unknown providers as breaker skips", () => {
+  const out = runSwitchMatrix({
+    REPO_ON: "true",
+    OPENAI_OFF: "true",
+    CODE_PROV: "openai",
+    SEC_PROV: "codex",
+    SPEC_PROV: "anthropic",
+  });
+  assert.match(out, /code-claude-disabled=true/);
+  assert.match(out, /sec-claude-disabled=true/);
+  assert.match(out, /spec-claude-disabled=false/);
+
+  const unknownOut = runSwitchMatrix({
+    REPO_ON: "true",
+    CODE_PROV: "gemini-cli",
+    SEC_PROV: "anthropic",
+    SPEC_PROV: "anthropic",
+  });
+  assert.match(unknownOut, /code-claude-disabled=false/);
+  assert.match(unknownOut, /sec-claude-disabled=false/);
+});
+
 function readyIssue(number, labels = []) {
   return {
     number,

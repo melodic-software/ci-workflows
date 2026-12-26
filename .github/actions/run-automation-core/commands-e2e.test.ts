@@ -115,10 +115,113 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       command: "resolve-config",
       workspaceDir: process.cwd(),
       stage: "code-review",
-      payload: { provider: "codex" },
+      payload: { provider: "gemini-cli" },
     }),
-    /unknown agent provider "codex"/u,
+    /unknown agent provider "gemini-cli"/u,
   );
+
+  await assert.rejects(
+    executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      payload: { provider: "codex", model: "gpt-5.4" },
+    }),
+    /not enabled in execution\.harnesses/u,
+  );
+
+  const codexOptInDir = makeTempDir("resolve-config-codex-opt-in-");
+  try {
+    writeFileSync(
+      path.join(codexOptInDir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        execution: {
+          harnesses: ["claude-code", "codex"],
+          stages: {
+            "code-review": { provider: "anthropic" },
+            "security-review": { enabled: false, harness: "codex" },
+            "spec-verify": { provider: "anthropic", harness: "codex" },
+            "work-implementation": { harness: "codex", model: "gpt-5.4" },
+          },
+        },
+      }),
+      "utf8",
+    );
+    const resolvedCodex = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "code-review",
+      payload: { provider: "codex", model: "gpt-5.4" },
+    });
+    assert.equal(resolvedCodex.outputs.provider, "openai");
+    assert.equal(resolvedCodex.outputs.harness, "codex");
+    assert.equal(resolvedCodex.outputs["provider-credential-env"], "CODEX_AUTH_JSON");
+    assert.equal(resolvedCodex.outputs.model, "gpt-5.4");
+
+    const harnessOverride = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "code-review",
+      payload: { harness: "codex", model: "gpt-5.4" },
+    });
+    assert.equal(harnessOverride.outputs.provider, "openai");
+    assert.equal(harnessOverride.outputs.harness, "codex");
+    assert.equal(harnessOverride.outputs["provider-credential-env"], "CODEX_AUTH_JSON");
+
+    const sameHarnessOverride = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "work-implementation",
+      payload: { harness: "codex" },
+    });
+    assert.equal(sameHarnessOverride.outputs.harness, "codex");
+    assert.equal(sameHarnessOverride.outputs.model, "gpt-5.4");
+
+    const disabledCodex = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: codexOptInDir,
+      stage: "security-review",
+    });
+    assert.equal(disabledCodex.outputs["stage-enabled"], "false");
+    assert.equal(disabledCodex.outputs.harness, "codex");
+    assert.equal(disabledCodex.outputs.model, "");
+
+    const telemetryDir = makeTempDir("resolve-config-codex-default-");
+    try {
+      writeFileSync(
+        path.join(telemetryDir, "automation.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          execution: { defaultHarness: "codex", harnesses: ["claude-code", "codex"] },
+        }),
+        "utf8",
+      );
+      const telemetryCfg = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: telemetryDir,
+        stage: "telemetry-analysis",
+      });
+      assert.equal(telemetryCfg.outputs.harness, "codex");
+      assert.equal(telemetryCfg.outputs.model, "");
+    } finally {
+      rmSync(telemetryDir, { recursive: true, force: true });
+    }
+
+    for (const command of ["resolve-config", "resolve-adapter"] as const) {
+      await assert.rejects(
+        executeCommandAsync({
+          command,
+          workspaceDir: codexOptInDir,
+          stage: "spec-verify",
+        }),
+        /does not match harness "codex"/u,
+        command,
+      );
+    }
+  } finally {
+    rmSync(codexOptInDir, { recursive: true, force: true });
+  }
 
   const aliasDir = makeTempDir("resolve-config-aliases-");
   try {

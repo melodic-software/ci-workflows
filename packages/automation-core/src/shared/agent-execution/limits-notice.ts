@@ -49,6 +49,7 @@ export function buildStageDiscloseLimits(params: {
   readonly timeoutMs?: number | undefined;
   readonly startedAtMs?: number | undefined;
   readonly notice?: string | undefined;
+  readonly maxTurns?: boolean | undefined;
 }): DiscloseLimitsConfig {
   const baseStartMs =
     typeof params.startedAtMs === "number" && Number.isFinite(params.startedAtMs)
@@ -59,7 +60,7 @@ export function buildStageDiscloseLimits(params: {
       ? params.notice.trim()
       : getStagePacingNotice(params.stage);
   return Object.freeze({
-    maxTurns: true,
+    maxTurns: params.maxTurns ?? true,
     ...timeoutFields(params.timeoutMs, baseStartMs),
     notice,
   });

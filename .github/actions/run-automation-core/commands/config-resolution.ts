@@ -1,0 +1,261 @@
+import process from "node:process";
+
+import { getProviderMetadata, type ProviderMetadata } from "#automation-core/agent-execution";
+import { DEFAULT_STAGE_INCREMENTAL_CONFIG, resolveTierForAdapter } from "#automation-core/config";
+import {
+  EFFORT_LEVELS,
+  type HarnessId,
+  type ResolvedAutomationConfig,
+  SecurityGuardError,
+  type StageExecutionConfig,
+} from "#automation-core/types";
+
+import { nonBlankString } from "./payload.ts";
+import { type DEFAULT_STAGE_ROUTING, MODEL_BY_LEVEL } from "./shared.ts";
+
+const effortRank = (effort: string): number => (EFFORT_LEVELS as readonly string[]).indexOf(effort);
+
+function resolveEffectiveEffort(
+  baseEffort: string,
+  escalationEffort: string,
+  escalateOn: readonly string[],
+  payload: Readonly<Record<string, unknown>>,
+): string {
+  if (!escalationEffort || escalateOn.length === 0) return baseEffort;
+  const triggered =
+    (typeof payload.escalate === "boolean" && payload.escalate) ||
+    (typeof payload.failureReason === "string" && escalateOn.includes(payload.failureReason)) ||
+    (typeof payload.escalationReason === "string" && escalateOn.includes(payload.escalationReason));
+  if (!triggered) return baseEffort;
+  return effortRank(escalationEffort) > effortRank(baseEffort) ? escalationEffort : baseEffort;
+}
+
+interface ResolvedStageProviderHarness {
+  readonly providerMeta: ProviderMetadata;
+  readonly harness: HarnessId;
+  readonly overridden: boolean;
+}
+
+function resolveStageHarnessFromStageConfig(
+  config: ResolvedAutomationConfig,
+  stageExec: StageExecutionConfig | undefined,
+): HarnessId {
+  if (stageExec?.harness !== undefined) {
+    return stageExec.harness;
+  }
+  if (stageExec?.provider !== undefined) {
+    return getProviderMetadata(stageExec.provider).defaultHarness;
+  }
+  return config.execution.defaultHarness;
+}
+
+export function resolveStageProviderAndHarness(params: {
+  readonly config: ResolvedAutomationConfig;
+  readonly stageExec: StageExecutionConfig | undefined;
+  readonly canonicalStage: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}): ResolvedStageProviderHarness {
+  const overrideProvider =
+    nonBlankString(params.payload.provider)?.trim() ??
+    (process.env.AUTOMATION_PROVIDER ?? "").trim();
+  const overrideHarness =
+    nonBlankString(params.payload.harness)?.trim() ?? (process.env.AUTOMATION_HARNESS ?? "").trim();
+  const fallbackHarness = resolveStageHarnessFromStageConfig(params.config, params.stageExec);
+  const rawProvider =
+    overrideProvider ||
+    (overrideHarness === ""
+      ? (params.stageExec?.provider ?? getProviderMetadata(fallbackHarness).id)
+      : getProviderMetadata(overrideHarness).id);
+  const providerMeta = getProviderMetadata(rawProvider);
+  const harness: HarnessId =
+    overrideHarness === ""
+      ? overrideProvider === ""
+        ? fallbackHarness
+        : providerMeta.defaultHarness
+      : getProviderMetadata(overrideHarness).defaultHarness;
+  const harnessProviderId = getProviderMetadata(harness).id;
+  if (harnessProviderId !== providerMeta.id) {
+    throw new SecurityGuardError(
+      "PROVIDER_HARNESS_MISMATCH",
+      `provider "${rawProvider}" (${providerMeta.id}) does not match harness "${harness}" (${harnessProviderId})`,
+    );
+  }
+  if (!params.config.execution.harnesses.includes(harness)) {
+    throw new SecurityGuardError(
+      "HARNESS_NOT_PERMITTED",
+      `harness "${harness}" is not enabled in execution.harnesses for stage "${params.canonicalStage}"`,
+    );
+  }
+  return {
+    providerMeta,
+    harness,
+    overridden: harness !== fallbackHarness,
+  };
+}
+
+export function resolveStageModel(params: {
+  readonly enabled: boolean;
+  readonly harness: HarnessId;
+  readonly overridden: boolean;
+  readonly stageExec: StageExecutionConfig | undefined;
+  readonly defaultTier: keyof typeof MODEL_BY_LEVEL;
+  readonly payload: Readonly<Record<string, unknown>>;
+}): string {
+  const requestedTier = params.stageExec?.profile?.capabilityTier ?? params.defaultTier;
+  const effectiveTier = resolveTierForAdapter(requestedTier, params.defaultTier);
+  const preserveStageModel = !params.overridden && params.stageExec?.model !== undefined;
+  const explicitModel =
+    nonBlankString(params.payload.model)?.trim() ??
+    (preserveStageModel ? params.stageExec?.model : undefined);
+  if (params.harness !== "claude-code") {
+    return explicitModel ?? "";
+  }
+  return explicitModel ?? MODEL_BY_LEVEL[effectiveTier];
+}
+
+export function isStageConfigured(
+  canonicalStage: string,
+  stageExec: StageExecutionConfig | undefined,
+  stagePolicyEnabled: boolean | undefined,
+  nestedClassifier: { readonly enabled: boolean; readonly mode: string } | undefined,
+): boolean {
+  const configuredBase = stageExec?.enabled ?? stagePolicyEnabled ?? canonicalStage === "";
+  if (!configuredBase) return false;
+  return (
+    nestedClassifier === undefined || (nestedClassifier.enabled && nestedClassifier.mode !== "off")
+  );
+}
+
+export function resolveStageRuntimeSettings(params: {
+  readonly config: ResolvedAutomationConfig;
+  readonly canonicalStage: string;
+  readonly stagePolicy: ResolvedAutomationConfig["stages"][string] | undefined;
+  readonly stageExec: StageExecutionConfig | undefined;
+  readonly nestedClassifier: { readonly mode: string } | undefined;
+  readonly defaults: (typeof DEFAULT_STAGE_ROUTING)[string] | undefined;
+  readonly payload: Readonly<Record<string, unknown>>;
+}) {
+  const escalateOn = params.stageExec?.escalateOn ?? params.defaults?.escalateOn ?? [];
+  const escalationEffort =
+    params.stageExec?.escalationEffort ?? params.defaults?.escalationEffort ?? "";
+  return {
+    escalateOn,
+    escalationEffort,
+    effort: resolveEffectiveEffort(
+      params.stageExec?.effort ?? params.defaults?.effort ?? "medium",
+      escalationEffort,
+      escalateOn,
+      params.payload,
+    ),
+    maxTurns: params.stageExec?.maxTurns ?? params.defaults?.maxTurns ?? 25,
+    prompt: params.stageExec?.prompt ?? params.defaults?.prompt ?? "",
+    prePushSimplify:
+      params.stageExec?.prePushSimplify ??
+      (params.canonicalStage === "work-implementation" &&
+        params.config.simplification.trigger === "pre-review"),
+    activeAuthorCooldownMinutes:
+      params.stageExec?.activeAuthorCooldownMinutes ??
+      params.stagePolicy?.activeAuthorCooldownMinutes,
+    incrementalConfig:
+      params.stageExec?.incremental ??
+      params.stagePolicy?.incremental ??
+      DEFAULT_STAGE_INCREMENTAL_CONFIG,
+    effectiveMode:
+      params.nestedClassifier?.mode ?? params.stageExec?.mode ?? params.stagePolicy?.mode ?? "",
+  };
+}
+
+export function buildResolvedConfigOutputs(params: {
+  readonly config: ResolvedAutomationConfig;
+  readonly canonicalStage: string;
+  readonly enabled: boolean;
+  readonly breaker: string | undefined;
+  readonly effectiveMode: string;
+  readonly providerMeta: ProviderMetadata;
+  readonly harness: HarnessId;
+  readonly model: string;
+  readonly effort: string;
+  readonly escalationEffort: string;
+  readonly escalateOn: readonly string[];
+  readonly maxTurns: number;
+  readonly prompt: string;
+  readonly incrementalConfig: unknown;
+  readonly prePushSimplify: boolean;
+  readonly activeAuthorCooldownMinutes: number | undefined;
+  readonly nestedClassifier:
+    | {
+        readonly confidenceThreshold: number;
+        readonly allowScopeDeltaCarryForward: boolean;
+      }
+    | undefined;
+}): Record<string, string> {
+  const resolvedStageConfig = {
+    stage: params.canonicalStage,
+    enabled: params.enabled,
+    mode: params.effectiveMode,
+    provider: params.providerMeta.id,
+    harness: params.harness,
+    model: params.model,
+    effort: params.effort,
+    escalationEffort: params.escalationEffort,
+    escalateOn: params.escalateOn,
+    maxTurns: params.maxTurns,
+    prompt: params.prompt,
+    incremental: params.incrementalConfig,
+    ...(params.nestedClassifier === undefined
+      ? {}
+      : {
+          confidenceThreshold: params.nestedClassifier.confidenceThreshold,
+          allowScopeDeltaCarryForward: params.nestedClassifier.allowScopeDeltaCarryForward,
+        }),
+    ...(params.activeAuthorCooldownMinutes === undefined
+      ? {}
+      : { activeAuthorCooldownMinutes: params.activeAuthorCooldownMinutes }),
+  };
+
+  return {
+    "result-json": JSON.stringify(params.config),
+    "stage-enabled": String(params.enabled),
+    "stage-mode": params.effectiveMode,
+    provider: params.providerMeta.id,
+    harness: params.harness,
+    "provider-credential-env": params.providerMeta.defaultEnvVar,
+    model: params.model,
+    effort: params.effort,
+    "escalation-effort": params.escalationEffort,
+    "escalate-on": JSON.stringify(params.escalateOn),
+    "max-turns": String(params.maxTurns),
+    prompt: params.prompt,
+    "incremental-config": JSON.stringify(params.incrementalConfig),
+    "stage-config": JSON.stringify(resolvedStageConfig),
+    "pre-push-simplify": String(params.prePushSimplify),
+    "inline-refine-enabled": String(params.config.implementation.inlineRefine.enabled),
+    "pipeline-execution-mode": params.config.pipeline.executionMode,
+    "pipeline-stage-order": JSON.stringify(params.config.pipeline.stageOrder),
+    "investigation-enabled": String(
+      params.config.investigation.enabled && params.breaker === undefined,
+    ),
+    "investigation-branch-prefix": params.config.investigation.branchPrefix,
+    "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),
+    "discovery-strict-clean-room": String(params.config.discovery.strictCleanRoom),
+    "simplify-trigger": params.config.simplification.trigger,
+    "simplify-every-merges": String(params.config.simplification.everyMerges),
+    "simplify-interval-hours": String(params.config.simplification.intervalHours),
+    "work-admission-enabled": String(params.config.workAdmission.enabled),
+    "work-admission-low-water": String(params.config.workAdmission.lowWater),
+    "work-admission-high-water": String(params.config.workAdmission.highWater),
+    "work-admission-bypass-tags": JSON.stringify(params.config.workAdmission.bypassTags),
+    "work-admission-scope-memory-paths": JSON.stringify(
+      params.config.workAdmission.scopeMemoryPaths,
+    ),
+    "telemetry-otel": String(params.config.telemetry.otel),
+    "telemetry-sink": params.config.telemetry.sink,
+    "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
+    "check-tools": JSON.stringify(params.config.checks.tools),
+    "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
+    "active-author-cooldown-minutes":
+      params.activeAuthorCooldownMinutes === undefined
+        ? ""
+        : String(params.activeAuthorCooldownMinutes),
+  };
+}

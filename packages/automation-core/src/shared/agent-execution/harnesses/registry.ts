@@ -7,22 +7,27 @@ import {
 
 import { getProviderMetadata } from "../provider-catalog.ts";
 import { claudeCodeDriver } from "./claude-code/driver.ts";
+import { codexDriver } from "./codex/driver.ts";
 import type { HarnessDriver } from "./types.ts";
 
 export interface HarnessRegistry {
+  readonly defaultHarnessId: HarnessId;
   getDriver(harnessOrProvider: string): HarnessDriver;
   hasDriver(harnessOrProvider: string): boolean;
   listDrivers(): readonly HarnessDriver[];
 }
 
-export const HARNESS_DRIVERS = Object.freeze({
+export const HARNESS_DRIVERS: Readonly<Record<HarnessId, HarnessDriver>> = Object.freeze({
   "claude-code": claudeCodeDriver,
+  codex: codexDriver,
 });
 
 export function createHarnessRegistry(
   drivers: Readonly<Record<string, HarnessDriver>> = HARNESS_DRIVERS,
+  defaultHarnessId?: HarnessId,
 ): HarnessRegistry {
   const byKey = new Map<string, HarnessDriver>();
+  let firstHarnessId: HarnessId | undefined;
   for (const [key, driver] of Object.entries(drivers)) {
     const normalizedKey = key.trim().toLowerCase();
     const normalizedDriverId = driver.id.trim().toLowerCase();
@@ -33,7 +38,9 @@ export function createHarnessRegistry(
       );
     }
     byKey.set(normalizedKey, driver);
+    firstHarnessId ??= driver.id;
   }
+  const resolvedDefaultHarnessId = defaultHarnessId ?? firstHarnessId ?? "claude-code";
 
   const resolveKey = (harnessOrProvider: string): HarnessDriver | undefined => {
     const normalized = harnessOrProvider.trim().toLowerCase();
@@ -53,6 +60,7 @@ export function createHarnessRegistry(
   };
 
   return Object.freeze({
+    defaultHarnessId: resolvedDefaultHarnessId,
     getDriver(harnessOrProvider: string): HarnessDriver {
       const driver = resolveKey(harnessOrProvider);
       if (driver === undefined) {
@@ -102,9 +110,17 @@ export function resolveStageAdapterConfig(params: {
     );
   }
   const provider = stageConfig?.provider ?? getProviderMetadata(harness).id;
+  const canonicalProvider = getProviderMetadata(provider).id;
+  const harnessProvider = getProviderMetadata(harness).id;
+  if (canonicalProvider !== harnessProvider) {
+    throw new SecurityGuardError(
+      "PROVIDER_HARNESS_MISMATCH",
+      `provider "${provider}" (${canonicalProvider}) does not match harness "${harness}" (${harnessProvider}) for stage "${params.stage}"`,
+    );
+  }
   return Object.freeze({
     harness,
-    provider,
+    provider: canonicalProvider,
     ...(stageConfig?.model === undefined ? {} : { model: stageConfig.model }),
     ...(stageConfig?.effort === undefined ? {} : { effort: stageConfig.effort }),
     ...(stageConfig?.maxTurns === undefined ? {} : { maxTurns: stageConfig.maxTurns }),

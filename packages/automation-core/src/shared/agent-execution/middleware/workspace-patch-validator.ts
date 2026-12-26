@@ -9,7 +9,7 @@ import {
   locateRepository,
   withIsolatedGit,
 } from "../isolated-git.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { holdsCredential, writeIsolatedOutputFile } from "../security.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 // Without it git runs `git status` in every submodule, under the submodule's own configuration. `git add` has no such
@@ -171,6 +171,28 @@ async function readPatch(git: GitRunner): Promise<string> {
   return (await git(["diff", SKIP_SUBMODULE_STATUS, "HEAD"])).stdout;
 }
 
+async function exportValidatedPatch(ctx: ExecutionContext, withGit: WithGit): Promise<void> {
+  if (ctx.exportPatchOnSuccess === false) {
+    return;
+  }
+  const patch = await withGit("head", readPatch);
+  if (patch.trim() === "") {
+    return;
+  }
+  if (holdsCredential(patch, ctx.secretsToScrub)) {
+    ctx.workspaceViolations.push(
+      "Exported workspace patch contained a collected credential value; patch withheld",
+    );
+    return;
+  }
+  ctx.patchPath = writeIsolatedOutputFile(
+    ctx.outputDir,
+    path.join(ctx.outputDir, "changes.patch"),
+    patch,
+    0o600,
+  );
+}
+
 export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next) => {
   const { workingDir } = ctx.invocation;
   const repository = fs.existsSync(path.join(workingDir, ".git"))
@@ -209,15 +231,5 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     return;
   }
 
-  if (ctx.exportPatchOnSuccess !== false) {
-    const patch = await withGit("head", readPatch);
-    if (patch.trim() !== "") {
-      ctx.patchPath = writeIsolatedOutputFile(
-        ctx.outputDir,
-        path.join(ctx.outputDir, "changes.patch"),
-        patch,
-        0o600,
-      );
-    }
-  }
+  await exportValidatedPatch(ctx, withGit);
 };

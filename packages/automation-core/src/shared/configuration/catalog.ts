@@ -30,10 +30,12 @@ export function higherEffort(
 
 export const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
 };
 
 export const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>> = {
   "claude-code": "anthropic",
+  codex: "openai",
 };
 
 export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(

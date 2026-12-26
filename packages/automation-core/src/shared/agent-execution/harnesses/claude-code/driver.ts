@@ -8,8 +8,15 @@ import {
   resolveToolsForHarness,
   toolBaseName,
 } from "../../capabilities.ts";
+import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { handleClaudeEvent } from "../../stream-claude.ts";
+import { parseAgentStream } from "../../stream-parser.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
-import { buildIsolatedDriverEnv, createIsolatedHomeLayout } from "../isolated-home.ts";
+import {
+  buildIsolatedDriverEnv,
+  createIsolatedHomeLayout,
+  harnessTempBase,
+} from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
@@ -54,11 +61,6 @@ function assertRunnerTempReadBlocked(): void {
     "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
     `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
   );
-}
-
-function harnessTempBase(): string | undefined {
-  const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
-  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
 }
 
 function containsPath(parent: string, child: string): boolean {
@@ -232,11 +234,23 @@ function pushOptionalClaudeFlags(
   }
 }
 
+const CLAUDE_CODE_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
+  suppressTextMatchForAuthAndMaxTurns: true,
+  preferProblemsWhenApiErrorPresent: true,
+});
+
 export const claudeCodeDriver: HarnessDriver = Object.freeze({
   id: "claude-code" as const,
   supportsNativeOutputSchema: true,
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   ownedConfigKeys: Object.freeze(["permissionMode", "strictMcpConfig", "hooks", "restricted"]),
+  failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
+  parseStream(stdout: string, stdoutCut = false) {
+    return parseAgentStream(stdout, stdoutCut, {
+      harness: "claude-code",
+      handleEvent: handleClaudeEvent,
+    });
+  },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;

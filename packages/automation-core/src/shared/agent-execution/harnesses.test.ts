@@ -123,7 +123,6 @@ test("a harness or provider without a driver is refused", () => {
     "gemini-cli",
     "opencode",
     "openai-compatible-http",
-    "openai",
     "custom-command",
   ]) {
     assert.throws(

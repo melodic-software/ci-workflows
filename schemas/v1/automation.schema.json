@@ -424,7 +424,7 @@
     },
     "harnessId": {
       "type": "string",
-      "enum": ["claude-code"]
+      "enum": ["claude-code", "codex"]
     },
     "runnerLabel": {
       "type": "string",

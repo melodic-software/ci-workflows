@@ -40,6 +40,7 @@ export interface ResolveSecretOptions {
   readonly authMode: AuthMode;
   readonly envVar: string;
   readonly secretName: string;
+  readonly preserveJsonDocument?: boolean | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly command?: readonly string[] | undefined;
   readonly brokerUrl?: string | undefined;
