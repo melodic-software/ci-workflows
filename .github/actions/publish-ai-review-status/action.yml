@@ -1,0 +1,80 @@
+name: Publish AI Review Commit Status
+description: >-
+  Evaluate per-stage AI review verdicts, merge-risk policy tiers, exemptions,
+  degradation rules, and merge-queue propagation, then publish the required
+  `AI Review` commit status onto the target commit SHA.
+
+inputs:
+  token:
+    description: GitHub token with `statuses:write` on the target repository.
+    required: false
+    default: ${{ github.token }}
+  repository:
+    description: Target repository in `owner/name` format.
+    required: false
+    default: ${{ github.repository }}
+  head-sha:
+    description: Optional 40-hex pull request head commit SHA overriding `payload-json.headSha`.
+    required: false
+    default: ""
+  context:
+    description: Commit status context name (defaults to `AI Review`).
+    required: false
+    default: AI Review
+  target-url:
+    description: Optional details URL linked from the published commit status.
+    required: false
+    default: ""
+  payload-json:
+    description: >-
+      JSON object carrying structured review inputs (`headSha`, `isSameRepo`,
+      `stages`, `pipelineOutcome`, `policyTier`, `ownerRelease`, `exemptBot`,
+      `dependabot`, `degradation`, `mergeGroup`, `currentBaseRef`,
+      `reviewedBaseRef`, `isDraft`, `requestedStage`, `dryRun`, and optional
+      `config` overrides).
+    required: false
+    default: "{}"
+  payload-file:
+    description: Optional path to a JSON file containing the structured status payload (overrides `payload-json` when non-empty).
+    required: false
+    default: ""
+
+outputs:
+  action:
+    description: Decision action (`publish` or `skip`).
+    value: ${{ steps.publish.outputs.action }}
+  state:
+    description: Commit status state (`success`, `failure`, `pending`, `error`, or empty when skipped).
+    value: ${{ steps.publish.outputs.state }}
+  reason-code:
+    description: Machine-readable reason code for the status decision.
+    value: ${{ steps.publish.outputs.reason-code }}
+  description:
+    description: Bounded human-readable commit status description.
+    value: ${{ steps.publish.outputs.description }}
+  context:
+    description: Effective commit status context name.
+    value: ${{ steps.publish.outputs.context }}
+  published-shas:
+    description: JSON array of commit SHAs published via the GitHub Statuses API.
+    value: ${{ steps.publish.outputs.published-shas }}
+  decision-json:
+    description: Full JSON decision object for downstream audit or step summaries.
+    value: ${{ steps.publish.outputs.decision-json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate and publish AI Review commit status
+      id: publish
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GITHUB_REPOSITORY: ${{ inputs.repository }}
+        GITHUB_API_URL: ${{ github.api_url }}
+        INPUT_HEAD_SHA: ${{ inputs.head-sha }}
+        INPUT_CONTEXT: ${{ inputs.context }}
+        INPUT_TARGET_URL: ${{ inputs.target-url }}
+        INPUT_PAYLOAD_JSON: ${{ inputs.payload-json }}
+        INPUT_PAYLOAD_FILE: ${{ inputs.payload-file }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

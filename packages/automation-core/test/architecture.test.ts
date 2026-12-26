@@ -23,6 +23,7 @@ const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u,
 
 const EXPECTED_CAPABILITIES = [
   "ad-hoc",
+  "ai-review-status",
   "architecture-scanning",
   "code-simplification",
   "code-tidying",
