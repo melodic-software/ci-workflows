@@ -254,11 +254,15 @@ export async function publishWork({
         env.BRANCH &&
         typeof prClient.rest?.git?.getRef === "function"
       ) {
-        const refRes = await prClient.rest.git.getRef({
-          ...context.repo,
-          ref: `heads/${env.BRANCH}`,
-        });
-        branchHeadValid = String(refRes?.data?.object?.sha || "").trim() === wipSha;
+        try {
+          const refRes = await prClient.rest.git.getRef({
+            ...context.repo,
+            ref: `heads/${env.BRANCH}`,
+          });
+          branchHeadValid = String(refRes?.data?.object?.sha || "").trim() === wipSha;
+        } catch {
+          branchHeadValid = false;
+        }
       }
       if (env.PUSHED !== "true" || !env.BRANCH || !branchHeadValid) {
         status = "needs-human";
