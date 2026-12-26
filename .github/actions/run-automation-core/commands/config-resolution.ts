@@ -63,24 +63,23 @@ export function resolveStageProviderAndHarness(params: {
   const fallbackHarness = resolveStageHarnessFromStageConfig(params.config, params.stageExec);
   const rawProvider =
     overrideProvider ||
-    params.stageExec?.provider ||
-    getProviderMetadata(overrideHarness || fallbackHarness).id;
+    (overrideHarness === ""
+      ? (params.stageExec?.provider ?? getProviderMetadata(fallbackHarness).id)
+      : getProviderMetadata(overrideHarness).id);
   const providerMeta = getProviderMetadata(rawProvider);
-  if (overrideHarness !== "" && overrideProvider !== "") {
-    const harnessMeta = getProviderMetadata(overrideHarness);
-    if (harnessMeta.id !== providerMeta.id) {
-      throw new SecurityGuardError(
-        "PROVIDER_HARNESS_MISMATCH",
-        `provider "${overrideProvider}" (${providerMeta.id}) does not match harness "${overrideHarness}" (${harnessMeta.id})`,
-      );
-    }
-  }
   const harness: HarnessId =
     overrideHarness === ""
       ? overrideProvider === ""
         ? fallbackHarness
         : providerMeta.defaultHarness
       : getProviderMetadata(overrideHarness).defaultHarness;
+  const harnessProviderId = getProviderMetadata(harness).id;
+  if (harnessProviderId !== providerMeta.id) {
+    throw new SecurityGuardError(
+      "PROVIDER_HARNESS_MISMATCH",
+      `provider "${rawProvider}" (${providerMeta.id}) does not match harness "${harness}" (${harnessProviderId})`,
+    );
+  }
   if (!params.config.execution.harnesses.includes(harness)) {
     throw new SecurityGuardError(
       "HARNESS_NOT_PERMITTED",
@@ -95,6 +94,7 @@ export function resolveStageProviderAndHarness(params: {
 }
 
 export function resolveStageModel(params: {
+  readonly enabled: boolean;
   readonly harness: HarnessId;
   readonly overridden: boolean;
   readonly stageExec: StageExecutionConfig | undefined;
@@ -108,6 +108,9 @@ export function resolveStageModel(params: {
     nonBlankString(params.payload.model)?.trim() ??
     (preserveStageModel ? params.stageExec?.model : undefined);
   if (params.harness !== "claude-code" && explicitModel === undefined) {
+    if (!params.enabled) {
+      return "";
+    }
     throw new SecurityGuardError(
       "MODEL_REQUIRED_FOR_HARNESS",
       `harness "${params.harness}" requires an explicit model (Claude level defaults do not apply)`,

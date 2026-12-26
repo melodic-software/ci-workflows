@@ -53,6 +53,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     isStageConfigured(canonicalStage, stageExec, stagePolicy?.enabled, nestedClassifier) &&
     breaker === undefined;
   const model = resolveStageModel({
+    enabled,
     harness,
     overridden,
     stageExec,

@@ -25,14 +25,29 @@ const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
 
 const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
-const CODEX_CONFIG_TOML = [
-  "project_doc_max_bytes = 0",
-  "",
-  "[shell_environment_policy]",
-  'inherit = "core"',
-  'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
-  "",
-].join("\n");
+const UNTRUSTED_CONTENT_STAGES: ReadonlySet<string> = new Set([
+  "code-review",
+  "security-review",
+  "spec-verify",
+  "merge-risk-classifier",
+  "work-triage",
+  "pull-request-unblocking",
+]);
+
+function buildCodexConfigToml(effort: string | undefined): string {
+  const lines = ["project_doc_max_bytes = 0", 'web_search = "disabled"'];
+  if (effort !== undefined && effort.trim() !== "") {
+    lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
+  }
+  lines.push(
+    "",
+    "[shell_environment_policy]",
+    'inherit = "core"',
+    'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
+    "",
+  );
+  return lines.join("\n");
+}
 
 function assertCodexModelCompatible(model: string): void {
   const trimmed = model.trim();
@@ -177,8 +192,6 @@ export const codexDriver: HarnessDriver = Object.freeze({
         "--ephemeral",
         "--ignore-rules",
         "--strict-config",
-        "--web-search",
-        "disabled",
         "--model",
         invocation.model,
         "--sandbox",
@@ -186,10 +199,6 @@ export const codexDriver: HarnessDriver = Object.freeze({
         "--cd",
         invocation.workingDir,
       ];
-
-      if (invocation.effort !== undefined) {
-        args.push("--effort", invocation.effort);
-      }
 
       if (input.jsonSchema !== undefined) {
         const adaptedSchema = adaptSchemaForCodex(input.jsonSchema);
@@ -206,13 +215,22 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
-      layout.writeFile(path.join("home", ".codex", "config.toml"), CODEX_CONFIG_TOML);
+      layout.writeFile(
+        path.join("home", ".codex", "config.toml"),
+        buildCodexConfigToml(invocation.effort),
+      );
 
       const materializesAuthFile =
         invocation.credential.authMode === "oauth-secret" &&
         invocation.credential.envVar.trim() === "CODEX_AUTH_JSON" &&
         invocation.credential.value.trim() !== "";
       if (materializesAuthFile) {
+        if (UNTRUSTED_CONTENT_STAGES.has(stage)) {
+          throw new SecurityGuardError(
+            "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+            `codex driver refuses oauth-secret auth.json on untrusted-content stage "${stage}" until sandboxed read-deny is supported`,
+          );
+        }
         const validatedAuth = validateCodexAuthJson(invocation.credential.value);
         layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
       }

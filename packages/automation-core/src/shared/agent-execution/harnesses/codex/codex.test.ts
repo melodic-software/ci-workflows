@@ -37,7 +37,7 @@ function makeCodexInvocation(overrides?: Partial<AgentInvocation>): AgentInvocat
   return {
     promptPath: "prompt.md",
     workingDir: process.cwd(),
-    stage: "code-review",
+    stage: "work-implementation",
     model: "gpt-6.3-astra",
     effort: "high",
     maxTurns: 12,
@@ -139,13 +139,12 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
             "--ephemeral",
             "--ignore-rules",
             "--strict-config",
-            "--web-search",
-            "disabled",
-            "--effort",
             "--output-schema",
           ]) {
             assert.ok(req.args?.includes(flag), `missing flag ${flag}`);
           }
+          assert.equal(req.args?.includes("--web-search"), false);
+          assert.equal(req.args?.includes("--effort"), false);
           return { exitCode: 0, stdout: codexJsonl, stderr: "", timedOut: false };
         },
       },
@@ -164,13 +163,14 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
 
     const report = await pipeline.run({
       runId: "codex-pipeline-1",
-      stage: "code-review",
+      stage: "work-implementation",
       routing: {
-        workType: "review",
+        workType: "coding",
         capabilityTier: "balanced",
         enforcement: "catalog-enforced",
       },
       invocation,
+      allowedEffects: ["branch-push"],
       jsonSchema: codeReviewSchema,
       judgeProvenance: {
         catalogSha: "a".repeat(40),
@@ -235,6 +235,8 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     assert.equal(fs.existsSync(configTomlPath), true);
     const configToml = fs.readFileSync(configTomlPath, "utf8");
     assert.match(configToml, /project_doc_max_bytes = 0/u);
+    assert.match(configToml, /web_search = "disabled"/u);
+    assert.match(configToml, /model_reasoning_effort = "high"/u);
     assert.match(configToml, /\[shell_environment_policy\]/u);
   } finally {
     readOnlyPrepared.cleanup();
@@ -342,6 +344,12 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
       "METERED_API_KEY_FORBIDDEN",
     ],
     [
+      "oauth auth.json on untrusted code-review stage",
+      { stage: "code-review" },
+      {},
+      "OAUTH_FILE_UNTRUSTED_STAGE_FORBIDDEN",
+    ],
+    [
       "missing tokens.access_token in oauth auth.json",
       {
         credential: {
@@ -379,7 +387,16 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
   );
   const specSchema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<string, unknown>;
   const prepared = codexDriver.prepareInvocation({
-    invocation: makeCodexInvocation({ stage: "spec-verify" }),
+    invocation: makeCodexInvocation({
+      stage: "spec-verify",
+      credential: {
+        provider: "env",
+        authMode: "self-hosted-none",
+        envVar: "",
+        secretName: "",
+        value: "",
+      },
+    }),
     allowedEffects: ["read-only"],
     jsonSchema: specSchema,
     promptText: "Verify spec",
