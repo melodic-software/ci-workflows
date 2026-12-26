@@ -1,4 +1,4 @@
 {
   "schemaVersion": 1,
-  "vars": ["CLAUDE_EVALS_DISABLED"]
+  "vars": ["CI_BUDGET_ENTERPRISE_SLUG", "CLAUDE_EVALS_DISABLED"]
 }

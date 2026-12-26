@@ -280,6 +280,7 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/check-policy-literals
         with:
+          mode: enforcing
           standards-root: ${{ steps.standards.outputs.path }}
       - name: Stage core check outcomes payload
         id: stage-core-outcome

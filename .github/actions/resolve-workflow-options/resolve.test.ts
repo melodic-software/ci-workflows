@@ -198,6 +198,64 @@ test("unblock-pull-request.yml and implement-work-item.yml export check-tools fr
   }
 });
 
+test("spec-verify receives repo-declared checks.tools via spec-check-tools without leaking check-tools to other review jobs", () => {
+  const resolveContext = readWorkflow("_resolve-pr-context.yml");
+  assert.match(
+    resolveContext,
+    /spec-check-tools:\s*\$\{\{\s*steps\.stage-configs\.outputs\.spec-check-tools\s*\|\|\s*'?\[\]'?\s*\}\}/u,
+    "_resolve-pr-context.yml must export spec-check-tools from stage-configs",
+  );
+  assert.doesNotMatch(
+    resolveContext,
+    /^\s+check-tools:/mu,
+    "_resolve-pr-context.yml must not export check-tools into shared ctx outputs",
+  );
+
+  const reviewWorkflow = readWorkflow("review-pull-request.yml");
+  const verifySpecBlock =
+    reviewWorkflow.match(/^\s{2}verify-spec:\r?\n[\s\S]*?(?=^\s{2}[a-z0-9-]+:)/mu)?.[0] ?? "";
+  assert.match(
+    verifySpecBlock,
+    /"tools-to-install":\{\d+\}[\s\S]*needs\.resolve-pr-context\.outputs\.spec-check-tools/u,
+    "verify-spec job in review-pull-request.yml must forward spec-check-tools as tools-to-install",
+  );
+
+  for (const jobName of ["review-code", "review-security", "assess-merge-risk"]) {
+    const jobBlock =
+      reviewWorkflow.match(
+        new RegExp(`^\\s{2}${jobName}:\\r?\\n[\\s\\S]*?(?=^\\s{2}[a-z0-9-]+:)`, "mu"),
+      )?.[0] ?? "";
+    assert.ok(jobBlock.length > 0, `expected ${jobName} job in review-pull-request.yml`);
+    assert.doesNotMatch(
+      jobBlock,
+      /tools-to-install|spec-check-tools/u,
+      `${jobName} must not install spec-verify check tools`,
+    );
+  }
+
+  const sharedCtx = { "spec-check-tools": '["shfmt","biome"]' };
+  const otherReviewStage = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({ ctx: sharedCtx }),
+  });
+  assert.equal(otherReviewStage["tools-to-install"], undefined);
+
+  const verifySpecWithTools = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: sharedCtx,
+      "tools-to-install": sharedCtx["spec-check-tools"],
+    }),
+  });
+  assert.equal(verifySpecWithTools["tools-to-install"], '["shfmt","biome"]');
+
+  const verifySpecWithoutTools = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: { "spec-check-tools": "[]" },
+      "tools-to-install": "[]",
+    }),
+  });
+  assert.equal(verifySpecWithoutTools["tools-to-install"], "[]");
+});
+
 test("malformed or non-object options-json fails closed", () => {
   assert.throws(
     () => resolveWorkflowOptions({ optionsJson: "{bad json" }),
