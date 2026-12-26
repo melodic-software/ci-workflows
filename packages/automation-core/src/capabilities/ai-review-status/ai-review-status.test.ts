@@ -820,5 +820,110 @@ describe("ai-review-status: edge case 10 — outage, usage-limit, and kill-switc
     });
     assert.equal(unknownPipelineOutcome.state, "failure");
     assert.equal(unknownPipelineOutcome.reasonCode, "pipeline-failed");
+
+    const unknownPolicyTier = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "hold_critical" as unknown as "hold-critical",
+      stages: PASSING_STAGES,
+    });
+    assert.equal(unknownPolicyTier.state, "failure");
+    assert.equal(unknownPolicyTier.reasonCode, "pipeline-failed");
+
+    const unknownOutcomeBeatsDependabot = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      pipelineOutcome: "cancelled" as unknown as "pass",
+      dependabot: {
+        isDependabot: true,
+        commitsVerified: true,
+        outcome: "switch-off",
+      },
+    });
+    assert.equal(unknownOutcomeBeatsDependabot.state, "failure");
+    assert.equal(unknownOutcomeBeatsDependabot.reasonCode, "pipeline-failed");
+
+    for (const outcome of ["low-risk-auto-skip", "switch-off", "daily-limit-reached"] as const) {
+      for (const holdPatch of [
+        { mergeRiskHold: true },
+        { verifyHold: true },
+        { pipelineOutcome: "hold" as const },
+      ]) {
+        const heldDep = evaluateAiReviewStatus({
+          headSha: SHA_A,
+          isSameRepo: true,
+          policyTier: "allow",
+          ...holdPatch,
+          dependabot: {
+            isDependabot: true,
+            commitsVerified: true,
+            outcome,
+            dailyReviewCount: 30,
+          },
+          stages: PASSING_STAGES,
+        });
+        assert.equal(heldDep.state, "failure", `${outcome} must respect explicit hold`);
+        assert.equal(heldDep.reasonCode, "hold-critical");
+      }
+    }
+
+    const depCountWithCompletedStages = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      verifyHold: true,
+      pipelineOutcome: "hold",
+      dependabot: {
+        isDependabot: true,
+        commitsVerified: true,
+        dailyReviewCount: 30,
+      },
+      stages: PASSING_STAGES,
+    });
+    assert.equal(depCountWithCompletedStages.state, "failure");
+    assert.equal(depCountWithCompletedStages.reasonCode, "hold-critical");
+
+    const advisoryDegradedSpecOnCritical = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      securitySensitive: true,
+      stages: {
+        code: { verdict: "pass" },
+        security: { verdict: "pass" },
+        spec: { verdict: "skip", skipKind: "degraded", blocking: false },
+      },
+    });
+    assert.equal(advisoryDegradedSpecOnCritical.state, "success");
+    assert.equal(advisoryDegradedSpecOnCritical.reasonCode, "review-passed");
+
+    const declaredOutageMissingNonCritical = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "allow",
+      securitySensitive: false,
+      degradation: { kind: "service-outage", degradedStages: ["code", "security"] },
+      stages: {
+        code: { verdict: "missing" },
+        security: { verdict: "missing" },
+      },
+    });
+    assert.equal(declaredOutageMissingNonCritical.state, "success");
+    assert.equal(declaredOutageMissingNonCritical.reasonCode, "degraded-non-critical-fail-open");
+
+    const declaredOutageMissingCritical = evaluateAiReviewStatus({
+      headSha: SHA_A,
+      isSameRepo: true,
+      policyTier: "hold-critical",
+      securitySensitive: true,
+      degradation: { kind: "service-outage", degradedStages: ["code", "security"] },
+      stages: {
+        code: { verdict: "missing" },
+        security: { verdict: "missing" },
+      },
+    });
+    assert.equal(declaredOutageMissingCritical.state, "failure");
+    assert.equal(declaredOutageMissingCritical.reasonCode, "degraded-critical-fail-closed");
   });
 });

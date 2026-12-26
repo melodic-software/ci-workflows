@@ -32,7 +32,7 @@ export function hasExplicitHold(
   );
 }
 
-export function hasActiveHold(
+function hasActiveHold(
   input: EvaluateAiReviewStatusInput,
   stageAnalysis: StageAnalysis | null,
 ): boolean {
@@ -107,6 +107,28 @@ export function evaluateHoldOrPass(
       auditNotes: [
         ...notes,
         `unrecognized pipelineOutcome '${String(ctx.input.pipelineOutcome)}'; failing closed`,
+      ],
+    });
+  }
+
+  if (
+    ctx.input.policyTier !== undefined &&
+    ctx.input.policyTier !== "allow" &&
+    ctx.input.policyTier !== "allow-with-digest" &&
+    ctx.input.policyTier !== "hold-critical"
+  ) {
+    return buildDecision({
+      action: "publish",
+      state: "failure",
+      reasonCode: "pipeline-failed",
+      description: `AI review reported unrecognized policyTier '${String(ctx.input.policyTier)}'`,
+      targets: ctx.targets,
+      config: ctx.config,
+      requiresFreshReview: true,
+      idempotentRetry: ctx.idempotentRetry,
+      auditNotes: [
+        ...notes,
+        `unrecognized policyTier '${String(ctx.input.policyTier)}'; failing closed`,
       ],
     });
   }

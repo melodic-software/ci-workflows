@@ -20,6 +20,7 @@ export interface DependabotEvaluationParams {
   readonly targets: readonly CommitStatusTarget[];
   readonly config: ResolvedAiReviewStatusConfig;
   readonly idempotentRetry: boolean;
+  readonly hasCompletedStages?: boolean;
 }
 
 function resolveCriticalOrOwnerRelease(params: {
@@ -170,6 +171,7 @@ export function evaluateDependabotShortCircuit(
   const reachedDailyLimit =
     dep.outcome === "daily-limit-reached" ||
     (dep.outcome !== "reviewed" &&
+      !params.hasCompletedStages &&
       typeof dep.dailyReviewCount === "number" &&
       dep.dailyReviewCount >= effectiveLimit);
 

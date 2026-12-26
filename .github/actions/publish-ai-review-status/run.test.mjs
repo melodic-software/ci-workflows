@@ -420,23 +420,108 @@ describe("publish-ai-review-status contract tests across all 10 edge cases", () 
     );
   });
 
-  test("rejects string-boolean payload flags and honors payload config.context when INPUT_CONTEXT is empty", async () => {
+  test("rejects string-boolean payload flags, invalid enums, and control chars in context", async () => {
     const { fetchImpl } = createMockFetch();
-    await assert.rejects(
-      () =>
-        runPublishAiReviewStatus({
-          env: {
-            GITHUB_REPOSITORY: "melodic-software/ci-workflows",
-            INPUT_PAYLOAD_JSON: JSON.stringify({
-              headSha: SHA_HEAD,
-              isSameRepo: "false",
-              stages: { code: { verdict: "pass" }, security: { verdict: "pass" } },
-            }),
+    const invalidPayloads = [
+      {
+        payload: { headSha: SHA_HEAD, isSameRepo: "false" },
+        pattern: /isSameRepo must be a boolean/u,
+      },
+      {
+        payload: { headSha: SHA_HEAD, isSameRepo: true, criticalPath: "true" },
+        pattern: /criticalPath must be a boolean/u,
+      },
+      {
+        payload: { headSha: SHA_HEAD, isSameRepo: true, retargetedWithoutReview: "false" },
+        pattern: /retargetedWithoutReview must be a boolean/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          exemptBot: { candidate: "true", exemptBotVerified: true },
+        },
+        pattern: /exemptBot\.candidate must be a boolean/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          exemptBot: { candidate: true, exemptBotVerified: "true" },
+        },
+        pattern: /exemptBot\.exemptBotVerified must be a boolean/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          stages: {
+            code: { verdict: "pass" },
+            security: { verdict: "pass" },
+            spec: { verdict: "fail", blocking: "true" },
           },
-          fetchImpl,
-        }),
-      /isSameRepo must be a boolean/u,
-    );
+        },
+        pattern: /stages\.spec\.blocking must be a boolean/u,
+      },
+      {
+        payload: { headSha: SHA_HEAD, isSameRepo: true, policyTier: "hold_critical" },
+        pattern: /policyTier has unsupported value/u,
+      },
+      {
+        payload: { headSha: SHA_HEAD, isSameRepo: true, pipelineOutcome: "cancelled" },
+        pattern: /pipelineOutcome has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          degradation: { kind: "unknown-outage" },
+        },
+        pattern: /degradation\.kind has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          dependabot: { isDependabot: true, outcome: "unknown-outcome" },
+        },
+        pattern: /dependabot\.outcome has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          mergeGroup: {
+            headSha: SHA_MG,
+            verifiedPrHeadSha: SHA_HEAD,
+            verifiedPrStatusState: "unknown",
+          },
+        },
+        pattern: /mergeGroup\.verifiedPrStatusState has unsupported value/u,
+      },
+      {
+        payload: {
+          headSha: SHA_HEAD,
+          isSameRepo: true,
+          config: { context: "AI Review\nEOF\nstate=success" },
+        },
+        pattern: /control characters/u,
+      },
+    ];
+
+    for (const entry of invalidPayloads) {
+      await assert.rejects(
+        () =>
+          runPublishAiReviewStatus({
+            env: {
+              GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+              INPUT_PAYLOAD_JSON: JSON.stringify(entry.payload),
+            },
+            fetchImpl,
+          }),
+        entry.pattern,
+      );
+    }
 
     const { fetchImpl: ctxFetch, calls } = createMockFetch();
     const res = await runPublishAiReviewStatus({

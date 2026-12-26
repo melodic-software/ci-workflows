@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -41,7 +42,7 @@ function writeOutputsFile(outputPath, outputs) {
   const lines = [];
   for (const [key, value] of Object.entries(outputs)) {
     const str = String(value ?? "");
-    const delimiter = `EOF_AI_REVIEW_STATUS_${key.toUpperCase().replace(/[^A-Z0-9_]/gu, "_")}`;
+    const delimiter = `EOF_AI_REVIEW_STATUS_${crypto.randomUUID().replace(/-/gu, "")}`;
     if (str.includes("\n") || str.includes("\r")) {
       lines.push(`${key}<<${delimiter}`, str, delimiter);
     } else {
@@ -51,10 +52,36 @@ function writeOutputsFile(outputPath, outputs) {
   fs.appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
+const VALID_POLICY_TIERS = new Set(["allow", "allow-with-digest", "hold-critical"]);
+const VALID_PIPELINE_OUTCOMES = new Set(["pass", "hold", "fail"]);
+const VALID_DEGRADATION_KINDS = new Set([
+  "none",
+  "service-outage",
+  "usage-limit",
+  "kill-switch",
+  "provider-disabled",
+  "automation-off",
+]);
+const VALID_DEPENDABOT_OUTCOMES = new Set([
+  "low-risk-auto-skip",
+  "switch-off",
+  "daily-limit-reached",
+  "reviewed",
+]);
+const VALID_STATUS_STATES = new Set(["success", "failure", "pending", "error"]);
+const CONTROL_CHAR_RE = /\p{Cc}/u;
+
 function assertOptionalBoolean(obj, key, prefix = "") {
   if (!obj || typeof obj !== "object" || !(key in obj) || obj[key] === undefined) return;
   if (typeof obj[key] !== "boolean") {
     throw new Error(`${prefix}${key} must be a boolean, got ${typeof obj[key]}`);
+  }
+}
+
+function assertOptionalEnum(obj, key, allowed, prefix = "") {
+  if (!obj || typeof obj !== "object" || !(key in obj) || obj[key] === undefined) return;
+  if (typeof obj[key] !== "string" || !allowed.has(obj[key])) {
+    throw new Error(`${prefix}${key} has unsupported value '${String(obj[key])}'`);
   }
 }
 
@@ -63,8 +90,9 @@ function validatePayloadBooleans(raw) {
     "isSameRepo",
     "isDraft",
     "authorTrusted",
-    "exemptBotVerified",
+    "criticalPath",
     "securitySensitive",
+    "retargetedWithoutReview",
     "verifyHold",
     "mergeRiskHold",
     "priorStatusAttemptFailed",
@@ -76,6 +104,18 @@ function validatePayloadBooleans(raw) {
   assertOptionalBoolean(raw.ownerRelease, "valid", "ownerRelease.");
   assertOptionalBoolean(raw.dependabot, "isDependabot", "dependabot.");
   assertOptionalBoolean(raw.dependabot, "commitsVerified", "dependabot.");
+  assertOptionalBoolean(raw.exemptBot, "candidate", "exemptBot.");
+  assertOptionalBoolean(raw.exemptBot, "exemptBotVerified", "exemptBot.");
+  if (raw.stages && typeof raw.stages === "object" && !Array.isArray(raw.stages)) {
+    for (const stageKey of ["code", "security", "spec"]) {
+      assertOptionalBoolean(raw.stages[stageKey], "blocking", `stages.${stageKey}.`);
+    }
+  }
+  assertOptionalEnum(raw, "policyTier", VALID_POLICY_TIERS);
+  assertOptionalEnum(raw, "pipelineOutcome", VALID_PIPELINE_OUTCOMES);
+  assertOptionalEnum(raw.degradation, "kind", VALID_DEGRADATION_KINDS, "degradation.");
+  assertOptionalEnum(raw.dependabot, "outcome", VALID_DEPENDABOT_OUTCOMES, "dependabot.");
+  assertOptionalEnum(raw.mergeGroup, "verifiedPrStatusState", VALID_STATUS_STATES, "mergeGroup.");
 }
 
 function resolveActionRequest(env) {
@@ -98,9 +138,15 @@ function resolveActionRequest(env) {
     ...(inputTargetUrl ? { targetUrl: inputTargetUrl } : {}),
   };
 
+  const resolvedContext =
+    inputContext || configFromPayload.context || DEFAULT_AI_REVIEW_STATUS_CONTEXT;
+  if (typeof resolvedContext !== "string" || CONTROL_CHAR_RE.test(resolvedContext)) {
+    throw new Error("context must be a single-line string without control characters");
+  }
+
   const config = {
     ...configFromPayload,
-    context: inputContext || configFromPayload.context || DEFAULT_AI_REVIEW_STATUS_CONTEXT,
+    context: resolvedContext,
     ...(inputTargetUrl ? { targetUrl: inputTargetUrl } : {}),
   };
 

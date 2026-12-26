@@ -233,6 +233,21 @@ function evaluateStageFailureOrSkip(
   if (ctx.input.pipelineOutcome === "fail") {
     return evaluateHoldOrPass(ctx, stageAnalysis);
   }
+  if (
+    ctx.input.pipelineOutcome !== undefined &&
+    ctx.input.pipelineOutcome !== "pass" &&
+    ctx.input.pipelineOutcome !== "hold"
+  ) {
+    return evaluateHoldOrPass(ctx, stageAnalysis);
+  }
+  if (
+    ctx.input.policyTier !== undefined &&
+    ctx.input.policyTier !== "allow" &&
+    ctx.input.policyTier !== "allow-with-digest" &&
+    ctx.input.policyTier !== "hold-critical"
+  ) {
+    return evaluateHoldOrPass(ctx, stageAnalysis);
+  }
   return null;
 }
 
@@ -310,15 +325,14 @@ export function evaluateAiReviewStatus(
   if (earlyDecision) return earlyDecision;
 
   const stageAnalysis = input.stages
-    ? analyzeReviewStages(input.stages, isExplicitTrue(input.securitySensitive))
+    ? analyzeReviewStages(input.stages, isExplicitTrue(input.securitySensitive), input.degradation)
     : null;
   const hardFailure = evaluateStageFailureOrSkip(ctx, stageAnalysis);
   if (hardFailure) return hardFailure;
 
-  const dependabotDecision =
-    stageAnalysis && stageAnalysis.heldStages.length > 0
-      ? null
-      : evaluateDependabotShortCircuit(ctx);
+  const dependabotDecision = hasExplicitHold(input, stageAnalysis)
+    ? null
+    : evaluateDependabotShortCircuit({ ...ctx, hasCompletedStages: stageAnalysis !== null });
   if (dependabotDecision) return dependabotDecision;
 
   return evaluatePostDependabotStages(ctx, stageAnalysis);

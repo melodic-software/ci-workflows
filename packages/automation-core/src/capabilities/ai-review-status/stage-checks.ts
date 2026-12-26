@@ -3,6 +3,7 @@ import {
   AUTOMATION_OFF_PROVENANCE,
   DEFAULT_AI_REVIEW_STATUS_CONFIG,
   DEGRADED_DETERMINISTIC_PROVENANCE,
+  type DegradationStatusInput,
   type EvaluateAiReviewStatusInput,
   type OwnerReleaseVerification,
   type ResolvedAiReviewStatusConfig,
@@ -146,10 +147,19 @@ function classifySkippedStage(params: {
   readonly stage: StageVerdictInput;
   readonly isBlocking: boolean;
   readonly securitySensitive: boolean;
+  readonly declaredDegraded: boolean;
   readonly buckets: StageClassificationBuckets;
 }): void {
-  const { key, stage, isBlocking, securitySensitive, buckets } = params;
-  if (isStageDegradedSkip(stage)) {
+  const { key, stage, isBlocking, securitySensitive, declaredDegraded, buckets } = params;
+  if (!isBlocking) {
+    const kind =
+      isStageDegradedSkip(stage) || declaredDegraded
+        ? "degraded"
+        : (stage.skipKind ?? "unspecified");
+    buckets.notes.push(`non-blocking ${key} stage skipped (${kind}; advisory)`);
+    return;
+  }
+  if (isStageDegradedSkip(stage) || declaredDegraded) {
     buckets.degradedStages.push(key);
     buckets.notes.push(`${key} stage skipped due to degraded execution`);
     return;
@@ -172,11 +182,9 @@ function classifySkippedStage(params: {
     buckets.notes.push(`${key} stage intentionally skipped by policy${reason}`);
     return;
   }
-  if (isBlocking) {
-    buckets.unexpectedSkippedStages.push(key);
-    const kind = stage.skipKind ?? "unspecified";
-    buckets.notes.push(`${key} stage skipped (${kind}) without valid policy exemption`);
-  }
+  buckets.unexpectedSkippedStages.push(key);
+  const kind = stage.skipKind ?? "unspecified";
+  buckets.notes.push(`${key} stage skipped (${kind}) without valid policy exemption`);
 }
 
 function recordUnexpectedStage(
@@ -192,13 +200,32 @@ function recordUnexpectedStage(
   return { hardSecurityFailure: false };
 }
 
+function classifyMissingStage(
+  key: StageKey,
+  isBlocking: boolean,
+  declaredDegraded: boolean,
+  buckets: StageClassificationBuckets,
+): { readonly hardSecurityFailure: boolean } {
+  if (!declaredDegraded) {
+    return recordUnexpectedStage(key, isBlocking, `${key} stage verdict is missing`, buckets);
+  }
+  if (isBlocking) {
+    buckets.degradedStages.push(key);
+    buckets.notes.push(`${key} stage verdict missing during declared degradation`);
+  } else {
+    buckets.notes.push(`non-blocking ${key} stage verdict missing during degradation (advisory)`);
+  }
+  return { hardSecurityFailure: false };
+}
+
 function classifySingleStage(params: {
   readonly key: StageKey;
   readonly stage: StageVerdictInput;
   readonly securitySensitive: boolean;
+  readonly declaredDegraded: boolean;
   readonly buckets: StageClassificationBuckets;
 }): { readonly hardSecurityFailure: boolean } {
-  const { key, stage, securitySensitive, buckets } = params;
+  const { key, stage, securitySensitive, declaredDegraded, buckets } = params;
   const isBlocking =
     key === "spec" ? isExplicitTrue(stage?.blocking) : !isExplicitFalse(stage?.blocking);
 
@@ -226,9 +253,16 @@ function classifySingleStage(params: {
       }
       return { hardSecurityFailure: false };
     case "missing":
-      return recordUnexpectedStage(key, isBlocking, `${key} stage verdict is missing`, buckets);
+      return classifyMissingStage(key, isBlocking, declaredDegraded, buckets);
     case "skip":
-      classifySkippedStage({ key, stage, isBlocking, securitySensitive, buckets });
+      classifySkippedStage({
+        key,
+        stage,
+        isBlocking,
+        securitySensitive,
+        declaredDegraded,
+        buckets,
+      });
       return { hardSecurityFailure: false };
     default:
       return recordUnexpectedStage(
@@ -243,6 +277,7 @@ function classifySingleStage(params: {
 export function analyzeReviewStages(
   stages: ReviewStageVerdictsInput,
   securitySensitive: boolean,
+  degradation?: DegradationStatusInput,
 ): StageAnalysis {
   const buckets: StageClassificationBuckets = {
     failedStages: [],
@@ -253,6 +288,10 @@ export function analyzeReviewStages(
     notes: [],
   };
   let hardSecurityFailure = false;
+  const declaredDegradedSet: ReadonlySet<StageKey> =
+    degradation && degradation.kind !== "none"
+      ? new Set(degradation.degradedStages ?? [])
+      : new Set();
 
   const entries: readonly (readonly [StageKey, StageVerdictInput])[] = [
     ["code", stages.code],
@@ -261,7 +300,13 @@ export function analyzeReviewStages(
   ];
 
   for (const [key, stage] of entries) {
-    const res = classifySingleStage({ key, stage, securitySensitive, buckets });
+    const res = classifySingleStage({
+      key,
+      stage,
+      securitySensitive,
+      declaredDegraded: declaredDegradedSet.has(key),
+      buckets,
+    });
     if (res.hardSecurityFailure) {
       hardSecurityFailure = true;
     }
