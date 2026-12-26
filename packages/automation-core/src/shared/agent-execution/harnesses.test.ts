@@ -327,6 +327,58 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   }
 });
 
+test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite, and --add-dir while refusing secret root overlaps", () => {
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "check-tools-ro-"));
+  const fakeRunnerRoot = fs.mkdtempSync(path.join(os.tmpdir(), "runner-root-ro-"));
+  try {
+    const prepared = claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          ...isolatedSandbox("bwrap"),
+          readOnlyPaths: [toolsDir],
+        },
+      }),
+      promptText: "Run check tool.",
+      runnerInstallRoot: fakeRunnerRoot,
+    });
+    try {
+      const args = prepared.args ?? [];
+      const settingsIdx = args.indexOf("--settings");
+      const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
+      const realToolsDir = fs.realpathSync(toolsDir);
+      assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realToolsDir]);
+      assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realToolsDir]);
+      assert.equal(settings.permissions?.blockReadsOutsideWorkingDirectories, true);
+      const addDirIdx = args.indexOf("--add-dir");
+      assert.ok(addDirIdx >= 0);
+      assert.equal(args[addDirIdx + 1], realToolsDir);
+    } finally {
+      prepared.cleanup();
+    }
+
+    assert.throws(
+      () =>
+        claude.prepareInvocation({
+          invocation: makeInvocation({
+            blockOutsideReads: true,
+            sandbox: {
+              ...isolatedSandbox("bwrap"),
+              readOnlyPaths: [fakeRunnerRoot],
+            },
+          }),
+          promptText: "Attempt overlap.",
+          runnerInstallRoot: fakeRunnerRoot,
+        }),
+      /READ_ONLY_PATH_OVERLAPS_SECRET_ROOT|refuses readOnlyPath/u,
+    );
+  } finally {
+    fs.rmSync(toolsDir, { recursive: true, force: true });
+    fs.rmSync(fakeRunnerRoot, { recursive: true, force: true });
+  }
+});
+
 test("claude-code strips unsupported top-level if/then/else keywords from --json-schema while keeping schema body", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   const specSchemaPath = path.resolve(

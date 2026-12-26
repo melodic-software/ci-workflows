@@ -89,90 +89,103 @@ version_ge() {
 semver_awk='{ for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }'
 
 tool_satisfies_floor() {
-  local tool="$1" want="" have="" exact=0
+  local tool="$1" want="" have="" exact=0 probe_dir="${RUNNER_TEMP:-/tmp}" cleanup_probe=0 rc=1
   if ! command -v "$tool" >/dev/null 2>&1; then return 1; fi
+  if command -v mktemp >/dev/null 2>&1; then
+    probe_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tool-probe.XXXXXXXX")"
+    cleanup_probe=1
+  fi
   case "$tool" in
     shellcheck)
       want="0.10.0"
-      have="$(shellcheck --version 2>/dev/null | awk '/^version:[[:space:]]*/ { print $2; exit }' || true)"
+      have="$( (cd "$probe_dir" && shellcheck --version) 2>/dev/null | awk '/^version:[[:space:]]*/ { print $2; exit }' || true)"
       ;;
     shfmt)
       exact=1
       want="$(read_action_default "$actions_root/shfmt/action.yml" version)"
-      have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
+      have="$( (cd "$probe_dir" && shfmt --version) 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
       ;;
     ruff)
       want="$(read_action_default "$actions_root/ruff/action.yml" version)"
-      have="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
+      have="$( (cd "$probe_dir" && ruff --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     markdownlint-cli2)
       want="$(bash "$actions_root/markdownlint/version.sh" || true)"
-      have="$(markdownlint-cli2 --help 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
+      have="$( (cd "$probe_dir" && markdownlint-cli2 --help) 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
       ;;
     pyright)
       want="$(read_action_default "$actions_root/pyright/action.yml" version)"
-      have="$(pyright --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
+      have="$( (cd "$probe_dir" && pyright --version) 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
       ;;
     pytest)
       want="$pytest_version"
-      have="$(pytest --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
+      have="$( (cd "$probe_dir" && pytest --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     biome)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
-      have="$(biome --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
+      have="$( (cd "$probe_dir" && biome --version) 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
       ;;
     ast-grep)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ast-grep.mjs" PINNED_AST_GREP_VERSION)"
-      have="$(ast-grep --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && ast-grep --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     knip)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/knip.mjs" PINNED_KNIP_VERSION)"
-      have="$(knip --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && knip --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     golangci-lint)
       want="$(read_action_default "$actions_root/install-golangci-lint/action.yml" version)"
-      have="$(golangci-lint version --short 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && golangci-lint version --short) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     osv-scanner)
       want="$(jq -r '.version // empty' "$actions_root/../osv-scanner-pin.json" 2>/dev/null || true)"
-      have="$(osv-scanner --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && osv-scanner --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     hadolint)
       want="$(read_sh_var "$actions_root/check-static-analysis/install-hadolint.sh" version)"
-      have="$(hadolint --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && hadolint --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     actionlint)
       want="$(read_action_default "$actions_root/actionlint/action.yml" version)"
-      have="$(actionlint -version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && actionlint -version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     zizmor)
       want="$(read_action_default "$actions_root/zizmor/action.yml" version)"
-      have="$(zizmor --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && zizmor --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     gitleaks)
       want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
-      have="$(gitleaks version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     ty)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ty.mjs" PINNED_TY_VERSION)"
-      have="$(ty --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && ty --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     yamllint)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/yamllint.mjs" PINNED_YAMLLINT_VERSION)"
-      have="$(yamllint --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && yamllint --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     tombi)
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/tombi.mjs" PINNED_TOMBI_VERSION)"
-      have="$(tombi --version 2>/dev/null | awk "$semver_awk" || true)"
+      have="$( (cd "$probe_dir" && tombi --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
-    *) return 0 ;;
+    *)
+      if ((cleanup_probe == 1)) && command -v rm >/dev/null 2>&1; then rm -rf -- "$probe_dir"; fi
+      return 0
+      ;;
   esac
-  [[ -n "$want" ]] || return 1
-  if ((exact == 1)); then
-    [[ "${have#v}" == "${want#v}" ]]
-  else
-    version_ge "$have" "$want"
+  if [[ -n "$want" ]]; then
+    if ((exact == 1)); then
+      if [[ "${have#v}" == "${want#v}" ]]; then rc=0; fi
+    else
+      set +e
+      version_ge "$have" "$want"
+      rc=$?
+      set -e
+    fi
   fi
+  if ((cleanup_probe == 1)) && command -v rm >/dev/null 2>&1; then rm -rf -- "$probe_dir"; fi
+  return "$rc"
 }
 
 append_github_path() {
@@ -238,7 +251,7 @@ install_uv_tool() {
   work="$(mktemp -d "$runtime_root/install-${tool}.XXXXXXXX")"
   trap 'rm -rf -- "${work:-}"' RETURN
   if command -v uv >/dev/null 2>&1; then
-    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "${pkg}==${version}")
+    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" UV_TOOL_DIR="$runtime_root/uv-tools" uv tool install --quiet "${pkg}==${version}")
     append_github_path "$bin_dir"
     return 0
   fi
@@ -385,3 +398,7 @@ for tool in $cleaned; do
     *) echo "Warning: ignoring unallowlisted check tool '${tool}'." >&2 ;;
   esac
 done
+
+if [[ -n "${GITHUB_ENV:-}" && -d "$runtime_root" ]]; then
+  printf 'AUTOMATION_CHECK_TOOLS_DIR=%s\n' "$runtime_root" >>"$GITHUB_ENV"
+fi

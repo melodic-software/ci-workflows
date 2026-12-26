@@ -423,12 +423,15 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
     { mode: 0o755 },
   );
   const githubPath = path.join(root, "github-path");
+  const githubEnv = path.join(root, "github-env");
   fs.writeFileSync(githubPath, "");
+  fs.writeFileSync(githubEnv, "");
   const install = runInstaller(
     {
       PATH: fakeBin,
       RUNNER_TEMP: root,
       GITHUB_PATH: githubPath,
+      GITHUB_ENV: githubEnv,
       AUTOMATION_CHECK_TOOLS: '["ruff"]',
     },
     path.join(fakeBin, "bash"),
@@ -439,6 +442,54 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
   assert.match(
     fs.readFileSync(githubPath, "utf8"),
     new RegExp(binDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+  );
+  assert.match(
+    fs.readFileSync(githubEnv, "utf8"),
+    new RegExp(
+      `AUTOMATION_CHECK_TOOLS_DIR=${path.join(root, "ci-workflows").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+    ),
+  );
+});
+
+test("install-check-tools.sh runs version probes from an isolated temp directory, never the PR checkout", () => {
+  const root = makeTemporaryDirectory("automation-tools-probe-");
+  const fakeBin = path.join(root, "bin");
+  const checkout = path.join(root, "untrusted-checkout");
+  fs.mkdirSync(fakeBin);
+  fs.mkdirSync(checkout);
+  fs.writeFileSync(path.join(checkout, "conftest.py"), "raise SystemExit('untrusted')\n");
+  linkHostTools(fakeBin, [
+    "bash",
+    "awk",
+    "grep",
+    "dirname",
+    "install",
+    "mktemp",
+    "rm",
+    "mkdir",
+    "cat",
+  ]);
+  const probeCwdLog = path.join(root, "probe-cwd.txt");
+  fs.writeFileSync(
+    path.join(fakeBin, "pytest"),
+    `#!/bin/sh\npwd >"${probeCwdLog}"\nif [ -f conftest.py ]; then exit 99; fi\necho "pytest 9.2.0"\n`,
+    { mode: 0o755 },
+  );
+  const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_TOOLS_SCRIPT], {
+    cwd: checkout,
+    encoding: "utf8",
+    env: {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      AUTOMATION_CHECK_TOOLS: '["pytest"]',
+    },
+  });
+  assert.equal(install.status, 0, install.stderr);
+  const probedCwd = fs.readFileSync(probeCwdLog, "utf8").trim();
+  assert.notEqual(probedCwd, checkout);
+  assert.ok(
+    probedCwd.startsWith(root),
+    `expected isolated temp probe dir under ${root}, got ${probedCwd}`,
   );
 });
 
