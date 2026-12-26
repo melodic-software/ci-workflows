@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
@@ -10,6 +11,7 @@ import {
   evaluateProviderReadiness,
   formatPreviewMarker,
   formatPreviewProjectKeyMarker,
+  isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   listPreviewProviders,
   PREVIEW_ACCESS_TIERS,
@@ -158,6 +160,7 @@ describe("preview-deploy capability seam", () => {
       commitSha: sampleSha,
       repository: "acme/docs",
       repositoryVisibility: "public",
+      eventName: "workflow_dispatch",
     });
     assert.equal(dedicated.ok, true);
     assert.equal(dedicated.plan?.lifecycle, "persistent");
@@ -167,11 +170,22 @@ describe("preview-deploy capability seam", () => {
     );
     assert.equal(dedicated.plan?.previewAlias, "");
 
+    assert.deepEqual(ALLOWED_PERSISTENT_EVENTS, [
+      "push",
+      "workflow_dispatch",
+      "release",
+      "schedule",
+    ]);
+    assert.equal(isAllowedPersistentEvent("push"), true);
+    assert.equal(isAllowedPersistentEvent("pull_request_review"), false);
+    assert.equal(isAllowedPersistentEvent(""), false);
+
     const omittedProject = validatePreviewInput({
       lifecycle: "persistent",
       commitSha: sampleSha,
       repository: "acme/docs",
       repositoryVisibility: "public",
+      eventName: "workflow_dispatch",
     });
     assert.equal(omittedProject.ok, false);
     assert.match(omittedProject.errors.join("; "), /explicit dedicated project-name/u);
@@ -181,6 +195,7 @@ describe("preview-deploy capability seam", () => {
         lifecycle: "persistent",
         projectName: pool,
         commitSha: sampleSha,
+        eventName: "push",
       });
       assert.equal(poolResult.ok, false);
       assert.match(poolResult.errors.join("; "), /cannot target shared ephemeral preview pool/u);
@@ -191,19 +206,27 @@ describe("preview-deploy capability seam", () => {
       projectName: "my-dedicated-site",
       previewAlias: "custom-alias",
       commitSha: sampleSha,
+      eventName: "workflow_dispatch",
     });
     assert.equal(withAlias.ok, false);
     assert.match(withAlias.errors.join("; "), /preview-alias is not supported/u);
 
-    for (const prEvent of ["pull_request", "pull_request_target"]) {
-      const prBlocked = validatePreviewInput({
+    for (const untrustedEvent of [
+      "",
+      "pull_request",
+      "pull_request_target",
+      "pull_request_review",
+      "issue_comment",
+      "unknown_event",
+    ]) {
+      const blocked = validatePreviewInput({
         lifecycle: "persistent",
         projectName: "my-dedicated-site",
         commitSha: sampleSha,
-        eventName: prEvent,
+        eventName: untrustedEvent,
       });
-      assert.equal(prBlocked.ok, false);
-      assert.match(prBlocked.errors.join("; "), /not permitted on/u);
+      assert.equal(blocked.ok, false);
+      assert.match(blocked.errors.join("; "), /not permitted on/u);
     }
   });
 

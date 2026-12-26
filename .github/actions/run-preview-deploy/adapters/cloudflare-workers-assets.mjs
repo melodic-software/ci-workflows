@@ -1,9 +1,10 @@
 import process from "node:process";
 
 import {
+  ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
-  isDisallowedPersistentEvent,
+  isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   parsePreviewLifecycle,
   validatePreviewUrl,
@@ -238,9 +239,9 @@ function assertSafeDeployTarget({ lifecycle, projectName, repositoryVisibility, 
     .trim()
     .toLowerCase();
   if (resolvedLifecycle === "persistent") {
-    if (isDisallowedPersistentEvent(eventName)) {
+    if (!isAllowedPersistentEvent(eventName)) {
       throw new Error(
-        `Refusing persistent deploy on "${eventName}" event; use workflow_dispatch or push on a trusted ref`,
+        `Refusing persistent deploy on "${eventName || "(empty)"}" event; allowed events: ${ALLOWED_PERSISTENT_EVENTS.join(", ")}`,
       );
     }
     if (!normalizedProject) {
@@ -309,7 +310,10 @@ export async function deployCloudflareWorkersAssets({
     );
   }
   scanPreviewAssets(allFiles, {
-    enforceMachineScan: !isDeclaredPrivate || projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT,
+    enforceMachineScan:
+      resolvedLifecycle === "persistent" ||
+      !isDeclaredPrivate ||
+      projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT,
   });
 
   const { manifest, filesByHash } = buildManifestAndIndex(assets);

@@ -66,6 +66,9 @@ jobs:
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
+    concurrency:
+      group: ${{ inputs.lifecycle == 'persistent' && format('preview-deploy-persistent-{0}', inputs.project-name) || format('preview-deploy-ephemeral-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       contents: read
     outputs:

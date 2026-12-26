@@ -29,6 +29,8 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
     ["PREVIEW_DEPLOY_ACCOUNT_ID", "PREVIEW_DEPLOY_TOKEN"],
   );
   assert.deepEqual(wf.jobs["deploy-preview"].permissions, { contents: "read" });
+  assert.match(wf.jobs["deploy-preview"].concurrency.group, /preview-deploy-persistent-/u);
+  assert.equal(wf.jobs["deploy-preview"].concurrency["cancel-in-progress"], false);
   assert.deepEqual(wf.jobs["publish-preview-comment"].permissions, {
     contents: "read",
     issues: "write",

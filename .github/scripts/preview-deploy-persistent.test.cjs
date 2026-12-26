@@ -31,6 +31,7 @@ test("run-preview-deploy supports persistent 100% production deployments on dedi
       PREVIEW_TARGET_NUMBER: "77",
       PREVIEW_COMMIT_SHA: sha,
       PREVIEW_REPO_VISIBILITY: "public",
+      GITHUB_EVENT_NAME: "workflow_dispatch",
       GITHUB_REPOSITORY: "acme/docs-site",
       PREVIEW_DEPLOY_TOKEN: "preview-test-token",
       PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
@@ -51,6 +52,7 @@ test("run-preview-deploy supports persistent 100% production deployments on dedi
       PREVIEW_TARGET_NUMBER: "77",
       PREVIEW_COMMIT_SHA: sha,
       PREVIEW_REPO_VISIBILITY: "public",
+      GITHUB_EVENT_NAME: "workflow_dispatch",
       GITHUB_REPOSITORY: "acme/docs-site",
       WORKSPACE_DIR: workspaceDir,
       PREVIEW_ARTIFACT_DIR: artifactDir,
@@ -146,11 +148,14 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
   const workspaceDir = makeTemporaryDirectory("preview-persistent-guards-");
   const distDir = path.join(workspaceDir, "dist");
   const leakDir = path.join(workspaceDir, "leak-dist");
+  const machineDir = path.join(workspaceDir, "machine-dist");
   fs.mkdirSync(distDir, { recursive: true });
   fs.mkdirSync(leakDir, { recursive: true });
+  fs.mkdirSync(machineDir, { recursive: true });
   fs.writeFileSync(path.join(distDir, "index.html"), "<h1>Safe Site</h1>\n");
   const fakeTok = ["ghp_", "z".repeat(36)].join("");
   fs.writeFileSync(path.join(leakDir, "index.html"), `<p>${fakeTok}</p>\n`);
+  fs.writeFileSync(path.join(machineDir, "index.html"), "<p>https://nas.local/api</p>\n");
 
   const sha = "f".repeat(40);
   let guardedApiCalled = false;
@@ -169,6 +174,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
           PREVIEW_BUILD_DIR: "leak-dist",
           PREVIEW_COMMIT_SHA: sha,
           PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_EVENT_NAME: "workflow_dispatch",
           GITHUB_REPOSITORY: "acme/docs-site",
           WORKSPACE_DIR: workspaceDir,
           PREVIEW_DEPLOY_TOKEN: "preview-test-token",
@@ -177,6 +183,27 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
         fetchImpl: neverFetch,
       }),
     /blocked by content scan at line 1: detected GitHub token/u,
+  );
+
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_LIFECYCLE: "persistent",
+          PREVIEW_PROJECT_NAME: "my-docs-worker",
+          PREVIEW_BUILD_DIR: "machine-dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "private",
+          GITHUB_EVENT_NAME: "push",
+          GITHUB_REPOSITORY: "acme/docs-site",
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: neverFetch,
+      }),
+    /blocked by public content scan at line 1: detected private domain/u,
   );
 
   for (const forbiddenTarget of [
@@ -194,6 +221,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
             PREVIEW_PROJECT_NAME: forbiddenTarget,
             PREVIEW_BUILD_DIR: "dist",
             PREVIEW_COMMIT_SHA: sha,
+            GITHUB_EVENT_NAME: "workflow_dispatch",
             PREVIEW_DEPLOY_TOKEN: "preview-test-token",
             PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
           },
@@ -208,6 +236,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
           projectName: forbiddenTarget,
           previewAlias: "",
           lifecycle: "persistent",
+          eventName: "workflow_dispatch",
           buildDir: distDir,
           workspaceDir,
           commitSha: sha,
@@ -221,23 +250,25 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
     );
   }
 
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "prepare",
-          PREVIEW_LIFECYCLE: "persistent",
-          PREVIEW_PROJECT_NAME: "my-docs-worker",
-          PREVIEW_BUILD_DIR: "dist",
-          PREVIEW_COMMIT_SHA: sha,
-          GITHUB_EVENT_NAME: "pull_request",
-          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
-          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
-        },
-        fetchImpl: neverFetch,
-      }),
-    /not permitted on "pull_request" events/u,
-  );
+  for (const untrustedEvent of ["", "pull_request", "pull_request_review", "issue_comment"]) {
+    await assert.rejects(
+      () =>
+        runPreviewDeployOperation({
+          env: {
+            PREVIEW_OPERATION: "prepare",
+            PREVIEW_LIFECYCLE: "persistent",
+            PREVIEW_PROJECT_NAME: "my-docs-worker",
+            PREVIEW_BUILD_DIR: "dist",
+            PREVIEW_COMMIT_SHA: sha,
+            GITHUB_EVENT_NAME: untrustedEvent,
+            PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+            PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+          },
+          fetchImpl: neverFetch,
+        }),
+      /not permitted on/u,
+    );
+  }
 
   await assert.rejects(
     () =>
@@ -271,6 +302,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
           PREVIEW_BUILD_DIR: "dist",
           PREVIEW_COMMIT_SHA: sha,
           PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_EVENT_NAME: "workflow_dispatch",
           GITHUB_REPOSITORY: "acme/docs-site",
           WORKSPACE_DIR: workspaceDir,
           PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "disabled-route-out"),
@@ -301,6 +333,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
           PREVIEW_BUILD_DIR: "dist",
           PREVIEW_COMMIT_SHA: sha,
           PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_EVENT_NAME: "workflow_dispatch",
           GITHUB_REPOSITORY: "acme/docs-site",
           WORKSPACE_DIR: workspaceDir,
           PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "sub-fail-out"),
@@ -333,6 +366,7 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
           PREVIEW_BUILD_DIR: "dist",
           PREVIEW_COMMIT_SHA: sha,
           PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_EVENT_NAME: "workflow_dispatch",
           GITHUB_REPOSITORY: "acme/docs-site",
           WORKSPACE_DIR: workspaceDir,
           PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "missing-id-out"),

@@ -13,13 +13,17 @@ export const SHARED_EPHEMERAL_PREVIEW_PROJECTS: readonly string[] = Object.freez
   PREVIEW_ACCESS_TIERS.map((tier) => `${DEFAULT_PREVIEW_POOL_PREFIX}${tier}`),
 );
 
+export const ALLOWED_PERSISTENT_EVENTS = Object.freeze([
+  "push",
+  "workflow_dispatch",
+  "release",
+  "schedule",
+] as const);
+
 const SHARED_EPHEMERAL_PREVIEW_PROJECT_SET: ReadonlySet<string> = new Set(
   SHARED_EPHEMERAL_PREVIEW_PROJECTS,
 );
-const DISALLOWED_PERSISTENT_EVENTS: ReadonlySet<string> = new Set([
-  "pull_request",
-  "pull_request_target",
-]);
+const ALLOWED_PERSISTENT_EVENT_SET: ReadonlySet<string> = new Set(ALLOWED_PERSISTENT_EVENTS);
 
 export function parsePreviewLifecycle(raw: string | undefined): {
   readonly ok: boolean;
@@ -37,8 +41,8 @@ export function parsePreviewLifecycle(raw: string | undefined): {
   return { ok: false, value: DEFAULT_PREVIEW_LIFECYCLE };
 }
 
-export function isDisallowedPersistentEvent(eventName: string | undefined): boolean {
-  return DISALLOWED_PERSISTENT_EVENTS.has(
+export function isAllowedPersistentEvent(eventName: string | undefined): boolean {
+  return ALLOWED_PERSISTENT_EVENT_SET.has(
     String(eventName ?? "")
       .trim()
       .toLowerCase(),

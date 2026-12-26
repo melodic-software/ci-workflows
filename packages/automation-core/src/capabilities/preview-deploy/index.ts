@@ -22,13 +22,14 @@ export {
   renderUnconfiguredSummary,
 } from "./preview-presentation.ts";
 export {
+  ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
   DEFAULT_SHARED_PREVIEW_PROJECT,
   evaluateProviderReadiness,
-  isDisallowedPersistentEvent,
+  isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   listPreviewProviders,
   PREVIEW_ACCESS_TIERS,

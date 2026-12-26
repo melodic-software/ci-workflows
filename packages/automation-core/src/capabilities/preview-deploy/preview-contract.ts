@@ -1,10 +1,11 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
 import {
+  ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
-  isDisallowedPersistentEvent,
+  isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   PREVIEW_LIFECYCLES,
   type PreviewLifecycle,
@@ -212,6 +213,33 @@ export function resolvePreviewAlias(options: {
   return { value: fitDnsAliasWithRepoTag(namespaced, repoTag, maxAliasLen), error: null };
 }
 
+function validatePersistentTarget(options: {
+  readonly rawProject: string;
+  readonly rawAlias: string | undefined;
+  readonly eventName: string;
+}): readonly string[] {
+  const errors: string[] = [];
+  if (!isAllowedPersistentEvent(options.eventName)) {
+    const label = options.eventName === "" ? "(empty)" : options.eventName;
+    errors.push(
+      `lifecycle "persistent" is not permitted on "${label}" event; allowed events: ${ALLOWED_PERSISTENT_EVENTS.join(", ")}`,
+    );
+  }
+  if (options.rawProject === "") {
+    errors.push('lifecycle "persistent" requires an explicit dedicated project-name');
+  } else if (!PROJECT_NAME_RE.test(options.rawProject)) {
+    errors.push(`project-name "${options.rawProject}" must match [a-z0-9][a-z0-9-]{0,53}`);
+  } else if (isSharedEphemeralPreviewProject(options.rawProject)) {
+    errors.push(
+      `lifecycle "persistent" cannot target shared ephemeral preview pool "${options.rawProject}"`,
+    );
+  }
+  if (normalizeSlugField(options.rawAlias) !== "") {
+    errors.push('preview-alias is not supported with lifecycle "persistent"');
+  }
+  return errors;
+}
+
 function resolveProjectAndAliasForLifecycle(options: {
   readonly lifecycle: PreviewLifecycle;
   readonly rawProject: string;
@@ -226,26 +254,15 @@ function resolveProjectAndAliasForLifecycle(options: {
   readonly previewAlias: string;
   readonly errors: readonly string[];
 } {
-  const errors: string[] = [];
   if (options.lifecycle === "persistent") {
-    if (isDisallowedPersistentEvent(options.eventName)) {
-      errors.push(`lifecycle "persistent" is not permitted on "${options.eventName}" events`);
-    }
-    if (options.rawProject === "") {
-      errors.push('lifecycle "persistent" requires an explicit dedicated project-name');
-    } else if (!PROJECT_NAME_RE.test(options.rawProject)) {
-      errors.push(`project-name "${options.rawProject}" must match [a-z0-9][a-z0-9-]{0,53}`);
-    } else if (isSharedEphemeralPreviewProject(options.rawProject)) {
-      errors.push(
-        `lifecycle "persistent" cannot target shared ephemeral preview pool "${options.rawProject}"`,
-      );
-    }
-    if (normalizeSlugField(options.rawAlias) !== "") {
-      errors.push('preview-alias is not supported with lifecycle "persistent"');
-    }
-    return { projectName: options.rawProject, previewAlias: "", errors };
+    return {
+      projectName: options.rawProject,
+      previewAlias: "",
+      errors: validatePersistentTarget(options),
+    };
   }
 
+  const errors: string[] = [];
   const projectName = options.rawProject || resolveDefaultProjectName(options.repositoryVisibility);
   if (!PROJECT_NAME_RE.test(projectName)) {
     errors.push(`project-name "${projectName}" must match [a-z0-9][a-z0-9-]{0,53}`);
