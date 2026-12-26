@@ -1,0 +1,158 @@
+name: Release Deploy Preview
+
+on:
+  workflow_call:
+    inputs:
+      provider:
+        description: Registered preview provider adapter slug (`cloudflare-pages`).
+        type: string
+        default: cloudflare-pages
+      project-name:
+        description: Target preview project name (`[a-z0-9][a-z0-9-]{0,62}`).
+        type: string
+        required: true
+      build-dir:
+        description: Relative subdirectory containing built static/prototype assets when deploying from checkout (ignored when `options-json.artifact-name` is set, which deploys the extracted artifact root).
+        type: string
+        default: dist
+      pr-number:
+        description: Optional pull request number for sticky `automation-preview:v1` PR comment upsert.
+        type: string
+        default: ''
+      commit-sha:
+        description: Optional 40-hex commit SHA being previewed (defaults to `github.sha`).
+        type: string
+        default: ''
+      options-json:
+        description: Optional JSON object (`branch-name` preview label override, `artifact-name` prebuilt static-site artifact deployed directly from its extracted root).
+        type: string
+        default: '{}'
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: Optional Cloudflare API token with Pages Direct Upload scope. When absent, deploys skip cleanly (`skipped-unconfigured`).
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: Optional Cloudflare account identifier. When absent, deploys skip cleanly (`skipped-unconfigured`).
+        required: false
+    outputs:
+      outcome:
+        description: Preview deploy outcome (`deployed`, `skipped-unconfigured`, or `failed`).
+        value: ${{ jobs.deploy-preview.outputs.outcome }}
+      provider:
+        description: Effective preview provider slug.
+        value: ${{ jobs.deploy-preview.outputs.provider }}
+      preview-url:
+        description: Verified HTTPS preview URL when deployed, or empty.
+        value: ${{ jobs.deploy-preview.outputs.preview-url }}
+      deployment-id:
+        description: Provider deployment identifier when deployed, or empty.
+        value: ${{ jobs.deploy-preview.outputs.deployment-id }}
+      artifact-name:
+        description: Uploaded `preview-result.json` Actions artifact name when deployed, or empty.
+        value: ${{ jobs.deploy-preview.outputs.artifact-name }}
+
+permissions: {}
+
+jobs:
+  deploy-preview:
+    name: Deploy Interactive Preview
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      outcome: ${{ steps.deploy.outputs.outcome || (steps.prepare.outputs.outcome == 'skipped-unconfigured' && 'skipped-unconfigured') || 'failed' }}
+      provider: ${{ steps.prepare.outputs.provider }}
+      project-name: ${{ steps.prepare.outputs.project-name }}
+      commit-sha: ${{ steps.prepare.outputs.commit-sha }}
+      pr-number: ${{ steps.prepare.outputs.pr-number }}
+      preview-url: ${{ steps.deploy.outputs.preview-url }}
+      deployment-id: ${{ steps.deploy.outputs.deployment-id }}
+      artifact-name: ${{ steps.deploy.outputs.outcome == 'deployed' && format('automation-preview-{0}-{1}-{2}', steps.prepare.outputs.provider, github.run_id, github.run_attempt) || '' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit-sha || github.sha }}
+          persist-credentials: false
+
+      - name: Prepare and verify preview provider readiness
+        id: prepare
+        uses: $/.github/actions/run-preview-deploy
+        env:
+          PREVIEW_PROVIDER: ${{ inputs.provider }}
+          PREVIEW_PROJECT_NAME: ${{ inputs.project-name }}
+          PREVIEW_BUILD_DIR: ${{ inputs.build-dir }}
+          PREVIEW_PR_NUMBER: ${{ inputs.pr-number }}
+          PREVIEW_COMMIT_SHA: ${{ inputs.commit-sha || github.sha }}
+          OPTIONS_JSON: ${{ inputs.options-json }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        with:
+          operation: prepare
+
+      - name: Download prebuilt static site artifact
+        if: ${{ steps.prepare.outputs.should-deploy == 'true' && steps.prepare.outputs.download-artifact-name != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.prepare.outputs.download-artifact-name }}
+          path: ${{ runner.temp }}/preview-artifact
+
+      - name: Deploy static preview via provider adapter
+        id: deploy
+        if: ${{ steps.prepare.outputs.should-deploy == 'true' }}
+        uses: $/.github/actions/run-preview-deploy
+        env:
+          PREVIEW_PROVIDER: ${{ steps.prepare.outputs.provider }}
+          PREVIEW_PROJECT_NAME: ${{ steps.prepare.outputs.project-name }}
+          PREVIEW_BUILD_DIR: ${{ steps.prepare.outputs.build-dir }}
+          PREVIEW_ARTIFACT_EXTRACT_DIR: ${{ steps.prepare.outputs.download-artifact-name != '' && format('{0}/preview-artifact', runner.temp) || '' }}
+          PREVIEW_BRANCH_NAME: ${{ steps.prepare.outputs.branch-name }}
+          PREVIEW_PR_NUMBER: ${{ steps.prepare.outputs.pr-number }}
+          PREVIEW_COMMIT_SHA: ${{ steps.prepare.outputs.commit-sha }}
+          PREVIEW_ARTIFACT_DIR: ${{ runner.temp }}/preview-result
+          OPTIONS_JSON: ${{ inputs.options-json }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        with:
+          operation: deploy
+
+      - name: Upload preview deployment result artifact
+        if: ${{ steps.deploy.outputs.outcome == 'deployed' && steps.deploy.outputs.artifact-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ format('automation-preview-{0}-{1}-{2}', steps.prepare.outputs.provider, github.run_id, github.run_attempt) }}
+          path: ${{ steps.deploy.outputs.artifact-dir }}
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+
+  publish-preview-comment:
+    name: Publish Preview PR Comment
+    needs: deploy-preview
+    if: ${{ !cancelled() && needs.deploy-preview.outputs.outcome == 'deployed' && needs.deploy-preview.outputs.pr-number != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out repository for action runtime
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Upsert sticky automation-preview:v1 PR comment
+        uses: $/.github/actions/run-preview-deploy
+        env:
+          PREVIEW_PROVIDER: ${{ needs.deploy-preview.outputs.provider }}
+          PREVIEW_PROJECT_NAME: ${{ needs.deploy-preview.outputs.project-name }}
+          PREVIEW_COMMIT_SHA: ${{ needs.deploy-preview.outputs.commit-sha }}
+          PREVIEW_PR_NUMBER: ${{ needs.deploy-preview.outputs.pr-number }}
+          PREVIEW_URL: ${{ needs.deploy-preview.outputs.preview-url }}
+          PREVIEW_DEPLOYMENT_ID: ${{ needs.deploy-preview.outputs.deployment-id }}
+        with:
+          operation: publish
+          github-token: ${{ github.token }}
