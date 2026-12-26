@@ -9,12 +9,65 @@ import { getProviderMetadata } from "../provider-catalog.ts";
 import { claudeCodeDriver } from "./claude-code/driver.ts";
 import type { HarnessDriver } from "./types.ts";
 
+export interface HarnessRegistry {
+  getDriver(harnessOrProvider: string): HarnessDriver;
+  hasDriver(harnessOrProvider: string): boolean;
+  listDrivers(): readonly HarnessDriver[];
+}
+
 export const HARNESS_DRIVERS = Object.freeze({
   "claude-code": claudeCodeDriver,
 });
 
+export function createHarnessRegistry(
+  drivers: Readonly<Record<string, HarnessDriver>> = HARNESS_DRIVERS,
+): HarnessRegistry {
+  const byKey = new Map<string, HarnessDriver>();
+  for (const [key, driver] of Object.entries(drivers)) {
+    byKey.set(key.trim().toLowerCase(), driver);
+  }
+
+  const resolveKey = (harnessOrProvider: string): HarnessDriver | undefined => {
+    const normalized = harnessOrProvider.trim().toLowerCase();
+    const direct = byKey.get(normalized);
+    if (direct !== undefined) {
+      return direct;
+    }
+    try {
+      const canonicalHarness = getProviderMetadata(harnessOrProvider).defaultHarness;
+      return byKey.get(canonicalHarness.toLowerCase());
+    } catch (error) {
+      if (error instanceof SecurityGuardError && error.code === "UNKNOWN_PROVIDER") {
+        return undefined;
+      }
+      throw error;
+    }
+  };
+
+  return Object.freeze({
+    getDriver(harnessOrProvider: string): HarnessDriver {
+      const driver = resolveKey(harnessOrProvider);
+      if (driver === undefined) {
+        throw new SecurityGuardError(
+          "UNKNOWN_PROVIDER",
+          `unknown agent harness or provider "${harnessOrProvider}"`,
+        );
+      }
+      return driver;
+    },
+    hasDriver(harnessOrProvider: string): boolean {
+      return resolveKey(harnessOrProvider) !== undefined;
+    },
+    listDrivers(): readonly HarnessDriver[] {
+      return Object.freeze([...new Set(byKey.values())]);
+    },
+  });
+}
+
+export const DEFAULT_HARNESS_REGISTRY: HarnessRegistry = createHarnessRegistry(HARNESS_DRIVERS);
+
 export function getHarnessDriver(harnessOrProvider: string): HarnessDriver {
-  return HARNESS_DRIVERS[getProviderMetadata(harnessOrProvider).defaultHarness];
+  return DEFAULT_HARNESS_REGISTRY.getDriver(harnessOrProvider);
 }
 
 export function resolveStageAdapterConfig(params: {

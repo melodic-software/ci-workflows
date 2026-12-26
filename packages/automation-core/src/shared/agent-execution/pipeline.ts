@@ -16,8 +16,8 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
-import { getHarnessDriver } from "./harnesses/registry.ts";
-import type { PreparedHarnessInvocation } from "./harnesses/types.ts";
+import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
+import type { HarnessDriver, PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
@@ -62,6 +62,8 @@ export interface RunAgentPipelineInput {
   readonly rework?: ReworkMetrics | undefined;
   readonly processExecutor?: ProcessExecutor | undefined;
   readonly transport?: ExecutionTransport | undefined;
+  readonly harnessRegistry?: HarnessRegistry | undefined;
+  readonly driver?: HarnessDriver | undefined;
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly exportPatchOnSuccess?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
@@ -132,18 +134,42 @@ function composeMiddlewares(
   };
 }
 
-export function createExecutionPipeline(defaults?: {
+interface ExecutionPipelineDefaults {
   readonly processExecutor?: ProcessExecutor | undefined;
   readonly transport?: ExecutionTransport | undefined;
+  readonly harnessRegistry?: HarnessRegistry | undefined;
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly middlewares?: readonly ExecutionMiddleware[] | undefined;
-}): {
+}
+
+function resolvePipelineDriverAndProvider(
+  input: RunAgentPipelineInput,
+  defaults?: ExecutionPipelineDefaults,
+): { readonly driver: HarnessDriver; readonly provider: string } {
+  const registry = input.harnessRegistry ?? defaults?.harnessRegistry ?? DEFAULT_HARNESS_REGISTRY;
+  const driver =
+    input.driver ?? registry.getDriver(input.harness ?? input.provider ?? "claude-code");
+  const provider = input.provider ?? getProviderMetadata(driver.id).id;
+  return { driver, provider };
+}
+
+function resolvePipelineTransport(
+  input: RunAgentPipelineInput,
+  defaults?: ExecutionPipelineDefaults,
+): ExecutionTransport {
+  return (
+    input.transport ??
+    defaults?.transport ??
+    createProcessTransport(input.processExecutor ?? defaults?.processExecutor)
+  );
+}
+
+export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
   run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport>;
 } {
   return {
     async run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport> {
-      const driver = getHarnessDriver(input.harness ?? input.provider ?? "claude-code");
-      const provider = input.provider ?? getProviderMetadata(driver.id).id;
+      const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       const promptText = loadPromptText(input);
       const jsonSchema = loadJsonSchema(input);
 
@@ -167,10 +193,7 @@ export function createExecutionPipeline(defaults?: {
         startedAtMs,
       });
 
-      const transport =
-        input.transport ??
-        defaults?.transport ??
-        createProcessTransport(input.processExecutor ?? defaults?.processExecutor);
+      const transport = resolvePipelineTransport(input, defaults);
 
       const ctx: ExecutionContext = {
         runId: input.runId,
