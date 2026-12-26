@@ -16,9 +16,12 @@ import {
   buildRunResult,
   deriveTraceContext,
   exportOtlpPayload,
+  MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
+  MAX_TELEMETRY_HARNESS_PROBLEMS,
   OtlpEndpointError,
   sanitizeCredentialName,
   sanitizeHarnessProblems,
+  sanitizeTelemetryHarnessProblems,
   sha256Hex,
   validateOtlpEndpoint,
 } from "./index.ts";
@@ -460,4 +463,51 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
   assert.equal(span?.spanId, "1ac4cfceb318a1a3");
   assert.throws(() => build("not-a-traceparent"), /otel-span:traceparent/);
   assert.throws(() => build(""), /otel-span:traceparent/);
+});
+
+test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, and emails", () => {
+  const token = ["ghp", "1234567890abcdefghijklmn"].join("_");
+  const runnerPath = ["", "home", "runner", "work", "app"].join("/");
+  const userPath = ["", "Users", "alice", "repo"].join("/");
+  const longLine = `error ${"x".repeat(260)}`;
+  const cleaned = sanitizeTelemetryHarnessProblems([
+    `curl failed with ${token} at ${runnerPath}`,
+    `curl failed with ${token} at ${runnerPath}`,
+    `contact ops@example.com about ${userPath}`,
+    longLine,
+    "problem 4",
+    "problem 5",
+    "problem 6 dropped",
+  ]);
+  assert.ok(cleaned);
+  assert.equal(cleaned.length, MAX_TELEMETRY_HARNESS_PROBLEMS);
+  assert.equal(cleaned[0]?.includes(token), false);
+  assert.equal(cleaned[0]?.includes(runnerPath), false);
+  assert.match(cleaned[0] ?? "", /\[REDACTED\]/u);
+  assert.match(cleaned[0] ?? "", /\[REDACTED_PATH\]/u);
+  assert.equal(cleaned[1]?.includes("ops@example.com"), false);
+  assert.equal(cleaned[1]?.includes(userPath), false);
+  assert.match(cleaned[1] ?? "", /\[REDACTED_EMAIL\]/u);
+  assert.equal(cleaned[2]?.length, MAX_TELEMETRY_HARNESS_PROBLEM_LEN);
+
+  const attrs = buildAutomationSpanAttributes({
+    stage: "code-review",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "opus",
+    workType: "review",
+    capabilityTier: "frontier",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "123",
+    turnsUsed: 4,
+    durationMs: 1000,
+    inputTokens: 100,
+    outputTokens: 50,
+    harnessProblemsCount: 7,
+    harnessProblems: cleaned,
+  });
+  assert.equal(attrs["automation.harness_problems_count"], 7);
+  assert.deepEqual(JSON.parse(String(attrs["automation.harness_problems"])), [...cleaned]);
 });

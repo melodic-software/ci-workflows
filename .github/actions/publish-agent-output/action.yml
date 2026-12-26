@@ -34,6 +34,9 @@ outputs:
   harness-problems:
     description: Count of harness problems reported in structured output or `run-result.v1.json`.
     value: ${{ steps.harness-problems.outputs.harness-problems }}
+  harness-problems-json:
+    description: JSON array of bounded, redacted harness problems (max 5 entries, 200 chars each) reported in structured output or `run-result.v1.json`.
+    value: ${{ steps.harness-problems.outputs.harness-problems-json }}
 
 runs:
   using: composite

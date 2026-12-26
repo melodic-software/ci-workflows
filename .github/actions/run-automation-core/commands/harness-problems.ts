@@ -1,30 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
-import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
+import {
+  sanitizeHarnessProblemLine,
+  sanitizeTelemetryHarnessProblems,
+} from "#automation-core/telemetry";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./payload.ts";
 
+export { sanitizeHarnessProblemLine };
+
 export const MAX_HARNESS_PROBLEMS = 10;
-const MAX_PROBLEM_CHARS = 300;
-
-const INVISIBLE_MARK = "\uFEFF";
-const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
-
-export function sanitizeHarnessProblemLine(item: string): string {
-  const marked = item
-    .replace(/[\p{Cf}\p{Variation_Selector}]+/gu, INVISIBLE_MARK)
-    .replace(/\p{Cc}/gu, " ");
-  const joined = redactShortAndSensitiveTokens(marked)
-    .replace(SPLIT_TOKEN_RE, "[REDACTED]")
-    .replaceAll(INVISIBLE_MARK, "");
-  return redactShortAndSensitiveTokens(joined)
-    .replace(/(?<=\w)\[REDACTED\]/gu, " [REDACTED]")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, MAX_PROBLEM_CHARS);
-}
 
 function collectRawProblemStrings(output: Readonly<Record<string, unknown>>): string[] {
   return [output.harness_problems, output.harnessProblems]
@@ -83,10 +70,13 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
     ...problems.map((problem) => `- ${escapeMarkdown(problem)}`),
     "",
   ];
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(problems) ?? [];
   return {
     outputs: {
       "result-json": JSON.stringify({ harnessProblems: problems }),
       "harness-problems": String(problems.length),
+      "harness-problems-json":
+        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
     },
     summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),
   };

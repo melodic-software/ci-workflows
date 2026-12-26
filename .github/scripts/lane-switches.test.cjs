@@ -399,3 +399,40 @@ test("a refused manual run does not enter the group where accepted unblock runs 
   assert.equal(groupOf(runOf("pull_request", "7")), accepted);
   assert.notEqual(groupOf(DISPATCH), accepted);
 });
+
+test("on-pull-request-unblock skips passing, cancelled, and skipped workflow_run completions", () => {
+  const { jobs } = parseOnce(SOURCES["on-pull-request-unblock.yml"]);
+  const condition = conditionOf(jobs["unblock-pull-request"]);
+  const runsFor = ({
+    event = "workflow_run",
+    name = "PR Require Checks",
+    conclusion,
+    proceed = "",
+  }) =>
+    Boolean(
+      evaluate(condition, {
+        github: {
+          event_name: event,
+          event: {
+            workflow_run:
+              event === "workflow_run"
+                ? { name, conclusion, pull_requests: [{ number: 42 }] }
+                : undefined,
+          },
+        },
+        needs: { "verify-trigger": { outputs: { proceed } } },
+        vars: BOTH_ON,
+      }),
+    );
+
+  for (const name of ["PR Require Checks", "On Pull Request Review"]) {
+    assert.equal(runsFor({ name, conclusion: "failure" }), true, `${name} failure`);
+    assert.equal(runsFor({ name, conclusion: "timed_out" }), true, `${name} timed_out`);
+    assert.equal(runsFor({ name, conclusion: "success" }), false, `${name} success`);
+    assert.equal(runsFor({ name, conclusion: "cancelled" }), false, `${name} cancelled`);
+    assert.equal(runsFor({ name, conclusion: "skipped" }), false, `${name} skipped`);
+    assert.equal(runsFor({ name, conclusion: "neutral" }), false, `${name} neutral`);
+  }
+  assert.equal(runsFor({ event: "workflow_dispatch", proceed: "true" }), true);
+  assert.equal(runsFor({ event: "workflow_dispatch", proceed: "false" }), false);
+});

@@ -36,7 +36,9 @@ jobs:
       && (needs.verify-trigger.outputs.proceed == 'true'
         || (vars.AUTOMATION_LANES_ENABLED == 'true'
           && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-          && github.event.workflow_run.pull_requests[0].number != null)) }}
+          && github.event.workflow_run.pull_requests[0].number != null
+          && (github.event.workflow_run.conclusion == 'failure'
+            || github.event.workflow_run.conclusion == 'timed_out'))) }}
     concurrency:
       group: ${{ github.workflow }}-${{ inputs['pr-number'] || github.event.workflow_run.pull_requests[0].number || github.run_id }}-refused-${{ (github.event_name == 'workflow_dispatch') != (needs.verify-trigger.outputs.proceed == 'true') }}
       cancel-in-progress: false

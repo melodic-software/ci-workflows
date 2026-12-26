@@ -10,16 +10,29 @@ import {
   parseTraceparent,
   sanitizeClosedToken,
   sanitizeCredentialName,
+  sanitizeTelemetryHarnessProblems,
 } from "#automation-core/telemetry";
 import { HARNESS_IDS, type HarnessId, PROVIDER_IDS, type ProviderId } from "#automation-core/types";
 
 import type { CommandExecutionContext } from "./batch.ts";
 
-function extractHarnessProblemsCount(rec: Readonly<Record<string, unknown>>): {
+function extractHarnessProblems(rec: Readonly<Record<string, unknown>>): {
   readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
 } {
-  const harnessProblemsCount = optionalNonNegInt(rec.harnessProblemsCount);
-  return harnessProblemsCount === undefined ? {} : { harnessProblemsCount };
+  const rawProblems = Array.isArray(rec.harnessProblems)
+    ? rec.harnessProblems.filter((item): item is string => typeof item === "string")
+    : undefined;
+  const harnessProblems = sanitizeTelemetryHarnessProblems(rawProblems);
+  const explicitCount = optionalNonNegInt(rec.harnessProblemsCount);
+  const harnessProblemsCount =
+    explicitCount === undefined
+      ? harnessProblems?.length
+      : Math.max(explicitCount, harnessProblems?.length ?? 0);
+  return {
+    ...(harnessProblemsCount === undefined ? {} : { harnessProblemsCount }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+  };
 }
 
 export function stringField(value: unknown, fallback = ""): string {
@@ -51,6 +64,7 @@ export interface NormalizedTelemetryMetrics {
   readonly effectiveModels: readonly string[];
   readonly sanitizedCredential: string;
   readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
 }
 
 export function normalizeTelemetryMetrics(
@@ -88,7 +102,7 @@ export function normalizeTelemetryMetrics(
     primaryModel,
     effectiveModels,
     sanitizedCredential: credentialSecretName ? sanitizeCredentialName(credentialSecretName) : "",
-    ...extractHarnessProblemsCount(payload),
+    ...extractHarnessProblems(payload),
   };
 }
 

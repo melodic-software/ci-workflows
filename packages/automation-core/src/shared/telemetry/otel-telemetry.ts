@@ -13,6 +13,7 @@ import {
   WORK_TYPES,
 } from "#shared/kernel/index.ts";
 
+import { sanitizeTelemetryHarnessProblems } from "./harness-problems.ts";
 import { sha256Hex } from "./sha256.ts";
 
 export type {
@@ -213,12 +214,22 @@ export function buildAutomationSpanAttributes(
   setOptionalText(attrs, "automation.entity.kind", input.entityKind);
   setOptionalText(attrs, "automation.entity.id", input.entityId);
   setOptionalText(attrs, "automation.repository", input.repository);
-  if (
+  const sanitizedProblems = sanitizeTelemetryHarnessProblems(input.harnessProblems);
+  const explicitProblemsCount =
     input.harnessProblemsCount !== undefined &&
     Number.isFinite(input.harnessProblemsCount) &&
     input.harnessProblemsCount >= 0
-  ) {
-    attrs["automation.harness_problems_count"] = Math.trunc(input.harnessProblemsCount);
+      ? Math.trunc(input.harnessProblemsCount)
+      : undefined;
+  const effectiveProblemsCount =
+    explicitProblemsCount === undefined
+      ? sanitizedProblems?.length
+      : Math.max(explicitProblemsCount, sanitizedProblems?.length ?? 0);
+  if (effectiveProblemsCount !== undefined) {
+    attrs["automation.harness_problems_count"] = effectiveProblemsCount;
+  }
+  if (sanitizedProblems !== undefined) {
+    attrs["automation.harness_problems"] = JSON.stringify(sanitizedProblems);
   }
 
   return Object.freeze(attrs);

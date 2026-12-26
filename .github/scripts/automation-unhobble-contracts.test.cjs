@@ -20,7 +20,8 @@ test("workflows uphold Wave 2 harness problem privacy, detect-failed-shell, and 
   assert.match(executeAgent, /"detect-failed-shell":\{6\}/u);
   assert.match(executeAgent, /contains\(steps\.opts\.outputs\.allowed-tools,\s*'Bash'\)/u);
   assert.match(executeAgent, /"harness-problems":\{21\}/u);
-  assert.doesNotMatch(executeAgent, /harness-problems-json/u);
+  assert.match(executeAgent, /"harness-problems-json":\{26\}/u);
+  assert.match(executeAgent, /steps\.publish-output\.outputs\.harness-problems-json/u);
 
   const publishOutput = fs.readFileSync(
     path.join(REPO_ROOT, ".github/actions/publish-agent-output/action.yml"),

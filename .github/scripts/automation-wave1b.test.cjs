@@ -16,6 +16,7 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { zipOf } = require("./zip-fixtures.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -513,4 +514,181 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
   });
   const parsedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
   assert.deepEqual(parsedPlan.watermarks, savedAfterFailure.watermarks);
+});
+
+test("telemetry:collect-runs excludes skipped unblock runs from rework and enriches AI runs from OTel artifacts", async () => {
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-otel-enrich-");
+  const telemetryPayload = path.join(tmpDir, "telemetry.json");
+
+  const lifecycleEventA = JSON.stringify({
+    schemaVersion: 1,
+    eventId: "evt-code-review-1",
+    eventType: "stage.completed",
+    timestamp: "2026-12-13T10:02:00Z",
+    stage: "code-review",
+    status: "completed",
+    dispatchMetadata: {
+      costUsd: 0.42,
+      usage: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 8000 },
+    },
+  });
+  const lifecycleEventB = JSON.stringify({
+    schemaVersion: 1,
+    eventId: "evt-sec-review-1",
+    eventType: "stage.completed",
+    timestamp: "2026-12-13T10:03:00Z",
+    stage: "security-review",
+    status: "completed",
+    dispatchMetadata: {
+      costUsd: 0.58,
+      usage: { inputTokens: 800, outputTokens: 200, cacheReadTokens: 4000 },
+    },
+  });
+  const spanOnlyRecord = JSON.stringify({
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            spans: [
+              {
+                attributes: [
+                  { key: "automation.cost_usd", value: { doubleValue: 0.25 } },
+                  { key: "gen_ai.usage.input_tokens", value: { intValue: "500" } },
+                  { key: "gen_ai.usage.output_tokens", value: { intValue: "150" } },
+                  { key: "gen_ai.usage.cache_read_input_tokens", value: { intValue: "2000" } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const artifactDataById = new Map([
+    [901, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventA}\n${lifecycleEventA}\n`, 8)],
+    [902, zipOf("lifecycle-event.v1.jsonl", `${lifecycleEventB}\n`, 0)],
+    [903, zipOf("telemetry.jsonl", `${spanOnlyRecord}\n`, 8)],
+  ]);
+
+  await telemetryOps.collectTelemetryRuns({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 201,
+                  path: ".github/workflows/on-pull-request-unblock.yml",
+                  head_branch: "feat/no-op",
+                  head_sha: "aaaa1111",
+                  event: "workflow_run",
+                  status: "completed",
+                  conclusion: "skipped",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T09:50:00Z",
+                  updated_at: "2026-12-13T09:50:05Z",
+                },
+                {
+                  id: 202,
+                  path: ".github/workflows/on-pull-request-unblock.yml",
+                  head_branch: "feat/real-fix",
+                  head_sha: "bbbb2222",
+                  event: "workflow_run",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T09:55:00Z",
+                  updated_at: "2026-12-13T09:58:00Z",
+                },
+                {
+                  id: 203,
+                  path: ".github/workflows/on-pull-request-review.yml",
+                  head_branch: "feat/real-fix",
+                  head_sha: "bbbb2222",
+                  event: "pull_request",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:00:00Z",
+                  updated_at: "2026-12-13T10:04:00Z",
+                },
+              ],
+            },
+          }),
+          listArtifactsForRepo: async () => ({
+            data: {
+              artifacts: [
+                {
+                  id: 901,
+                  name: "automation-otel-code-review-p01-1",
+                  expired: false,
+                  created_at: "2026-12-13T10:02:00Z",
+                  workflow_run: { id: 203 },
+                },
+                {
+                  id: 902,
+                  name: "automation-otel-security-review-p01-1",
+                  expired: false,
+                  created_at: "2026-12-13T10:03:00Z",
+                  workflow_run: { id: 203 },
+                },
+                {
+                  id: 903,
+                  name: "automation-otel-pull-request-unblocking-p01-1",
+                  expired: false,
+                  created_at: "2026-12-13T09:57:00Z",
+                  workflow_run: { id: 202 },
+                },
+                {
+                  id: 904,
+                  name: "automation-otel-expired-1",
+                  expired: true,
+                  created_at: "2026-12-13T09:57:00Z",
+                  workflow_run: { id: 202 },
+                },
+                {
+                  id: 905,
+                  name: "automation-otel-download-error-1",
+                  expired: false,
+                  created_at: "2026-12-13T09:57:00Z",
+                  workflow_run: { id: 202 },
+                },
+              ],
+            },
+          }),
+          downloadArtifact: async ({ artifact_id }) => {
+            if (artifact_id === 905) throw new Error("artifact temporarily unavailable");
+            return { data: artifactDataById.get(artifact_id) };
+          },
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: repoContext({ runId: 99 }),
+    core: silentCore,
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    now,
+  });
+
+  const doc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
+  const skippedUnblock = doc.samples.find((s) => s.runId === "201");
+  const realUnblock = doc.samples.find((s) => s.runId === "202");
+  const reviewRun = doc.samples.find((s) => s.runId === "203");
+
+  assert.equal(skippedUnblock.status, "skip");
+  assert.equal("unblockAttempt" in skippedUnblock, false);
+
+  assert.equal(realUnblock.unblockAttempt, true);
+  assert.equal(realUnblock.costUsd, 0.25);
+  assert.equal(realUnblock.inputTokens, 500);
+  assert.equal(realUnblock.outputTokens, 150);
+  assert.equal(realUnblock.cacheReadTokens, 2000);
+
+  assert.equal(reviewRun.costUsd, 1);
+  assert.equal(reviewRun.inputTokens, 2000);
+  assert.equal(reviewRun.outputTokens, 500);
+  assert.equal(reviewRun.cacheReadTokens, 12000);
 });

@@ -5,6 +5,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
@@ -33,6 +34,19 @@ function readJudgeProvenanceFromRunResult(env) {
       resolvedModelId,
       rubricHash: rubricHash.toLowerCase(),
     };
+  } catch {
+    return undefined;
+  }
+}
+
+function parseHarnessProblemsJson(raw) {
+  const trimmed = (raw || "").trim();
+  if (!trimmed.startsWith("[")) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) return undefined;
+    const rawStrings = parsed.filter((item) => typeof item === "string");
+    return sanitizeTelemetryHarnessProblems(rawStrings);
   } catch {
     return undefined;
   }
@@ -138,6 +152,7 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "cost-usd", envVar: "COST_USD", defaultValue: "" },
   { key: "verify-hold", envVar: "VERIFY_HOLD", defaultValue: "" },
   { key: "harness-problems", envVar: "HARNESS_PROBLEMS", defaultValue: "" },
+  { key: "harness-problems-json", envVar: "HARNESS_PROBLEMS_JSON", defaultValue: "" },
   { key: "artifact-name", envVar: "ARTIFACT_NAME", defaultValue: "" },
   { key: "file-stem", envVar: "FILE_STEM", defaultValue: "" },
   { key: "include-rollup", envVar: "INCLUDE_ROLLUP", defaultValue: "false" },
@@ -194,7 +209,12 @@ export function buildTelemetryPayload(rawEnv) {
   const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
   const cacheCreationTokens = parseNonNegInt(env.CACHE_CREATION_TOKENS);
   const costUsd = parseNonNegNumber(env.COST_USD);
-  const harnessProblemsCount = parseNonNegInt(env.HARNESS_PROBLEMS);
+  const rawHarnessProblemsCount = parseNonNegInt(env.HARNESS_PROBLEMS);
+  const harnessProblems = parseHarnessProblemsJson(env.HARNESS_PROBLEMS_JSON);
+  const harnessProblemsCount =
+    rawHarnessProblemsCount === null
+      ? (harnessProblems?.length ?? null)
+      : Math.max(rawHarnessProblemsCount, harnessProblems?.length ?? 0);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
     rawResult === "success" || rawResult === "skipped" || rawResult === "cancelled"
@@ -277,6 +297,9 @@ export function buildTelemetryPayload(rawEnv) {
     harnessProblemsCount,
   })) {
     if (value !== null) payload[prop] = value;
+  }
+  if (harnessProblems !== undefined) {
+    payload.harnessProblems = [...harnessProblems];
   }
   if (env.ENTITY_KIND === "pr" || env.VERIFY_HOLD === "true" || env.VERIFY_HOLD === "false") {
     payload.kpiEvents = [

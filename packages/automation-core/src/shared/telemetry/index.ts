@@ -1,6 +1,13 @@
 export { appendJsonlRecord } from "#shared/runtime/index.ts";
 
 export {
+  MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
+  MAX_TELEMETRY_HARNESS_PROBLEMS,
+  sanitizeHarnessProblemLine,
+  sanitizeHarnessProblems,
+  sanitizeTelemetryHarnessProblems,
+} from "./harness-problems.ts";
+export {
   appendLifecycleEventJsonl,
   type BuildLifecycleEventInput,
   buildLifecycleEvent,
@@ -38,6 +45,5 @@ export {
   type BuildRunResultInput,
   buildRunResult,
   resolveCostAttribution,
-  sanitizeHarnessProblems,
 } from "./run-result.ts";
 export { sha256Hex } from "./sha256.ts";

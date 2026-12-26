@@ -1,4 +1,5 @@
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
+import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
 
@@ -53,10 +54,12 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     "code-review": {
       enabled: true,
       mode: "enforcing",
+      incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
     "security-review": {
       enabled: true,
       mode: "enforcing",
+      incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
     "spec-verify": {
       enabled: false,
