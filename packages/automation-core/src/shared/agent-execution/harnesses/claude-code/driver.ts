@@ -61,10 +61,15 @@ function harnessTempBase(): string | undefined {
   return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
 }
 
+function containsPath(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
 function pathsOverlap(a: string, b: string): boolean {
   const normA = path.resolve(a);
   const normB = path.resolve(b);
-  return normA === normB || normA.startsWith(`${normB}/`) || normB.startsWith(`${normA}/`);
+  return containsPath(normA, normB) || containsPath(normB, normA);
 }
 
 function resolveSandboxReadOnlyPaths(
@@ -147,6 +152,10 @@ function assertHarnessTempReadBlocked(
   }
 }
 
+function readOnlyWriteDenyRules(readOnlyPaths: readonly string[]): readonly string[] {
+  return readOnlyPaths.flatMap((dir) => [`Edit(/${dir}/**)`, `Write(/${dir}/**)`]);
+}
+
 function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
@@ -171,7 +180,7 @@ function buildClaudeSettingsDocument(params: {
       : {}),
     permissions: {
       defaultMode: params.permissionMode ?? "acceptEdits",
-      deny: readDenyRules(params.denyRead),
+      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDenyRules(params.readOnlyPaths)],
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },
   };

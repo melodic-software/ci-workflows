@@ -350,6 +350,8 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
       const realToolsDir = fs.realpathSync(toolsDir);
       assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realToolsDir]);
       assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realToolsDir]);
+      assert.ok(settings.permissions?.deny?.includes(`Edit(/${realToolsDir}/**)`));
+      assert.ok(settings.permissions?.deny?.includes(`Write(/${realToolsDir}/**)`));
       assert.equal(settings.permissions?.blockReadsOutsideWorkingDirectories, true);
       const addDirIdx = args.indexOf("--add-dir");
       assert.ok(addDirIdx >= 0);
@@ -358,21 +360,23 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
       prepared.cleanup();
     }
 
-    assert.throws(
-      () =>
-        claude.prepareInvocation({
-          invocation: makeInvocation({
-            blockOutsideReads: true,
-            sandbox: {
-              ...isolatedSandbox("bwrap"),
-              readOnlyPaths: [fakeRunnerRoot],
-            },
+    for (const forbiddenPath of [fakeRunnerRoot, "/"]) {
+      assert.throws(
+        () =>
+          claude.prepareInvocation({
+            invocation: makeInvocation({
+              blockOutsideReads: true,
+              sandbox: {
+                ...isolatedSandbox("bwrap"),
+                readOnlyPaths: [forbiddenPath],
+              },
+            }),
+            promptText: "Attempt overlap.",
+            runnerInstallRoot: fakeRunnerRoot,
           }),
-          promptText: "Attempt overlap.",
-          runnerInstallRoot: fakeRunnerRoot,
-        }),
-      /READ_ONLY_PATH_OVERLAPS_SECRET_ROOT|refuses readOnlyPath/u,
-    );
+        /READ_ONLY_PATH_OVERLAPS_SECRET_ROOT|refuses readOnlyPath/u,
+      );
+    }
 
     const runnerWorkToolsDir = path.join(fakeRunnerRoot, "_work", "_temp", "ci-workflows");
     fs.mkdirSync(runnerWorkToolsDir, { recursive: true });
