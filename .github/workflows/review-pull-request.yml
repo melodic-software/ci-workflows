@@ -209,6 +209,7 @@ jobs:
       verify-hold: ${{ steps.publish.outputs.verify-hold }}
       auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
+      mint-skip-status: ${{ steps.mint.outputs.skip-status }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
       - name: Mint OIDC review verdict token
@@ -245,7 +246,7 @@ jobs:
   merge-pull-request:
     name: Merge Pull Request
     needs: [resolve-pr-context, publish-pipeline-verdict]
-    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && (needs.publish-pipeline-verdict.outputs.pipeline-outcome != '' || needs.publish-pipeline-verdict.result != 'success') }}
+    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && needs.publish-pipeline-verdict.outputs.mint-skip-status != 'skipped-pr-closed' }}
     permissions:
       contents: read
       id-token: write

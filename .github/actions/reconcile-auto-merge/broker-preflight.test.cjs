@@ -85,7 +85,7 @@ test("review-pull-request.yml runs the merge job only for a review that a person
         },
         "publish-pipeline-verdict": {
           result: "success",
-          outputs: { "pipeline-outcome": "pass" },
+          outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },
         },
       },
     });

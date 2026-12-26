@@ -866,6 +866,12 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
   assert.equal(mintStep.with["allow-kill-switch-skip"], "true");
   assert.deepEqual(JSON.parse(mintStep.with["options-json"]), { "closed-pr-ok": true });
 
+  assert.equal(
+    jobs["publish-pipeline-verdict"].outputs["mint-skip-status"],
+    `\${{ steps.mint.outputs.skip-status }}`,
+    "publish-pipeline-verdict must expose mint-skip-status",
+  );
+
   const mergeJobIf = jobs["merge-pull-request"].if;
   const evalMergeIf = (verdictContext) =>
     evaluate(mergeJobIf, {
@@ -876,22 +882,42 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
       },
     });
   assert.equal(
-    evalMergeIf({ result: "success", outputs: { "pipeline-outcome": "" } }),
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "skipped-pr-closed" },
+    }),
     false,
-    "clean verdict skip (success + empty outcome) must skip merge-pull-request",
+    "closed-PR verdict skip must skip merge-pull-request",
   );
   assert.equal(
-    evalMergeIf({ result: "failure", outputs: { "pipeline-outcome": "" } }),
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "skipped-kill-switch" },
+    }),
+    true,
+    "kill-switch verdict skip must still run merge-pull-request so reconcile disarms stale auto-merge",
+  );
+  assert.equal(
+    evalMergeIf({
+      result: "failure",
+      outputs: { "pipeline-outcome": "", "mint-skip-status": "" },
+    }),
     true,
     "failed verdict job with empty outcome must still run merge-pull-request to disarm auto-merge",
   );
   assert.equal(
-    evalMergeIf({ result: "success", outputs: { "pipeline-outcome": "pass" } }),
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },
+    }),
     true,
     "passing verdict must run merge-pull-request",
   );
   assert.equal(
-    evalMergeIf({ result: "failure", outputs: { "pipeline-outcome": "hold" } }),
+    evalMergeIf({
+      result: "failure",
+      outputs: { "pipeline-outcome": "hold", "mint-skip-status": "" },
+    }),
     true,
     "hold verdict must still run merge-pull-request to disarm auto-merge",
   );
