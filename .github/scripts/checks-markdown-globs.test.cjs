@@ -538,13 +538,13 @@ const CORE_CHECK_ORDER = [
   ["max_file_lines", "policy_ratchets", "zizmor_config"],
   [
     "configuration_schemas",
-    "osv_scanner",
     "zizmor",
     "actions_lock",
     "runner_roles",
     "workflow_policies",
     "policy_literals",
   ],
+  "osv_scanner",
   "managed_files_guard",
 ];
 

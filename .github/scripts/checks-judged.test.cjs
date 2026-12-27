@@ -15,7 +15,6 @@ const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirecto
 const NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS = new Set([
   "zizmor_config",
   "configuration_schemas",
-  "osv_scanner",
   "actions_lock",
   "runner_roles",
 ]);

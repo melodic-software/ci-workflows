@@ -199,17 +199,6 @@ jobs:
             with:
               config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
               workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
-          - name: Scan dependencies for known vulnerabilities
-            id: osv_scanner
-            if: ${{ !cancelled() }}
-            continue-on-error: true
-            timeout-minutes: 10
-            uses: $/.github/actions/check-static-analysis
-            env:
-              CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
-              DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
-            with:
-              options-json: ${{ steps.opts.outputs.osv-scanner-options-json }}
           - name: Audit workflows with zizmor
             id: zizmor
             if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && steps.zizmor_config.outcome == 'success' }}
@@ -256,6 +245,17 @@ jobs:
             with:
               mode: enforcing
               standards-root: ${{ steps.standards.outputs.path }}
+      - name: Scan dependencies for known vulnerabilities
+        id: osv_scanner
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        env:
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
+          DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
+        with:
+          options-json: ${{ steps.opts.outputs.osv-scanner-options-json }}
       - name: Guard managed files
         id: managed_files_guard
         if: ${{ steps.opts.outputs.managed-files-guard == 'true' && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
