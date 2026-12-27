@@ -355,7 +355,7 @@ test("a spec review that did not run counts as skipped only while it is switched
   }
 });
 
-test("the unblock publish job starts unless the stage is switched off, and its absence reads as skipped", () => {
+test("the unblock publish job skips disabled and no-op runs, runs on work or failure, and its absence reads as skipped", () => {
   const { on, jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS, "unblock-pull-request.yml"), "utf8"),
   );
@@ -367,22 +367,66 @@ test("the unblock publish job starts unless the stage is switched off, and its a
     evaluate(jobs[RUNS_UNLESS_STAGE_IS_OFF].if, {
       needs: { "resolve-unblock": { result, outputs } },
     });
-  assert.equal(publishes("success", { "stage-enabled": "false" }), false);
-  assert.equal(publishes("success", { "stage-enabled": "true" }), true);
-  assert.equal(publishes("failure", { "stage-enabled": "" }), true);
-  assert.equal(publishes("failure", {}), true);
+  assert.equal(publishes("success", { "pr-number": "7", "stage-enabled": "false" }), false);
+  assert.equal(
+    publishes("success", { "pr-number": "7", "stage-enabled": "true", "should-publish": "false" }),
+    false,
+  );
+  assert.equal(
+    publishes("success", { "pr-number": "7", "stage-enabled": "true", "should-publish": "true" }),
+    true,
+  );
+  assert.equal(publishes("failure", { "pr-number": "7", "stage-enabled": "" }), true);
+  assert.equal(publishes("failure", { "pr-number": "7" }), true);
   assert.equal(publishes("skipped", {}), false);
 
-  const statusOf = (publishJob) =>
-    evaluate(on.workflow_call.outputs["unblock-status"].value, {
-      jobs: { [RUNS_UNLESS_STAGE_IS_OFF]: publishJob },
-    });
-  assert.equal(statusOf({ result: "skipped", outputs: {} }), "skipped");
+  const { computeUnblockResolution } = require("./automation-unblock-ops.mjs");
+  assert.equal(computeUnblockResolution({ unblockEligible: "false" }).shouldPublish, false);
+  assert.equal(computeUnblockResolution({ unblockEligible: "true" }).shouldPublish, true);
+  assert.equal(computeUnblockResolution({ unblockShouldEscalate: "true" }).shouldPublish, true);
+  assert.equal(computeUnblockResolution({ staleBaseVerdict: "exit-synced" }).shouldPublish, true);
   assert.equal(
-    statusOf({ result: "success", outputs: { "unblock-status": "unblocked" } }),
+    computeUnblockResolution({ staleBaseVerdict: "escalate-conflict" }).shouldPublish,
+    true,
+  );
+  assert.equal(computeUnblockResolution({ staleBaseVerdict: "exit-no-work" }).shouldPublish, false);
+
+  const outputOf = (name, publishJob, resolveJob = {}) =>
+    evaluate(on.workflow_call.outputs[name].value, {
+      jobs: { [RUNS_UNLESS_STAGE_IS_OFF]: publishJob, "resolve-unblock": resolveJob },
+    });
+  assert.equal(outputOf("unblock-status", { result: "skipped", outputs: {} }), "skipped");
+  assert.equal(
+    outputOf(
+      "unblock-status",
+      { result: "skipped", outputs: {} },
+      { outputs: { "eval-status": "already-attempted-head" } },
+    ),
+    "already-attempted-head",
+  );
+  assert.equal(
+    outputOf("unblock-status", { result: "success", outputs: { "unblock-status": "unblocked" } }),
     "unblocked",
   );
-  assert.equal(statusOf({ result: "failure", outputs: { "unblock-status": "" } }), "");
+  assert.equal(
+    outputOf("unblock-status", { result: "failure", outputs: { "unblock-status": "" } }),
+    "",
+  );
+  assert.equal(outputOf("pushed", { result: "skipped", outputs: {} }), "false");
+  assert.equal(outputOf("pushed", { result: "success", outputs: { pushed: "true" } }), "true");
+  assert.equal(
+    outputOf("head-sha", { result: "skipped", outputs: {} }, { outputs: { "head-sha": "abc123" } }),
+    "abc123",
+  );
+  assert.equal(outputOf("resolved-thread-count", { result: "skipped", outputs: {} }), "0");
+  assert.equal(
+    outputOf(
+      "traceparent",
+      { result: "skipped", outputs: {} },
+      { outputs: { traceparent: "00-trace-span-01" } },
+    ),
+    "00-trace-span-01",
+  );
 });
 
 test("a disabled unblock stage is skipped: no round, no write token, no comment, no label", async () => {

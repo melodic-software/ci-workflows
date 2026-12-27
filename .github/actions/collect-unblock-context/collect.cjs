@@ -535,6 +535,24 @@ async function collectUnblockContext({ github, context, core, env }) {
     return;
   }
 
+  if (effectiveEnv.UNBLOCK_ENABLED === "false") {
+    fs.writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        unblockEnabled: false,
+        failingChecks: [],
+        comments: [],
+        reviewFindings: [],
+        unresolvedThreads: [],
+      }),
+      "utf8",
+    );
+    core.setOutput("head-sha", "");
+    core.setOutput("head-ref", "");
+    core.setOutput("base-ref", "");
+    return;
+  }
+
   const gql = await github.graphql(PR_UNBLOCK_CONTEXT_QUERY, {
     owner: context.repo.owner,
     repo: context.repo.repo,

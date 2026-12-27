@@ -36,22 +36,22 @@ on:
     outputs:
       unblock-status:
         description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `outside-cause`, `needs-session`, `needs-human`, or `skipped`).
-        value: ${{ jobs.publish-unblock.result == 'skipped' && 'skipped' || jobs.publish-unblock.outputs.unblock-status }}
+        value: ${{ jobs.publish-unblock.result == 'skipped' && (jobs.resolve-unblock.outputs.eval-status || 'skipped') || jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
         value: ${{ jobs.resolve-unblock.outputs.round }}
       pushed:
         description: "`true` when a verified remediation commit was pushed."
-        value: ${{ jobs.publish-unblock.outputs.pushed }}
+        value: ${{ jobs.publish-unblock.result == 'skipped' && 'false' || jobs.publish-unblock.outputs.pushed }}
       head-sha:
         description: PR head commit SHA after unblock.
-        value: ${{ jobs.publish-unblock.outputs.head-sha }}
+        value: ${{ jobs.publish-unblock.outputs.head-sha || jobs.resolve-unblock.outputs.head-sha }}
       resolved-thread-count:
         description: Number of allowlist-validated review threads resolved.
-        value: ${{ jobs.publish-unblock.outputs.resolved-thread-count }}
+        value: ${{ jobs.publish-unblock.result == 'skipped' && '0' || jobs.publish-unblock.outputs.resolved-thread-count }}
       traceparent:
         description: Propagated W3C `traceparent`.
-        value: ${{ jobs.publish-unblock.outputs.traceparent }}
+        value: ${{ jobs.publish-unblock.outputs.traceparent || jobs.resolve-unblock.outputs.traceparent }}
 
 permissions: {}
 
@@ -62,12 +62,7 @@ concurrency:
 jobs:
   resolve-pr:
     name: Resolve PR Number
-    if: >-
-      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-      && ((github.event_name == 'workflow_run'
-        && (inputs.pr-number != '' || github.event.workflow_run.event == 'workflow_run'))
-      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && ((github.event_name == 'workflow_run' && (inputs.pr-number != '' || github.event.workflow_run.event == 'workflow_run')) || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_unblock-resolve-pr.yml
@@ -96,6 +91,7 @@ jobs:
       eligible: ${{ steps.finalize.outputs.eligible }}
       eval-status: ${{ steps.finalize.outputs.eval-status }}
       should-escalate: ${{ steps.finalize.outputs.should-escalate }}
+      should-publish: ${{ steps.finalize.outputs.should-publish }}
       stale-base-verdict: ${{ steps.deterministic-fix.outputs.deterministic-fix-verdict == 'exit-synced' && 'exit-synced' || steps.stale-base-sync.outputs.stale-base-verdict }}
       stale-base-commit-sha: ${{ steps.deterministic-fix.outputs.deterministic-fix-commit-sha || steps.stale-base-sync.outputs.stale-base-commit-sha }}
       stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
@@ -455,7 +451,7 @@ jobs:
   publish-unblock:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' && (needs.resolve-unblock.result == 'failure' || needs.resolve-unblock.outputs.should-publish == 'true') }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
       cancel-in-progress: false
