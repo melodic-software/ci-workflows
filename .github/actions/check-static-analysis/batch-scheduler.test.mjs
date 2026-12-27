@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { changeFixtureRepo, initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
@@ -11,10 +14,13 @@ import {
   DEFAULT_STATIC_ANALYSIS_CONCURRENCY,
   getToolConcurrencyPolicy,
   hasAnyConcurrentPair,
+  isStandardsInsideRoot,
   resolveStaticAnalysisConcurrency,
   runBoundedToolBatch,
 } from "./tools/batch-scheduler.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
+
+const RUN_SCRIPT_PATH = fileURLToPath(new URL("./run.mjs", import.meta.url));
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -517,4 +523,129 @@ if (tombiConfig.includes("exclude = []") && dataToml.includes("key =\\n")) {
   assert.ok(batch.resultsByTool.yamllint.blockingFindings.some((f) => f.code === "colons"));
   assert.equal(fs.readFileSync(path.join(dir, "Dockerfile"), "utf8"), "FROM alpine:latest\n");
   assert.equal(fs.readFileSync(path.join(dir, "config.yaml"), "utf8"), "bad:   yaml\n");
+});
+
+test("standardsDir equal to or inside rootDir fails closed to exclusive policy", (t) => {
+  const rootDir = makeTemporaryDirectory("sa-root-std-");
+  const nestedStandards = path.join(rootDir, "standards-nested");
+  const externalStandards = makeTemporaryDirectory("sa-ext-std-");
+  const linkDir = makeTemporaryDirectory("sa-link-std-");
+  const linkedToRoot = path.join(linkDir, "linked-standards");
+  fs.mkdirSync(nestedStandards, { recursive: true });
+  fs.symlinkSync(rootDir, linkedToRoot);
+  t.after(() => {
+    fs.rmSync(rootDir, { recursive: true, force: true });
+    fs.rmSync(externalStandards, { recursive: true, force: true });
+    fs.rmSync(linkDir, { recursive: true, force: true });
+  });
+
+  assert.equal(isStandardsInsideRoot(rootDir, rootDir), true);
+  assert.equal(isStandardsInsideRoot(rootDir, nestedStandards), true);
+  assert.equal(isStandardsInsideRoot(rootDir, linkedToRoot), true);
+  assert.equal(isStandardsInsideRoot(rootDir, externalStandards), false);
+
+  assert.equal(
+    getToolConcurrencyPolicy("hadolint", null, { rootDir, standardsDir: rootDir }).exclusive,
+    true,
+  );
+  assert.equal(
+    getToolConcurrencyPolicy("yamllint", null, { rootDir, standardsDir: nestedStandards })
+      .exclusive,
+    true,
+  );
+  assert.equal(
+    getToolConcurrencyPolicy("hadolint", null, { rootDir, standardsDir: externalStandards })
+      .exclusive,
+    false,
+  );
+});
+
+async function waitForFile(filePath, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (fs.existsSync(filePath)) return true;
+    await delay(10);
+  }
+  return false;
+}
+
+test("parent defers SIGTERM until active worker restores swapped files before exiting", async (t) => {
+  const { dir, gitEnv, git } = changeFixtureRepo({
+    base: {
+      Dockerfile: "FROM alpine:3.20\n",
+      "config.yaml": "ok: true\n",
+    },
+    edit: {
+      Dockerfile: "FROM alpine:latest\n",
+      "config.yaml": "ok: false\n",
+    },
+  });
+  const binDir = makeTemporaryDirectory("sa-bin-sig-");
+  const standardsDir = makeTemporaryDirectory("sa-std-sig-");
+  const swapMarker = path.join(binDir, "swap-active.marker");
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(binDir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  });
+  git("add", "-A");
+
+  writeFiles(standardsDir, {
+    ".hadolint.yaml": "ignored: []\n",
+    ".yamllint.yaml": "extends: default\n",
+  });
+  writePinnedTool(
+    binDir,
+    "hadolint",
+    `#!${process.execPath}
+const fs = require("node:fs");
+const text = fs.readFileSync("Dockerfile", "utf8");
+if (text.includes("alpine:3.20")) {
+  fs.writeFileSync(${JSON.stringify(swapMarker)}, "swapped\\n");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+}
+console.log("[]");
+`,
+  );
+  writePinnedTool(
+    binDir,
+    "yamllint",
+    `#!${process.execPath}
+process.exit(0);
+`,
+  );
+
+  const child = spawn(
+    process.execPath,
+    [RUN_SCRIPT_PATH, "--tools=hadolint,yamllint", "--mode=auto"],
+    {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        PATH: `${binDir}${path.delimiter}${gitEnv.PATH}`,
+        ROOT_DIR: dir,
+        BASE_REF: "HEAD",
+        STANDARDS_DIR: standardsDir,
+        STATIC_ANALYSIS_CONCURRENCY: "2",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+
+  const exitPromise = new Promise((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+
+  const sawSwap = await waitForFile(swapMarker);
+  assert.equal(sawSwap, true, "hadolint worker must have entered in-place base swap");
+  child.kill("SIGTERM");
+
+  const { code, signal } = await exitPromise;
+  assert.equal(signal, null);
+  assert.equal(code, 128 + os.constants.signals.SIGTERM);
+  assert.equal(
+    fs.readFileSync(path.join(dir, "Dockerfile"), "utf8"),
+    "FROM alpine:latest\n",
+    "PR head Dockerfile must already be restored before parent exits",
+  );
 });

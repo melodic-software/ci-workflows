@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 
 import {
   AST_GREP_PATTERN,
@@ -87,9 +89,29 @@ export function resolveStaticAnalysisConcurrency(
   return Math.min(DEFAULT_STATIC_ANALYSIS_CONCURRENCY, cpus);
 }
 
-export function getToolConcurrencyPolicy(tool, snapshot = null) {
+function resolveRealPath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
+}
+
+export function isStandardsInsideRoot(rootDir, standardsDir) {
+  const trimmed = String(standardsDir || "").trim();
+  if (!trimmed || !rootDir) return false;
+  const realRoot = resolveRealPath(rootDir);
+  const realStandards = resolveRealPath(trimmed);
+  return realStandards === realRoot || realStandards.startsWith(`${realRoot}${path.sep}`);
+}
+
+export function getToolConcurrencyPolicy(tool, snapshot = null, options = {}) {
   const policy = TOOL_CONCURRENCY_POLICIES[tool] ?? EXCLUSIVE_WORKSPACE_POLICY;
-  if (policy.exclusive || !snapshot) return policy;
+  if (policy.exclusive) return policy;
+  if (isStandardsInsideRoot(options.rootDir, options.standardsDir)) {
+    return EXCLUSIVE_WORKSPACE_POLICY;
+  }
+  if (!snapshot) return policy;
   return hasSnapshotCrossToolHazard(tool, snapshot) ? EXCLUSIVE_WORKSPACE_POLICY : policy;
 }
 
@@ -132,6 +154,7 @@ export async function runBoundedToolBatch({
   getPolicy = getToolConcurrencyPolicy,
   isolateErrors = true,
   onErrorResult,
+  shouldAbort = () => false,
 }) {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new RangeError(
@@ -150,7 +173,7 @@ export async function runBoundedToolBatch({
   let aborted = false;
 
   const startNextEligible = () => {
-    while (!aborted && active.size < concurrency && pending.length > 0) {
+    while (!aborted && !shouldAbort() && active.size < concurrency && pending.length > 0) {
       const activePolicies = [...active.values()].map((entry) => entry.policy);
       const nextIndex = findNextRunnableIndex(pending, activePolicies, getPolicy);
       if (nextIndex === -1) break;

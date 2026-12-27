@@ -1,4 +1,28 @@
 import { fork } from "node:child_process";
+import os from "node:os";
+
+import { DEFERRED_SIGNALS } from "./git-snapshots.mjs";
+
+export async function withDeferredWorkerSignals(run) {
+  let receivedSignal = null;
+  const listeners = DEFERRED_SIGNALS.map((signal) => {
+    const listener = () => {
+      if (receivedSignal === null) receivedSignal = signal;
+    };
+    process.on(signal, listener);
+    return [signal, listener];
+  });
+  try {
+    return await run(() => receivedSignal !== null);
+  } finally {
+    for (const [signal, listener] of listeners) {
+      process.off(signal, listener);
+    }
+    if (receivedSignal !== null) {
+      process.exit(128 + os.constants.signals[receivedSignal]);
+    }
+  }
+}
 
 export function runToolInWorker(workerPath, payload) {
   return new Promise((resolve, reject) => {

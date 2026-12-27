@@ -42,7 +42,7 @@ import {
 } from "./tools/strictest-limits.mjs";
 import { checkTombi } from "./tools/tombi.mjs";
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
-import { runToolInWorker } from "./tools/tool-worker-client.mjs";
+import { runToolInWorker, withDeferredWorkerSignals } from "./tools/tool-worker-client.mjs";
 import { checkTy } from "./tools/ty.mjs";
 import { checkYamllint } from "./tools/yamllint.mjs";
 
@@ -380,7 +380,8 @@ export async function runStaticAnalysisBatchConcurrent(opts) {
   const context = prepareBatchContext(opts);
   const { enabledTools, shared } = context;
   const concurrency = opts.concurrency ?? resolveStaticAnalysisConcurrency(shared.env);
-  const policyForTool = (tool) => getToolConcurrencyPolicy(tool, shared.snapshot);
+  const policyOptions = { rootDir: shared.rootDir, standardsDir: shared.standardsDir };
+  const policyForTool = (tool) => getToolConcurrencyPolicy(tool, shared.snapshot, policyOptions);
   if (
     enabledTools.length <= 1 ||
     concurrency === 1 ||
@@ -391,22 +392,25 @@ export async function runStaticAnalysisBatchConcurrent(opts) {
 
   const serializedShared = serializeSharedContext(shared);
   const bufferedLogs = new Map();
-  const batch = await runBoundedToolBatch({
-    tools: enabledTools,
-    concurrency,
-    getPolicy: policyForTool,
-    isolateErrors: Boolean(opts.isolateErrors),
-    onErrorResult: (tool, error) =>
-      buildExecutionErrorResult(tool, opts.modesByTool?.[tool] || opts.mode || "auto", error),
-    runTool: async (tool) => {
-      const { result, stdout, stderr } = await runToolInWorker(TOOL_WORKER_PATH, {
-        tool,
-        shared: serializedShared,
-      });
-      bufferedLogs.set(tool, { stdout, stderr });
-      return result;
-    },
-  });
+  const batch = await withDeferredWorkerSignals((shouldAbort) =>
+    runBoundedToolBatch({
+      tools: enabledTools,
+      concurrency,
+      getPolicy: policyForTool,
+      isolateErrors: Boolean(opts.isolateErrors),
+      shouldAbort,
+      onErrorResult: (tool, error) =>
+        buildExecutionErrorResult(tool, opts.modesByTool?.[tool] || opts.mode || "auto", error),
+      runTool: async (tool) => {
+        const { result, stdout, stderr } = await runToolInWorker(TOOL_WORKER_PATH, {
+          tool,
+          shared: serializedShared,
+        });
+        bufferedLogs.set(tool, { stdout, stderr });
+        return result;
+      },
+    }),
+  );
 
   for (const tool of batch.orderedTools) {
     const logs = bufferedLogs.get(tool);

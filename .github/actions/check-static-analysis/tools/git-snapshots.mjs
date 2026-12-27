@@ -273,7 +273,7 @@ export function withBaseTree(rootDir, baseRef, scan) {
   }
 }
 
-const DEFERRED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+export const DEFERRED_SIGNALS = Object.freeze(["SIGINT", "SIGTERM", "SIGHUP"]);
 let signalsDeferred = false;
 
 export function deferTerminationSignals() {
