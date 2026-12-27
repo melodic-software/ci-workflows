@@ -9,6 +9,7 @@ import {
   FEEDBACK_LIMITS,
   GitHubIssueSink,
   isGitHubAppInstallationToken,
+  parseAllowedRepositories,
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
@@ -58,13 +59,7 @@ function parsePositiveInt(raw, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function parseTargetNumbers(raw) {
-  return parseCsv(raw)
-    .map((item) => Number.parseInt(item, 10))
-    .filter((n) => Number.isSafeInteger(n) && n > 0);
-}
-
-function buildAuthConfig(env, fetchImpl) {
+function buildAuthConfig(env, fetchImpl, allowedRepositories) {
   const teamDomain = String(env?.CF_ACCESS_TEAM_DOMAIN ?? "").trim();
   const policyAud = String(env?.CF_ACCESS_POLICY_AUD ?? "").trim();
   const cloudflareAccess =
@@ -72,17 +67,22 @@ function buildAuthConfig(env, fetchImpl) {
       ? { teamDomain, policyAud, fetchImpl }
       : undefined;
   const hmacSecret = String(env?.HMAC_INVITE_SECRET ?? "").trim();
-  const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
+  const singleRepo = allowedRepositories.length === 1 ? allowedRepositories[0] : undefined;
   const hmacInvite =
     hmacSecret.length >= 16
-      ? { secret: hmacSecret, expectedRepo: targetRepo, expectedScope: "feedback" }
+      ? {
+          secret: hmacSecret,
+          expectedRepo: singleRepo,
+          requireRepo: true,
+          expectedScope: "feedback",
+        }
       : undefined;
   return { cloudflareAccess, hmacInvite };
 }
 
 function defaultAuditLogger(event) {
   if (event.kind === "submitted") return;
-  const payload = JSON.stringify({ service: "feedback-ingress", ...event });
+  const payload = JSON.stringify({ service: "melodic-intake", ...event });
   if (
     event.kind === "sink_error" ||
     event.kind === "attachment_error" ||
@@ -96,7 +96,7 @@ function defaultAuditLogger(event) {
 
 function misconfiguredHandler() {
   return async () =>
-    new Response(JSON.stringify({ ok: false, error: "Feedback ingress is not configured" }), {
+    new Response(JSON.stringify({ ok: false, error: "Intake service is not configured" }), {
       status: 503,
       headers: {
         "content-type": "application/json; charset=utf-8",
@@ -109,11 +109,11 @@ function getCachedAppTokenProvider({
   appId,
   installationId,
   privateKeyPem,
-  targetRepo,
+  repository,
   apiBaseUrl,
   fetchImpl,
 }) {
-  const cacheKey = `${appId}:${installationId}:${targetRepo}:${apiBaseUrl ?? ""}`;
+  const cacheKey = `${appId}:${installationId}:${repository.toLowerCase()}:${apiBaseUrl ?? ""}`;
   const existing = APP_TOKEN_PROVIDERS.get(cacheKey);
   if (existing && existing.privateKeyPem === privateKeyPem) {
     return existing.provider;
@@ -122,7 +122,7 @@ function getCachedAppTokenProvider({
     appId,
     installationId,
     privateKeyPem,
-    repository: targetRepo,
+    repository,
     apiBaseUrl,
     fetchImpl,
   });
@@ -130,7 +130,7 @@ function getCachedAppTokenProvider({
   return provider;
 }
 
-function resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl }) {
+function buildTokenProviderForRepo({ env, overrides, repository, fetchImpl }) {
   const appId = String(env?.GITHUB_APP_ID ?? "").trim();
   const installationId = String(env?.GITHUB_APP_INSTALLATION_ID ?? "").trim();
   const privateKeyPem = String(env?.GITHUB_APP_PRIVATE_KEY ?? "").trim();
@@ -141,7 +141,7 @@ function resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl }) {
         appId,
         installationId,
         privateKeyPem,
-        repository: targetRepo,
+        repository,
         apiBaseUrl,
         fetchImpl,
         now: overrides.now,
@@ -151,48 +151,81 @@ function resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl }) {
       appId,
       installationId,
       privateKeyPem,
-      targetRepo,
+      repository,
       apiBaseUrl,
       fetchImpl,
     });
   }
-  const staticToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
+  const staticToken = String(env?.GITHUB_INTAKE_TOKEN ?? env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
   return isGitHubAppInstallationToken(staticToken) ? async () => staticToken : null;
 }
 
-function buildWorkerStorage({
+function buildWorkerSinksAndStorage({
   env,
   overrides,
-  targetRepo,
-  tokenProvider,
+  allowedRepos,
   fetchImpl,
   maxAttachmentBytes,
 }) {
-  const sink =
-    overrides.sink ??
-    new GitHubIssueSink({
-      repository: targetRepo,
-      tokenProvider,
-      apiBaseUrl: String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined,
-      fetchImpl,
-    });
+  const apiBaseUrl = String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined;
+  const sinkMap = new Map();
+  if (!overrides.sink && !overrides.resolveSink) {
+    for (const [repoKey, canonicalRepo] of allowedRepos) {
+      const tokenProvider = buildTokenProviderForRepo({
+        env,
+        overrides,
+        repository: canonicalRepo,
+        fetchImpl,
+      });
+      if (!tokenProvider) return null;
+      sinkMap.set(
+        repoKey,
+        new GitHubIssueSink({
+          repository: canonicalRepo,
+          tokenProvider,
+          apiBaseUrl,
+          fetchImpl,
+        }),
+      );
+    }
+  }
+  const resolveSink =
+    overrides.resolveSink ??
+    (overrides.sink
+      ? () => overrides.sink
+      : (repository) => {
+          const sink = sinkMap.get(repository.toLowerCase());
+          if (!sink) throw new Error(`No sink configured for repository "${repository}"`);
+          return sink;
+        });
+
+  const attachmentsKv = env?.INTAKE_ATTACHMENTS_KV ?? env?.FEEDBACK_ATTACHMENTS_KV;
   const attachmentStore =
     overrides.attachmentStore ??
-    (env?.FEEDBACK_ATTACHMENTS_KV
-      ? new CloudflareKvAttachmentStore({
-          kv: env.FEEDBACK_ATTACHMENTS_KV,
-          maxBytes: maxAttachmentBytes,
-        })
+    (attachmentsKv
+      ? new CloudflareKvAttachmentStore({ kv: attachmentsKv, maxBytes: maxAttachmentBytes })
       : undefined);
-  return { sink, attachmentStore };
+  return { resolveSink, attachmentStore };
+}
+
+function resolveWorkerRateLimiter(env, overrides, rateLimitPerHour) {
+  if (overrides.rateLimiter) return overrides.rateLimiter;
+  const rateLimitKv = env?.INTAKE_RATELIMIT_KV ?? env?.FEEDBACK_RATELIMIT_KV;
+  const isolateLimiter = getIsolateMemoryLimiter(rateLimitPerHour);
+  return rateLimitKv
+    ? createCompositeRateLimiter([
+        isolateLimiter,
+        getIsolateKvLimiter(rateLimitKv, rateLimitPerHour),
+      ])
+    : isolateLimiter;
 }
 
 export function createWorkerHandler(env, overrides = {}) {
-  const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
+  const allowedList = parseCsv(env?.ALLOWED_REPOSITORIES ?? env?.TARGET_REPOSITORY);
   const fetchImpl = overrides.fetchImpl ?? DEFAULT_FETCH;
-  const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl);
+  const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl, allowedList);
 
-  if (!targetRepo || (!cloudflareAccess && !hmacInvite)) {
+  if (allowedList.length === 0 || (!cloudflareAccess && !hmacInvite)) {
     return misconfiguredHandler();
   }
 
@@ -206,23 +239,21 @@ export function createWorkerHandler(env, overrides = {}) {
   );
 
   let storage;
+  let allowedRepos;
   try {
-    const tokenProvider = resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl });
-    if (!tokenProvider && !overrides.sink) {
-      return misconfiguredHandler();
-    }
-    storage = buildWorkerStorage({
+    allowedRepos = parseAllowedRepositories(allowedList);
+    storage = buildWorkerSinksAndStorage({
       env,
       overrides,
-      targetRepo,
-      tokenProvider: tokenProvider ?? (async () => ""),
+      allowedRepos,
       fetchImpl,
       maxAttachmentBytes,
     });
+    if (!storage) return misconfiguredHandler();
   } catch (error) {
     console.error(
       JSON.stringify({
-        service: "feedback-ingress",
+        service: "melodic-intake",
         kind: "config_error",
         reason: error instanceof Error ? error.message : String(error),
       }),
@@ -230,25 +261,16 @@ export function createWorkerHandler(env, overrides = {}) {
     return misconfiguredHandler();
   }
 
-  const isolateLimiter = getIsolateMemoryLimiter(rateLimitPerHour);
-  const rateLimiter =
-    overrides.rateLimiter ??
-    (env?.FEEDBACK_RATELIMIT_KV
-      ? createCompositeRateLimiter([
-          isolateLimiter,
-          getIsolateKvLimiter(env.FEEDBACK_RATELIMIT_KV, rateLimitPerHour),
-        ])
-      : isolateLimiter);
-
   return createFeedbackIngressHandler({
-    repository: targetRepo,
+    allowedRepositories: [...allowedRepos.values()],
     allowedOrigins: parseCsv(env?.ALLOWED_ORIGINS),
-    allowedTargetNumbers: parseTargetNumbers(env?.ALLOWED_TARGET_NUMBERS),
-    sink: storage.sink,
+    allowedTargets: parseCsv(env?.ALLOWED_TARGETS ?? env?.ALLOWED_TARGET_NUMBERS),
+    attachmentPublicBaseUrl: String(env?.ATTACHMENT_PUBLIC_BASE_URL ?? "").trim() || undefined,
+    resolveSink: storage.resolveSink,
     attachmentStore: storage.attachmentStore,
     cloudflareAccess,
     hmacInvite,
-    rateLimiter,
+    rateLimiter: resolveWorkerRateLimiter(env, overrides, rateLimitPerHour),
     onEvent: overrides.onEvent ?? defaultAuditLogger,
     maxAttachmentBytes,
     maxRequestBodyBytes: computeMaxRequestBodyBytes(maxAttachmentBytes),

@@ -1,3 +1,4 @@
+import { matchesImageMagicBytes } from "./feedback-attachments.ts";
 import {
   type AttachmentStore,
   type AttachmentWriteInput,
@@ -7,13 +8,17 @@ import {
   isGitHubAppInstallationToken,
   type KvNamespacePort,
   type LocalFileSystemPort,
+  type StoredAttachmentBlob,
   type StoredFeedbackAttachment,
 } from "./feedback-contract.ts";
+import { decodeSafeAttachmentKey, isAllowedAttachmentMime } from "./feedback-routing.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 20_000;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
 const PREFIX_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/u;
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
@@ -106,6 +111,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
         mimeType: input.attachment.mimeType,
         sizeBytes: input.attachment.sizeBytes,
         sha256: hash,
+        ...(input.repository ? { repository: input.repository } : {}),
       },
     });
     return {
@@ -116,6 +122,32 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       mimeType: input.attachment.mimeType,
       sizeBytes: input.attachment.sizeBytes,
       sha256: hash,
+    };
+  }
+
+  async get(key: string): Promise<StoredAttachmentBlob | null> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (
+      !safeKey ||
+      !safeKey.startsWith(`${this.keyPrefix}/`) ||
+      typeof this.kv.getWithMetadata !== "function"
+    ) {
+      return null;
+    }
+    const result = await this.kv.getWithMetadata(safeKey, "arrayBuffer");
+    if (!result.value) return null;
+    const bytes = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
+    const meta = result.metadata ?? {};
+    if (!isAllowedAttachmentMime(meta.mimeType)) return null;
+    if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
+    return {
+      bytes,
+      mimeType: meta.mimeType,
+      ...(typeof meta.repository === "string" && meta.repository
+        ? { repository: meta.repository }
+        : {}),
+      ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
+      ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
     };
   }
 
@@ -254,6 +286,13 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     const key = `${bucket}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.fs.mkdir(targetDir);
     await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
+    const metaJson = JSON.stringify({
+      mimeType: input.attachment.mimeType,
+      filename: input.attachment.filename,
+      sha256: hash,
+      ...(input.repository ? { repository: input.repository } : {}),
+    });
+    await this.fs.writeFile(`${this.baseDir}/${key}.meta.json`, textEncoder.encode(metaJson));
     return {
       id: `${input.submissionId}:${hash.slice(0, 12)}`,
       storage: this.name,
@@ -262,6 +301,33 @@ export class LocalFileAttachmentStore implements AttachmentStore {
       mimeType: input.attachment.mimeType,
       sizeBytes: input.attachment.sizeBytes,
       sha256: hash,
+    };
+  }
+
+  async get(key: string): Promise<StoredAttachmentBlob | null> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (!safeKey || safeKey.endsWith(".meta.json") || typeof this.fs.readFile !== "function") {
+      return null;
+    }
+    const bytes = await this.fs.readFile(`${this.baseDir}/${safeKey}`);
+    const metaBytes = await this.fs.readFile(`${this.baseDir}/${safeKey}.meta.json`);
+    if (!bytes || !metaBytes) return null;
+    let meta: Record<string, unknown>;
+    try {
+      meta = JSON.parse(textDecoder.decode(metaBytes)) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+    if (!isAllowedAttachmentMime(meta.mimeType)) return null;
+    if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
+    return {
+      bytes,
+      mimeType: meta.mimeType,
+      ...(typeof meta.repository === "string" && meta.repository
+        ? { repository: meta.repository }
+        : {}),
+      ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
+      ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
     };
   }
 }

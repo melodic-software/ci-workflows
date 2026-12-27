@@ -16,6 +16,7 @@ export {
   verifyHmacInviteToken,
 } from "./feedback-auth.ts";
 export {
+  type AttachmentGetFn,
   type AttachmentStore,
   type AttachmentWriteInput,
   CLOUDFLARE_KV_FREE_LIMITS,
@@ -46,13 +47,17 @@ export {
   type FeedbackSinkResult,
   type FeedbackSubmissionRaw,
   type FeedbackTokenProvider,
+  INTAKE_MARKER_PREFIX,
   isGitHubAppInstallationToken,
+  type KvBinaryWithMetadataResult,
+  type KvGetWithMetadataFn,
   type KvNamespacePort,
   type KvPutFn,
   type KvPutOptions,
   type LocalFileSystemPort,
   type SanitizedFeedbackDraft,
   type SanitizedFeedbackRecord,
+  type StoredAttachmentBlob,
   type StoredFeedbackAttachment,
   type ValidatedFeedbackAttachment,
 } from "./feedback-contract.ts";
@@ -63,6 +68,7 @@ export {
 export {
   createFeedbackIngressHandler,
   type FeedbackIngressHandlerConfig,
+  type FeedbackSinkResolver,
 } from "./feedback-handler.ts";
 export { renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
 export {
@@ -72,6 +78,16 @@ export {
   type KvRateLimiterConfig,
   type RateLimiterConfig,
 } from "./feedback-rate-limit.ts";
+export {
+  buildAuthenticatedAttachmentUrl,
+  type CompiledAllowedTargets,
+  compileAllowedTargets,
+  decodeSafeAttachmentKey,
+  isValidRepoSlug,
+  parseAllowedRepositories,
+  resolveTargetRepository,
+  type TargetRepositoryResolution,
+} from "./feedback-routing.ts";
 export {
   type FeedbackSanitizeOptions,
   type FeedbackSanitizeResult,

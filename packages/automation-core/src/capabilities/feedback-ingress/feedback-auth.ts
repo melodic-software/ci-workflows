@@ -23,6 +23,7 @@ export interface CloudflareAccessAuthConfig {
 export interface HmacInviteAuthConfig {
   readonly secret: string;
   readonly expectedRepo?: string | undefined;
+  readonly requireRepo?: boolean | undefined;
   readonly expectedScope?: string | undefined;
   readonly clockSkewSeconds?: number | undefined;
 }
@@ -243,6 +244,26 @@ function checkHmacTimeWindow(
   return null;
 }
 
+function checkHmacScopeClaims(
+  claims: HmacInviteClaims,
+  config: HmacInviteAuthConfig,
+): string | null {
+  const claimRepo = typeof claims.repo === "string" ? claims.repo.trim() : "";
+  if (config.expectedRepo && claimRepo.toLowerCase() !== config.expectedRepo.trim().toLowerCase()) {
+    return "HMAC invite token repository scope mismatch";
+  }
+  if (config.requireRepo && !claimRepo) {
+    return "HMAC invite token missing repository scope";
+  }
+  if (config.expectedScope && claims.scope !== config.expectedScope) {
+    return "HMAC invite token scope mismatch";
+  }
+  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
+    return "HMAC invite token has invalid targetNumber claim";
+  }
+  return null;
+}
+
 function validateHmacClaims(
   claims: HmacInviteClaims,
   config: HmacInviteAuthConfig,
@@ -258,15 +279,9 @@ function validateHmacClaims(
   if (!subject || subject.includes("@")) {
     return { ok: false, identity: null, error: "HMAC invite token missing opaque subject" };
   }
-  if (config.expectedRepo && claims.repo !== config.expectedRepo) {
-    return { ok: false, identity: null, error: "HMAC invite token repository scope mismatch" };
-  }
-  if (config.expectedScope && claims.scope !== config.expectedScope) {
-    return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
-  }
-  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
-    return { ok: false, identity: null, error: "HMAC invite token has invalid targetNumber claim" };
-  }
+  const scopeErr = checkHmacScopeClaims(claims, config);
+  if (scopeErr !== null) return { ok: false, identity: null, error: scopeErr };
+  const claimRepo = typeof claims.repo === "string" ? claims.repo.trim() : "";
   const allowedTargetNumber = parsePositiveTarget(claims.targetNumber);
   return {
     ok: true,
@@ -274,6 +289,7 @@ function validateHmacClaims(
       subject,
       authMethod: "hmac-invite",
       ...(claims.scope ? { scope: claims.scope } : {}),
+      ...(claimRepo ? { allowedRepo: claimRepo } : {}),
       ...(allowedTargetNumber === undefined ? {} : { allowedTargetNumber }),
     },
     error: "",

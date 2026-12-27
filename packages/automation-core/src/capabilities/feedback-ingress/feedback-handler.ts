@@ -1,3 +1,4 @@
+import { serveAuthenticatedAttachment } from "./feedback-attachment-route.ts";
 import {
   type CloudflareAccessAuthConfig,
   type FeedbackAuthResult,
@@ -12,30 +13,44 @@ import {
   FEEDBACK_SCHEMA_VERSION,
   type FeedbackAuditLogger,
   type FeedbackIdentity,
-  type FeedbackRateLimitDecision,
   type FeedbackRateLimiter,
   type FeedbackSink,
   type FeedbackSubmissionRaw,
   type SanitizedFeedbackRecord,
-  type StoredFeedbackAttachment,
-  type ValidatedFeedbackAttachment,
 } from "./feedback-contract.ts";
 import { buildCorsHeaders, compileOriginAllowlist, isOriginAllowed } from "./feedback-cors.ts";
+import {
+  checkRateLimitSafe,
+  emitAuditSafe as emitAudit,
+  type FeedbackSinkResolver,
+  jsonResponse,
+  persistSubmissionWithRollback,
+} from "./feedback-persistence.ts";
 import { createMemoryRateLimiter } from "./feedback-rate-limit.ts";
+import {
+  type CompiledAllowedTargets,
+  compileAllowedTargets,
+  isTargetAllowedForRepoAndIdentity,
+  normalizeSafeBaseUrl,
+  parseAllowedRepositories,
+  resolveTargetRepository,
+} from "./feedback-routing.ts";
 import { sanitizeFeedbackSubmission } from "./feedback-sanitizer.ts";
 
-const JSON_HEADERS = Object.freeze({
-  "content-type": "application/json; charset=utf-8",
-  "cache-control": "no-store",
-  "x-content-type-options": "nosniff",
-});
+export type { FeedbackSinkResolver } from "./feedback-persistence.ts";
+
+const ATTACHMENT_ROUTE_PREFIX = "/v1/attachments/";
 
 export interface FeedbackIngressHandlerConfig {
-  readonly repository: string;
+  readonly repository?: string | undefined;
+  readonly allowedRepositories?: readonly string[] | undefined;
   readonly allowedOrigins: readonly string[];
   readonly allowedTargetNumbers?: readonly number[] | undefined;
-  readonly sink: FeedbackSink;
+  readonly allowedTargets?: readonly string[] | undefined;
+  readonly sink?: FeedbackSink | undefined;
+  readonly resolveSink?: FeedbackSinkResolver | undefined;
   readonly attachmentStore?: AttachmentStore | undefined;
+  readonly attachmentPublicBaseUrl?: string | undefined;
   readonly cloudflareAccess?: CloudflareAccessAuthConfig | undefined;
   readonly hmacInvite?: HmacInviteAuthConfig | undefined;
   readonly rateLimiter?: FeedbackRateLimiter | undefined;
@@ -46,15 +61,15 @@ export interface FeedbackIngressHandlerConfig {
   readonly createId?: (() => string) | undefined;
 }
 
-function jsonResponse(
-  status: number,
-  body: Readonly<Record<string, unknown>>,
-  extraHeaders: Readonly<Record<string, string>> = {},
-): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...JSON_HEADERS, ...extraHeaders },
-  });
+interface HandlerDeps {
+  readonly allowedRepos: ReadonlyMap<string, string>;
+  readonly allowedTargets: CompiledAllowedTargets;
+  readonly resolveSink: FeedbackSinkResolver;
+  readonly attachmentBaseUrl: string | null;
+  readonly rateLimiter: FeedbackRateLimiter;
+  readonly maxBodyBytes: number;
+  readonly nowFn: () => number;
+  readonly idFn: () => string;
 }
 
 function extractInviteToken(request: Request): string {
@@ -70,6 +85,7 @@ function extractInviteToken(request: Request): string {
 async function authenticateRequest(
   request: Request,
   config: FeedbackIngressHandlerConfig,
+  deps: HandlerDeps,
   nowMs: number,
 ): Promise<FeedbackAuthResult> {
   const accessToken = request.headers.get("cf-access-jwt-assertion")?.trim() ?? "";
@@ -78,9 +94,12 @@ async function authenticateRequest(
   }
   const inviteToken = extractInviteToken(request);
   if (inviteToken !== "" && config.hmacInvite) {
+    const singleRepo =
+      deps.allowedRepos.size === 1 ? deps.allowedRepos.values().next().value : undefined;
     const hmacConfig: HmacInviteAuthConfig = {
       ...config.hmacInvite,
-      expectedRepo: config.hmacInvite.expectedRepo ?? config.repository,
+      expectedRepo: config.hmacInvite.expectedRepo ?? singleRepo,
+      requireRepo: config.hmacInvite.requireRepo ?? true,
       expectedScope: config.hmacInvite.expectedScope ?? "feedback",
     };
     return await verifyHmacInviteToken(inviteToken, hmacConfig, nowMs);
@@ -95,205 +114,23 @@ function defaultSubmissionId(): string {
   return `fb-${Date.now()}`;
 }
 
-function emitAudit(
-  onEvent: FeedbackAuditLogger | undefined,
-  event: Parameters<FeedbackAuditLogger>[0],
-): void {
-  if (!onEvent) return;
-  try {
-    onEvent(event);
-  } catch {}
-}
-
-async function rollbackAttachments(
-  store: AttachmentStore | undefined,
-  stored: readonly StoredFeedbackAttachment[],
-  submissionId: string,
-  onEvent: FeedbackAuditLogger | undefined,
-): Promise<void> {
-  if (!store || stored.length === 0) return;
-  if (typeof store.delete !== "function") {
-    emitAudit(onEvent, {
-      kind: "attachment_orphaned",
-      submissionId,
-      reason: stored.map((item) => item.key).join(","),
-    });
-    return;
-  }
-  const failedKeys: string[] = [];
-  for (const item of stored) {
-    try {
-      await store.delete(item.key);
-    } catch {
-      failedKeys.push(item.key);
-    }
-  }
-  if (failedKeys.length > 0) {
-    emitAudit(onEvent, {
-      kind: "attachment_orphaned",
-      submissionId,
-      reason: failedKeys.join(","),
-    });
-  }
-}
-
-async function persistDraftAttachments(
-  config: FeedbackIngressHandlerConfig,
-  submissionId: string,
-  submittedAt: string,
-  attachments: readonly ValidatedFeedbackAttachment[],
-): Promise<{
-  readonly ok: boolean;
-  readonly stored: readonly StoredFeedbackAttachment[];
-  readonly error: string;
-}> {
-  if (attachments.length === 0) return { ok: true, stored: [], error: "" };
-  if (!config.attachmentStore) {
-    return { ok: false, stored: [], error: "Attachments are not enabled on this ingress" };
-  }
-  const stored: StoredFeedbackAttachment[] = [];
-  try {
-    for (let index = 0; index < attachments.length; index += 1) {
-      const attachment = attachments[index];
-      if (!attachment) continue;
-      stored.push(
-        await config.attachmentStore.put({ submissionId, submittedAt, attachment, index }),
-      );
-    }
-    return { ok: true, stored, error: "" };
-  } catch (error) {
-    await rollbackAttachments(config.attachmentStore, stored, submissionId, config.onEvent);
-    throw error;
-  }
-}
-
-function isTargetAllowedForIdentity(
-  identity: FeedbackIdentity,
-  targetNumber: number | null,
-  allowedTargets: ReadonlySet<number>,
-): boolean {
-  if (identity.allowedTargetNumber !== undefined) {
-    return targetNumber === identity.allowedTargetNumber;
-  }
-  if (targetNumber === null) return true;
-  return allowedTargets.has(targetNumber);
-}
-
-interface HandlerDeps {
-  readonly rateLimiter: FeedbackRateLimiter;
-  readonly allowedTargets: ReadonlySet<number>;
-  readonly maxBodyBytes: number;
-  readonly nowFn: () => number;
-  readonly idFn: () => string;
-}
-
-async function checkRateLimitSafe(
-  rateLimiter: FeedbackRateLimiter,
-  identityKey: string,
-  nowMs: number,
-  onEvent: FeedbackAuditLogger | undefined,
-  cors: Readonly<Record<string, string>>,
-): Promise<Response | null> {
-  let rate: FeedbackRateLimitDecision;
-  try {
-    rate = await rateLimiter.checkAndConsume(identityKey, nowMs);
-  } catch (error) {
-    emitAudit(onEvent, {
-      kind: "rate_limit_error",
-      reason: error instanceof Error ? error.message : String(error),
-    });
-    return jsonResponse(
-      503,
-      { ok: false, error: "Rate limiter unavailable" },
-      { ...cors, "retry-after": "60" },
-    );
-  }
-  if (!rate.allowed) {
-    emitAudit(onEvent, { kind: "rate_limited", reason: identityKey });
-    return jsonResponse(
-      429,
-      { ok: false, error: "Rate limit exceeded", retryAfterSeconds: rate.retryAfterSeconds },
-      { ...cors, "retry-after": String(rate.retryAfterSeconds) },
-    );
-  }
-  return null;
-}
-
-async function persistRecordWithRollback(
-  config: FeedbackIngressHandlerConfig,
-  record: SanitizedFeedbackRecord,
-  attachments: readonly ValidatedFeedbackAttachment[],
-  cors: Readonly<Record<string, string>>,
-): Promise<Response> {
-  let storedAttachments: readonly StoredFeedbackAttachment[] = [];
-  try {
-    const attResult = await persistDraftAttachments(
-      config,
-      record.id,
-      record.submittedAt,
-      attachments,
-    );
-    if (!attResult.ok) {
-      return jsonResponse(400, { ok: false, error: attResult.error }, cors);
-    }
-    storedAttachments = attResult.stored;
-  } catch (error) {
-    emitAudit(config.onEvent, {
-      kind: "attachment_error",
-      submissionId: record.id,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-    return jsonResponse(502, { ok: false, error: "Feedback attachment storage failed" }, cors);
-  }
-
-  const finalRecord: SanitizedFeedbackRecord = { ...record, attachments: storedAttachments };
-  let sinkName: string;
-  try {
-    const sinkResult = await config.sink.persist(finalRecord);
-    sinkName = sinkResult.sink;
-  } catch (error) {
-    await rollbackAttachments(
-      config.attachmentStore,
-      storedAttachments,
-      finalRecord.id,
-      config.onEvent,
-    );
-    emitAudit(config.onEvent, {
-      kind: "sink_error",
-      submissionId: finalRecord.id,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, cors);
-  }
-  emitAudit(config.onEvent, {
-    kind: "submitted",
-    submissionId: finalRecord.id,
-    authMethod: finalRecord.authMethod,
-  });
-  return jsonResponse(
-    201,
-    {
-      ok: true,
-      id: finalRecord.id,
-      sink: sinkName,
-      attachmentsCount: storedAttachments.length,
-      redactionCount: finalRecord.redactionCount,
-    },
-    cors,
-  );
-}
-
-async function handleFeedbackPost(
+async function gateAuthAndRateLimit(
   request: Request,
   config: FeedbackIngressHandlerConfig,
   deps: HandlerDeps,
   cors: Readonly<Record<string, string>>,
-): Promise<Response> {
+): Promise<
+  | { readonly ok: true; readonly identity: FeedbackIdentity; readonly nowMs: number }
+  | { readonly ok: false; readonly response: Response }
+> {
   const nowMs = deps.nowFn();
-  const auth = await authenticateRequest(request, config, nowMs);
+  const auth = await authenticateRequest(request, config, deps, nowMs);
   if (!auth.ok || !auth.identity) {
     emitAudit(config.onEvent, { kind: "auth_failed", reason: auth.error || "Unauthorized" });
-    return jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors);
+    return {
+      ok: false,
+      response: jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors),
+    };
   }
   const rateError = await checkRateLimitSafe(
     deps.rateLimiter,
@@ -302,24 +139,95 @@ async function handleFeedbackPost(
     config.onEvent,
     cors,
   );
-  if (rateError) return rateError;
+  if (rateError) return { ok: false, response: rateError };
+  return { ok: true, identity: auth.identity, nowMs };
+}
+
+function authorizeRepositoryForIdentity(
+  rawRepo: unknown,
+  identity: FeedbackIdentity,
+  deps: HandlerDeps,
+  onEvent: FeedbackAuditLogger | undefined,
+  cors: Readonly<Record<string, string>>,
+):
+  | { readonly ok: true; readonly repository: string }
+  | { readonly ok: false; readonly response: Response } {
+  const repoCheck = resolveTargetRepository(rawRepo, deps.allowedRepos);
+  if (!repoCheck.ok) {
+    if (repoCheck.denied) {
+      emitAudit(onEvent, {
+        kind: "repository_denied",
+        authMethod: identity.authMethod,
+        reason: String(rawRepo ?? ""),
+      });
+    }
+    return {
+      ok: false,
+      response: jsonResponse(repoCheck.status, { ok: false, error: repoCheck.error }, cors),
+    };
+  }
+  if (
+    identity.allowedRepo &&
+    identity.allowedRepo.toLowerCase() !== repoCheck.repository.toLowerCase()
+  ) {
+    emitAudit(onEvent, {
+      kind: "repository_denied",
+      authMethod: identity.authMethod,
+      reason: `mismatch:${repoCheck.repository}`,
+    });
+    return {
+      ok: false,
+      response: jsonResponse(
+        403,
+        { ok: false, error: "Credential is not authorized for target repository" },
+        cors,
+      ),
+    };
+  }
+  return { ok: true, repository: repoCheck.repository };
+}
+
+async function handleIntakePost(
+  request: Request,
+  requestOrigin: string,
+  config: FeedbackIngressHandlerConfig,
+  deps: HandlerDeps,
+  cors: Readonly<Record<string, string>>,
+): Promise<Response> {
+  const gated = await gateAuthAndRateLimit(request, config, deps, cors);
+  if (!gated.ok) return gated.response;
 
   const bodyCheck = await readBoundedJsonObject(request, deps.maxBodyBytes);
   if (!bodyCheck.ok) {
     return jsonResponse(bodyCheck.status, { ok: false, error: bodyCheck.error }, cors);
   }
-  const sanitized = sanitizeFeedbackSubmission(bodyCheck.value as FeedbackSubmissionRaw, {
+  const rawBody = bodyCheck.value as FeedbackSubmissionRaw;
+  const repoAuth = authorizeRepositoryForIdentity(
+    rawBody.repository,
+    gated.identity,
+    deps,
+    config.onEvent,
+    cors,
+  );
+  if (!repoAuth.ok) return repoAuth.response;
+
+  const sanitized = sanitizeFeedbackSubmission(rawBody, {
     maxAttachmentBytes: config.maxAttachmentBytes,
   });
   if (!sanitized.ok || !sanitized.draft) {
     return jsonResponse(400, { ok: false, errors: sanitized.errors }, cors);
   }
   if (
-    !isTargetAllowedForIdentity(auth.identity, sanitized.draft.targetNumber, deps.allowedTargets)
+    !isTargetAllowedForRepoAndIdentity(
+      gated.identity,
+      repoAuth.repository,
+      sanitized.draft.targetNumber,
+      deps.allowedTargets,
+    )
   ) {
     emitAudit(config.onEvent, {
       kind: "target_denied",
-      authMethod: auth.identity.authMethod,
+      authMethod: gated.identity.authMethod,
       reason: `target=${String(sanitized.draft.targetNumber)}`,
     });
     return jsonResponse(
@@ -331,10 +239,10 @@ async function handleFeedbackPost(
   const record: SanitizedFeedbackRecord = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
     id: deps.idFn(),
-    submittedAt: new Date(nowMs).toISOString(),
-    actor: auth.identity.subject,
-    authMethod: auth.identity.authMethod,
-    repository: config.repository,
+    submittedAt: new Date(gated.nowMs).toISOString(),
+    actor: gated.identity.subject,
+    authMethod: gated.identity.authMethod,
+    repository: repoAuth.repository,
     targetNumber: sanitized.draft.targetNumber,
     category: sanitized.draft.category,
     decision: sanitized.draft.decision,
@@ -345,7 +253,80 @@ async function handleFeedbackPost(
     attachments: [],
     redactionCount: sanitized.draft.redactionCount,
   };
-  return await persistRecordWithRollback(config, record, sanitized.draft.attachments, cors);
+  const effectiveBaseUrl =
+    deps.attachmentBaseUrl ??
+    (typeof config.attachmentStore?.get === "function"
+      ? normalizeSafeBaseUrl(requestOrigin)
+      : null);
+  return await persistSubmissionWithRollback({
+    attachmentStore: config.attachmentStore,
+    resolveSink: deps.resolveSink,
+    onEvent: config.onEvent,
+    record,
+    attachments: sanitized.draft.attachments,
+    attachmentBaseUrl: effectiveBaseUrl,
+    cors,
+  });
+}
+
+function buildHandlerDeps(config: FeedbackIngressHandlerConfig): HandlerDeps {
+  const rawRepoList =
+    config.allowedRepositories && config.allowedRepositories.length > 0
+      ? config.allowedRepositories
+      : config.repository
+        ? [config.repository]
+        : [];
+  const allowedRepos = parseAllowedRepositories(rawRepoList);
+  if (allowedRepos.size === 0) {
+    throw new Error("At least one valid repository must be configured");
+  }
+  const resolveSink: FeedbackSinkResolver | undefined =
+    config.resolveSink ?? (config.sink ? () => config.sink as FeedbackSink : undefined);
+  if (!resolveSink) {
+    throw new Error("Either sink or resolveSink must be configured");
+  }
+  const defaultBodyCap = computeMaxRequestBodyBytes(config.maxAttachmentBytes);
+  return {
+    allowedRepos,
+    allowedTargets: compileAllowedTargets(config.allowedTargetNumbers, config.allowedTargets),
+    resolveSink,
+    attachmentBaseUrl: normalizeSafeBaseUrl(config.attachmentPublicBaseUrl),
+    rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
+    maxBodyBytes: config.maxRequestBodyBytes ?? defaultBodyCap,
+    nowFn: config.now ?? (() => Date.now()),
+    idFn: config.createId ?? defaultSubmissionId,
+  };
+}
+
+async function dispatchAuthorizedRoute(
+  request: Request,
+  url: URL,
+  config: FeedbackIngressHandlerConfig,
+  deps: HandlerDeps,
+  cors: Readonly<Record<string, string>>,
+): Promise<Response> {
+  if (request.method === "GET" && url.pathname === "/health") {
+    return jsonResponse(200, { ok: true, service: "melodic-intake" }, cors);
+  }
+  if (request.method === "GET" && url.pathname.startsWith(ATTACHMENT_ROUTE_PREFIX)) {
+    const gated = await gateAuthAndRateLimit(request, config, deps, cors);
+    if (!gated.ok) return gated.response;
+    return await serveAuthenticatedAttachment({
+      rawKeyTail: url.pathname.slice(ATTACHMENT_ROUTE_PREFIX.length),
+      identity: gated.identity,
+      allowedRepos: deps.allowedRepos,
+      attachmentStore: config.attachmentStore,
+      onEvent: config.onEvent,
+      cors,
+    });
+  }
+  if (
+    request.method === "POST" &&
+    (url.pathname === "/v1/intake" || url.pathname === "/feedback")
+  ) {
+    return await handleIntakePost(request, url.origin, config, deps, cors);
+  }
+  return jsonResponse(404, { ok: false, error: "Not found" }, cors);
 }
 
 export function createFeedbackIngressHandler(
@@ -358,17 +339,7 @@ export function createFeedbackIngressHandler(
       reason: allowlist.rejected.join(", "),
     });
   }
-  const allowedTargets = new Set(
-    (config.allowedTargetNumbers ?? []).filter((n) => Number.isSafeInteger(n) && n > 0),
-  );
-  const defaultBodyCap = computeMaxRequestBodyBytes(config.maxAttachmentBytes);
-  const deps: HandlerDeps = {
-    rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
-    allowedTargets,
-    maxBodyBytes: config.maxRequestBodyBytes ?? defaultBodyCap,
-    nowFn: config.now ?? (() => Date.now()),
-    idFn: config.createId ?? defaultSubmissionId,
-  };
+  const deps = buildHandlerDeps(config);
 
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -381,12 +352,6 @@ export function createFeedbackIngressHandler(
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
-    if (request.method === "GET" && url.pathname === "/health") {
-      return jsonResponse(200, { ok: true, service: "feedback-ingress" }, cors);
-    }
-    if (request.method !== "POST" || url.pathname !== "/feedback") {
-      return jsonResponse(404, { ok: false, error: "Not found" }, cors);
-    }
-    return await handleFeedbackPost(request, config, deps, cors);
+    return await dispatchAuthorizedRoute(request, url, config, deps, cors);
   };
 }
