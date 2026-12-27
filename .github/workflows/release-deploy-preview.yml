@@ -178,7 +178,7 @@ jobs:
       - name: Publish native preview artifact
         uses: $/.github/actions/publish-github-artifact
         env:
-          ARTIFACT_REQUIRED: ${{ env.GH_ARTIFACTS_DISABLED != 'true' }}
+          ARTIFACT_REQUIRED: "true"
         with:
           kind: ${{ steps.render.outputs.target-kind }}
           target: ${{ steps.render.outputs.target-number }}

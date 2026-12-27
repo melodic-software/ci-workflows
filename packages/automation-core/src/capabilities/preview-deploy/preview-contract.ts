@@ -26,6 +26,15 @@ const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{0,53}$/u;
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
 const RAW_ALIAS_RE = /^[a-z0-9][a-z0-9-]{0,127}$/u;
 const DNS_LABEL_MAX = 63;
+const HYPHEN_CHAR_CODE = "-".charCodeAt(0);
+
+export function trimEdgeHyphens(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === HYPHEN_CHAR_CODE) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === HYPHEN_CHAR_CODE) end -= 1;
+  return value.slice(start, end);
+}
 
 export type PreviewDeployOutcome = "deployed" | "skipped-unconfigured" | "failed";
 export type PreviewRepoVisibility = "public" | "private" | "internal" | "unknown";
@@ -140,17 +149,11 @@ function extractRepoSlug(repository: string | undefined): string {
     .trim()
     .toLowerCase();
   const repoPart = raw.includes("/") ? (raw.split("/").pop() ?? "") : raw;
-  return repoPart
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/-+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
+  return trimEdgeHyphens(repoPart.replace(/[^a-z0-9-]+/gu, "-").replace(/-+/gu, "-"));
 }
 
 function fitDnsAliasWithRepoTag(candidate: string, repoTag: string, maxAliasLen: number): string {
-  const cleanBase = candidate
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/-+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
+  const cleanBase = trimEdgeHyphens(candidate.replace(/[^a-z0-9-]+/gu, "-").replace(/-+/gu, "-"));
   const letterPrefixed = /^[a-z]/u.test(cleanBase) ? cleanBase : `p-${cleanBase}`;
   const tagSuffix = repoTag ? `-${repoTag}` : "";
   const full = `${letterPrefixed}${tagSuffix}`;
@@ -160,7 +163,7 @@ function fitDnsAliasWithRepoTag(candidate: string, repoTag: string, maxAliasLen:
   const extraHash = repoTag ? fnv1a32Hex(letterPrefixed).slice(0, 4) : fnv1a32Hex(letterPrefixed);
   const tail = `-${extraHash}${tagSuffix}`;
   const headBudget = Math.max(1, maxAliasLen - tail.length);
-  const head = letterPrefixed.slice(0, headBudget).replace(/-+$/gu, "") || "p";
+  const head = trimEdgeHyphens(letterPrefixed.slice(0, headBudget)) || "p";
   return `${head}${tail}`;
 }
 

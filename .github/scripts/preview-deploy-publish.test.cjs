@@ -154,7 +154,7 @@ test("manual PR previews keep the deployed SHA in the card and let gh resolve th
         ARTIFACT_NAME: inputs.name,
         ARTIFACT_BODY_FILE: inputs["body-file"],
         ARTIFACT_COMMIT: inputs.commit,
-        ARTIFACT_REQUIRED: String(evaluate(step.env.ARTIFACT_REQUIRED, { env: extraEnv })),
+        ARTIFACT_REQUIRED: String(step.env.ARTIFACT_REQUIRED),
         ARTIFACT_REPOSITORY: "acme/demo-app",
         ...extraEnv,
       },
@@ -183,13 +183,14 @@ test("manual PR previews keep the deployed SHA in the card and let gh resolve th
     const file = outputs["document-file"];
     assert.ok(fs.readFileSync(file, "utf8").includes(`sha=${commit || dispatchSha} `));
     const contexts = { github, steps: { render: { outputs } } };
+    assert.equal(step.env.ARTIFACT_REQUIRED, "true");
     assert.deepEqual(publish(contexts), {
       status: 0,
       calls: `pr-artifact publish 42 --name ${outputs["document-name"]} --body-file ${file} -R acme/demo-app\n`,
       output: "published=true\n",
     });
     assert.deepEqual(publish(contexts, { GH_ARTIFACTS_DISABLED: "true" }), {
-      status: 0,
+      status: 1,
       calls: "",
       output: "published=false\n",
     });

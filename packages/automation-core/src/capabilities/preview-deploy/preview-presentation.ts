@@ -9,6 +9,7 @@ import {
   PREVIEW_MARKER_PREFIX,
   type PreviewDeployPlan,
   type PreviewMarkerPayload,
+  trimEdgeHyphens,
 } from "./preview-contract.ts";
 import { DEFAULT_PREVIEW_LIFECYCLE, type PreviewLifecycle } from "./preview-providers.ts";
 import { validatePreviewUrl } from "./preview-url.ts";
@@ -27,7 +28,6 @@ const DEPLOYMENT_ID_LABELS: Readonly<Record<PreviewLifecycle, string>> = Object.
 const PREVIEW_ARTIFACT_NAME_PREFIX = "preview-";
 const PROJECT_ALIAS_SEPARATOR = ".";
 const UNSAFE_ARTIFACT_NAME_CHARS_RE = /[^a-z0-9-]+/gu;
-const EDGE_HYPHENS_RE = /^-+|-+$/gu;
 
 const PREVIEW_MARKER_RE =
   /<!--\s*automation-preview:v1\s+provider=([a-z][a-z0-9-]{1,39})\s+url=(https:\/\/[^\s<>"]+)\s+sha=([0-9a-f]{7,40})(?:\s+lifecycle=(ephemeral|persistent))?\s*-->/u;
@@ -55,10 +55,7 @@ export function formatPreviewArtifactName(
   const parts = [target.projectName];
   if (target.lifecycle === "ephemeral") parts.push(target.previewAlias);
   const labels = parts.map((part) =>
-    part
-      .toLowerCase()
-      .replaceAll(UNSAFE_ARTIFACT_NAME_CHARS_RE, "-")
-      .replaceAll(EDGE_HYPHENS_RE, ""),
+    trimEdgeHyphens(part.toLowerCase().replaceAll(UNSAFE_ARTIFACT_NAME_CHARS_RE, "-")),
   );
   if (labels.includes("")) {
     throw new Error(`Cannot name the ${target.lifecycle} preview artifact from an empty label`);
