@@ -99,8 +99,31 @@ for test_file in "${core_tests[@]}"; do
   fi
 done
 
+resolve_test_concurrency() {
+  local raw="${NODE_TEST_CONCURRENCY:-}"
+  if [[ -n "$raw" ]]; then
+    if [[ "$raw" =~ ^[1-9][0-9]*$ ]]; then
+      test_concurrency="$raw"
+      return 0
+    fi
+    echo "pre-pr-check: invalid NODE_TEST_CONCURRENCY='$raw' (expected a positive integer)" >&2
+    return 1
+  fi
+  local cpus
+  cpus="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  if [[ ! "$cpus" =~ ^[1-9][0-9]*$ ]]; then
+    cpus=1
+  fi
+  if ((cpus > 4)); then
+    cpus=4
+  fi
+  test_concurrency="$cpus"
+}
+
 if ((${#script_tests[@]} > 0)); then
-  node --test "${script_tests[@]}"
+  test_concurrency=4
+  resolve_test_concurrency
+  node --test --test-concurrency="$test_concurrency" "${script_tests[@]}"
 fi
 
 if [[ -d "$repo_root/packages/automation-core/node_modules" || -d "$repo_root/node_modules" ]]; then

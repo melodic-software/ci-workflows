@@ -45,7 +45,7 @@ const PLAIN_PATH = String.raw`[\w./][\w./-]*`;
 const NODE_TARGET = `(?:'[^' ]+'|${PLAIN_PATH})`;
 const COMMANDS_THAT_RUN_TESTS = [
   new RegExp(
-    `^node --test (?:--test-shard=\\$\\{\\{ matrix\\.test-shard \\}\\} )?(?<files>${NODE_TARGET}(?: ${NODE_TARGET})*)$`,
+    `^node (?:--test (?:--test-shard=\\$\\{\\{ matrix\\.test-shard \\}\\} )?|(?:\\.\\.\\/)*\\.github\\/scripts\\/run-node-tests\\.ts )(?<files>${NODE_TARGET}(?: ${NODE_TARGET})*)$`,
     "u",
   ),
   new RegExp(`^(?:bash|pwsh -File) (?<files>${PLAIN_PATH})$`, "u"),

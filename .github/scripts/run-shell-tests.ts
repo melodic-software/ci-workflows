@@ -7,6 +7,8 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
+import { resolveBoundedConcurrency } from "./run-node-tests.ts";
+
 const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
 
 export const TOKEN_TESTS: ReadonlyMap<string, string> = new Map([
@@ -63,13 +65,29 @@ function runShellTest(rootDir: string, file: string): Promise<ShellTestResult> {
   });
 }
 
+export function resolveShellTestConcurrency(
+  env: NodeJS.ProcessEnv = process.env,
+  availableParallelism = os.availableParallelism(),
+): number {
+  return resolveBoundedConcurrency({
+    envVar: "CI_SHELL_JOBS",
+    env,
+    availableParallelism,
+  });
+}
+
 export async function runShellTests(
   rootDir: string,
   files: readonly string[],
   onResult: (result: ShellTestResult) => void,
+  options?: { readonly concurrency?: number },
 ): Promise<string[]> {
   const queue = [...files];
   const failed: string[] = [];
+  const workerCount = Math.min(
+    Math.max(1, options?.concurrency ?? resolveShellTestConcurrency()),
+    Math.max(1, files.length),
+  );
   const work = async () => {
     for (let file = queue.shift(); file !== undefined; file = queue.shift()) {
       const result = await runShellTest(rootDir, file);
@@ -77,7 +95,7 @@ export async function runShellTests(
       onResult(result);
     }
   };
-  await Promise.all(Array.from({ length: os.availableParallelism() }, work));
+  await Promise.all(Array.from({ length: workerCount }, work));
   return failed.sort((a, b) => a.localeCompare(b));
 }
 

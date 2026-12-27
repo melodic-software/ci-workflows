@@ -38,7 +38,6 @@ jobs:
     name: Run .NET Mutation Tests
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    cache-mode: none
     permissions:
       contents: read
     steps:
@@ -53,6 +52,8 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: ${{ inputs.dotnet-version }}
+          cache: ${{ hashFiles('**/packages.lock.json') != '' }}
+          cache-dependency-path: ${{ hashFiles('**/packages.lock.json') != '' && '**/packages.lock.json' || '' }}
 
       - name: Require a .NET SDK version
         if: steps.setup-dotnet.outputs.dotnet-version == ''

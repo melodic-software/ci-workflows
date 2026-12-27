@@ -121,6 +121,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     "check-links-online.yml#check-links",
     "maintenance-file-recurring-issues.yml#file-dead-suppressions",
     "maintenance-scan-secrets-and-code.yml#scan",
+    "pr-run-checks-dotnet-mutation.yml#run-mutation-tests",
     "pr-run-checks-go.yml#check-linux",
     "pr-run-checks-go.yml#check-windows",
     "pr-run-checks-go.yml#govulncheck",
@@ -129,14 +130,22 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
   const isSuppressedSave = (step, saveEnabled, envSaveCacheDisabled) =>
     !saveEnabled ||
     (envSaveCacheDisabled && /\.outputs\.should-save == 'true'/u.test(String(step.if ?? "")));
+  const setupActionUsesCache = (uses, step) => {
+    if (uses.startsWith("actions/setup-go@")) {
+      return String(step.with?.cache ?? "true") !== "false";
+    }
+    if (uses.startsWith("actions/setup-dotnet@")) {
+      return String(step.with?.cache ?? "false") !== "false";
+    }
+    return false;
+  };
   const directStepCacheOps = (step, saveEnabled, envSaveCacheDisabled) => {
     const uses = String(step?.uses ?? "");
     if (uses.startsWith("actions/cache/restore@")) return ["restore"];
     if (uses.startsWith("actions/cache/save@")) {
       return isSuppressedSave(step, saveEnabled, envSaveCacheDisabled) ? [] : ["save"];
     }
-    if (uses.startsWith("actions/cache@")) return ["restore", "save"];
-    if (uses.startsWith("actions/setup-go@") && String(step.with?.cache ?? "true") !== "false") {
+    if (uses.startsWith("actions/cache@") || setupActionUsesCache(uses, step)) {
       return ["restore", "save"];
     }
     return [];
