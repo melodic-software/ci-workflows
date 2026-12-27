@@ -14,7 +14,17 @@ export const DEFAULT_INTAKE_RELAY_ASSETS_BINDING = "ASSETS";
 export const DEFAULT_INTAKE_RELAY_MODULE_NAME = "preview-relay-worker.mjs";
 export const DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE = "2026-12-01";
 export const DEFAULT_INTAKE_RELAY_PATHS: readonly string[] = Object.freeze(["/v1/*"] as const);
-const INTAKE_SERVICE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/u;
+export const ALLOWED_INTAKE_RELAY_PROJECTS: readonly string[] = Object.freeze([
+  DEFAULT_SHARED_PREVIEW_PROJECT,
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+] as const);
+export const ALLOWED_INTAKE_SERVICE_NAMES: readonly string[] = Object.freeze([
+  DEFAULT_INTAKE_SERVICE_NAME,
+] as const);
+const ALLOWED_INTAKE_RELAY_PROJECT_SET: ReadonlySet<string> = new Set(
+  ALLOWED_INTAKE_RELAY_PROJECTS,
+);
+const ALLOWED_INTAKE_SERVICE_NAME_SET: ReadonlySet<string> = new Set(ALLOWED_INTAKE_SERVICE_NAMES);
 
 export const SHARED_EPHEMERAL_PREVIEW_PROJECTS: readonly string[] = Object.freeze(
   PREVIEW_ACCESS_TIERS.map((tier) => `${DEFAULT_PREVIEW_POOL_PREFIX}${tier}`),
@@ -105,32 +115,34 @@ export function resolvePreviewIntakeRelayConfig(options: {
   const explicitService = (options.serviceName ?? "").trim().toLowerCase();
   const explicitlyEnabled = typeof options.enabled === "boolean" && options.enabled;
   const explicitlyDisabled = typeof options.enabled === "boolean" && !options.enabled;
+
+  if (explicitlyDisabled) {
+    return { ok: true, config: null, error: null };
+  }
+
   const wantsRelay =
     explicitlyEnabled ||
     explicitService !== "" ||
-    (!explicitlyDisabled && normalizedProject === DEFAULT_SHARED_PREVIEW_PROJECT);
-
-  if (normalizedProject === DEFAULT_PUBLIC_PREVIEW_PROJECT) {
-    if (explicitlyEnabled || explicitService !== "") {
-      return {
-        ok: false,
-        config: null,
-        error: `Intake relay is not permitted on public preview pool "${DEFAULT_PUBLIC_PREVIEW_PROJECT}"`,
-      };
-    }
-    return { ok: true, config: null, error: null };
-  }
+    normalizedProject === DEFAULT_SHARED_PREVIEW_PROJECT;
 
   if (!wantsRelay) {
     return { ok: true, config: null, error: null };
   }
 
-  const resolvedService = explicitService || DEFAULT_INTAKE_SERVICE_NAME;
-  if (!INTAKE_SERVICE_NAME_RE.test(resolvedService)) {
+  if (!ALLOWED_INTAKE_RELAY_PROJECT_SET.has(normalizedProject)) {
     return {
       ok: false,
       config: null,
-      error: `Invalid intake-service "${resolvedService}": must match ${INTAKE_SERVICE_NAME_RE.source}`,
+      error: `Intake relay is only permitted on Access-protected preview pools (${ALLOWED_INTAKE_RELAY_PROJECTS.join(", ")}), not "${normalizedProject}"`,
+    };
+  }
+
+  const resolvedService = explicitService || DEFAULT_INTAKE_SERVICE_NAME;
+  if (!ALLOWED_INTAKE_SERVICE_NAME_SET.has(resolvedService)) {
+    return {
+      ok: false,
+      config: null,
+      error: `Intake service "${resolvedService}" is not in the allowlist of in-worker-authenticated intake services (${ALLOWED_INTAKE_SERVICE_NAMES.join(", ")})`,
     };
   }
 

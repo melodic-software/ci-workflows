@@ -383,6 +383,14 @@ describe("preview-deploy capability seam", () => {
     assert.equal(sharedDisabled.ok, true);
     assert.equal(sharedDisabled.config, null);
 
+    const disabledBeatsService = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_SHARED_PREVIEW_PROJECT,
+      enabled: false,
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
+    });
+    assert.equal(disabledBeatsService.ok, true);
+    assert.equal(disabledBeatsService.config, null);
+
     const pub = resolvePreviewIntakeRelayConfig({ projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT });
     assert.equal(pub.ok, true);
     assert.equal(pub.config, null);
@@ -392,14 +400,21 @@ describe("preview-deploy capability seam", () => {
       enabled: true,
     });
     assert.equal(pubEnabled.ok, false);
-    assert.match(pubEnabled.error ?? "", /not permitted on public preview pool/u);
+    assert.match(pubEnabled.error ?? "", /only permitted on Access-protected preview pools/u);
 
     const pubService = resolvePreviewIntakeRelayConfig({
       projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT,
       serviceName: DEFAULT_INTAKE_SERVICE_NAME,
     });
     assert.equal(pubService.ok, false);
-    assert.match(pubService.error ?? "", /not permitted on public preview pool/u);
+    assert.match(pubService.error ?? "", /only permitted on Access-protected preview pools/u);
+
+    const arbitraryProject = resolvePreviewIntakeRelayConfig({
+      projectName: "my-dedicated-site",
+      enabled: true,
+    });
+    assert.equal(arbitraryProject.ok, false);
+    assert.match(arbitraryProject.error ?? "", /only permitted on Access-protected preview pools/u);
 
     const privDefault = resolvePreviewIntakeRelayConfig({
       projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
@@ -409,16 +424,16 @@ describe("preview-deploy capability seam", () => {
 
     const privOptIn = resolvePreviewIntakeRelayConfig({
       projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
-      serviceName: "custom-intake-worker",
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
     });
     assert.equal(privOptIn.ok, true);
-    assert.equal(privOptIn.config?.serviceName, "custom-intake-worker");
+    assert.equal(privOptIn.config?.serviceName, DEFAULT_INTAKE_SERVICE_NAME);
 
-    const invalidService = resolvePreviewIntakeRelayConfig({
+    const unallowlistedService = resolvePreviewIntakeRelayConfig({
       projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
-      serviceName: "Bad_Worker!",
+      serviceName: "other-internal-worker",
     });
-    assert.equal(invalidService.ok, false);
-    assert.match(invalidService.error ?? "", /Invalid intake-service/u);
+    assert.equal(unallowlistedService.ok, false);
+    assert.match(unallowlistedService.error ?? "", /not in the allowlist/u);
   });
 });

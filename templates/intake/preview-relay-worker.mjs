@@ -5,7 +5,7 @@ const INTAKE_ATTACHMENT_PREFIX = "/v1/attachments/";
 const RELAY_PATH_PREFIX = "/v1/";
 
 const SUBMIT_METHODS = new Set(["POST", "OPTIONS"]);
-const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const READ_METHODS = new Set(["GET", "OPTIONS"]);
 const NO_STORE_JSON_HEADERS = Object.freeze({
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
@@ -14,7 +14,6 @@ const NO_STORE_JSON_HEADERS = Object.freeze({
 const FORWARDED_HEADERS = Object.freeze([
   "accept",
   "authorization",
-  "cf-access-authenticated-user-email",
   "cf-access-jwt-assertion",
   "cf-connecting-ip",
   "content-length",
@@ -56,7 +55,7 @@ function resolveRelayRoute(url) {
     upstream.pathname = INTAKE_UPSTREAM_HEALTH_PATH;
     return {
       allowedMethods: READ_METHODS,
-      allowHeader: "GET, HEAD, OPTIONS",
+      allowHeader: "GET, OPTIONS",
       upstreamUrl: upstream.toString(),
     };
   }
@@ -66,7 +65,7 @@ function resolveRelayRoute(url) {
   ) {
     return {
       allowedMethods: READ_METHODS,
-      allowHeader: "GET, HEAD, OPTIONS",
+      allowHeader: "GET, OPTIONS",
       upstreamUrl: url.toString(),
     };
   }

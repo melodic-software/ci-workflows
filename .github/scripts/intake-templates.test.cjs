@@ -564,6 +564,7 @@ test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via I
         "content-type": "application/json",
         origin: "https://demo-melodic-previews-shared.melodic-software.workers.dev",
         "cf-access-jwt-assertion": "jwt-token-abc",
+        "cf-access-authenticated-user-email": "spoofed@example.com",
         cookie: "CF_Authorization=secret-cookie; other=1",
         "x-unexpected-header": "drop-me",
       },
@@ -578,6 +579,10 @@ test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via I
     "https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/intake",
   );
   assert.equal(forwardedRequests[0].headers["cf-access-jwt-assertion"], "jwt-token-abc");
+  assert.equal(
+    Object.hasOwn(forwardedRequests[0].headers, "cf-access-authenticated-user-email"),
+    false,
+  );
   assert.equal(
     forwardedRequests[0].headers.origin,
     "https://demo-melodic-previews-shared.melodic-software.workers.dev",
@@ -622,6 +627,15 @@ test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via I
   assert.equal(wrongMethod.status, 405);
   assert.equal(wrongMethod.headers.get("allow"), "POST, OPTIONS");
   assert.equal(wrongMethod.headers.get("cache-control"), "no-store");
+
+  const headHealth = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/health", {
+      method: "HEAD",
+    }),
+    env,
+  );
+  assert.equal(headHealth.status, 405);
+  assert.equal(headHealth.headers.get("allow"), "GET, OPTIONS");
 
   for (const unknownPath of ["/v1/unknown", "/v1/attachments/", "/v1/"]) {
     const res = await worker.fetch(

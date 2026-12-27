@@ -1,6 +1,8 @@
 import process from "node:process";
 
 import {
+  ALLOWED_INTAKE_RELAY_PROJECTS,
+  ALLOWED_INTAKE_SERVICE_NAMES,
   ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
@@ -166,7 +168,6 @@ async function createWorkersVersion({
     ...controlConfigs,
     ...(intakeRelay
       ? {
-          not_found_handling: "single-page-application",
           run_worker_first: [...intakeRelay.runWorkerFirstPaths],
         }
       : {}),
@@ -303,9 +304,18 @@ function buildManifestAndIndex(assets) {
 
 function assertValidRelayDeploymentInput({ intakeRelay, projectName, relayModuleSource }) {
   if (!intakeRelay) return;
-  if (projectName.trim().toLowerCase() === DEFAULT_PUBLIC_PREVIEW_PROJECT) {
+  const normalizedProject = projectName.trim().toLowerCase();
+  if (!ALLOWED_INTAKE_RELAY_PROJECTS.includes(normalizedProject)) {
     throw new Error(
-      `Refusing to attach intake relay module to public preview pool "${DEFAULT_PUBLIC_PREVIEW_PROJECT}"`,
+      `Refusing to attach intake relay module to preview project "${normalizedProject}"; permitted pools: ${ALLOWED_INTAKE_RELAY_PROJECTS.join(", ")}`,
+    );
+  }
+  const normalizedService = String(intakeRelay.serviceName ?? "")
+    .trim()
+    .toLowerCase();
+  if (!ALLOWED_INTAKE_SERVICE_NAMES.includes(normalizedService)) {
+    throw new Error(
+      `Refusing to bind intake relay to unallowlisted service "${normalizedService}"; permitted services: ${ALLOWED_INTAKE_SERVICE_NAMES.join(", ")}`,
     );
   }
   if (typeof relayModuleSource !== "string" || relayModuleSource.trim() === "") {

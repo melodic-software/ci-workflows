@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -27,24 +27,11 @@ const { escapeData } = workflowCommands;
 
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
-const RELAY_WORKER_RELATIVE_PATH = path.join("templates", "intake", "preview-relay-worker.mjs");
 
-function resolveRelayWorkerTemplatePath(startDir = ACTION_DIR) {
-  let cursor = path.resolve(startDir);
-  while (true) {
-    const candidate = path.join(cursor, RELAY_WORKER_RELATIVE_PATH);
-    if (existsSync(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(cursor);
-    if (parent === cursor) {
-      throw new Error(`Unable to locate ${RELAY_WORKER_RELATIVE_PATH} from ${startDir}`);
-    }
-    cursor = parent;
-  }
+function resolveRelayWorkerTemplatePath() {
+  const repoRoot = path.dirname(path.dirname(path.dirname(ACTION_DIR)));
+  return path.join(repoRoot, "templates", "intake", "preview-relay-worker.mjs");
 }
-
-const RELAY_WORKER_TEMPLATE_PATH = resolveRelayWorkerTemplatePath();
 
 const ADAPTER_REGISTRY = Object.freeze({
   "cloudflare-workers-assets": ({ plan, descriptor, intakeRelay, env, fetchImpl }) => {
@@ -55,7 +42,9 @@ const ADAPTER_REGISTRY = Object.freeze({
     const buildDir = extractDir
       ? path.resolve(extractDir)
       : path.resolve(workspaceDir, plan.buildDir);
-    const relayModuleSource = intakeRelay ? readFileSync(RELAY_WORKER_TEMPLATE_PATH, "utf8") : "";
+    const relayModuleSource = intakeRelay
+      ? readFileSync(resolveRelayWorkerTemplatePath(), "utf8")
+      : "";
     return deployCloudflareWorkersAssets({
       projectName: plan.projectName,
       previewAlias: plan.previewAlias,

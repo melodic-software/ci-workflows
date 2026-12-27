@@ -726,7 +726,7 @@ test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports pr
           return new Response("unexpected", { status: 500 });
         },
       }),
-    /not permitted on public preview pool/u,
+    /only permitted on Access-protected preview pools/u,
   );
   assert.equal(publicApiCalled, false);
 });

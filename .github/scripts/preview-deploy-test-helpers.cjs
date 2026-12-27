@@ -24,7 +24,7 @@ async function assertMockVersionRequest({
         service: expectedIntakeRelay.serviceName,
       },
     ]);
-    assert.equal(meta.assets.config.not_found_handling, "single-page-application");
+    assert.equal(Object.hasOwn(meta.assets.config, "not_found_handling"), false);
     assert.deepEqual(meta.assets.config.run_worker_first, expectedIntakeRelay.runWorkerFirstPaths);
     const workerBlob = init.body.get(expectedIntakeRelay.moduleName);
     assert.ok(workerBlob, "expected relay worker module blob in FormData");
