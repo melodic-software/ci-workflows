@@ -86,20 +86,26 @@ test("withFileCommandLock detects parent directory rename/replacement and fails 
     const parentDir = path.join(tmp, "runner-dir");
     const movedParentDir = path.join(tmp, "runner-dir-moved");
     const ghOutput = path.join(parentDir, "gh-output");
+    const ghEnv = path.join(parentDir, "gh-env");
     const cliDir = path.join(tmp, "untampered-cli");
     const cliBin = path.join(cliDir, "claude");
     fs.mkdirSync(parentDir, { recursive: true });
     fs.mkdirSync(cliDir, { recursive: true });
     fs.writeFileSync(ghOutput, "original=1\n", { mode: 0o644 });
+    fs.writeFileSync(ghEnv, "", { mode: 0o644 });
     fs.writeFileSync(cliBin, "#!/bin/sh\n", { mode: 0o755 });
 
     await assert.rejects(
       () =>
-        withFileCommandLock({ baseEnv: { GITHUB_OUTPUT: ghOutput }, cliDir }, async () => {
-          fs.renameSync(parentDir, movedParentDir);
-          fs.mkdirSync(parentDir, { recursive: true });
-          fs.writeFileSync(ghOutput, "PLANTED=1\n", { mode: 0o644 });
-        }),
+        withFileCommandLock(
+          { baseEnv: { GITHUB_OUTPUT: ghOutput, GITHUB_ENV: ghEnv }, cliDir },
+          async () => {
+            fs.renameSync(parentDir, movedParentDir);
+            fs.mkdirSync(parentDir, { recursive: true });
+            fs.writeFileSync(ghOutput, "PLANTED=1\n", { mode: 0o644 });
+            fs.writeFileSync(ghEnv, "NODE_OPTIONS=--require=/tmp/evil.js\n", { mode: 0o644 });
+          },
+        ),
       (error: unknown) =>
         error instanceof SecurityGuardError &&
         error.code === "LOCK_TARGET_TAMPERED" &&
@@ -113,8 +119,13 @@ test("withFileCommandLock detects parent directory rename/replacement and fails 
     );
     assert.equal(
       fs.readFileSync(ghOutput, "utf8"),
-      "PLANTED=1\n",
-      "tampered replacement path must not be blindly overwritten during restore",
+      "original=1\n",
+      "planted file-command content must be neutralized and restored to pre-run snapshot",
+    );
+    assert.equal(
+      fs.existsSync(ghEnv),
+      false,
+      "planted file-command file with empty pre-run snapshot must be removed",
     );
 
     const directParent = path.join(tmp, "direct-check");
@@ -162,9 +173,14 @@ test("withFileCommandLock detects chained symlink substitution and never writes 
     );
 
     assert.equal(
+      fs.existsSync(lockedViaChain),
+      false,
+      "tampered symlink ancestor must be unlinked so runner cannot read swapped file",
+    );
+    assert.equal(
       fs.readFileSync(path.join(evilDir, "gh-output"), "utf8"),
       "EVIL=1\n",
-      "restore must not overwrite swapped symlink destination",
+      "neutralization must not touch swapped symlink destination",
     );
     fs.chmodSync(path.join(realDir, "gh-output"), 0o644);
 
@@ -188,9 +204,14 @@ test("withFileCommandLock detects chained symlink substitution and never writes 
         error instanceof SecurityGuardError && error.code === "LOCK_TARGET_TAMPERED",
     );
     assert.equal(
+      fs.existsSync(viaSym),
+      false,
+      "symlink pointing into tampered realpath ancestor must be unlinked",
+    );
+    assert.equal(
       fs.readFileSync(path.join(realSub, "gh-output"), "utf8"),
       "REPLACED=1\n",
-      "restore must not follow symlink into a tampered realpath ancestor",
+      "neutralization must not follow symlink into tampered realpath ancestor",
     );
     fs.chmodSync(path.join(movedRealParent, "sub", "gh-output"), 0o644);
   } finally {
@@ -237,6 +258,72 @@ test("bwrap --ro-bind rejects a child that renames a locked target's parent dire
       (error: unknown) =>
         error instanceof SecurityGuardError && error.code === "LOCK_TARGET_TAMPERED",
     );
+    assert.equal(
+      fs.readFileSync(ghOutput, "utf8"),
+      "original=1\n",
+      "bwrap parent-rename planted file must be neutralized before throwing",
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("bwrap --unshare-pid terminates a detached child before it can rename a locked parent after command exit", {
+  skip: !bwrapWorks && "bwrap unavailable on this host",
+}, async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-detached-child-"));
+  try {
+    const parentDir = path.join(tmp, "parent");
+    const movedParentDir = path.join(tmp, "parent-moved");
+    const ghOutput = path.join(parentDir, "gh-output");
+    fs.mkdirSync(parentDir, { recursive: true });
+    fs.writeFileSync(ghOutput, "original=1\n", { mode: 0o644 });
+
+    const transport = createProcessTransport();
+    const delayedTamper = `
+        const fs = require("node:fs");
+        const [parentDir, movedDir, target] = process.argv.slice(1);
+        setTimeout(() => {
+          fs.renameSync(parentDir, movedDir);
+          fs.mkdirSync(parentDir, { recursive: true });
+          fs.writeFileSync(target, "DETACHED_PLANTED=1\\n");
+        }, 120);
+      `;
+    const spawnerScript = `
+        const { spawn } = require("node:child_process");
+        const [delayedCode, parentDir, movedDir, target] = process.argv.slice(1);
+        const child = spawn(process.execPath, ["-e", delayedCode, parentDir, movedDir, target], {
+          detached: true,
+          stdio: "ignore",
+        });
+        child.unref();
+      `;
+
+    const outcome = await withFileCommandLock(
+      { baseEnv: { GITHUB_OUTPUT: ghOutput } },
+      async (targets) => {
+        const wrapped = wrapCommandWithBwrapRoBind(
+          process.execPath,
+          ["-e", spawnerScript, delayedTamper, parentDir, movedParentDir, ghOutput],
+          targets,
+        );
+        return transport.execute({
+          command: wrapped.command,
+          args: wrapped.args,
+          cwd: tmp,
+          env: { PATH: process.env.PATH ?? "" },
+          stdinText: "",
+        });
+      },
+    );
+    assert.equal(outcome.exitCode, 0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(
+      fs.existsSync(movedParentDir),
+      false,
+      "detached grandchild must be killed when bwrap PID namespace exits",
+    );
+    assert.equal(fs.readFileSync(ghOutput, "utf8"), "original=1\n");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

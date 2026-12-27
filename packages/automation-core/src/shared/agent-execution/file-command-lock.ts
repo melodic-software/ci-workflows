@@ -9,6 +9,7 @@ import {
   findTamperedIdentities,
   isPathUnderTampered,
   type LockedPathIdentity,
+  neutralizeTamperedFileCommands,
   snapshotLockTargetIdentities,
   verifyLockTargetIdentities,
 } from "./lock-target-identity.ts";
@@ -17,9 +18,12 @@ export { type LockedPathIdentity, snapshotLockTargetIdentities, verifyLockTarget
 
 const BWRAP_RO_BIND_PROBE_ARGS: readonly string[] = Object.freeze([
   "--die-with-parent",
+  "--unshare-pid",
   "--dev-bind",
   "/",
   "/",
+  "--proc",
+  "/proc",
   "--",
   "true",
 ]);
@@ -207,9 +211,12 @@ export function wrapCommandWithBwrapRoBind(
     command: "bwrap",
     args: Object.freeze([
       "--die-with-parent",
+      "--unshare-pid",
       "--dev-bind",
       "/",
       "/",
+      "--proc",
+      "/proc",
       ...readOnlyPaths.flatMap((target) => ["--ro-bind", target, target]),
       "--",
       command,
@@ -264,6 +271,9 @@ export async function withFileCommandLock<T>(
       );
     }
   } finally {
+    if (tamperError !== undefined) {
+      neutralizeTamperedFileCommands(snapshots, tamperedPaths);
+    }
     const safeModes = savedModes.filter((item) => !isPathUnderTampered(item.entry, tamperedPaths));
     const safeSnapshots = snapshots.filter(
       (item) => !isPathUnderTampered(item.file, tamperedPaths),

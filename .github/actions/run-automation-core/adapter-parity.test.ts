@@ -342,22 +342,37 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   assert.equal(Array.isArray(transcriptJson), true);
   assert.equal(transcriptJson.length, 2);
 
-  const subFallback = await invokeCase({
-    env: {
-      UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY,
-      UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN: ROLE_SUB_TOKEN,
-    },
-    payload: {
-      credentialKind: "api-key",
-      role: "upstream-apply",
-    },
-    events: doneEvents.slice(1),
-    exitCode: 0,
-  });
+  let fallbackNotice = "";
+  const originalStderrWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    fallbackNotice += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+    return true;
+  }) as typeof process.stderr.write;
+  let subFallback: Awaited<ReturnType<typeof invokeCase>>;
+  try {
+    subFallback = await invokeCase({
+      env: {
+        UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY,
+        UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN: ROLE_SUB_TOKEN,
+      },
+      payload: {
+        credentialKind: "api-key",
+        role: "upstream-apply",
+      },
+      events: doneEvents.slice(1),
+      exitCode: 0,
+    });
+  } finally {
+    process.stderr.write = originalStderrWrite;
+  }
   assert.equal(subFallback.outputs.outcome, "success");
   assert.equal(subFallback.outputs.credential, "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN");
   assert.equal(subFallback.seenEnv.CLAUDE_CODE_OAUTH_TOKEN, ROLE_SUB_TOKEN);
   assert.equal(subFallback.seenEnv.ANTHROPIC_API_KEY, undefined);
+  assert.match(
+    fallbackNotice,
+    /uses the subscription token UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN/u,
+  );
 
   const canonicalFallbackWithRole = await invokeCase({
     env: {

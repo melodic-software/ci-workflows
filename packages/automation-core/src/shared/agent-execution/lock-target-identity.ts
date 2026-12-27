@@ -156,3 +156,84 @@ export function isPathUnderTampered(entry: string, tamperedPaths: readonly strin
   const real = resolveNearestRealpath(resolved);
   return real !== undefined && matchesTamperedPath(real, tamperedPaths);
 }
+
+function unlinkOrRemoveNoFollow(resolved: string, tamperedPaths: readonly string[]): boolean {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(resolved);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+  }
+  if (stat.isDirectory()) {
+    fs.rmSync(resolved, { recursive: true, force: true });
+    return true;
+  }
+  try {
+    fs.unlinkSync(resolved);
+    return true;
+  } catch (error) {
+    const parent = path.dirname(resolved);
+    if (
+      (error as NodeJS.ErrnoException | undefined)?.code === "EACCES" &&
+      isPathUnderTampered(parent, tamperedPaths)
+    ) {
+      fs.chmodSync(parent, 0o700);
+      fs.unlinkSync(resolved);
+      return true;
+    }
+    return false;
+  }
+}
+
+function writeSnapshotNoFollow(resolved: string, content: Buffer): void {
+  const flags =
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW;
+  const fd = fs.openSync(resolved, flags, 0o600);
+  try {
+    fs.writeFileSync(fd, content);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function neutralizeTamperedAncestor(
+  ancestorsTopDown: readonly string[],
+  tamperedPaths: readonly string[],
+): "unlinked-symlink" | "missing" | "safe-dirs" {
+  for (const ancestor of ancestorsTopDown) {
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(ancestor);
+    } catch {
+      return "missing";
+    }
+    if (stat.isSymbolicLink()) {
+      if (isPathUnderTampered(ancestor, tamperedPaths)) {
+        fs.unlinkSync(ancestor);
+        return "unlinked-symlink";
+      }
+      continue;
+    }
+    if (!stat.isDirectory()) {
+      return "missing";
+    }
+  }
+  return "safe-dirs";
+}
+
+export function neutralizeTamperedFileCommands(
+  snapshots: readonly { readonly file: string; readonly content: Buffer }[],
+  tamperedPaths: readonly string[],
+): void {
+  for (const { file, content } of snapshots) {
+    if (!isPathUnderTampered(file, tamperedPaths)) continue;
+    try {
+      const resolved = path.resolve(file);
+      const ancestorsTopDown = collectPathAndAncestors(path.dirname(resolved)).slice().reverse();
+      if (neutralizeTamperedAncestor(ancestorsTopDown, tamperedPaths) !== "safe-dirs") continue;
+      if (unlinkOrRemoveNoFollow(resolved, tamperedPaths) && content.length > 0) {
+        writeSnapshotNoFollow(resolved, content);
+      }
+    } catch {}
+  }
+}

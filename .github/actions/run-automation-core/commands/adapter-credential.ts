@@ -218,11 +218,6 @@ export async function loadAdapterCredential(params: {
 > {
   const env = withActiveKeys(params.env);
   const usesSubscription = lacksOnlyItsApiKey({ ...params, env });
-  if (usesSubscription) {
-    process.stderr.write(
-      "::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
-    );
-  }
   const selection = resolveAdapterCredentialSelection({
     provider: params.providerId,
     credentialKind: usesSubscription ? "subscription" : params.credentialKind,
@@ -231,6 +226,11 @@ export async function loadAdapterCredential(params: {
     explicitSecretName: params.explicitSecretName,
     env,
   });
+  if (usesSubscription) {
+    process.stderr.write(
+      `::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token ${selection.secretName}\n`,
+    );
+  }
   let credential: AgentCredential | undefined;
   try {
     credential = await resolveRunnerCredentialValue({

@@ -351,6 +351,23 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
       } finally {
         mixedPrepared.cleanup();
       }
+
+      const subWorkDir = path.join(checkoutDir, "packages", "app");
+      fs.mkdirSync(subWorkDir, { recursive: true });
+      assert.throws(
+        () =>
+          claudeCodeDriver.prepareInvocation({
+            invocation: makeInvocation(subWorkDir, {
+              permissionMode: "acceptEdits",
+              pluginDirs: [".."],
+              blockOutsideReads: false,
+            }),
+            promptText: "Refuse ancestor pluginDir covering workingDir.",
+            runnerInstallRoot: fakeRunnerRoot,
+          }),
+        (error: unknown) =>
+          error instanceof SecurityGuardError && error.code === "PLUGIN_DIR_CONTAINS_WORKING_DIR",
+      );
     } finally {
       fs.rmSync(checkoutDir, { recursive: true, force: true });
     }
@@ -439,9 +456,12 @@ test("runtime-isolation verifies ambient env, managed settings, sudo/docker/bwra
     command: "bwrap",
     args: [
       "--die-with-parent",
+      "--unshare-pid",
       "--dev-bind",
       "/",
       "/",
+      "--proc",
+      "/proc",
       "--ro-bind",
       "/tmp/gh-out",
       "/tmp/gh-out",

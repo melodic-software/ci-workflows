@@ -71,6 +71,33 @@ function assertRunnerTempReadBlocked(): void {
   );
 }
 
+function isInsideOrSamePath(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function resolveExternalPluginCandidates(
+  workingDir: string,
+  realWorkingDir: string,
+  pluginDirs: readonly string[] | undefined,
+): readonly string[] {
+  const external: string[] = [];
+  for (const dir of pluginDirs ?? []) {
+    const candidate = path.resolve(workingDir, dir);
+    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
+    if (realCandidate !== realWorkingDir && isInsideOrSamePath(realCandidate, realWorkingDir)) {
+      throw new SecurityGuardError(
+        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
+        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
+      );
+    }
+    if (!isInsideOrSamePath(realWorkingDir, realCandidate)) {
+      external.push(candidate);
+    }
+  }
+  return external;
+}
+
 function appendAddDirs(
   args: string[],
   blockOutsideReads: boolean | undefined,
@@ -249,13 +276,11 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const realWorkingDir = fs.existsSync(invocation.workingDir)
         ? fs.realpathSync(invocation.workingDir)
         : path.resolve(invocation.workingDir);
-      const externalPluginCandidates = (invocation.pluginDirs ?? [])
-        .map((dir) => path.resolve(invocation.workingDir, dir))
-        .filter((candidate) => {
-          const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
-          const rel = path.relative(realWorkingDir, realCandidate);
-          return rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel));
-        });
+      const externalPluginCandidates = resolveExternalPluginCandidates(
+        invocation.workingDir,
+        realWorkingDir,
+        invocation.pluginDirs,
+      );
       const readOnlyPaths = resolveSandboxReadOnlyPaths(
         [...invocation.sandbox.readOnlyPaths, ...externalPluginCandidates],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
