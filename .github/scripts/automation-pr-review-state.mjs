@@ -343,10 +343,34 @@ function readReviewCallerAt(git, commit) {
   return caller.status === 0 ? caller.stdout : null;
 }
 
-export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha) {
-  if (isHandStarted(run)) return true;
+function isTrustedDispatchRun({ cwd, gitEnv, git, run, baseSha, baseRef }) {
+  if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
+  if (git("show-ref", "--verify", "--quiet", `refs/tags/${baseRef}`).status === 0) {
+    return false;
+  }
+  ensureCommit(git, baseSha);
+  return ensureCommitAndCheckAncestor(cwd, gitEnv, run.head_sha, baseSha);
+}
+
+function classifyBaseCallers(git, mergeBase, baseSha) {
+  const commitsToInspect = baseSha === mergeBase ? [mergeBase] : [mergeBase, baseSha];
+  let worst = "remote";
+  for (const commit of commitsToInspect) {
+    const caller = readReviewCallerAt(git, commit);
+    if (caller === null) return "unsafe";
+    const kind = classifyCallerWorkflow(caller);
+    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
+    if (worst === "unsafe") return "unsafe";
+  }
+  return worst;
+}
+
+export function hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, baseRef = "" }) {
   if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
+  if (isHandStarted(run)) {
+    return isTrustedDispatchRun({ cwd, gitEnv, git, run, baseSha, baseRef });
+  }
   ensureCommit(git, run.head_sha);
   ensureCommit(git, mergeBase);
   const [own, base] = [run.head_sha, mergeBase].map((commit) =>
@@ -355,15 +379,8 @@ export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha) {
   if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout || !base.stdout.trim()) {
     return false;
   }
-  const commitsToInspect = baseSha === mergeBase ? [mergeBase] : [mergeBase, baseSha];
-  let worst = "remote";
-  for (const commit of commitsToInspect) {
-    const caller = readReviewCallerAt(git, commit);
-    if (caller === null) return false;
-    const kind = classifyCallerWorkflow(caller);
-    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
-    if (worst === "unsafe") return false;
-  }
+  const worst = classifyBaseCallers(git, mergeBase, baseSha);
+  if (worst === "unsafe") return false;
   if (worst === "remote") return true;
   const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
     git("ls-tree", commit, "--", ...LOCAL_CALLER_TRUST_PATHS),
@@ -521,9 +538,9 @@ async function tryAcceptCandidateRun(run, params) {
     gitEnv,
     core,
   } = params;
-  if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha)) {
+  if (!hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, baseRef })) {
     core.info?.(
-      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, or the caller could not be read`,
+      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the dispatch commit is not on ${baseRef}, or the caller could not be read`,
     );
     return null;
   }
@@ -585,41 +602,44 @@ async function listCandidateRuns({
   baseRef,
   currentRunId,
 }) {
-  const requests = [
+  const selectMatching = (res, expectedHandStarted) =>
+    (res?.data?.workflow_runs || [])
+      .filter(
+        (run) =>
+          run &&
+          Number(run.id) !== currentRunId &&
+          isHandStarted(run) === expectedHandStarted &&
+          runMatchesExpectedBranch(run, headRef, baseRef) &&
+          isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
+      )
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(0, MAX_CANDIDATE_RUNS);
+
+  const [headRes, dispatchRes] = await Promise.all([
     github.rest.actions.listWorkflowRunsForRepo({
       ...repo,
       status: "completed",
       per_page: 100,
       branch: headRef,
     }),
-  ];
-  if (baseRef && baseRef !== headRef) {
-    requests.push(
-      github.rest.actions.listWorkflowRunsForRepo({
-        ...repo,
-        status: "completed",
-        per_page: 100,
-        branch: baseRef,
-        event: "workflow_dispatch",
-      }),
-    );
-  }
-  const responses = await Promise.all(requests);
+    baseRef && baseRef !== headRef
+      ? github.rest.actions.listWorkflowRunsForRepo({
+          ...repo,
+          status: "completed",
+          per_page: 100,
+          branch: baseRef,
+          event: "workflow_dispatch",
+        })
+      : Promise.resolve(null),
+  ]);
   const byId = new Map();
-  for (const res of responses) {
-    for (const run of res?.data?.workflow_runs || []) {
-      if (run && !byId.has(Number(run.id))) byId.set(Number(run.id), run);
-    }
+  for (const run of [
+    ...selectMatching(headRes, false),
+    ...selectMatching(dispatchRes ?? headRes, true),
+  ]) {
+    if (!byId.has(Number(run.id))) byId.set(Number(run.id), run);
   }
-  return [...byId.values()]
-    .sort((a, b) => Number(b.id) - Number(a.id))
-    .filter(
-      (run) =>
-        Number(run.id) !== currentRunId &&
-        runMatchesExpectedBranch(run, headRef, baseRef) &&
-        isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
-    )
-    .slice(0, MAX_CANDIDATE_RUNS);
+  return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
 }
 
 async function loadVerifiedPriorState(params) {

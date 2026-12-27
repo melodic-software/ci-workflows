@@ -44,13 +44,13 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
         [REVIEW_CALLER_PATH]: baseTipCallerYaml,
       });
     }
-    return hasReviewWorkflowOfBase(
-      repoDir,
-      process.env,
-      { event: "pull_request", head_sha: headSha },
+    return hasReviewWorkflowOfBase({
+      cwd: repoDir,
+      gitEnv: process.env,
+      run: { event: "pull_request", head_sha: headSha },
       mergeBase,
       baseSha,
-    );
+    });
   };
   const localBlock = "jobs:\n  review:\n    uses: ./.github/workflows/review-pull-request.yml\n";
   const localDollar = "jobs:\n  review:\n    uses: $/.github/workflows/review-pull-request.yml\n";
@@ -142,13 +142,13 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
     "caller with untrusted remote workflow is rejected",
   );
   assert.equal(
-    hasReviewWorkflowOfBase(
-      REPO_ROOT,
-      process.env,
-      { event: "pull_request", head_sha: "a".repeat(40) },
-      "b".repeat(40),
-      "",
-    ),
+    hasReviewWorkflowOfBase({
+      cwd: REPO_ROOT,
+      gitEnv: process.env,
+      run: { event: "pull_request", head_sha: "a".repeat(40) },
+      mergeBase: "b".repeat(40),
+      baseSha: "",
+    }),
     false,
     "empty baseSha fails closed",
   );
@@ -446,4 +446,250 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   });
   assert.equal(missingBranchRun.outputs["review-round"], "1");
   assert.equal(missingBranchRun.outputs["security-carried-forward"], "false");
+});
+
+test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spoofing, and never crowd out PR runs", async () => {
+  const { hasReviewWorkflowOfBase, resolveIncrementalReviewState } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+    "packages/automation-core/src/index.ts",
+  );
+  const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
+    "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",
+  );
+  const tmp = makeTemporaryDirectory("inc-dispatch-trust-");
+  const repoDir = path.join(tmp, "repo");
+  fs.mkdirSync(repoDir);
+  git(repoDir, "init", "--quiet", "--initial-branch=main");
+  const baseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${CANONICAL_REVIEW_WORKFLOW_REF}\n`,
+    "docs/guide.md": "base\n",
+  });
+  git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
+  const priorHead = commitFiles(repoDir, { "docs/guide.md": "round 1\n" });
+  const headSha = commitFiles(repoDir, { "docs/guide.md": "round 2\n" });
+
+  git(repoDir, "checkout", "--quiet", "--orphan", "forged-branch");
+  const forgedSha = commitFiles(repoDir, { "docs/guide.md": "forged\n" });
+  git(repoDir, "checkout", "--quiet", "feat/demo");
+
+  assert.equal(
+    hasReviewWorkflowOfBase({
+      cwd: repoDir,
+      gitEnv: process.env,
+      run: { event: "workflow_dispatch", head_sha: baseSha },
+      mergeBase: baseSha,
+      baseSha,
+      baseRef: "main",
+    }),
+    true,
+    "dispatch on baseSha is accepted",
+  );
+  assert.equal(
+    hasReviewWorkflowOfBase({
+      cwd: repoDir,
+      gitEnv: process.env,
+      run: { event: "workflow_dispatch", head_sha: forgedSha },
+      mergeBase: baseSha,
+      baseSha,
+      baseRef: "main",
+    }),
+    false,
+    "dispatch on commit not on baseSha is rejected",
+  );
+
+  git(repoDir, "tag", "main", forgedSha);
+  assert.equal(
+    hasReviewWorkflowOfBase({
+      cwd: repoDir,
+      gitEnv: process.env,
+      run: { event: "workflow_dispatch", head_sha: baseSha },
+      mergeBase: baseSha,
+      baseSha,
+      baseRef: "main",
+    }),
+    false,
+    "dispatch is rejected when a tag collides with baseRef",
+  );
+  git(repoDir, "tag", "-d", "main");
+
+  const contentHash = "a".repeat(64);
+  const partition = {
+    id: "01",
+    partitionId: "partition-01",
+    contentHash,
+    requiredFilesReviewed: ["docs/guide.md"],
+  };
+  const repository = { full_name: "melodic-software/demo" };
+  const otherDispatches = Array.from({ length: 6 }, (_, idx) => ({
+    id: 6100 + idx,
+    run_attempt: 1,
+    path: REVIEW_CALLER_PATH,
+    event: "workflow_dispatch",
+    status: "completed",
+    conclusion: "success",
+    head_branch: "main",
+    head_sha: baseSha,
+    repository,
+    head_repository: repository,
+    pull_requests: [],
+    referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+  }));
+  const ownRun = {
+    id: 5001,
+    run_attempt: 1,
+    path: REVIEW_CALLER_PATH,
+    event: "pull_request",
+    status: "completed",
+    conclusion: "success",
+    head_branch: "feat/demo",
+    head_sha: priorHead,
+    repository,
+    head_repository: repository,
+    pull_requests: [{ number: 77 }],
+    referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+  };
+
+  const runWithRuns = async (state) => {
+    const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
+    writeStagedPrompts(contextDir);
+    fs.writeFileSync(
+      path.join(contextDir, "partition-summary.json"),
+      JSON.stringify({ tier: 1, partitions: [partition] }),
+    );
+    const outputs = {};
+    await resolveIncrementalReviewState({
+      github: {
+        graphql: async () => ({
+          repository: {
+            pullRequest: {
+              headRefName: "feat/demo",
+              baseRefName: "main",
+              baseChanges: { nodes: [] },
+            },
+            pullRequests: {
+              pageInfo: { hasNextPage: false },
+              nodes: [
+                {
+                  number: 77,
+                  baseRefName: "main",
+                  isCrossRepository: false,
+                  baseChanges: { nodes: [] },
+                },
+              ],
+            },
+          },
+        }),
+        rest: {
+          actions: {
+            listWorkflowRunsForRepo: async (query) => ({
+              data: {
+                workflow_runs: state
+                  ? [...otherDispatches, ownRun].filter(
+                      (r) =>
+                        (!query.branch || r.head_branch === query.branch) &&
+                        (!query.event || r.event === query.event),
+                    )
+                  : [],
+              },
+            }),
+            listWorkflowRunArtifacts: async ({ run_id }) => ({
+              data: {
+                artifacts:
+                  run_id === 5001
+                    ? [{ id: 888, name: "automation-review-state-77-5001-1", expired: false }]
+                    : [
+                        {
+                          id: 999,
+                          name: `automation-review-state-999-${run_id}-1`,
+                          expired: false,
+                        },
+                      ],
+              },
+            }),
+            downloadArtifact: async () => ({
+              data: zipOf("review-state.json", JSON.stringify(state), 8),
+            }),
+          },
+          checks: {
+            listForRef: async ({ ref }) => ({
+              data: {
+                check_runs:
+                  ref === priorHead
+                    ? [
+                        {
+                          conclusion: "success",
+                          head_sha: priorHead,
+                          details_url:
+                            "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
+                          app: { slug: "github-actions" },
+                        },
+                      ]
+                    : [],
+              },
+            }),
+          },
+        },
+      },
+      context: { eventName: "pull_request", repo: { owner: "melodic-software", repo: "demo" } },
+      core: { setOutput: (k, v) => (outputs[k] = v), info: () => {} },
+      env: {
+        GITHUB_WORKSPACE: repoDir,
+        GITHUB_HEAD_REF: "feat/demo",
+        GITHUB_RUN_ID: "7000",
+        PR_NUMBER: "77",
+        HEAD_SHA: headSha,
+        BASE_SHA: baseSha,
+        BASE_REF: "main",
+        MERGE_BASE: baseSha,
+        EVENT_NAME: "pull_request",
+        MERGE_RISK_TIER: "low",
+        PARTITION_MATRIX: JSON.stringify({
+          partition: [{ id: "01", partition_id: "partition-01" }],
+        }),
+        CONTEXT_DIR: contextDir,
+        CI_WORKFLOWS_SHA: "e".repeat(40),
+      },
+    });
+    return outputs;
+  };
+
+  const first = await runWithRuns(null);
+  const snapshot = {
+    verdict: "pass",
+    provenance: "none",
+    findings_count: 0,
+    partitions: [
+      {
+        partition_id: "partition-01",
+        content_hash: contentHash,
+        files: ["docs/guide.md"],
+        verdict: "pass",
+        provenance: "none",
+        findings: [],
+      },
+    ],
+  };
+  const state = {
+    schema_version: REVIEW_STATE_SCHEMA_VERSION,
+    repository: repository.full_name,
+    pr_number: 77,
+    run_id: 5001,
+    run_attempt: 1,
+    base_ref: "main",
+    base_sha: baseSha,
+    merge_base: baseSha,
+    head_sha: priorHead,
+    origin_security_reviewed_sha: priorHead,
+    policy_digest: first["policy-digest"],
+    unseen_files: [],
+    round: 2,
+    merge_risk_tier: "low",
+    code_review: snapshot,
+    security_review: snapshot,
+  };
+  const reused = await runWithRuns(state);
+  assert.equal(reused["review-round"], "3");
+  assert.equal(reused["security-carried-forward"], "true");
 });

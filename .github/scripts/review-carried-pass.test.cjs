@@ -177,7 +177,7 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
 
 function reviewRun(state, run = {}) {
   const repository = { full_name: REPOSITORY };
-  return {
+  const resolved = {
     id: state.run_id,
     run_attempt: 1,
     path: REVIEW_WORKFLOW,
@@ -191,6 +191,10 @@ function reviewRun(state, run = {}) {
     referenced_workflows: [{ path: SHARED }],
     ...run,
   };
+  if (resolved.event === "workflow_dispatch" && resolved.head_sha === "BASE_SHA") {
+    resolved.head_sha = state.base_sha;
+  }
+  return resolved;
 }
 
 async function reviewAfter({ files = {}, run = {}, eventName }) {
@@ -389,7 +393,7 @@ test("a pass that the review workflow gave earlier is reused, but is no proof fo
 const BY_HAND = {
   event: "workflow_dispatch",
   head_branch: "main",
-  head_sha: "9".repeat(40),
+  head_sha: "BASE_SHA",
 };
 const FULL = { round: "1", staged: [], code: "pass", refusal: "" };
 const FOLLOWING = { round: "2", staged: FOLLOW_UP, code: "pass", refusal: "" };
