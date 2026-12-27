@@ -1,10 +1,8 @@
-import type { ResolvedAutomationConfig } from "./config-types.ts";
 import type {
-  AllowedEffect,
   AuthMode,
   CheckSeverity,
   EffortLevel,
-  FailureClass,
+  HandoffReason,
   RemediationKind,
   SecretProvider,
   StopReason,
@@ -51,15 +49,6 @@ export interface JudgeProvenance {
   readonly resolvedModelId: string;
   readonly rubricHash: string;
 }
-
-export interface FailureDetail {
-  readonly code: FailureClass;
-  readonly message: string;
-  readonly retryable: boolean;
-}
-
-export type Result<T, E = FailureDetail> =
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
 export interface AgentCredential {
   readonly provider: SecretProvider;
@@ -136,7 +125,7 @@ export interface AgentOutcome {
   readonly usage: AgentUsage;
   readonly turnsUsed: number;
   readonly stopReason?: StopReason | undefined;
-  readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" | undefined;
+  readonly handoffReason?: HandoffReason | undefined;
   readonly harnessProblems?: readonly string[] | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
 }
@@ -179,29 +168,4 @@ export interface StageReport {
   readonly metrics?: Readonly<Record<string, number | string | boolean>> | undefined;
   readonly findings?: readonly StageFinding[] | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;
-}
-
-export interface StageContext {
-  readonly repo: {
-    readonly owner: string;
-    readonly name: string;
-    readonly id: string;
-  };
-  readonly subject: {
-    readonly kind: "work-item" | "change" | "issue" | "pr" | "repo";
-    readonly id?: string | undefined;
-    readonly number?: number | undefined;
-    readonly headSha?: string | undefined;
-  };
-  readonly traceparent: string;
-  readonly config: ResolvedAutomationConfig;
-}
-
-export type StageNext = () => Promise<Result<StageReport>>;
-export type StageMiddleware = (ctx: StageContext, next: StageNext) => Promise<Result<StageReport>>;
-
-export interface StageHandler {
-  readonly stageId: string;
-  readonly requiredEffect: AllowedEffect;
-  execute(ctx: StageContext): Promise<Result<StageReport>>;
 }

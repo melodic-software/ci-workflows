@@ -250,7 +250,7 @@ test("claude-code driver refuses each tool that changes files in a read-only sta
   prepare(["Read", "Grep", "Glob", "Bash", "Bash(git diff *)", "mcp__docs__edit"]).cleanup();
 });
 
-test("capability translation, D4 manifest subset, and provider credential binding work deterministically", () => {
+test("tool permission translation, D4 manifest subset, and provider credential binding work deterministically", () => {
   assert.deepEqual(resolveToolsForHarness(["read", "edit"]), ["Read", "Edit", "MultiEdit"]);
 
   const subset = buildHarnessManifestSubset({

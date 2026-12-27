@@ -114,7 +114,6 @@ export {
   REVIEW_STATE_SCHEMA_VERSION,
   reducePrPipelineVerdicts,
   resolveStageDegradation,
-  runPipeline,
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,

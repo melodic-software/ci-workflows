@@ -1,9 +1,10 @@
-import type { CommandLifecycleState, HandoffReason } from "./command-lifecycle.ts";
 import type {
   CapabilityTier,
+  CommandLifecycleState,
   CostSource,
   EffortLevel,
   FailureClass,
+  HandoffReason,
   HarnessId,
   LifecycleEventType,
   ProviderId,

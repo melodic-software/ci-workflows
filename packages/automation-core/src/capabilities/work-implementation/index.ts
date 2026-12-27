@@ -13,4 +13,3 @@ export {
   type WipCandidateWorkItem,
   type WipSlotClaimResult,
 } from "./slot-allocator.ts";
-export { renderWorkImplementationComment } from "./work-context.ts";

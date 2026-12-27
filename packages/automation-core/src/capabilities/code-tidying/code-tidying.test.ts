@@ -4,34 +4,11 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  classifyTidyCandidates,
   detectAdvisoryClones,
   evaluateTidyResult,
   isCloneScanEligiblePath,
   planTidyTargets,
 } from "./index.ts";
-
-test("classifyTidyCandidates safeguards protected public exports", () => {
-  const plan = classifyTidyCandidates([
-    { kind: "unused-file", path: "src/old.ts", confidence: "high" },
-    {
-      kind: "unused-export",
-      path: "src/index.ts",
-      symbolName: "publicApi",
-      confidence: "high",
-      protectedExport: true,
-    },
-    {
-      kind: "dead-branch",
-      path: "src/helper.ts",
-      confidence: "uncertain",
-    },
-  ]);
-
-  assert.equal(plan.safeToDelete.length, 1);
-  assert.equal(plan.protectedSkipped.length, 1);
-  assert.equal(plan.manualReviewRequired.length, 1);
-});
 
 test("D8 advisory clone sensor detects alpha-normalized duplicates while suppressing fixtures, tests, boilerplate, and short helpers (<10% FP)", () => {
   const realLogicA = `

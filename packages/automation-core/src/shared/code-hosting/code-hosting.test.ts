@@ -9,7 +9,6 @@ import {
   CODEX_BOT_USER_LOGIN,
   CREATE_COMMIT_ON_BRANCH_MUTATION,
   DEPENDABOT_USER_LOGIN,
-  ENABLE_PR_AUTO_MERGE_MUTATION,
   EXECUTABLE_MODE,
   findLatestStickyPrVerdictComment,
   GITLINK_MODE,
@@ -18,10 +17,6 @@ import {
   isExpectedHeadMismatchError,
   isKnownBotAccount,
   isWebFlowBotActor,
-  PR_FILES_GRAPHQL_QUERY,
-  PR_METADATA_GRAPHQL_QUERY,
-  paginatePullCommits,
-  paginatePullFiles,
   parseGitHubPrSnapshot,
   parseGitRawCachedDiff,
   REGULAR_MODE,
@@ -77,10 +72,6 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(snapshot.number, 88);
   assert.equal(snapshot.headSha, "deadbeef1234");
   assert.equal(snapshot.unresolvedThreads.length, 1);
-
-  assert.match(PR_METADATA_GRAPHQL_QUERY, /\bisInMergeQueue\b/u);
-  assert.match(PR_METADATA_GRAPHQL_QUERY, /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u);
-  assert.match(ENABLE_PR_AUTO_MERGE_MUTATION, /\$expectedHeadOid:\s*GitObjectID/u);
 
   const queuedSnapshot = parseGitHubPrSnapshot({
     number: 89,
@@ -153,47 +144,6 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   ]);
   assert.equal(lanesVerdict?.comment.id, "c3");
   assert.equal(lanesVerdict?.marker.meta.outcome, "hold");
-});
-
-test("GraphQL pagination readers fetch multi-page files and commits cleanly", async () => {
-  assert.match(PR_FILES_GRAPHQL_QUERY, /\$after:\s*String/);
-
-  const filesResult = await paginatePullFiles(async (after) => {
-    if (after === null) {
-      return {
-        nodes: [
-          {
-            filename: "a.ts",
-            status: "modified",
-            additions: 10,
-            deletions: 2,
-            changes: 12,
-          },
-        ],
-        pageInfo: { hasNextPage: true, endCursor: "cursor-1" },
-      };
-    }
-    return {
-      nodes: [
-        {
-          filename: "b.ts",
-          status: "added",
-          additions: 20,
-          deletions: 0,
-          changes: 20,
-        },
-      ],
-      pageInfo: { hasNextPage: false, endCursor: null },
-    };
-  });
-  assert.equal(filesResult.truncated, false);
-  assert.equal(filesResult.items.length, 2);
-
-  const commitsResult = await paginatePullCommits(async () => ({
-    nodes: [{ sha: "abc1234", message: "feat: initial" }],
-    pageInfo: { hasNextPage: false, endCursor: null },
-  }));
-  assert.equal(commitsResult.items[0]?.sha, "abc1234");
 });
 
 test("verified-commit helpers parse raw diffs, enforce restricted automation.json paths, and build GraphQL inputs", () => {

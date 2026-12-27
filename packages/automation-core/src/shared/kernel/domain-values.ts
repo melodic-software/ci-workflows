@@ -136,6 +136,20 @@ export const COST_SOURCES = Object.freeze([
 ] as const);
 export type CostSource = (typeof COST_SOURCES)[number];
 
+export const COMMAND_LIFECYCLE_STATES = Object.freeze([
+  "queued",
+  "preparing",
+  "running",
+  "validating",
+  "completed",
+  "failed",
+  "handed-off",
+  "cancelled",
+] as const);
+export type CommandLifecycleState = (typeof COMMAND_LIFECYCLE_STATES)[number];
+
+export type HandoffReason = "credit-stop" | "limit-stop" | "auth";
+
 export const LIFECYCLE_EVENT_TYPES = Object.freeze([
   "stage.queued",
   "stage.started",
@@ -151,7 +165,7 @@ export type LifecycleEventType = (typeof LIFECYCLE_EVENT_TYPES)[number];
 export const AUTONOMY_TIERS = Object.freeze([1, 2, 3] as const);
 export type AutonomyTier = (typeof AUTONOMY_TIERS)[number];
 
-export const CANONICAL_CAPABILITIES = Object.freeze([
+export const CANONICAL_TOOL_PERMISSIONS = Object.freeze([
   "read",
   "search",
   "edit",
@@ -159,7 +173,7 @@ export const CANONICAL_CAPABILITIES = Object.freeze([
   "shell",
   "web",
 ] as const);
-export type CanonicalCapability = (typeof CANONICAL_CAPABILITIES)[number];
+export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number];
 
 export interface ConfigurationSwitchDefinition {
   readonly name: string;

@@ -1,5 +1,4 @@
 export * from "./capabilities.ts";
-export * from "./command-lifecycle.ts";
 export type * from "./config-types.ts";
 export * from "./domain-values.ts";
 export * from "./hard-billing-paths.ts";

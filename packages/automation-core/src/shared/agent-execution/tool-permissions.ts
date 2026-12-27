@@ -1,14 +1,14 @@
 import {
   type AgentInvocation,
   type AllowedEffect,
-  CANONICAL_CAPABILITIES,
-  type CanonicalCapability,
+  CANONICAL_TOOL_PERMISSIONS,
+  type CanonicalToolPermission,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
 
-export { CANONICAL_CAPABILITIES };
+export { CANONICAL_TOOL_PERMISSIONS };
 
-const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> = Object.freeze({
+const TOOL_MAP: Readonly<Record<CanonicalToolPermission, readonly string[]>> = Object.freeze({
   read: Object.freeze(["Read"]),
   search: Object.freeze(["Grep", "Glob"]),
   edit: Object.freeze(["Edit", "MultiEdit"]),
@@ -17,7 +17,7 @@ const TOOL_MAP: Readonly<Record<CanonicalCapability, readonly string[]>> = Objec
   web: Object.freeze(["WebFetch", "WebSearch"]),
 });
 
-const CANONICAL_SET = new Set<string>(CANONICAL_CAPABILITIES);
+const CANONICAL_SET = new Set<string>(CANONICAL_TOOL_PERMISSIONS);
 const MUTATING_TOOLS = new Set(
   ["edit", "write", ...TOOL_MAP.edit, ...TOOL_MAP.write, "NotebookEdit"].map((tool) =>
     tool.toLowerCase(),
@@ -38,7 +38,7 @@ export function resolveToolsForHarness(requestedTools: readonly string[]): reado
     }
     const lower = trimmed.toLowerCase();
     if (CANONICAL_SET.has(lower)) {
-      for (const mapped of TOOL_MAP[lower as CanonicalCapability]) {
+      for (const mapped of TOOL_MAP[lower as CanonicalToolPermission]) {
         resolved.add(mapped);
       }
       continue;

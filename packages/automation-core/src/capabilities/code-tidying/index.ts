@@ -7,12 +7,6 @@ export {
   isCloneScanEligiblePath,
 } from "./clone-sensor.ts";
 export {
-  classifyTidyCandidates,
-  type TidyCandidateFinding,
-  type TidyClassificationPlan,
-  type TidyFindingKind,
-} from "./tidy-classifier.ts";
-export {
   type EvaluateTidyResultInput,
   type EvaluateTidyResultOutput,
   evaluateTidyResult,
