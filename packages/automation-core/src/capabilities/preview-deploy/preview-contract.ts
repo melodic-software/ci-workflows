@@ -11,6 +11,12 @@ import {
   type PreviewLifecycle,
   parsePreviewLifecycle,
 } from "./preview-providers.ts";
+import {
+  PREVIEW_TARGET_KINDS,
+  type PreviewTargetKind,
+  parseOptionalTargetKind,
+  parseOptionalTargetNumber,
+} from "./preview-target.ts";
 
 export const PREVIEW_MARKER_PREFIX = "<!-- automation-preview:v1";
 export const PREVIEW_RESULT_SCHEMA_VERSION = 1 as const;
@@ -30,6 +36,7 @@ export interface PreviewDeployRawInput {
   readonly projectName?: string | undefined;
   readonly buildDir?: string | undefined;
   readonly targetNumber?: string | number | undefined;
+  readonly targetKind?: string | undefined;
   readonly commitSha?: string | undefined;
   readonly previewAlias?: string | undefined;
   readonly repository?: string | undefined;
@@ -43,6 +50,8 @@ export interface PreviewDeployPlan {
   readonly projectName: string;
   readonly buildDir: string;
   readonly targetNumber: number | null;
+  /** `null` when the caller left the kind to be resolved from the event or the code host. */
+  readonly targetKind: PreviewTargetKind | null;
   readonly commitSha: string;
   readonly previewAlias: string;
   readonly repositoryVisibility: PreviewRepoVisibility;
@@ -118,20 +127,6 @@ function normalizeRelativeDir(raw: string): { readonly ok: boolean; readonly val
     return { ok: false, value: "" };
   }
   return { ok: true, value: cleaned };
-}
-
-function parseOptionalTargetNumber(raw: string | number | undefined): {
-  readonly ok: boolean;
-  readonly value: number | null;
-} {
-  if (raw === undefined || raw === "") return { ok: true, value: null };
-  const text = String(raw).trim();
-  if (text === "") return { ok: true, value: null };
-  if (!/^[1-9][0-9]{0,9}$/u.test(text)) return { ok: false, value: null };
-  const parsed = Number.parseInt(text, 10);
-  return Number.isSafeInteger(parsed) && parsed > 0
-    ? { ok: true, value: parsed }
-    : { ok: false, value: null };
 }
 
 function normalizeSlugField(raw: string | undefined, fallback = ""): string {
@@ -307,6 +302,13 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     errors.push(`target-number "${String(input.targetNumber ?? "")}" must be a positive integer`);
   }
 
+  const kindCheck = parseOptionalTargetKind(input.targetKind);
+  if (!kindCheck.ok) {
+    errors.push(
+      `target-kind "${normalizeSlugField(input.targetKind)}" must be one of: ${Object.values(PREVIEW_TARGET_KINDS).join(", ")}`,
+    );
+  }
+
   const commitSha = normalizeSlugField(input.commitSha);
   if (!COMMIT_SHA_RE.test(commitSha)) {
     errors.push("commit-sha must be a 40-character hexadecimal git commit SHA");
@@ -336,6 +338,7 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
       projectName: targetResolution.projectName,
       buildDir: dirCheck.value,
       targetNumber: targetCheck.value,
+      targetKind: kindCheck.value,
       commitSha,
       previewAlias: targetResolution.previewAlias,
       repositoryVisibility,

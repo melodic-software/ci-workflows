@@ -1,4 +1,9 @@
-import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import {
+  escapeMarkdownTableCell,
+  formatShortSha,
+  sanitizeInlineText,
+  sanitizeLinkUrl,
+} from "#shared/presentation/index.ts";
 
 import { PREVIEW_MARKER_PREFIX, type PreviewMarkerPayload } from "./preview-contract.ts";
 import { DEFAULT_PREVIEW_LIFECYCLE, type PreviewLifecycle } from "./preview-providers.ts";
@@ -10,8 +15,21 @@ export const PREVIEW_LIFECYCLE_RETENTION_NOTES: Readonly<Record<PreviewLifecycle
     persistent: "permanent 100% production deployment",
   });
 
+const DEPLOYMENT_ID_LABELS: Readonly<Record<PreviewLifecycle, string>> = Object.freeze({
+  ephemeral: "Version ID",
+  persistent: "Deployment ID",
+});
+
+const PREVIEW_ARTIFACT_NAME_PREFIX = "preview-";
+const UNSAFE_ARTIFACT_NAME_CHARS_RE = /[^a-z0-9-]+/gu;
+
 const PREVIEW_MARKER_RE =
   /<!--\s*automation-preview:v1\s+provider=([a-z][a-z0-9-]{1,39})\s+url=(https:\/\/[^\s<>"]+)\s+sha=([0-9a-f]{7,40})(?:\s+lifecycle=(ephemeral|persistent))?\s*-->/u;
+
+function codeCell(value: string): string {
+  const safe = escapeMarkdownTableCell(value).replaceAll("`", "'");
+  return safe === "" ? "" : `\`${safe}\``;
+}
 
 export function formatPreviewMarker(
   payload: Omit<PreviewMarkerPayload, "lifecycle"> & {
@@ -25,18 +43,21 @@ export function formatPreviewMarker(
   return `${PREVIEW_MARKER_PREFIX} provider=${provider} url=${url} sha=${sha} lifecycle=${lifecycle} -->`;
 }
 
-export function formatPreviewProjectKeyMarker(
-  provider: string,
-  projectName: string,
-  previewAlias?: string | undefined,
-): string {
-  const safeProvider = provider.trim().toLowerCase();
-  const safeProject = projectName.trim().toLowerCase();
-  const safeAlias = (previewAlias ?? "").trim().toLowerCase();
-  const key = safeAlias
-    ? `${safeProvider}/${safeProject}/${safeAlias}`
-    : `${safeProvider}/${safeProject}`;
-  return `<!-- automation-preview-key:${key} -->`;
+/** Stable per preview target, so each deploy updates the same artifact in place. */
+export function formatPreviewArtifactName(target: {
+  readonly lifecycle: PreviewLifecycle;
+  readonly projectName: string;
+  readonly previewAlias: string;
+}): string {
+  const subject = target.lifecycle === "persistent" ? target.projectName : target.previewAlias;
+  const safeSubject = subject
+    .toLowerCase()
+    .replaceAll(UNSAFE_ARTIFACT_NAME_CHARS_RE, "-")
+    .replaceAll(/^-+|-+$/gu, "");
+  if (safeSubject === "") {
+    throw new Error(`Cannot name the ${target.lifecycle} preview artifact from "${subject}"`);
+  }
+  return `${PREVIEW_ARTIFACT_NAME_PREFIX}${safeSubject}`;
 }
 
 export function parsePreviewMarker(
@@ -56,57 +77,43 @@ export function parsePreviewMarker(
   return { provider, url: urlCheck.url, sha, lifecycle };
 }
 
-export function renderPreviewComment(options: {
+export function renderPreviewDocument(options: {
   readonly provider: string;
   readonly url: string;
   readonly sha: string;
-  readonly lifecycle?: PreviewLifecycle | undefined;
+  readonly lifecycle: PreviewLifecycle;
   readonly projectName: string;
-  readonly previewAlias?: string | undefined;
-  readonly deploymentId?: string | undefined;
-  readonly runUrl?: string | undefined;
+  readonly previewAlias: string;
+  readonly deploymentId: string;
+  readonly runUrl: string;
 }): string {
-  const lifecycle = options.lifecycle ?? DEFAULT_PREVIEW_LIFECYCLE;
-  const safeProvider = sanitizeInlineText(options.provider);
-  const safeProject = sanitizeInlineText(options.projectName);
-  const safeAlias = sanitizeInlineText(options.previewAlias ?? "");
-  const safeSha = sanitizeInlineText(options.sha.slice(0, 12));
-  const safeDeploymentId = sanitizeInlineText(options.deploymentId ?? "");
-  const safeRunUrl = sanitizeInlineText(options.runUrl ?? "");
-  const marker = formatPreviewMarker({
-    provider: options.provider,
-    url: options.url,
-    sha: options.sha,
-    lifecycle,
-  });
-  const projectKeyMarker = formatPreviewProjectKeyMarker(
-    options.provider,
-    options.projectName,
-    options.previewAlias,
-  );
+  const previewLink = sanitizeLinkUrl(options.url);
+  if (previewLink === undefined) {
+    throw new Error(`Cannot link preview URL "${sanitizeInlineText(options.url)}"`);
+  }
+  const runLink = sanitizeLinkUrl(options.runUrl);
+  const { lifecycle } = options;
+  const rows = [
+    ["Provider", codeCell(options.provider)],
+    ["Lifecycle", `${codeCell(lifecycle)} (${PREVIEW_LIFECYCLE_RETENTION_NOTES[lifecycle]})`],
+    ["Project", codeCell(options.projectName)],
+    ["Alias", codeCell(options.previewAlias)],
+    ["Commit", codeCell(formatShortSha(options.sha))],
+    [DEPLOYMENT_ID_LABELS[lifecycle], codeCell(options.deploymentId)],
+    ["Workflow run", runLink === undefined ? "" : `[View run](${runLink})`],
+  ].filter(([, value]) => value !== "");
 
-  const lines = [
-    marker,
-    projectKeyMarker,
+  return `${[
+    formatPreviewMarker(options),
+    "",
     "### Interactive Preview Ready",
     "",
-    `- **Preview URL:** ${options.url}`,
-    `- **Provider:** \`${safeProvider}\``,
-    `- **Lifecycle:** \`${lifecycle}\` (${PREVIEW_LIFECYCLE_RETENTION_NOTES[lifecycle]})`,
-    `- **Project:** \`${safeProject}\``,
-  ];
-  if (safeAlias !== "") {
-    lines.push(`- **Alias:** \`${safeAlias}\``);
-  }
-  lines.push(`- **Commit:** \`${safeSha}\``);
-  if (safeDeploymentId !== "") {
-    const idLabel = lifecycle === "persistent" ? "Deployment ID" : "Version ID";
-    lines.push(`- **${idLabel}:** \`${safeDeploymentId}\``);
-  }
-  if (safeRunUrl !== "") {
-    lines.push(`- **Workflow Run:** ${safeRunUrl}`);
-  }
-  return `${lines.join("\n")}\n`;
+    `**Preview URL:** [${previewLink}](${previewLink})`,
+    "",
+    "| Field | Value |",
+    "| --- | --- |",
+    ...rows.map(([field, value]) => `| ${field} | ${value} |`),
+  ].join("\n")}\n`;
 }
 
 export function renderUnconfiguredSummary(options: {
