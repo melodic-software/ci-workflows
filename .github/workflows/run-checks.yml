@@ -217,6 +217,7 @@ jobs:
             uses: $/.github/actions/check-configuration-schemas
             with:
               config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
+              broker-url: ${{ vars.LANES_BROKER_URL }}
               workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
           - name: Audit workflows with zizmor
             id: zizmor

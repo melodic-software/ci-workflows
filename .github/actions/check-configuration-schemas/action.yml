@@ -13,6 +13,9 @@ inputs:
   config-path:
     description: Repository-relative path to the config file. `automation.json` and `.github/automation.json` are checked as well when they exist, because the checks fall back to them.
     default: automation.json
+  broker-url:
+    description: Address of the lane token broker. When it is empty or gives no answer, a warning says that the broker's rules were not checked.
+    default: ''
   workflows:
     description: "`true` also validates every workflow file under `.github/workflows`."
     default: 'false'
@@ -55,7 +58,8 @@ runs:
       shell: bash
       env:
         CONFIG_PATH: ${{ inputs.config-path }}
-      run: bash "$GITHUB_ACTION_PATH/load-config-as-token-broker.sh"
+        BROKER_URL: ${{ inputs.broker-url }}
+      run: node "$GITHUB_ACTION_PATH/load-config-as-token-broker.mjs"
 
     - name: Set up uv for schema validation
       if: ${{ steps.automation_config_load.outcome == 'success' || hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' || (inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '') }}

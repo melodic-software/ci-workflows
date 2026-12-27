@@ -7,6 +7,7 @@ import process from "node:process";
 import test from "node:test";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
+import { downloadRules, readContract, rejectionsOf } from "./token-broker-rules.mjs";
 
 const ACTION_DIRECTORY = import.meta.dirname;
 const readAction = (directory) =>
@@ -250,38 +251,46 @@ test("a line break in the config cannot start a log line", () => {
   assert.doesNotMatch(log, /^::error::/mu);
 });
 
-const LOADER = "packages/automation-core/src/shared/configuration/index.ts";
-const rulesThatKnow = (...keys) => `
-  const known = ${JSON.stringify(["schemaVersion", ...keys])};
-  export function parseAutomationConfig({ jsonText }) {
-    const rejections = Object.keys(JSON.parse(jsonText))
-      .filter((key) => !known.includes(key))
-      .map((path) => ({ path, message: "Unknown top-level key" }));
-    return { ok: rejections.length === 0, rejections };
-  }`;
+const RULES_BEFORE_SETUP = "9ea97171aa829d8d59f076eb5d26a0f9313ab005";
+const answering = (body) => async () => new Response(JSON.stringify(body), { status: 403 });
 
-test("a setting that the lanes know and the running token broker does not fails by name", () => {
-  const settings = {
-    "automation.json": JSON.stringify({ schemaVersion: 1, setup: { installPlaywright: true } }),
-  };
-  const { passed: lanesLoadIt, log: lanesLog } = loadAsLanesDo(settings);
-  assert.ok(lanesLoadIt, lanesLog);
-
-  const loadAsBrokerDoes = (rules) =>
-    runInRepository(
-      { ...settings, [LOADER]: rules },
-      process.execPath,
-      [path.join(ACTION_DIRECTORY, "load-config-as-token-broker.mjs")],
-      { RULES_DIRECTORY: "." },
-    );
-  const older = loadAsBrokerDoes(rulesThatKnow());
-  assert.equal(older.passed, false);
-  assert.equal(older.log, "automation.json: setup: Unknown top-level key\n");
-  const updated = loadAsBrokerDoes(rulesThatKnow("setup"));
-  assert.ok(updated.passed, updated.log);
+test("a setting that the lanes know and the running token broker does not fails by name", async () => {
+  const text = JSON.stringify({ schemaVersion: 1, setup: { preSandboxCommand: "sh prepare" } });
+  const { passed, log } = loadAsLanesDo({ "automation.json": text });
+  assert.ok(passed, log);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
+  try {
+    const parse = await downloadRules(RULES_BEFORE_SETUP, directory);
+    const pathsRefused = (ignored) =>
+      rejectionsOf(parse, "automation.json", text, ignored).map((rejection) => rejection.path);
+    assert.deepEqual(pathsRefused(["checks"]), ["setup"]);
+    assert.deepEqual(pathsRefused(["setup"]), []);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
-test("the report says to wait for the token broker when only it refuses the config", () => {
+test("the rules of the broker come from its refusal of a request without a token", async () => {
+  const configContract = { sourceCommit: RULES_BEFORE_SETUP, ignoredSections: ["checks"] };
+  const address = "https://broker.example/token";
+  const refusal = answering({ error: "denied", reason: "invalid-token", configContract });
+  assert.deepEqual(await readContract(address, refusal), configContract);
+  await assert.rejects(readContract(address, answering({ error: "denied" })), /names no rules/u);
+  await assert.rejects(readContract("", refusal), /not an https address/u);
+});
+
+test("a broker without an address gives a warning and does not fail the check", () => {
+  const { passed, log } = runInRepository(
+    { "automation.json": '{"schemaVersion":1}' },
+    process.execPath,
+    [path.join(ACTION_DIRECTORY, "load-config-as-token-broker.mjs")],
+    { BROKER_URL: "" },
+  );
+  assert.ok(passed, log);
+  assert.match(log, /^::warning [^\n]*token broker[^\n]*\n$/u);
+});
+
+test("the report says to update the token broker when only it refuses the config", () => {
   const { status, stdout } = spawnSync("bash", [path.join(ACTION_DIRECTORY, "report.sh")], {
     encoding: "utf8",
     env: {
@@ -292,7 +301,10 @@ test("the report says to wait for the token broker when only it refuses the conf
     },
   });
   assert.equal(status, 1);
-  assert.match(stdout, /^::error [^\n]*token broker[^\n]* Fix: merge the setting after [^\n]*\n$/u);
+  assert.match(
+    stdout,
+    /^::error [^\n]*token broker[^\n]* Fix: merge and deploy the broker update[^\n]*\n$/u,
+  );
 });
 
 test("the validator, which prints refused values, starts only after the loader accepts the file", () => {

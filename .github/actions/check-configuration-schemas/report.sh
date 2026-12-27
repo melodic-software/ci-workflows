@@ -15,7 +15,7 @@ report() {
 report "${AUTOMATION_CONFIG:-}" automation.json 'ci-workflows schemas/v1/automation.schema.json'
 report "${AUTOMATION_CONFIG_LOAD:-}" automation.json 'the rules of the loader that the automation lanes use'
 if [[ "${AUTOMATION_CONFIG_BROKER:-}" == failure ]]; then
-  echo "::error title=Configuration schemas::The token broker that runs today would refuse automation.json. With this merged, it would give this repository no token, and no review could post. The log above names each key. Fix: merge the setting after the broker runs rules that know it and token-broker-rules.json of this check in ci-workflows names their commit. If the log shows a download error instead, re-run the job. Not a fix: moving the key elsewhere in the file."
+  echo "::error title=Configuration schemas::The token broker that runs today would refuse automation.json. With this merged, it would give this repository no token, and no review could post. The log above names each key. Fix: merge and deploy the broker update with the newer rules first (maintenance-sync-config-resolver.yml, then release-deploy.yml in azure-iac), then re-run this job. Not a fix: moving the key elsewhere in the file."
 fi
 report "${DEPENDABOT_CONFIG:-}" .github/dependabot.yml "the vendor.dependabot schema of check-jsonschema"
 report "${WORKFLOWS:-}" .github/workflows "the vendor.github-workflows schema of check-jsonschema"
