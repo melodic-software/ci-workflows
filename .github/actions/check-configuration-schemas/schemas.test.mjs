@@ -274,6 +274,17 @@ test("a setting that the lanes know and the running token broker does not fails 
   }
 });
 
+test("rules that are not on main of ci-workflows are never loaded", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
+  const headOfAPullRequest = "f2afb105b29e743ce48e8b951db27e5ee167f0be";
+  try {
+    await assert.rejects(downloadRules(headOfAPullRequest, directory), /not on main/u);
+    assert.equal(fs.existsSync(path.join(directory, "packages")), false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("the rules of the broker come from its refusal of a request without a token", async () => {
   const contract = { source_commit: RULES_BEFORE_SETUP, ignored_sections: ["checks"] };
   const address = "https://broker.example/token";

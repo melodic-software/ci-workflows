@@ -9,7 +9,6 @@ const COMMIT = /^[0-9a-f]{40}$/u;
 const ANSWER_LIMIT_MS = 15_000;
 const DOWNLOAD_LIMIT_MS = 60_000;
 
-/** The broker names its rules in the refusal that every request without a token gets. */
 export async function readContract(brokerUrl, request = fetch) {
   if (!BROKER_URL.test(brokerUrl)) throw new Error("its address is not an https address");
   const response = await request(brokerUrl, {
@@ -26,17 +25,23 @@ export async function readContract(brokerUrl, request = fetch) {
 }
 
 export async function downloadRules(commit, directory) {
-  for (const args of [
-    ["init", "--quiet"],
-    ["sparse-checkout", "set", RULES],
-    ["fetch", "--quiet", "--depth", "1", REPOSITORY, commit],
-    ["checkout", "--quiet", "--detach", "FETCH_HEAD"],
-  ]) {
-    const { status } = spawnSync("git", ["-C", directory, ...args], {
+  const git = (...args) =>
+    spawnSync("git", ["-C", directory, ...args], {
       stdio: ["ignore", "ignore", "inherit"],
       timeout: DOWNLOAD_LIMIT_MS,
-    });
-    if (status !== 0) throw new Error(`git ${args[0]} failed for its rules at ${commit}`);
+    }).status === 0;
+  const isReady = [
+    ["init", "--quiet"],
+    ["remote", "add", "origin", REPOSITORY],
+    ["sparse-checkout", "set", RULES],
+    ["fetch", "--quiet", "--no-tags", "--filter=tree:0", "origin", "main"],
+  ].every((args) => git(...args));
+  if (!isReady) throw new Error("the history of ci-workflows could not be downloaded");
+  if (!git("merge-base", "--is-ancestor", commit, "origin/main")) {
+    throw new Error(`its rules at ${commit} are not on main of ci-workflows`);
+  }
+  if (!git("checkout", "--quiet", "--detach", commit)) {
+    throw new Error(`its rules at ${commit} could not be downloaded`);
   }
   const loader = path.join(directory, RULES, "configuration/index.ts");
   const { parseAutomationConfig } = await import(pathToFileURL(loader).href);
