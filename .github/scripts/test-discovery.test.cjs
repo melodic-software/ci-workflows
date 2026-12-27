@@ -293,3 +293,31 @@ test("detect-earlier-pass skippable-jobs matches unpartitioned called workflow j
     );
   }
 });
+
+test("matrix.test-shard jobs cover 1/N..N/N without gaps or duplicates", () => {
+  const wf = readWorkflow(WORKFLOW);
+  const shardExpr = ["$", "{{ matrix.test-shard }}"].join("");
+  const shardedJobs = Object.entries(wf.jobs ?? {}).filter(([, job]) =>
+    flattenSteps(job.steps ?? []).some((s) =>
+      String(s.run ?? "").includes(`--test-shard=${shardExpr}`),
+    ),
+  );
+  assert.ok(shardedJobs.length > 0, "expected at least one sharded matrix job");
+  for (const [jobId, job] of shardedJobs) {
+    const entries = (job.strategy?.matrix?.include ?? []).map((row) =>
+      String(row["test-shard"] ?? ""),
+    );
+    assert.ok(entries.length >= 2, `${jobId}: expected >= 2 test-shard matrix entries`);
+    const expected = entries.map((_, idx) => `${idx + 1}/${entries.length}`);
+    assert.equal(
+      new Set(entries).size,
+      entries.length,
+      `${jobId}: duplicate test-shard entries found`,
+    );
+    assert.deepEqual(
+      new Set(entries),
+      new Set(expected),
+      `${jobId}: test-shard entries must cover 1/N..N/N`,
+    );
+  }
+});

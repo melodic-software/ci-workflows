@@ -29,9 +29,6 @@ jobs:
             with:
               node-version-file: .node-version
               package-manager-cache: false
-          - name: Ensure Node for the embedded-script check
-            if: ${{ !contains(inputs.skipped, ',actionlint,') }}
-            run: bash .github/actions/setup-pinned-node/ensure-node.sh
           - name: Download standards for contract and policy tests
             id: standards
             uses: $/.github/actions/download-standards
@@ -47,6 +44,9 @@ jobs:
             uses: $/.github/actions/install-subprocess-isolation
             with:
               budget-seconds: '240'
+      - name: Ensure Node for the embedded-script check
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - parallel:
           - name: Install test dependencies
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}

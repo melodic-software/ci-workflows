@@ -453,3 +453,20 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
     /did not complete: PR Run Checks \/ Run Checks Single/u,
   );
 });
+
+test("same-repository reusable workflows match when their SHAs match each run's own commit", async () => {
+  const sameRepo = world();
+  sameRepo.earlier.referenced_workflows = [
+    { path: `o/r/.github/workflows/_checks.yml@${TESTED}`, sha: TESTED },
+    ...structuredClone(shared),
+  ];
+  sameRepo.answers[`${REPO}/actions/runs/8`].referenced_workflows = [
+    { path: `o/r/.github/workflows/_checks.yml@${GROUP}`, sha: GROUP },
+    ...structuredClone(shared),
+  ];
+  assert.equal(await find(sameRepo), "https://github.com/o/r/actions/runs/7");
+
+  const wrongOwnSha = structuredClone(sameRepo);
+  wrongOwnSha.answers[`${REPO}/actions/runs/8`].referenced_workflows[0].sha = id("9");
+  await assert.rejects(find(wrongOwnSha), /shared workflows changed/u);
+});

@@ -146,15 +146,27 @@ function requirePass({ earlier, now, maxAgeMinutes }) {
   );
 }
 
-const sharedVersions = (run) =>
+const sharedVersions = (run, ownPrefix, ownSha) =>
   (run.referenced_workflows ?? []).map(({ path, sha }) => {
     must(COMMIT.test(sha), "the version of a shared workflow is not recorded");
+    if (ownPrefix && path.startsWith(ownPrefix) && sha === ownSha) {
+      const at = path.lastIndexOf("@");
+      return `${at === -1 ? path : path.slice(0, at)}@self`;
+    }
     return `${path} ${sha}`;
   });
 
-async function requireSameVersions({ read, run, earlier, liveRepositories }) {
-  const before = sharedVersions(earlier).sort();
-  const after = sharedVersions(run).sort();
+async function requireSameVersions({
+  read,
+  run,
+  earlier,
+  liveRepositories,
+  ownPrefix,
+  tested,
+  group,
+}) {
+  const before = sharedVersions(earlier, ownPrefix, tested).sort();
+  const after = sharedVersions(run, ownPrefix, group.head_sha).sort();
   must(
     before.length > 0 && before.join("\n") === after.join("\n"),
     "the shared workflows changed after the earlier run",
@@ -195,6 +207,7 @@ async function requireSameFiles({ read, repo, group, run, earlier, pull }) {
     COMMIT.test(baseFile?.sha) && baseFile.sha === headFile?.sha,
     `the pull request changes ${path}`,
   );
+  return tested;
 }
 
 async function readJobs({ read, repo, id }) {
@@ -276,11 +289,20 @@ async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
 export async function detectEarlierPass({ read, env, event, trusted, options, now }) {
   const queue = await readQueue({ read, env, event });
   const { earlier, olderRuns } = await readEarlierRun({ read, ...queue });
-  const facts = { read, ...queue, ...options, earlier, olderRuns, trusted, now };
+  const facts = {
+    read,
+    ...queue,
+    ...options,
+    earlier,
+    olderRuns,
+    trusted,
+    now,
+    ownPrefix: `${env.GITHUB_REPOSITORY}/`,
+  };
   requireSource(facts);
   requirePass(facts);
-  await requireSameVersions(facts);
-  await requireSameFiles(facts);
+  const tested = await requireSameFiles(facts);
+  await requireSameVersions({ ...facts, tested });
   await requireOneBase(facts);
   await requireNoFailure(facts);
   await requireEveryJob(facts);
