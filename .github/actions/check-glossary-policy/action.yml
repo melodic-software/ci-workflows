@@ -1,0 +1,48 @@
+name: Check Glossary Policy
+description: >-
+  Enforce the deterministic rules of melodic-software/standards
+  (`components/glossary-policy/check-glossaries.mjs`) across canonical
+  `GLOSSARY.md` and `GLOSSARY-MAP.md` files (and any configured
+  `additionalGlossaryPaths`): file casing, heading-based term entries with
+  GitHub anchors, plain `Avoid:` markers, byte budgets, local link and anchor
+  integrity, map coverage, and cross-context shared-term relationships.
+  Repositories with zero glossaries pass cleanly.
+
+inputs:
+  mode:
+    description: >-
+      `advisory` (default) reports findings as warnings and exits 0;
+      `enforcing` reports findings as errors and fails the step.
+    required: false
+    default: advisory
+  root:
+    description: Repository root directory to scan.
+    required: false
+    default: "."
+  standards-root:
+    description: >-
+      Optional path to an already checked-out `melodic-software/standards`
+      directory. When empty, this action downloads `standards` automatically.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards policy sources
+      id: standards
+      if: ${{ inputs.standards-root == '' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Check glossary policy
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        TARGET_ROOT: ${{ inputs.root }}
+        STANDARDS_ROOT: ${{ inputs.standards-root || steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"
