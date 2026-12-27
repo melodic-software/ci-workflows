@@ -69,6 +69,9 @@ outputs:
   broker-url:
     description: Resolved `broker-url` option.
     value: ${{ steps.resolve.outputs.broker-url }}
+  budget-tier:
+    description: Resolved `budget-tier` option.
+    value: ${{ steps.resolve.outputs.budget-tier }}
   capability:
     description: Resolved `capability` option.
     value: ${{ steps.resolve.outputs.capability }}
@@ -238,6 +241,9 @@ outputs:
   max-concurrent:
     description: Resolved `max-concurrent` option.
     value: ${{ steps.resolve.outputs.max-concurrent }}
+  max-partitions:
+    description: Resolved `max-partitions` option.
+    value: ${{ steps.resolve.outputs.max-partitions }}
   max-rounds:
     description: Resolved `max-rounds` option.
     value: ${{ steps.resolve.outputs.max-rounds }}

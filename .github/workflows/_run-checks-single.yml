@@ -35,7 +35,7 @@ permissions: {}
 jobs:
   run-checks-single:
     name: Checks
-    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     cache-mode: read
     timeout-minutes: 15
     env:
@@ -57,32 +57,34 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-      - name: Resolve check options
-        id: opts
-        uses: $/.github/actions/resolve-run-checks-options
-        with:
-          options-json: ${{ inputs.options-json }}
-          run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-          execution-mode: single
-      - name: Derive trace context
-        id: trace
-        uses: $/.github/actions/resolve-checks-trace
-        with:
-          stage: checks
-          traceparent: ${{ steps.opts.outputs.traceparent }}
-      - name: Detect relevant checks
-        id: detect
-        uses: $/.github/actions/detect-changes
-        with:
-          filters: ${{ inputs.filters }}
-          defaults: run-checks
-      - name: Restore shared check tool cache
-        id: tool_cache
-        uses: $/.github/actions/setup-check-tool-cache
-      - name: Pre-warm standards checkout for linters
-        id: standards
-        if: ${{ steps.opts.outputs.needs-standards == 'true' }}
-        uses: $/.github/actions/download-standards
+      - parallel:
+          - name: Resolve check options
+            id: opts
+            uses: $/.github/actions/resolve-run-checks-options
+            with:
+              options-json: ${{ inputs.options-json }}
+              run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+              execution-mode: single
+          - name: Detect relevant checks
+            id: detect
+            uses: $/.github/actions/detect-changes
+            with:
+              filters: ${{ inputs.filters }}
+              defaults: run-checks
+          - name: Restore shared check tool cache
+            id: tool_cache
+            uses: $/.github/actions/setup-check-tool-cache
+      - parallel:
+          - name: Derive trace context
+            id: trace
+            uses: $/.github/actions/resolve-checks-trace
+            with:
+              stage: checks
+              traceparent: ${{ steps.opts.outputs.traceparent }}
+          - name: Pre-warm standards checkout for linters
+            id: standards
+            if: ${{ steps.opts.outputs.needs-standards == 'true' }}
+            uses: $/.github/actions/download-standards
       - parallel:
           - name: Scan for secrets
             id: gitleaks
@@ -106,7 +108,6 @@ jobs:
             uses: $/.github/actions/editorconfig-checker
             with:
               exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
-      - parallel:
           - name: Lint comments
             id: comment_lint
             if: ${{ steps.opts.outputs.comment-lint == 'true' }}
@@ -284,6 +285,7 @@ jobs:
         uses: $/.github/actions/check-managed-files
         with:
           standards-ref: ${{ steps.opts.outputs.managed-files-guard-standards-ref }}
+          standards-root: ${{ steps.opts.outputs.managed-files-guard-standards-ref == 'main' && steps.standards.outputs.path || '' }}
       - name: Warn that the advisory policies did not finish
         if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
         shell: bash

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CACHE_SCHEMA_VERSION = "v1";
+const CACHE_SCHEMA_VERSION = "v2";
 
 export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.meta.url))) {
   let dir = path.resolve(startDir);
@@ -75,8 +75,30 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     ),
   );
 
+  const optionalPins = {};
+  const addOptional = (key, filePath, readFn) => {
+    if (!fs.existsSync(filePath)) return;
+    const value = readFn();
+    if (value) optionalPins[key] = value;
+  };
+  const lockPath = path.join(repoRoot, "package-lock.json");
+  addOptional("automation-core.lock-sha256", lockPath, () =>
+    crypto.createHash("sha256").update(fs.readFileSync(lockPath)).digest("hex").slice(0, 16),
+  );
+  const lycheeAction = path.join(actionsDir, "install-lychee", "action.yml");
+  addOptional("install-lychee.version", lycheeAction, () =>
+    readActionInputDefault(lycheeAction, "version"),
+  );
+  addOptional("install-lychee.sha256", lycheeAction, () =>
+    readActionInputDefault(lycheeAction, "sha256"),
+  );
+  const shfmtAction = path.join(actionsDir, "shfmt", "action.yml");
+  addOptional("shfmt.version", shfmtAction, () => readActionInputDefault(shfmtAction, "version"));
+  addOptional("shfmt.sha256", shfmtAction, () => readActionInputDefault(shfmtAction, "sha256"));
+
   const raw = {
     ...arm64Digests,
+    ...optionalPins,
     ...inputPins("actionlint", ["version", "sha256", "shellcheck-version", "shellcheck-sha256"]),
     ...inputPins("check-comment-lint", ["python-version"]),
     ...inputPins("check-jsonschema", ["version", "python-version"]),

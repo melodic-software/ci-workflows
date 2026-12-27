@@ -1,11 +1,14 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
+
+const execFileAsync = promisify(execFile);
 
 const { escapeData, escapeProperty } = workflowCommands;
 const NAMING_POLICY = "check-workflow-naming";
@@ -54,18 +57,28 @@ function readFindings(report: string): readonly Finding[] | undefined {
   }
 }
 
-function analyze(standardsRoot: string, policy: string): PolicyResult {
+async function analyze(standardsRoot: string, policy: string): Promise<PolicyResult> {
   const entry = path.join(standardsRoot, "components", policy, `${policy}.mjs`);
-  const run = spawnSync(process.execPath, [entry, "--root", ".", "--json"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const findings = readFindings(run.stdout);
+  let stdout = "";
+  let stderr = "";
+  let errText = "";
+  try {
+    ({ stdout, stderr } = await execFileAsync(process.execPath, [entry, "--root", ".", "--json"], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }));
+  } catch (error) {
+    const failed = error as { stdout?: string; stderr?: string; message?: string };
+    stdout = failed.stdout ?? "";
+    stderr = failed.stderr ?? "";
+    errText = failed.message ?? String(error);
+  }
+  const findings = readFindings(stdout);
   return findings === undefined
     ? {
         policy,
         findings: [],
-        problem: `could not run: ${run.stderr || String(run.error)}`,
+        problem: `could not run: ${stderr || errText}`,
       }
     : { policy, findings: findings.filter(({ level }) => level !== "info") };
 }
@@ -139,7 +152,7 @@ function firstInstallProblem(
   return undefined;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const mode = parseMode(process.env.MODE);
   const named = parsePolicies(process.env.POLICIES);
   const alwaysEnforced = parsePolicies(process.env.ENFORCED_POLICIES);
@@ -149,11 +162,16 @@ function main(): void {
   const standardsRoot = process.env.STANDARDS_ROOT ?? "";
   const analyzed = ANALYZED_POLICIES.filter((name) => selected.includes(name));
   const installProblem = firstInstallProblem(standardsRoot, analyzed);
-  const results = analyzed.map((policy) =>
+  const results: PolicyResult[] =
     installProblem === undefined
-      ? analyze(standardsRoot, policy)
-      : { policy, findings: [], problem: `could not run: ${installProblem}` },
-  );
+      ? await Promise.all(analyzed.map((policy) => analyze(standardsRoot, policy)))
+      : analyzed.map(
+          (policy): PolicyResult => ({
+            policy,
+            findings: [],
+            problem: `could not run: ${installProblem}`,
+          }),
+        );
   if (selected.includes(NAMING_POLICY)) {
     results.push(namingResult(process.env.NAMING_OUTCOME ?? "", isEnforced(NAMING_POLICY)));
   }
@@ -180,11 +198,9 @@ function main(): void {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error) => {
     const message = error instanceof Error ? error.message : String(error);
     process.stdout.write(`::error title=Workflow policies::${escapeData(message)}\n`);
     process.exitCode = 1;
-  }
+  });
 }

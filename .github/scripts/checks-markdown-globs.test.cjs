@@ -69,7 +69,7 @@ test("options-json is an optional string and defaults to empty JSON object", () 
 
 const DEFAULT_RUNNER_ROLE = "LIGHT";
 const SMALL_RUNNER_TIMEOUT_MINUTES = 15;
-const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
+const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
 
 test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runner limit", () => {
   const runnerRoleInput = checks.on.workflow_call.inputs["runner-role"];
@@ -86,7 +86,7 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
       `${name} timeout-minutes must fit the small runner limit`,
     );
   }
-  for (const [role, expected] of [
+  for (const [role, expectedPrivate] of [
     ["LIGHT", "ubuntu-slim"],
     ["HOSTED_LIGHT", "ubuntu-slim"],
     ["BUILD", "ubuntu-24.04"],
@@ -97,9 +97,19 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
       evaluate(RUNNER_ROLE_EXPRESSION, {
         vars: {},
         inputs: { "runner-role": role },
+        github: { event: { repository: { visibility: "public" } } },
       }),
-      expected,
+      "ubuntu-24.04-arm",
       `${role} public fallback`,
+    );
+    assert.equal(
+      evaluate(RUNNER_ROLE_EXPRESSION, {
+        vars: {},
+        inputs: { "runner-role": role },
+        github: { event: { repository: { visibility: "private" } } },
+      }),
+      expectedPrivate,
+      `${role} private fallback`,
     );
   }
 });
@@ -250,11 +260,8 @@ test("checks that run repository code have their own split job", () => {
     [
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
-      "opts",
-      "trace",
-      "detect",
-      "tool_cache",
-      "$/.github/actions/download-standards",
+      "parallel",
+      "parallel",
       "parallel",
       "static_analysis",
       "stage-outcome",
@@ -263,7 +270,9 @@ test("checks that run repository code have their own split job", () => {
       "emit-telemetry",
     ],
   );
-  const parallelStep = repoCodeJob.steps.find((step) => step.parallel);
+  const parallelStep = repoCodeJob.steps.find((step) =>
+    step.parallel?.some((sub) => sub["continue-on-error"]),
+  );
   assert.deepEqual(
     parallelStep.parallel.map((step) => step.id),
     REPO_CODE_PARALLEL_CHECKS,
@@ -354,7 +363,9 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   const { steps } = repoCodeJob;
   assert.equal(repoCodeJob["cache-mode"], "read");
   assert.deepEqual(disallowedActions(steps), []);
-  const parallelIndex = steps.findIndex((step) => step.parallel);
+  const parallelIndex = steps.findIndex((step) =>
+    step.parallel?.some((sub) => sub["continue-on-error"]),
+  );
   assert.ok(parallelIndex >= 0, "read-only repo-code checks run in parallel");
   const lycheeSteps = flatten(steps).filter(
     (step) => step.uses === "$/.github/actions/lychee-offline",
@@ -383,18 +394,19 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     ["cache-mode", "name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
     "the job has only a name, runner, cache-mode, timeout, permissions, outputs and steps",
   );
-  for (const step of steps.slice(0, parallelIndex)) {
+  const setupSteps = flatten(steps.slice(0, parallelIndex));
+  for (const step of setupSteps) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
   }
   assert.deepEqual(
-    steps.slice(0, parallelIndex).map((step) => step.uses?.split("@")[0]),
+    setupSteps.map((step) => step.uses?.split("@")[0]),
     [
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "$/.github/actions/resolve-run-checks-options",
-      "$/.github/actions/resolve-checks-trace",
       "$/.github/actions/detect-changes",
       "$/.github/actions/setup-check-tool-cache",
+      "$/.github/actions/resolve-checks-trace",
       "$/.github/actions/download-standards",
     ],
     "only these trusted setup actions, and no top-level run: step, come before repo-code checks",
@@ -554,21 +566,42 @@ test("run-checks compares with the base branch after the read-only checks, then 
   const orderedIds = (name) => {
     const { steps } = job(name);
     return steps
-      .slice(steps.findIndex((step) => step.parallel))
-      .filter(
-        (step) => step.parallel || (step["continue-on-error"] && step.id !== "emit-telemetry"),
+      .filter((step) =>
+        step.parallel
+          ? step.parallel.some((sub) => sub["continue-on-error"])
+          : step["continue-on-error"] && step.id !== "emit-telemetry",
       )
       .map((step) => step.id ?? step.parallel.map(({ id }) => id));
   };
   assert.deepEqual(orderedIds("run-checks"), CORE_CHECK_ORDER);
   assert.deepEqual(orderedIds("run-checks-single"), [
-    ["gitleaks", "typos", "editorconfig"],
-    ["comment_lint", "shellcheck", "actionlint", "estate_extras"],
+    [
+      "gitleaks",
+      "typos",
+      "editorconfig",
+      "comment_lint",
+      "shellcheck",
+      "actionlint",
+      "estate_extras",
+    ],
     ["exec_bit", "machine_specific_paths", "eol_renormalize", "comment_hygiene"],
     ...CORE_CHECK_ORDER.slice(1),
     REPO_CODE_PARALLEL_CHECKS,
     "static_analysis",
   ]);
+  for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
+    const setupWaves = job(name)
+      .steps.slice(2, 4)
+      .map((step) => step.parallel?.map(({ id }) => id));
+    assert.deepEqual(
+      setupWaves,
+      [
+        ["opts", "detect", "tool_cache"],
+        ["trace", "standards"],
+      ],
+      `${name} setup waves`,
+    );
+  }
 });
 
 test("run-checks-single keeps exact step parity with split run-checks and run-repo-code-checks", () => {

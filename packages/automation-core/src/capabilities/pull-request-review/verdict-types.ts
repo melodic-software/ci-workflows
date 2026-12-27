@@ -179,6 +179,7 @@ export interface ReducedPipelineVerdicts {
   readonly specProvenance: string;
   readonly verifyHold: boolean;
   readonly mergeRiskHold?: boolean | undefined;
+  readonly ownerReleased?: boolean | undefined;
   readonly pipelineOutcome: "fail" | "hold" | "pass";
   readonly shouldSetFailed: boolean;
   readonly failureReasons: readonly string[];

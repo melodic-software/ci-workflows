@@ -37,6 +37,8 @@ const CONTEXT_PATH = new RegExp(
   "gu",
 );
 
+const compiled = new Map();
+
 const evaluate = (expression, contexts) => {
   const body = expression
     .trim()
@@ -50,7 +52,11 @@ const evaluate = (expression, contexts) => {
           .map((key) => `?.[${JSON.stringify(key)}]`)
           .join("")}`,
     );
-  const run = new Function(...Object.keys(functions), ...CONTEXTS, `return (${body}) ?? null;`);
+  let run = compiled.get(body);
+  if (!run) {
+    run = new Function(...Object.keys(functions), ...CONTEXTS, `return (${body}) ?? null;`);
+    compiled.set(body, run);
+  }
   return run(...Object.values(functions), ...CONTEXTS.map((name) => contexts[name]));
 };
 

@@ -77,7 +77,7 @@ function buildStaleHoldDiagnosticBody({ staleSha, headSha }) {
     "",
     `Removed from the merge queue because the \`${NEEDS_HUMAN_LABEL}\` owner hold label is still present. The latest \`PR Unblock\` \`${NEEDS_HUMAN_LABEL}\` escalation was recorded on superseded commit \`${staleShort}\` (current head is \`${headShort}\`).`,
     "",
-    `\`${NEEDS_HUMAN_LABEL}\` is an owner-gated hold and is not auto-cleared by automation; remove \`${NEEDS_HUMAN_LABEL}\` once reviewed to re-enqueue.`,
+    `The review workflow clears only a hold that it added itself, so this one stays: remove \`${NEEDS_HUMAN_LABEL}\` once reviewed to re-enqueue.`,
   ].join("\n");
 }
 
