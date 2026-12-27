@@ -391,16 +391,42 @@ test("the unblock publish job skips disabled and no-op runs, runs on work or fai
   );
   assert.equal(computeUnblockResolution({ staleBaseVerdict: "exit-no-work" }).shouldPublish, false);
 
-  const statusOf = (publishJob) =>
-    evaluate(on.workflow_call.outputs["unblock-status"].value, {
-      jobs: { [RUNS_UNLESS_STAGE_IS_OFF]: publishJob },
+  const outputOf = (name, publishJob, resolveJob = {}) =>
+    evaluate(on.workflow_call.outputs[name].value, {
+      jobs: { [RUNS_UNLESS_STAGE_IS_OFF]: publishJob, "resolve-unblock": resolveJob },
     });
-  assert.equal(statusOf({ result: "skipped", outputs: {} }), "skipped");
+  assert.equal(outputOf("unblock-status", { result: "skipped", outputs: {} }), "skipped");
   assert.equal(
-    statusOf({ result: "success", outputs: { "unblock-status": "unblocked" } }),
+    outputOf(
+      "unblock-status",
+      { result: "skipped", outputs: {} },
+      { outputs: { "eval-status": "already-attempted-head" } },
+    ),
+    "already-attempted-head",
+  );
+  assert.equal(
+    outputOf("unblock-status", { result: "success", outputs: { "unblock-status": "unblocked" } }),
     "unblocked",
   );
-  assert.equal(statusOf({ result: "failure", outputs: { "unblock-status": "" } }), "");
+  assert.equal(
+    outputOf("unblock-status", { result: "failure", outputs: { "unblock-status": "" } }),
+    "",
+  );
+  assert.equal(outputOf("pushed", { result: "skipped", outputs: {} }), "false");
+  assert.equal(outputOf("pushed", { result: "success", outputs: { pushed: "true" } }), "true");
+  assert.equal(
+    outputOf("head-sha", { result: "skipped", outputs: {} }, { outputs: { "head-sha": "abc123" } }),
+    "abc123",
+  );
+  assert.equal(outputOf("resolved-thread-count", { result: "skipped", outputs: {} }), "0");
+  assert.equal(
+    outputOf(
+      "traceparent",
+      { result: "skipped", outputs: {} },
+      { outputs: { traceparent: "00-trace-span-01" } },
+    ),
+    "00-trace-span-01",
+  );
 });
 
 test("a disabled unblock stage is skipped: no round, no write token, no comment, no label", async () => {

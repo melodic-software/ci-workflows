@@ -130,6 +130,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
       eligible: false,
       evalStatus: "unblocked",
       shouldEscalate: false,
+      shouldPublish: true,
     });
 
     const commentPayload = path.join(tmpDir, "comment.json");
