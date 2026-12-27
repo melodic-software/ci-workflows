@@ -7,13 +7,20 @@ inputs:
   options-json:
     description: >-
       JSON object with the keys tools, policy, issue-labels, output-mode,
-      dry-run, osslsigncode and report-failure, each of them optional.
+      app-client-id, dry-run, osslsigncode, permission-workflows and
+      report-failure, each of them optional.
     required: true
 
 outputs:
   prepare-options:
     description: The options-json of the bump-versions action for its command prepare.
     value: ${{ steps.resolve.outputs.prepare-options }}
+  app-client-id:
+    description: Optional GitHub App client ID override, or empty to use the workflow default.
+    value: ${{ steps.resolve.outputs.app-client-id }}
+  permission-workflows:
+    description: "`write` when the minted App token needs Workflows write permission, otherwise empty."
+    value: ${{ steps.resolve.outputs.permission-workflows }}
   issue-labels:
     description: Comma-separated labels of every issue that the run opens.
     value: ${{ steps.resolve.outputs.issue-labels }}

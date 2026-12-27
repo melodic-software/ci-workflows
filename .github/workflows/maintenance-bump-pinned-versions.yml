@@ -24,43 +24,13 @@ jobs:
   bump:
     name: Bump
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    cache-mode: none
-    environment:
-      name: plugin-release
-      deployment: false
     permissions:
       contents: read
       pull-requests: read
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          persist-credentials: false
-      - name: Resolve, verify and prepare the bumps
-        id: prepare
-        uses: $/.github/actions/bump-versions
-        with:
-          command: prepare
-          options-json: ${{ format('{{"only":{0},"dry-run":{1}}}', toJSON(inputs.tools), toJSON(inputs.dry-run)) }}
-      - name: Mint the release App token
-        id: app-token
-        if: ${{ steps.prepare.outputs.prepared-count > 0 }}
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
-          permission-workflows: write
-      - name: Publish the bumps and report the run
-        if: ${{ !cancelled() }}
-        uses: $/.github/actions/bump-versions
-        with:
-          command: finish
-          token: ${{ steps.app-token.outputs.token }}
-          options-json: ${{ format('{{"app-slug":{0}}}', toJSON(steps.app-token.outputs.app-slug)) }}
+      issues: write
+    uses: $/.github/workflows/bump-pinned-versions.yml
+    with:
+      environment: plugin-release
+      options-json: ${{ format('{{"tools":{0},"dry-run":{1},"app-client-id":{2},"permission-workflows":true}}', toJSON(inputs.tools), toJSON(inputs.dry-run), toJSON(vars.PLUGIN_RELEASE_APP_CLIENT_ID)) }}
+    secrets:
+      PLUGIN_RELEASE_APP_PRIVATE_KEY: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}

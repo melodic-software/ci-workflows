@@ -18,13 +18,40 @@ on:
           when switching to `"digest"`, or set `output-mode` to `"issue"` to
           keep managing those issues. Broken-run
           failures always stay issues. `report-failure`: open, update and close
-          those issues (default true).
+          those issues (default true). `app-client-id`: GitHub App client ID
+          override when minting a non-default App token (default:
+          `STANDARDS_SYNC_APP_CLIENT_ID` when set, else the melodic-ai client ID
+          when neither environment App key is supplied). `permission-workflows`:
+          request `workflows: write` on the minted App token (default false).
         type: string
         default: '{}'
+      environment:
+        description: >-
+          Optional caller-repository environment holding the App secrets (for
+          example `plugin-release` or `standards-sync`). Runs with
+          `deployment: false`, so the environment must not use custom protection
+          rules. Leave empty to use repository or organization secrets directly.
+        type: string
+        default: ''
     secrets:
       MELODIC_PRIVATE_KEY:
         description: Private key of the melodic-ai App.
-        required: true
+        required: false
+      PLUGIN_RELEASE_APP_PRIVATE_KEY:
+        description: >-
+          Private key of the release App (resolved from the caller's
+          `plugin-release` environment when `environment` is set).
+        required: false
+      STANDARDS_SYNC_APP_CLIENT_ID:
+        description: >-
+          Client ID of the standards-sync App (resolved from the caller's
+          `standards-sync` environment when `environment` is set).
+        required: false
+      STANDARDS_SYNC_APP_PRIVATE_KEY:
+        description: >-
+          Private key of the standards-sync App (resolved from the caller's
+          `standards-sync` environment when `environment` is set).
+        required: false
 
 permissions: {}
 
@@ -34,6 +61,9 @@ jobs:
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     cache-mode: none
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
     permissions:
       contents: read
       pull-requests: read
@@ -65,17 +95,24 @@ jobs:
         with:
           command: prepare
           options-json: ${{ steps.options.outputs.prepare-options }}
-      - name: Mint the melodic-ai App token
+      - name: Mint the GitHub App token
         id: app-token
         if: ${{ steps.prepare.outputs.prepared-count > 0 }}
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: Iv23liB36cN0ipXYShXh
-          private-key: ${{ secrets.MELODIC_PRIVATE_KEY }}
+          client-id: >-
+            ${{ steps.options.outputs.app-client-id
+            || secrets.STANDARDS_SYNC_APP_CLIENT_ID
+            || (secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY == '' && secrets.STANDARDS_SYNC_APP_PRIVATE_KEY == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
+          private-key: >-
+            ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY
+            || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY
+            || secrets.MELODIC_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: ${{ steps.options.outputs.permission-workflows }}
       - name: Publish the bumps and report the run
         if: ${{ !cancelled() && steps.prepare.outcome != 'skipped' }}
         uses: $/.github/actions/bump-versions
