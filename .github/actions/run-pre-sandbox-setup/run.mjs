@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -15,6 +16,7 @@ import {
 
 export const DEFAULT_PRE_SANDBOX_TIMEOUT_MS = 300_000;
 const MAX_PRE_SANDBOX_TIMEOUT_MS = 540_000;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/u;
 
 function normalizeTimeoutMs(raw) {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
@@ -59,18 +61,7 @@ function resolveSafeRepoScript(workspaceDir, scriptRelPath) {
   return realTarget;
 }
 
-export function runPreSandboxSetup({
-  cwd,
-  command,
-  stage,
-  trustedPromptsOnly = "true",
-  baseEnv = process.env,
-  timeoutMs,
-}) {
-  const rawCommand = String(command ?? "");
-  if (rawCommand === "") {
-    return { executed: false, status: 0 };
-  }
+function validateAndResolveScript({ cwd, rawCommand, expectedSha256, stage, trustedPromptsOnly }) {
   if (String(trustedPromptsOnly).trim().toLowerCase() !== "true") {
     throw new Error("setup.preSandboxCommand requires trusted-prompts-only=true");
   }
@@ -80,6 +71,14 @@ export function runPreSandboxSetup({
       `setup.preSandboxCommand is not permitted on stage "${canonicalStage || "(empty)"}"; allowed stages: ${[...PRE_SANDBOX_ALLOWED_STAGES].join(", ")}`,
     );
   }
+  const normalizedExpected = String(expectedSha256 ?? "")
+    .trim()
+    .toLowerCase();
+  if (!SHA256_HEX_PATTERN.test(normalizedExpected)) {
+    throw new Error(
+      "setup.preSandboxCommand requires a 64-hex trusted default-branch expectedSha256 digest",
+    );
+  }
   const parsed = parsePreSandboxCommand(rawCommand);
   if (parsed === null) {
     throw new Error(
@@ -87,6 +86,38 @@ export function runPreSandboxSetup({
     );
   }
   const resolvedScript = resolveSafeRepoScript(cwd, parsed.scriptRelPath);
+  const actualSha256 = crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(resolvedScript))
+    .digest("hex");
+  if (actualSha256 !== normalizedExpected) {
+    throw new Error(
+      `setup.preSandboxCommand script digest mismatch for ${parsed.scriptRelPath}: refusing modified or untrusted script`,
+    );
+  }
+  return { parsed, resolvedScript };
+}
+
+export function runPreSandboxSetup({
+  cwd,
+  command,
+  expectedSha256,
+  stage,
+  trustedPromptsOnly = "true",
+  baseEnv = process.env,
+  timeoutMs,
+}) {
+  const rawCommand = String(command ?? "");
+  if (rawCommand === "") {
+    return { executed: false, status: 0 };
+  }
+  const { parsed, resolvedScript } = validateAndResolveScript({
+    cwd,
+    rawCommand,
+    expectedSha256,
+    stage,
+    trustedPromptsOnly,
+  });
   const execBin = parsed.launcher ?? resolvedScript;
   const execArgs = parsed.launcher ? [resolvedScript, ...parsed.args] : [...parsed.args];
   const scrubbedEnv = buildPreSandboxSetupEnv(baseEnv);
@@ -127,6 +158,7 @@ function main() {
   runPreSandboxSetup({
     cwd: process.cwd(),
     command: process.env.PRE_SANDBOX_COMMAND ?? "",
+    expectedSha256: process.env.PRE_SANDBOX_SCRIPT_SHA256 ?? "",
     stage: process.env.AUTOMATION_STAGE ?? "",
     trustedPromptsOnly: process.env.TRUSTED_PROMPTS_ONLY ?? "true",
     baseEnv: process.env,

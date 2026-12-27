@@ -131,7 +131,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":""}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":""}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
@@ -228,6 +228,16 @@ jobs:
           echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, use a seccomp profile that allows user namespaces; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
           exit 1
 
+      - name: Run pre-sandbox setup command
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && steps.opts.outputs.trusted-prompts-only == 'true' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/run-pre-sandbox-setup
+        with:
+          command: ${{ steps.opts.outputs.pre-sandbox-command }}
+          expected-sha256: ${{ steps.opts.outputs.pre-sandbox-script-sha256 }}
+          stage: ${{ inputs.stage }}
+          trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
+
       - name: Download prior checkpoint patch
         if: ${{ steps.opts.outputs.prior-patch-artifact != '' }}
         continue-on-error: true
@@ -246,15 +256,6 @@ jobs:
         with:
           runner: bash
           script: agent-stage-apply-prior-patch.sh
-
-      - name: Run pre-sandbox setup command
-        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && steps.opts.outputs.trusted-prompts-only == 'true' }}
-        timeout-minutes: 10
-        uses: $/.github/actions/run-pre-sandbox-setup
-        with:
-          command: ${{ steps.opts.outputs.pre-sandbox-command }}
-          stage: ${{ inputs.stage }}
-          trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' }}

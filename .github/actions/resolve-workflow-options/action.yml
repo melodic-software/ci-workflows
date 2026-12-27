@@ -337,6 +337,9 @@ outputs:
   pre-sandbox-command:
     description: Resolved `pre-sandbox-command` repo-local pre-sandbox bootstrap command from trusted default-branch config.
     value: ${{ steps.resolve.outputs.pre-sandbox-command }}
+  pre-sandbox-script-sha256:
+    description: Resolved `pre-sandbox-script-sha256` trusted default-branch SHA-256 digest of the pre-sandbox setup script.
+    value: ${{ steps.resolve.outputs.pre-sandbox-script-sha256 }}
   preamble:
     description: Resolved `preamble` option.
     value: ${{ steps.resolve.outputs.preamble }}

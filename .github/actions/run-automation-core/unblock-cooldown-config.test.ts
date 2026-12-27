@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,6 +70,7 @@ test("resolve-config exports ad-hoc-allowed-prefetch-hosts from capabilities.ad-
     assert.equal(resolved.outputs["stage-enabled"], "true");
     assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], '["threejs.org","pixijs.com"]');
     assert.equal(resolved.outputs["setup-pre-sandbox-command"], "");
+    assert.equal(resolved.outputs["setup-pre-sandbox-script-sha256"], "");
     assert.equal(resolved.outputs["setup-install-playwright"], "false");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -79,6 +81,9 @@ test("resolve-config exports setup-pre-sandbox-command, setup-install-playwright
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-a-c-setup-google-"));
   const prevGoogleDisabled = process.env.GOOGLE_PROVIDER_DISABLED;
   try {
+    const scriptContent = "#!/usr/bin/env sh\nexit 0\n";
+    fs.writeFileSync(path.join(dir, "public-parts"), scriptContent, { mode: 0o755 });
+    const expectedSha = crypto.createHash("sha256").update(scriptContent).digest("hex");
     fs.writeFileSync(
       path.join(dir, "automation.json"),
       JSON.stringify({
@@ -110,6 +115,7 @@ test("resolve-config exports setup-pre-sandbox-command, setup-install-playwright
     assert.equal(enabled.outputs["stage-enabled"], "true");
     assert.equal(enabled.outputs.provider, "google");
     assert.equal(enabled.outputs["setup-pre-sandbox-command"], "bash public-parts");
+    assert.equal(enabled.outputs["setup-pre-sandbox-script-sha256"], expectedSha);
     assert.equal(enabled.outputs["setup-install-playwright"], "true");
 
     process.env.GOOGLE_PROVIDER_DISABLED = "true";

@@ -223,6 +223,9 @@ outputs:
   setup-pre-sandbox-command:
     description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty.
     value: ${{ steps.run.outputs.setup-pre-sandbox-command }}
+  setup-pre-sandbox-script-sha256:
+    description: Hex SHA-256 digest of the repo-local script targeted by `setup.preSandboxCommand` on the trusted default branch, or empty.
+    value: ${{ steps.run.outputs.setup-pre-sandbox-script-sha256 }}
   setup-install-playwright:
     description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
     value: ${{ steps.run.outputs.setup-install-playwright }}

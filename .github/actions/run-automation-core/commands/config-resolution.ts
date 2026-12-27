@@ -184,6 +184,7 @@ export function buildResolvedConfigOutputs(params: {
   readonly prompt: string;
   readonly incrementalConfig: unknown;
   readonly prePushSimplify: boolean;
+  readonly preSandboxScriptSha256: string;
   readonly activeAuthorCooldownMinutes: number | undefined;
   readonly nestedClassifier:
     | {
@@ -261,6 +262,7 @@ export function buildResolvedConfigOutputs(params: {
     "check-tools": JSON.stringify(params.config.checks.tools),
     "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
     "setup-pre-sandbox-command": params.config.setup.preSandboxCommand ?? "",
+    "setup-pre-sandbox-script-sha256": params.preSandboxScriptSha256,
     "setup-install-playwright": String(params.config.setup.installPlaywright),
     "active-author-cooldown-minutes":
       params.activeAuthorCooldownMinutes === undefined

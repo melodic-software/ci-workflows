@@ -8,6 +8,9 @@ inputs:
   command:
     description: Validated repo-local `setup.preSandboxCommand` from trusted default-branch `automation.json`.
     required: true
+  expected-sha256:
+    description: Lowercase 64-hex SHA-256 digest of the target script recorded on the trusted default branch.
+    required: true
   stage:
     description: Canonical agent stage identifier (must be a trusted default-branch stage).
     required: true
@@ -27,6 +30,7 @@ runs:
       shell: bash
       env:
         PRE_SANDBOX_COMMAND: ${{ inputs.command }}
+        PRE_SANDBOX_SCRIPT_SHA256: ${{ inputs.expected-sha256 }}
         AUTOMATION_STAGE: ${{ inputs.stage }}
         TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"
