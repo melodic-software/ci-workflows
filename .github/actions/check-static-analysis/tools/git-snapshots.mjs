@@ -29,21 +29,50 @@ function collectWalkFiles(rootDir, relDir, out) {
   }
 }
 
-export function listRepoFiles(rootDir) {
-  const res = spawnSync("git", ["ls-files", "-z"], {
+function parseStagedGitEntry(entry) {
+  const tab = entry.indexOf("\t");
+  if (tab === -1) return null;
+  const rel = entry.slice(tab + 1);
+  if (rel.length === 0) return null;
+  return { mode: entry.slice(0, entry.indexOf(" ")), rel };
+}
+
+function collectStagedRepoEntries(rootDir, rawStdout) {
+  const repoFiles = [];
+  const symlinkFiles = [];
+  for (const entry of rawStdout.toString("utf8").split("\0")) {
+    const parsed = parseStagedGitEntry(entry);
+    if (!parsed) continue;
+    const abs = path.join(rootDir, parsed.rel);
+    if (
+      parsed.mode === LINK_MODE &&
+      fs.lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()
+    ) {
+      symlinkFiles.push(parsed.rel);
+    }
+    if (fs.existsSync(abs)) {
+      repoFiles.push(parsed.rel);
+    }
+  }
+  return { repoFiles, symlinkFiles };
+}
+
+function listRepoEntries(rootDir) {
+  const res = spawnSync("git", ["ls-files", "-s", "-z"], {
     cwd: rootDir,
     encoding: "buffer",
     maxBuffer: 16 * 1024 * 1024,
   });
   if (res.status === 0 && res.stdout) {
-    return res.stdout
-      .toString("utf8")
-      .split("\0")
-      .filter((p) => p.length > 0 && fs.existsSync(path.join(rootDir, p)));
+    return collectStagedRepoEntries(rootDir, res.stdout);
   }
-  const out = [];
-  collectWalkFiles(rootDir, "", out);
-  return out;
+  const repoFiles = [];
+  collectWalkFiles(rootDir, "", repoFiles);
+  return { repoFiles, symlinkFiles: [] };
+}
+
+export function listRepoFiles(rootDir) {
+  return listRepoEntries(rootDir).repoFiles;
 }
 
 export function normalizeBaseBranchName(rawBaseRef) {
@@ -318,7 +347,15 @@ function assertNotBareRepository(rootDir) {
 }
 
 function buildRepoSnapshot(rootDir, data) {
-  const { baseRef, resolvedBaseRef, diffBaseRef, repoFiles, changedAll, renames } = data;
+  const {
+    baseRef,
+    resolvedBaseRef,
+    diffBaseRef,
+    repoFiles,
+    symlinkFiles = [],
+    changedAll,
+    renames,
+  } = data;
   let cachedBaseTree = null;
 
   const listBaseTreeFiles = (predicate) => {
@@ -342,6 +379,7 @@ function buildRepoSnapshot(rootDir, data) {
     resolvedBaseRef,
     diffBaseRef,
     repoFiles,
+    symlinkFiles,
     changedAll,
     renames,
     atCurrentPaths,
@@ -359,6 +397,7 @@ export function serializeRepoSnapshot(snapshot) {
     resolvedBaseRef: snapshot.resolvedBaseRef,
     diffBaseRef: snapshot.diffBaseRef,
     repoFiles: snapshot.repoFiles,
+    symlinkFiles: snapshot.symlinkFiles ?? [],
     changedAll: snapshot.changedAll,
     renames: [...snapshot.renames.entries()],
     hasChangedSettings: Boolean(snapshot.hasChangedSettings),
@@ -377,13 +416,16 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
-  const repoFiles = listRepoFiles(rootDir).filter((p) => !SKIP_DIRS_PATTERN.test(p));
+  const entries = listRepoEntries(rootDir);
+  const repoFiles = entries.repoFiles.filter((p) => !SKIP_DIRS_PATTERN.test(p));
+  const symlinkFiles = entries.symlinkFiles.filter((p) => !SKIP_DIRS_PATTERN.test(p));
   const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
   return buildRepoSnapshot(rootDir, {
     baseRef: normalizeBaseBranchName(rawBaseRef),
     resolvedBaseRef,
     diffBaseRef,
     repoFiles,
+    symlinkFiles,
     changedAll,
     renames,
   });

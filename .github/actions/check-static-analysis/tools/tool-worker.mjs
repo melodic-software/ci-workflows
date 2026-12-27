@@ -4,7 +4,7 @@ process.once("message", (message) => {
   try {
     const result = executeBatchToolFromSerialized(message);
     process.send({ ok: true, result }, () => {
-      process.exit(0);
+      process.disconnect();
     });
   } catch (error) {
     process.send(
@@ -13,7 +13,7 @@ process.once("message", (message) => {
         errorMessage: error instanceof Error ? error.message : String(error),
       },
       () => {
-        process.exit(0);
+        process.disconnect();
       },
     );
   }

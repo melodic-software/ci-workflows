@@ -11,7 +11,12 @@ import {
 
 import { mergeActionOptions, parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { checkAstGrep } from "./tools/ast-grep.mjs";
-import { resolveStaticAnalysisConcurrency, runBoundedToolBatch } from "./tools/batch-scheduler.mjs";
+import {
+  getToolConcurrencyPolicy,
+  hasAnyConcurrentPair,
+  resolveStaticAnalysisConcurrency,
+  runBoundedToolBatch,
+} from "./tools/batch-scheduler.mjs";
 import { checkBiome } from "./tools/biome.mjs";
 import {
   createRepoSnapshot,
@@ -351,8 +356,7 @@ export function executeBatchToolFromSerialized({ tool, shared }) {
   });
 }
 
-export function runStaticAnalysisBatch(opts) {
-  const { enabledTools, shared } = prepareBatchContext(opts);
+function runSerially({ enabledTools, shared }) {
   const resultsByTool = {};
   let allOk = true;
   for (const tool of enabledTools) {
@@ -368,23 +372,21 @@ export function runStaticAnalysisBatch(opts) {
   };
 }
 
+export function runStaticAnalysisBatch(opts) {
+  return runSerially(prepareBatchContext(opts));
+}
+
 export async function runStaticAnalysisBatchConcurrent(opts) {
-  const { enabledTools, shared } = prepareBatchContext(opts);
+  const context = prepareBatchContext(opts);
+  const { enabledTools, shared } = context;
   const concurrency = opts.concurrency ?? resolveStaticAnalysisConcurrency(shared.env);
-  if (enabledTools.length <= 1 || concurrency === 1) {
-    const resultsByTool = {};
-    let allOk = true;
-    for (const tool of enabledTools) {
-      const result = executeBatchTool(tool, shared);
-      resultsByTool[tool] = result;
-      if (!result.ok) allOk = false;
-    }
-    return {
-      ok: allOk,
-      orderedTools: [...enabledTools],
-      resultsByTool,
-      snapshot: shared.snapshot,
-    };
+  const policyForTool = (tool) => getToolConcurrencyPolicy(tool, shared.snapshot);
+  if (
+    enabledTools.length <= 1 ||
+    concurrency === 1 ||
+    !hasAnyConcurrentPair(enabledTools, policyForTool)
+  ) {
+    return runSerially(context);
   }
 
   const serializedShared = serializeSharedContext(shared);
@@ -392,8 +394,10 @@ export async function runStaticAnalysisBatchConcurrent(opts) {
   const batch = await runBoundedToolBatch({
     tools: enabledTools,
     concurrency,
+    getPolicy: policyForTool,
     isolateErrors: Boolean(opts.isolateErrors),
-    onErrorResult: (tool, error) => buildExecutionErrorResult(tool, opts.mode || "auto", error),
+    onErrorResult: (tool, error) =>
+      buildExecutionErrorResult(tool, opts.modesByTool?.[tool] || opts.mode || "auto", error),
     runTool: async (tool) => {
       const { result, stdout, stderr } = await runToolInWorker(TOOL_WORKER_PATH, {
         tool,

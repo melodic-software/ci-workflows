@@ -1,5 +1,13 @@
 import os from "node:os";
 
+import {
+  AST_GREP_PATTERN,
+  DOCKERFILE_PATTERN,
+  GO_MODULE_PATTERN,
+  GO_PATTERN,
+  YAML_PATTERN,
+} from "./git-snapshots.mjs";
+
 export const DEFAULT_STATIC_ANALYSIS_CONCURRENCY = 4;
 
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/u;
@@ -13,25 +21,16 @@ const TOOL_CONCURRENCY_POLICIES = Object.freeze({
   biome: EXCLUSIVE_WORKSPACE_POLICY,
   knip: EXCLUSIVE_WORKSPACE_POLICY,
   "osv-scanner": EXCLUSIVE_WORKSPACE_POLICY,
+  ruff: EXCLUSIVE_WORKSPACE_POLICY,
+  ty: EXCLUSIVE_WORKSPACE_POLICY,
+  tombi: EXCLUSIVE_WORKSPACE_POLICY,
   "ast-grep": Object.freeze({
     exclusive: false,
     domains: Object.freeze(["js-ts", "python", "go", "csharp", "shell"]),
   }),
-  ruff: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["python", "toml"]),
-  }),
-  ty: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["python", "toml"]),
-  }),
-  tombi: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["toml"]),
-  }),
   golangci: Object.freeze({
     exclusive: false,
-    domains: Object.freeze(["go"]),
+    domains: Object.freeze(["go", "yaml"]),
   }),
   hadolint: Object.freeze({
     exclusive: false,
@@ -42,6 +41,31 @@ const TOOL_CONCURRENCY_POLICIES = Object.freeze({
     domains: Object.freeze(["yaml"]),
   }),
 });
+
+const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
+  "ast-grep": (file) => AST_GREP_PATTERN.test(file),
+  golangci: (file) => GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file),
+  hadolint: (file) => DOCKERFILE_PATTERN.test(file),
+  yamllint: (file) => YAML_PATTERN.test(file),
+});
+
+function hasSnapshotCrossToolHazard(tool, snapshot) {
+  const matchesTool = CONCURRENT_TOOL_FILE_PATTERNS[tool];
+  if (!matchesTool || !snapshot) return false;
+  const symlinkFiles = snapshot.symlinkFiles ?? [];
+  if (symlinkFiles.some((file) => matchesTool(file))) {
+    return true;
+  }
+  const otherPatterns = Object.entries(CONCURRENT_TOOL_FILE_PATTERNS)
+    .filter(([otherTool]) => otherTool !== tool)
+    .map(([, predicate]) => predicate);
+  const filesToCheck = snapshot.changedAll
+    ? [...new Set([...(snapshot.repoFiles ?? []), ...snapshot.changedAll])]
+    : (snapshot.repoFiles ?? []);
+  return filesToCheck.some(
+    (file) => matchesTool(file) && otherPatterns.some((matchesOther) => matchesOther(file)),
+  );
+}
 
 export function resolveStaticAnalysisConcurrency(
   env = process.env,
@@ -63,8 +87,10 @@ export function resolveStaticAnalysisConcurrency(
   return Math.min(DEFAULT_STATIC_ANALYSIS_CONCURRENCY, cpus);
 }
 
-export function getToolConcurrencyPolicy(tool) {
-  return TOOL_CONCURRENCY_POLICIES[tool] ?? EXCLUSIVE_WORKSPACE_POLICY;
+export function getToolConcurrencyPolicy(tool, snapshot = null) {
+  const policy = TOOL_CONCURRENCY_POLICIES[tool] ?? EXCLUSIVE_WORKSPACE_POLICY;
+  if (policy.exclusive || !snapshot) return policy;
+  return hasSnapshotCrossToolHazard(tool, snapshot) ? EXCLUSIVE_WORKSPACE_POLICY : policy;
 }
 
 export function canRunConcurrently(candidatePolicy, activePolicies) {
@@ -77,6 +103,17 @@ export function canRunConcurrently(candidatePolicy, activePolicies) {
     }
   }
   return true;
+}
+
+export function hasAnyConcurrentPair(tools, getPolicy = getToolConcurrencyPolicy) {
+  for (let i = 0; i < tools.length; i += 1) {
+    const policyA = getPolicy(tools[i]);
+    if (policyA.exclusive) continue;
+    for (let j = i + 1; j < tools.length; j += 1) {
+      if (canRunConcurrently(getPolicy(tools[j]), [policyA])) return true;
+    }
+  }
+  return false;
 }
 
 function findNextRunnableIndex(pending, activePolicies, getPolicy) {

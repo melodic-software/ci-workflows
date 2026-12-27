@@ -1,18 +1,25 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo } from "./git-fixture.mjs";
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import { changeFixtureRepo, initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisBatch, runStaticAnalysisBatchConcurrent } from "./run.mjs";
 import {
   canRunConcurrently,
   DEFAULT_STATIC_ANALYSIS_CONCURRENCY,
   getToolConcurrencyPolicy,
+  hasAnyConcurrentPair,
   resolveStaticAnalysisConcurrency,
   runBoundedToolBatch,
 } from "./tools/batch-scheduler.mjs";
+import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const SYNTHETIC_DISJOINT_POLICY = (tool) =>
+  Object.freeze({ exclusive: false, domains: Object.freeze([tool]) });
 
 test("resolveStaticAnalysisConcurrency bounds defaults and validates STATIC_ANALYSIS_CONCURRENCY", () => {
   assert.equal(DEFAULT_STATIC_ANALYSIS_CONCURRENCY, 4);
@@ -32,41 +39,100 @@ test("resolveStaticAnalysisConcurrency bounds defaults and validates STATIC_ANAL
   }
 });
 
-test("unknown tools fail closed to exclusive workspace policy", () => {
-  assert.equal(getToolConcurrencyPolicy("biome").exclusive, true);
-  assert.equal(getToolConcurrencyPolicy("knip").exclusive, true);
-  assert.equal(getToolConcurrencyPolicy("osv-scanner").exclusive, true);
-  assert.equal(getToolConcurrencyPolicy("future-unknown-tool").exclusive, true);
+test("config-judging, workspace-mutating, and unknown tools fail closed to exclusive policy", () => {
+  for (const exclusiveTool of [
+    "biome",
+    "knip",
+    "osv-scanner",
+    "ruff",
+    "ty",
+    "tombi",
+    "future-unknown-tool",
+  ]) {
+    assert.equal(
+      getToolConcurrencyPolicy(exclusiveTool).exclusive,
+      true,
+      `${exclusiveTool} must require exclusive workspace access`,
+    );
+    assert.equal(
+      canRunConcurrently(getToolConcurrencyPolicy(exclusiveTool), [
+        getToolConcurrencyPolicy("hadolint"),
+      ]),
+      false,
+      `${exclusiveTool} must not overlap with hadolint`,
+    );
+    assert.equal(
+      canRunConcurrently(getToolConcurrencyPolicy(exclusiveTool), [
+        getToolConcurrencyPolicy("yamllint"),
+      ]),
+      false,
+      `${exclusiveTool} must not overlap with yamllint`,
+    );
+  }
+
   assert.equal(
     canRunConcurrently(getToolConcurrencyPolicy("hadolint"), [
       getToolConcurrencyPolicy("yamllint"),
-      getToolConcurrencyPolicy("golangci"),
-      getToolConcurrencyPolicy("tombi"),
+      getToolConcurrencyPolicy("ast-grep"),
     ]),
     true,
   );
   assert.equal(
-    canRunConcurrently(getToolConcurrencyPolicy("ty"), [getToolConcurrencyPolicy("ruff")]),
-    false,
+    canRunConcurrently(getToolConcurrencyPolicy("hadolint"), [
+      getToolConcurrencyPolicy("golangci"),
+    ]),
+    true,
   );
   assert.equal(
-    canRunConcurrently(getToolConcurrencyPolicy("tombi"), [getToolConcurrencyPolicy("ruff")]),
+    canRunConcurrently(getToolConcurrencyPolicy("golangci"), [
+      getToolConcurrencyPolicy("yamllint"),
+    ]),
     false,
+    "golangci reads .golangci.y{,a}ml and must not overlap with yamllint",
   );
   assert.equal(
-    canRunConcurrently(getToolConcurrencyPolicy("biome"), [getToolConcurrencyPolicy("yamllint")]),
+    canRunConcurrently(getToolConcurrencyPolicy("golangci"), [
+      getToolConcurrencyPolicy("ast-grep"),
+    ]),
     false,
+    "golangci and ast-grep share the go domain",
   );
+  assert.equal(hasAnyConcurrentPair(["biome", "ruff", "ty", "tombi", "knip"]), false);
+  assert.equal(hasAnyConcurrentPair(["ruff", "hadolint"]), false);
+  assert.equal(hasAnyConcurrentPair(["ruff", "hadolint", "yamllint"]), true);
+});
+
+test("snapshot cross-tool filename collisions and symlinks fail closed to exclusive policy", (t) => {
+  const dualPatternRepo = initFixtureRepo({
+    "Dockerfile.yml": "FROM alpine:3.20\n",
+    "config.yaml": "key: value\n",
+  });
+  t.after(() => fs.rmSync(dualPatternRepo.dir, { recursive: true, force: true }));
+  const dualSnapshot = createRepoSnapshot(dualPatternRepo.dir, "HEAD");
+  assert.equal(getToolConcurrencyPolicy("hadolint", dualSnapshot).exclusive, true);
+  assert.equal(getToolConcurrencyPolicy("yamllint", dualSnapshot).exclusive, true);
+  assert.equal(getToolConcurrencyPolicy("ast-grep", dualSnapshot).exclusive, false);
+
+  const symlinkRepo = changeFixtureRepo({
+    base: { "app.sh": "echo ok\n" },
+    baseLinks: { "linked.yaml": "app.sh" },
+  });
+  t.after(() => fs.rmSync(symlinkRepo.dir, { recursive: true, force: true }));
+  const symlinkSnapshot = createRepoSnapshot(symlinkRepo.dir, "HEAD");
+  assert.deepEqual(symlinkSnapshot.symlinkFiles, ["linked.yaml"]);
+  assert.equal(getToolConcurrencyPolicy("yamllint", symlinkSnapshot).exclusive, true);
+  assert.equal(getToolConcurrencyPolicy("hadolint", symlinkSnapshot).exclusive, false);
 });
 
 test("runBoundedToolBatch bounds peak concurrency and runs disjoint tools in parallel", async () => {
-  const tools = ["hadolint", "yamllint", "golangci", "tombi"];
+  const syntheticTools = ["tool-a", "tool-b", "tool-c", "tool-d"];
   for (const concurrency of [1, 2, 4]) {
     let active = 0;
     let peak = 0;
     const batch = await runBoundedToolBatch({
-      tools,
+      tools: syntheticTools,
       concurrency,
+      getPolicy: SYNTHETIC_DISJOINT_POLICY,
       runTool: async (tool) => {
         active += 1;
         peak = Math.max(peak, active);
@@ -76,8 +142,8 @@ test("runBoundedToolBatch bounds peak concurrency and runs disjoint tools in par
       },
     });
     assert.equal(batch.ok, true);
-    assert.deepEqual(batch.orderedTools, tools);
-    assert.deepEqual(Object.keys(batch.resultsByTool), tools);
+    assert.deepEqual(batch.orderedTools, syntheticTools);
+    assert.deepEqual(Object.keys(batch.resultsByTool), syntheticTools);
     assert.ok(peak <= concurrency, `concurrency=${concurrency}: peak=${peak}`);
     if (concurrency > 1) {
       assert.ok(
@@ -95,6 +161,7 @@ test("runBoundedToolBatch isolates workspace-mutating tools and domain conflicts
     "biome",
     "ruff",
     "knip",
+    "osv-scanner",
     "ast-grep",
     "golangci",
     "ty",
@@ -115,7 +182,7 @@ test("runBoundedToolBatch isolates workspace-mutating tools and domain conflicts
       }
       activeSet.add(tool);
       peak = Math.max(peak, activeSet.size);
-      await delay(tool === "biome" || tool === "knip" ? 15 : 25);
+      await delay(getToolConcurrencyPolicy(tool).exclusive ? 10 : 25);
       activeSet.delete(tool);
       return { tool, ok: true };
     },
@@ -124,12 +191,12 @@ test("runBoundedToolBatch isolates workspace-mutating tools and domain conflicts
   assert.equal(batch.ok, true);
   assert.deepEqual(batch.orderedTools, tools);
   assert.deepEqual(Object.keys(batch.resultsByTool), tools);
-  assert.ok(peak >= 2 && peak <= 4, `expected bounded parallelism 2..4, observed ${peak}`);
+  assert.ok(peak >= 2 && peak <= 3, `expected bounded parallelism 2..3, observed ${peak}`);
 
   const overlappedWith = (a, b) =>
     concurrentPairs.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
-  for (const exclusiveTool of ["biome", "knip"]) {
+  for (const exclusiveTool of ["biome", "knip", "osv-scanner", "ruff", "ty", "tombi"]) {
     for (const other of tools) {
       assert.equal(
         overlappedWith(exclusiveTool, other),
@@ -138,25 +205,31 @@ test("runBoundedToolBatch isolates workspace-mutating tools and domain conflicts
       );
     }
   }
-  assert.equal(overlappedWith("ruff", "ty"), false, "ruff and ty share python/toml domains");
-  assert.equal(overlappedWith("ruff", "tombi"), false, "ruff and tombi share toml domain");
-  assert.equal(overlappedWith("ty", "tombi"), false, "ty and tombi share toml domain");
-  assert.equal(overlappedWith("ast-grep", "ruff"), false, "ast-grep and ruff share python domain");
   assert.equal(
     overlappedWith("ast-grep", "golangci"),
     false,
     "ast-grep and golangci share go domain",
   );
+  assert.equal(
+    overlappedWith("golangci", "yamllint"),
+    false,
+    "golangci and yamllint share yaml domain",
+  );
+  assert.equal(
+    overlappedWith("hadolint", "yamllint"),
+    true,
+    "disjoint hadolint and yamllint should run concurrently",
+  );
 });
 
 test("runBoundedToolBatch preserves deterministic result order regardless of completion order", async () => {
-  const tools = ["hadolint", "yamllint", "golangci", "tombi"];
-  const delays = { hadolint: 45, yamllint: 30, golangci: 15, tombi: 5 };
+  const tools = ["ast-grep", "hadolint", "yamllint"];
+  const delays = { "ast-grep": 45, hadolint: 25, yamllint: 5 };
   const finishedOrder = [];
 
   const batch = await runBoundedToolBatch({
     tools,
-    concurrency: 4,
+    concurrency: 3,
     runTool: async (tool) => {
       await delay(delays[tool]);
       finishedOrder.push(tool);
@@ -170,15 +243,15 @@ test("runBoundedToolBatch preserves deterministic result order regardless of com
 });
 
 test("runBoundedToolBatch aggregates isolated errors and drains cleanly on non-isolated errors", async () => {
-  const tools = ["hadolint", "yamllint", "golangci", "tombi"];
+  const tools = ["ast-grep", "hadolint", "yamllint"];
   const isolated = await runBoundedToolBatch({
     tools,
-    concurrency: 4,
+    concurrency: 3,
     isolateErrors: true,
     onErrorResult: (tool, error) => ({ tool, ok: false, errorMessage: error.message }),
     runTool: async (tool) => {
       await delay(10);
-      if (tool === "yamllint" || tool === "tombi") {
+      if (tool === "yamllint" || tool === "ast-grep") {
         throw new Error(`${tool} crashed`);
       }
       return { tool, ok: true };
@@ -188,23 +261,22 @@ test("runBoundedToolBatch aggregates isolated errors and drains cleanly on non-i
   assert.equal(isolated.ok, false);
   assert.deepEqual(isolated.orderedTools, tools);
   assert.equal(isolated.resultsByTool.hadolint.ok, true);
-  assert.equal(isolated.resultsByTool.golangci.ok, true);
   assert.equal(isolated.resultsByTool.yamllint.errorMessage, "yamllint crashed");
-  assert.equal(isolated.resultsByTool.tombi.errorMessage, "tombi crashed");
+  assert.equal(isolated.resultsByTool["ast-grep"].errorMessage, "ast-grep crashed");
 
   let activeOnReject = 0;
   let observedActiveAfterReject = -1;
   await assert.rejects(async () => {
     try {
       await runBoundedToolBatch({
-        tools: ["hadolint", "yamllint", "golangci", "tombi"],
+        tools: ["ast-grep", "hadolint", "yamllint"],
         concurrency: 2,
         isolateErrors: false,
         runTool: async (tool) => {
           activeOnReject += 1;
           try {
-            await delay(tool === "yamllint" ? 5 : 30);
-            if (tool === "yamllint") throw new Error("boom");
+            await delay(tool === "hadolint" ? 5 : 30);
+            if (tool === "hadolint") throw new Error("boom");
             return { tool, ok: true };
           } finally {
             activeOnReject -= 1;
@@ -218,44 +290,231 @@ test("runBoundedToolBatch aggregates isolated errors and drains cleanly on non-i
   assert.equal(observedActiveAfterReject, 0, "in-flight tools must drain before rejection settles");
 });
 
-test("runStaticAnalysisBatchConcurrent matches sync batch results across worker processes", async () => {
+test("runStaticAnalysisBatchConcurrent matches sync batch results across worker processes", async (t) => {
   const { dir } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "concurrent-fixture", type: "module" }),
     "src/app.mjs": "export const value = 1;\n",
   });
-  try {
-    const tools = ["biome", "ruff", "knip", "hadolint", "yamllint", "tombi"];
-    const syncBatch = runStaticAnalysisBatch({
-      tools,
-      rootDir: dir,
-      mode: "auto",
-      isolateErrors: true,
-    });
-    const concurrentBatch = await runStaticAnalysisBatchConcurrent({
-      tools,
-      rootDir: dir,
-      mode: "auto",
-      concurrency: 4,
-      isolateErrors: true,
-    });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-    assert.equal(concurrentBatch.ok, syncBatch.ok);
-    assert.deepEqual(concurrentBatch.orderedTools, syncBatch.orderedTools);
-    assert.deepEqual(Object.keys(concurrentBatch.resultsByTool), tools);
-    for (const tool of tools) {
-      assert.equal(concurrentBatch.resultsByTool[tool].ok, syncBatch.resultsByTool[tool].ok, tool);
-      assert.equal(
-        concurrentBatch.resultsByTool[tool].skipped,
-        syncBatch.resultsByTool[tool].skipped,
-        tool,
-      );
-      assert.deepEqual(
-        concurrentBatch.resultsByTool[tool].blockingFindings,
-        syncBatch.resultsByTool[tool].blockingFindings,
-        tool,
-      );
-    }
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  const tools = ["biome", "ruff", "knip", "hadolint", "yamllint", "tombi"];
+  const syncBatch = runStaticAnalysisBatch({
+    tools,
+    rootDir: dir,
+    mode: "auto",
+    isolateErrors: true,
+  });
+  const concurrentBatch = await runStaticAnalysisBatchConcurrent({
+    tools,
+    rootDir: dir,
+    mode: "auto",
+    concurrency: 4,
+    isolateErrors: true,
+  });
+
+  assert.equal(concurrentBatch.ok, syncBatch.ok);
+  assert.deepEqual(concurrentBatch.orderedTools, syncBatch.orderedTools);
+  assert.deepEqual(Object.keys(concurrentBatch.resultsByTool), tools);
+  for (const tool of tools) {
+    assert.equal(concurrentBatch.resultsByTool[tool].ok, syncBatch.resultsByTool[tool].ok, tool);
+    assert.equal(
+      concurrentBatch.resultsByTool[tool].skipped,
+      syncBatch.resultsByTool[tool].skipped,
+      tool,
+    );
+    assert.deepEqual(
+      concurrentBatch.resultsByTool[tool].blockingFindings,
+      syncBatch.resultsByTool[tool].blockingFindings,
+      tool,
+    );
   }
+});
+
+function createHadolintAndYamllintStubs(binDir, standardsDir) {
+  writeFiles(standardsDir, {
+    ".hadolint.yaml": "ignored: []\n",
+    ".yamllint.yaml": "extends: default\n",
+  });
+  writePinnedTool(
+    binDir,
+    "hadolint",
+    `#!${process.execPath}
+const fs = require("node:fs");
+const text = fs.readFileSync("Dockerfile", "utf8");
+if (text.includes("alpine:latest")) {
+  console.log(JSON.stringify([{ file: "Dockerfile", line: 1, code: "DL3007", message: "Using latest is prone to errors" }]));
+  process.exit(1);
+}
+console.log("[]");
+`,
+  );
+  writePinnedTool(
+    binDir,
+    "yamllint",
+    `#!${process.execPath}
+const fs = require("node:fs");
+const text = fs.readFileSync("config.yaml", "utf8");
+if (text.includes("bad:   yaml")) {
+  console.log("config.yaml:1:6: [error] too many spaces after colon (colons)");
+  process.exit(1);
+}
+`,
+  );
+}
+
+test("ruff judgeUnchangedBase swaps do not hide PR Dockerfile or YAML findings in concurrent batches", async (t) => {
+  const { dir, gitEnv, git } = changeFixtureRepo({
+    base: {
+      "ruff.toml": '[lint]\nselect = ["F"]\n',
+      "a.py": "x = 1\n",
+      Dockerfile: "FROM alpine:3.20\n",
+      "config.yaml": "ok: true\n",
+    },
+    edit: {
+      "ruff.toml": '[lint]\nselect = ["E"]\n',
+      "a.py": "import os\n",
+      Dockerfile: "FROM alpine:latest\n",
+      "config.yaml": "bad:   yaml\n",
+    },
+  });
+  const binDir = makeTemporaryDirectory("sa-bin-ruff-");
+  const standardsDir = makeTemporaryDirectory("sa-std-ruff-");
+  const markerPath = path.join(binDir, "ruff-unchanged-base.seen");
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(binDir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  });
+  git("add", "-A");
+
+  createHadolintAndYamllintStubs(binDir, standardsDir);
+  writePinnedTool(
+    binDir,
+    "ruff",
+    `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.includes("--show-settings")) {
+  console.log("linter.unresolved_target_version = 3.12");
+  process.exit(0);
+}
+if (args[0] === "format") {
+  console.log("[]");
+  process.exit(0);
+}
+const ruffToml = fs.readFileSync("ruff.toml", "utf8");
+const pyText = fs.readFileSync("a.py", "utf8");
+const dockerfile = fs.readFileSync("Dockerfile", "utf8");
+if (dockerfile.includes("alpine:3.20")) {
+  fs.writeFileSync(${JSON.stringify(markerPath)}, "seen\\n");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80);
+  console.log("[]");
+  process.exit(0);
+}
+if (ruffToml.includes('select = ["F"]') && pyText.includes("import os")) {
+  console.log(JSON.stringify([{ filename: "a.py", location: { row: 1, column: 1 }, code: "F401", message: "unused import" }]));
+  process.exit(1);
+}
+console.log("[]");
+`,
+  );
+
+  const env = { ...gitEnv, PATH: `${binDir}${path.delimiter}${gitEnv.PATH}` };
+  const batch = await runStaticAnalysisBatchConcurrent({
+    tools: ["ruff", "hadolint", "yamllint"],
+    rootDir: dir,
+    baseRef: "HEAD",
+    mode: "enforcing",
+    standardsDir,
+    env,
+    concurrency: 4,
+    isolateErrors: true,
+  });
+
+  assert.equal(fs.existsSync(markerPath), true, "ruff must have executed judgeUnchangedBase");
+  assert.equal(batch.ok, false);
+  assert.equal(batch.resultsByTool.ruff.ok, false);
+  assert.ok(batch.resultsByTool.ruff.blockingFindings.some((f) => f.code === "F401"));
+  assert.equal(batch.resultsByTool.hadolint.ok, false);
+  assert.ok(batch.resultsByTool.hadolint.blockingFindings.some((f) => f.code === "DL3007"));
+  assert.equal(batch.resultsByTool.yamllint.ok, false);
+  assert.ok(batch.resultsByTool.yamllint.blockingFindings.some((f) => f.code === "colons"));
+  assert.equal(fs.readFileSync(path.join(dir, "Dockerfile"), "utf8"), "FROM alpine:latest\n");
+  assert.equal(fs.readFileSync(path.join(dir, "config.yaml"), "utf8"), "bad:   yaml\n");
+});
+
+test("tombi judgeUnchangedBase swaps do not hide PR Dockerfile or YAML findings in concurrent batches", async (t) => {
+  const { dir, gitEnv, git } = changeFixtureRepo({
+    base: {
+      "tombi.toml": "[files]\nexclude = []\n",
+      "data.toml": 'key = "ok"\n',
+      Dockerfile: "FROM alpine:3.20\n",
+      "config.yaml": "ok: true\n",
+    },
+    edit: {
+      "tombi.toml": '[files]\nexclude = ["data.toml"]\n',
+      "data.toml": "key =\n",
+      Dockerfile: "FROM alpine:latest\n",
+      "config.yaml": "bad:   yaml\n",
+    },
+  });
+  const binDir = makeTemporaryDirectory("sa-bin-tombi-");
+  const standardsDir = makeTemporaryDirectory("sa-std-tombi-");
+  const markerPath = path.join(binDir, "tombi-unchanged-base.seen");
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(binDir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  });
+  git("add", "-A");
+
+  createHadolintAndYamllintStubs(binDir, standardsDir);
+  writePinnedTool(
+    binDir,
+    "tombi",
+    `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args.includes("--stdin-filename")) {
+  process.exit(0);
+}
+const tombiConfig = fs.readFileSync("tombi.toml", "utf8");
+const dataToml = fs.readFileSync("data.toml", "utf8");
+const dockerfile = fs.readFileSync("Dockerfile", "utf8");
+if (dockerfile.includes("alpine:3.20")) {
+  fs.writeFileSync(${JSON.stringify(markerPath)}, "seen\\n");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80);
+  process.exit(0);
+}
+if (tombiConfig.includes("exclude = []") && dataToml.includes("key =\\n")) {
+  console.log("::error file=data.toml,line=1,title=tombi (syntax/expected-value)::expected value");
+  process.exit(1);
+}
+`,
+  );
+
+  const env = { ...gitEnv, PATH: `${binDir}${path.delimiter}${gitEnv.PATH}` };
+  const batch = await runStaticAnalysisBatchConcurrent({
+    tools: ["tombi", "hadolint", "yamllint"],
+    rootDir: dir,
+    baseRef: "HEAD",
+    mode: "enforcing",
+    standardsDir,
+    env,
+    concurrency: 4,
+    isolateErrors: true,
+  });
+
+  assert.equal(fs.existsSync(markerPath), true, "tombi must have executed judgeUnchangedBase");
+  assert.equal(batch.ok, false);
+  assert.equal(batch.resultsByTool.tombi.ok, false);
+  assert.ok(
+    batch.resultsByTool.tombi.blockingFindings.some((f) => f.code === "syntax/expected-value"),
+  );
+  assert.equal(batch.resultsByTool.hadolint.ok, false);
+  assert.ok(batch.resultsByTool.hadolint.blockingFindings.some((f) => f.code === "DL3007"));
+  assert.equal(batch.resultsByTool.yamllint.ok, false);
+  assert.ok(batch.resultsByTool.yamllint.blockingFindings.some((f) => f.code === "colons"));
+  assert.equal(fs.readFileSync(path.join(dir, "Dockerfile"), "utf8"), "FROM alpine:latest\n");
+  assert.equal(fs.readFileSync(path.join(dir, "config.yaml"), "utf8"), "bad:   yaml\n");
 });
