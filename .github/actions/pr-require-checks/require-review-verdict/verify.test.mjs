@@ -702,22 +702,32 @@ describe("require-review-verdict", () => {
     assert.equal(harness.sleepCalls.length, 0);
   });
 
-  function runWalkback(runs, checksBySuite, extraOptions = {}) {
+  function runWalkback(
+    runs,
+    checksBySuite,
+    extraOptions = {},
+    { jobsByRun = {}, artifactsByRun = {} } = {},
+  ) {
+    const routes = [
+      [(e) => e.includes(`head_sha=${SHA_A}`), () => ({ workflow_runs: runs })],
+      [(e) => e.includes("issues/9/comments"), () => [makeVerdictComment(500, passMeta(SHA_A))]],
+      [
+        (e) => /check-suites\/(\d+)\//u.exec(e),
+        (m) => ({ check_runs: checksBySuite[Number(m[1])] ?? [] }),
+      ],
+      [(e) => /runs\/(\d+)\/jobs/u.exec(e), (m) => ({ jobs: jobsByRun[Number(m[1])] ?? [] })],
+      [
+        (e) => /runs\/(\d+)\/artifacts/u.exec(e),
+        (m) => ({
+          artifacts: artifactsByRun[Number(m[1])] ?? [makeVerdictArtifact(Number(m[1]), 9)],
+        }),
+      ],
+    ];
     const gh = {
       rest(endpoint) {
-        if (endpoint.includes(`head_sha=${SHA_A}`)) {
-          return { workflow_runs: runs };
-        }
-        const suiteMatch = /check-suites\/(\d+)\//u.exec(endpoint);
-        if (suiteMatch) {
-          return { check_runs: checksBySuite[Number(suiteMatch[1])] ?? [] };
-        }
-        const artMatch = /runs\/(\d+)\/artifacts/u.exec(endpoint);
-        if (artMatch) {
-          return { artifacts: [makeVerdictArtifact(Number(artMatch[1]), 9)] };
-        }
-        if (endpoint.includes("issues/9/comments")) {
-          return [makeVerdictComment(500, passMeta(SHA_A))];
+        for (const [match, reply] of routes) {
+          const hit = match(endpoint);
+          if (hit) return reply(hit);
         }
         return { workflow_runs: [] };
       },
@@ -814,21 +824,93 @@ describe("require-review-verdict", () => {
     assert.equal(res.runUrl, "https://example.test/runs/100");
   });
 
-  test("walks past newer verdictless cancelled run, but never past cancelled run with verdict", () => {
-    const res = runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
-      200: [makeVerdictCheck(300)],
-      201: [],
+  test("walks past newer cancelled run only when verdict never published", () => {
+    const job = (steps) => ({
+      ...makeVerdictCheck(301, { conclusion: "cancelled" }),
+      run_id: 101,
+      steps,
     });
-    assert.equal(res.verdict, "pass");
-    assert.equal(res.runUrl, "https://example.test/runs/100");
+    const pass = makeReviewRun(100);
+    const cancelled = makeReviewRun(101, { conclusion: "cancelled" });
+    const passChk = makeVerdictCheck(300);
+    const canChk = makeVerdictCheck(301, { conclusion: "cancelled" });
+    const noPub = { jobsByRun: { 101: [job([])] }, artifactsByRun: { 101: [] } };
+    const skipStep = { name: "Publish PR verdict", status: "completed", conclusion: "skipped" };
+    const pubStep = { name: "Publish PR verdict", status: "completed", conclusion: "cancelled" };
+
+    const noArtifacts = { artifactsByRun: { 101: [] } };
+    for (const [checks, extra] of [
+      [[], noArtifacts],
+      [[makeVerdictCheck(301, { conclusion: "skipped" })], noArtifacts],
+      [[canChk], noPub],
+      [[canChk], { jobsByRun: { 101: [job([skipStep])] }, artifactsByRun: { 101: [] } }],
+    ]) {
+      const res = runWalkback([pass, cancelled], { 200: [passChk], 201: checks }, {}, extra);
+      assert.equal(res.verdict, "pass");
+      assert.equal(res.runUrl, "https://example.test/runs/100");
+    }
+
+    const structuredOutput = {
+      id: 401,
+      name: "automation-structured-output-security-review-9-101-1",
+      expired: true,
+      workflow_run: { id: 101 },
+    };
+    const blockedCases = [
+      [[cancelled], { 201: [canChk] }, noPub, {}],
+      [[cancelled], { 201: [canChk] }, noPub, { exempt: true, "exempt-label": "test-exempt" }],
+      [
+        [pass, cancelled],
+        { 200: [passChk], 201: [makeVerdictCheck(301, { conclusion: "skipped" })] },
+        { artifactsByRun: { 101: [structuredOutput] } },
+        {},
+      ],
+      [
+        [pass, cancelled],
+        { 200: [passChk], 201: [canChk] },
+        { jobsByRun: { 101: [] }, artifactsByRun: { 101: [] } },
+        {},
+      ],
+      [
+        [pass, cancelled],
+        { 200: [passChk], 201: [canChk] },
+        { jobsByRun: { 101: [job([pubStep])] }, artifactsByRun: { 101: [] } },
+        {},
+      ],
+      [
+        [pass, cancelled],
+        { 200: [passChk], 201: [canChk] },
+        { jobsByRun: { 101: [job([])] }, artifactsByRun: { 101: [makeVerdictArtifact(101, 9)] } },
+        {},
+      ],
+    ];
+    for (const [runs, checks, extra, opts] of blockedCases) {
+      assert.throws(
+        () => runWalkback(runs, checks, opts, extra),
+        /runs\/101.*conclusion=cancelled/u,
+      );
+    }
 
     assert.throws(
       () =>
-        runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
-          200: [makeVerdictCheck(300)],
-          201: [makeVerdictCheck(301, { conclusion: "cancelled" })],
-        }),
-      /runs\/101.*conclusion=cancelled/u,
+        runWalkback(
+          [
+            pass,
+            makeReviewRun(101, { conclusion: "failure" }),
+            makeReviewRun(102, { conclusion: "cancelled" }),
+          ],
+          { 200: [passChk], 201: [], 202: [makeVerdictCheck(302, { conclusion: "cancelled" })] },
+          {},
+          {
+            jobsByRun: {
+              102: [
+                { ...makeVerdictCheck(302, { conclusion: "cancelled" }), run_id: 102, steps: [] },
+              ],
+            },
+            artifactsByRun: { 102: [] },
+          },
+        ),
+      /runs\/101.*conclusion=failure/u,
     );
   });
 

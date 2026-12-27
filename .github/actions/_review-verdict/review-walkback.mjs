@@ -2,7 +2,18 @@ import { isPositiveInt } from "./merge-queue.mjs";
 
 const MAX_WALKBACK_RUNS = 20;
 
-function inspectCandidateRun({ latestCheckRun, run }) {
+function isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome }) {
+  if ((run.run_attempt ?? 1) !== 1 || typeof hasPublishedOutcome !== "function") {
+    return false;
+  }
+  const checkAllowsWalkback =
+    !verdictCheck ||
+    (verdictCheck.status === "completed" &&
+      (verdictCheck.conclusion === "skipped" || verdictCheck.conclusion === "cancelled"));
+  return checkAllowsWalkback && !hasPublishedOutcome(run, verdictCheck);
+}
+
+function inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run }) {
   if (run.status !== "completed") {
     return { kind: "blocked", run, verdictCheck: null };
   }
@@ -13,11 +24,13 @@ function inspectCandidateRun({ latestCheckRun, run }) {
     return { kind: "invalid_suite", run, verdictCheck: null };
   }
   const verdictCheck = latestCheckRun(run);
+  if (run.conclusion === "cancelled") {
+    return isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome })
+      ? { kind: "verdictless", run, verdictCheck: null }
+      : { kind: "blocked", run, verdictCheck };
+  }
   if (!verdictCheck) {
     return { kind: "verdictless", run, verdictCheck: null };
-  }
-  if (run.conclusion === "cancelled") {
-    return { kind: "blocked", run, verdictCheck };
   }
   return { kind: "verdict", run, verdictCheck };
 }
@@ -29,15 +42,21 @@ function olderCandidateRuns(nonSkipped, latest, isAfter) {
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 }
 
-export function resolveVerdictCandidate({ latestCheckRun, latest, nonSkipped, isAfter }) {
-  const latestInfo = inspectCandidateRun({ latestCheckRun, run: latest });
+export function resolveVerdictCandidate({
+  latestCheckRun,
+  hasPublishedOutcome,
+  latest,
+  nonSkipped,
+  isAfter,
+}) {
+  const latestInfo = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: latest });
   let sawCancelled = latest.conclusion === "cancelled";
   if (latestInfo.kind !== "verdictless") {
     return { ...latestInfo, blockingPrId: latest.id ?? 0, sawCancelled };
   }
   const olderRuns = olderCandidateRuns(nonSkipped, latest, isAfter);
   for (const older of olderRuns.slice(0, MAX_WALKBACK_RUNS)) {
-    const info = inspectCandidateRun({ latestCheckRun, run: older });
+    const info = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: older });
     if (older.conclusion === "cancelled") sawCancelled = true;
     if (info.kind === "verdictless") continue;
     return { ...info, blockingPrId: older.id, sawCancelled };
