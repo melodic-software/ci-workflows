@@ -323,6 +323,14 @@ function describePartitionPlan(plan: PartitionPlan, artifact: string): CommandRe
   };
 }
 
+function resolveMaxPartitions(payload: Payload): number | undefined {
+  const raw = payload.maxPartitions ?? process.env.AUTOMATION_MAX_PARTITIONS;
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const parsed = typeof raw === "number" ? raw : Number.parseInt(String(raw).trim(), 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return undefined;
+  return Math.min(parsed, MAX_PARTITIONS);
+}
+
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
@@ -330,6 +338,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const patchesByPath = splitUnifiedDiffByFile(readTextIfPresent(payload.patchFile));
   const pullRequest = readPullRequest(payload);
   const { prNumber, headSha, baseRef, mergeBase, title, body } = pullRequest;
+  const maxPartitions = resolveMaxPartitions(payload);
   const plan = partitionPrDiff({
     files,
     patchesByPath,
@@ -347,6 +356,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     body,
     requireFullPatches:
       typeof payload.requireFullPatches === "boolean" ? payload.requireFullPatches : true,
+    ...(maxPartitions === undefined ? {} : { maxPartitions }),
   });
   writeRiskInput(payload, config, pullRequest, plan);
   if (payload.contextOutDir) {

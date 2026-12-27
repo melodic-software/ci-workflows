@@ -62,6 +62,7 @@ runs:
       uses: $/.github/actions/setup-pinned-node
       with:
         node-version: ${{ inputs.node-version }}
+        allow-preinstalled: 'true'
 
     - name: Lint markdown
       id: lint

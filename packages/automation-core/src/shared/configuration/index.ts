@@ -57,6 +57,16 @@ export {
   parseSecretsSeam,
   parseWorkTrackingSeam,
 } from "./seam-parsers.ts";
+export {
+  buildPreSandboxSetupEnv,
+  type ParsedPreSandboxCommand,
+  PRE_SANDBOX_ALLOWED_STAGES,
+  PRE_SANDBOX_COMMAND_MAX_LENGTH,
+  PRE_SANDBOX_COMMAND_PATTERN,
+  PRE_SANDBOX_SETUP_ENV_ALLOWLIST,
+  parsePreSandboxCommand,
+  parseSetupConfig,
+} from "./setup-parser.ts";
 export { parseSimplifyConfig } from "./simplify-parsers.ts";
 export { normalizeStageKey } from "./stage-normalization.ts";
 export {
@@ -108,6 +118,7 @@ export type {
   SecretProvider,
   SemanticClassifierConfig,
   SemanticClassifierMode,
+  SetupConfig,
   SourceControlConventionsConfig,
   StageExecutionConfig,
   StageIncrementalConfig,

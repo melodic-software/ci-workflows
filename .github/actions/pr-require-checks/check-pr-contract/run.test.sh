@@ -82,7 +82,7 @@ assert_failure_text "rejects options-json that is not an object" \
   run_resolve env OPTIONS_JSON='[]'
 
 pull_request_url=https://github.com/melodic-software/example/pull/7
-hold_text="the hold label blocks the merge, or it could not be read; the errors above say which. Fix: where an error says that something could not be read, re-run this job, and report the error if it repeats. Where an error names a hold label, a person decides and removes it. Without that person's recorded decision, an agent leaves the label in place and reports that the pull request waits. Correct every other error above too. Not a fix: removing the label without that decision, or turning enforceHoldLabel off."
+hold_text="the hold label blocks the merge, or it could not be read; the errors above say which. Fix: where an error says that something could not be read, re-run this job, and report the error if it repeats. Where an error names a hold label, a person decides and removes it, unless the review workflow added it: that one goes once a newer commit passes review. Without that person's recorded decision, an agent leaves the label in place and reports that the pull request waits. Correct every other error above too. Not a fix: removing the label without that decision, or turning enforceHoldLabel off."
 contract_text="the contract or the draft policy check failed. Fix: do what each error above says. Where an error names a setting, correct it in checks.prContract of automation.json on the base branch, or in this step's inputs. Not a fix: loosening a valid rule in either place."
 assert_failure_text "a held pull request waits for a person" \
   "::error::check-pr-contract: $pull_request_url: $hold_text" \

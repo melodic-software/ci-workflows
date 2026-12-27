@@ -12,22 +12,25 @@ import { resolveDependabotReview } from "./dependabot-review.mjs";
 import {
   findUntrusted,
   hasHoldLabel,
+  isHoldRelease,
   isReleaseBotPr,
-  isReleaseHoldLabel,
   isSameRepository,
   isStandardsSyncBotPr,
   SHA_RE,
   STANDARDS_SYNC_STOP,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
+import { hasPassedReview } from "./passed-review.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 import {
+  ALREADY_REVIEWED,
   hasPassedChecksRun,
   isAlreadyReviewed,
   resolveWorkflowRunReview,
 } from "./workflow-run-review.mjs";
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
+const lacksActionsRead = ({ allowWorkflowRun: isAllowed = true }) => !isAllowed;
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 
 export function validateDispatchedPullRequest(
@@ -105,7 +108,7 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "edited" && !payload.changes?.base) {
     return { proceed: false, reason: "non-base-edit" };
   }
-  if (payload.action === "unlabeled" && !isReleaseHoldLabel(payload.label?.name)) {
+  if (payload.action === "unlabeled" && !isHoldRelease(payload)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
   if (hasHoldLabel(pr.labels)) {
@@ -224,10 +227,7 @@ export function evaluateReviewTrigger(options) {
 }
 
 async function gateReadyForReview({ decision, options, request }) {
-  if (!options.requireChecksForReady) return decision;
-  if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
-    return decision;
-  }
+  if (!options.requireChecksForReady || lacksActionsRead(options)) return decision;
   const { repository, runId } = options;
   const checksPassed = await hasPassedChecksRun({
     request,
@@ -244,12 +244,17 @@ async function gateReadyForReview({ decision, options, request }) {
     headSha: decision.headSha,
     runId,
   });
-  return reviewed ? { proceed: false, reason: "already-reviewed" } : decision;
+  return reviewed ? ALREADY_REVIEWED : decision;
 }
+
+function gateReleasedHold({ decision, options }) {
+  return !lacksActionsRead(options) && options.hasPassedReview() ? ALREADY_REVIEWED : decision;
+}
+const GATES = { ready_for_review: gateReadyForReview, unlabeled: gateReleasedHold };
 
 export async function resolveReviewTrigger(options, request) {
   if (options.eventName === "workflow_run") {
-    if (typeof options.allowWorkflowRun === "boolean" && !options.allowWorkflowRun) {
+    if (lacksActionsRead(options)) {
       throw new Error(
         "Inline resolve-trigger does not support workflow_run without actions: read. Fix: use pr-review-resolve-trigger.yml for workflow_run until callers grant actions: read in contract lockstep.",
       );
@@ -286,14 +291,8 @@ export async function resolveReviewTrigger(options, request) {
   ) {
     finalDecision = evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
   }
-  if (
-    eventName === "pull_request" &&
-    payload.action === "ready_for_review" &&
-    finalDecision.proceed
-  ) {
-    return await gateReadyForReview({ decision: finalDecision, options, request });
-  }
-  return finalDecision;
+  const gate = eventName === "pull_request" && finalDecision.proceed && GATES[payload.action];
+  return gate ? await gate({ decision: finalDecision, options, request }) : finalDecision;
 }
 
 function createRequest({ apiUrl, token }) {
@@ -379,6 +378,7 @@ function buildResolveOptions(env, payload) {
     trustedIds: readTrustedIds(eventName, env),
     policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),
     runId: Number(env.GITHUB_RUN_ID),
+    hasPassedReview: () => hasPassedReview({ env, pr: payload.pull_request }),
   };
 }
 

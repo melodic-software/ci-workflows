@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -105,9 +106,97 @@ test("only the step that installs the CLI reads the Claude API key without the s
   );
 });
 
-test("the agent step gets no key of another provider", () => {
+test("the agent step scopes each provider secret to its own provider and gates metered keys on METERED_API_KEYS_ENABLED", () => {
   const { env } = Object.values(jobsOf("_execute-agent.yml"))
     .flatMap(({ steps }) => steps ?? [])
     .find(({ id }) => id === "adapter");
-  assert.doesNotMatch(JSON.stringify(env), /OPENAI_API_KEY|GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u);
+  assert.doesNotMatch(JSON.stringify(env), /CUSTOM_AGENT_TOKEN/u);
+  const secrets = {
+    CLAUDE_CODE_OAUTH_TOKEN: "claude-sub-val",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "claude-fb-val",
+    CODEX_AUTH_JSON: "codex-auth-val",
+    OPENAI_API_KEY: "openai-key-val",
+    GEMINI_API_KEY: "gemini-key-val",
+  };
+  const evalEnv = (provider, metered, stage = "ad-hoc", credentialKind = "subscription") =>
+    Object.fromEntries(
+      [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_AUTH_JSON",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+      ].map((key) => [
+        key,
+        evaluate(env[key], {
+          secrets,
+          inputs: { stage },
+          vars: { METERED_API_KEYS_ENABLED: metered },
+          steps: {
+            prepare: { outputs: { provider } },
+            opts: { outputs: { "credential-kind": credentialKind } },
+          },
+        }),
+      ]),
+    );
+  assert.deepEqual(evalEnv("anthropic", "true"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "claude-sub-val",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "claude-fb-val",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "false", "work-implementation", "subscription"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "codex-auth-val",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "false", "ad-hoc", "subscription"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "true", "ad-hoc", "api-key"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "openai-key-val",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("google", "false"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("google", "true"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "gemini-key-val",
+  });
+
+  const fallbackCtx = {
+    secrets: {
+      ...secrets,
+      CLAUDE_API_KEY: "paid-claude-key",
+      AGENT_CREDENTIAL: "other-vendor-byo",
+    },
+    inputs: { stage: "ad-hoc" },
+    vars: { METERED_API_KEYS_ENABLED: "true" },
+    steps: {
+      prepare: { outputs: { provider: "anthropic", "provider-fallback-applied": "true" } },
+      opts: { outputs: { "credential-kind": "api-key" } },
+    },
+  };
+  assert.equal(evaluate(env.ANTHROPIC_API_KEY, fallbackCtx), "");
+  assert.equal(evaluate(env.AGENT_CREDENTIAL, fallbackCtx), "");
+  assert.equal(evaluate(env.CLAUDE_CODE_OAUTH_TOKEN, fallbackCtx), "claude-sub-val");
+  assert.equal(evaluate(env.AUTOMATION_INVOKE_CREDENTIAL_KIND, fallbackCtx), "subscription");
 });

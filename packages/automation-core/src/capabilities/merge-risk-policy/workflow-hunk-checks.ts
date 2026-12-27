@@ -6,7 +6,32 @@ import {
   WORKFLOW_USES_GATE_ACTION_RE,
 } from "./direction-rules.ts";
 import type { DiffHunkSample } from "./types.ts";
+import {
+  normalizeYamlQuotes,
+  stripYamlInlineComment,
+  unwrapOuterYamlQuotes,
+} from "./yaml-lines.ts";
 
+export interface HunkLineMatch {
+  readonly side: "added" | "removed";
+  readonly index: number;
+}
+
+export function findMatch(
+  side: HunkLineMatch["side"],
+  lines: readonly string[],
+  matches: (line: string) => boolean,
+): HunkLineMatch | null {
+  const index = lines.findIndex(matches);
+  return index < 0 ? null : { side, index };
+}
+
+interface IndexedText {
+  readonly index: number;
+  readonly text: string;
+}
+
+const RELATIVE_FOLDER_RE = /^\.{0,2}$/u;
 const PERMISSIONS_LINE_RE = /^\s*(?:-\s*)?permissions\s*:/iu;
 const IF_CONDITION_VALUE_RE = /^\s*(?:-\s*)?if\s*:\s*(.*)$/iu;
 const YAML_BLOCK_SCALAR_RE = /^[>|][+-]?$/u;
@@ -17,55 +42,6 @@ const YAML_KEY_OR_ITEM_RE = /^\s*(?:(?:-\s*)?[A-Za-z0-9_-]+\s*:|-\s+)/u;
 const MULTILINE_EXPR_CLAUSE_RE =
   /^\s*(?:&&|\|\|)|(?:&&|\|\|)\s*$|\b(?:github|needs|vars|inputs|steps|strategy|matrix|runner)\.[A-Za-z0-9_.-]+\b.*(?:==|!=)|(?:==|!=).*\b(?:github|needs|vars|inputs|steps|strategy|matrix|runner)\.[A-Za-z0-9_.-]+\b|\b(?:contains|startsWith|endsWith)\s*\(/iu;
 const WEAK_MULTILINE_ADD_RE = /^\s*\|\||\b(?:always|failure|cancelled)\s*\(\s*\)/iu;
-
-export function normalizeYamlQuotes(line: string): string {
-  return line.replace(/["']/gu, "");
-}
-
-function isUnescapedDoubleQuote(line: string, index: number): boolean {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && line[i] === "\\"; i -= 1) {
-    backslashes += 1;
-  }
-  return backslashes % 2 === 0;
-}
-
-function advanceQuotedIndex(line: string, index: number, quote: "'" | '"'): number | null {
-  if (line[index] !== quote) return index;
-  if (quote === "'" && line[index + 1] === "'") return index + 1;
-  if (quote === '"' && !isUnescapedDoubleQuote(line, index)) return index;
-  return null;
-}
-
-function stripYamlInlineComment(line: string): string {
-  let quote: "'" | '"' | null = null;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (quote !== null) {
-      const next = advanceQuotedIndex(line, i, quote);
-      if (next === null) quote = null;
-      else i = next;
-      continue;
-    }
-    if (ch === "'" || ch === '"') quote = ch;
-    else if (ch === "#" && (i === 0 || /\s/u.test(line[i - 1] ?? ""))) return line.slice(0, i);
-  }
-  return line;
-}
-
-export function isCronFrequencyReduction(hunk: DiffHunkSample): boolean {
-  if (!WORKFLOW_PATH_RE.test(hunk.filename)) return false;
-  const addedCrons = hunk.addedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
-  const removedCrons = hunk.removedLines.filter((line) => /^\s*-\s*cron\s*:/iu.test(line));
-  if (addedCrons.length === 0 || addedCrons.length !== removedCrons.length) return false;
-  const hasMonthlyAdded = addedCrons.every((line) =>
-    /['"][0-9]+\s+[0-9]+\s+[0-9]+\s+\*\s+\*['"]/u.test(line),
-  );
-  const hasWeeklyOrDailyRemoved = removedCrons.every((line) =>
-    /['"][0-9*/,-]+\s+[0-9*/,-]+\s+\*\s+\*\s+[0-7*/,-]+['"]/u.test(line),
-  );
-  return hasMonthlyAdded && hasWeeklyOrDailyRemoved;
-}
 
 function isExemptUnpinnedRefTransition(
   removedRefs: Map<string, number> | undefined,
@@ -87,7 +63,24 @@ function isExemptUnpinnedRefTransition(
   return false;
 }
 
-export function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
+const addedAt = (found: IndexedText | undefined): HunkLineMatch | null =>
+  found ? { side: "added", index: found.index } : null;
+
+const removedAt = (found: IndexedText | undefined): HunkLineMatch | null =>
+  found ? { side: "removed", index: found.index } : null;
+
+function readPinKey(action: string, ref: string): string | null {
+  const [owner, name, ...folders] = action.split("/");
+  const isUnpinned =
+    folders.some((folder) => RELATIVE_FOLDER_RE.test(folder)) ||
+    WORKFLOW_PATH_RE.test(folders.join("/"));
+  return isUnpinned ? null : `${owner}/${name}@${ref}`;
+}
+
+export function findNewUnpinnedAction(
+  hunk: DiffHunkSample,
+  pinnedFirstPartyActions: readonly string[] = [],
+): HunkLineMatch | null {
   const removedRefsByAction = new Map<string, Map<string, number>>();
   for (const line of hunk.removedLines) {
     const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
@@ -99,33 +92,15 @@ export function hasNewUnpinnedAction(hunk: DiffHunkSample): boolean {
       removedRefsByAction.set(action, refs);
     }
   }
-  for (const line of hunk.addedLines) {
+  for (const [index, line] of hunk.addedLines.entries()) {
     const match = UNPINNED_THIRD_PARTY_ACTION_RE.exec(normalizeYamlQuotes(line));
-    if (match?.[1] && match[3]) {
-      const action = match[1].toLowerCase();
-      if (!isExemptUnpinnedRefTransition(removedRefsByAction.get(action), match[3])) {
-        return true;
-      }
-    }
+    if (!match?.[1] || !match[3]) continue;
+    const pinKey = readPinKey(match[1], match[3]);
+    if (pinKey !== null && pinnedFirstPartyActions.includes(pinKey)) continue;
+    const removedRefs = removedRefsByAction.get(match[1].toLowerCase());
+    if (!isExemptUnpinnedRefTransition(removedRefs, match[3])) return { side: "added", index };
   }
-  return false;
-}
-
-function unwrapOuterYamlQuotes(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.length < 2) return trimmed;
-  const first = trimmed[0];
-  if (first !== "'" && first !== '"') return trimmed;
-  for (let i = 1; i < trimmed.length; i += 1) {
-    const next = advanceQuotedIndex(trimmed, i, first);
-    if (next === null) {
-      if (i !== trimmed.length - 1) return trimmed;
-      const inner = trimmed.slice(1, -1);
-      return first === "'" ? inner.replace(/''/gu, "'") : inner.replace(/\\"/gu, '"');
-    }
-    i = next;
-  }
-  return trimmed;
+  return null;
 }
 
 function extractIfConditionExpr(line: string): string | null {
@@ -137,25 +112,38 @@ function extractIfConditionExpr(line: string): string | null {
     .trim();
 }
 
-function normalizeExprClause(line: string): string {
-  return unwrapOuterYamlQuotes(stripYamlInlineComment(line))
+function normalizeExprClause(line: string): string | null {
+  const clause = unwrapOuterYamlQuotes(stripYamlInlineComment(line))
     .replace(/\$\{\{|\}\}/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
+  return clause || null;
 }
 
-function hasUnmatchedRemovedClause(
-  removedClauses: readonly string[],
-  addedClauses: readonly string[],
-): boolean {
-  const remainingAdded = [...addedClauses];
-  for (const removed of removedClauses) {
-    const idx = remainingAdded.indexOf(removed);
-    if (idx === -1) return true;
-    remainingAdded.splice(idx, 1);
-  }
-  return false;
+function indexTexts(
+  lines: readonly string[],
+  read: (line: string) => string | null,
+): readonly IndexedText[] {
+  return lines.flatMap((line, index) => {
+    const text = read(line);
+    return text === null ? [] : [{ index, text }];
+  });
 }
+
+function findUnmatched(
+  removed: readonly IndexedText[],
+  added: readonly IndexedText[],
+  isKept: (removedText: string, addedText: string) => boolean,
+): IndexedText | undefined {
+  const remaining = [...added];
+  return removed.find(({ text }) => {
+    const match = remaining.findIndex((candidate) => isKept(text, candidate.text));
+    if (match >= 0) remaining.splice(match, 1);
+    return match < 0;
+  });
+}
+
+const isSameText = (removedText: string, addedText: string): boolean => removedText === addedText;
 
 function isExpressionClauseLine(line: string): boolean {
   const clean = stripYamlInlineComment(line).trim();
@@ -163,22 +151,41 @@ function isExpressionClauseLine(line: string): boolean {
   return MULTILINE_EXPR_CLAUSE_RE.test(clean);
 }
 
-function hasWeakenedMultilineIfCondition(hunk: DiffHunkSample): boolean {
-  const blockRemoved = (hunk.removedIfBlockLines ?? []).map(normalizeExprClause).filter(Boolean);
-  const blockAdded = (hunk.addedIfBlockLines ?? []).map(normalizeExprClause).filter(Boolean);
-  if (blockAdded.some((line) => line.includes("||") || WEAK_IF_TOKEN_RE.test(line))) return true;
-  if (blockRemoved.length > 0 && hasUnmatchedRemovedClause(blockRemoved, blockAdded)) return true;
+function readExpressionClause(line: string): string | null {
+  return isExpressionClauseLine(line) ? normalizeExprClause(line) : null;
+}
 
-  const heuristicRemoved = hunk.removedLines
-    .filter(isExpressionClauseLine)
-    .map(normalizeExprClause)
-    .filter(Boolean);
-  const heuristicAdded = hunk.addedLines
-    .filter(isExpressionClauseLine)
-    .map(normalizeExprClause)
-    .filter(Boolean);
-  if (heuristicAdded.some((line) => WEAK_MULTILINE_ADD_RE.test(line))) return true;
-  return heuristicRemoved.length > 0 && hasUnmatchedRemovedClause(heuristicRemoved, heuristicAdded);
+function locateBlockLine(
+  lines: readonly string[],
+  blockLines: readonly string[],
+  found: IndexedText | undefined,
+): IndexedText | undefined {
+  return found && { ...found, index: lines.indexOf(blockLines[found.index] ?? "") };
+}
+
+function findWeakenedExpression(hunk: DiffHunkSample): HunkLineMatch | null {
+  const added = indexTexts(hunk.addedLines, readExpressionClause);
+  const removed = indexTexts(hunk.removedLines, readExpressionClause);
+  return (
+    addedAt(added.find(({ text }) => WEAK_MULTILINE_ADD_RE.test(text))) ??
+    removedAt(findUnmatched(removed, added, isSameText))
+  );
+}
+
+function findWeakenedMultilineIfCondition(hunk: DiffHunkSample): HunkLineMatch | null {
+  const removedBlock = hunk.removedIfBlockLines ?? [];
+  const addedBlock = hunk.addedIfBlockLines ?? [];
+  const blockRemoved = indexTexts(removedBlock, normalizeExprClause);
+  const blockAdded = indexTexts(addedBlock, normalizeExprClause);
+  const weakBlock = blockAdded.find(
+    ({ text }) => text.includes("||") || WEAK_IF_TOKEN_RE.test(text),
+  );
+  const lostBlock = findUnmatched(blockRemoved, blockAdded, isSameText);
+  return (
+    addedAt(locateBlockLine(hunk.addedLines, addedBlock, weakBlock)) ??
+    removedAt(locateBlockLine(hunk.removedLines, removedBlock, lostBlock)) ??
+    findWeakenedExpression(hunk)
+  );
 }
 
 function extractConjoinedExtra(removedExpr: string, addedExpr: string): string | null {
@@ -197,34 +204,28 @@ function isProvablyNonWeakeningIfReplacement(removedExpr: string, addedExpr: str
   return Boolean(extra && !extra.includes("||") && !WEAK_IF_TOKEN_RE.test(extra));
 }
 
-function hasWeakenedOrRemovedIfCondition(hunk: DiffHunkSample): boolean {
-  const availableAdded = hunk.addedLines
-    .map(extractIfConditionExpr)
-    .filter((expr): expr is string => expr !== null);
-  if (availableAdded.some((expr) => DISABLED_IF_CLAUSE_RE.test(expr))) return true;
-  const removedExprs = hunk.removedLines
-    .map(extractIfConditionExpr)
-    .filter((expr): expr is string => expr !== null);
-  if (removedExprs.length === 0) return false;
-  for (const removedExpr of removedExprs) {
-    const matchIndex = availableAdded.findIndex((addedExpr) =>
-      isProvablyNonWeakeningIfReplacement(removedExpr, addedExpr),
-    );
-    if (matchIndex === -1) return true;
-    availableAdded.splice(matchIndex, 1);
-  }
-  return false;
+function readPermissionsLine(line: string): string | null {
+  const normalized = normalizeYamlQuotes(stripYamlInlineComment(line));
+  return PERMISSIONS_LINE_RE.test(normalized) ? normalized : null;
 }
 
-export function hasNetRemovedWorkflowControl(hunk: DiffHunkSample): boolean {
-  const removedPerms = hunk.removedLines.filter((line) =>
-    PERMISSIONS_LINE_RE.test(normalizeYamlQuotes(stripYamlInlineComment(line))),
-  ).length;
-  const addedPerms = hunk.addedLines.filter((line) =>
-    PERMISSIONS_LINE_RE.test(normalizeYamlQuotes(stripYamlInlineComment(line))),
-  ).length;
-  if (removedPerms > addedPerms) return true;
-  return hasWeakenedOrRemovedIfCondition(hunk) || hasWeakenedMultilineIfCondition(hunk);
+function findWeakenedOrRemovedIfCondition(hunk: DiffHunkSample): HunkLineMatch | null {
+  const added = indexTexts(hunk.addedLines, extractIfConditionExpr);
+  const removed = indexTexts(hunk.removedLines, extractIfConditionExpr);
+  return (
+    addedAt(added.find(({ text }) => DISABLED_IF_CLAUSE_RE.test(text))) ??
+    removedAt(findUnmatched(removed, added, isProvablyNonWeakeningIfReplacement))
+  );
+}
+
+export function findNetRemovedWorkflowControl(hunk: DiffHunkSample): HunkLineMatch | null {
+  const removedPermissions = indexTexts(hunk.removedLines, readPermissionsLine);
+  const addedPermissions = indexTexts(hunk.addedLines, readPermissionsLine);
+  return (
+    removedAt(removedPermissions[addedPermissions.length]) ??
+    findWeakenedOrRemovedIfCondition(hunk) ??
+    findWeakenedMultilineIfCondition(hunk)
+  );
 }
 
 function countGateActions(lines: readonly string[], pattern: RegExp): Map<string, number> {
@@ -239,12 +240,13 @@ function countGateActions(lines: readonly string[], pattern: RegExp): Map<string
   return counts;
 }
 
-export function hasNetRemovedGateAction(hunk: DiffHunkSample): boolean {
+export function findNetRemovedGateAction(hunk: DiffHunkSample): HunkLineMatch | null {
   const removed = countGateActions(hunk.removedLines, SECURITY_GATE_ACTION_RE);
-  if (removed.size === 0) return false;
   const added = countGateActions(hunk.addedLines, WORKFLOW_USES_GATE_ACTION_RE);
   for (const [token, removedCount] of removed.entries()) {
-    if (removedCount > (added.get(token) ?? 0)) return true;
+    if (removedCount <= (added.get(token) ?? 0)) continue;
+    const index = hunk.removedLines.findIndex((line) => line.toLowerCase().includes(token));
+    return { side: "removed", index };
   }
-  return false;
+  return null;
 }

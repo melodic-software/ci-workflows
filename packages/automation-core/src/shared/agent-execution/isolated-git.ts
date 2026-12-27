@@ -25,6 +25,8 @@ export type GitRunner = (args: readonly string[], options?: GitOptions) => Promi
 
 export interface CheckoutRepository {
   readonly checkout: string;
+  readonly commonDir: string;
+  readonly gitDir: string;
   readonly objects: string;
   readonly index: string;
   readonly excludes: string;
@@ -62,17 +64,28 @@ export async function locateRepository(checkout: string): Promise<CheckoutReposi
     execGit(["rev-parse", ...args], checkout, { HOME: process.env.HOME });
   const paths = await revParse(
     "--path-format=absolute",
+    "--git-common-dir",
+    "--absolute-git-dir",
     ...["objects", "index", "info/exclude"].flatMap((name) => ["--git-path", name]),
   );
-  const [objects, index, excludes] = paths.stdout.split("\n");
-  if (!(objects && index && excludes)) {
+  const [commonDir, gitDir, objects, index, excludes] = paths.stdout.split("\n");
+  if (!(commonDir && gitDir && objects && index && excludes)) {
     return undefined;
   }
   const head = (await revParse("--verify", "--quiet", "HEAD")).stdout.trim();
   const indexAtStart = fs.existsSync(index)
     ? { content: fs.readFileSync(index), writtenAt: fs.statSync(index).mtime }
     : undefined;
-  return { checkout, objects, index, excludes, head: head || undefined, indexAtStart };
+  return {
+    checkout,
+    commonDir,
+    gitDir,
+    objects,
+    index,
+    excludes,
+    head: head || undefined,
+    indexAtStart,
+  };
 }
 
 // Git compares the content of files that changed in the second its index was written, so the copy keeps that time:
@@ -130,7 +143,7 @@ const failingGit: GitRunner = async () => ({ exitCode: 1, stdout: "" });
 // https://code.claude.com/docs/en/sandbox-reference#git-data-written-inside-the-sandbox
 export async function withIsolatedGit<T>(
   repository: CheckoutRepository,
-  startFrom: "head" | "checkout-index",
+  startFrom: "head" | "checkout-index" | "fresh-index",
   use: (git: GitRunner) => Promise<T>,
 ): Promise<T> {
   const { checkout, objects, index, head } = repository;
@@ -159,9 +172,14 @@ export async function withIsolatedGit<T>(
     fs.writeFileSync(path.join(gitDir, "objects", "info", "alternates"), `${objects}\n`);
     if (head !== undefined) {
       const { exitCode } = await git(["update-ref", "--no-deref", "HEAD", head]);
-      const isReadable =
-        exitCode === 0 && (startFrom !== "head" || (await restoreIndex(git, gitDir, repository)));
-      if (!isReadable) {
+      if (exitCode !== 0) {
+        return await use(failingGit);
+      }
+      if (startFrom === "fresh-index") {
+        const read = await git(["read-tree", "HEAD"]);
+        return await use(read.exitCode === 0 ? git : failingGit);
+      }
+      if (startFrom === "head" && !(await restoreIndex(git, gitDir, repository))) {
         return await use(failingGit);
       }
     }

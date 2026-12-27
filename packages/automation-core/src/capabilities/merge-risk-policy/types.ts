@@ -48,18 +48,32 @@ export type ChangeDirection =
   | "neutral-or-docs"
   | "unknown";
 
+export interface WorkflowDocuments {
+  readonly base: unknown;
+  readonly head: unknown;
+}
+
+export interface RepositoryTrustFacts {
+  readonly pinnedFirstPartyActions?: readonly string[] | undefined;
+}
+
 export interface DiffHunkSample {
   readonly filename: string;
   readonly addedLines: readonly string[];
   readonly removedLines: readonly string[];
   readonly removedIfBlockLines?: readonly string[] | undefined;
   readonly addedIfBlockLines?: readonly string[] | undefined;
+  readonly removedLineNumbers?: readonly number[] | undefined;
+  readonly addedLineNumbers?: readonly number[] | undefined;
+  readonly documents?: WorkflowDocuments | undefined;
 }
 
 export interface ChangeDirectionSignal {
   readonly ruleId: string;
   readonly direction: ChangeDirection;
   readonly filename: string;
+  readonly line?: number | undefined;
+  readonly isRemovedLine?: boolean | undefined;
   readonly reason: string;
 }
 
@@ -71,6 +85,7 @@ export interface ChangeDirectionInput {
     readonly previousFilename?: string | null | undefined;
   }[];
   readonly hunks?: readonly DiffHunkSample[] | undefined;
+  readonly repository?: RepositoryTrustFacts | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
 }
 
@@ -153,6 +168,7 @@ export interface EvaluateMergeRiskPolicyInput {
   readonly actor: ActorTrustInput;
   readonly files: readonly BlastRadiusFileInput[];
   readonly hunks?: readonly DiffHunkSample[] | undefined;
+  readonly repository?: RepositoryTrustFacts | undefined;
   readonly deterministicAssessment?: MergeRiskAssessment | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly securityVerdict?: string | undefined;

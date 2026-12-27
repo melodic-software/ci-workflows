@@ -39,7 +39,7 @@ test("npm installs the component without running its scripts, and retries a fail
     const directory = path.join(standardsRoot, "components", "some-policy");
     assert.equal(
       fs.readFileSync(callsFile, "utf8"),
-      `ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
+      `ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
     );
   });
 });
@@ -77,4 +77,36 @@ test("a missing checkout or entry file is reported before npm runs", () => {
       );
     }
   });
+});
+
+test("reuses cached node_modules by package-lock hash without invoking npm twice", () => {
+  withNpm(
+    `orig="$*"
+prefix=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--prefix" ]; then prefix="$2"; shift 2; else shift; fi
+done
+mkdir -p "$prefix/node_modules/demo"
+echo "$orig" >>"$(dirname "$0")/../calls"`,
+    ({ standardsRoot, callsFile }) => {
+      const compDir = path.join(standardsRoot, "components", "some-policy");
+      fs.writeFileSync(path.join(compDir, "package.json"), '{"name":"some-policy"}\n');
+      fs.writeFileSync(path.join(compDir, "package-lock.json"), '{"lockfileVersion":3}\n');
+      const cacheRoot = makeTemporaryDirectory("install-component-cache-");
+      const prevCache = process.env.STANDARDS_COMPONENT_CACHE_DIR;
+      process.env.STANDARDS_COMPONENT_CACHE_DIR = cacheRoot;
+      try {
+        assert.deepEqual(installStandardsComponent({ ...target, standardsRoot }), {});
+        assert.equal(fs.existsSync(path.join(compDir, "node_modules", "demo")), true);
+        fs.rmSync(path.join(compDir, "node_modules"), { recursive: true, force: true });
+        assert.deepEqual(installStandardsComponent({ ...target, standardsRoot }), {});
+        assert.equal(fs.existsSync(path.join(compDir, "node_modules", "demo")), true);
+        const calls = fs.readFileSync(callsFile, "utf8").trim().split("\n").filter(Boolean);
+        assert.equal(calls.length, 1);
+      } finally {
+        if (prevCache === undefined) delete process.env.STANDARDS_COMPONENT_CACHE_DIR;
+        else process.env.STANDARDS_COMPONENT_CACHE_DIR = prevCache;
+      }
+    },
+  );
 });

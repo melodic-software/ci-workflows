@@ -60,11 +60,12 @@ test("every step that decides who is trusted gets the list", () => {
     const document = parseWorkflow(fs.readFileSync(path.join(root, file), "utf8"));
     const jobs = document.runs ? [document.runs] : Object.values(document.jobs);
     for (const { steps = [] } of jobs) {
-      for (const [index, step] of steps.entries()) {
+      const flatSteps = steps.flatMap((step) => step.parallel ?? [step]);
+      for (const [index, step] of flatSteps.entries()) {
         const script = step.with?.script;
         if (!LIST_SCRIPTS.has(script)) continue;
         found.add(script);
-        const download = steps
+        const download = flatSteps
           .slice(0, index)
           .find(({ uses }) => uses === "$/.github/actions/download-standards");
         assert.ok(download, `${file}: ${script}`);

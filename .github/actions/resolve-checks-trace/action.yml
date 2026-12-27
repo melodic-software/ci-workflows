@@ -1,8 +1,9 @@
 name: Resolve Checks Trace
 description: >-
-  Derive W3C trace context for a `run-checks.yml` job using
-  `run-automation-core`, binding entity kind and ID from the pull request or
-  workflow run.
+  Derive W3C trace context for a `run-checks.yml` job using zero-dependency
+  Node `node:crypto` matching `#automation-core`'s deterministic traceparent
+  derivation, without provisioning runtime npm dependencies before tool cache
+  restore.
 
 inputs:
   stage:
@@ -24,12 +25,14 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Derive trace context
       id: trace
-      uses: $/.github/actions/run-automation-core
-      with:
-        command: derive-trace-context
-        stage: ${{ inputs.stage }}
-        traceparent: ${{ inputs.traceparent }}
-        write-summary: 'false'
-        options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}
+      shell: bash
+      env:
+        INPUT_STAGE: ${{ inputs.stage }}
+        INPUT_TRACEPARENT: ${{ inputs.traceparent }}
+      run: node "$GITHUB_ACTION_PATH/derive.mjs"

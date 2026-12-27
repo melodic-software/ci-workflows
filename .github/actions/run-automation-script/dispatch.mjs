@@ -70,6 +70,8 @@ export const OPERATIONS = Object.freeze({
     (await import("../../scripts/automation-unblock-resolve-pr.mjs")).resolveUnblockPrNumber(
       runtime,
     ),
+  "unblock:validate-gate": async (runtime) =>
+    (await import("../../scripts/automation-unblock-resolve-pr.mjs")).validateUnblockGate(runtime),
   "unblock:resolve-threads": async (runtime) =>
     (await unblock()).resolveAllowlistedThreads(runtime),
   "unblock:snapshot-auto-merge": async (runtime) =>

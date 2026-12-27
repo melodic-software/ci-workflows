@@ -118,6 +118,7 @@ export type StreamEventHandler = (state: MutableParseState, obj: Record<string, 
 export interface ParseJsonLinesStreamOptions {
   readonly harness: HarnessId;
   readonly handleEvent: StreamEventHandler;
+  readonly onEnd?: ((state: MutableParseState) => void) | undefined;
 }
 
 function parseJsonRecord(text: string): Record<string, unknown> | null {
@@ -204,5 +205,6 @@ export function parseJsonLinesStream(
     pushEvent(state, { kind: "log", text: trimmed });
   }
 
+  options.onEnd?.(state);
   return finalizeParsedStream(state, stdoutCut);
 }

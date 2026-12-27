@@ -274,12 +274,14 @@ test("review context job checks out the base commit the PR targets", () => {
     checkout.with.ref,
     "$" + "{{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
   );
-  const payloadsSrc = fs.readFileSync(path.join(__dirname, "stage-pr-payloads.mjs"), "utf8");
-  assert.doesNotMatch(
-    payloadsSrc,
-    /--unshallow/u,
-    "stage-pr-payloads.mjs must never unshallow the repository",
-  );
+  for (const scriptName of ["stage-pr-payloads.mjs", "stage-pr-policy.mjs"]) {
+    const payloadsSrc = fs.readFileSync(path.join(__dirname, scriptName), "utf8");
+    assert.doesNotMatch(
+      payloadsSrc,
+      /--unshallow/u,
+      `${scriptName} must never unshallow the repository`,
+    );
+  }
 });
 
 test("owner threat model staging reuses prefetched default-branch ref without duplicate git fetch", async () => {

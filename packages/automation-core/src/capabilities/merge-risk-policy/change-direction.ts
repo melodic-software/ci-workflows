@@ -1,5 +1,6 @@
 import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
 
+import { assessScheduleChange } from "./cron-frequency.ts";
 import {
   AUTOMATION_CONFIG_PATH_RE,
   CLOUD_IAC_PATH_RE,
@@ -7,6 +8,7 @@ import {
   DIRECTION_PRECEDENCE,
   type HunkDirectionRule,
   POLICY_OR_SCANNER_PATH_RE,
+  SCHEDULE_CHANGED_RULE_ID,
   TOKEN_BROKER_OR_RULESET_PATH_RE,
   WORKFLOW_OR_ACTION_PATH_RE,
   WORKFLOW_PATH_RE,
@@ -17,37 +19,37 @@ import type {
   ChangeDirectionInput,
   ChangeDirectionSignal,
   DiffHunkSample,
+  RepositoryTrustFacts,
 } from "./types.ts";
 import {
-  hasNetRemovedGateAction,
-  hasNetRemovedWorkflowControl,
-  hasNewUnpinnedAction,
-  isCronFrequencyReduction,
-  normalizeYamlQuotes,
+  findMatch,
+  findNetRemovedGateAction,
+  findNetRemovedWorkflowControl,
+  findNewUnpinnedAction,
+  type HunkLineMatch,
 } from "./workflow-hunk-checks.ts";
+import { hasNewMatchingLine } from "./workflow-structure.ts";
+import { normalizeYamlQuotes } from "./yaml-lines.ts";
 
 const AUTOMATION_JSON_SAFE_LINE_RE =
   /^\s*(?:[{}[\],]+|"(?:affectedTestCommand|prePrCommand|coveringTestCommand|setupCommand|languages|runner|agentRunner|controlRunner|tokenBrokerRunner|effort|maxTurns|model|cadenceDays|maxOpenIssues|maxProposalsPerRun|labels|draft)"\s*:.*)$/u;
 const JSON_KEY_TOKEN_RE = /"(?:[^"\\]|\\.)*"\s*:/gu;
 
-function matchesHunkRule(hunk: DiffHunkSample, rule: HunkDirectionRule): boolean {
-  if (!rule.pathPattern.test(hunk.filename)) return false;
-  const normalize = WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename)
-    ? normalizeYamlQuotes
-    : (line: string) => line;
-  if (rule.addedPattern && rule.removedPattern) {
-    return (
-      hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line))) &&
-      hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)))
-    );
-  }
-  if (rule.addedPattern) {
-    return hunk.addedLines.some((line) => rule.addedPattern?.test(normalize(line)));
-  }
-  if (rule.removedPattern) {
-    return hunk.removedLines.some((line) => rule.removedPattern?.test(normalize(line)));
-  }
-  return false;
+function findHunkRuleMatch(hunk: DiffHunkSample, rule: HunkDirectionRule): HunkLineMatch | null {
+  if (!rule.pathPattern.test(hunk.filename)) return null;
+  const isWorkflow = WORKFLOW_OR_ACTION_PATH_RE.test(hunk.filename);
+  const matcher = (pattern: RegExp) => (line: string) =>
+    pattern.test(isWorkflow ? normalizeYamlQuotes(line) : line);
+  const { addedPattern, removedPattern } = rule;
+  const added = addedPattern && findMatch("added", hunk.addedLines, matcher(addedPattern));
+  const removed =
+    removedPattern && findMatch("removed", hunk.removedLines, matcher(removedPattern));
+  if (addedPattern && removedPattern) return added && removed ? added : null;
+  if (!added || !addedPattern) return removed ?? null;
+  const { documents } = hunk;
+  const hasMoved =
+    rule.mayMove && documents && !hasNewMatchingLine(documents, matcher(addedPattern));
+  return hasMoved ? null : added;
 }
 
 function selectHighestSeverityDirection(
@@ -67,78 +69,105 @@ function isSafeAutomationJsonLine(line: string): boolean {
   return AUTOMATION_JSON_SAFE_LINE_RE.test(line);
 }
 
-function hasNonAllowlistedAutomationJsonChange(hunk: DiffHunkSample): boolean {
-  if (!AUTOMATION_CONFIG_PATH_RE.test(hunk.filename)) return false;
-  const changedLines = [...hunk.addedLines, ...hunk.removedLines];
-  return changedLines.some((line) => !isSafeAutomationJsonLine(line));
+function findNonAllowlistedAutomationJsonChange(hunk: DiffHunkSample): HunkLineMatch | null {
+  if (!AUTOMATION_CONFIG_PATH_RE.test(hunk.filename)) return null;
+  const isUnsafe = (line: string) => !isSafeAutomationJsonLine(line);
+  return (
+    findMatch("added", hunk.addedLines, isUnsafe) ??
+    findMatch("removed", hunk.removedLines, isUnsafe)
+  );
 }
 
 function makeSignal(
   rule: HunkDirectionRule,
-  filename: string,
+  hunk: DiffHunkSample,
+  { side, index }: HunkLineMatch,
   reason = rule.reason,
 ): ChangeDirectionSignal {
+  const isRemovedLine = side === "removed";
+  const line = (isRemovedLine ? hunk.removedLineNumbers : hunk.addedLineNumbers)?.[index];
   return Object.freeze({
     ruleId: rule.id,
     direction: rule.direction,
-    filename,
+    filename: hunk.filename,
+    ...(line === undefined ? {} : { line, isRemovedLine }),
     reason,
   });
 }
 
-const SPECIAL_WORKFLOW_PREDICATES: Readonly<Record<string, (hunk: DiffHunkSample) => boolean>> =
-  Object.freeze({
-    "workflow-unpinned-action-added": hasNewUnpinnedAction,
-    "workflow-security-gate-removed": hasNetRemovedGateAction,
-    "workflow-permissions-or-gate-condition-removed": hasNetRemovedWorkflowControl,
-  });
+const SPECIAL_WORKFLOW_CHECKS: Readonly<
+  Record<string, (hunk: DiffHunkSample, repository: RepositoryTrustFacts) => HunkLineMatch | null>
+> = Object.freeze({
+  "workflow-unpinned-action-added": (hunk, repository) =>
+    findNewUnpinnedAction(hunk, repository.pinnedFirstPartyActions),
+  "workflow-security-gate-removed": findNetRemovedGateAction,
+  "workflow-permissions-or-gate-condition-removed": findNetRemovedWorkflowControl,
+});
 
-function evaluateSpecialHunkRule(
+const CRON_REDUCED_RULE: HunkDirectionRule = Object.freeze({
+  id: "workflow-cron-frequency-reduced",
+  direction: "control-hardening",
+  pathPattern: WORKFLOW_PATH_RE,
+  reason: "workflow reduces scheduled cron frequency",
+});
+
+function evaluateScheduleRule(
   hunk: DiffHunkSample,
   rule: HunkDirectionRule,
-  cronReduced: boolean,
-): ChangeDirectionSignal | null | "default" {
-  if (rule.id === "workflow-cron-added" && cronReduced) {
-    return Object.freeze({
-      ruleId: "workflow-cron-frequency-reduced",
-      direction: "control-hardening",
-      filename: hunk.filename,
-      reason: "workflow reduces scheduled cron frequency",
-    });
-  }
-  const workflowPredicate = SPECIAL_WORKFLOW_PREDICATES[rule.id];
-  if (workflowPredicate) {
-    return rule.pathPattern.test(hunk.filename) && workflowPredicate(hunk)
-      ? makeSignal(rule, hunk.filename)
-      : null;
-  }
-  if (rule.id === "automation-security-or-review-disabled") {
-    return hasNonAllowlistedAutomationJsonChange(hunk)
-      ? makeSignal(
-          rule,
-          hunk.filename,
-          "automation.json modifies non-allowlisted control or policy settings",
-        )
-      : null;
-  }
-  return "default";
+): ChangeDirectionSignal | null {
+  if (!rule.pathPattern.test(hunk.filename)) return null;
+  const change = assessScheduleChange(hunk);
+  if (!change) return null;
+  return makeSignal(change.effect === "reduced" ? CRON_REDUCED_RULE : rule, hunk, change.match);
 }
 
-function collectHunkSignals(hunk: DiffHunkSample): readonly ChangeDirectionSignal[] {
-  const found: ChangeDirectionSignal[] = [];
-  const cronReduced = isCronFrequencyReduction(hunk);
-  for (const rule of DEFAULT_HUNK_DIRECTION_RULES) {
-    const special = evaluateSpecialHunkRule(hunk, rule, cronReduced);
-    if (special !== "default") {
-      if (special !== null) found.push(special);
-      continue;
-    }
-    if (matchesHunkRule(hunk, rule)) {
-      found.push(makeSignal(rule, hunk.filename));
-    }
-  }
-  return found;
+function evaluateAutomationControlRule(
+  hunk: DiffHunkSample,
+  rule: HunkDirectionRule,
+): ChangeDirectionSignal | null {
+  const match = findNonAllowlistedAutomationJsonChange(hunk);
+  return (
+    match &&
+    makeSignal(
+      rule,
+      hunk,
+      match,
+      "automation.json modifies non-allowlisted control or policy settings",
+    )
+  );
 }
+
+function evaluateHunkRule(
+  hunk: DiffHunkSample,
+  rule: HunkDirectionRule,
+  repository: RepositoryTrustFacts,
+): ChangeDirectionSignal | null {
+  if (rule.id === SCHEDULE_CHANGED_RULE_ID) {
+    return evaluateScheduleRule(hunk, rule);
+  }
+  if (rule.id === "automation-security-or-review-disabled") {
+    return evaluateAutomationControlRule(hunk, rule);
+  }
+  const check = SPECIAL_WORKFLOW_CHECKS[rule.id];
+  if (!check) {
+    const match = findHunkRuleMatch(hunk, rule);
+    return match && makeSignal(rule, hunk, match);
+  }
+  const match = rule.pathPattern.test(hunk.filename) ? check(hunk, repository) : null;
+  return match && makeSignal(rule, hunk, match);
+}
+
+function collectHunkSignals(
+  hunk: DiffHunkSample,
+  repository: RepositoryTrustFacts,
+): readonly ChangeDirectionSignal[] {
+  return DEFAULT_HUNK_DIRECTION_RULES.flatMap(
+    (rule) => evaluateHunkRule(hunk, rule, repository) ?? [],
+  );
+}
+
+export const isWorkflowOrActionPath = (filePath: string): boolean =>
+  WORKFLOW_OR_ACTION_PATH_RE.test(filePath);
 
 export function isPolicyControlOrIacPath(filePath: string): boolean {
   return (
@@ -249,7 +278,7 @@ function collectSemanticDirectionSignals(
 export function evaluateChangeDirection(input: ChangeDirectionInput): ChangeDirectionAssessment {
   const signals: ChangeDirectionSignal[] = [
     ...collectFileMetadataSignals(input.files, input.hunks),
-    ...(input.hunks ?? []).flatMap(collectHunkSignals),
+    ...(input.hunks ?? []).flatMap((hunk) => collectHunkSignals(hunk, input.repository ?? {})),
     ...collectSemanticDirectionSignals(input.semanticClassifierOutcome),
   ];
 

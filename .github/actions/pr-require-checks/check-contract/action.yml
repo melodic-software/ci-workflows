@@ -40,8 +40,9 @@ inputs:
   enforce-hold-label:
     description: >-
       `true` to fail the step while the pull request carries `hold-label`, read
-      live from the API. A review lane adds that label to hold a merge; a
-      person removing it releases the hold, and the `unlabeled` run passes. On
+      live from the API. A review lane adds that label to hold a merge. A
+      person removing it releases the hold, as does that lane for its own hold
+      once a newer commit passes; the `unlabeled` run then passes. On
       a `merge_group` run every queue entry at or ahead of the queued pull
       request is read in the same request, since a passing group merges them
       all. A label that cannot be read, after the read's resends, fails the

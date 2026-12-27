@@ -15,6 +15,7 @@
     "#automation-core/config/closest-name": "./packages/automation-core/src/shared/configuration/closest-name.ts",
     "#automation-core/types": "./packages/automation-core/src/shared/kernel/index.ts",
     "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts",
+    "#automation-core/agent-execution/isolated-git": "./packages/automation-core/src/shared/agent-execution/isolated-git.ts",
     "#automation-core/execution-classifier": "./packages/automation-core/src/shared/agent-execution/execution-classifier.mts",
     "#automation-core/presentation": "./packages/automation-core/src/shared/presentation/index.ts",
     "#automation-core/runtime": "./packages/automation-core/src/shared/runtime/index.ts",

@@ -50,6 +50,7 @@ export interface PartitionPrDiffParams {
   readonly title?: string | undefined;
   readonly body?: string | undefined;
   readonly requireFullPatches?: boolean | undefined;
+  readonly maxPartitions?: number | undefined;
 }
 
 export interface DiffRiskInputFile {
@@ -240,7 +241,12 @@ export function partitionPrDiff({
   title = "",
   body = "",
   requireFullPatches = false,
+  maxPartitions,
 }: PartitionPrDiffParams): PartitionPrDiffResult {
+  const effectiveMaxPartitions =
+    typeof maxPartitions === "number" && Number.isInteger(maxPartitions) && maxPartitions >= 1
+      ? Math.min(maxPartitions, MAX_PARTITIONS)
+      : MAX_PARTITIONS;
   const { allFiles, prePatchReviewableCount } = collectClassifiedFiles(
     files,
     patchesByPath,
@@ -326,7 +332,7 @@ export function partitionPrDiff({
       reviewable,
       dedupedSummary,
       prMeta,
-      maxPartitions: MAX_PARTITIONS,
+      maxPartitions: effectiveMaxPartitions,
     }),
   });
 }

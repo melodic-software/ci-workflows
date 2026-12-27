@@ -131,11 +131,17 @@ function trySemanticClassifierClear(params: MergeRiskHoldParams): boolean {
   return false;
 }
 
-function tryOwnerReleaseClear(params: MergeRiskHoldParams): boolean {
+export function isReleasedByOwner(
+  params: Pick<MergeRiskHoldParams, "headSha" | "ownerRelease">,
+): params is typeof params & { readonly ownerRelease: OwnerReleaseVerification } {
   if (!params.ownerRelease?.valid) return false;
   const expectedSha = (params.headSha ?? "").trim().toLowerCase();
   const matchedSha = (params.ownerRelease.matchedSha ?? "").trim().toLowerCase();
-  if (!SHA40_RE.test(expectedSha) || matchedSha !== expectedSha) return false;
+  return SHA40_RE.test(expectedSha) && matchedSha === expectedSha;
+}
+
+function tryOwnerReleaseClear(params: MergeRiskHoldParams): boolean {
+  if (!isReleasedByOwner(params)) return false;
   params.advisoryReasons?.push(params.ownerRelease.reason);
   return true;
 }

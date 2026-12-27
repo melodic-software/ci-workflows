@@ -1,16 +1,33 @@
 import process from "node:process";
 
+import { MERGE_HOLD_LABELS } from "#automation-core/types";
+
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const REVIEW_TITLE_SHA_RE = /^(?:PR|Dependabot) review ([0-9a-f]{40})$/u;
 const REVIEW_TITLE_PR_RE = /^(?:PR|Dependabot) review ([1-9][0-9]*)$/u;
 const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 
+const HOLD_LABELS = new Set([
+  ...MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
+  "do-not-unblock",
+  "no-auto-unblock",
+]);
+
+function hasHoldLabel(pr) {
+  if (!Array.isArray(pr?.labels)) return false;
+  return pr.labels.some((label) => {
+    const name = typeof label === "string" ? label : label?.name;
+    return typeof name === "string" && HOLD_LABELS.has(name.trim().toLowerCase());
+  });
+}
+
 function isEligibleUnblockPullRequest(pr, { fullName, defaultBranch }) {
   return (
     pr?.state === "open" &&
     pr?.head?.repo?.full_name === fullName &&
     !pr?.draft &&
+    !hasHoldLabel(pr) &&
     (!defaultBranch || pr?.base?.ref === defaultBranch)
   );
 }
@@ -205,4 +222,54 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
     eligibility,
   });
   return emitResolvedPr(core, resolved);
+}
+
+const ALLOWED_PRIVATE_BUDGET_TIERS = new Set(["", "tier-0-ghec"]);
+
+export function evaluateUnblockGate({
+  prNumber,
+  eventName,
+  verifyProceed,
+  repoVisibility,
+  budgetTier,
+}) {
+  const normalizedPr = String(prNumber ?? "").trim();
+  const normalizedEvent = String(eventName ?? "").trim();
+  const normalizedProceed = String(verifyProceed ?? "").trim();
+  const normalizedVisibility = String(repoVisibility ?? "").trim();
+  const normalizedTier = String(budgetTier ?? "").trim();
+
+  if (!POSITIVE_INT_RE.test(normalizedPr)) {
+    return { proceed: false, prNumber: "", reason: "invalid-pr-number" };
+  }
+  const triggerOk =
+    normalizedEvent === "workflow_run" ||
+    (normalizedEvent === "workflow_dispatch" && normalizedProceed === "true");
+  if (!triggerOk) {
+    return { proceed: false, prNumber: "", reason: "unauthorized-trigger" };
+  }
+  if (
+    normalizedEvent === "workflow_run" &&
+    normalizedVisibility !== "public" &&
+    !ALLOWED_PRIVATE_BUDGET_TIERS.has(normalizedTier)
+  ) {
+    return { proceed: false, prNumber: "", reason: "budget-tier-blocked" };
+  }
+  return { proceed: true, prNumber: normalizedPr, reason: "" };
+}
+
+export async function validateUnblockGate({ core, env = process.env }) {
+  const decision = evaluateUnblockGate({
+    prNumber: env.PR_NUMBER,
+    eventName: env.EVENT_NAME,
+    verifyProceed: env.VERIFY_PROCEED,
+    repoVisibility: env.REPO_VISIBILITY,
+    budgetTier: env.BUDGET_TIER,
+  });
+  core.setOutput("enabled", String(decision.proceed));
+  core.setOutput("pr-number", decision.prNumber);
+  if (!decision.proceed) {
+    core.info(`Unblock gate skipped run (${decision.reason}).`);
+  }
+  return decision;
 }

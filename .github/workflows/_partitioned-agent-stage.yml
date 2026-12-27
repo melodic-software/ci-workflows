@@ -36,6 +36,15 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
+      CODEX_AUTH_JSON:
+        description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
+        required: false
+      OPENAI_API_KEY:
+        description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
+      GEMINI_API_KEY:
+        description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
     outputs:
       provider:
         description: Effective agent provider from the winning unit.
@@ -94,6 +103,9 @@ jobs:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   select-fallback-partitions:
     name: Select Fallback Partitions
@@ -137,6 +149,7 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
+          EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}

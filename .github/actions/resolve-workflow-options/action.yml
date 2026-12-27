@@ -39,6 +39,9 @@ outputs:
   agent-outcome:
     description: Resolved `agent-outcome` option.
     value: ${{ steps.resolve.outputs.agent-outcome }}
+  allowed-harnesses:
+    description: Resolved `allowed-harnesses` JSON array of repository-permitted harness identifiers.
+    value: ${{ steps.resolve.outputs.allowed-harnesses }}
   allowed-tools:
     description: Resolved `allowed-tools` option.
     value: ${{ steps.resolve.outputs.allowed-tools }}
@@ -66,6 +69,9 @@ outputs:
   broker-url:
     description: Resolved `broker-url` option.
     value: ${{ steps.resolve.outputs.broker-url }}
+  budget-tier:
+    description: Resolved `budget-tier` option.
+    value: ${{ steps.resolve.outputs.budget-tier }}
   capability:
     description: Resolved `capability` option.
     value: ${{ steps.resolve.outputs.capability }}
@@ -205,6 +211,9 @@ outputs:
   high-risk-files:
     description: Resolved `high-risk-files` option.
     value: ${{ steps.resolve.outputs.high-risk-files }}
+  install-playwright:
+    description: Resolved `install-playwright` option (`true` to stage Playwright Chromium before sudo removal).
+    value: ${{ steps.resolve.outputs.install-playwright }}
   investigation-branch:
     description: Resolved `investigation-branch` option.
     value: ${{ steps.resolve.outputs.investigation-branch }}
@@ -232,6 +241,9 @@ outputs:
   max-concurrent:
     description: Resolved `max-concurrent` option.
     value: ${{ steps.resolve.outputs.max-concurrent }}
+  max-partitions:
+    description: Resolved `max-partitions` option.
+    value: ${{ steps.resolve.outputs.max-partitions }}
   max-rounds:
     description: Resolved `max-rounds` option.
     value: ${{ steps.resolve.outputs.max-rounds }}
@@ -328,6 +340,15 @@ outputs:
   pr-number:
     description: Resolved `pr-number` option.
     value: ${{ steps.resolve.outputs.pr-number }}
+  pre-sandbox-command:
+    description: Resolved `pre-sandbox-command` repo-local pre-sandbox bootstrap command from trusted default-branch config.
+    value: ${{ steps.resolve.outputs.pre-sandbox-command }}
+  pre-sandbox-script-sha256:
+    description: Resolved `pre-sandbox-script-sha256` trusted default-branch SHA-256 digest of the pre-sandbox setup script.
+    value: ${{ steps.resolve.outputs.pre-sandbox-script-sha256 }}
+  pre-sandbox-trusted-ref:
+    description: Resolved `pre-sandbox-trusted-ref` default-branch commit SHA on which the pre-sandbox setup command runs.
+    value: ${{ steps.resolve.outputs.pre-sandbox-trusted-ref }}
   preamble:
     description: Resolved `preamble` option.
     value: ${{ steps.resolve.outputs.preamble }}
@@ -496,6 +517,9 @@ outputs:
   timeout-minutes:
     description: Resolved `timeout-minutes` option.
     value: ${{ steps.resolve.outputs.timeout-minutes }}
+  tool-profile:
+    description: Resolved `tool-profile` tool permission profile (`readonly-inspect` or `workspace-edit`).
+    value: ${{ steps.resolve.outputs.tool-profile }}
   tools:
     description: Resolved `tools` option.
     value: ${{ steps.resolve.outputs.tools }}

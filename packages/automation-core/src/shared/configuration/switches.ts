@@ -16,6 +16,7 @@ export interface EffectiveSwitches {
   readonly securityReviewDisabled: boolean;
   readonly anthropicProviderDisabled: boolean;
   readonly openaiProviderDisabled: boolean;
+  readonly googleProviderDisabled: boolean;
   readonly resolvedFrom: Readonly<Record<string, "canonical" | "default">>;
 }
 
@@ -60,6 +61,7 @@ export function resolveEffectiveSwitches(
     securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,
     anthropicProviderDisabled: values.get("ANTHROPIC_PROVIDER_DISABLED") ?? false,
     openaiProviderDisabled: values.get("OPENAI_PROVIDER_DISABLED") ?? false,
+    googleProviderDisabled: values.get("GOOGLE_PROVIDER_DISABLED") ?? false,
     resolvedFrom,
   };
 }

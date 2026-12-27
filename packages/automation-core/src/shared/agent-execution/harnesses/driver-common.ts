@@ -1,8 +1,40 @@
-import type { DiscloseLimitsConfig } from "#shared/kernel/index.ts";
+import {
+  type AllowedEffect,
+  type DiscloseLimitsConfig,
+  SecurityGuardError,
+} from "#shared/kernel/index.ts";
 
 import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
+import { findRunnerInstallRoot } from "./claude-code/runner-root.ts";
 import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
 import type { PrepareHarnessInput } from "./types.ts";
+
+export const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
+  "branch-push",
+  "pull-request-write",
+]);
+
+export function assertHostedRunnerOnly(harnessName: string, input: PrepareHarnessInput): void {
+  const hostEnv = input.baseEnv ?? process.env;
+  const runnerEnvironment = (hostEnv.RUNNER_ENVIRONMENT ?? "").trim();
+  if (runnerEnvironment === "github-hosted") {
+    return;
+  }
+  if (runnerEnvironment === "self-hosted") {
+    throw new SecurityGuardError(
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
+      `${harnessName} driver refuses self-hosted runners until sandboxed read-deny of runner registration files is supported`,
+    );
+  }
+  const onActions = (hostEnv.GITHUB_ACTIONS ?? process.env.GITHUB_ACTIONS) === "true";
+  const runnerRoot = input.runnerInstallRoot ?? (onActions ? findRunnerInstallRoot() : undefined);
+  if (runnerRoot !== undefined && runnerRoot.trim() !== "") {
+    throw new SecurityGuardError(
+      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
+      `${harnessName} driver refuses runner host (${runnerRoot}) until sandboxed read-deny of runner registration files is supported`,
+    );
+  }
+}
 
 export function buildStageLimits(
   input: PrepareHarnessInput,
