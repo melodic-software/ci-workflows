@@ -196,7 +196,7 @@ test("a Lua file in any folder starts the contract tests", () => {
     ["scripts/host.lua", true],
     ["LICENSE", false],
   ]) {
-    const outputs = detectChanges(file, jobFilters);
+    const outputs = { "run-url": "", ...detectChanges(file, jobFilters) };
     const needs = { "detect-changes": { outputs } };
     for (const condition of [jobs["test-contracts"].if, scopeOutputs["test-contracts"]]) {
       assert.equal(evaluate(condition, { needs }), starts, `${file}: ${condition}`);
@@ -246,7 +246,7 @@ for (const { script, group, usedFile, inQueue } of [
       ["schedule", "", true],
       ["merge_group", usedFile, inQueue],
     ]) {
-      const outputs = detectChanges(changedFile, jobFilters, eventName);
+      const outputs = { "run-url": "", ...detectChanges(changedFile, jobFilters, eventName) };
       const contexts = {
         github: { event_name: eventName },
         inputs: outputs,

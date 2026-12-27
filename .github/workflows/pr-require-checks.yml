@@ -1,4 +1,7 @@
 name: PR Require Checks
+run-name: >-
+  ${{ vars.QUEUE_REUSE_ENABLED == 'true' && github.event_name == 'pull_request'
+  && format('{0}: {1}', github.sha, github.event.pull_request.title) || '' }}
 
 on:
   pull_request:
@@ -6,7 +9,7 @@ on:
   merge_group:
     types: [checks_requested]
   schedule:
-    - cron: '23 8 * * *'
+    - cron: '23 8 * * 1'
   workflow_dispatch: {}
 
 permissions:
@@ -23,18 +26,42 @@ jobs:
     timeout-minutes: 5
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
+      run-url: ${{ steps.earlier-pass.outputs.run-url }}
       results: ${{ steps.detect.outputs.results }}
       skipped: ${{ steps.detect.outputs.skipped }}
     steps:
+      - name: Detect a pass of the same checks on the same files
+        id: earlier-pass
+        if: ${{ vars.QUEUE_REUSE_ENABLED == 'true' && github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: $/.github/actions/detect-earlier-pass
+        with:
+          live-repositories: |
+            melodic-software/standards
+          skippable-jobs: |
+            Test Contracts
+            Test Contracts / Run
+            Test Contracts / Test Composite Actions (part-1)
+            Test Contracts / Test Composite Actions (part-2)
+            Test Contracts / Test Scripts & Callers
+            Test Contracts / Install Claude Code
+            Test Contracts / Test Lua
+            PR Run Checks Go
+            PR Run Checks Go / Check Linux
+            PR Run Checks Go / Check Windows
+            PR Run Checks Go / Govulncheck
       - name: Check out
+        if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Detect relevant jobs
         id: detect
+        if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
         uses: $/.github/actions/detect-changes
         with:
           filters: |
@@ -178,11 +205,14 @@ jobs:
 
   pr-run-checks:
     name: PR Run Checks
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' }}
     permissions:
       contents: read
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
+      runner-role: BUILD
       options-json: '{"zizmor-paths":".github"}'
       filters: |
         markdown:
@@ -203,7 +233,8 @@ jobs:
 
   check-managed-files:
     name: Check Managed Files
-    if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -222,7 +253,7 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -232,7 +263,7 @@ jobs:
   pr-run-checks-go:
     name: PR Run Checks Go
     needs: detect-changes
-    if: ${{ !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
+    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/pr-run-checks-go.yml
@@ -258,6 +289,7 @@ jobs:
           results: ${{ toJSON(needs) }}
           options-json: |
             {
+              "earlier-pass-job": "detect-changes",
               "scope-job": "detect-changes",
               "scope-outputs": {
                 "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}",

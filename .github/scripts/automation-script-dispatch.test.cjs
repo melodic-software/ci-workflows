@@ -126,7 +126,9 @@ test("the embedded-script check runs on the pinned Node when an older one comes 
     "test-contracts"
   ];
   const outputs = runShellSteps(
-    steps.filter((step) => /ensure-node\.sh|verify-actionlint-shellcheck\.ts/u.test(step.run)),
+    flattenSteps(steps).filter((step) =>
+      /ensure-node\.sh|verify-actionlint-shellcheck\.ts/u.test(step.run ?? ""),
+    ),
     {},
   );
   assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);

@@ -53,7 +53,10 @@ const COMMANDS_THAT_RUN_TESTS = [
 ];
 
 function selectedByCommand(command, { rootDir, directory, scripts }) {
-  const npm = /^npm (?:--prefix (?<prefix>\S+) )?(?:run )?(?<name>[\w:]+)$/u.exec(command);
+  const npm =
+    /^npm (?:--prefix (?<prefix>\S+) )?(?:run )?(?<name>[\w:]+)(?: -- --test-shard=\$\{\{ matrix\.test-shard \}\})?$/u.exec(
+      command,
+    );
   if (npm) {
     const { prefix, name } = npm.groups;
     const nextScripts = prefix ? readScripts(prefix) : scripts;
