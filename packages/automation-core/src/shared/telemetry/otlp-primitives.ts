@@ -16,7 +16,7 @@ import { parseTraceparent } from "./trace-context.ts";
 
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 export const SECRET_LIKE_PATTERN =
-  /^(?:(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-fA-F]{40}$|[0-9a-fA-F]{64}$)/u;
+  /^(?:(?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-fA-F]{40}$|[0-9a-fA-F]{64}$)/u;
 
 export function sanitizeCredentialName(raw: unknown): string {
   if (typeof raw !== "string") {

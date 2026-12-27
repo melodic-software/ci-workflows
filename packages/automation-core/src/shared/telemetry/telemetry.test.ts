@@ -502,6 +502,8 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
     false,
   );
   for (const secretLike of [
+    "bEaReR secret-example",
+    "bAsIc c2VjcmV0",
     "glpat-abc123",
     "npm_secret",
     "hf_secret",
