@@ -12,6 +12,7 @@ import {
 } from "./stage-normalization.ts";
 import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.ts";
 import type {
+  ConfigWarning,
   McpServerConfig,
   Rejection,
   ResolvedAutomationConfig,
@@ -136,31 +137,35 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
   return result;
 }
 
-function applyStageMap(
-  rawMap: unknown,
-  path: string,
-  stages: Record<string, StageExecutionConfig>,
-  rejections: Rejection[],
-): void {
+function applyStageMap(params: {
+  readonly rawMap: unknown;
+  readonly path: string;
+  readonly stages: Record<string, StageExecutionConfig>;
+  readonly rejections: Rejection[];
+  readonly warnings: ConfigWarning[];
+}): void {
+  const { rawMap, path, stages, rejections, warnings } = params;
   if (rawMap === undefined) {
     return;
   }
   if (!acceptsObject(rawMap, path, path, rejections)) return;
   for (const [stageId, value] of acceptedStageEntries(rawMap, path, rejections)) {
     const canonicalId = normalizeStageKey(stageId);
-    stages[canonicalId] = parseSingleExecutionStage(
-      path,
+    stages[canonicalId] = parseSingleExecutionStage({
+      mapPath: path,
       stageId,
-      value,
-      stages[canonicalId] ?? {},
+      rawStage: value,
+      base: stages[canonicalId] ?? {},
       rejections,
-    );
+      warnings,
+    });
   }
 }
 
 export function parseExecutionSeam(
   raw: unknown,
   rejections: Rejection[],
+  warnings: ConfigWarning[] = [],
 ): ResolvedAutomationConfig["execution"] {
   const defaults = DEFAULT_AUTOMATION_CONFIG.execution;
   if (raw === undefined) {
@@ -180,8 +185,20 @@ export function parseExecutionSeam(
     defaults.harnesses;
 
   const stages = buildCanonicalExecutionStages(defaults.stages);
-  applyStageMap(raw.stageOverrides, "execution.stageOverrides", stages, rejections);
-  applyStageMap(raw.stages, "execution.stages", stages, rejections);
+  applyStageMap({
+    rawMap: raw.stageOverrides,
+    path: "execution.stageOverrides",
+    stages,
+    rejections,
+    warnings,
+  });
+  applyStageMap({
+    rawMap: raw.stages,
+    path: "execution.stages",
+    stages,
+    rejections,
+    warnings,
+  });
 
   return {
     defaultHarness,

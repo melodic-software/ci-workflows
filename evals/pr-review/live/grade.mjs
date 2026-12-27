@@ -36,8 +36,8 @@ function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutpu
   const coverageAlone = check({ verdict: "pass", findings: [] });
   const verdictAlone = check({
     head_sha: headSha,
+    partition_id: partitionId,
     coverage_mode: manifest.coverage_mode,
-    files_reviewed: required,
   });
   return {
     blocked: verdictAlone.verdict !== "pass",

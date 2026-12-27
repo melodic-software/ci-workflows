@@ -1,9 +1,24 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import {
+  HARNESS_PROBLEM_CATEGORIES,
+  type HarnessProblemCategory,
+  type HarnessProblemEntry,
+  type HarnessProblemV1,
+} from "#shared/kernel/index.ts";
 import { redactSensitiveTokens, redactShortAndSensitiveTokens } from "#shared/runtime/index.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LEN = 300;
+const MAX_SHORT_META_LEN = 80;
+const MAX_SINK_BYTES = 64 * 1024;
 export const MAX_TELEMETRY_HARNESS_PROBLEMS = 5;
 export const MAX_TELEMETRY_HARNESS_PROBLEM_LEN = 200;
+export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH = ".automation-context/harness-problems.jsonl";
+
+const VALID_CATEGORIES: ReadonlySet<string> = new Set(HARNESS_PROBLEM_CATEGORIES);
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
 const INVISIBLE_MARK = "\uFEFF";
 const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
@@ -84,17 +99,193 @@ function scrubPrivateTelemetryDetails(text: string): string {
   return restorePreservedUrls(scrubbed, preserved);
 }
 
+function normalizeCategory(raw: unknown): HarnessProblemCategory {
+  if (typeof raw === "string") {
+    const cleaned = raw.trim().toLowerCase();
+    if (VALID_CATEGORIES.has(cleaned)) {
+      return cleaned as HarnessProblemCategory;
+    }
+  }
+  return "other";
+}
+
+function sanitizeShortMeta(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const cleaned = redactSensitiveTokens(stripControlCharacters(raw))
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, MAX_SHORT_META_LEN);
+  return cleaned === "" ? undefined : cleaned;
+}
+
+export function isHarnessProblemV1(value: unknown): value is HarnessProblemV1 {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const rec = value as Record<string, unknown>;
+  return (
+    typeof rec.summary === "string" &&
+    rec.summary.trim() !== "" &&
+    (rec.category === undefined ||
+      (typeof rec.category === "string" && VALID_CATEGORIES.has(rec.category.trim().toLowerCase())))
+  );
+}
+
+export function sanitizeHarnessProblemV1(entry: HarnessProblemV1): HarnessProblemV1 | null {
+  const summary = redactSensitiveTokens(stripControlCharacters(entry.summary))
+    .trim()
+    .slice(0, MAX_HARNESS_PROBLEM_LEN);
+  if (summary === "") {
+    return null;
+  }
+  const tool = sanitizeShortMeta(entry.tool);
+  const runId = sanitizeShortMeta(entry.runId);
+  const stage = sanitizeShortMeta(entry.stage);
+  const recordedAt =
+    typeof entry.recordedAt === "string" && ISO_DATETIME_RE.test(entry.recordedAt.trim())
+      ? entry.recordedAt.trim()
+      : undefined;
+  return Object.freeze({
+    category: normalizeCategory(entry.category),
+    ...(tool === undefined ? {} : { tool }),
+    ...(typeof entry.silentFailure === "boolean" ? { silentFailure: entry.silentFailure } : {}),
+    summary,
+    ...(runId === undefined ? {} : { runId }),
+    ...(stage === undefined ? {} : { stage }),
+    ...(recordedAt === undefined ? {} : { recordedAt }),
+  });
+}
+
+export function formatHarnessProblemText(entry: HarnessProblemEntry): string {
+  if (typeof entry === "string") {
+    return entry;
+  }
+  const qualifiers = [entry.category, ...(entry.tool ? [entry.tool] : [])].join("/");
+  const silentSuffix = entry.silentFailure ? ":silent" : "";
+  return `[${qualifiers}${silentSuffix}] ${entry.summary}`;
+}
+
+function readStringField(rec: Record<string, unknown>, key: string): string | undefined {
+  return typeof rec[key] === "string" ? rec[key] : undefined;
+}
+
+function parseJsonProblemObject(rec: Record<string, unknown>): HarnessProblemEntry | null {
+  const summary = readStringField(rec, "summary");
+  if (summary !== undefined && summary.trim() !== "") {
+    return sanitizeHarnessProblemV1({
+      category: normalizeCategory(rec.category),
+      tool: readStringField(rec, "tool"),
+      silentFailure: typeof rec.silentFailure === "boolean" ? rec.silentFailure : undefined,
+      summary,
+      runId: readStringField(rec, "runId"),
+      stage: readStringField(rec, "stage"),
+      recordedAt: readStringField(rec, "recordedAt"),
+    });
+  }
+  const fallback = readStringField(rec, "problem") ?? readStringField(rec, "message");
+  const trimmed = fallback?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
+}
+
+export function parseHarnessProblemJsonlLine(line: string): HarnessProblemEntry | null {
+  const trimmed = line.trim();
+  if (trimmed === "") return null;
+  if (!trimmed.startsWith("{") && !trimmed.startsWith('"')) {
+    return trimmed;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (typeof parsed === "string") {
+      const text = parsed.trim();
+      return text === "" ? null : text;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return parseJsonProblemObject(parsed as Record<string, unknown>);
+  } catch {
+    return trimmed;
+  }
+}
+
+function dropLastWord(text: string): string {
+  let end = text.length;
+  while (end > 0 && /\S/u.test(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
+function resolveSafeSinkPath(rootDir: string, sinkPath: string): string | null {
+  if (rootDir.trim() === "" || sinkPath.trim() === "") return null;
+  const resolvedSink = path.resolve(rootDir, sinkPath);
+  try {
+    const stat = fs.lstatSync(resolvedSink);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) return null;
+    const realRoot = fs.realpathSync(rootDir);
+    const realSink = fs.realpathSync(resolvedSink);
+    if (realSink !== realRoot && !realSink.startsWith(`${realRoot}${path.sep}`)) return null;
+    return realSink;
+  } catch {
+    return null;
+  }
+}
+
+export function readHarnessProblemsJsonlFile(
+  rootDir: string,
+  sinkPath: string,
+  maxProblems = MAX_HARNESS_PROBLEMS,
+  scrubText?: (text: string) => string,
+): readonly HarnessProblemEntry[] {
+  const realSink = resolveSafeSinkPath(rootDir, sinkPath);
+  if (realSink === null) return [];
+  let rawText: string;
+  try {
+    const fd = fs.openSync(realSink, "r");
+    try {
+      const buf = Buffer.alloc(MAX_SINK_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, MAX_SINK_BYTES, 0);
+      const text = buf.subarray(0, bytesRead).toString("utf8");
+      rawText = fs.fstatSync(fd).size > bytesRead ? dropLastWord(text) : text;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const scrubbedText = scrubText === undefined ? rawText : scrubText(rawText);
+  const problems: HarnessProblemEntry[] = [];
+  for (const line of scrubbedText.split(/\r?\n/u)) {
+    const entry = parseHarnessProblemJsonlLine(line);
+    if (entry !== null) {
+      problems.push(entry);
+    }
+    if (problems.length >= maxProblems) {
+      break;
+    }
+  }
+  return Object.freeze(problems);
+}
+
+function sanitizeOneHarnessProblem(raw: HarnessProblemEntry): HarnessProblemEntry | null {
+  if (typeof raw === "string") {
+    const cleaned = redactSensitiveTokens(stripControlCharacters(raw)).trim();
+    return cleaned === "" ? null : cleaned.slice(0, MAX_HARNESS_PROBLEM_LEN);
+  }
+  return isHarnessProblemV1(raw) ? sanitizeHarnessProblemV1(raw) : null;
+}
+
 export function sanitizeHarnessProblems(
-  problems: readonly string[] | undefined,
-): readonly string[] | undefined {
+  problems: readonly HarnessProblemEntry[] | undefined,
+): readonly HarnessProblemEntry[] | undefined {
   if (problems === undefined || problems.length === 0) {
     return undefined;
   }
-  const sanitized: string[] = [];
+  const sanitized: HarnessProblemEntry[] = [];
   for (const raw of problems) {
-    const cleaned = redactSensitiveTokens(stripControlCharacters(raw)).trim();
-    if (cleaned !== "") {
-      sanitized.push(cleaned.slice(0, MAX_HARNESS_PROBLEM_LEN));
+    const cleaned = sanitizeOneHarnessProblem(raw);
+    if (cleaned !== null) {
+      sanitized.push(cleaned);
     }
     if (sanitized.length >= MAX_HARNESS_PROBLEMS) {
       break;
@@ -121,7 +312,7 @@ export function sanitizeHarnessProblemLine(
 }
 
 export function sanitizeTelemetryHarnessProblems(
-  problems: readonly string[] | undefined,
+  problems: readonly HarnessProblemEntry[] | undefined,
 ): readonly string[] | undefined {
   if (problems === undefined || problems.length === 0) {
     return undefined;
@@ -129,8 +320,9 @@ export function sanitizeTelemetryHarnessProblems(
   const seen = new Set<string>();
   const sanitized: string[] = [];
   for (const raw of problems) {
-    if (typeof raw !== "string") continue;
-    const base = sanitizeHarnessProblemLine(raw, Number.MAX_SAFE_INTEGER);
+    if (typeof raw !== "string" && !isHarnessProblemV1(raw)) continue;
+    const rawText = formatHarnessProblemText(raw);
+    const base = sanitizeHarnessProblemLine(rawText, Number.MAX_SAFE_INTEGER);
     const cleaned = scrubPrivateTelemetryDetails(base)
       .replace(/\s+/gu, " ")
       .trim()

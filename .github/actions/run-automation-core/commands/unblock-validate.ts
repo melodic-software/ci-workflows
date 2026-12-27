@@ -4,6 +4,7 @@ import process from "node:process";
 import {
   type AnnotatedReviewThread,
   evaluateAutoResolvableThreads,
+  normalizeEmDashes,
   sanitizeMultilineText,
   TRUSTED_AUTOMATION_BOT_LOGINS,
   validateResolvedThreads,
@@ -105,8 +106,9 @@ function normalizeRequestedThreadEntries(rawList: unknown): readonly ThreadReply
         entries.push({
           id,
           reply:
-            sanitizeMultilineText(String(rec.reply ?? ""), MAX_THREAD_REPLY_CHARS).trim() ||
-            DEFAULT_THREAD_REPLY,
+            normalizeEmDashes(
+              sanitizeMultilineText(String(rec.reply ?? ""), MAX_THREAD_REPLY_CHARS).trim(),
+            ) || DEFAULT_THREAD_REPLY,
         });
       }
     }
@@ -165,7 +167,7 @@ function validateThreadOutputAgainstContext(params: {
   if (!params.hasPatch && Array.isArray(changedFiles) && changedFiles.length > 0) {
     return skippedValidation("changes-without-patch");
   }
-  if (!isExplicitTrue(params.outputObj.verification_passed)) {
+  if (params.hasPatch && !isExplicitTrue(params.outputObj.verification_passed)) {
     return skippedValidation("verification-not-passed");
   }
   const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);

@@ -3,13 +3,13 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./index.ts";
 
-test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push cleanup, opt-in spec-verify, and omits zero-LLM telemetry-analysis", () => {
+test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push cleanup, opt-in spec-verify, and omits zero-LLM telemetry-analysis", () => {
   assert.deepEqual(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalateOn, [
     "deterministic-failure",
   ]);
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort, "xhigh");
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
-  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, true);
+  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, false);
   assert.deepEqual(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn, [
     "deterministic-failure",
   ]);
@@ -24,6 +24,9 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
   assert.equal(DEFAULT_STAGE_ROUTING["work-triage"]?.maxTurns, 25);
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["security-review"]?.maxTurns, 40);
+  assert.equal(DEFAULT_STAGE_ROUTING["merge-risk-classifier"]?.maxTurns, 20);
+  assert.equal(DEFAULT_STAGE_ROUTING["mutation-testing"]?.maxTurns, 30);
+  assert.equal(DEFAULT_STAGE_ROUTING.exploration?.maxTurns, 40);
   assert.equal(DEFAULT_STAGE_ROUTING["code-simplification"]?.maxTurns, 45);
   assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.enabled, false);

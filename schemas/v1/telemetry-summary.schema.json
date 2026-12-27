@@ -108,6 +108,9 @@
     "semanticClassifierCalibration": {
       "$ref": "#/$defs/semanticClassifierCalibration"
     },
+    "harnessProblems": {
+      "$ref": "#/$defs/harnessProblemsSummary"
+    },
     "stages": {
       "type": "array",
       "items": { "$ref": "#/$defs/stageKpi" }
@@ -165,7 +168,8 @@
         "quotaStops": { "type": "integer", "minimum": 0 },
         "authStops": { "type": "integer", "minimum": 0 },
         "maxTurnsStops": { "type": "integer", "minimum": 0 },
-        "timeoutStops": { "type": "integer", "minimum": 0 }
+        "timeoutStops": { "type": "integer", "minimum": 0 },
+        "harnessProblemsCount": { "type": "integer", "minimum": 0 }
       }
     },
     "remediationRecommendation": {
@@ -369,6 +373,35 @@
         "byAxis": {
           "type": "array",
           "items": { "$ref": "#/$defs/semanticClassifierAxisCalibration" }
+        }
+      }
+    },
+    "harnessProblemGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "stageId", "summary", "count"],
+      "properties": {
+        "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{12,64}$" },
+        "stageId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "harnessProblemsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalCount", "affectedRuns", "byStage", "topProblems"],
+      "properties": {
+        "totalCount": { "type": "integer", "minimum": 0 },
+        "affectedRuns": { "type": "integer", "minimum": 0 },
+        "byStage": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "topProblems": {
+          "type": "array",
+          "maxItems": 25,
+          "items": { "$ref": "#/$defs/harnessProblemGroup" }
         }
       }
     }

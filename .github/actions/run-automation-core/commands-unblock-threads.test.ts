@@ -64,23 +64,45 @@ for (const status of ["fixed", "no-changes"]) {
   });
 }
 
-for (const [name, output, skipped] of [
+for (const [name, output, hasPatch, skipped] of [
   [
-    "verification did not pass",
+    "verification did not pass on a patch-bearing unblock",
     { status: "fixed", verification_passed: false },
+    true,
     "verification-not-passed",
   ],
-  ["the agent asks for a person", { status: "needs-human" }, "needs-human"],
-  ["the agent asks for an interactive session", { status: "needs-session" }, "needs-session"],
+  ["the agent asks for a person", { status: "needs-human" }, false, "needs-human"],
+  [
+    "the agent asks for an interactive session",
+    { status: "needs-session" },
+    false,
+    "needs-session",
+  ],
 ] as const) {
   test(`validate-resolved-threads accepts nothing when ${name}`, async () => {
-    assert.deepEqual(await validate({ ...output, resolved_threads: listed }), {
+    assert.deepEqual(await validate({ ...output, resolved_threads: listed }, hasPatch), {
       accepted: [],
       rejected: "0",
       skipped,
     });
   });
 }
+
+test("validate-resolved-threads exempts thread-only unblocks (hasPatch=false) from verification_passed and normalizes em-dashes", async () => {
+  const result = await validate(
+    {
+      status: "no-changes",
+      verification_passed: false,
+      resolved_threads: [{ id: "bot-1", reply: "Already handled \u2014 see src/a.ts" }],
+    },
+    false,
+  );
+  assert.deepEqual(result, {
+    accepted: [{ id: "bot-1", reply: "Already handled - see src/a.ts" }],
+    rejected: "0",
+    skipped: "",
+  });
+});
 
 for (const [hasPatch, accepted, skipped] of [
   [true, listed, ""],

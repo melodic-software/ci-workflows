@@ -2,6 +2,7 @@ import { hasBlockingFinding } from "./semantic-classifier-routing.ts";
 import type {
   CoverageMode,
   IndexedPartitionContract,
+  PartitionReviewPayload,
   PartitionValidationResult,
   PartitionVerdictEntry,
   ReviewFindingRecord,
@@ -45,16 +46,34 @@ function failPartition(reason: string): PartitionValidationResult {
   });
 }
 
-function unreviewedRequiredFiles(
-  required: readonly string[] | undefined,
-  filesReviewed: unknown,
-): readonly string[] {
-  const reviewed = new Set(
-    Array.isArray(filesReviewed) ? filesReviewed.map(normalizeReviewedPath) : [],
-  );
-  return (required ?? [])
-    .map(normalizeReviewedPath)
-    .filter((file) => Boolean(file) && !reviewed.has(file));
+function checkPartitionBinding(
+  data: PartitionReviewPayload,
+  partitionLabel: string,
+  expectedHeadSha: string,
+  expectedCoverageMode: string,
+  expectedPartitionId: string,
+): PartitionValidationResult | null {
+  if (data.head_sha !== expectedHeadSha) {
+    return failPartition(
+      `${partitionLabel}: head_sha mismatch (${String(data.head_sha)} != ${expectedHeadSha})`,
+    );
+  }
+  if (data.coverage_mode !== expectedCoverageMode) {
+    return failPartition(
+      `${partitionLabel}: coverage_mode mismatch (${String(data.coverage_mode)} != ${expectedCoverageMode})`,
+    );
+  }
+  if (typeof data.partition_id !== "string" || data.partition_id.trim() === "") {
+    return failPartition(
+      `${partitionLabel}: missing partition_id (expected ${expectedPartitionId})`,
+    );
+  }
+  if (data.partition_id.trim() !== expectedPartitionId) {
+    return failPartition(
+      `${partitionLabel}: partition_id mismatch (${data.partition_id.trim()} != ${expectedPartitionId})`,
+    );
+  }
+  return null;
 }
 
 export function validatePartitionReviewOutput({
@@ -71,23 +90,14 @@ export function validatePartitionReviewOutput({
     );
   }
   const data = entry.data;
-  if (data.head_sha !== headSha) {
-    return failPartition(
-      `${partitionLabel}: head_sha mismatch (${String(data.head_sha)} != ${headSha})`,
-    );
-  }
-  if (data.coverage_mode !== expectedCoverageMode) {
-    return failPartition(
-      `${partitionLabel}: coverage_mode mismatch (${String(data.coverage_mode)} != ${expectedCoverageMode})`,
-    );
-  }
-
-  const missing = unreviewedRequiredFiles(partition.requiredFilesReviewed, data.files_reviewed);
-  if (missing.length > 0) {
-    return failPartition(
-      `${partitionLabel}: files_reviewed omitted ${missing.length} required file(s) (${missing.slice(0, 3).join(", ")})`,
-    );
-  }
+  const bindingFailure = checkPartitionBinding(
+    data,
+    partitionLabel,
+    headSha,
+    expectedCoverageMode,
+    partition.partitionId,
+  );
+  if (bindingFailure !== null) return bindingFailure;
 
   const verdict = String(data.verdict ?? "");
   const findings = Object.freeze(Array.isArray(data.findings) ? data.findings : []);

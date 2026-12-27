@@ -20,7 +20,8 @@ export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFEC
 export { KEBAB_CASE_PATTERN };
 export const OUTPUT_SCHEMA_PATTERN =
   /^(?:packages\/automation-core\/src\/capabilities\/[a-z0-9-]+|schemas\/v1)\/[a-z0-9][a-z0-9._/-]*\.json$/u;
-export const MAX_HARD_BYTES = 3072;
+export const SOFT_BUDGET_BYTES = 3072;
+export const MAX_HARD_BYTES = 16384;
 export const MIN_BUDGET_BYTES = 256;
 export const MAX_README_BYTES = 5120;
 
@@ -35,6 +36,7 @@ export interface ValidatePromptsResult {
   readonly ok: boolean;
   readonly checked: number;
   readonly errors: readonly string[];
+  readonly warnings: readonly string[];
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -99,6 +101,7 @@ function validateManifestFields(
   stem: string,
   repoRoot: string,
   errors: string[],
+  warnings: string[],
 ): number {
   if (manifest.schemaVersion !== 1) {
     errors.push(`${stem}.manifest.json: schemaVersion must be 1`);
@@ -135,7 +138,12 @@ function validateManifestFields(
     errors.push(
       `${stem}.manifest.json: maxBytes must be an integer between ${MIN_BUDGET_BYTES} and ${MAX_HARD_BYTES}`,
     );
-    return MAX_HARD_BYTES;
+    return SOFT_BUDGET_BYTES;
+  }
+  if (maxBytes > SOFT_BUDGET_BYTES) {
+    warnings.push(
+      `${stem}.manifest.json: maxBytes (${maxBytes}) exceeds soft ${SOFT_BUDGET_BYTES}-byte target`,
+    );
   }
   return maxBytes;
 }
@@ -160,19 +168,27 @@ function collectPromptDirs(rootDir: string): string[] {
   return dirs;
 }
 
+interface ValidatePromptFileInput {
+  readonly mdPath: string;
+  readonly entryName: string;
+  readonly budgetBytes: number;
+  readonly sections: unknown;
+}
+
 function validatePromptFile(
-  mdPath: string,
-  entryName: string,
-  budgetBytes: number,
-  sections: unknown,
+  input: ValidatePromptFileInput,
   errors: string[],
+  warnings: string[],
 ): void {
+  const { mdPath, entryName, budgetBytes, sections } = input;
   const size = statSync(mdPath).size;
   if (size === 0) {
     errors.push(`${entryName}: prompt file is empty`);
   }
-  if (size > budgetBytes) {
-    errors.push(`${entryName}: ${size} bytes exceeds budget of ${budgetBytes} bytes`);
+  if (size > MAX_HARD_BYTES) {
+    errors.push(`${entryName}: ${size} bytes exceeds hard cap of ${MAX_HARD_BYTES} bytes`);
+  } else if (size > budgetBytes) {
+    warnings.push(`${entryName}: ${size} bytes exceeds soft budget of ${budgetBytes} bytes`);
   }
   const mdText = readFileSync(mdPath, "utf8");
   if (stripBiDiControlChars(mdText) !== mdText) {
@@ -185,7 +201,12 @@ function validatePromptFile(
   }
 }
 
-function validateCapabilityDir(dir: string, repoRoot: string, errors: string[]): number {
+function validateCapabilityDir(
+  dir: string,
+  repoRoot: string,
+  errors: string[],
+  warnings: string[],
+): number {
   const readmePath = path.join(dir, "README.md");
   if (existsSync(readmePath)) {
     const readmeSize = statSync(readmePath).size;
@@ -224,8 +245,12 @@ function validateCapabilityDir(dir: string, repoRoot: string, errors: string[]):
       continue;
     }
 
-    const cap = validateManifestFields(rawManifest, stem, repoRoot, errors);
-    validatePromptFile(mdPath, entry.name, cap, rawManifest.sections, errors);
+    const cap = validateManifestFields(rawManifest, stem, repoRoot, errors, warnings);
+    validatePromptFile(
+      { mdPath, entryName: entry.name, budgetBytes: cap, sections: rawManifest.sections },
+      errors,
+      warnings,
+    );
   }
   return entries.length;
 }
@@ -235,20 +260,24 @@ export function validatePrompts({
   promptsDir = path.join(repoRoot, "packages", "automation-core", "src", "capabilities"),
 }: ValidatePromptsOptions): ValidatePromptsResult {
   const errors: string[] = [];
+  const warnings: string[] = [];
   const targetDirs = collectPromptDirs(promptsDir);
 
   let checked = 0;
   for (const dir of targetDirs) {
-    checked += validateCapabilityDir(dir, repoRoot, errors);
+    checked += validateCapabilityDir(dir, repoRoot, errors, warnings);
   }
-  return { ok: errors.length === 0, checked, errors };
+  return { ok: errors.length === 0, checked, errors, warnings };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
   const result = validatePrompts({ repoRoot });
+  for (const warning of result.warnings) {
+    process.stderr.write(`prompt-validation warning: ${warning}\n`);
+  }
   if (result.ok) {
-    process.stdout.write(`prompt-validation: ${result.checked} prompt(s) valid under budget.\n`);
+    process.stdout.write(`prompt-validation: ${result.checked} prompt(s) valid.\n`);
   } else {
     for (const errMsg of result.errors) {
       process.stderr.write(`prompt-validation: ${errMsg}\n`);

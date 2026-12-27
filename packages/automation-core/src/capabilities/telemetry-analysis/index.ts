@@ -29,10 +29,13 @@ export {
   renderTelemetrySummaryReport,
 } from "./telemetry-report.ts";
 export {
+  aggregateHarnessProblems,
   type BuildTelemetrySummaryInput,
   buildTelemetrySummaryV1,
   classifyTelemetryRemediation,
   computePerStageKpis,
+  type TelemetryHarnessProblemGroup,
+  type TelemetryHarnessProblemsSummary,
   type TelemetryRemediationRecommendation,
   type TelemetrySampleExtended,
   type TelemetryStageKpi,

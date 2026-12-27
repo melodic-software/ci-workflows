@@ -152,6 +152,13 @@ export function resolveStageRuntimeSettings(params: {
       params.payload,
     ),
     maxTurns: params.stageExec?.maxTurns ?? params.defaults?.maxTurns ?? 25,
+    timeoutMinutes: params.stageExec?.timeoutMinutes ?? params.defaults?.timeoutMinutes,
+    modelLevel: resolveModelLevelForAdapter(
+      params.stageExec?.profile?.capabilityTier ??
+        params.defaults?.profile?.capabilityTier ??
+        "balanced",
+      params.defaults?.profile?.capabilityTier ?? "balanced",
+    ),
     prompt: params.stageExec?.prompt ?? params.defaults?.prompt ?? "",
     prePushSimplify:
       params.stageExec?.prePushSimplify ??
@@ -182,6 +189,8 @@ export function buildResolvedConfigOutputs(params: {
   readonly escalationEffort: string;
   readonly escalateOn: readonly string[];
   readonly maxTurns: number;
+  readonly timeoutMinutes?: number | undefined;
+  readonly modelLevel?: string | undefined;
   readonly prompt: string;
   readonly incrementalConfig: unknown;
   readonly prePushSimplify: boolean;
@@ -205,6 +214,8 @@ export function buildResolvedConfigOutputs(params: {
     escalationEffort: params.escalationEffort,
     escalateOn: params.escalateOn,
     maxTurns: params.maxTurns,
+    ...(params.timeoutMinutes === undefined ? {} : { timeoutMinutes: params.timeoutMinutes }),
+    ...(params.modelLevel === undefined ? {} : { modelLevel: params.modelLevel }),
     prompt: params.prompt,
     incremental: params.incrementalConfig,
     ...(params.nestedClassifier === undefined
@@ -231,6 +242,8 @@ export function buildResolvedConfigOutputs(params: {
     "escalation-effort": params.escalationEffort,
     "escalate-on": JSON.stringify(params.escalateOn),
     "max-turns": String(params.maxTurns),
+    "timeout-minutes": params.timeoutMinutes === undefined ? "" : String(params.timeoutMinutes),
+    "model-level": params.modelLevel ?? "",
     prompt: params.prompt,
     "incremental-config": JSON.stringify(params.incrementalConfig),
     "stage-config": JSON.stringify(resolvedStageConfig),

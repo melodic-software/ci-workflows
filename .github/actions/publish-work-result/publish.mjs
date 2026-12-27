@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
+
 import {
   buildCheckpointComment,
   buildFailureComment,
@@ -68,17 +70,27 @@ async function recordWorkFailure({
   let transition = null;
 
   if (failureClass === "max-turns") {
-    targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
-    transition = await safeTransitionWorkStatus({
-      github: issueClient,
-      context,
-      core,
-      issueNumber,
-      targetOptionName: targetWorkStatus,
-    });
-    status = "needs-spec";
-    summary = `Work implementation exceeded maxTurns (attempt ${attempt}); split issue into smaller work items.`;
-    issueAction = escalationAction(transition, targetWorkStatus);
+    const canResumeCheckpoint =
+      Boolean(env.IS_CHECKPOINT === "true" && env.PUSHED === "true") &&
+      attempt < INFRA_ESCALATION_ATTEMPT_THRESHOLD;
+    if (canResumeCheckpoint) {
+      nextAfter = new Date(nowMs + INFRA_FIRST_COOLDOWN_MS).toISOString();
+      status = "failed";
+      summary = `Work implementation hit maxTurns with a saved WIP checkpoint (attempt ${attempt}); retrying from checkpoint after ${nextAfter}.`;
+      issueAction = "recorded-checkpoint-continuation";
+    } else {
+      targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
+      transition = await safeTransitionWorkStatus({
+        github: issueClient,
+        context,
+        core,
+        issueNumber,
+        targetOptionName: targetWorkStatus,
+      });
+      status = "needs-spec";
+      summary = `Work implementation exhausted maxTurns budget (attempt ${attempt}); audit turn cap or split issue into smaller work items.`;
+      issueAction = escalationAction(transition, targetWorkStatus);
+    }
   } else if (failureClass === "rate-limit") {
     nextAfter = new Date(nowMs + RATE_LIMIT_COOLDOWN_MS).toISOString();
     status = "rate-limited";
@@ -149,6 +161,8 @@ function resolvePublishEnv(rawEnv) {
     ["patch-kind", "PATCH_KIND"],
     ["patch-artifact", "PATCH_ARTIFACT"],
     ["wip-branch-sha", "WIP_BRANCH_SHA"],
+    ["harness-problems", "HARNESS_PROBLEMS"],
+    ["harness-problems-json", "HARNESS_PROBLEMS_JSON"],
   ];
   for (const [optKey, envKey] of map) {
     if (
@@ -197,11 +211,10 @@ export async function publishWork({
   const issueClient = issueGithub || github;
 
   let status = "skipped";
-  let tddVerified = "false";
-  let tidyDiff = "false";
   let prNumber = "";
   let summary = "No work executed";
   let issueAction = "none";
+  let harnessProblems = [];
 
   const issueRaw = String(env.SELECTED_ISSUE || "").trim();
   const parsedIssue = Number.parseInt(issueRaw, 10);
@@ -217,9 +230,11 @@ export async function publishWork({
   if (hasArtifact && !pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure") {
     const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
     status = normalizeWorkStatus(data.status);
-    const tdd = data.tdd_proof || {};
-    tddVerified = String(!tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix));
-    tidyDiff = String(Boolean(data.tidy_diff_applied));
+    if (Array.isArray(data.harness_problems)) {
+      harnessProblems = data.harness_problems.filter(
+        (p) => typeof p === "string" && p.trim() !== "",
+      );
+    }
     const rawSummary = String(data.summary || "").trim();
     summary = rawSummary;
     const escalationReason = String(data.escalation_reason || "").trim();
@@ -343,7 +358,7 @@ export async function publishWork({
       issueClient,
       context,
       core,
-      env,
+      env: { ...env, IS_CHECKPOINT: String(isCheckpoint) },
       issueNumber,
       failureClass,
       nowMs: now(),
@@ -362,10 +377,31 @@ export async function publishWork({
     issueAction = recorded.issueAction;
   }
 
+  const upstreamList = [];
+  if (env.HARNESS_PROBLEMS_JSON) {
+    try {
+      const parsed = JSON.parse(env.HARNESS_PROBLEMS_JSON);
+      if (Array.isArray(parsed)) {
+        upstreamList.push(...parsed);
+      }
+    } catch {}
+  }
+  const mergedSanitized =
+    sanitizeTelemetryHarnessProblems([...upstreamList, ...harnessProblems]) ?? [];
+  const dedupedProblems = [...new Set(mergedSanitized)];
+  const parsedUpstreamCount = Number.parseInt(String(env.HARNESS_PROBLEMS ?? ""), 10);
+  const effectiveProblemsCount = Math.max(
+    dedupedProblems.length,
+    Number.isFinite(parsedUpstreamCount) && parsedUpstreamCount > 0 ? parsedUpstreamCount : 0,
+  );
+  harnessProblems = dedupedProblems;
+  const harnessProblemsJson =
+    dedupedProblems.length === 0 ? "" : JSON.stringify(dedupedProblems.slice(0, 5));
+
   core.setOutput("work-status", status);
   core.setOutput("pr-number", prNumber);
-  core.setOutput("tdd-verified", tddVerified);
-  core.setOutput("tidy-diff-applied", tidyDiff);
+  core.setOutput("harness-problems", String(effectiveProblemsCount));
+  core.setOutput("harness-problems-json", harnessProblemsJson);
 
   if (env.SUMMARY_PAYLOAD) {
     fs.writeFileSync(
@@ -384,15 +420,14 @@ export async function publishWork({
           slot: env.SLOT_ID || "none",
           workStatus: status,
           pr: prNumber ? `#${prNumber}` : "none",
-          tddVerified: tddVerified === "true",
-          prePushTidyDiff: tidyDiff === "true",
+          harnessProblems: harnessProblems.length,
         },
       }),
       "utf8",
     );
   }
 
-  return { status, prNumber, tddVerified, tidyDiff, summary, issueAction };
+  return { status, prNumber, summary, issueAction, harnessProblems };
 }
 
 export async function publishWorkFromAction({

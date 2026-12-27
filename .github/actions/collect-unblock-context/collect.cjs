@@ -226,11 +226,14 @@ async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
   const failingChecks = [];
 
   for (const check of rawFailed) {
-    let excerpt = String(check.output?.summary || check.output?.title || "").trim();
+    const outputSummary = String(check.output?.summary || "").trim();
+    const outputTitle = String(check.output?.title || "").trim();
+    let excerpt = outputSummary || outputTitle;
     let annotations = [];
     let rawLog = "";
 
-    if (!excerpt && enrichedCount < MAX_ENRICHED_CHECKS) {
+    const needsLogEnrichment = outputSummary === "";
+    if (needsLogEnrichment && enrichedCount < MAX_ENRICHED_CHECKS) {
       const urlMatch = JOB_URL_RE.exec(String(check.details_url || ""));
       const numericId =
         Number.isSafeInteger(Number(check.id)) && Number(check.id) > 0 ? Number(check.id) : null;

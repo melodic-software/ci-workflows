@@ -107,6 +107,8 @@ jobs:
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.evaluate.outputs.unblock-round != '' && steps.evaluate.outputs.unblock-round != '1' && steps.config.outputs.escalation-effort || steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
+      model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       check-tools: ${{ steps.config.outputs.check-tools }}
       checks-pre-pr-command: ${{ steps.config.outputs.checks-pre-pr-command }}
@@ -294,6 +296,7 @@ jobs:
       verified: ${{ steps.verify.outputs.verified || 'false' }}
       patch-sha256: ${{ steps.verify.outputs.patch-sha256 }}
       rejected-reason: ${{ steps.verify.outputs.rejected-reason }}
+      harness-problems-json: ${{ steps.verify.outputs.harness-problems-json }}
     steps:
       - name: Check out PR head
         if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
@@ -455,7 +458,7 @@ jobs:
 
   publish-unblock:
     name: Publish Unblock
-    needs: [resolve-unblock, unblock-pr, push-unblock]
+    needs: [resolve-unblock, unblock-pr, verify-unblock, push-unblock]
     if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' && (needs.resolve-unblock.result == 'failure' || needs.resolve-unblock.outputs.should-publish == 'true') }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
@@ -490,7 +493,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false')) }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON((needs.unblock-pr.outputs.harness-problems != '' && needs.unblock-pr.outputs.harness-problems != '0') && needs.unblock-pr.outputs.harness-problems || (needs.verify-unblock.outputs.harness-problems-json != '' && '1' || '0')), toJSON(needs.unblock-pr.outputs.harness-problems-json || needs.verify-unblock.outputs.harness-problems-json)) }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

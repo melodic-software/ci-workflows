@@ -131,7 +131,7 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
   ]) {
     assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
     const optsJson = String(jobs[jobId].with["options-json"] ?? "");
-    assert.match(optsJson, /"max-turns":\{5\}/u, jobId);
+    assert.match(optsJson, /"max-turns":\{\d+\}/u, jobId);
     assert.ok(
       optsJson.includes(`toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`),
       jobId,
@@ -727,7 +727,7 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
 test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
-  assert.match(verifyOpts, /"soft-fail":\{9\}/u);
+  assert.match(verifyOpts, /"soft-fail":\{\d+\}/u);
   assert.ok(
     verifyOpts.includes(
       "toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'false')",
@@ -973,4 +973,22 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "failure",
     "emit-telemetry must report task-result=failure on fail",
   );
+});
+
+test("review-pull-request wires timeout-minutes, model-level, classifier-provider and _execute-agent forwards them", () => {
+  const reviewWf = readWorkflow("review-pull-request.yml");
+  const codeOpts = reviewWf.jobs["review-code"].with["options-json"];
+  assert.match(codeOpts, /"timeout-minutes":/u);
+  assert.match(codeOpts, /"model-level":/u);
+  assert.match(
+    reviewWf.jobs["assess-merge-risk"].with["stage-flags"],
+    /classifier-provider/u,
+    "assess-merge-risk must use classifier-provider for fallback routing",
+  );
+
+  const execWf = readWorkflow("_execute-agent.yml");
+  const steps = Object.values(execWf.jobs)[0].steps;
+  const adapterStep = steps.find((s) => s.id === "adapter");
+  assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_TIMEOUT_MINUTES);
+  assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_MODEL_LEVEL);
 });

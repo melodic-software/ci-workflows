@@ -29,12 +29,12 @@ outputs:
   pr-number:
     description: Opened or reused pull request number, or empty.
     value: ${{ steps.run.outputs.pr-number }}
-  tdd-verified:
-    description: "'true' when TDD proof passed or was not applicable."
-    value: ${{ steps.run.outputs.tdd-verified }}
-  tidy-diff-applied:
-    description: "'true' when pre-push simplification was applied."
-    value: ${{ steps.run.outputs.tidy-diff-applied }}
+  harness-problems:
+    description: Count of harness problems reported by the work implementation run.
+    value: ${{ steps.run.outputs.harness-problems }}
+  harness-problems-json:
+    description: Bounded JSON array of redacted harness problems reported by the work implementation run.
+    value: ${{ steps.run.outputs.harness-problems-json }}
 
 runs:
   using: composite

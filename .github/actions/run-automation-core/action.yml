@@ -85,6 +85,12 @@ outputs:
   max-turns:
     description: Resolved positive integer turn cap for the stage.
     value: ${{ steps.run.outputs.max-turns }}
+  timeout-minutes:
+    description: Resolved positive integer wall-clock timeout in minutes (1–75), or empty when using workflow default.
+    value: ${{ steps.run.outputs.timeout-minutes }}
+  model-level:
+    description: Resolved routing model level (`fast`, `balanced`, `frontier`), or empty.
+    value: ${{ steps.run.outputs.model-level }}
   prompt:
     description: Resolved repository-relative prompt path for the stage.
     value: ${{ steps.run.outputs.prompt }}
@@ -685,6 +691,12 @@ outputs:
   code-max-turns:
     description: Batch-prefixed `max-turns` output for step id `code`.
     value: ${{ steps.run.outputs.code-max-turns }}
+  code-timeout-minutes:
+    description: Batch-prefixed `timeout-minutes` output for step id `code`.
+    value: ${{ steps.run.outputs.code-timeout-minutes }}
+  code-model-level:
+    description: Batch-prefixed `model-level` output for step id `code`.
+    value: ${{ steps.run.outputs.code-model-level }}
   code-prompt:
     description: Batch-prefixed `prompt` output for step id `code`.
     value: ${{ steps.run.outputs.code-prompt }}
@@ -712,6 +724,12 @@ outputs:
   sec-max-turns:
     description: Batch-prefixed `max-turns` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-max-turns }}
+  sec-timeout-minutes:
+    description: Batch-prefixed `timeout-minutes` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-timeout-minutes }}
+  sec-model-level:
+    description: Batch-prefixed `model-level` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-model-level }}
   sec-prompt:
     description: Batch-prefixed `prompt` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-prompt }}
@@ -742,12 +760,27 @@ outputs:
   spec-max-turns:
     description: Batch-prefixed `max-turns` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-max-turns }}
+  spec-timeout-minutes:
+    description: Batch-prefixed `timeout-minutes` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-timeout-minutes }}
+  spec-model-level:
+    description: Batch-prefixed `model-level` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-model-level }}
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
   spec-check-tools:
     description: Batch-prefixed `check-tools` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-check-tools }}
+  classifier-provider:
+    description: Batch-prefixed `provider` output for step id `classifier`.
+    value: ${{ steps.run.outputs.classifier-provider }}
+  classifier-timeout-minutes:
+    description: Batch-prefixed `timeout-minutes` output for step id `classifier`.
+    value: ${{ steps.run.outputs.classifier-timeout-minutes }}
+  classifier-model-level:
+    description: Batch-prefixed `model-level` output for step id `classifier`.
+    value: ${{ steps.run.outputs.classifier-model-level }}
   classifier-stage-config:
     description: Batch-prefixed `stage-config` output for step id `classifier`.
     value: ${{ steps.run.outputs.classifier-stage-config }}

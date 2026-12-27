@@ -257,7 +257,7 @@ export function loadPrVerdictArtifacts(params: {
     outputFiles,
     outputsDir,
     maxAttempt,
-    /^automation-structured-output-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)\.json$/u,
+    /^automation-structured-output-spec-verify-(p\d+-(?:fallback|primary|subscription|api-key)|spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)\.json$/u,
   );
   const specArtifactData = specPicked?.data ?? null;
   if (specPicked?.leg && specPicked.attempt > 0) {
@@ -265,7 +265,7 @@ export function loadPrVerdictArtifacts(params: {
       otelEntries,
       otelDir,
       maxAttempt,
-      /^automation-otel-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)$/u,
+      /^automation-otel-spec-verify-(p\d+-(?:fallback|primary|subscription|api-key)|spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)$/u,
     );
     const specJp = judgeProvenanceFor(specOtel, specPicked);
     if (specJp !== undefined) judgeProvenanceByStage["spec-verify"] = specJp;
@@ -275,7 +275,7 @@ export function loadPrVerdictArtifacts(params: {
     outputFiles,
     outputsDir,
     maxAttempt,
-    /^automation-structured-output-merge-risk-classifier-(merge-risk-classifier-fallback|merge-risk-classifier-primary|merge-risk-classifier-subscription|merge-risk-classifier)-(\d+)\.json$/u,
+    /^automation-structured-output-merge-risk-classifier-(p\d+-(?:fallback|primary|subscription|api-key)|merge-risk-classifier-fallback|merge-risk-classifier-primary|merge-risk-classifier-subscription|merge-risk-classifier)-(\d+)\.json$/u,
   );
 
   return {

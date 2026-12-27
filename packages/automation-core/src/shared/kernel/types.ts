@@ -3,11 +3,24 @@ import type {
   CheckSeverity,
   EffortLevel,
   HandoffReason,
+  HarnessProblemCategory,
   RemediationKind,
   SecretProvider,
   StopReason,
   ToolProfile,
 } from "./domain-values.ts";
+
+export interface HarnessProblemV1 {
+  readonly category: HarnessProblemCategory;
+  readonly tool?: string | undefined;
+  readonly silentFailure?: boolean | undefined;
+  readonly summary: string;
+  readonly runId?: string | undefined;
+  readonly stage?: string | undefined;
+  readonly recordedAt?: string | undefined;
+}
+
+export type HarnessProblemEntry = string | HarnessProblemV1;
 
 export type WorkItemId = string & { readonly __brand: "WorkItemId" };
 
@@ -131,7 +144,7 @@ export interface AgentOutcome {
   readonly turnsUsed: number;
   readonly stopReason?: StopReason | undefined;
   readonly handoffReason?: HandoffReason | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
+  readonly harnessProblems?: readonly HarnessProblemEntry[] | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
 }
 

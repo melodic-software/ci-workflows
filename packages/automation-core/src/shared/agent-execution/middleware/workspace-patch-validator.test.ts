@@ -527,5 +527,5 @@ test("a write stage withholds changes.patch when the diff contains a collected c
   );
   assert.equal(patch, "");
   assert.equal(status, "fail");
-  assert.ok(problems.some((entry) => /patch withheld/u.test(entry)));
+  assert.ok(problems.some((entry) => typeof entry === "string" && /patch withheld/u.test(entry)));
 });

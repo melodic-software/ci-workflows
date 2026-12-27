@@ -86,9 +86,10 @@
       "pattern": "^(?:packages/automation-core/src/capabilities/[a-z0-9-]+|schemas/v1)/[a-z0-9][a-z0-9._/-]*\\.json$"
     },
     "maxBytes": {
+      "description": "Soft prompt byte budget; sizes above 3072 bytes emit a warning so live evals govern prompt length empirically.",
       "type": "integer",
       "minimum": 256,
-      "maximum": 3072
+      "maximum": 16384
     },
     "sections": {
       "description": "Parts of the prompt that a repository can extend, replace or turn off in docs/review/<stage>.md, in the order of the prompt. One id may name several parts.",

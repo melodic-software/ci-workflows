@@ -48,7 +48,27 @@ function parseJsonlObjects(text) {
 }
 
 function emptyUsage() {
-  return { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+  return {
+    costUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    harnessProblems: [],
+    harnessProblemsCount: 0,
+  };
+}
+
+function appendUniqueProblems(target, items) {
+  if (!Array.isArray(items)) return;
+  const seen = new Set(target.harnessProblems);
+  for (const item of items) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (trimmed !== "" && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      target.harnessProblems.push(trimmed);
+    }
+  }
 }
 
 function addUsage(target, delta) {
@@ -56,6 +76,16 @@ function addUsage(target, delta) {
   target.inputTokens += readNonNegInt(delta.inputTokens);
   target.outputTokens += readNonNegInt(delta.outputTokens);
   target.cacheReadTokens += readNonNegInt(delta.cacheReadTokens);
+  appendUniqueProblems(target, delta.harnessProblems);
+  const deltaCount = Math.max(
+    readNonNegInt(delta.harnessProblemsCount),
+    Array.isArray(delta.harnessProblems) ? delta.harnessProblems.length : 0,
+  );
+  target.harnessProblemsCount = Math.max(
+    target.harnessProblemsCount,
+    deltaCount,
+    target.harnessProblems.length,
+  );
 }
 
 function readOtlpAttrValue(raw) {
@@ -67,6 +97,16 @@ function readOtlpAttrValue(raw) {
 
 function applySpanAttribute(usage, attr) {
   const key = attr?.key;
+  if (key === "automation.harness_problems") {
+    const rawStr = typeof attr?.value?.stringValue === "string" ? attr.value.stringValue : "";
+    if (rawStr.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(rawStr);
+        appendUniqueProblems(usage, parsed);
+      } catch {}
+    }
+    return;
+  }
   const val = readOtlpAttrValue(attr?.value);
   if (COST_ATTR_KEYS.has(key)) {
     usage.costUsd += val;
@@ -76,6 +116,8 @@ function applySpanAttribute(usage, attr) {
     usage.outputTokens += Math.trunc(val);
   } else if (CACHE_READ_ATTR_KEYS.has(key)) {
     usage.cacheReadTokens += Math.trunc(val);
+  } else if (key === "automation.harness_problems_count") {
+    usage.harnessProblemsCount = Math.max(usage.harnessProblemsCount, Math.trunc(val));
   }
 }
 
@@ -102,30 +144,40 @@ function extractSpanUsage(record) {
   return found ? usage : null;
 }
 
+function extractLifecycleEventUsage(rec) {
+  if (
+    rec.schemaVersion !== 1 ||
+    !rec.dispatchMetadata ||
+    typeof rec.dispatchMetadata !== "object"
+  ) {
+    return null;
+  }
+  const meta = rec.dispatchMetadata;
+  const usage = meta.usage && typeof meta.usage === "object" ? meta.usage : {};
+  return {
+    eventId: typeof rec.eventId === "string" ? rec.eventId : "",
+    delta: {
+      costUsd: meta.costUsd,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      harnessProblems: Array.isArray(meta.harnessProblems) ? meta.harnessProblems : undefined,
+      harnessProblemsCount: meta.harnessProblemsCount,
+    },
+  };
+}
+
 function extractLifecycleUsage(records) {
   const totals = emptyUsage();
   const seenEventIds = new Set();
   let found = false;
   for (const rec of records) {
-    if (
-      rec.schemaVersion !== 1 ||
-      !rec.dispatchMetadata ||
-      typeof rec.dispatchMetadata !== "object"
-    ) {
-      continue;
-    }
-    const eventId = typeof rec.eventId === "string" ? rec.eventId : "";
-    if (eventId && seenEventIds.has(eventId)) continue;
-    if (eventId) seenEventIds.add(eventId);
+    const parsed = extractLifecycleEventUsage(rec);
+    if (parsed === null) continue;
+    if (parsed.eventId && seenEventIds.has(parsed.eventId)) continue;
+    if (parsed.eventId) seenEventIds.add(parsed.eventId);
     found = true;
-    const meta = rec.dispatchMetadata;
-    const usage = meta.usage && typeof meta.usage === "object" ? meta.usage : {};
-    addUsage(totals, {
-      costUsd: meta.costUsd,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      cacheReadTokens: usage.cacheReadTokens,
-    });
+    addUsage(totals, parsed.delta);
   }
   return found ? totals : null;
 }

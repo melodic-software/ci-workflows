@@ -1,10 +1,16 @@
 export { appendJsonlRecord } from "#shared/runtime/index.ts";
 
 export {
+  formatHarnessProblemText,
+  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+  isHarnessProblemV1,
   MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
   MAX_TELEMETRY_HARNESS_PROBLEMS,
+  parseHarnessProblemJsonlLine,
+  readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
   sanitizeHarnessProblems,
+  sanitizeHarnessProblemV1,
   sanitizeTelemetryHarnessProblems,
 } from "./harness-problems.ts";
 export {

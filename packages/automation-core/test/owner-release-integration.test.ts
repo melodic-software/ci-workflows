@@ -38,6 +38,7 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/_pr-run-checks.yml"],
           findings: [],
@@ -49,6 +50,7 @@ test("cross-capability owner-release verification clears HOLD_PATH_FLOOR deadloc
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/_pr-run-checks.yml"],
           findings: [],

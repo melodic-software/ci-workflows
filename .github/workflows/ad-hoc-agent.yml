@@ -133,6 +133,8 @@ jobs:
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}
       max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}
+      timeout-minutes: ${{ steps.opts.outputs.timeout-minutes || steps.config.outputs.timeout-minutes }}
+      model-level: ${{ steps.config.outputs.model-level }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}
@@ -483,7 +485,7 @@ jobs:
           task-result: ${{ steps.publish.outputs.task-result || 'failure' }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4},"harness-problems":{5},"harness-problems-json":{6}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result), toJSON(steps.publish.outputs.harness-problems-count || needs.run-ad-hoc-agent.outputs.harness-problems || '0'), toJSON(steps.publish.outputs.harness-problems-json || needs.run-ad-hoc-agent.outputs.harness-problems-json)) }}
 
       - name: Revoke draft pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

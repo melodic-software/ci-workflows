@@ -389,6 +389,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
       "partition-01": {
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "partition-01",
           coverage_mode: "partitioned",
           files_reviewed: ["src/a.ts"],
           verdict: "pass",
@@ -555,6 +556,7 @@ test("advisory spec-verify mode never relaxes a code-review failure, a failed co
       "partition-01": {
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "partition-01",
           coverage_mode: "partitioned",
           files_reviewed: ["src/a.ts"],
           verdict: "fail",
@@ -596,6 +598,7 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
   ];
   const passData = {
     head_sha: HEAD_SHA,
+    partition_id: "partition-01",
     coverage_mode: "full" as const,
     files_reviewed: ["src/a.ts"],
     verdict: "pass",
@@ -796,6 +799,7 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
     "partition-01": {
       data: {
         head_sha: HEAD_SHA,
+        partition_id: "partition-01",
         coverage_mode: "full",
         files_reviewed: ["docs/isolation.md"],
         verdict: "pass",
@@ -824,6 +828,7 @@ test("reducePrPipelineVerdicts downgrades warning-only security escalate to advi
         "partition-01": {
           data: {
             head_sha: HEAD_SHA,
+            partition_id: "partition-01",
             coverage_mode: "full",
             files_reviewed: ["docs/isolation.md"],
             verdict,
@@ -925,6 +930,7 @@ test("a blocking finding of one partition counts although another partition is m
       p01: {
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p01",
           coverage_mode: "full",
           files_reviewed: ["a.ts"],
           verdict: "pass",

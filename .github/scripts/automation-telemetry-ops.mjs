@@ -188,6 +188,12 @@ function buildSingleRunSample({
     inputTokens: otelMetrics?.inputTokens ?? 0,
     outputTokens: otelMetrics?.outputTokens ?? 0,
     cacheReadTokens: otelMetrics?.cacheReadTokens ?? 0,
+    ...(otelMetrics?.harnessProblems?.length
+      ? { harnessProblems: otelMetrics.harnessProblems }
+      : {}),
+    ...(otelMetrics?.harnessProblemsCount
+      ? { harnessProblemsCount: otelMetrics.harnessProblemsCount }
+      : {}),
     ...(unblockAttempt ? { unblockAttempt: true } : {}),
     ...(fixupCommitCount > 0 ? { fixupCommitCount } : {}),
     ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),

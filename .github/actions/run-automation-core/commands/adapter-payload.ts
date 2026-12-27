@@ -26,23 +26,11 @@ export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 const MS_PER_MINUTE = 60_000;
 
 export function mapCredentialKindToAuthMode(rawKind: unknown): AuthMode | undefined {
-  if (typeof rawKind !== "string" || rawKind.trim() === "") return undefined;
-  switch (rawKind.trim().toLowerCase()) {
-    case "subscription":
-    case "primary":
-    case "fallback":
-    case "oauth-secret":
-    case "oidc":
-    case "oidc-token":
-      return "oauth-secret";
-    case "api-key":
-    case "metered-api-key":
-      return "metered-api-key";
-    case "self-hosted-none":
-      return "self-hosted-none";
-    default:
-      return undefined;
-  }
+  const kind = typeof rawKind === "string" ? rawKind.trim().toLowerCase() : "";
+  if (["subscription", "primary", "fallback", "oauth-secret", "oidc", "oidc-token"].includes(kind))
+    return "oauth-secret";
+  if (kind === "api-key" || kind === "metered-api-key") return "metered-api-key";
+  return kind === "self-hosted-none" ? "self-hosted-none" : undefined;
 }
 
 export function parseModelLevel(rawLevel: unknown): ModelLevel {
@@ -159,12 +147,11 @@ export function parsePositiveInteger(raw: unknown, name = "value"): number | und
   } else if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (trimmed === "") return undefined;
-    if (!/^\d+$/u.test(trimmed)) {
+    if (!/^\d+$/u.test(trimmed))
       throw new SecurityGuardError(
         "INVALID_POSITIVE_INTEGER",
         `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
       );
-    }
     parsed = Number(trimmed);
   } else {
     throw new SecurityGuardError(
@@ -172,12 +159,11 @@ export function parsePositiveInteger(raw: unknown, name = "value"): number | und
       `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
     );
   }
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+  if (!Number.isSafeInteger(parsed) || parsed < 1)
     throw new SecurityGuardError(
       "INVALID_POSITIVE_INTEGER",
       `${name} must be a positive integer >= 1 (got ${JSON.stringify(raw)})`,
     );
-  }
   return parsed;
 }
 
@@ -301,10 +287,14 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
     allowedEffects: parseAllowedEffects(e.AUTOMATION_INVOKE_ALLOWED_EFFECTS),
     extraEnv: parseExtraEnv(e.AUTOMATION_INVOKE_EXTRA_ENV),
     model: envString(e, "AUTOMATION_INVOKE_MODEL"),
+    modelLevel: envString(e, "AUTOMATION_INVOKE_MODEL_LEVEL"),
     effort: envString(e, "AUTOMATION_INVOKE_EFFORT"),
     permissionMode: envString(e, "AUTOMATION_INVOKE_PERMISSION_MODE", "dontAsk"),
     toolProfile: envString(e, "AUTOMATION_INVOKE_TOOL_PROFILE"),
-    tools: splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
+    tools:
+      (e.AUTOMATION_INVOKE_TOOLS ?? "").trim() === "[]"
+        ? []
+        : splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
     pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),
@@ -331,6 +321,8 @@ export interface AdapterResultFields {
   readonly logFile?: string | undefined;
   readonly structuredOutputFile?: string | undefined;
   readonly runResultFile?: string | undefined;
+  readonly harnessProblems?: number | undefined;
+  readonly harnessProblemsJson?: string | undefined;
 }
 
 export function formatAdapterResult(fields: AdapterResultFields): CommandResult {
@@ -353,6 +345,8 @@ export function formatAdapterResult(fields: AdapterResultFields): CommandResult 
       "log-file": fields.logFile ?? "",
       "structured-output-file": fields.structuredOutputFile ?? "",
       "run-result-file": fields.runResultFile ?? "",
+      "harness-problems": String(fields.harnessProblems ?? 0),
+      "harness-problems-json": fields.harnessProblemsJson ?? "",
     },
     summaryMarkdown: "",
   });

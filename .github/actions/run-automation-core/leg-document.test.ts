@@ -16,6 +16,7 @@ const SCHEMAS = path.join(ROOT, "packages/automation-core/src/capabilities/pull-
 const REVIEWED = {
   head_sha: HEAD,
   summary: "Reviewed.",
+  partition_id: "p01",
   coverage_mode: "full",
   files_reviewed: ["a.ts"],
   findings: [],

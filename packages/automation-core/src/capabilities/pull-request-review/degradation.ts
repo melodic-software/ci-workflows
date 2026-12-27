@@ -42,6 +42,13 @@ export function isQuotaOnlyLegFailure(
   legOutcomes: readonly StageLegOutcomeInput[] | undefined,
 ): boolean {
   if (!Array.isArray(legOutcomes) || legOutcomes.length === 0) return false;
+  if (
+    legOutcomes.some(
+      (leg) => leg && leg.result === "success" && !leg.handoff && legFailureToken(leg) === "",
+    )
+  ) {
+    return false;
+  }
   const executed = legOutcomes.filter(
     (leg) =>
       leg &&

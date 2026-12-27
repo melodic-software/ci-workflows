@@ -603,3 +603,91 @@ test("telemetry:collect-runs rejects partial expired, oversized, and corrupt OTe
     capHit: false,
   });
 });
+
+test("collectTelemetryRuns deduplicates harnessProblems across leg and publish artifacts without double counting", async () => {
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("otel-dedupe-");
+  const telemetryPayload = path.join(tmpDir, "telemetry.json");
+  const legZip = zipOf(
+    "lifecycle-event.v1.jsonl",
+    `${JSON.stringify({
+      schemaVersion: 1,
+      eventId: "evt-leg-1",
+      stage: "ad-hoc",
+      status: "completed",
+      dispatchMetadata: {
+        costUsd: 0.2,
+        usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 },
+        harnessProblems: ["tool timed out"],
+        harnessProblemsCount: 1,
+      },
+    })}\n`,
+    0,
+  );
+  const pubZip = zipOf(
+    "lifecycle-event.v1.jsonl",
+    `${JSON.stringify({
+      schemaVersion: 1,
+      eventId: "evt-pub-1",
+      stage: "ad-hoc",
+      status: "completed",
+      dispatchMetadata: {
+        costUsd: 0,
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+        harnessProblems: ["tool timed out"],
+        harnessProblemsCount: 1,
+      },
+    })}\n`,
+    0,
+  );
+
+  await telemetryOps.collectTelemetryRuns({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 601,
+                  path: ".github/workflows/ad-hoc-agent.yml",
+                  head_branch: "main",
+                  head_sha: "cccc0000",
+                  event: "workflow_dispatch",
+                  head_repository: { full_name: "melodic-software/ci-workflows" },
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:00:00Z",
+                  updated_at: "2026-12-13T10:04:00Z",
+                },
+              ],
+            },
+          }),
+          listWorkflowRunArtifacts: async () => ({
+            data: {
+              total_count: 2,
+              artifacts: [
+                { id: 4001, name: "automation-otel-ad-hoc-p01-primary-1", expired: false },
+                { id: 4002, name: "automation-otel-ad-hoc-601-1", expired: false },
+              ],
+            },
+          }),
+          downloadArtifact: async ({ artifact_id }) => ({
+            data: artifact_id === 4001 ? legZip : pubZip,
+          }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: repoContext({ runId: 103 }),
+    core: silentCore,
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    now,
+  });
+
+  const doc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
+  const sample = doc.samples.find((s) => s.runId === "601");
+  assert.deepEqual(sample.harnessProblems, ["tool timed out"]);
+  assert.equal(sample.harnessProblemsCount, 1);
+});

@@ -1,8 +1,18 @@
-import fs from "node:fs";
 import path from "node:path";
 
-import type { AgentExecutionResult, AgentOutcome, AgentUsage } from "#shared/kernel/index.ts";
-import { buildRunResult } from "#shared/telemetry/index.ts";
+import type {
+  AgentExecutionResult,
+  AgentOutcome,
+  AgentUsage,
+  HarnessProblemEntry,
+} from "#shared/kernel/index.ts";
+import {
+  buildRunResult,
+  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+  isHarnessProblemV1,
+  readHarnessProblemsJsonlFile,
+  sanitizeHarnessProblemV1,
+} from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
 import {
@@ -106,94 +116,89 @@ function resolveFailureClassification(ctx: ExecutionContext): {
 }
 
 const ZERO_TURN_STDERR_MAX_CHARS = 220;
-const MAX_SINK_BYTES = 64 * 1024;
-const MAX_SINK_PROBLEMS = 10;
 
-export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH = ".automation-context/harness-problems.jsonl";
+export { HARNESS_PROBLEMS_SINK_RELATIVE_PATH };
 
-function extractJsonProblemText(parsed: unknown): string {
-  if (typeof parsed === "string") return parsed.trim();
-  const rec = asRecord(parsed);
-  if (rec === null) return "";
-  if (typeof rec.problem === "string") return rec.problem.trim();
-  if (typeof rec.message === "string") return rec.message.trim();
-  return "";
+export function readMidRunHarnessProblems(
+  workingDir: string,
+  scrubText?: (text: string) => string,
+): readonly HarnessProblemEntry[] {
+  return readHarnessProblemsJsonlFile(
+    workingDir,
+    HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+    undefined,
+    scrubText,
+  );
 }
 
-function dropLastWord(text: string): string {
-  let end = text.length;
-  while (end > 0 && /\S/u.test(text.charAt(end - 1))) {
-    end -= 1;
+function sanitizeStructuredProblemEntry(
+  entry: unknown,
+  secretsToScrub: readonly string[],
+): HarnessProblemEntry | null {
+  if (typeof entry === "string") {
+    const scrubbed = scrubCredentials(entry, secretsToScrub).trim();
+    return scrubbed === "" ? null : scrubbed;
   }
-  return text.slice(0, end);
+  if (!isHarnessProblemV1(entry)) return null;
+  const scrubbed = scrubProblemEntry(entry, secretsToScrub);
+  return typeof scrubbed === "string" ? null : sanitizeHarnessProblemV1(scrubbed);
 }
 
-function parseHarnessProblemLine(line: string): string {
-  const trimmed = line.trim();
-  if (trimmed === "") return "";
-  if (!trimmed.startsWith("{") && !trimmed.startsWith('"')) {
-    return trimmed;
-  }
-  try {
-    return extractJsonProblemText(JSON.parse(trimmed));
-  } catch {
-    return trimmed;
-  }
-}
-
-export function readMidRunHarnessProblems(workingDir: string): readonly string[] {
-  if (workingDir.trim() === "") return [];
-  const sinkPath = path.resolve(workingDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH);
-  let realRoot: string;
-  let realSink: string;
-  try {
-    const stat = fs.lstatSync(sinkPath);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) {
-      return [];
-    }
-    realRoot = fs.realpathSync(workingDir);
-    realSink = fs.realpathSync(sinkPath);
-  } catch {
-    return [];
-  }
-  if (!realSink.startsWith(`${realRoot}${path.sep}`)) {
-    return [];
-  }
-  let rawText: string;
-  try {
-    const fd = fs.openSync(realSink, "r");
-    try {
-      const buf = Buffer.alloc(MAX_SINK_BYTES);
-      const bytesRead = fs.readSync(fd, buf, 0, MAX_SINK_BYTES, 0);
-      const text = buf.subarray(0, bytesRead).toString("utf8");
-      rawText = fs.fstatSync(fd).size > bytesRead ? dropLastWord(text) : text;
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return [];
-  }
-  const problems: string[] = [];
-  for (const line of rawText.split(/\r?\n/u)) {
-    const entry = parseHarnessProblemLine(line);
-    if (entry !== "") {
-      problems.push(entry);
-    }
-    if (problems.length >= MAX_SINK_PROBLEMS) {
-      break;
-    }
-  }
-  return problems;
-}
-
-function readStructuredHarnessProblems(output: unknown): readonly string[] {
-  const rec = asRecord(output);
-  const raw = rec?.harness_problems;
+function readStructuredHarnessProblems(
+  output: unknown,
+  secretsToScrub: readonly string[],
+): readonly HarnessProblemEntry[] {
+  const raw = asRecord(output)?.harness_problems;
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((entry): entry is string => typeof entry === "string")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
+  const entries: HarnessProblemEntry[] = [];
+  for (const entry of raw) {
+    const cleaned = sanitizeStructuredProblemEntry(entry, secretsToScrub);
+    if (cleaned !== null) entries.push(cleaned);
+  }
+  return entries;
+}
+
+function scrubProblemEntry(
+  entry: HarnessProblemEntry,
+  secretsToScrub: readonly string[],
+  trustedMeta?: { readonly runId?: string | undefined; readonly stage?: string | undefined },
+): HarnessProblemEntry {
+  if (typeof entry === "string") {
+    return scrubCredentials(entry, secretsToScrub);
+  }
+  const runId = trustedMeta?.runId ?? entry.runId;
+  const stage = trustedMeta?.stage ?? entry.stage;
+  return Object.freeze({
+    ...entry,
+    ...(entry.tool === undefined ? {} : { tool: scrubCredentials(entry.tool, secretsToScrub) }),
+    summary: scrubCredentials(entry.summary, secretsToScrub),
+    ...(runId === undefined ? {} : { runId: scrubCredentials(runId, secretsToScrub) }),
+    ...(stage === undefined ? {} : { stage: scrubCredentials(stage, secretsToScrub) }),
+  });
+}
+
+function problemDedupeKey(entry: HarnessProblemEntry): string {
+  const summary = typeof entry === "string" ? entry : entry.summary;
+  return summary.trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function deduplicateProblems(
+  entries: readonly HarnessProblemEntry[],
+): readonly HarnessProblemEntry[] {
+  const indexByKey = new Map<string, number>();
+  const unique: HarnessProblemEntry[] = [];
+  for (const entry of entries) {
+    const key = problemDedupeKey(entry);
+    if (key === "") continue;
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx === undefined) {
+      indexByKey.set(key, unique.length);
+      unique.push(entry);
+    } else if (typeof unique[existingIdx] === "string" && typeof entry !== "string") {
+      unique[existingIdx] = entry;
+    }
+  }
+  return Object.freeze(unique);
 }
 
 function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
@@ -235,21 +240,32 @@ function collectScrubbedProblems(
   ctx: ExecutionContext,
   passDropped: boolean,
   scrubbedOutput: unknown,
-): readonly string[] {
-  const merged = [
+): readonly HarnessProblemEntry[] {
+  const structuredProblemSource =
+    scrubbedOutput === undefined ? ctx.parsedStream?.structuredOutput : scrubbedOutput;
+  const scrub = (text: string): string => scrubCredentials(text, ctx.secretsToScrub);
+  const mcpSink = ctx.prepared.harnessProblemsSinkPath;
+  const mcpProblems = mcpSink
+    ? readHarnessProblemsJsonlFile(path.dirname(mcpSink), path.basename(mcpSink), undefined, scrub)
+    : [];
+  const trustedMeta = { runId: ctx.runId, stage: ctx.stage };
+  const deterministic: HarnessProblemEntry[] = [
     ...(ctx.transportResponse?.outputCut
       ? ["the harness output passed the size cap and was cut"]
       : []),
     ...(passDropped ? ["the leg did not succeed, so its passing review is not used"] : []),
-    ...readStructuredHarnessProblems(scrubbedOutput),
-    ...readMidRunHarnessProblems(ctx.invocation.workingDir),
-    ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx),
     ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),
-  ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
-  return Object.freeze([...new Set(merged)]);
+  ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub));
+  const agentReported: HarnessProblemEntry[] = [
+    ...mcpProblems,
+    ...readMidRunHarnessProblems(ctx.invocation.workingDir, scrub),
+    ...readStructuredHarnessProblems(structuredProblemSource, ctx.secretsToScrub),
+    ...(ctx.parsedStream?.harnessProblems ?? []),
+  ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub, trustedMeta));
+  return deduplicateProblems([...deterministic, ...agentReported]);
 }
 
 function optionalField<K extends string, V>(key: K, value: V | undefined): Record<K, V> | object {
@@ -264,7 +280,7 @@ function buildCanonicalAgentOutcome(params: {
   readonly logFile: string | undefined;
   readonly structuredOutputPath: string | undefined;
   readonly scrubbedOutput: unknown;
-  readonly rawProblems: readonly string[];
+  readonly rawProblems: readonly HarnessProblemEntry[];
   readonly classified: ClassifiedExecutionFailure | undefined;
 }): AgentOutcome {
   const { ctx, scrubbedOutput, rawProblems, classified } = params;

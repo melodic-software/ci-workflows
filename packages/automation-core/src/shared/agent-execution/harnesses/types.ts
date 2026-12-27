@@ -24,6 +24,8 @@ export interface PrepareHarnessInput {
   readonly allowInsecureLocalHttp?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   readonly startedAtMs?: number | undefined;
+  readonly runId?: string | undefined;
+  readonly enableProblemReportingMcp?: boolean | undefined;
 }
 
 export interface PreparedHarnessInvocation {
@@ -37,6 +39,7 @@ export interface PreparedHarnessInvocation {
   readonly settingsFiles: readonly string[];
   readonly supportsNativeOutputSchema: boolean;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
+  readonly harnessProblemsSinkPath?: string | undefined;
   readonly cleanup: () => void;
 }
 

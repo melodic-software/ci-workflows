@@ -30,6 +30,7 @@ function partition(output = {}, partitionId = "01") {
     structuredOutput: {
       verdict: "pass",
       head_sha: HEAD,
+      partition_id: partitionId,
       coverage_mode: "full",
       files_reviewed: ["src/a.js"],
       findings: [],
@@ -68,7 +69,8 @@ test("one blocking partition blocks a split diff", () => {
 
 test("a coverage miss is recorded and does not block", () => {
   for (const [output, reason] of [
-    [{ files_reviewed: [] }, /omitted 1 required/u],
+    [{ partition_id: "" }, /missing partition_id/u],
+    [{ partition_id: "99" }, /partition_id mismatch/u],
     [{ head_sha: "b".repeat(40) }, /head_sha mismatch/u],
     [{ coverage_mode: "partitioned" }, /coverage_mode mismatch/u],
   ]) {
@@ -77,7 +79,7 @@ test("a coverage miss is recorded and does not block", () => {
     assert.equal(graded.scores.judge, 1);
     assert.match(graded.coverageMiss.join(), reason);
   }
-  const both = { files_reviewed: [], findings: [finding("error")] };
+  const both = { partition_id: "99", findings: [finding("error")] };
   assert.equal(review(NEGATIVE, [partition(both)]).blocked, true);
   assert.deepEqual(review(NEGATIVE, [partition()]).coverageMiss, []);
 });

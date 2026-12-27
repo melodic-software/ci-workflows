@@ -43,6 +43,7 @@ const PASS = {
   output: {
     verdict: "pass",
     head_sha: HEAD,
+    partition_id: "01",
     coverage_mode: "full",
     files_reviewed: ["src/a.js"],
     findings: [],

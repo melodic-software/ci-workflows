@@ -57,6 +57,7 @@ test("reducePrPipelineVerdicts enforces real verifyHold when mergeRiskEscalated 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: ["automation.json"],
           findings: [],
@@ -68,6 +69,7 @@ test("reducePrPipelineVerdicts enforces real verifyHold when mergeRiskEscalated 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: ["automation.json"],
           findings: [],
@@ -168,6 +170,7 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/ci.yml"],
           findings: [],
@@ -179,6 +182,7 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: [".github/workflows/ci.yml"],
           findings: [],
@@ -210,6 +214,7 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: [".github/workflows/ci.yml"],
           findings: [
@@ -271,6 +276,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: ["src/quota-label.ts"],
           findings: [],
@@ -282,6 +288,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
         data: {
           verdict: "pass",
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full" as const,
           files_reviewed: ["src/quota-label.ts"],
           findings: [],

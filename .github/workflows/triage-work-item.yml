@@ -103,6 +103,8 @@ jobs:
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
+      model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       issue-number: ${{ inputs.issue-number || inputs.work-item-id }}

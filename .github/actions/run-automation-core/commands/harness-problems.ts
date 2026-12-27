@@ -2,6 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import {
+  formatHarnessProblemText,
+  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+  isHarnessProblemV1,
+  readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
   sanitizeTelemetryHarnessProblems,
 } from "#automation-core/telemetry";
@@ -14,9 +18,18 @@ export { sanitizeHarnessProblemLine };
 export const MAX_HARNESS_PROBLEMS = 10;
 
 function collectRawProblemStrings(output: Readonly<Record<string, unknown>>): string[] {
-  return [output.harness_problems, output.harnessProblems]
-    .flatMap((list): unknown[] => (Array.isArray(list) ? list : []))
-    .filter((item): item is string => typeof item === "string");
+  const result: string[] = [];
+  for (const list of [output.harness_problems, output.harnessProblems]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (typeof item === "string") {
+        result.push(item);
+      } else if (isHarnessProblemV1(item)) {
+        result.push(formatHarnessProblemText(item));
+      }
+    }
+  }
+  return result;
 }
 
 export function readHarnessProblems(output: Readonly<Record<string, unknown>>): string[] {
@@ -51,6 +64,21 @@ function readSupplementaryRunResultProblems(primaryFile: string): readonly strin
   }
 }
 
+function readMidRunSinkProblems(workspaceDir: string): readonly string[] {
+  const fromWorkspace = workspaceDir
+    ? readHarnessProblemsJsonlFile(workspaceDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH).map(
+        formatHarnessProblemText,
+      )
+    : [];
+  const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
+  const fromRunnerTemp = runnerTemp
+    ? readHarnessProblemsJsonlFile(runnerTemp, "check-tools-harness-problems.jsonl").map(
+        formatHarnessProblemText,
+      )
+    : [];
+  return [...fromRunnerTemp, ...fromWorkspace];
+}
+
 function escapeMarkdown(text: string): string {
   return text.replace(/[&<>`*_[\]|\\]/gu, (ch) =>
     ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : `\\${ch}`,
@@ -60,8 +88,9 @@ function escapeMarkdown(text: string): string {
 function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResult {
   const primary = readHarnessProblems(readOptionalPayload(ctx.payloadFile, ctx.payload));
   const supplemental = readSupplementaryRunResultProblems(ctx.payloadFile);
+  const midRunSink = readMidRunSinkProblems(ctx.workspaceDir);
   const problems = readHarnessProblems({
-    harnessProblems: [...primary, ...supplemental],
+    harnessProblems: [...primary, ...supplemental, ...midRunSink],
   });
   const stage = ctx.stage || "stage";
   const summaryLines = [

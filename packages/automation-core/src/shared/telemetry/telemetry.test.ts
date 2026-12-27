@@ -144,7 +144,7 @@ test("buildRunResult builds valid run-result.v1.json, enforces judged provenance
   const sanitized = sanitizeHarnessProblems(["  line1\nwith-newline  ", "   ", "a".repeat(350)]);
   assert.equal(sanitized?.length, 2);
   assert.equal(sanitized?.[0], "line1 with-newline");
-  assert.equal(sanitized?.[1]?.length, 300);
+  assert.equal(typeof sanitized?.[1] === "string" ? sanitized[1].length : 0, 300);
 
   const lead = `${"x ".repeat(140)}https://user:`;
   assert.deepEqual(

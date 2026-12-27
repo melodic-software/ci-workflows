@@ -79,6 +79,12 @@ on:
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}
+      harness-problems:
+        description: Count of harness problems reported by the winning unit.
+        value: ${{ jobs.run-fallback.outputs.harness-problems || jobs.run-primary.outputs.harness-problems || '0' }}
+      harness-problems-json:
+        description: JSON array of bounded, redacted harness problems from the winning unit.
+        value: ${{ jobs.run-fallback.outputs.harness-problems-json || jobs.run-primary.outputs.harness-problems-json }}
 
 permissions:
   contents: read

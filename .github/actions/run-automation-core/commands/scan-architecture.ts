@@ -14,6 +14,7 @@ import {
   sealLanePayload,
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -231,10 +232,18 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
     proposals: collected.proposals,
     gaps: collected.gaps,
   });
+  const filteredProblems = dropSecurityDisclosures({
+    proposals: [],
+    gaps: collected.harnessProblems,
+  });
+  const allDroppedDisclosures = [
+    ...filtered.droppedDisclosures,
+    ...filteredProblems.droppedDisclosures,
+  ];
   const sealed = writeOptionalSealedEnvelope(
     ctx,
     payload,
-    filtered.droppedDisclosures,
+    allDroppedDisclosures,
     stageCfg?.sealPublicKey,
   );
   const proposalPlan = planArchitectureProposals({
@@ -251,12 +260,12 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
   });
 
   const { cardMarkdown, stepSummaryMarkdown } = renderArchitectureSummaryCard({
-    status: filtered.droppedDisclosures.length > 0 && !sealed.written ? "warn" : "pass",
-    summary: `Filtered ${collected.proposals.length} candidate(s): ${proposalPlan.accepted.length} public proposal(s) queued, ${filtered.droppedDisclosures.length} security disclosure(s) stripped.`,
+    status: allDroppedDisclosures.length > 0 && !sealed.written ? "warn" : "pass",
+    summary: `Filtered ${collected.proposals.length} candidate(s): ${proposalPlan.accepted.length} public proposal(s) queued, ${allDroppedDisclosures.length} security disclosure(s) stripped.`,
     accepted: proposalPlan.accepted,
     skippedDuplicatesCount: proposalPlan.skippedDuplicates.length,
     skippedCapacityCount: proposalPlan.skippedCapacityCount,
-    droppedSecurityCount: filtered.droppedDisclosures.length,
+    droppedSecurityCount: allDroppedDisclosures.length,
     ...(sealed.written ? { sealedArtifactName: "sealed-architecture-disclosures" } : {}),
     telemetryAvailable: payload.telemetryAvailable === true,
     ...readCardProvenance(payload),
@@ -270,21 +279,24 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
     publicGaps: filtered.publicGaps,
     droppedGapCount: filtered.droppedGapCount,
     droppedProposalCount: filtered.droppedProposalCount,
-    droppedSecurityCount: filtered.droppedDisclosures.length,
+    droppedSecurityCount: allDroppedDisclosures.length,
     sealedEnvelopeWritten: sealed.written,
-    harnessProblems: collected.harnessProblems,
+    harnessProblems: filteredProblems.publicGaps,
   };
   writeOptionalReportOutputs(payload, publicResult, proposalPlan.accepted, cardMarkdown);
 
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(filteredProblems.publicGaps) ?? [];
   return {
     outputs: {
       "public-proposals-count": String(proposalPlan.accepted.length),
       "proposals-json": JSON.stringify(proposalPlan.accepted),
-      "dropped-security-count": String(filtered.droppedDisclosures.length),
+      "dropped-security-count": String(allDroppedDisclosures.length),
       "sealed-envelope-file": sealed.file,
       "sealed-envelope-written": String(sealed.written),
       "comment-body": cardMarkdown,
       "harness-problems": String(collected.harnessProblems.length),
+      "harness-problems-json":
+        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
       "result-json": JSON.stringify(publicResult),
     },
     summaryMarkdown: stepSummaryMarkdown,

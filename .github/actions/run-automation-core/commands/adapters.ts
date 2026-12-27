@@ -17,6 +17,10 @@ import {
 } from "#automation-core/agent-execution";
 import { normalizeStageKey } from "#automation-core/config";
 import {
+  formatHarnessProblemText,
+  sanitizeTelemetryHarnessProblems,
+} from "#automation-core/telemetry";
+import {
   type AgentInvocation,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
@@ -103,30 +107,18 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
 
 type InvokePayload = Readonly<Record<string, unknown>>;
 
-function nonEmptyList(items: readonly string[]): readonly string[] | undefined {
-  return items.length > 0 ? items : undefined;
-}
-
-function readStageName(ctx: CommandExecutionContext, payload: InvokePayload): string {
-  return normalizeStageKey(nonEmptyString(payload.stage) ?? (ctx.stage || "execution"));
-}
-
-function readMaxTurns(raw: unknown): number {
+const nonEmptyList = (items: readonly string[]): readonly string[] | undefined =>
+  items.length > 0 ? items : undefined;
+const readStageName = (ctx: CommandExecutionContext, payload: InvokePayload): string =>
+  normalizeStageKey(nonEmptyString(payload.stage) ?? (ctx.stage || "execution"));
+const readMaxTurns = (raw: unknown): number => {
   const maxTurns = Number(raw ?? DEFAULT_MAX_TURNS);
   return Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS;
-}
-
-function readTimeoutMs(raw: unknown): number | undefined {
-  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
-}
-
-function isTrueFlag(value: unknown): boolean {
-  return typeof value === "boolean" && value;
-}
-
-function isFalseFlag(value: unknown): boolean {
-  return typeof value === "boolean" && !value;
-}
+};
+const readTimeoutMs = (raw: unknown): number | undefined =>
+  typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
+const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
 
 function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
   const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
@@ -203,11 +195,18 @@ function readPipelineInput(
 ): RunAgentPipelineInput {
   const { stage, invocation } = selected;
   const runId = readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
+  const allowedEffects =
+    parseAllowedEffects(payload.allowedEffects) ?? inferAgentEffectsForStage(stage);
+  const isReadOnlyStage =
+    allowedEffects.length > 0 && allowedEffects.every((effect) => effect === "read-only");
+  const isSingleShotNoTools = invocation.tools !== undefined && invocation.tools.length === 0;
   return {
     ...selected,
     runId,
     capability: stage,
-    allowedEffects: parseAllowedEffects(payload.allowedEffects) ?? inferAgentEffectsForStage(stage),
+    allowedEffects,
+    enableProblemReportingMcp:
+      selected.harness === "claude-code" && isReadOnlyStage && !isSingleShotNoTools,
     routing: {
       workType: inferWorkTypeForStage(stage),
       capabilityTier: parseModelLevel(payload.modelLevel ?? payload.capabilityTier),
@@ -265,7 +264,7 @@ function writeRunWarnings(
     isSuccess: runResult.status === "pass",
     handoff,
     turnsUsed: outcome.turnsUsed,
-    harnessProblems: outcome.harnessProblems ?? [],
+    harnessProblems: (outcome.harnessProblems ?? []).map(formatHarnessProblemText),
   });
   for (const line of errorLines) {
     process.stderr.write(line);
@@ -356,6 +355,9 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   writeRunWarnings(report, handoff, handoffReason);
 
   const executionFile = executionFileFields(report);
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(
+    runResult.harnessProblems ?? outcome.harnessProblems,
+  );
   return formatAdapterResult({
     ...executionFile,
     resultJson: adapterResultJson(
@@ -377,6 +379,9 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     logFile: outcome.logFile,
     structuredOutputFile: outcome.structuredOutputPath,
     runResultFile: outcome.runResultPath,
+    harnessProblems: (runResult.harnessProblems ?? outcome.harnessProblems)?.length ?? 0,
+    harnessProblemsJson:
+      telemetryProblems && telemetryProblems.length > 0 ? JSON.stringify(telemetryProblems) : "",
   });
 }
 

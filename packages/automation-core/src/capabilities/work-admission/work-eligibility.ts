@@ -182,7 +182,11 @@ function checkFailureMarker(
   if (failure.unreadComments || failureClass === "unread-comments") {
     return reject("skipped-hold", "unread-comments", "not all of its comments could be read");
   }
-  if (failureClass === "max-turns") {
+  const isResumableMaxTurns =
+    failureClass === "max-turns" &&
+    Boolean(failure.nextAfter) &&
+    (typeof failure.attempt !== "number" || failure.attempt < maxFailureAttempts);
+  if (failureClass === "max-turns" && !isResumableMaxTurns) {
     return reject(
       "skipped-hold",
       "failure-circuit-breaker",

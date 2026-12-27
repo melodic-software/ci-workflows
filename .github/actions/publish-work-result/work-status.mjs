@@ -216,9 +216,14 @@ export function buildFailureComment({
   let heading = `### Automation Work: Failure (${failureClass})`;
   let detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}). Cooling down until \`${nextAfter}\` before automatic retry.`;
   if (failureClass === "max-turns") {
-    heading = "### Automation Work: Exceeded maxTurns (Needs Split)";
-    detailLine =
-      "Work implementation exceeded its `maxTurns` budget without producing a completed patch. Split this issue into smaller, single-scope work items before re-queuing.";
+    if (targetWorkStatus) {
+      heading = "### Automation Work: Exhausted maxTurns Budget (Needs Review)";
+      detailLine =
+        "Work implementation exhausted its `maxTurns` budget without producing a completed patch. Audit whether `maxTurns` is undersized for this task or split the issue into smaller work items before re-queuing.";
+    } else {
+      heading = "### Automation Work: maxTurns Reached With WIP Checkpoint";
+      detailLine = `Work implementation hit its \`maxTurns\` budget on attempt ${attempt} and saved a resumable WIP checkpoint. Cooling down until \`${nextAfter}\` before automatic continuation.`;
+    }
   } else if (failureClass === "rate-limit") {
     heading = "### Automation Work: Rate-Limited (Cooldown)";
     detailLine = `Work implementation hit a provider rate limit. Leaving \`Work status\` unchanged and cooling down until \`${nextAfter}\` before retrying.`;

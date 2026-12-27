@@ -10,7 +10,11 @@ import {
 } from "./extension-stage-parsers.ts";
 import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
-import { rejectUnknownStageKeys } from "./stage-fields.ts";
+import {
+  EFFORT_ESCALATE_ON_STAGES,
+  ESCALATE_ON_STAGES,
+  rejectUnknownStageKeys,
+} from "./stage-fields.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,
@@ -19,6 +23,7 @@ import {
   resolveStageEnabledAndMode,
 } from "./stage-normalization.ts";
 import type {
+  ConfigWarning,
   Rejection,
   StageExecutionConfig,
   StagePolicyEntry,
@@ -110,13 +115,55 @@ function parseStageProfile(
   };
 }
 
+function readStageEscalateOn(params: {
+  readonly rawStage: Readonly<Record<string, unknown>>;
+  readonly stageId: string;
+  readonly path: string;
+  readonly base: readonly string[] | undefined;
+  readonly rejections: Rejection[];
+  readonly warnings: ConfigWarning[];
+}): readonly string[] | undefined {
+  const { rawStage, stageId, path, base, rejections, warnings } = params;
+  const parsed = readOptionalStringArray(rawStage, "escalateOn", path, rejections, {
+    minItems: 1,
+  });
+  if (parsed === undefined) {
+    return base;
+  }
+  const canonical = normalizeStageKey(stageId);
+  if (!ESCALATE_ON_STAGES.has(canonical)) {
+    warnings.push({
+      path: `${path}.escalateOn`,
+      code: "deprecated-escalate-on",
+      message: `"escalateOn" on stage "${stageId}" is deprecated and ignored (only merge-risk, work-implementation, and pull-request-unblocking consume escalateOn).`,
+    });
+  } else if (EFFORT_ESCALATE_ON_STAGES.has(canonical)) {
+    const unsupported = parsed.filter((item) => item !== "deterministic-failure");
+    if (unsupported.length > 0) {
+      warnings.push({
+        path: `${path}.escalateOn`,
+        code: "unsupported-escalate-on-trigger",
+        message: `Unsupported escalateOn trigger(s) on stage "${stageId}": ${unsupported.join(", ")} (only "deterministic-failure" is consumed).`,
+      });
+    }
+  }
+  return parsed;
+}
+
+export interface ParseSingleExecutionStageInput {
+  readonly mapPath: string;
+  readonly stageId: string;
+  readonly rawStage: unknown;
+  readonly base: StageExecutionConfig;
+  readonly rejections: Rejection[];
+  readonly warnings?: ConfigWarning[];
+}
+
 export function parseSingleExecutionStage(
-  mapPath: string,
-  stageId: string,
-  rawStage: unknown,
-  base: StageExecutionConfig,
-  rejections: Rejection[],
+  input: ParseSingleExecutionStageInput,
 ): StageExecutionConfig {
+  const { mapPath, stageId, rawStage, base, rejections } = input;
+  const warnings = input.warnings ?? [];
   const path = `${mapPath}.${stageId}`;
   if (!acceptsObject(rawStage, path, "stage", rejections)) return base;
   rejectUnknownStageKeys(rawStage, mapPath, stageId, rejections);
@@ -151,15 +198,24 @@ export function parseSingleExecutionStage(
       min: 1,
       max: 200,
     }) ?? base.maxTurns;
+  const timeoutMinutes =
+    readOptionalInteger(rawStage, "timeoutMinutes", path, rejections, {
+      min: 1,
+      max: 75,
+    }) ?? base.timeoutMinutes;
   const harness =
     readOptionalEnumValue(rawStage.harness, `${path}.harness`, HARNESS_SPEC, rejections) ??
     base.harness;
   const skipPaths =
     readOptionalStringArray(rawStage, "skipPaths", path, rejections) ?? base.skipPaths;
-  const escalateOn =
-    readOptionalStringArray(rawStage, "escalateOn", path, rejections, {
-      minItems: 1,
-    }) ?? base.escalateOn;
+  const escalateOn = readStageEscalateOn({
+    rawStage,
+    stageId,
+    path,
+    base: base.escalateOn,
+    rejections,
+    warnings,
+  });
   const prePushSimplify =
     readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
   const activeAuthorCooldownMinutes =
@@ -195,6 +251,7 @@ export function parseSingleExecutionStage(
     ...(effort === undefined ? {} : { effort }),
     ...(escalationEffort === undefined ? {} : { escalationEffort }),
     ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }),
     ...(prompt === undefined ? {} : { prompt }),
     ...(base.schema === undefined ? {} : { schema: base.schema }),
     ...(mode === undefined ? {} : { mode }),
@@ -225,6 +282,7 @@ export function parseStageConfigurations(
   rawStages: unknown,
   rejections: Rejection[],
   baseExecutionStages: Readonly<Record<string, StageExecutionConfig>> = DEFAULT_STAGE_ROUTING,
+  warnings: ConfigWarning[] = [],
 ): {
   readonly policyStages: Readonly<Record<string, StagePolicyEntry>>;
   readonly executionStages: Readonly<Record<string, StageExecutionConfig>>;
@@ -244,7 +302,14 @@ export function parseStageConfigurations(
   for (const [stageId, rawStage] of acceptedStageEntries(overrides, "stages", rejections)) {
     const canonicalId = normalizeStageKey(stageId);
     const baseExec = executionStages[canonicalId] ?? {};
-    const parsedExec = parseSingleExecutionStage("stages", stageId, rawStage, baseExec, rejections);
+    const parsedExec = parseSingleExecutionStage({
+      mapPath: "stages",
+      stageId,
+      rawStage,
+      base: baseExec,
+      rejections,
+      warnings,
+    });
     executionStages[canonicalId] = parsedExec;
 
     const prevPolicy = policyStages[canonicalId] ?? { enabled: true };

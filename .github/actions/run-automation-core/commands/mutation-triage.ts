@@ -57,13 +57,15 @@ function readContextExcerpt(workspaceDir: string, relPath: string, targetLine: n
     .join("\n");
 }
 
+const MAX_SURVIVOR_TRIAGE_ITEMS = 40;
+
 function handlePrepareSurvivorTriage(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const receipts = loadPartitionReceipts(payload);
   const allOutcomes = receipts.flatMap((r) => r.outcomes);
   const diffSurvivors = allOutcomes.filter((o) => o.status === "survived" && o.inChangedDiff);
 
-  const enrichedSurvivors = diffSurvivors.slice(0, 40).map((s) => ({
+  const enrichedSurvivors = diffSurvivors.slice(0, MAX_SURVIVOR_TRIAGE_ITEMS).map((s) => ({
     mutantId: s.mutantId,
     path: s.path,
     line: s.line,
@@ -77,6 +79,8 @@ function handlePrepareSurvivorTriage(ctx: CommandExecutionContext): CommandResul
     mode: "classify-survivors",
     baseSha: typeof payload.baseSha === "string" ? payload.baseSha : "",
     headSha: typeof payload.headSha === "string" ? payload.headSha : "",
+    totalDiffSurvivors: diffSurvivors.length,
+    survivorsTruncated: diffSurvivors.length > MAX_SURVIVOR_TRIAGE_ITEMS,
     survivors: enrichedSurvivors,
   };
 

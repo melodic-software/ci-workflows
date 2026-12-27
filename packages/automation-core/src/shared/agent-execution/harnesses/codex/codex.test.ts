@@ -114,11 +114,11 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
         text: JSON.stringify({
           verdict: "pass",
           head_sha: "a".repeat(40),
+          partition_id: "p01",
           coverage_mode: "full",
           files_reviewed: ["src/index.ts"],
           summary: `Clean diff with leaked token ${opaqueRefreshToken}.`,
           findings: [],
-          partition_id: null,
           harness_problems: null,
         }),
       },
@@ -197,7 +197,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
     assert.equal(report.runResult.usage.outputTokens, 45);
     const structured = report.outcome.structuredOutput as Record<string, unknown>;
     assert.equal(structured.verdict, "pass");
-    assert.equal("partition_id" in structured, false);
+    assert.equal(structured.partition_id, "p01");
     assert.equal("harness_problems" in structured, false);
     assert.equal(JSON.stringify(structured).includes(opaqueRefreshToken), false);
     assert.equal(

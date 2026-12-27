@@ -38,6 +38,7 @@ export interface ReviewFindingRecord {
 
 export interface PartitionReviewPayload {
   readonly head_sha?: unknown;
+  readonly partition_id?: unknown;
   readonly coverage_mode?: unknown;
   readonly files_reviewed?: readonly unknown[];
   readonly verdict?: unknown;

@@ -162,6 +162,10 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
       spec-check-tools:
         value: ${{ jobs.resolve-pr-context.outputs.spec-check-tools }}
+      classifier-provider:
+        value: ${{ jobs.resolve-pr-context.outputs.classifier-provider }}
+      stage-budgets-json:
+        value: ${{ jobs.resolve-pr-context.outputs.stage-budgets-json }}
       stage:
         value: ${{ jobs.resolve-pr-context.outputs.stage }}
       role:
@@ -263,6 +267,8 @@ jobs:
       spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
       spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
       spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
+      classifier-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.classifier-provider }}
+      stage-budgets-json: ${{ format('{{"code":{{"timeoutMinutes":{0},"modelLevel":{1}}},"sec":{{"timeoutMinutes":{2},"modelLevel":{3}}},"spec":{{"timeoutMinutes":{4},"modelLevel":{5}}},"classifier":{{"timeoutMinutes":{6},"modelLevel":{7}}}}}', toJSON(steps.stage-configs.outputs.code-timeout-minutes), toJSON(steps.stage-configs.outputs.code-model-level), toJSON(steps.stage-configs.outputs.sec-timeout-minutes), toJSON(steps.stage-configs.outputs.sec-model-level), toJSON(steps.stage-configs.outputs.spec-timeout-minutes), toJSON(steps.stage-configs.outputs.spec-model-level), toJSON(steps.stage-configs.outputs.classifier-timeout-minutes), toJSON(steps.stage-configs.outputs.classifier-model-level)) }}
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}

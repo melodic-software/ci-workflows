@@ -119,7 +119,11 @@ export function getCandidateSkipReason({ size, latestFailure, nowMs }) {
   if (latestFailure === UNREAD_COMMENTS) {
     return "not all of its comments could be read";
   }
-  if (latestFailure.failureClass === "max-turns") {
+  const isResumableMaxTurns =
+    latestFailure.failureClass === "max-turns" &&
+    Boolean(latestFailure.nextAfter) &&
+    latestFailure.attempt < FAILURE_MAX_ATTEMPTS;
+  if (latestFailure.failureClass === "max-turns" && !isResumableMaxTurns) {
     return "latest work-failure marker has class=max-turns (exceeded maxTurns cap)";
   }
   if (latestFailure.attempt >= FAILURE_MAX_ATTEMPTS) {

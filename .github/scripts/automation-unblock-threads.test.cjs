@@ -489,7 +489,12 @@ test("the combined push-unblock job passes thread-closing results to publish-unb
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const publishCaller = jobs["publish-unblock"];
-  assert.deepEqual(publishCaller.needs, ["resolve-unblock", "unblock-pr", "push-unblock"]);
+  assert.deepEqual(publishCaller.needs, [
+    "resolve-unblock",
+    "unblock-pr",
+    "verify-unblock",
+    "push-unblock",
+  ]);
   const callerText = JSON.stringify(publishCaller);
   assert.ok(!callerText.includes("close-threads"));
   for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {

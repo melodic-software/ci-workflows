@@ -54,8 +54,8 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       'workTracking.provider | Invalid work tracking provider: found "x". Fix: use one of github-issues, linear, jira, azure-devops, custom. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'execution.defaultHarness | Invalid harness: found "x". Fix: use one of claude-code, codex, gemini. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'execution.stages.work-triage.mode | Invalid stage mode: found "x". Fix: use one of off, advisory, enforcing, deterministic, tiered, llm. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      'execution.stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
-      'execution.stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'execution.stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh, max. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'execution.stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh, max. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'execution.stages.work-triage.harness | Invalid harness: found "x". Fix: use one of claude-code, codex, gemini. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'execution.stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'execution.stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
@@ -155,12 +155,12 @@ test("stage policy inherits every execution stage field, in a stable key order",
   };
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
-    execution: { stages: { checks: inherited } },
-    stages: { checks: { skipPaths: ["src/**"] } },
+    execution: { stages: { "merge-risk": inherited } },
+    stages: { "merge-risk": { skipPaths: ["src/**"] } },
   });
   assert.ok(outcome.ok);
   assert.equal(
-    JSON.stringify(outcome.config.stages.checks),
+    JSON.stringify(outcome.config.stages["merge-risk"]),
     JSON.stringify({ enabled: true, ...inherited, skipPaths: ["src/**"] }),
   );
 });

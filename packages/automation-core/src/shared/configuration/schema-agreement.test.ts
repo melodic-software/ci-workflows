@@ -241,9 +241,9 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "execution.stages.code-review.effort",
   ],
   [
-    "an effort that only a run result can have",
-    executionStage({ effort: "max" }),
-    "execution.stages.code-review.effort",
+    "a timeout above 75 minutes",
+    executionStage({ timeoutMinutes: 76 }),
+    "execution.stages.code-review.timeoutMinutes",
   ],
   [
     "a stage mode that is not text",

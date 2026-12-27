@@ -114,10 +114,13 @@ export function resolveToolConstraints(payload: Readonly<Record<string, unknown>
     return { tools: undefined, allowedTools: [], disallowedTools: undefined, toolProfile };
   }
   const tools = toStringArray(payload.tools);
+  const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);
+  const isSingleShotNoTools =
+    Array.isArray(payload.tools) && payload.tools.length === 0 && allowedTools.length === 0;
   return {
-    tools: tools.length > 0 ? tools : undefined,
-    allowedTools: toStringArray(payload.allowedTools),
+    tools: isSingleShotNoTools ? [] : tools.length > 0 ? tools : undefined,
+    allowedTools,
     disallowedTools: disallowedTools.length > 0 ? disallowedTools : undefined,
     toolProfile: undefined,
   };

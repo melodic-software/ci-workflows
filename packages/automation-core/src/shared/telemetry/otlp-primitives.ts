@@ -2,6 +2,7 @@ import {
   type AutomationSpanAttributeInput,
   BoundaryParseError,
   FAILURE_CLASSES,
+  type HarnessProblemEntry,
   type OtlpKeyValue,
   type OtlpSpanAttributes,
   type OtlpSpanEntry,
@@ -75,7 +76,7 @@ function applyHarnessProblemAttributes(
   attrs: SpanAttributeDraft,
   input: AutomationSpanAttributeInput,
   sanitizeHarnessProblems:
-    | ((problems: readonly string[] | undefined) => readonly string[] | undefined)
+    | ((problems: readonly HarnessProblemEntry[] | undefined) => readonly string[] | undefined)
     | undefined,
 ): void {
   const sanitizedProblems = sanitizeHarnessProblems?.(input.harnessProblems);
@@ -107,7 +108,7 @@ export function buildAutomationSpanAttributes(
   input: AutomationSpanAttributeInput,
   options?: {
     readonly sanitizeHarnessProblems?:
-      | ((problems: readonly string[] | undefined) => readonly string[] | undefined)
+      | ((problems: readonly HarnessProblemEntry[] | undefined) => readonly string[] | undefined)
       | undefined;
   },
 ): OtlpSpanAttributes {

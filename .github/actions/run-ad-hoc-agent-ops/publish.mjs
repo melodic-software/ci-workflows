@@ -23,6 +23,7 @@ import {
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
@@ -414,12 +415,15 @@ function buildBaseOutputs(evaluation, reportDir) {
       : evaluation.outcome === "skipped"
         ? "skipped"
         : "success";
+  const sanitizedProblems = sanitizeTelemetryHarnessProblems(evaluation.harnessProblems) ?? [];
   return {
     outcome: evaluation.outcome,
     "task-result": taskResult,
     "should-publish": String(evaluation.shouldPublishPr),
     "publish-blocked-reason": evaluation.publishBlockedReason,
-    "harness-problems-count": String(evaluation.harnessProblems.length),
+    "harness-problems-count": String(sanitizedProblems.length),
+    "harness-problems-json":
+      sanitizedProblems.length === 0 ? "" : JSON.stringify(sanitizedProblems.slice(0, 5)),
     "report-dir": reportDir,
   };
 }

@@ -369,6 +369,14 @@ ensure_optional_tool() {
   set -e
   if ((rc != 0)); then
     echo "Warning: failed to install optional check tool '${tool}'; continuing without it." >&2
+    local sink_dir="${RUNNER_TEMP:-}"
+    if [[ -n "$sink_dir" && -d "$sink_dir" && ! -L "$sink_dir" ]]; then
+      local sink_file="${sink_dir}/check-tools-harness-problems.jsonl"
+      if [[ ! -L "$sink_file" ]]; then
+        printf '{"category":"silent-degradation","tool":"%s","silentFailure":true,"summary":"Optional check tool failed to install; continuing without it."}\n' \
+          "$tool" >>"$sink_file" 2>/dev/null || true
+      fi
+    fi
   fi
 }
 

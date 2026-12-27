@@ -202,6 +202,12 @@ outputs:
   harness:
     description: Resolved `harness` option.
     value: ${{ steps.resolve.outputs.harness }}
+  harness-problems:
+    description: Resolved `harness-problems` option.
+    value: ${{ steps.resolve.outputs.harness-problems }}
+  harness-problems-json:
+    description: Resolved `harness-problems-json` option.
+    value: ${{ steps.resolve.outputs.harness-problems-json }}
   has-primary-credential:
     description: Resolved `has-primary-credential` option.
     value: ${{ steps.resolve.outputs.has-primary-credential }}
@@ -280,6 +286,9 @@ outputs:
   model:
     description: Resolved `model` option.
     value: ${{ steps.resolve.outputs.model }}
+  model-level:
+    description: Resolved `model-level` option.
+    value: ${{ steps.resolve.outputs.model-level }}
   new-head-sha:
     description: Resolved `new-head-sha` option.
     value: ${{ steps.resolve.outputs.new-head-sha }}

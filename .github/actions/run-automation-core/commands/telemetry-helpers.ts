@@ -7,6 +7,8 @@ import {
 } from "#automation-core/capabilities/telemetry-analysis";
 import {
   deriveTraceContext,
+  formatHarnessProblemText,
+  isHarnessProblemV1,
   parseTraceparent,
   sanitizeClosedToken,
   sanitizeCredentialName,
@@ -21,7 +23,15 @@ function extractHarnessProblems(rec: Readonly<Record<string, unknown>>): {
   readonly harnessProblems?: readonly string[] | undefined;
 } {
   const rawProblems = Array.isArray(rec.harnessProblems)
-    ? rec.harnessProblems.filter((item): item is string => typeof item === "string")
+    ? rec.harnessProblems
+        .map((item) =>
+          typeof item === "string"
+            ? item
+            : isHarnessProblemV1(item)
+              ? formatHarnessProblemText(item)
+              : "",
+        )
+        .filter((item) => item !== "")
     : undefined;
   const harnessProblems = sanitizeTelemetryHarnessProblems(rawProblems);
   const explicitCount = optionalNonNegInt(rec.harnessProblemsCount);
@@ -270,6 +280,7 @@ export function normalizeExtendedTelemetrySample(
     ...(typeof rec.timestampIso === "string" && rec.timestampIso !== ""
       ? { timestampIso: rec.timestampIso }
       : {}),
+    ...extractHarnessProblems(rec),
   };
 }
 

@@ -64,6 +64,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
+    harnessProblems: ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems,
     harnessProblemsCount: (ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems)?.length,
   });
 
