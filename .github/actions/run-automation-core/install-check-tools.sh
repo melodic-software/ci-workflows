@@ -86,8 +86,9 @@ version_ge_flag() {
   if ((10#$h3 >= 10#$w3)); then printf '1\n'; else printf '0\n'; fi
 }
 
-# shellcheck disable=SC2016 # false-positive: awk program intentionally uses literal $i field reference
-semver_awk='{ for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }'
+IFS= read -r semver_awk <<'EOF'
+{ for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }
+EOF
 
 tool_satisfies_floor() {
   local tool="$1" want="" have="" exact=0 probe_dir="${RUNNER_TEMP:-/tmp}" cleanup_probe=0 rc=1
