@@ -7,7 +7,6 @@ import {
   evaluateDeterministicExistingFixPrecheck,
   evaluateExistingFixPivot,
   planExplorationScope,
-  renderExplorationComment,
 } from "./index.ts";
 
 test("exploration deterministic precheck detects candidate default-branch fixes", () => {
@@ -71,14 +70,4 @@ test("existing fix pivot requires proof command exit 0 and enforces single-owner
     targetPaths: ["src/runtime.ts"],
   });
   assert.equal(scope.ownerCapability, "exploration");
-
-  const comment = renderExplorationComment({
-    workItemId,
-    outcome: "already-fixed",
-    sha: "abcdef123456",
-    summary: "Verified existing fix on main",
-    findings: ["Test suite passes on HEAD"],
-  });
-  assert.match(comment, /^<!-- automation-exploration -->/m);
-  assert.match(comment, /<details>/);
 });

@@ -15,8 +15,3 @@ export {
   type DependabotMetadataInput,
   type DependabotTierDecision,
 } from "./dependabot-classifier.ts";
-export {
-  buildEnableAutoMergeMutationSpec,
-  buildResolveThreadMutationSpec,
-  type GraphqlMutationSpec,
-} from "./merge-mutations.ts";

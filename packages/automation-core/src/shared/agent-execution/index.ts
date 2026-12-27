@@ -8,11 +8,6 @@ export {
   toCanonicalTranscriptUsage,
 } from "./canonical-transcript.ts";
 export {
-  assertAllowedEffectsMatched,
-  CANONICAL_CAPABILITIES,
-  resolveToolsForHarness,
-} from "./capabilities.ts";
-export {
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_MAX_TURNS,
   DEFAULT_OUTPUT_MAX_BYTES,
@@ -147,6 +142,11 @@ export {
   type ParsedStreamResult,
   parseAgentStream,
 } from "./stream-parser.ts";
+export {
+  assertAllowedEffectsMatched,
+  CANONICAL_TOOL_PERMISSIONS,
+  resolveToolsForHarness,
+} from "./tool-permissions.ts";
 export {
   createProcessTransport,
   type ExecutionTransport,

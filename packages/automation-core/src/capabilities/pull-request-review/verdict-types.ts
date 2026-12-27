@@ -60,7 +60,7 @@ export interface IndexedPartitionContract extends PartitionContract {
 }
 
 export interface ValidatePartitionReviewParams {
-  readonly lane: "code-review" | "security-review";
+  readonly stage: "code-review" | "security-review";
   readonly partition: PartitionContract;
   readonly entry: PartitionVerdictEntry | null | undefined;
   readonly headSha: string;

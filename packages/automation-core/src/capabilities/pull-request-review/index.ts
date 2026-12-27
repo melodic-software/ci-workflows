@@ -153,7 +153,6 @@ export {
   planStageExecution,
   type StageExecutionPlan,
 } from "./stage-dag.ts";
-export { runPipeline } from "./stage-pipeline.ts";
 export {
   normalizeReviewedPath,
   reducePrPipelineVerdicts,

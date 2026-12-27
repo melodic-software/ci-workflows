@@ -23,10 +23,6 @@ export {
 export { parseExecutionSeam } from "./execution-seam-parser.ts";
 export { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 export {
-  resolveStageGrants,
-  type StageGrantResolution,
-} from "./grant-resolver.ts";
-export {
   type ConfigLoadResult,
   type ConfigSourceFormat,
   type LoadConfigInput,

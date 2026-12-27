@@ -8,8 +8,8 @@ import type {
   ValidatePartitionReviewParams,
 } from "./verdict-types.ts";
 
-const LANE_VERDICT_PRIORITY: Readonly<
-  Record<ValidatePartitionReviewParams["lane"], Readonly<Record<string, number>>>
+const STAGE_VERDICT_PRIORITY: Readonly<
+  Record<ValidatePartitionReviewParams["stage"], Readonly<Record<string, number>>>
 > = Object.freeze({
   "code-review": Object.freeze({
     fail: 4,
@@ -58,13 +58,13 @@ function unreviewedRequiredFiles(
 }
 
 export function validatePartitionReviewOutput({
-  lane,
+  stage,
   partition,
   entry,
   headSha,
   expectedCoverageMode,
 }: ValidatePartitionReviewParams): PartitionValidationResult {
-  const partitionLabel = `${lane} ${partition.partitionId}`;
+  const partitionLabel = `${stage} ${partition.partitionId}`;
   if (!entry?.data || typeof entry.data !== "object") {
     return failPartition(
       `${partitionLabel}: missing structured verdict artifact (credential legs failed or exhausted)`,
@@ -91,8 +91,8 @@ export function validatePartitionReviewOutput({
 
   const verdict = String(data.verdict ?? "");
   const findings = Object.freeze(Array.isArray(data.findings) ? data.findings : []);
-  if (!Object.hasOwn(LANE_VERDICT_PRIORITY[lane], verdict) || verdict === "fail") {
-    if (lane === "security-review" && verdict === "fail") {
+  if (!Object.hasOwn(STAGE_VERDICT_PRIORITY[stage], verdict) || verdict === "fail") {
+    if (stage === "security-review" && verdict === "fail") {
       return Object.freeze({
         ok: true,
         verdict: "fail",
@@ -105,7 +105,7 @@ export function validatePartitionReviewOutput({
   if (verdict === "pass" && hasBlockingFinding(findings)) {
     return Object.freeze({
       ok: true,
-      verdict: BLOCKED_PASS_VERDICT[lane],
+      verdict: BLOCKED_PASS_VERDICT[stage],
       reason: `${partitionLabel}: passed despite error/critical findings`,
       findings,
     });
@@ -145,7 +145,7 @@ export function reducePartitionLane(params: {
       hasNonMissingFailure: true,
     };
   }
-  const priorityTable = LANE_VERDICT_PRIORITY[lane];
+  const priorityTable = STAGE_VERDICT_PRIORITY[lane];
   let worstPriority = 0;
   let laneVerdict = "skip";
   let hasNonMissingFailure = false;
@@ -156,7 +156,7 @@ export function reducePartitionLane(params: {
     const isMissing = !entry?.data || typeof entry.data !== "object";
     if (isMissing) missingPartitionIds.push(partition.partitionId);
     const res = validatePartitionReviewOutput({
-      lane,
+      stage: lane,
       partition,
       entry,
       headSha,

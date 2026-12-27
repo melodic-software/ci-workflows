@@ -3,12 +3,7 @@ import test from "node:test";
 
 import { asWorkItemId } from "#shared/kernel/index.ts";
 
-import {
-  allocateWipSlots,
-  claimNextSlotId,
-  classifyOpenPullRequestsForWip,
-  renderWorkImplementationComment,
-} from "./index.ts";
+import { allocateWipSlots, claimNextSlotId, classifyOpenPullRequestsForWip } from "./index.ts";
 
 test("claimNextSlotId obeys CQS without mutating input ReadonlySet", () => {
   const occupied = new Set<string>(["slot-1"]);
@@ -67,20 +62,6 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(allocation.skipped["14"], "human-hold-label");
   assert.equal(allocation.skipped["13"], "conwip-limit-reached");
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
-});
-
-test("the work result comment starts with its marker and opens its notes", () => {
-  const card = renderWorkImplementationComment({
-    workItemId: asWorkItemId("77"),
-    outcome: "failed",
-    slotId: "slot-1",
-    sha: "deadbeef1234",
-    attempt: 2,
-    summary: "Unit tests failed",
-    details: ["Check pagination loop test"],
-  });
-  assert.match(card, /^<!-- automation-work-implementation -->/m);
-  assert.match(card, /<details open>/);
 });
 
 test("allocateWipSlots admits field-ready and manual-dispatch candidates while deriving PR identity and slot occupancy", () => {

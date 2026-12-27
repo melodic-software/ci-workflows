@@ -27,7 +27,7 @@ function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutpu
   const required = manifest.required_files_reviewed;
   const check = (data) =>
     validatePartitionReviewOutput({
-      lane,
+      stage: lane,
       partition: { partitionId, requiredFilesReviewed: required },
       entry: { data: { ...structuredOutput, ...data } },
       headSha,

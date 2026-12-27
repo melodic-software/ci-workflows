@@ -12,15 +12,6 @@ export {
   type WorkAdmissionFsmResult,
   type WorkAdmissionState,
 } from "./admission-fsm.ts";
-export {
-  type AggregatedFindingEntry,
-  type AggregatedFindingsBufferResult,
-  aggregateBufferedFindings,
-  type BufferedFindingInput,
-  type ConwipReplenishmentDecision,
-  type ConwipReplenishmentInput,
-  evaluateConwipReplenishment,
-} from "./admission-replenisher.ts";
 export type { SubIssuesSummary, WorkItemFailureMarker } from "./admission-types.ts";
 export {
   ADMISSION_ACTIVE_WORK_STATUSES,

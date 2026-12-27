@@ -14,6 +14,7 @@ import {
   ALLOWED_EFFECTS,
   AUTH_MODES,
   AUTONOMY_TIERS,
+  CANONICAL_TOOL_PERMISSIONS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
   CAPABILITY_TIERS,
@@ -55,6 +56,7 @@ test("CAPABILITY_METADATA covers all 17 capabilities without any fast-tier stage
   assert.deepEqual(CAPABILITY_METADATA["merge-risk-classifier"].allowedEffects, ["read-only"]);
   assert.equal(DEFAULT_CAPABILITY_TIER, "balanced");
   assert.deepEqual(AUTONOMY_TIERS, [1, 2, 3]);
+  assert.deepEqual(CANONICAL_TOOL_PERMISSIONS, ["read", "search", "edit", "write", "shell", "web"]);
 
   for (const id of CAPABILITY_IDS) {
     const meta = CAPABILITY_METADATA[id];

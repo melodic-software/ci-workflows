@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
-import type { ResolvedAutomationConfig } from "#shared/kernel/index.ts";
 
 import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
@@ -12,7 +11,6 @@ import {
   isSecuritySensitiveChange,
   planStageExecution,
   reducePrPipelineVerdicts,
-  runPipeline,
   SoundnessViolationError,
   scoreMergeRisk,
   shouldSkipSecurityReview,
@@ -419,7 +417,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
   assert.ok(CODEX_CODE_REQUEST_MARKER_PREFIX.includes("automation-codex"));
 });
 
-test("DAG planner and pipeline runner compose cleanly", async () => {
+test("DAG planner orders sync waves deterministically", () => {
   assert.equal(
     planStageExecution({
       executionMode: "sync",
@@ -427,27 +425,6 @@ test("DAG planner and pipeline runner compose cleanly", async () => {
     }).waves.length,
     2,
   );
-  const res = await runPipeline({
-    handler: {
-      stageId: "code-review",
-      requiredEffect: "read-only",
-      execute: async () => ({
-        ok: true as const,
-        value: {
-          stageId: "code-review",
-          status: "pass" as const,
-          summary: "ok",
-        },
-      }),
-    },
-    ctx: {
-      repo: { owner: "melodic-software", name: "ci-workflows", id: "1" },
-      subject: { kind: "pr" as const, id: "42", number: 42, headSha: HEAD_SHA },
-      traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
-      config: {} as ResolvedAutomationConfig,
-    },
-  });
-  assert.equal(res.ok, true);
 });
 
 test("advisory spec-verify mode reports a spec failure without failing the verdict; enforcing and unset modes still block", () => {

@@ -4,13 +4,7 @@ import test from "node:test";
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
-import {
-  buildEnableAutoMergeMutationSpec,
-  buildResolveThreadMutationSpec,
-  classifyDependabotPr,
-  evaluateAutoMergeEligibility,
-  triageBotThreads,
-} from "./index.ts";
+import { classifyDependabotPr, evaluateAutoMergeEligibility, triageBotThreads } from "./index.ts";
 
 test("dependabot classifier separates safe bumps, review-only deps, major bumps, and protected paths", () => {
   const policy = {
@@ -93,9 +87,4 @@ test("bot thread triage and auto-merge eligibility validate all PR gates cleanly
   });
   assert.equal(ready.eligible, true);
   assert.equal(ready.mergeMethod, "SQUASH");
-
-  const spec = buildEnableAutoMergeMutationSpec("PR_kwDO123", "REBASE");
-  assert.match(spec.query, /enablePullRequestAutoMerge/);
-  assert.equal(spec.variables.mergeMethod, "REBASE");
-  assert.match(buildResolveThreadMutationSpec("t1").query, /resolveReviewThread/);
 });

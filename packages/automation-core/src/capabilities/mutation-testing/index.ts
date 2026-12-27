@@ -13,13 +13,6 @@ export {
   validateMutantCandidate,
 } from "./mutant-planner.ts";
 export {
-  buildDiffMutationSummaryReport,
-  type DiffMutationSummaryReport,
-  formatDiffMutationMarkdown,
-  type MutantClassification,
-  type SurvivingMutantRecord,
-} from "./mutant-report.ts";
-export {
   buildClassificationChainLink,
   buildGenerationChainLink,
   buildMergedExecutionReceipt,

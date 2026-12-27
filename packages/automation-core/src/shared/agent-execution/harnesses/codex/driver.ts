@@ -3,9 +3,9 @@ import path from "node:path";
 
 import { type AllowedEffect, isPlainObject, SecurityGuardError } from "#shared/kernel/index.ts";
 
-import { assertAllowedEffectsMatched } from "../../capabilities.ts";
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseAgentStream } from "../../stream-parser.ts";
+import { assertAllowedEffectsMatched } from "../../tool-permissions.ts";
 import { findRunnerInstallRoot } from "../claude-code/runner-root.ts";
 import { buildStageLimits } from "../driver-common.ts";
 import {
@@ -158,7 +158,10 @@ function validateCodexAuthJson(raw: string): string {
       "codex oauth-secret auth document requires a non-empty tokens.access_token",
     );
   }
-  const sanitizedTokens: Record<string, unknown> = { ...parsed.tokens, refresh_token: "" };
+  const sanitizedTokens: Record<string, unknown> = {
+    ...parsed.tokens,
+    refresh_token: "",
+  };
   return JSON.stringify({ ...parsed, tokens: sanitizedTokens });
 }
 
@@ -275,7 +278,9 @@ export const codexDriver: HarnessDriver = Object.freeze({
 
       args.push("-");
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, { maxTurns: false });
+      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
+        maxTurns: false,
+      });
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });

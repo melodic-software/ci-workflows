@@ -28,7 +28,6 @@ import {
   loadConfigStrict,
   parseAutomationConfig,
   resolveEffectiveSwitches,
-  resolveStageGrants,
   type SwitchKind,
 } from "./index.ts";
 
@@ -222,16 +221,6 @@ test("each level keeps its own name", () => {
       capabilityTier,
     );
   }
-});
-
-test("work-implementation may open pull requests and use a metered key", () => {
-  const grants = resolveStageGrants(
-    "work-implementation",
-    DEFAULT_AUTOMATION_CONFIG,
-    resolveEffectiveSwitches({ METERED_API_KEYS_ENABLED: "true" }),
-  );
-  assert.equal(grants.meteredApiKeysEnabled, true);
-  assert.ok(grants.allowedEffects.includes("pull-request-write"));
 });
 
 test("execution.stages overrides survive default merging and retain provider, command, and prompt", () => {

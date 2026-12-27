@@ -3,14 +3,14 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { handleClaudeEvent } from "../../stream-claude.ts";
+import { parseAgentStream } from "../../stream-parser.ts";
 import {
   assertAllowedEffectsMatched,
   resolveToolsForHarness,
   toolBaseName,
-} from "../../capabilities.ts";
-import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
-import { handleClaudeEvent } from "../../stream-claude.ts";
-import { parseAgentStream } from "../../stream-parser.ts";
+} from "../../tool-permissions.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
