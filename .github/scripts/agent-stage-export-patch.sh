@@ -8,20 +8,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../actions/_shared/workflow-command.sh"
 rm -rf .automation-context
 
-# The agent can write to .git, and git runs what it plants there:
-# https://code.claude.com/docs/en/sandbox-reference
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-isolated="$RUNNER_TEMP/automation-export-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}"
-rm -rf "$isolated"
-git init --quiet --bare --template= "$isolated"
-mkdir -p "$isolated/objects/info"
-printf '%s\n' "$PWD/.git/objects" >"$isolated/objects/info/alternates"
-
-git_isolated() {
-  git --git-dir="$isolated" --work-tree="$PWD" \
-    -c core.bare=false -c core.hooksPath=/dev/null -c core.excludesFile=/dev/null \
-    -c gc.auto=0 -c maintenance.auto=false "$@"
-}
+# shellcheck source=../actions/_shared/agent-stage-git.sh
+source "$SCRIPT_DIR/../actions/_shared/agent-stage-git.sh"
 
 SANDBOX_PLACEHOLDERS=(
   .env
@@ -92,8 +80,10 @@ git_isolated update-index -z --add --remove --stdin <"$submodules"
   printf '.\0'
   sed -z 's/^/:(exclude,literal)/' "$submodules"
 } | git_isolated add -A --pathspec-from-file=- --pathspec-file-nul
+if [[ -n "${SETUP_OUTPUTS:-}" ]]; then
+  git_isolated update-index -z --force-remove --stdin <"$SETUP_OUTPUTS"
+fi
 git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
-rm -rf "$isolated"
 if [[ -s "$patch_path" ]]; then
   patch_kind="final"
   if [[ "${STAGE_OUTCOME:-success}" != "success" ]]; then

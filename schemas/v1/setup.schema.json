@@ -9,7 +9,7 @@
       "type": "string",
       "maxLength": 200,
       "pattern": "^(?!.*\\.\\.)(?:(?:bash|sh|node) (?:\\.\\/)?|\\.\\/)[A-Za-z0-9_][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_][A-Za-z0-9._-]*)*(?: (?:--?[A-Za-z0-9][A-Za-z0-9._=-]*|[A-Za-z0-9_][A-Za-z0-9._:@=-]*))*$",
-      "description": "Repo-local bootstrap command that runs before bubblewrap network isolation with a scrubbed token-free environment (for example `bash public-parts` or `./scripts/bootstrap.sh`). It runs on a clean checkout of the default branch, before the agent's working commit is checked out, so the script and every file it loads come from the default branch. Every file it writes in the repository must be gitignored on the default branch: a changed tracked file or a new file that Git does not ignore stops the run. Its changes to Git hooks and Git settings are discarded. When the agent resumes an older commit that does not ignore an output yet, that output is removed."
+      "description": "Repo-local bootstrap command that runs before bubblewrap network isolation with a scrubbed environment and a temporary home directory (for example `bash public-parts` or `./scripts/bootstrap.sh`). It runs on a clean checkout of the default branch, before the agent's working commit is checked out, so repository helpers come from that same commit. The command must leave HEAD and the index unchanged. All output files in the repository must be gitignored on the default branch. Its changes to Git hooks and Git settings are discarded. Outputs that the target commit does not ignore are removed. Remaining setup files are excluded from patch export."
     },
     "installPlaywright": {
       "type": "boolean",

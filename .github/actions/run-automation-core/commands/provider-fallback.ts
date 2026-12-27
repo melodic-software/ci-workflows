@@ -82,6 +82,19 @@ function isClaudeFallbackPermitted(
   return activeBreaker("anthropic", resolveEffectiveSwitches(env)) === undefined;
 }
 
+function assertProviderEnabled(
+  provider: ProviderId,
+  env: Readonly<Record<string, string | undefined>>,
+): void {
+  const breaker = activeBreaker(provider, resolveEffectiveSwitches(env));
+  if (breaker !== undefined) {
+    throw new SecurityGuardError(
+      "PROVIDER_DISABLED",
+      `provider "${provider}" is disabled by circuit breaker ${breaker}`,
+    );
+  }
+}
+
 function normalizeClaudeModel(model: string, rawModelLevel: unknown): string {
   const trimmed = model.trim();
   if (trimmed !== "" && CLAUDE_MODEL_PATTERN.test(trimmed)) {
@@ -182,13 +195,7 @@ export function buildResolvedAdapterResult(params: {
       `harness "${params.harness}" is not enabled in execution.harnesses for stage "${params.stageKey}"`,
     );
   }
-  const requestedBreaker = activeBreaker(params.meta.id, resolveEffectiveSwitches(params.env));
-  if (requestedBreaker !== undefined) {
-    throw new SecurityGuardError(
-      "PROVIDER_DISABLED",
-      `provider "${params.meta.id}" is disabled by circuit breaker ${requestedBreaker}`,
-    );
-  }
+  assertProviderEnabled(params.meta.id, params.env);
   const fallback = resolveProviderFallbackFromAvailability({
     providerId: params.meta.id,
     harness: params.harness,
@@ -248,13 +255,7 @@ export async function loadCredentialWithProviderFallback(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
-  const requestedBreaker = activeBreaker(params.provider.id, resolveEffectiveSwitches(params.env));
-  if (requestedBreaker !== undefined) {
-    throw new SecurityGuardError(
-      "PROVIDER_DISABLED",
-      `provider "${params.provider.id}" is disabled by circuit breaker ${requestedBreaker}`,
-    );
-  }
+  assertProviderEnabled(params.provider.id, params.env);
   const loaded = await loadAdapterCredential({
     providerId: params.provider.id,
     credentialKind: params.payload.credentialKind,

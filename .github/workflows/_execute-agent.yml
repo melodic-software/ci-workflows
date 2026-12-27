@@ -167,12 +167,17 @@ jobs:
 
       - name: Check out target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
         with:
           ref: ${{ steps.opts.outputs.checkout-ref }}
           clean: ${{ steps.pre-sandbox-setup.outcome != 'success' }}
           persist-credentials: false
 
       - name: Remove setup outputs that the target commit does not ignore
+        id: clean-setup
         if: ${{ steps.pre-sandbox-setup.outcome == 'success' }}
         uses: $/.github/actions/run-automation-script
         with:
@@ -364,6 +369,7 @@ jobs:
           LEG_ID: ${{ inputs.leg-id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
+          SETUP_OUTPUTS: ${{ steps.clean-setup.outputs.setup-outputs }}
           STAGE_OUTCOME: ${{ steps.normalize.outputs.outcome }}
         with:
           runner: bash

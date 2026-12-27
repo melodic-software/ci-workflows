@@ -109,6 +109,7 @@ test("setup runs a node script and a directly executed script", async () => {
       stage: "ad-hoc",
     });
     assert.equal(fs.readFileSync(path.join(cwd, "ran.log"), "utf8"), expected);
+    fs.unlinkSync(path.join(cwd, "ran.log"));
   }
 });
 
@@ -152,6 +153,31 @@ test("setup refuses an unsupported stage, workspace overrides, a bad digest, a l
 
 const HELPER_SCRIPT = "source scripts/helper.sh\n";
 
+test("setup rejects ignored leftovers before a trusted script can load them", async () => {
+  const { cwd, setup } = setupWith(HELPER_SCRIPT, { ".gitignore": "scripts/helper.sh\n" });
+  writeFiles(cwd, { "scripts/helper.sh": "true\n" });
+  await assert.rejects(setup(), /differs from the trusted default-branch commit.*helper\.sh/u);
+});
+
+test("setup checks the actual index and reads tracked files even with stale index flags", async () => {
+  const helper = "scripts/helper.sh";
+  const { cwd, setup } = setupWith(HELPER_SCRIPT, { [helper]: "true\n" });
+  git(cwd, "update-index", "--assume-unchanged", helper);
+  writeFiles(cwd, { [helper]: "exit 0\n" });
+  await assert.rejects(setup(), /differs from the trusted default-branch commit.*helper\.sh/u);
+  git(cwd, "update-index", "--no-assume-unchanged", helper);
+  git(cwd, "add", helper);
+  writeFiles(cwd, { [helper]: "true\n" });
+  await assert.rejects(setup(), /differs from the trusted default-branch commit.*helper\.sh/u);
+});
+
+test("setup refuses to leave HEAD on another commit even if its tree is identical", async () => {
+  const { setup } = setupWith(
+    "git -c user.name=a -c user.email=a@b.c commit --allow-empty -qm x\n",
+  );
+  await assert.rejects(setup(), /trusted default-branch commit/u);
+});
+
 test("setup refuses a WIP commit that keeps the script but changes a helper it loads", async () => {
   const { cwd, setup } = setupWith(HELPER_SCRIPT, { "scripts/helper.sh": "true\n" });
   const sentinel = path.join(makeTemporaryDirectory("pre-sandbox-sentinel-"), "ran");
@@ -174,6 +200,10 @@ for (const [name, script] of [
   ["writes a file that is not ignored", "echo x >generated.txt"],
   ["changes a tracked file", "echo x >>tracked.txt"],
   ["deletes a tracked file", "rm tracked.txt"],
+  [
+    "stages a change then restores just the file",
+    "echo x >>tracked.txt; git add tracked.txt; git restore --source=HEAD tracked.txt",
+  ],
   [
     "commits its output",
     "echo x >>tracked.txt; git -c user.name=a -c user.email=a@b.c commit -qam x",
@@ -209,6 +239,7 @@ test("setup keeps ignored outputs and discards changes to Git hooks and settings
       "echo 'exit 1' >.git/hooks/post-checkout",
       "git config core.hooksPath .husky",
       "git config --global core.hooksPath .husky",
+      'git config --file "$HOME/.gitconfig" core.hooksPath .husky',
       "",
     ].join("\n"),
     { ".gitignore": "public-games/\n" },
@@ -222,6 +253,18 @@ test("setup keeps ignored outputs and discards changes to Git hooks and settings
   assert.equal(fs.readFileSync(path.join(cwd, ".git", "config"), "utf8"), settings);
   assert.equal(fs.readFileSync(path.join(home, ".gitconfig"), "utf8"), userSettings);
   assert.equal(git(cwd, "rev-parse", "HEAD"), trustedRef);
+});
+
+test("a failed setup restores Git configuration and the original hook links", async () => {
+  const { cwd, setup } = setupWith("git config core.hooksPath .husky\nexit 1\n");
+  const hooks = path.join(cwd, ".git/hooks");
+  fs.mkdirSync(hooks, { recursive: true });
+  fs.symlinkSync("shared-hook", path.join(hooks, "post-checkout"));
+  const readSettings = () => fs.readFileSync(path.join(cwd, ".git/config"), "utf8");
+  const settings = readSettings();
+  await assert.rejects(setup(), /exited with status 1/u);
+  assert.equal(readSettings(), settings);
+  assert.equal(fs.readlinkSync(path.join(hooks, "post-checkout")), "shared-hook");
 });
 
 test("workflows enforce default-branch sourcing, commit pinning, and setup before the target checkout for setup.preSandboxCommand", () => {
@@ -258,12 +301,19 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
   });
   assert.equal(setup.with["trusted-ref"], trustedCheckout.with.ref);
   assert.equal(setup.with["expected-sha256"], expr("steps.opts.outputs.pre-sandbox-script-sha256"));
+  assert.deepEqual(targetCheckout.env, {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "core.hooksPath",
+    GIT_CONFIG_VALUE_0: "/dev/null",
+  });
   assert.deepEqual(targetCheckout.with, {
     ref: expr("steps.opts.outputs.checkout-ref"),
     clean: expr("steps.pre-sandbox-setup.outcome != 'success'"),
     "persist-credentials": false,
   });
   assert.equal(removal.if, expr("steps.pre-sandbox-setup.outcome == 'success'"));
+  const patchExport = execSteps.find((step) => step.id === "export-patch");
+  assert.equal(patchExport.env.SETUP_OUTPUTS, expr(`steps.${removal.id}.outputs.setup-outputs`));
 
   for (const [file, controlJob] of [
     ["ad-hoc-agent.yml", "resolve-ad-hoc"],

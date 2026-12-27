@@ -1,8 +1,8 @@
-import { hash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
 import { type ParsedPreSandboxCommand, parsePreSandboxCommand } from "#automation-core/config";
+import { sha256Hex } from "#automation-core/runtime";
 
 export interface SetupScript {
   readonly command: ParsedPreSandboxCommand;
@@ -43,5 +43,5 @@ export function readSetupScript(checkout: string, rawCommand: string): SetupScri
     );
   }
   const file = locateScript(checkout, command.scriptRelPath);
-  return { command, file, sha256: hash("sha256", fs.readFileSync(file)) };
+  return { command, file, sha256: sha256Hex(fs.readFileSync(file)) };
 }

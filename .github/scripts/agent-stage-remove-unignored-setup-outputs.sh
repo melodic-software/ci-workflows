@@ -2,14 +2,28 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-clean_what_the_patch_export_would_add() {
-  git -c core.excludesFile=/dev/null clean -d --force --force "$@"
+: "${GITHUB_OUTPUT:?}" "${RUNNER_TEMP:?}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../actions/_shared/workflow-command.sh
+source "$SCRIPT_DIR/../actions/_shared/workflow-command.sh"
+# shellcheck source=../actions/_shared/agent-stage-git.sh
+source "$SCRIPT_DIR/../actions/_shared/agent-stage-git.sh"
+
+target="$(git rev-parse --verify HEAD)"
+git_isolated read-tree "$target"
+clean_outputs() {
+  git_isolated clean -d --force --force "$@"
 }
 
-removals="$(clean_what_the_patch_export_would_add --dry-run)"
-if [[ -z "$removals" ]]; then
-  exit 0
+removals="$(clean_outputs --dry-run)"
+if [[ -n "$removals" ]]; then
+  clean_outputs --quiet
+  echo "::warning::Removed setup outputs that the target commit does not ignore to keep them out of the agent's patch."
+  while IFS= read -r removal; do
+    plain_text "$removal"
+    printf '\n'
+  done <<<"$removals"
 fi
-clean_what_the_patch_export_would_add --quiet
-echo "::warning::Removed setup outputs that the checked-out commit does not ignore, because they would become part of the agent's patch. The commit is older than their .gitignore entry on the default branch."
-printf '%s\n' "$removals"
+outputs="$(mktemp "$RUNNER_TEMP/setup-outputs.XXXXXXXX")"
+git_isolated ls-files --others --ignored --exclude-standard -z >"$outputs"
+printf 'setup-outputs=%s\n' "$outputs" >>"$GITHUB_OUTPUT"

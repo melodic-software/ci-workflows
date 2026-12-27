@@ -81,13 +81,18 @@ async function startLeg({ origin, trustedRef, checkoutRef, script = SETUP_SCRIPT
       encoding: "utf8",
       env: { ...process.env, RUNNER_TEMP: temp, AUTOMATION_SCRIPT: name, ...env },
     });
-  const removalLog = runScript("agent-stage-remove-unignored-setup-outputs.sh");
+  const output = path.join(temp, "cleanup-output");
+  fs.writeFileSync(output, "");
+  const removalLog = runScript("agent-stage-remove-unignored-setup-outputs.sh", {
+    GITHUB_OUTPUT: output,
+  });
+  const setupOutputs = /^setup-outputs=(.+)$/mu.exec(fs.readFileSync(output, "utf8"))?.[1] ?? "";
   assert.equal(git(workspace, "rev-parse", "HEAD"), checkoutRef);
   assert.equal(git(workspace, "status", "--porcelain"), "");
-  return { workspace, temp, runScript, removalLog };
+  return { workspace, temp, runScript, removalLog, setupOutputs };
 }
 
-function exportPatch({ temp, runScript }, baseSha) {
+function exportPatch({ temp, runScript, setupOutputs }, baseSha) {
   const output = path.join(temp, "github-output");
   runScript("agent-stage-export-patch.sh", {
     GITHUB_OUTPUT: output,
@@ -95,6 +100,7 @@ function exportPatch({ temp, runScript }, baseSha) {
     LEG_ID: "p01-primary",
     RUN_ATTEMPT: "1",
     BASE_SHA: baseSha,
+    SETUP_OUTPUTS: setupOutputs,
     STAGE_OUTCOME: "failure",
   });
   return /^artifact-path=(.+)$/mu.exec(fs.readFileSync(output, "utf8"))[1];
@@ -147,8 +153,9 @@ test("the fallback leg applies the primary leg's patch over its own setup output
   const primary = await startLeg(refs);
   fs.writeFileSync(path.join(primary.workspace, "app.txt"), "primary work\n");
   fs.writeFileSync(path.join(primary.workspace, "added.txt"), "added\n");
+  fs.writeFileSync(path.join(primary.workspace, ".gitignore"), "other/\n");
   const patch = exportPatch(primary, base);
-  assert.doesNotMatch(fs.readFileSync(patch, "utf8"), /public-games/u);
+  assert.doesNotMatch(fs.readFileSync(patch, "utf8"), /public-games\/data\.json/u);
 
   const fallback = await startLeg(refs);
   const log = fallback.runScript("agent-stage-apply-prior-patch.sh", {
@@ -160,5 +167,6 @@ test("the fallback leg applies the primary leg's patch over its own setup output
   assert.doesNotMatch(log, /::warning::/u);
   assert.equal(read(fallback.workspace, "app.txt"), "primary work\n");
   assert.equal(read(fallback.workspace, "added.txt"), "added\n");
+  assert.equal(read(fallback.workspace, ".gitignore"), "other/\n");
   assert.equal(read(fallback.workspace, "public-games/data.json"), "trusted\n");
 });

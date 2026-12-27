@@ -171,6 +171,9 @@ outputs:
   patch-kind:
     description: Exported patch classification (`final` or `checkpoint`), or empty.
     value: ${{ steps.bash.outputs.patch-kind }}
+  setup-outputs:
+    description: Path to the list of ignored setup files to keep out of the agent patch.
+    value: ${{ steps.bash.outputs.setup-outputs }}
   pivot:
     description: "`true` when an existing-fix pivot was detected."
     value: ${{ steps.js.outputs.pivot }}

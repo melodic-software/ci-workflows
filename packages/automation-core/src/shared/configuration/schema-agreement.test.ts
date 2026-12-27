@@ -18,6 +18,8 @@ import {
   EFFORT_ESCALATION,
   loadConfig,
   PRE_SANDBOX_ALLOWED_STAGES,
+  PRE_SANDBOX_COMMAND_MAX_LENGTH,
+  PRE_SANDBOX_COMMAND_PATTERN,
   parseAutomationConfig,
 } from "./index.ts";
 
@@ -506,13 +508,16 @@ for (const [name, config, path] of REJECTED) {
   });
 }
 
-test("the setup schema names exactly the stages that run setup, in both places that describe it", () => {
+test("the setup schema matches the command parser and stage allowlist", () => {
   const setupSchema = JSON.parse(
     readFileSync(path.join(path.dirname(SCHEMA_FILE), "setup.schema.json"), "utf8"),
   );
+  const command = setupSchema.properties.preSandboxCommand;
+  assert.equal(command.maxLength, PRE_SANDBOX_COMMAND_MAX_LENGTH);
+  assert.equal(command.pattern, PRE_SANDBOX_COMMAND_PATTERN.source);
   const descriptions = [setupSchema.description, LOADER_SCHEMA.schema.properties.setup.description];
   for (const description of descriptions) {
-    const named = [...description.matchAll(/`([a-z]+(?:-[a-z]+)+)`/gu)].map(([, name]) => name);
+    const named = [...description.matchAll(/`([a-z]+(?:-[a-z]+)*)`/gu)].map(([, name]) => name);
     assert.deepEqual(named, [...PRE_SANDBOX_ALLOWED_STAGES]);
   }
 });
