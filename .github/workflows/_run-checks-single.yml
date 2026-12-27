@@ -179,15 +179,72 @@ jobs:
             with:
               config-path: ${{ steps.opts.outputs.config-path }}
               mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
-      - name: Validate configuration files against their schemas
-        id: configuration_schemas
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-configuration-schemas
-        with:
-          config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
-          workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+          - name: Resolve zizmor config
+            id: zizmor_config
+            if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+            continue-on-error: true
+            uses: $/.github/actions/resolve-zizmor-config
+            with:
+              base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+              repository: ${{ github.repository }}
+              token: ${{ github.token }}
+              standards-checkout: ${{ steps.standards.outputs.path }}
+      - parallel:
+          - name: Validate configuration files against their schemas
+            id: configuration_schemas
+            if: ${{ !cancelled() }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-configuration-schemas
+            with:
+              config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
+              workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+          - name: Audit workflows with zizmor
+            id: zizmor
+            if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && steps.zizmor_config.outcome == 'success' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/zizmor
+            with:
+              paths: ${{ steps.opts.outputs.zizmor-paths }}
+              options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
+          - name: Verify actions.lock freshness
+            id: actions_lock
+            if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+            continue-on-error: true
+            timeout-minutes: 5
+            uses: $/.github/actions/verify-actions-lock
+            with:
+              require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
+              standards-root: ${{ steps.standards.outputs.path }}
+          - name: Check runner roles
+            id: runner_roles
+            if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+            continue-on-error: true
+            timeout-minutes: 5
+            uses: $/.github/actions/check-runner-roles
+            with:
+              variables: ${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}
+              standards-root: ${{ steps.standards.outputs.path }}
+          - name: Check runner, concurrency and naming policies
+            id: workflow_policies
+            if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-workflow-policies
+            with:
+              mode: ${{ steps.opts.outputs.workflow-policies }}
+              policies: ${{ steps.opts.outputs.zizmor != 'true' && steps.opts.outputs.enforced-policies || '' }}
+              enforced-policies: ${{ steps.opts.outputs.enforced-policies }}
+          - name: Check vars registry
+            id: policy_literals
+            if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+            continue-on-error: true
+            timeout-minutes: 5
+            uses: $/.github/actions/check-policy-literals
+            with:
+              mode: enforcing
+              standards-root: ${{ steps.standards.outputs.path }}
       - name: Scan dependencies for known vulnerabilities
         id: osv_scanner
         if: ${{ !cancelled() }}
@@ -207,67 +264,11 @@ jobs:
         uses: $/.github/actions/check-managed-files
         with:
           standards-ref: ${{ steps.opts.outputs.managed-files-guard-standards-ref }}
-      - name: Resolve zizmor config
-        id: zizmor_config
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
-        continue-on-error: true
-        uses: $/.github/actions/resolve-zizmor-config
-        with:
-          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          repository: ${{ github.repository }}
-          token: ${{ github.token }}
-          standards-checkout: ${{ steps.standards.outputs.path }}
-      - name: Audit workflows with zizmor
-        id: zizmor
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && steps.zizmor_config.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/zizmor
-        with:
-          paths: ${{ steps.opts.outputs.zizmor-paths }}
-          options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
-      - name: Verify actions.lock freshness
-        id: actions_lock
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: $/.github/actions/verify-actions-lock
-        with:
-          require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
-          standards-root: ${{ steps.standards.outputs.path }}
-      - name: Check runner roles
-        id: runner_roles
-        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: $/.github/actions/check-runner-roles
-        with:
-          variables: ${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}
-          standards-root: ${{ steps.standards.outputs.path }}
-      - name: Check runner, concurrency and naming policies
-        id: workflow_policies
-        if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-workflow-policies
-        with:
-          mode: ${{ steps.opts.outputs.workflow-policies }}
-          policies: ${{ steps.opts.outputs.zizmor != 'true' && steps.opts.outputs.enforced-policies || '' }}
-          enforced-policies: ${{ steps.opts.outputs.enforced-policies }}
       - name: Warn that the advisory policies did not finish
         if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
         shell: bash
         run: >-
           echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
-      - name: Check vars registry
-        id: policy_literals
-        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
-        continue-on-error: true
-        timeout-minutes: 5
-        uses: $/.github/actions/check-policy-literals
-        with:
-          mode: enforcing
-          standards-root: ${{ steps.standards.outputs.path }}
       - name: Stage core check outcomes payload
         id: stage-core-outcome
         if: ${{ !cancelled() }}

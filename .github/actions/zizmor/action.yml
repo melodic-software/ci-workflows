@@ -49,6 +49,9 @@ outputs:
       audits) or error (an input, tool or GitHub API failure; results are not trusted). Empty
       when zizmor did not install or `install-only` is `true`.
     value: ${{ steps.run.outputs.result }}
+  judged:
+    description: "`true` when zizmor ran its audit step. `false` after a failure means setup failed before auditing."
+    value: ${{ steps.run.outcome != 'skipped' }}
 
 runs:
   using: composite

@@ -12,6 +12,12 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const githubDirectory = path.join(__dirname, "..");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirectory, file), "utf8"));
+const NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS = new Set([
+  "zizmor_config",
+  "configuration_schemas",
+  "actions_lock",
+  "runner_roles",
+]);
 const parallelChecks = [
   ...new Map(
     [
@@ -21,6 +27,7 @@ const parallelChecks = [
     ]
       .flatMap((file) => Object.values(readYaml(file).jobs))
       .flatMap(({ steps = [] }) => steps.flatMap(({ parallel = [] }) => parallel))
+      .filter((step) => !NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS.has(step.id))
       .map((step) => [step.id, step]),
   ).values(),
 ];

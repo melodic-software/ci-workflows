@@ -448,7 +448,9 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   const workflow = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/run-checks.yml"), "utf8"),
   );
-  const step = workflow.jobs["run-checks"].steps.find(({ id }) => id === "runner_roles");
+  const step = workflow.jobs["run-checks"].steps
+    .flatMap((entry) => entry?.parallel ?? [entry])
+    .find(({ id }) => id === "runner_roles");
   assert.equal(step.if, `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`);
   assert.deepEqual(step.with, {
     variables: `\${{ (github.event.repository.visibility == 'private' || github.event.repository.visibility == 'internal') && toJSON(vars) || '' }}`,
