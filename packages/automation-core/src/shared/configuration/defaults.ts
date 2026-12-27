@@ -27,7 +27,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   },
   workTracking: {
     provider: "github-issues",
-    statusField: "Status",
+    statusField: "Work status",
   },
   compute: {
     agentRunner: "ubuntu-24.04",
@@ -61,6 +61,11 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       mode: "enforcing",
       incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
+    "merge-risk": {
+      enabled: true,
+      mode: "tiered",
+      escalateOn: ["security-path", "billing"],
+    },
     "spec-verify": {
       enabled: false,
       mode: "advisory",
@@ -78,7 +83,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     enabled: true,
     lowWater: 1,
     highWater: 3,
-    bypassTags: ["urgent-fix"],
+    bypassTags: [],
     scopeMemoryPaths: [],
   },
   investigation: {
@@ -106,7 +111,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   telemetry: {
     otel: true,
     stepSummary: true,
-    sink: "step-summary",
+    sink: "jsonl-artifact",
   },
   dependabot: {
     autoTierEnabled: true,

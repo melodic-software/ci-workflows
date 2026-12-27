@@ -43,7 +43,7 @@
         "provider": {
           "enum": ["github-issues", "linear", "jira", "azure-devops", "custom"]
         },
-        "statusField": { "type": "string", "pattern": "\\S" },
+        "statusField": { "type": "string", "pattern": "\\S", "default": "Work status" },
         "project": { "type": "string", "pattern": "\\S" }
       }
     },
@@ -262,6 +262,7 @@
         "bypassTags": {
           "type": "array",
           "uniqueItems": true,
+          "default": [],
           "items": { "type": "string", "pattern": "\\S" }
         },
         "scopeMemoryPaths": {
@@ -330,7 +331,10 @@
       "properties": {
         "otel": { "type": "boolean" },
         "stepSummary": { "type": "boolean" },
-        "sink": { "enum": ["step-summary", "jsonl-artifact", "otlp-http"] }
+        "sink": {
+          "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
+          "default": "jsonl-artifact"
+        }
       }
     },
     "dependabot": {

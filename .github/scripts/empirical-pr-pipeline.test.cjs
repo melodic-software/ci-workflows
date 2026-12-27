@@ -305,6 +305,26 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
   });
   assert.equal(optedOut.outputs["stage-enabled"], "false");
 
+  fs.writeFileSync(
+    cfgPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      stages: {
+        "merge-risk-classifier": {
+          mode: "enforcing",
+        },
+      },
+    }),
+    "utf8",
+  );
+  const directClassifierEnforcing = await executeCommandAsync({
+    command: "resolve-config",
+    stage: "merge-risk-classifier",
+    workspaceDir: tmpDir,
+    configPath: "automation.json",
+  });
+  assert.equal(directClassifierEnforcing.outputs["stage-mode"], "enforcing");
+
   const contextDir = path.join(tmpDir, "pr-context");
   fs.mkdirSync(contextDir, { recursive: true });
   const riskFile = path.join(tmpDir, "merge-risk-input.json");
