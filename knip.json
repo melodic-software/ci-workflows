@@ -34,6 +34,7 @@
         ".github/scripts/{check-dockerfile-pins,check-osv-image-report,validate-prior-patch}.mjs"
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
+      "ignore": [".github/scripts/standards-engines/**"],
       "ignoreBinaries": ["gitleaks", "uvx"]
     },
     "packages/automation-core": {
