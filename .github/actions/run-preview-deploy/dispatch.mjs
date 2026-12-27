@@ -100,13 +100,16 @@ async function writeSummaryIfConfigured(markdown, env) {
 }
 
 function parsePlan(env, opts) {
+  if (opts["target-kind"] !== undefined && typeof opts["target-kind"] !== "string") {
+    throw new Error("Invalid options-json target-kind: must be a string");
+  }
   const validation = validatePreviewInput({
     provider: envStr(env, "PREVIEW_PROVIDER", DEFAULT_PREVIEW_PROVIDER),
     lifecycle: envStr(env, "PREVIEW_LIFECYCLE", DEFAULT_PREVIEW_LIFECYCLE),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
     buildDir: envStr(env, "PREVIEW_BUILD_DIR", "dist"),
     targetNumber: envStr(env, "PREVIEW_TARGET_NUMBER"),
-    targetKind: envStr(env, "PREVIEW_TARGET_KIND") || String(opts["target-kind"] ?? ""),
+    targetKind: envStr(env, "PREVIEW_TARGET_KIND") || opts["target-kind"],
     commitSha: envStr(env, "PREVIEW_COMMIT_SHA") || envStr(env, "GITHUB_SHA"),
     previewAlias: envStr(env, "PREVIEW_ALIAS") || String(opts["preview-alias"] ?? ""),
     repository: envStr(env, "GITHUB_REPOSITORY"),
@@ -165,6 +168,7 @@ function describePlan(plan) {
     "commit-sha": plan.commitSha,
     "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
     "target-kind": plan.targetKind ?? "",
+    "document-name": formatPreviewArtifactName(plan),
   };
 }
 
@@ -307,7 +311,6 @@ async function runRender(env, fetchImpl) {
   const outputs = {
     ...describePlan(plan),
     "target-kind": targetKind,
-    "document-name": formatPreviewArtifactName(plan),
     "document-file": documentFile,
   };
   writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));

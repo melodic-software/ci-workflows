@@ -58,11 +58,14 @@ outputs:
   artifact-dir:
     description: Directory containing canonical `preview-result.json` artifact payload.
     value: ${{ steps.run.outputs.artifact-dir }}
+  result-artifact-name:
+    description: Run-specific Actions artifact for the deployed preview result.
+    value: ${{ steps.run.outputs.outcome == 'deployed' && format('automation-{0}-{1}-{2}-{3}', steps.run.outputs.document-name, steps.run.outputs.provider, github.run_id, github.run_attempt) || '' }}
   download-artifact-name:
     description: Optional prebuilt static-site artifact name parsed from `options-json`.
     value: ${{ steps.run.outputs.download-artifact-name }}
   document-name:
-    description: Character-safe name for the rendered preview document, set by `render`.
+    description: Stable preview name scoped to the project and, for ephemeral previews, the alias.
     value: ${{ steps.run.outputs.document-name }}
   document-file:
     description: Path to the rendered Markdown preview document, set by `render`.

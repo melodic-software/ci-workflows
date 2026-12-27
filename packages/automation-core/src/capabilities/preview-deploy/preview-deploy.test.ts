@@ -321,7 +321,7 @@ describe("preview-deploy capability seam", () => {
         `| Lifecycle | \`ephemeral\` (${PREVIEW_LIFECYCLE_RETENTION_NOTES.ephemeral}) |`,
         "| Project | `melodic-previews-public` |",
         "| Alias | `demo-n42` |",
-        "| Commit | `aaaaaaa` |",
+        "| Deployed commit | `aaaaaaa` |",
         "| Version ID | `ver-123` |",
         "| Workflow run | [View run](https://github.com/acme/demo/actions/runs/99) |",
         "",
@@ -399,20 +399,36 @@ describe("preview-deploy capability seam", () => {
     );
   });
 
-  it("names the artifact after the alias or the dedicated project with safe characters only", () => {
+  it("keeps distinct projects separate even when their names both prefix the alias", () => {
+    const input = { repository: "acme/demo-app", targetNumber: 42, commitSha: sampleSha };
+    const first = validatePreviewInput({ ...input, projectName: "demo" }).plan;
+    const second = validatePreviewInput({ ...input, projectName: "demo-app" }).plan;
+    assert.ok(first && second);
+    assert.equal(first.previewAlias, second.previewAlias);
+    assert.notEqual(formatPreviewArtifactName(first), formatPreviewArtifactName(second));
+    const next = validatePreviewInput({
+      ...input,
+      projectName: "demo",
+      commitSha: "b".repeat(40),
+    }).plan;
+    assert.ok(next);
+    assert.equal(formatPreviewArtifactName(first), formatPreviewArtifactName(next));
+  });
+
+  it("names the artifact with safe project and alias components", () => {
     const target = { projectName: "my-docs-site", previewAlias: "demo-n42-0a1b2c3d" } as const;
     assert.equal(
       formatPreviewArtifactName({ ...target, lifecycle: "ephemeral" }),
-      "preview-demo-n42-0a1b2c3d",
+      "preview-my-docs-site.demo-n42-0a1b2c3d",
     );
     assert.equal(
       formatPreviewArtifactName({ ...target, lifecycle: "persistent" }),
       "preview-my-docs-site",
     );
     for (const [previewAlias, expected] of [
-      ["Demo (PR 42)", "preview-demo-pr-42"],
-      ["feat/new\\ui:v2", "preview-feat-new-ui-v2"],
-      ["../a\r\nb\u202E", "preview-a-b"],
+      ["Demo (PR 42)", "preview-my-docs-site.demo-pr-42"],
+      ["feat/new\\ui:v2", "preview-my-docs-site.feat-new-ui-v2"],
+      ["../a\r\nb\u202E", "preview-my-docs-site.a-b"],
     ] as const) {
       assert.equal(
         formatPreviewArtifactName({ ...target, lifecycle: "ephemeral", previewAlias }),

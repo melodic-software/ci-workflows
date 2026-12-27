@@ -15,6 +15,7 @@ const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTION_DIR = path.join(REPO_ROOT, ".github/actions/run-preview-deploy");
 const PUBLISH_SCRIPT = path.join(REPO_ROOT, ".github/actions/publish-github-artifact/publish.sh");
 const SHA = "a".repeat(40);
+const PR_HEAD = "b".repeat(40);
 const PREVIEW_URL = "https://demo-app-n42-0a1b2c3d-melodic-previews-public.acct.workers.dev/";
 
 const readWorkflow = () =>
@@ -22,6 +23,12 @@ const readWorkflow = () =>
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/release-deploy-preview.yml"), "utf8"),
   );
 const publishJob = () => readWorkflow().jobs["publish-preview-artifact"];
+
+function stepInputs(step, contexts) {
+  return Object.fromEntries(
+    Object.entries(step.with).map(([key, value]) => [key, evaluate(value, contexts)]),
+  );
+}
 
 async function runOperation({ env, fetchImpl }) {
   const { runPreviewDeployOperation } = await import(
@@ -65,7 +72,7 @@ test("publish-preview-artifact publishes the rendered document through publish-g
   assert.equal(render.with.operation, "render");
   assert.equal(publish.uses, "$/.github/actions/publish-github-artifact");
 
-  const wiringFor = (kind) => {
+  const wiringFor = (kind, number) => {
     const outputs = {
       "target-kind": kind,
       "target-number": "42",
@@ -73,10 +80,9 @@ test("publish-preview-artifact publishes the rendered document through publish-g
       "document-file": "/tmp/preview-document.md",
       "commit-sha": SHA,
     };
-    const contexts = { github: { token: "t" }, steps: { render: { outputs } } };
-    return Object.fromEntries(
-      Object.entries(publish.with).map(([key, value]) => [key, evaluate(value, contexts)]),
-    );
+    const event = number ? { pull_request: { number, head: { sha: PR_HEAD } } } : {};
+    const contexts = { github: { token: "t", event }, steps: { render: { outputs } } };
+    return stepInputs(publish, contexts);
   };
   const shared = {
     target: "42",
@@ -84,8 +90,9 @@ test("publish-preview-artifact publishes the rendered document through publish-g
     "body-file": "/tmp/preview-document.md",
     "github-token": "t",
   };
-  assert.deepEqual(wiringFor("pr"), { ...shared, kind: "pr", commit: SHA });
-  assert.deepEqual(wiringFor("issue"), { ...shared, kind: "issue", commit: "" });
+  assert.deepEqual(wiringFor("pr", 42), { ...shared, kind: "pr", commit: PR_HEAD });
+  assert.deepEqual(wiringFor("pr", 7), { ...shared, kind: "pr", commit: "" });
+  assert.deepEqual(wiringFor("issue", 42), { ...shared, kind: "issue", commit: "" });
 });
 
 test("publish-preview-artifact runs only for a deployed preview with a target and never on a fork pull request", () => {
@@ -102,24 +109,36 @@ test("publish-preview-artifact runs only for a deployed preview with a target an
 
   assert.equal(runs({ head: "acme/demo-app" }), true);
   assert.equal(runs({ event: "workflow_dispatch" }), true);
-  assert.equal(runs({ head: "stranger/demo-app" }), false);
+  for (const event of [
+    "pull_request",
+    "pull_request_target",
+    "pull_request_review",
+    "pull_request_review_comment",
+  ]) {
+    assert.equal(runs({ event, head: "stranger/demo-app" }), false, event);
+    assert.equal(runs({ event }), false, event);
+  }
   assert.equal(runs({ event: "workflow_dispatch", target: "" }), false);
   assert.equal(runs({ event: "workflow_dispatch", outcome: "skipped-unconfigured" }), false);
 });
 
-test("a rendered preview is published to its pull request, and GH_ARTIFACTS_DISABLED=true skips that without failing", async () => {
-  const { outputs } = await runOperation({
-    env: renderEnv({ PREVIEW_TARGET_KIND: "pr" }),
-    fetchImpl: neverFetch,
-  });
+test("manual PR previews keep the deployed SHA in the card and let gh resolve the target head", async () => {
+  const [, step] = publishJob().steps;
+  const dispatchSha = "c".repeat(40);
+  const prepare = readWorkflow().jobs["deploy-preview"].steps.find((s) => s.id === "prepare");
   const dir = makeTemporaryDirectory("preview-publish-");
   const callsFile = path.join(dir, "calls.txt");
   const outFile = path.join(dir, "output.txt");
   const fakeGh = path.join(dir, "gh");
-  fs.writeFileSync(fakeGh, '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >>"$GH_CALLS"\n', {
-    mode: 0o755,
-  });
-  const publish = (extraEnv) => {
+  fs.writeFileSync(
+    fakeGh,
+    '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >>"$GH_CALLS"\nexit "$GH_EXIT"\n',
+    {
+      mode: 0o755,
+    },
+  );
+  const publish = (contexts, extraEnv = {}) => {
+    const inputs = stepInputs(step, contexts);
     fs.writeFileSync(callsFile, "");
     fs.writeFileSync(outFile, "");
     const { status } = spawnSync("bash", [PUBLISH_SCRIPT], {
@@ -128,12 +147,14 @@ test("a rendered preview is published to its pull request, and GH_ARTIFACTS_DISA
         PATH: process.env.PATH,
         GH_BIN: fakeGh,
         GH_CALLS: callsFile,
+        GH_EXIT: "0",
         GITHUB_OUTPUT: outFile,
-        ARTIFACT_KIND: outputs["target-kind"],
-        ARTIFACT_TARGET: outputs["target-number"],
-        ARTIFACT_NAME: outputs["document-name"],
-        ARTIFACT_BODY_FILE: outputs["document-file"],
-        ARTIFACT_COMMIT: outputs["commit-sha"],
+        ARTIFACT_KIND: inputs.kind,
+        ARTIFACT_TARGET: inputs.target,
+        ARTIFACT_NAME: inputs.name,
+        ARTIFACT_BODY_FILE: inputs["body-file"],
+        ARTIFACT_COMMIT: inputs.commit,
+        ARTIFACT_REQUIRED: String(evaluate(step.env.ARTIFACT_REQUIRED, { env: extraEnv })),
         ARTIFACT_REPOSITORY: "acme/demo-app",
         ...extraEnv,
       },
@@ -145,19 +166,38 @@ test("a rendered preview is published to its pull request, and GH_ARTIFACTS_DISA
     };
   };
 
-  assert.deepEqual(publish({}), {
-    status: 0,
-    calls: `pr-artifact publish 42 --name ${outputs["document-name"]} --body-file ${outputs["document-file"]} --commit ${SHA} -R acme/demo-app\n`,
-    output: "published=true\n",
-  });
-  assert.deepEqual(publish({ GH_ARTIFACTS_DISABLED: "true" }), {
-    status: 0,
-    calls: "",
-    output: "published=false\n",
-  });
+  for (const commit of ["", SHA]) {
+    const github = { event_name: "workflow_dispatch", event: {}, sha: dispatchSha };
+    const deployed = evaluate(prepare.env.PREVIEW_COMMIT_SHA, {
+      github,
+      inputs: { "commit-sha": commit },
+    });
+    const { outputs } = await runOperation({
+      env: renderEnv({
+        PREVIEW_TARGET_KIND: "pr",
+        GITHUB_EVENT_NAME: github.event_name,
+        PREVIEW_COMMIT_SHA: deployed,
+      }),
+      fetchImpl: neverFetch,
+    });
+    const file = outputs["document-file"];
+    assert.ok(fs.readFileSync(file, "utf8").includes(`sha=${commit || dispatchSha} `));
+    const contexts = { github, steps: { render: { outputs } } };
+    assert.deepEqual(publish(contexts), {
+      status: 0,
+      calls: `pr-artifact publish 42 --name ${outputs["document-name"]} --body-file ${file} -R acme/demo-app\n`,
+      output: "published=true\n",
+    });
+    assert.deepEqual(publish(contexts, { GH_ARTIFACTS_DISABLED: "true" }), {
+      status: 0,
+      calls: "",
+      output: "published=false\n",
+    });
+    assert.equal(publish(contexts, { GH_EXIT: "1" }).status, 1);
+  }
 });
 
-test("render writes the marker document and names it after the preview alias", async () => {
+test("render writes the marker document and names it after the project and alias", async () => {
   const outFile = path.join(makeTemporaryDirectory("preview-render-out-"), "output.txt");
   fs.writeFileSync(outFile, "");
   const env = renderEnv({ PREVIEW_TARGET_KIND: "pr", GITHUB_OUTPUT: outFile });
@@ -166,7 +206,10 @@ test("render writes the marker document and names it after the preview alias", a
   assert.equal(outputs["target-kind"], "pr");
   assert.equal(outputs["target-number"], "42");
   assert.equal(outputs["commit-sha"], SHA);
-  assert.match(outputs["document-name"], /^preview-demo-app-n42-[0-9a-f]{8}$/u);
+  assert.match(
+    outputs["document-name"],
+    /^preview-melodic-previews-public\.demo-app-n42-[0-9a-f]{8}$/u,
+  );
   assert.match(fs.readFileSync(outFile, "utf8"), /document-name/u);
   assert.equal(path.dirname(outputs["document-file"]), env.RUNNER_TEMP);
 
@@ -255,7 +298,9 @@ test("prepare passes on the options-json target kind and rejects an unknown one 
     () => prepare({ "target-kind": "discussion" }),
     /must be one of: pr, issue/u,
   );
-  await assert.rejects(() => prepare({ "target-kind": 5 }), /must be one of: pr, issue/u);
+  for (const invalid of [5, ["pr"], [], null]) {
+    await assert.rejects(() => prepare({ "target-kind": invalid }), /target-kind.*string/u);
+  }
 
   const deployJob = readWorkflow().jobs["deploy-preview"];
   assert.match(deployJob.outputs["target-kind"], /steps\.prepare\.outputs\.target-kind/u);

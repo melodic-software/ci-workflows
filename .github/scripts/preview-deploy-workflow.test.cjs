@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { buildMockWorkersFetch } = require("./preview-deploy-test-helpers.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -45,6 +46,34 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
     String(s.uses ?? "").startsWith("actions/download-artifact@"),
   );
   assert.match(downloadStep.with.path, /runner\.temp/u);
+});
+
+test("two projects in one run upload separate result archives and return their exact names", () => {
+  const read = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+  const job = read(".github/workflows/release-deploy-preview.yml").jobs["deploy-preview"];
+  const action = read(".github/actions/run-preview-deploy/action.yml");
+  const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const namesFor = (project) => {
+    const github = { run_id: "555", run_attempt: "1" };
+    const outputs = {
+      provider: "cloudflare-workers-assets",
+      outcome: "deployed",
+      "document-name": `preview-${project}.demo-n42`,
+    };
+    const resultName = evaluate(action.outputs["result-artifact-name"].value, {
+      github,
+      steps: { run: { outputs } },
+    });
+    const contexts = {
+      github,
+      steps: { deploy: { outputs: { ...outputs, "result-artifact-name": resultName } } },
+    };
+    const name = evaluate(upload.with.name, contexts);
+    assert.ok(name);
+    assert.equal(evaluate(job.outputs["artifact-name"], contexts), name);
+    return name;
+  };
+  assert.notEqual(namesFor("docs"), namesFor("site"));
 });
 
 test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secrets are absent", async () => {
@@ -145,6 +174,10 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.equal(deployed.outputs.outcome, "deployed");
   assert.equal(deployed.outputs.lifecycle, "ephemeral");
   assert.equal(deployed.outputs["preview-url"], expectedUrl);
+  assert.equal(
+    deployed.outputs["document-name"],
+    `preview-melodic-previews-public.${expectedAlias}`,
+  );
   assert.equal(
     deployed.outputs.marker,
     `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=ephemeral -->`,

@@ -5,7 +5,11 @@ import {
   sanitizeLinkUrl,
 } from "#shared/presentation/index.ts";
 
-import { PREVIEW_MARKER_PREFIX, type PreviewMarkerPayload } from "./preview-contract.ts";
+import {
+  PREVIEW_MARKER_PREFIX,
+  type PreviewDeployPlan,
+  type PreviewMarkerPayload,
+} from "./preview-contract.ts";
 import { DEFAULT_PREVIEW_LIFECYCLE, type PreviewLifecycle } from "./preview-providers.ts";
 import { validatePreviewUrl } from "./preview-url.ts";
 
@@ -21,7 +25,9 @@ const DEPLOYMENT_ID_LABELS: Readonly<Record<PreviewLifecycle, string>> = Object.
 });
 
 const PREVIEW_ARTIFACT_NAME_PREFIX = "preview-";
+const PROJECT_ALIAS_SEPARATOR = ".";
 const UNSAFE_ARTIFACT_NAME_CHARS_RE = /[^a-z0-9-]+/gu;
+const EDGE_HYPHENS_RE = /^-+|-+$/gu;
 
 const PREVIEW_MARKER_RE =
   /<!--\s*automation-preview:v1\s+provider=([a-z][a-z0-9-]{1,39})\s+url=(https:\/\/[^\s<>"]+)\s+sha=([0-9a-f]{7,40})(?:\s+lifecycle=(ephemeral|persistent))?\s*-->/u;
@@ -43,21 +49,21 @@ export function formatPreviewMarker(
   return `${PREVIEW_MARKER_PREFIX} provider=${provider} url=${url} sha=${sha} lifecycle=${lifecycle} -->`;
 }
 
-/** Stable per preview target, so each deploy updates the same artifact in place. */
-export function formatPreviewArtifactName(target: {
-  readonly lifecycle: PreviewLifecycle;
-  readonly projectName: string;
-  readonly previewAlias: string;
-}): string {
-  const subject = target.lifecycle === "persistent" ? target.projectName : target.previewAlias;
-  const safeSubject = subject
-    .toLowerCase()
-    .replaceAll(UNSAFE_ARTIFACT_NAME_CHARS_RE, "-")
-    .replaceAll(/^-+|-+$/gu, "");
-  if (safeSubject === "") {
-    throw new Error(`Cannot name the ${target.lifecycle} preview artifact from "${subject}"`);
+export function formatPreviewArtifactName(
+  target: Pick<PreviewDeployPlan, "lifecycle" | "projectName" | "previewAlias">,
+): string {
+  const parts = [target.projectName];
+  if (target.lifecycle === "ephemeral") parts.push(target.previewAlias);
+  const labels = parts.map((part) =>
+    part
+      .toLowerCase()
+      .replaceAll(UNSAFE_ARTIFACT_NAME_CHARS_RE, "-")
+      .replaceAll(EDGE_HYPHENS_RE, ""),
+  );
+  if (labels.includes("")) {
+    throw new Error(`Cannot name the ${target.lifecycle} preview artifact from an empty label`);
   }
-  return `${PREVIEW_ARTIFACT_NAME_PREFIX}${safeSubject}`;
+  return `${PREVIEW_ARTIFACT_NAME_PREFIX}${labels.join(PROJECT_ALIAS_SEPARATOR)}`;
 }
 
 export function parsePreviewMarker(
@@ -98,7 +104,7 @@ export function renderPreviewDocument(options: {
     ["Lifecycle", `${codeCell(lifecycle)} (${PREVIEW_LIFECYCLE_RETENTION_NOTES[lifecycle]})`],
     ["Project", codeCell(options.projectName)],
     ["Alias", codeCell(options.previewAlias)],
-    ["Commit", codeCell(formatShortSha(options.sha))],
+    ["Deployed commit", codeCell(formatShortSha(options.sha))],
     [DEPLOYMENT_ID_LABELS[lifecycle], codeCell(options.deploymentId)],
     ["Workflow run", runLink === undefined ? "" : `[View run](${runLink})`],
   ].filter(([, value]) => value !== "");
