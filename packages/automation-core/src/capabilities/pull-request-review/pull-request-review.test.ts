@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
@@ -19,6 +21,19 @@ import {
 import { SECURITY_PATH_PATTERN } from "./merge-risk.ts";
 
 const HEAD_SHA = "a".repeat(40);
+
+test("spec-verify.md documents Acceptance criteria, Done when, and complete bug-report criteria sources", () => {
+  const prompt = readFileSync(path.join(import.meta.dirname, "spec-verify.md"), "utf8");
+  for (const heading of [
+    "Acceptance criteria",
+    "Done when",
+    "Steps to reproduce",
+    "Expected behavior",
+    "Actual behavior",
+  ]) {
+    assert.ok(prompt.includes(heading), `spec-verify.md must document ${heading}`);
+  }
+});
 
 test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria before NEVER_SKIP_SPEC_PATTERNS", () => {
   const workflowFiles = [

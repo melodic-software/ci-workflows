@@ -3,6 +3,7 @@ import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   extractMarkdownSectionByHeadings,
   hasCompleteBugReproSections,
+  isNonEmptySectionText,
 } from "#shared/presentation/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
@@ -32,11 +33,6 @@ const SECURITY_TERMS = ["security", "vulnerability", "secret", "cve", "auth", "t
 const BUG_TERMS = ["bug", "fix", "regression", "crash", "broken", "fail"];
 const DOCS_TERMS = ["docs", "readme", "documentation", "typo"];
 const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
-
-function isNonEmptySection(text: string): boolean {
-  const trimmed = text.trim();
-  return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
-}
 
 function isBugWorkItem(workItem: WorkItemSnapshot): boolean {
   if (workItem.issueTypeName?.trim().toLowerCase() === "bug") {
@@ -80,7 +76,7 @@ export function evaluateWorkTriageAdmission(
     workItem.body,
     ACCEPTANCE_CRITERIA_HEADINGS,
   );
-  const hasAcceptanceCriteria = isNonEmptySection(criteriaText);
+  const hasAcceptanceCriteria = isNonEmptySectionText(criteriaText);
   const bugIssue = isBugWorkItem(workItem);
   const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body);
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria && !hasBugRepro) {

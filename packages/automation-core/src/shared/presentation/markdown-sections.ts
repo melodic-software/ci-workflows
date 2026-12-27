@@ -40,7 +40,7 @@ export const BUG_REPRO_HEADING_GROUPS: readonly (readonly string[])[] = Object.f
   ["Actual behavior"],
 ]);
 
-function isNonEmptySectionText(text: string): boolean {
+export function isNonEmptySectionText(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
 }
