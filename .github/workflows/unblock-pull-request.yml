@@ -62,12 +62,7 @@ concurrency:
 jobs:
   resolve-pr:
     name: Resolve PR Number
-    if: >-
-      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-      && ((github.event_name == 'workflow_run'
-        && (inputs.pr-number != '' || github.event.workflow_run.event == 'workflow_run'))
-      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && ((github.event_name == 'workflow_run' && (inputs.pr-number != '' || github.event.workflow_run.event == 'workflow_run')) || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_unblock-resolve-pr.yml

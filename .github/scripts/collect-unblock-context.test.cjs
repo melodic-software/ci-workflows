@@ -786,7 +786,13 @@ test("collectUnblockContext skips GitHub API calls when unblock-enabled is false
       },
     });
     assert.equal(graphqlCalls, 0);
-    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), { unblockEnabled: false });
+    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), {
+      unblockEnabled: false,
+      failingChecks: [],
+      comments: [],
+      reviewFindings: [],
+      unresolvedThreads: [],
+    });
     assert.equal(outputs["head-sha"], "");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
