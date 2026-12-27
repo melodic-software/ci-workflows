@@ -93,8 +93,16 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
   const change = await partition(history);
   const outputs = {};
   const actions = {
-    listWorkflowRunsForRepo: async () => ({
-      data: { workflow_runs: prior ? [prior.run] : [] },
+    listWorkflowRunsForRepo: async (query = {}) => ({
+      data: {
+        workflow_runs: prior
+          ? [prior.run].filter(
+              (run) =>
+                (!query.branch || run.head_branch === query.branch) &&
+                (!query.event || run.event === query.event),
+            )
+          : [],
+      },
     }),
     listWorkflowRunArtifacts: async () => ({
       data: {

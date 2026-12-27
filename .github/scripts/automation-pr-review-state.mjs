@@ -179,7 +179,16 @@ const isHandStarted = (run) => run.event === "workflow_dispatch";
 const REMOTE_TRUSTED_WORKFLOW_RE =
   /^melodic-software\/ci-workflows\/\.github\/workflows\/[^\s@]+@[^\s]+$/u;
 const LOCAL_GITHUB_WORKFLOW_RE = /^(?:\.\/|\$\/)\.github\/workflows\/[^\s@]+$/u;
-const LOCAL_CALLER_TRUST_PATHS = [".github", "packages", "package.json", "package-lock.json"];
+const LOCAL_CALLER_TRUST_PATHS = [
+  ".github",
+  "packages",
+  "vendor",
+  "schemas",
+  "package.json",
+  "package-lock.json",
+  ".node-version",
+  ".npmrc",
+];
 const CALLER_RANK = { remote: 0, "local-github": 1, unsafe: 2 };
 
 function classifyCallerJob(job) {
@@ -514,7 +523,7 @@ async function tryAcceptCandidateRun(run, params) {
   } = params;
   if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha)) {
     core.info?.(
-      `Ignored review run ${run.id}: its commit changes the review caller or, for a caller with local references, .github, packages or the package manifests, or could not be read`,
+      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, or the caller could not be read`,
     );
     return null;
   }
@@ -567,6 +576,52 @@ function runMatchesExpectedBranch(run, resolvedHeadRef, baseRef) {
   return isHandStarted(run) ? run.head_branch === baseRef : run.head_branch === resolvedHeadRef;
 }
 
+async function listCandidateRuns({
+  github,
+  repo,
+  repository,
+  prNumber,
+  headRef,
+  baseRef,
+  currentRunId,
+}) {
+  const requests = [
+    github.rest.actions.listWorkflowRunsForRepo({
+      ...repo,
+      status: "completed",
+      per_page: 100,
+      branch: headRef,
+    }),
+  ];
+  if (baseRef && baseRef !== headRef) {
+    requests.push(
+      github.rest.actions.listWorkflowRunsForRepo({
+        ...repo,
+        status: "completed",
+        per_page: 100,
+        branch: baseRef,
+        event: "workflow_dispatch",
+      }),
+    );
+  }
+  const responses = await Promise.all(requests);
+  const byId = new Map();
+  for (const res of responses) {
+    for (const run of res?.data?.workflow_runs || []) {
+      if (run && !byId.has(Number(run.id))) byId.set(Number(run.id), run);
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .filter(
+      (run) =>
+        Number(run.id) !== currentRunId &&
+        runMatchesExpectedBranch(run, headRef, baseRef) &&
+        isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
+    )
+    .slice(0, MAX_CANDIDATE_RUNS);
+}
+
 async function loadVerifiedPriorState(params) {
   const { github, repo, repository, prNumber, headRef, currentRunId, baseRef, core } = params;
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
@@ -582,21 +637,15 @@ async function loadVerifiedPriorState(params) {
   });
   if (!baseCheck.ok || !baseCheck.headRef) return null;
 
-  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
-    ...repo,
-    status: "completed",
-    per_page: 100,
-    branch: baseCheck.headRef,
+  const candidates = await listCandidateRuns({
+    github,
+    repo,
+    repository,
+    prNumber,
+    headRef: baseCheck.headRef,
+    baseRef,
+    currentRunId,
   });
-  const candidates = (runsRes?.data?.workflow_runs || [])
-    .filter(
-      (run) =>
-        run &&
-        Number(run.id) !== currentRunId &&
-        runMatchesExpectedBranch(run, baseCheck.headRef, baseRef) &&
-        isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
-    )
-    .slice(0, MAX_CANDIDATE_RUNS);
 
   for (const run of candidates) {
     const accepted = await tryAcceptCandidateRun(run, params);

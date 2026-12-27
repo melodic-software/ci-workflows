@@ -28,6 +28,7 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
     const baseFiles = {
       ".github/workflows/helper.yml": "name: base\n",
       "packages/automation-core/src/index.ts": "export const v = 1;\n",
+      "vendor/yaml.min.cjs": "module.exports = {};\n",
       "package.json": '{"name":"demo"}\n',
       "package-lock.json": '{"lockfileVersion":3}\n',
       "docs/guide.md": "base\n",
@@ -67,6 +68,11 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   );
   assert.equal(check(localBlock, { "package.json": '{"name":"demo","imports":{}}\n' }), false);
   assert.equal(check(localBlock, { "package-lock.json": '{"lockfileVersion":4}\n' }), false);
+  assert.equal(
+    check(localBlock, { "vendor/yaml.min.cjs": "module.exports = { pwned: true };\n" }),
+    false,
+    "local caller rejects vendor edit",
+  );
   assert.equal(check(localBlock, { "docs/guide.md": "ok\n" }), true);
   assert.equal(check(external, { ".github/workflows/helper.yml": "name: pr\n" }), true);
   assert.equal(
