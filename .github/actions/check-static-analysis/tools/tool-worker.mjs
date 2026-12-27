@@ -1,4 +1,4 @@
-import { executeBatchToolFromSerialized } from "../run.mjs";
+import { executeBatchToolFromSerialized } from "./tool-execution.mjs";
 
 process.once("message", (message) => {
   try {

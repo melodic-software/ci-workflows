@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 import os from "node:os";
 
-import { DEFERRED_SIGNALS } from "./git-snapshots.mjs";
+import { DEFERRED_SIGNALS } from "./termination-signals.mjs";
 
 export async function withDeferredWorkerSignals(run) {
   let receivedSignal = null;
