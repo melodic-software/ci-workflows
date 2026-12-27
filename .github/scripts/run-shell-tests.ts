@@ -7,8 +7,8 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
-import { resolveBoundedConcurrency } from "./run-node-tests.ts";
-
+const DEFAULT_MAX_SHELL_TEST_CONCURRENCY = 4;
+const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/u;
 const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
 
 export const TOKEN_TESTS: ReadonlyMap<string, string> = new Map([
@@ -69,11 +69,20 @@ export function resolveShellTestConcurrency(
   env: NodeJS.ProcessEnv = process.env,
   availableParallelism = os.availableParallelism(),
 ): number {
-  return resolveBoundedConcurrency({
-    envVar: "CI_SHELL_JOBS",
-    env,
-    availableParallelism,
-  });
+  const raw = (env.CI_SHELL_JOBS ?? "").trim();
+  if (raw !== "") {
+    if (POSITIVE_INTEGER_PATTERN.test(raw)) {
+      const parsed = Number.parseInt(raw, 10);
+      if (Number.isSafeInteger(parsed) && parsed >= 1) {
+        return parsed;
+      }
+    }
+    throw new RangeError(
+      `Invalid CI_SHELL_JOBS value ${JSON.stringify(raw)}: expected a positive integer.`,
+    );
+  }
+  const cpus = Math.max(1, Math.floor(availableParallelism));
+  return Math.min(cpus, DEFAULT_MAX_SHELL_TEST_CONCURRENCY);
 }
 
 export async function runShellTests(

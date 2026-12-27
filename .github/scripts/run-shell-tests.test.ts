@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+import { resolveShellTestConcurrency, runShellTests } from "./run-shell-tests.ts";
+import { makeTemporaryDirectory } from "./temporary-directories.cjs";
+
+test("resolveShellTestConcurrency caps default parallelism at 4 and honors lower CPU counts", () => {
+  assert.equal(resolveShellTestConcurrency({}, 24), 4);
+  assert.equal(resolveShellTestConcurrency({}, 4), 4);
+  assert.equal(resolveShellTestConcurrency({}, 2), 2);
+  assert.equal(resolveShellTestConcurrency({}, 1), 1);
+  assert.equal(resolveShellTestConcurrency({}, 0), 1);
+});
+
+test("resolveShellTestConcurrency honors valid positive integer CI_SHELL_JOBS overrides", () => {
+  assert.equal(resolveShellTestConcurrency({ CI_SHELL_JOBS: "1" }, 24), 1);
+  assert.equal(resolveShellTestConcurrency({ CI_SHELL_JOBS: " 6 " }, 24), 6);
+  assert.equal(resolveShellTestConcurrency({ CI_SHELL_JOBS: "2" }, 24), 2);
+});
+
+test("resolveShellTestConcurrency rejects invalid non-empty CI_SHELL_JOBS overrides", () => {
+  for (const invalid of ["0", "-1", "abc", "2.5", "4px", "1e2"]) {
+    assert.throws(
+      () => resolveShellTestConcurrency({ CI_SHELL_JOBS: invalid }, 24),
+      /Invalid CI_SHELL_JOBS value/u,
+      invalid,
+    );
+  }
+});
+
+test("runShellTests enforces bounded peak worker concurrency", async () => {
+  const rootDir = makeTemporaryDirectory("shell-concurrency-");
+  const scriptsDir = path.join(rootDir, ".github", "scripts");
+  const activeDir = path.join(rootDir, "active");
+  const peakFile = path.join(rootDir, "peak.log");
+  fs.mkdirSync(scriptsDir, { recursive: true });
+  fs.mkdirSync(activeDir, { recursive: true });
+
+  const files: string[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const rel = `.github/scripts/case-${String(i)}.test.sh`;
+    files.push(rel);
+    fs.writeFileSync(
+      path.join(rootDir, rel),
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        `marker="${activeDir}/job-${String(i)}"`,
+        ': >"$marker"',
+        `count=$(find "${activeDir}" -mindepth 1 -maxdepth 1 | wc -l)`,
+        `printf '%s\\n' "$count" >>"${peakFile}"`,
+        "sleep 0.05",
+        'rm -f "$marker"',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+  }
+
+  const seen: string[] = [];
+  const failed = await runShellTests(
+    rootDir,
+    files,
+    (result) => {
+      seen.push(result.file);
+    },
+    { concurrency: 2 },
+  );
+  assert.deepEqual(failed, []);
+  assert.equal(seen.length, files.length);
+  const samples = fs
+    .readFileSync(peakFile, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => Number.parseInt(line.trim(), 10));
+  const peak = Math.max(...samples);
+  assert.ok(peak <= 2, `expected peak concurrency <= 2, observed ${String(peak)}`);
+  assert.ok(peak >= 1, `expected peak concurrency >= 1, observed ${String(peak)}`);
+});

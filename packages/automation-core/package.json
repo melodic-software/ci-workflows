@@ -56,7 +56,7 @@
   },
   "scripts": {
     "generate:capability-map": "node scripts/generate-capability-map.ts",
-    "test": "node ../../.github/scripts/run-node-tests.ts 'test/**/*.test.ts' 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
+    "test": "node --test --test-concurrency=4 'test/**/*.test.ts' 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "validate:prompts": "node scripts/validate-prompts.ts",
     "verify": "npm run typecheck && npm test && npm run validate:prompts"
