@@ -1,25 +1,27 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/configuration/schema.json",
-  "name": "melodic-feedback-ingress",
+  "name": "melodic-intake",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "kv_namespaces": [
     {
-      "binding": "FEEDBACK_ATTACHMENTS_KV",
+      "binding": "INTAKE_ATTACHMENTS_KV",
       "id": "<REPLACE_WITH_KV_NAMESPACE_ID>"
     },
     {
-      "binding": "FEEDBACK_RATELIMIT_KV",
+      "binding": "INTAKE_RATELIMIT_KV",
       "id": "<REPLACE_WITH_RATELIMIT_KV_NAMESPACE_ID>"
     }
   ],
   "vars": {
-    "TARGET_REPOSITORY": "melodic-software/pr-pipeline-sandbox",
+    "ALLOWED_REPOSITORIES": "melodic-software/pr-pipeline-sandbox",
     "ALLOWED_ORIGINS": "https://*-melodic-previews-shared.<subdomain>.workers.dev",
-    "ALLOWED_TARGET_NUMBERS": "",
+    "ALLOWED_TARGETS": "",
+    "ATTACHMENT_PUBLIC_BASE_URL": "",
     "CF_ACCESS_TEAM_DOMAIN": "https://<team-name>.cloudflareaccess.com",
     "CF_ACCESS_POLICY_AUD": "<REPLACE_WITH_ACCESS_POLICY_AUD>",
+    "CF_ACCESS_REPO_SCOPES": "",
     "RATE_LIMIT_PER_HOUR": "20",
     "MAX_ATTACHMENT_BYTES": "2097152"
   }

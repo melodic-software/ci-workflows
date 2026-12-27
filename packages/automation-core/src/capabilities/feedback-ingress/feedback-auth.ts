@@ -18,11 +18,13 @@ export interface CloudflareAccessAuthConfig {
   readonly policyAud: string;
   readonly fetchImpl: FeedbackHttpFetch;
   readonly clockSkewSeconds?: number | undefined;
+  readonly subjectAllowedRepositories?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 export interface HmacInviteAuthConfig {
   readonly secret: string;
   readonly expectedRepo?: string | undefined;
+  readonly requireRepo?: boolean | undefined;
   readonly expectedScope?: string | undefined;
   readonly clockSkewSeconds?: number | undefined;
 }
@@ -128,6 +130,26 @@ function validateAccessJwtClaims(
   };
 }
 
+function resolveAccessAllowedRepositories(
+  identity: FeedbackIdentity,
+  scopes?: Readonly<Record<string, readonly string[]>>,
+): readonly string[] | undefined {
+  if (!scopes) return undefined;
+  const normalizedMap = new Map<string, readonly string[]>();
+  for (const [key, repos] of Object.entries(scopes)) {
+    const k = key.trim().toLowerCase();
+    if (k) normalizedMap.set(k, repos);
+  }
+  const emailKey = identity.email?.trim().toLowerCase() ?? "";
+  const subKey = identity.subject.trim().toLowerCase();
+  const matched =
+    (emailKey ? normalizedMap.get(emailKey) : undefined) ??
+    normalizedMap.get(subKey) ??
+    normalizedMap.get("*");
+  if (!matched) return [];
+  return matched.map((r) => r.trim().toLowerCase()).filter(Boolean);
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -180,7 +202,18 @@ export async function verifyCloudflareAccessJwt(
   if (!sigCheck.ok) {
     return { ok: false, identity: null, error: sigCheck.error };
   }
-  return claimsCheck;
+  const baseIdentity = claimsCheck.identity;
+  if (!baseIdentity) return claimsCheck;
+  const allowedRepositories = resolveAccessAllowedRepositories(
+    baseIdentity,
+    config.subjectAllowedRepositories,
+  );
+  if (allowedRepositories === undefined) return claimsCheck;
+  return {
+    ok: true,
+    identity: { ...baseIdentity, allowedRepositories },
+    error: "",
+  };
 }
 
 async function importHmacKey(secret: string, usages: readonly KeyUsage[]): Promise<CryptoKey> {
@@ -243,6 +276,26 @@ function checkHmacTimeWindow(
   return null;
 }
 
+function checkHmacScopeClaims(
+  claims: HmacInviteClaims,
+  config: HmacInviteAuthConfig,
+): string | null {
+  const claimRepo = typeof claims.repo === "string" ? claims.repo.trim() : "";
+  if (config.expectedRepo && claimRepo.toLowerCase() !== config.expectedRepo.trim().toLowerCase()) {
+    return "HMAC invite token repository scope mismatch";
+  }
+  if (config.requireRepo && !claimRepo) {
+    return "HMAC invite token missing repository scope";
+  }
+  if (config.expectedScope && claims.scope !== config.expectedScope) {
+    return "HMAC invite token scope mismatch";
+  }
+  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
+    return "HMAC invite token has invalid targetNumber claim";
+  }
+  return null;
+}
+
 function validateHmacClaims(
   claims: HmacInviteClaims,
   config: HmacInviteAuthConfig,
@@ -258,15 +311,9 @@ function validateHmacClaims(
   if (!subject || subject.includes("@")) {
     return { ok: false, identity: null, error: "HMAC invite token missing opaque subject" };
   }
-  if (config.expectedRepo && claims.repo !== config.expectedRepo) {
-    return { ok: false, identity: null, error: "HMAC invite token repository scope mismatch" };
-  }
-  if (config.expectedScope && claims.scope !== config.expectedScope) {
-    return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
-  }
-  if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
-    return { ok: false, identity: null, error: "HMAC invite token has invalid targetNumber claim" };
-  }
+  const scopeErr = checkHmacScopeClaims(claims, config);
+  if (scopeErr !== null) return { ok: false, identity: null, error: scopeErr };
+  const claimRepo = typeof claims.repo === "string" ? claims.repo.trim() : "";
   const allowedTargetNumber = parsePositiveTarget(claims.targetNumber);
   return {
     ok: true,
@@ -274,6 +321,7 @@ function validateHmacClaims(
       subject,
       authMethod: "hmac-invite",
       ...(claims.scope ? { scope: claims.scope } : {}),
+      ...(claimRepo ? { allowedRepo: claimRepo } : {}),
       ...(allowedTargetNumber === undefined ? {} : { allowedTargetNumber }),
     },
     error: "",

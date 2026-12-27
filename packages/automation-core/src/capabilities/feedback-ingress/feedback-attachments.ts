@@ -26,7 +26,7 @@ function decodeBase64Strict(raw: string): Uint8Array | null {
   }
 }
 
-function matchesImageMagicBytes(
+export function matchesImageMagicBytes(
   mimeType: FeedbackAttachmentMimeType,
   bytes: Uint8Array,
 ): "png" | "jpg" | "webp" | null {

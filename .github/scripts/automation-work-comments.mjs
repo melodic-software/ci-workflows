@@ -8,7 +8,7 @@ import {
 
 const WORKFLOW_BOT = "github-actions";
 const LANE_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
-const UNTRUSTED_FEEDBACK_MARKER_RE = /<!--\s*automation-feedback:v1\b/iu;
+const UNTRUSTED_FEEDBACK_MARKER_RE = /<!--\s*automation-(?:feedback|intake):v1\b/iu;
 
 export function isUntrustedFeedbackBody(body) {
   return typeof body === "string" && UNTRUSTED_FEEDBACK_MARKER_RE.test(body);

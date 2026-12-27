@@ -1,3 +1,4 @@
+import { matchesImageMagicBytes } from "./feedback-attachments.ts";
 import {
   type AttachmentStore,
   type AttachmentWriteInput,
@@ -7,13 +8,17 @@ import {
   isGitHubAppInstallationToken,
   type KvNamespacePort,
   type LocalFileSystemPort,
+  type StoredAttachmentBlob,
   type StoredFeedbackAttachment,
 } from "./feedback-contract.ts";
+import { decodeSafeAttachmentKey, isAllowedAttachmentMime } from "./feedback-routing.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 20_000;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
 const PREFIX_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/u;
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
@@ -46,7 +51,12 @@ function normalizeSafePrefix(raw: string, fallback: string): string {
     .replaceAll("\\", "/")
     .replace(/^\/+|\/+$/gu, "");
   const value = cleaned || fallback;
-  if (!PREFIX_RE.test(value) || value.split("/").includes("..")) {
+  const segments = value.split("/");
+  if (
+    !PREFIX_RE.test(value) ||
+    segments.length > 4 ||
+    segments.some((seg) => seg === "." || seg === ".." || seg.length > 128)
+  ) {
     throw new Error(`Invalid attachment path prefix "${raw}"`);
   }
   return value;
@@ -61,6 +71,35 @@ function sanitizeSubmissionSegment(raw: string): string {
   return (cleaned || "submission").slice(0, 48);
 }
 
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+function buildValidatedAttachmentBlob(
+  bytes: Uint8Array,
+  meta: Readonly<Record<string, unknown>>,
+): StoredAttachmentBlob | null {
+  if (!isAllowedAttachmentMime(meta.mimeType)) return null;
+  if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
+  const repository = nonEmptyString(meta.repository);
+  const submitter = nonEmptyString(meta.submitter);
+  const filename = nonEmptyString(meta.filename);
+  const sha256 = nonEmptyString(meta.sha256);
+  const targetNumber =
+    typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
+      ? meta.targetNumber
+      : undefined;
+  return {
+    bytes,
+    mimeType: meta.mimeType,
+    ...(repository ? { repository } : {}),
+    ...(targetNumber === undefined ? {} : { targetNumber }),
+    ...(submitter ? { submitter } : {}),
+    ...(filename ? { filename } : {}),
+    ...(sha256 ? { sha256 } : {}),
+  };
+}
+
 export interface CloudflareKvAttachmentStoreConfig {
   readonly kv: KvNamespacePort;
   readonly keyPrefix?: string | undefined;
@@ -70,6 +109,7 @@ export interface CloudflareKvAttachmentStoreConfig {
 
 export class CloudflareKvAttachmentStore implements AttachmentStore {
   readonly name = "cloudflare-kv";
+  readonly get?: ((key: string) => Promise<StoredAttachmentBlob | null>) | undefined;
   private readonly kv: KvNamespacePort;
   private readonly keyPrefix: string;
   private readonly maxBytes: number;
@@ -86,6 +126,9 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       60,
       config.expirationTtlSeconds ?? CLOUDFLARE_KV_FREE_LIMITS.defaultTtlSeconds,
     );
+    if (typeof config.kv.getWithMetadata === "function") {
+      this.get = (key: string) => this.readAttachment(key);
+    }
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
@@ -106,6 +149,9 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
         mimeType: input.attachment.mimeType,
         sizeBytes: input.attachment.sizeBytes,
         sha256: hash,
+        ...(input.repository ? { repository: input.repository } : {}),
+        ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
+        ...(input.submitter ? { submitter: input.submitter } : {}),
       },
     });
     return {
@@ -117,6 +163,20 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       sizeBytes: input.attachment.sizeBytes,
       sha256: hash,
     };
+  }
+
+  private async readAttachment(key: string): Promise<StoredAttachmentBlob | null> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (
+      !safeKey?.startsWith(`${this.keyPrefix}/`) ||
+      typeof this.kv.getWithMetadata !== "function"
+    ) {
+      return null;
+    }
+    const result = await this.kv.getWithMetadata(safeKey, "arrayBuffer");
+    if (!result.value) return null;
+    const bytes = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
+    return buildValidatedAttachmentBlob(bytes, result.metadata ?? {});
   }
 
   async delete(key: string): Promise<void> {
@@ -233,6 +293,8 @@ export interface LocalFileAttachmentStoreConfig {
 
 export class LocalFileAttachmentStore implements AttachmentStore {
   readonly name = "local-file";
+  readonly get?: ((key: string) => Promise<StoredAttachmentBlob | null>) | undefined;
+  readonly delete?: ((key: string) => Promise<void>) | undefined;
   private readonly baseDir: string;
   private readonly fs: LocalFileSystemPort;
 
@@ -243,6 +305,12 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     }
     this.baseDir = dir;
     this.fs = config.fs;
+    if (typeof config.fs.readFile === "function") {
+      this.get = (key: string) => this.readAttachment(key);
+    }
+    if (typeof config.fs.unlink === "function") {
+      this.delete = (key: string) => this.removeAttachment(key);
+    }
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
@@ -253,7 +321,24 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     const targetDir = `${this.baseDir}/${bucket}`;
     const key = `${bucket}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.fs.mkdir(targetDir);
-    await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
+    const metaJson = JSON.stringify({
+      mimeType: input.attachment.mimeType,
+      filename: input.attachment.filename,
+      sha256: hash,
+      ...(input.repository ? { repository: input.repository } : {}),
+      ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
+      ...(input.submitter ? { submitter: input.submitter } : {}),
+    });
+    const metaPath = `${this.baseDir}/${key}.meta.json`;
+    await this.fs.writeFile(metaPath, textEncoder.encode(metaJson));
+    try {
+      await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
+    } catch (error) {
+      if (typeof this.fs.unlink === "function") {
+        await this.fs.unlink(metaPath).catch(() => {});
+      }
+      throw error;
+    }
     return {
       id: `${input.submissionId}:${hash.slice(0, 12)}`,
       storage: this.name,
@@ -263,5 +348,31 @@ export class LocalFileAttachmentStore implements AttachmentStore {
       sizeBytes: input.attachment.sizeBytes,
       sha256: hash,
     };
+  }
+
+  private async removeAttachment(key: string): Promise<void> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (!safeKey || safeKey.endsWith(".meta.json") || typeof this.fs.unlink !== "function") {
+      return;
+    }
+    await this.fs.unlink(`${this.baseDir}/${safeKey}`).catch(() => {});
+    await this.fs.unlink(`${this.baseDir}/${safeKey}.meta.json`).catch(() => {});
+  }
+
+  private async readAttachment(key: string): Promise<StoredAttachmentBlob | null> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (!safeKey || safeKey.endsWith(".meta.json") || typeof this.fs.readFile !== "function") {
+      return null;
+    }
+    const bytes = await this.fs.readFile(`${this.baseDir}/${safeKey}`);
+    const metaBytes = await this.fs.readFile(`${this.baseDir}/${safeKey}.meta.json`);
+    if (!bytes || !metaBytes) return null;
+    let meta: Record<string, unknown>;
+    try {
+      meta = JSON.parse(textDecoder.decode(metaBytes)) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+    return buildValidatedAttachmentBlob(bytes, meta);
   }
 }

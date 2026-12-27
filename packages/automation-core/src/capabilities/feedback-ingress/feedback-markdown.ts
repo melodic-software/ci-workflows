@@ -75,8 +75,9 @@ export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord)
   if (record.attachments.length > 0) {
     lines.push("", "#### Attachments (Stored Out-of-Band)", "");
     for (const att of record.attachments) {
+      const urlPart = att.url ? `, url: \`${sanitizeCodeToken(att.url)}\`` : "";
       lines.push(
-        `- \`${sanitizeCodeToken(att.filename)}\` (\`${att.mimeType}\`, ${att.sizeBytes} bytes, store: \`${sanitizeCodeToken(att.storage)}\`, key: \`${sanitizeCodeToken(att.key)}\`, sha256: \`${att.sha256.slice(0, 12)}\`)`,
+        `- \`${sanitizeCodeToken(att.filename)}\` (\`${att.mimeType}\`, ${att.sizeBytes} bytes, store: \`${sanitizeCodeToken(att.storage)}\`, key: \`${sanitizeCodeToken(att.key)}\`, sha256: \`${att.sha256.slice(0, 12)}\`${urlPart})`,
       );
     }
   }

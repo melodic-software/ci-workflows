@@ -11,7 +11,7 @@ export const OVERLAY_DECISIONS = Object.freeze([
 ]);
 export const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_OVERLAY_PINS = 25;
-export const OVERLAY_ELEMENT_TAG = "feedback-overlay";
+export const OVERLAY_ELEMENT_TAG = "intake-overlay";
 
 const OVERLAY_CSS = [
   ":host{all:initial;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc}",
@@ -79,29 +79,54 @@ function formatTransportError(body, status) {
   return `HTTP ${status}`;
 }
 
+export function buildAttachmentUrl(endpoint, key) {
+  const base = String(endpoint || "/v1/intake")
+    .trim()
+    .replace(/\/(?:v1\/intake|feedback)\/?$/u, "")
+    .replace(/\/+$/u, "");
+  const segments = String(key || "")
+    .split("/")
+    .filter(Boolean);
+  if (
+    segments.length === 0 ||
+    segments.some((seg) => seg === "." || seg === ".." || seg.includes("\\"))
+  ) {
+    throw new Error("Invalid attachment key");
+  }
+  const encodedKey = segments.map(encodeURIComponent).join("/");
+  return `${base}/v1/attachments/${encodedKey}`;
+}
+
 export function createFeedbackTransport({
   mode = "cloudflare",
-  endpoint = "/feedback",
+  endpoint = "/v1/intake",
   authToken = "",
   fetchImpl = globalThis.fetch,
 } = {}) {
   const normalizedMode = mode === "local" ? "local" : "cloudflare";
-  const targetUrl = String(endpoint || "/feedback").trim();
+  const targetUrl = String(endpoint || "/v1/intake").trim();
+  const credentials = normalizedMode === "cloudflare" ? "include" : "same-origin";
+
+  const buildAuthHeaders = (url, extra = {}) => {
+    const headers = { ...extra };
+    if (authToken) {
+      if (!isSafeTokenEndpoint(url)) {
+        throw new Error("Refusing to send auth token over insecure non-loopback endpoint");
+      }
+      headers["x-feedback-token"] = authToken;
+    }
+    return headers;
+  };
+
   return Object.freeze({
     mode: normalizedMode,
     endpoint: targetUrl,
     async submit(payload) {
-      const headers = { "content-type": "application/json" };
-      if (authToken) {
-        if (!isSafeTokenEndpoint(targetUrl)) {
-          throw new Error("Refusing to send auth token over insecure non-loopback endpoint");
-        }
-        headers["x-feedback-token"] = authToken;
-      }
+      const headers = buildAuthHeaders(targetUrl, { "content-type": "application/json" });
       const res = await fetchImpl(targetUrl, {
         method: "POST",
         headers,
-        credentials: normalizedMode === "cloudflare" ? "include" : "same-origin",
+        credentials,
         body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => ({ ok: false }));
@@ -110,10 +135,21 @@ export function createFeedbackTransport({
       }
       return body;
     },
+    async fetchAttachment(key) {
+      const url = buildAttachmentUrl(targetUrl, key);
+      const headers = buildAuthHeaders(url);
+      const res = await fetchImpl(url, { method: "GET", headers, credentials });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({ ok: false }));
+        throw new Error(formatTransportError(body, res.status));
+      }
+      return await res.blob();
+    },
   });
 }
 
 export function buildFeedbackPayload({
+  repository = "",
   category = "other",
   decision = "",
   message = "",
@@ -123,7 +159,9 @@ export function buildFeedbackPayload({
   pins = [],
   attachments = [],
 } = {}) {
+  const trimmedRepo = String(repository || "").trim();
   return {
+    ...(trimmedRepo ? { repository: trimmedRepo } : {}),
     category,
     message,
     pagePath,
@@ -181,7 +219,7 @@ function buildSelect(doc, className, values, ariaLabel) {
 const BaseHtmlElement =
   typeof globalThis.HTMLElement === "function" ? globalThis.HTMLElement : class {};
 
-export class FeedbackOverlayElement extends BaseHtmlElement {
+export class IntakeOverlayElement extends BaseHtmlElement {
   constructor() {
     super();
     this._open = false;
@@ -438,6 +476,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     return attachments;
   }
 
+  _resolveRepository() {
+    return (this.getAttribute("data-repository") || this.getAttribute("repository") || "").trim();
+  }
+
   async _submit() {
     if (this._submitting) return;
     this._submitting = true;
@@ -451,7 +493,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
       }
       const transport = createFeedbackTransport({
         mode: this.getAttribute("transport") || "cloudflare",
-        endpoint: this.getAttribute("endpoint") || "/feedback",
+        endpoint: this.getAttribute("endpoint") || "/v1/intake",
         authToken: this.getAttribute("auth-token") || "",
       });
       const viewport =
@@ -459,6 +501,7 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
           ? `${globalThis.innerWidth}x${globalThis.innerHeight}`
           : "";
       const payload = buildFeedbackPayload({
+        repository: this._resolveRepository(),
         category: this._categorySelect.value,
         decision: this._decisionSelect.value,
         message: this._messageInput.value,
@@ -481,8 +524,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
   }
 }
 
+export const FeedbackOverlayElement = IntakeOverlayElement;
+
 if (typeof globalThis.customElements?.define === "function") {
   if (!globalThis.customElements.get(OVERLAY_ELEMENT_TAG)) {
-    globalThis.customElements.define(OVERLAY_ELEMENT_TAG, FeedbackOverlayElement);
+    globalThis.customElements.define(OVERLAY_ELEMENT_TAG, IntakeOverlayElement);
   }
 }

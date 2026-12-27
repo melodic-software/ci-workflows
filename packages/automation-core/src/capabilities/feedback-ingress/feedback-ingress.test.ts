@@ -303,7 +303,8 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(kvStored.storage, "cloudflare-kv");
     assert.equal(ghStored.storage, "github-repo-contents");
     assert.equal(localStored.storage, "local-file");
-    assert.equal(fsPort.files.size, 1);
+    assert.equal(fsPort.files.has(`/tmp/feedback/att/${localStored.key}`), true);
+    assert.equal(fsPort.files.has(`/tmp/feedback/att/${localStored.key}.meta.json`), true);
 
     const secret = "handler-test-hmac-secret-at-least-32-chars";
     const inviteToken = await signHmacInviteToken(
