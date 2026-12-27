@@ -7,7 +7,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -192,6 +191,24 @@ function safeReplaceTextFile(filePath, content) {
   writeFileSync(filePath, content, "utf8");
 }
 
+function pruneStalePromptFiles(targetDir, expectedNames) {
+  const existingEntries = readdirSync(targetDir, { withFileTypes: true });
+  for (const entry of existingEntries) {
+    if (expectedNames.has(entry.name)) continue;
+    const isRemovableMd = (entry.isFile() || entry.isSymbolicLink()) && entry.name.endsWith(".md");
+    if (!isRemovableMd) {
+      throw new Error(
+        `Refusing to prune unexpected non-prompt entry "${entry.name}" in target directory ${targetDir}`,
+      );
+    }
+  }
+  for (const entry of existingEntries) {
+    if (!expectedNames.has(entry.name)) {
+      unlinkSync(join(targetDir, entry.name));
+    }
+  }
+}
+
 function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
   const rawLock = `${JSON.stringify(lockPayload, null, 2)}\n`;
   const parsedLock = parseUpstreamPromptLock(rawLock);
@@ -215,11 +232,7 @@ function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
     UPSTREAM_PROMPT_LOCK_FILENAME,
     ...snapshotRecords.map((record) => record.fileName),
   ]);
-  for (const entry of readdirSync(targetDir, { withFileTypes: true })) {
-    if (!expectedNames.has(entry.name)) {
-      rmSync(join(targetDir, entry.name), { recursive: true, force: true });
-    }
-  }
+  pruneStalePromptFiles(targetDir, expectedNames);
   for (const record of snapshotRecords) {
     safeReplaceTextFile(join(targetDir, record.fileName), record.content);
   }
@@ -387,7 +400,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     }
     const fileCount = Object.keys(result.lock.files).length;
     process.stdout.write(
-      `upstream-prompts: ${fileCount} snapshot(s) verified against ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, 12)}.\n`,
+      `upstream-prompts: ${fileCount} snapshot(s) match local ${UPSTREAM_PROMPT_LOCK_FILENAME} (pinned to ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, 12)}; upstream provenance not fetched offline).\n`,
     );
     return 0;
   }

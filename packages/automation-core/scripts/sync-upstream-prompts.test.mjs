@@ -72,19 +72,19 @@ test("committed upstream prompts pass offline checkUpstreamPrompts and CLI --che
   assert.equal(exitCode, 0);
 });
 
-function extractDeclaredParameterNames(files, snapshotByName) {
-  const declared = new Set();
+function extractDeclaredParameters(files, snapshotByName) {
+  const declared = new Map();
   for (const fileName of files ?? []) {
     const content = snapshotByName.get(fileName)?.content ?? "";
     const paramsSection = content.match(/## Parameters\n([\s\S]*?)(?:\n## |\n---|$)/u)?.[1] ?? "";
-    for (const m of paramsSection.matchAll(/^-\s+`([A-Z][A-Z0-9_]+)`/gmu)) {
-      declared.add(m[1]);
+    for (const m of paramsSection.matchAll(/^-\s+`([A-Z][A-Z0-9_]+)`:\s*(.+)$/gmu)) {
+      declared.set(m[1], m[2].trim());
     }
   }
   return declared;
 }
 
-test("committed snapshots declare every bound parameter and bind HARNESS_OVERLAY iff declared", () => {
+test("committed snapshots declare every bound parameter, bind HARNESS_OVERLAY iff declared, and bind all placeholder params", () => {
   const lock = parseUpstreamPromptLock(
     readFileSync(join(DEFAULT_UPSTREAM_PROMPTS_DIR, UPSTREAM_PROMPT_LOCK_FILENAME), "utf8"),
   );
@@ -100,7 +100,7 @@ test("committed snapshots declare every bound parameter and bind HARNESS_OVERLAY
   const snapshotByName = new Map(snapshots.map((item) => [item.fileName, item]));
 
   for (const [capability, files] of Object.entries(AD_HOC_CAPABILITY_UPSTREAM_PROMPTS)) {
-    const declaredParams = extractDeclaredParameterNames(files, snapshotByName);
+    const declaredParams = extractDeclaredParameters(files, snapshotByName);
     const rendered = renderCapabilityInstructions({
       capability,
       mode: "readonly",
@@ -119,7 +119,7 @@ test("committed snapshots declare every bound parameter and bind HARNESS_OVERLAY
       boundParams.add(m[1]);
       assert.ok(
         declaredParams.has(m[1]),
-        `${capability} binds undeclared parameter ${m[1]} (declared: ${[...declaredParams].join(", ")})`,
+        `${capability} binds undeclared parameter ${m[1]} (declared: ${[...declaredParams.keys()].join(", ")})`,
       );
     }
     assert.equal(
@@ -127,6 +127,14 @@ test("committed snapshots declare every bound parameter and bind HARNESS_OVERLAY
       declaredParams.has("HARNESS_OVERLAY"),
       `${capability} HARNESS_OVERLAY binding mismatch`,
     );
+    for (const [paramName, paramSpec] of declaredParams.entries()) {
+      if (/<[^>]+>/u.test(paramSpec.split("(")[0] ?? "")) {
+        assert.ok(
+          boundParams.has(paramName),
+          `${capability} leaves placeholder parameter ${paramName} unbound (${paramSpec})`,
+        );
+      }
+    }
   }
 });
 
@@ -170,6 +178,16 @@ test("syncUpstreamPromptsFromDir reads committed git blobs, ignores dirty edits,
     () => syncUpstreamPromptsFromDir({ sourceDir, commit: TEST_SHA, targetDir }),
     /Command failed|did not resolve/u,
   );
+
+  const unsafeTargetDir = join(workDir, "unsafe-target");
+  const keepSubdir = join(unsafeTargetDir, "unrelated-dir");
+  mkdirSync(keepSubdir, { recursive: true });
+  writeFileSync(join(keepSubdir, "keep.txt"), "PRESERVE", "utf8");
+  assert.throws(
+    () => syncUpstreamPromptsFromDir({ sourceDir, targetDir: unsafeTargetDir }),
+    /Refusing to prune unexpected non-prompt entry/u,
+  );
+  assert.equal(readFileSync(join(keepSubdir, "keep.txt"), "utf8"), "PRESERVE");
 
   unlinkSync(dirtySourcePath);
   symlinkSync(sentinelFile, dirtySourcePath);

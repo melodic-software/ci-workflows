@@ -66,6 +66,11 @@ function buildCapabilityParameterBindings(
     return [
       `- \`OUTPUT_MODE\`: \`${isReadonly ? "plan-only" : "apply"}\``,
       "- `HARNESS_OVERLAY`: `none`",
+      "- `METRIC`: from `task_instructions`, else benchmark median latency (`ms`)",
+      `- \`TARGET\`: from \`task_instructions\`, else \`>= ${PERF_HILL_CLIMB_MIN_IMPROVEMENT_PCT}%\` median speedup and \`>= ${PERF_HILL_CLIMB_MIN_SIGMA}\` sigma across \`>= ${PERF_HILL_CLIMB_MIN_SAMPLES}\` samples`,
+      '- `WORKLOAD`: from `task_instructions`, else the repository benchmark command (if none exists, leave the tree clean and emit `status: "clean"`)',
+      "- `REGRESSION_GATE`: from `task_instructions`, else the repository verification/test command",
+      "- `CLAIM`: measured baseline-vs-candidate delta (`baseline_median_ms`, `candidate_median_ms`, `improvement_pct`, `sigma_separation`)",
     ];
   }
   if (capability === "doc-ablation") {
@@ -112,7 +117,7 @@ function buildCapabilityCloudBindingNotes(capability: AdHocCapability): readonly
     return [
       "## Cloud Execution Binding (`retro-audit`)",
       "",
-      "- Cloud checkouts are shallow (`fetch-depth: 1`), network and PR APIs are disabled, and `Bash` is disabled in `readonly` mode. Mine in-tree code, comments, docs, and any staged `.automation-context/` artifacts, and note unavailable git or PR history rather than failing.",
+      "- Cloud checkouts are shallow (`fetch-depth: 1`), network and PR APIs are disabled, and shell execution is unavailable in `readonly` mode. Mine in-tree code, comments, docs, and any staged `.automation-context/` artifacts, and note unavailable git or PR history rather than failing.",
       "- In `draft-pr` or `pr` mode, leave verified non-protected edits strictly inside `$PWD` for single-commit patch export (never edit `.github/` or other protected paths).",
       "",
     ];
