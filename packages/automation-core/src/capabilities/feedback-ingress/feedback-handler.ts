@@ -166,23 +166,23 @@ function authorizeRepositoryForIdentity(
       response: jsonResponse(repoCheck.status, { ok: false, error: repoCheck.error }, cors),
     };
   }
-  if (
-    identity.allowedRepo &&
-    identity.allowedRepo.toLowerCase() !== repoCheck.repository.toLowerCase()
-  ) {
-    emitAudit(onEvent, {
-      kind: "repository_denied",
-      authMethod: identity.authMethod,
-      reason: `mismatch:${repoCheck.repository}`,
-    });
-    return {
-      ok: false,
-      response: jsonResponse(
-        403,
-        { ok: false, error: "Credential is not authorized for target repository" },
-        cors,
-      ),
-    };
+  if (identity.authMethod === "hmac-invite") {
+    const tokenRepo = identity.allowedRepo?.trim().toLowerCase() ?? "";
+    if (!tokenRepo || tokenRepo !== repoCheck.repository.toLowerCase()) {
+      emitAudit(onEvent, {
+        kind: "repository_denied",
+        authMethod: identity.authMethod,
+        reason: `mismatch:${repoCheck.repository}`,
+      });
+      return {
+        ok: false,
+        response: jsonResponse(
+          403,
+          { ok: false, error: "Credential is not authorized for target repository" },
+          cors,
+        ),
+      };
+    }
   }
   return { ok: true, repository: repoCheck.repository };
 }
@@ -269,6 +269,16 @@ async function handleIntakePost(
   });
 }
 
+function resolveAttachmentBaseUrl(raw?: string): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  const normalized = normalizeSafeBaseUrl(trimmed);
+  if (!normalized) {
+    throw new Error(`Invalid attachmentPublicBaseUrl "${raw}"`);
+  }
+  return normalized;
+}
+
 function buildHandlerDeps(config: FeedbackIngressHandlerConfig): HandlerDeps {
   const rawRepoList =
     config.allowedRepositories && config.allowedRepositories.length > 0
@@ -290,7 +300,7 @@ function buildHandlerDeps(config: FeedbackIngressHandlerConfig): HandlerDeps {
     allowedRepos,
     allowedTargets: compileAllowedTargets(config.allowedTargetNumbers, config.allowedTargets),
     resolveSink,
-    attachmentBaseUrl: normalizeSafeBaseUrl(config.attachmentPublicBaseUrl),
+    attachmentBaseUrl: resolveAttachmentBaseUrl(config.attachmentPublicBaseUrl),
     rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
     maxBodyBytes: config.maxRequestBodyBytes ?? defaultBodyCap,
     nowFn: config.now ?? (() => Date.now()),

@@ -143,6 +143,7 @@ export interface StoredAttachmentBlob {
   readonly bytes: Uint8Array;
   readonly mimeType: FeedbackAttachmentMimeType;
   readonly repository?: string | undefined;
+  readonly targetNumber?: number | undefined;
   readonly filename?: string | undefined;
   readonly sha256?: string | undefined;
 }
@@ -215,6 +216,7 @@ export interface AttachmentWriteInput {
   readonly attachment: ValidatedFeedbackAttachment;
   readonly index?: number | undefined;
   readonly repository?: string | undefined;
+  readonly targetNumber?: number | null | undefined;
 }
 
 export type AttachmentGetFn = (key: string) => Promise<StoredAttachmentBlob | null>;

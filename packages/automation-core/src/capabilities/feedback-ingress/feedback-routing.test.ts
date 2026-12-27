@@ -89,6 +89,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
     const kvStore = new CloudflareKvAttachmentStore({ kv });
     const events: FeedbackIngressAuditEvent[] = [];
     const persistedRepos: string[] = [];
+    let nextId = 0;
 
     const handler = createFeedbackIngressHandler({
       allowedRepositories: ["acme/alpha", "acme/beta"],
@@ -106,7 +107,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
       }),
       onEvent: (event) => events.push(event),
       now: () => nowMs,
-      createId: () => "in-route-1",
+      createId: () => `in-route-${++nextId}`,
     });
 
     const alphaTok = await signHmacInviteToken(
@@ -215,6 +216,96 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
     assert.equal(okAtt.headers.get("x-content-type-options"), "nosniff");
     assert.equal(okAtt.headers.get("cache-control"), "private, no-store");
     assert.deepEqual(Buffer.from(await okAtt.arrayBuffer()), VALID_PNG_BYTES);
+
+    const target10Tok = await signHmacInviteToken(
+      {
+        sub: "user-target-10",
+        exp: nowSec + 600,
+        repo: "acme/alpha",
+        scope: "feedback",
+        targetNumber: 10,
+      },
+      secret,
+    );
+    const target99Tok = await signHmacInviteToken(
+      {
+        sub: "user-target-99",
+        exp: nowSec + 600,
+        repo: "acme/alpha",
+        scope: "feedback",
+        targetNumber: 99,
+      },
+      secret,
+    );
+    assert.equal(
+      (
+        await handler(
+          new Request(`https://intake.melodicsoftware.workers.dev/v1/attachments/${storedKey}`, {
+            method: "GET",
+            headers: { "x-feedback-token": target10Tok },
+          }),
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await handler(
+          new Request(`https://intake.melodicsoftware.workers.dev/v1/attachments/${storedKey}`, {
+            method: "GET",
+            headers: { "x-feedback-token": target99Tok },
+          }),
+        )
+      ).status,
+      403,
+    );
+
+    const untargetedPost = await handler(
+      new Request("https://intake.melodicsoftware.workers.dev/v1/intake", {
+        method: "POST",
+        headers: { origin: "https://preview.melodicsoftware.com", "x-feedback-token": alphaTok },
+        body: JSON.stringify({
+          repository: "acme/alpha",
+          category: "bug",
+          message: "Untargeted issue attachment",
+          attachments: [
+            { filename: "untargeted.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
+      }),
+    );
+    assert.equal(untargetedPost.status, 201);
+    const untargetedKey = [...kv.store.keys()].find((k) => k !== storedKey) ?? "";
+    assert.ok(untargetedKey);
+    assert.equal(
+      (
+        await handler(
+          new Request(
+            `https://intake.melodicsoftware.workers.dev/v1/attachments/${untargetedKey}`,
+            {
+              method: "GET",
+              headers: { "x-feedback-token": target10Tok },
+            },
+          ),
+        )
+      ).status,
+      403,
+    );
+
+    assert.throws(
+      () =>
+        createFeedbackIngressHandler({
+          allowedRepositories: ["acme/alpha"],
+          allowedOrigins: ["https://preview.melodicsoftware.com"],
+          attachmentPublicBaseUrl: "http://evil.example",
+          sink: {
+            name: "noop",
+            persist: async (r) => ({ sink: "noop", location: "ok", recordId: r.id }),
+          },
+          hmacInvite: { secret },
+        }),
+      /Invalid attachmentPublicBaseUrl/u,
+    );
 
     const files = new Map<string, Uint8Array>();
     const localStore = new LocalFileAttachmentStore({

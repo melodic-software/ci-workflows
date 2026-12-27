@@ -139,6 +139,7 @@ async function persistDraftAttachments(
           attachment,
           index,
           repository: record.repository,
+          targetNumber: record.targetNumber,
         }),
       );
     }

@@ -52,6 +52,7 @@ function emitSafe(
 function isAuthorizedForAttachment(
   identity: FeedbackIdentity,
   blobRepo: string,
+  blobTargetNumber: number | undefined,
   allowedRepos: ReadonlyMap<string, string>,
 ): { readonly ok: boolean; readonly error: string } {
   if (!blobRepo || !allowedRepos.has(blobRepo)) {
@@ -61,6 +62,12 @@ function isAuthorizedForAttachment(
     const tokenRepo = identity.allowedRepo?.trim().toLowerCase() ?? "";
     if (!tokenRepo || tokenRepo !== blobRepo) {
       return { ok: false, error: "Credential is not authorized for this attachment" };
+    }
+    if (
+      identity.allowedTargetNumber !== undefined &&
+      blobTargetNumber !== identity.allowedTargetNumber
+    ) {
+      return { ok: false, error: "Credential is not authorized for this attachment target" };
     }
   }
   return { ok: true, error: "" };
@@ -91,7 +98,12 @@ export async function serveAuthenticatedAttachment(ctx: AttachmentGetContext): P
     return jsonErr(415, "Unsupported attachment media type", ctx.cors);
   }
   const blobRepo = blob.repository?.trim().toLowerCase() ?? "";
-  const authz = isAuthorizedForAttachment(ctx.identity, blobRepo, ctx.allowedRepos);
+  const authz = isAuthorizedForAttachment(
+    ctx.identity,
+    blobRepo,
+    blob.targetNumber,
+    ctx.allowedRepos,
+  );
   if (!authz.ok) {
     emitSafe(ctx.onEvent, {
       kind: "attachment_access_denied",

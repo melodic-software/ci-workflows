@@ -112,6 +112,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
         sizeBytes: input.attachment.sizeBytes,
         sha256: hash,
         ...(input.repository ? { repository: input.repository } : {}),
+        ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
       },
     });
     return {
@@ -128,8 +129,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
   async get(key: string): Promise<StoredAttachmentBlob | null> {
     const safeKey = decodeSafeAttachmentKey(key);
     if (
-      !safeKey ||
-      !safeKey.startsWith(`${this.keyPrefix}/`) ||
+      !safeKey?.startsWith(`${this.keyPrefix}/`) ||
       typeof this.kv.getWithMetadata !== "function"
     ) {
       return null;
@@ -145,6 +145,9 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       mimeType: meta.mimeType,
       ...(typeof meta.repository === "string" && meta.repository
         ? { repository: meta.repository }
+        : {}),
+      ...(typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
+        ? { targetNumber: meta.targetNumber }
         : {}),
       ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
       ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
@@ -291,6 +294,7 @@ export class LocalFileAttachmentStore implements AttachmentStore {
       filename: input.attachment.filename,
       sha256: hash,
       ...(input.repository ? { repository: input.repository } : {}),
+      ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
     });
     await this.fs.writeFile(`${this.baseDir}/${key}.meta.json`, textEncoder.encode(metaJson));
     return {
@@ -325,6 +329,9 @@ export class LocalFileAttachmentStore implements AttachmentStore {
       mimeType: meta.mimeType,
       ...(typeof meta.repository === "string" && meta.repository
         ? { repository: meta.repository }
+        : {}),
+      ...(typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
+        ? { targetNumber: meta.targetNumber }
         : {}),
       ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
       ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
