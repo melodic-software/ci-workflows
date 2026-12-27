@@ -21,12 +21,16 @@ plain_text() {
   printf '%s' "${text//$'\n'/"$newline"}"
 }
 
+print_plain_line() {
+  plain_text "$1"
+  printf '\n'
+}
+
 print_names() {
   local name
   for name; do
     printf -- '- '
-    plain_text "$name"
-    printf '\n'
+    print_plain_line "$name"
   done
 }
 

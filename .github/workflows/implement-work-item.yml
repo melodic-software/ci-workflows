@@ -77,6 +77,10 @@ jobs:
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       check-tools: ${{ steps.config.outputs.check-tools }}
+      pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
+      pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
+      pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
+      install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
       required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
@@ -90,6 +94,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Set up Node
@@ -112,6 +117,7 @@ jobs:
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}

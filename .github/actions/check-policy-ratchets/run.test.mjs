@@ -85,9 +85,9 @@ const SAME_VERDICTS = [
   ],
   [
     "a budget override that keeps the other budgets",
-    { contextBudgetsKb: { prompts: 9 } },
+    { contextBudgets: { prompts: { maxLines: 9 } } },
     {
-      "AGENTS.md": "a".repeat(SHARED.contextBudgetsKb["AGENTS.md"] * 1024 + 1),
+      "AGENTS.md": "a\n".repeat(SHARED.contextBudgets["AGENTS.md"].maxLines + 1),
     },
     "context-budget",
   ],

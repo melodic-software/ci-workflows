@@ -60,6 +60,10 @@
         }
       }
     },
+    "setup": {
+      "$ref": "./setup.schema.json",
+      "description": "Runner bootstrap for the stages `ad-hoc`, `ad-hoc-draft` and `work-implementation` only; every other stage ignores it. Files that `preSandboxCommand` writes in the repository must be gitignored."
+    },
     "checks": {
       "type": "object",
       "additionalProperties": false,
@@ -959,7 +963,7 @@
         "holdLabel": {
           "type": "string",
           "pattern": "\\S",
-          "description": "The label that blocks a merge until a person removes it. The default is `needs-human`."
+          "description": "The label that blocks a merge while a pull request carries it. The default is `needs-human`."
         },
         "titleMode": {
           "enum": ["enforce", "off"],

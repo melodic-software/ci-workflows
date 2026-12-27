@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pre-Sandbox Setup Configuration",
+  "description": "Opt-in runner bootstrap settings, read only from the default branch's automation.json. Only the stages `ad-hoc` and `ad-hoc-draft` (ad-hoc-agent.yml) and `work-implementation` (implement-work-item.yml) use them. Every other stage ignores them.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "preSandboxCommand": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^(?!.*\\.\\.)(?:(?:bash|sh|node) (?:\\.\\/)?|\\.\\/)[A-Za-z0-9_][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_][A-Za-z0-9._-]*)*(?: (?:--?[A-Za-z0-9][A-Za-z0-9._=-]*|[A-Za-z0-9_][A-Za-z0-9._:@=-]*))*$",
+      "description": "Repo-local bootstrap command that runs before bubblewrap network isolation with a scrubbed environment and a temporary home directory (for example `bash public-parts` or `./scripts/bootstrap.sh`). It runs on a clean checkout of the default branch, before the agent's working commit is checked out, so repository helpers come from that same commit. The command must leave HEAD and the index unchanged. All output files in the repository must be gitignored on the default branch. Its changes to Git hooks and Git settings are discarded. Outputs that the target commit does not ignore are removed. Remaining setup files are excluded from patch export."
+    },
+    "installPlaywright": {
+      "type": "boolean",
+      "default": false,
+      "description": "Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed."
+    }
+  }
+}

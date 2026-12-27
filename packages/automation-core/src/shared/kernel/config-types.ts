@@ -131,6 +131,11 @@ export interface ComputeConfig {
   readonly harnessRunners: Readonly<Record<string, string>>;
 }
 
+export interface SetupConfig {
+  readonly preSandboxCommand?: string | undefined;
+  readonly installPlaywright: boolean;
+}
+
 export type IncrementalFollowUpMode = "full" | "delta-focused" | "blocking-only";
 
 export interface StageIncrementalConfig {
@@ -313,6 +318,7 @@ export interface ResolvedAutomationConfig {
   readonly secrets: SecretsConfig;
   readonly workTracking: WorkTrackingConfig;
   readonly compute: ComputeConfig;
+  readonly setup: SetupConfig;
   readonly checks: ChecksConfig;
   readonly execution: ExecutionConfig;
   readonly stages: Readonly<Record<string, StagePolicyEntry>>;

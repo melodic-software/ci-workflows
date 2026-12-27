@@ -27,6 +27,7 @@ const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
 const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
 const stop = (reason) => ({ proceed: false, reason });
+export const ALREADY_REVIEWED = Object.freeze(stop("already-reviewed"));
 
 function isSameWorkflowRunRepository(workflowRun, repository, repositoryId) {
   if (workflowRun?.head_repository?.full_name !== repository) return false;
@@ -296,7 +297,7 @@ export async function resolveWorkflowRunReview({
       runId,
     })
   ) {
-    return stop("already-reviewed");
+    return ALREADY_REVIEWED;
   }
 
   return {

@@ -1,3 +1,5 @@
+import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+
 import { isTrustedAccount } from "../check-trusted-trigger/trusted-actors.mjs";
 
 const HOLD_LABEL = "do-not-merge";
@@ -15,11 +17,13 @@ export function hasHoldLabel(labels) {
   return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
 }
 
-export function isReleaseHoldLabel(labelName) {
-  const normalized = String(labelName ?? "")
+export function isHoldRelease({ label, sender }) {
+  const labelName = String(label?.name ?? "")
     .trim()
     .toLowerCase();
-  return RELEASE_HOLD_LABELS.includes(normalized);
+  const isReleasedByReview =
+    labelName === NEEDS_HUMAN_LABEL && isTrustedAutomationBotComment({ user: sender });
+  return RELEASE_HOLD_LABELS.includes(labelName) && !isReleasedByReview;
 }
 
 export function isSameRepository(pr, repository, repositoryId) {

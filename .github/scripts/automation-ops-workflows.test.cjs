@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
@@ -567,15 +567,24 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
 });
 
 test("unblock-pull-request.yml enforces non-public budget-tier guard and visibility-based max-rounds defaults", () => {
+  const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
-  const resolveIf = wf.jobs["resolve-unblock"].if;
+  const gateStep = wf.jobs["resolve-unblock"].steps.find((s) => s.id === "gate");
+  assert.equal(gateStep?.with?.script, "unblock:validate-gate");
+  assert.equal(
+    gateStep.env.BUDGET_TIER,
+    `${"$"}{{ needs.resolve-pr.outputs.budget-tier || steps.opts.outputs.budget-tier }}`,
+  );
   const runs = ({ eventName, visibility, budgetTier }) =>
-    evaluate(resolveIf, {
-      github: { event_name: eventName, event: { repository: { visibility } } },
-      needs: { "resolve-pr": { outputs: { "pr-number": "42", "budget-tier": budgetTier } } },
-    });
+    evaluateUnblockGate({
+      prNumber: "42",
+      eventName,
+      verifyProceed: eventName === "workflow_dispatch" ? "true" : "false",
+      repoVisibility: visibility,
+      budgetTier,
+    }).proceed;
   assert.equal(
     runs({ eventName: "workflow_run", visibility: "private", budgetTier: "tier-1-overflow" }),
     false,
@@ -613,6 +622,150 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and visibil
   assert.equal(renderMaxRounds("public", ""), "3");
   assert.equal(renderMaxRounds("private", ""), "2");
   assert.equal(renderMaxRounds("private", "4"), "4");
+});
+
+test("unblock-pull-request.yml skips resolve-pr for an explicit pull request without bypassing the lane, trigger, or budget guards", () => {
+  const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
+  const read = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
+  const wf = read("unblock-pull-request.yml");
+  const lanesOn = { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" };
+  const context = ({
+    eventName = "workflow_run",
+    runEvent = "pull_request",
+    visibility = "private",
+    prNumber = "42",
+    proceed = "false",
+    budgetTier = "",
+    resolvePr = { result: "skipped", outputs: { "pr-number": "", "budget-tier": "" } },
+    vars = lanesOn,
+  } = {}) => ({
+    github: {
+      event_name: eventName,
+      event: { repository: { visibility }, workflow_run: { event: runEvent } },
+    },
+    inputs: { "pr-number": prNumber, "verify-proceed": proceed, "options-json": "{}" },
+    needs: { "resolve-pr": resolvePr },
+    steps: { opts: { outputs: { "budget-tier": budgetTier } } },
+    vars,
+  });
+  const resolvesPr = (overrides) => Boolean(evaluate(wf.jobs["resolve-pr"].if, context(overrides)));
+  const job = wf.jobs["resolve-unblock"];
+  const gateStep = job.steps.find((s) => s.id === "gate");
+  const unblocks = (overrides) => {
+    const ctx = context(overrides);
+    if (!evaluate(job.if, ctx)) return false;
+    return evaluateUnblockGate({
+      prNumber: evaluateTemplate(gateStep.env.PR_NUMBER, ctx),
+      eventName: evaluateTemplate(gateStep.env.EVENT_NAME, ctx),
+      verifyProceed: evaluateTemplate(gateStep.env.VERIFY_PROCEED, ctx),
+      repoVisibility: evaluateTemplate(gateStep.env.REPO_VISIBILITY, ctx),
+      budgetTier: evaluateTemplate(gateStep.env.BUDGET_TIER, ctx),
+    }).proceed;
+  };
+
+  assert.equal(resolvesPr({}), false, "an explicit pull request needs no resolve-pr runner");
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run" }), true);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run", vars: {} }), false);
+  assert.equal(
+    resolvesPr({ prNumber: "", eventName: "workflow_dispatch", proceed: "true" }),
+    false,
+  );
+
+  assert.equal(unblocks({ budgetTier: "tier-0-ghec" }), true);
+  assert.equal(unblocks({ budgetTier: "" }), true);
+  assert.equal(unblocks({}), true);
+  assert.equal(unblocks({ budgetTier: "tier-1-overflow" }), false, "budget guard holds");
+  assert.equal(unblocks({ budgetTier: "pause" }), false, "budget guard holds");
+  assert.equal(unblocks({ visibility: "public", budgetTier: "pause" }), true);
+  assert.equal(unblocks({ vars: {} }), false, "lane switches hold");
+  assert.equal(unblocks({ vars: { AUTOMATION_LANES_ENABLED: "true" } }), false);
+  assert.equal(unblocks({ eventName: "workflow_dispatch" }), false, "unverified manual run");
+  assert.equal(unblocks({ eventName: "workflow_dispatch", proceed: "true" }), true);
+  assert.equal(unblocks({ eventName: "schedule" }), false);
+  assert.equal(unblocks({ prNumber: "" }), false);
+  assert.equal(unblocks({ prNumber: "0" }), false, "zero PR number rejected");
+  assert.equal(unblocks({ prNumber: "42;evil" }), false, "non-integer PR number rejected");
+  for (const result of ["failure", "cancelled"]) {
+    assert.equal(unblocks({ resolvePr: { result, outputs: { "pr-number": "" } } }), false, result);
+  }
+  assert.equal(
+    unblocks({ prNumber: "", resolvePr: { result: "success", outputs: { "pr-number": "42" } } }),
+    true,
+  );
+  assert.equal(
+    unblocks({ prNumber: "", resolvePr: { result: "success", outputs: { "pr-number": "" } } }),
+    false,
+  );
+
+  const coalesced = `\${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}`;
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_run", prNumber: "42" }),
+      github: { ...context().github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_dispatch", prNumber: "42", proceed: "true" }),
+      github: { ...context({ eventName: "workflow_dispatch" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_dispatch", prNumber: "42", proceed: "false" }),
+      github: { ...context({ eventName: "workflow_dispatch" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42-refused-99",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "schedule", prNumber: "42", proceed: "false" }),
+      github: { ...context({ eventName: "schedule" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42-refused-99",
+  );
+  assert.equal(gateStep.env.PR_NUMBER, coalesced);
+  assert.equal(job.outputs["pr-number"], `\${{ steps.gate.outputs.pr-number }}`);
+  assert.equal(job.outputs["entity-id"], `\${{ steps.gate.outputs.pr-number }}`);
+  const gateIdx = job.steps.indexOf(gateStep);
+  const later = JSON.stringify(job.steps.slice(gateIdx + 1));
+  assert.doesNotMatch(later, /needs\.resolve-pr\.outputs\.pr-number|inputs\.pr-number/u);
+  for (const stepId of [
+    "config",
+    "trace",
+    "mint",
+    "standards",
+    "collect",
+    "evaluate",
+    "finalize",
+  ]) {
+    const step = job.steps.find((s) => s.id === stepId);
+    assert.match(step.if, /steps\.gate\.outputs\.enabled == 'true'/u, `${stepId} gated on gate`);
+  }
+
+  for (const [jobId, downstream] of Object.entries(wf.jobs)) {
+    if (jobId === "resolve-pr") continue;
+    assert.match(
+      String(downstream.if ?? ""),
+      /\b(?:always|cancelled)\(\)/u,
+      `${jobId} depends transitively on skippable resolve-pr and must override implicit success()`,
+    );
+  }
+  assert.equal(
+    wf.jobs["unblock-pr"].if,
+    `\${{ !cancelled() && needs.resolve-unblock.result == 'success' && needs.resolve-unblock.outputs.eligible == 'true' }}`,
+  );
+
+  for (const [file, jobId] of [
+    ["unblock-pull-request.yml", "resolve-pr"],
+    ["unblock-pull-request.yml", "resolve-unblock"],
+    ["_unblock-resolve-pr.yml", "resolve"],
+  ]) {
+    assert.equal(read(file).jobs[jobId].permissions["pull-requests"], "read", `${file} ${jobId}`);
+  }
 });
 
 test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-work-implement.yml short-circuits non-push workflow_run events", () => {

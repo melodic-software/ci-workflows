@@ -192,7 +192,7 @@ test("automation schema accepts integer per-file workflow input limits and rejec
   assert.equal(validate(withLimit("13")), false);
 });
 
-test("CONFIGURATION_SWITCHES matches all 9 canonical switches, kinds, and unset states from standards switches.json", () => {
+test("CONFIGURATION_SWITCHES matches all 10 canonical switches, kinds, and unset states from standards switches.json", () => {
   const expectedKinds = [
     "safety-brake",
     "cost-gate",
@@ -281,6 +281,16 @@ test("CONFIGURATION_SWITCHES matches all 9 canonical switches, kinds, and unset 
     },
     {
       name: "OPENAI_PROVIDER_DISABLED",
+      scope: "organization",
+      overrideScopes: ["repository"],
+      kind: "circuit-breaker",
+      polarity: "disabled",
+      failClosed: false,
+      unsetState: "enabled",
+      activationValue: "true",
+    },
+    {
+      name: "GOOGLE_PROVIDER_DISABLED",
       scope: "organization",
       overrideScopes: ["repository"],
       kind: "circuit-breaker",

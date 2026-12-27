@@ -5,13 +5,22 @@ import { verifyOwnerReleaseReceipt } from "./owner-release.ts";
 import type {
   ActorTrustLevel,
   BlastRadius,
+  BlastRadiusAssessment,
   ChangeDirection,
+  ChangeDirectionAssessment,
+  ChangeDirectionSignal,
   EvaluateMergeRiskPolicyInput,
   MergeRiskPolicyDecision,
   RiskPolicyTier,
 } from "./types.ts";
 
 const SECURITY_BLOCKING_VERDICTS: ReadonlySet<string> = new Set(["fail", "hold", "escalate"]);
+const WEAKENING_DIRECTIONS: readonly ChangeDirection[] = [
+  "permission-widening",
+  "control-weakening",
+];
+const MAX_NAMED_MATCHES = 20;
+const UNPRINTABLE_PATH_CHARACTER_RE = /[^A-Za-z0-9 ._/@+-]/gu;
 const SAFE_EXTERNAL_DOC_RE =
   /^(?:docs\/(?!conventions\/|contracts\/|review\/).+|README(?:[._-][A-Za-z0-9._-]+)?|CHANGELOG(?:[._-][A-Za-z0-9._-]+)?)\.(?:md|mdx|txt)$/iu;
 
@@ -103,14 +112,37 @@ function collectSecurityHoldReasons(
   return reasons;
 }
 
+const formatPath = (filePath: string): string =>
+  filePath.replace(UNPRINTABLE_PATH_CHARACTER_RE, "?");
+
+function joinMatches(matches: readonly string[]): string {
+  const more = matches.length - MAX_NAMED_MATCHES;
+  const named = matches.slice(0, MAX_NAMED_MATCHES).join(", ");
+  return more > 0 ? `${named}, and ${more} more` : named;
+}
+
+function formatSignal(signal: ChangeDirectionSignal): string {
+  const line = signal.line === undefined ? "" : `:${signal.line}`;
+  const side = signal.isRemovedLine ? " (removed line)" : "";
+  return `${signal.ruleId} at ${formatPath(signal.filename)}${line}${side}`;
+}
+
+function describeSignals(
+  { signals }: ChangeDirectionAssessment,
+  direction: ChangeDirection,
+): string {
+  return joinMatches(signals.filter((signal) => signal.direction === direction).map(formatSignal));
+}
+
 function collectDimensionHoldReasons(params: {
   readonly input: EvaluateMergeRiskPolicyInput;
   readonly actorLevel: ActorTrustLevel;
-  readonly direction: ChangeDirection;
-  readonly radius: BlastRadius;
+  readonly changeDirection: ChangeDirectionAssessment;
+  readonly blastRadius: BlastRadiusAssessment;
 }): readonly string[] {
   const reasons: string[] = [];
-  const { input, actorLevel, direction, radius } = params;
+  const { input, actorLevel, changeDirection, blastRadius } = params;
+  const { radius } = blastRadius;
 
   if (actorLevel === "untrusted-external") {
     const touchesCodeOrConfig =
@@ -119,18 +151,21 @@ function collectDimensionHoldReasons(params: {
       reasons.push("untrusted-external actor modifies non-doc/test repository paths");
     }
   }
-  if (direction === "permission-widening" || direction === "control-weakening") {
-    reasons.push(`${direction} change on ${radius} path(s)`);
+  for (const direction of WEAKENING_DIRECTIONS) {
+    const found = describeSignals(changeDirection, direction);
+    if (found) reasons.push(`${direction} change on ${radius} path(s): ${found}`);
   }
-  if (direction === "unknown" && radius !== "reversible-local") {
+  if (changeDirection.direction === "unknown" && radius !== "reversible-local") {
     reasons.push(`unknown change direction on ${radius} path(s)`);
   }
   if (radius === "irreversible-live-prod") {
-    reasons.push("touches irreversible live-prod/IaC path(s)");
+    const paths = joinMatches(blastRadius.matchedCriticalPaths.map(formatPath));
+    reasons.push(`touches irreversible live-prod/IaC path(s): ${paths}`);
   }
   const holdOwnerCost = input.config?.holdOwnerCostIncrease ?? true;
-  if (direction === "cost-increasing" && (actorLevel !== "trusted-owner" || holdOwnerCost)) {
-    reasons.push("cost-increasing infrastructure or schedule change");
+  const costs = describeSignals(changeDirection, "cost-increasing");
+  if (costs && (actorLevel !== "trusted-owner" || holdOwnerCost)) {
+    reasons.push(`schedule change or cost-increasing infrastructure: ${costs}`);
   }
   return reasons;
 }
@@ -144,8 +179,8 @@ function collectSemanticHoldReasons(input: EvaluateMergeRiskPolicyInput): readon
 function evaluateHardHoldReasons(params: {
   readonly input: EvaluateMergeRiskPolicyInput;
   readonly actorLevel: ActorTrustLevel;
-  readonly direction: ChangeDirection;
-  readonly radius: BlastRadius;
+  readonly changeDirection: ChangeDirectionAssessment;
+  readonly blastRadius: BlastRadiusAssessment;
 }): readonly string[] {
   const reasons: string[] = [];
   if (
@@ -157,7 +192,9 @@ function evaluateHardHoldReasons(params: {
   }
   reasons.push(...collectDimensionHoldReasons(params));
   reasons.push(...collectSemanticHoldReasons(params.input));
-  reasons.push(...collectSecurityHoldReasons(params.input, params.actorLevel, params.radius));
+  reasons.push(
+    ...collectSecurityHoldReasons(params.input, params.actorLevel, params.blastRadius.radius),
+  );
   return Object.freeze(reasons);
 }
 
@@ -207,6 +244,7 @@ export function evaluateMergeRiskPolicy(
   const changeDirection = evaluateChangeDirection({
     files: input.files,
     hunks: input.hunks,
+    repository: input.repository,
     semanticClassifierOutcome: input.semanticClassifierOutcome,
   });
   const blastRadius = evaluateBlastRadius({
@@ -219,8 +257,8 @@ export function evaluateMergeRiskPolicy(
   const hardHoldReasons = evaluateHardHoldReasons({
     input,
     actorLevel: actorTrust.level,
-    direction: changeDirection.direction,
-    radius: blastRadius.radius,
+    changeDirection,
+    blastRadius,
   });
 
   if (

@@ -1,0 +1,43 @@
+name: Run Pre Sandbox Setup
+description: >-
+  Run a validated repo-local pre-sandbox bootstrap command from trusted
+  default-branch automation.json before bubblewrap network isolation, with a
+  scrubbed token-free environment and no shell interpolation. The workspace must
+  be a clean checkout of the trusted default-branch commit, before any other
+  commit or patch is applied. The command may only leave files that Git ignores,
+  and changes to Git hooks and settings are discarded.
+
+inputs:
+  command:
+    description: Validated repo-local `setup.preSandboxCommand` from trusted default-branch `automation.json`.
+    required: true
+  expected-sha256:
+    description: Lowercase 64-hex SHA-256 digest of the target script recorded on the trusted default branch.
+    required: true
+  trusted-ref:
+    description: Trusted default-branch commit SHA that must be checked out, and that supplied the command and the digest.
+    required: true
+  stage:
+    description: Canonical agent stage identifier (must be a trusted default-branch stage).
+    required: true
+  trusted-prompts-only:
+    description: Must be `true` to confirm workspace overrides are disabled.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run validated pre-sandbox setup command
+      shell: bash
+      env:
+        PRE_SANDBOX_COMMAND: ${{ inputs.command }}
+        PRE_SANDBOX_SCRIPT_SHA256: ${{ inputs.expected-sha256 }}
+        PRE_SANDBOX_TRUSTED_REF: ${{ inputs.trusted-ref }}
+        AUTOMATION_STAGE: ${{ inputs.stage }}
+        TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

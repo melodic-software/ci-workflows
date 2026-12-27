@@ -223,3 +223,53 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
   });
   return emitResolvedPr(core, resolved);
 }
+
+const ALLOWED_PRIVATE_BUDGET_TIERS = new Set(["", "tier-0-ghec"]);
+
+export function evaluateUnblockGate({
+  prNumber,
+  eventName,
+  verifyProceed,
+  repoVisibility,
+  budgetTier,
+}) {
+  const normalizedPr = String(prNumber ?? "").trim();
+  const normalizedEvent = String(eventName ?? "").trim();
+  const normalizedProceed = String(verifyProceed ?? "").trim();
+  const normalizedVisibility = String(repoVisibility ?? "").trim();
+  const normalizedTier = String(budgetTier ?? "").trim();
+
+  if (!POSITIVE_INT_RE.test(normalizedPr)) {
+    return { proceed: false, prNumber: "", reason: "invalid-pr-number" };
+  }
+  const triggerOk =
+    normalizedEvent === "workflow_run" ||
+    (normalizedEvent === "workflow_dispatch" && normalizedProceed === "true");
+  if (!triggerOk) {
+    return { proceed: false, prNumber: "", reason: "unauthorized-trigger" };
+  }
+  if (
+    normalizedEvent === "workflow_run" &&
+    normalizedVisibility !== "public" &&
+    !ALLOWED_PRIVATE_BUDGET_TIERS.has(normalizedTier)
+  ) {
+    return { proceed: false, prNumber: "", reason: "budget-tier-blocked" };
+  }
+  return { proceed: true, prNumber: normalizedPr, reason: "" };
+}
+
+export async function validateUnblockGate({ core, env = process.env }) {
+  const decision = evaluateUnblockGate({
+    prNumber: env.PR_NUMBER,
+    eventName: env.EVENT_NAME,
+    verifyProceed: env.VERIFY_PROCEED,
+    repoVisibility: env.REPO_VISIBILITY,
+    budgetTier: env.BUDGET_TIER,
+  });
+  core.setOutput("enabled", String(decision.proceed));
+  core.setOutput("pr-number", decision.prNumber);
+  if (!decision.proceed) {
+    core.info(`Unblock gate skipped run (${decision.reason}).`);
+  }
+  return decision;
+}

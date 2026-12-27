@@ -4,6 +4,7 @@ import { planStageExecution } from "#automation-core/capabilities/pull-request-r
 import {
   activeBreaker,
   normalizeStageKey,
+  PRE_SANDBOX_ALLOWED_STAGES,
   resolveEffectiveSwitches,
   resolveSemanticClassifierConfig,
   SECTIONED_PROMPT_STAGES,
@@ -26,6 +27,7 @@ import {
   requireStagedFile,
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
+import { NO_SETUP, resolveTrustedSetup } from "./trusted-setup.ts";
 
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
@@ -70,6 +72,11 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     payload,
   });
 
+  const setup =
+    enabled && PRE_SANDBOX_ALLOWED_STAGES.has(canonicalStage)
+      ? resolveTrustedSetup(ctx.workspaceDir, config.setup)
+      : NO_SETUP;
+
   return {
     outputs: buildResolvedConfigOutputs({
       config,
@@ -80,6 +87,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       harness,
       model,
       nestedClassifier,
+      setup,
       ...runtime,
     }),
     summaryMarkdown: renderStageStepSummary({

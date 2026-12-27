@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -74,6 +75,14 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
   assert.equal(getProviderMetadata("gemini").id, "google");
   assert.equal(getProviderMetadata("google").defaultEnvVar, "GEMINI_API_KEY");
   assert.equal(providerSupportsFallbackCredential("google"), false);
+  assert.equal(
+    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "true" })),
+    "GOOGLE_PROVIDER_DISABLED",
+  );
+  assert.equal(
+    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "false" })),
+    undefined,
+  );
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gemini-driver-"));
   const adHocSchemaPath = path.join(PACKAGE_ROOT, "src/capabilities/ad-hoc/ad-hoc.schema.json");

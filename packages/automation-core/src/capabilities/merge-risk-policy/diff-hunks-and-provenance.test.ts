@@ -50,21 +50,29 @@ test("parseUnifiedDiffHunks parses additions, deletions, deleted files, and git-
     filename: ".github/zizmor.yml",
     addedLines: ["persona: regular"],
     removedLines: ["persona: pedantic"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[1], {
     filename: ".github/CODEOWNERS",
     addedLines: [],
     removedLines: ["* @org-owner"],
+    addedLineNumbers: [],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[2], {
     filename: "docs/my file.md",
     addedLines: ["new"],
     removedLines: ["old"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[3], {
     filename: "docs/café.md",
     addedLines: ["after"],
     removedLines: ["before"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
 });
 
@@ -348,6 +356,16 @@ test("critical verdict/staging enforcement files always require hold-critical", 
     ".github/actions/run-automation-core/commands/pr-verdicts.ts",
     ".github/scripts/stage-policy-input.mjs",
     ".github/scripts/stage-pr-payloads.mjs",
+    ".github/scripts/stage-pr-diff-files.mjs",
+    ".github/scripts/stage-pr-policy.mjs",
+    ".github/scripts/stage-pr-verdicts.mjs",
+    ".github/scripts/stage-default-branch.mjs",
+    ".github/scripts/workflow-yaml.cjs",
+    ".github/scripts/load-standards-module.cjs",
+    ".github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs",
+    "vendor/yaml.min.cjs",
+    ".github/scripts/automation-pr-review-holds.mjs",
+    ".github/scripts/automation-pr-review-label-state.mjs",
     ".github/scripts/automation-pr-review-ops.mjs",
   ]) {
     const decision = evaluateMergeRiskPolicy({

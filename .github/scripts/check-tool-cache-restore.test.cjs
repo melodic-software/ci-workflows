@@ -326,7 +326,7 @@ test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on
   assert.equal(fs.existsSync(marker), false, "workspace node must never be executed");
   assert.match(
     fs.readFileSync(githubOutput, "utf8"),
-    /^cache-key=run-checks-tools-Linux-X64-v1-[0-9a-f]{16}$/mu,
+    /^cache-key=run-checks-tools-Linux-X64-v2-[0-9a-f]{16}$/mu,
   );
 });
 
@@ -371,7 +371,7 @@ function computeKeyWithoutNodeOnPath(prepare) {
   assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
   assert.match(
     fs.readFileSync(githubOutput, "utf8"),
-    /^cache-key=run-checks-tools-Linux-X64-v1-[0-9a-f]{16}$/mu,
+    /^cache-key=run-checks-tools-Linux-X64-v2-[0-9a-f]{16}$/mu,
   );
   return path.relative(tmp, fs.readFileSync(marker, "utf8").trim());
 }
