@@ -191,7 +191,7 @@ jobs:
           - name: Test language coverage against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
-              REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: node --test .github/actions/check-language-coverage/run.test.mjs
           - name: Test dead-suppression detector against real zizmor
             if: ${{ steps.zizmor.outputs.zizmor-path != '' }}
