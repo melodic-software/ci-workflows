@@ -21,5 +21,4 @@ Repository-specific review policy for `melodic-software/ci-workflows` (public re
 
 ## Break-glass
 
-- Red-`main` recovery reverts and urgent security or fleet-blocking workflow hotfixes labeled `break-glass` may bypass non-security ceremony once `npm run verify` and trusted-trigger tests pass.
-- Break-glass never relaxes SHA-pinning, trusted-trigger verification, default-branch policy loading, or `docs/review/policy.md` self-edit review.
+- Inherits [`policy-defaults.md`](https://github.com/melodic-software/standards/blob/main/standards/review/policy-defaults.md) for red-`main` reverts and urgent security or fleet-blocking workflow hotfixes labeled `break-glass` once `npm run verify` and trusted-trigger tests pass; never relaxes SHA-pinning, trusted-trigger verification, default-branch policy loading, or `docs/review/policy.md` self-edit review.

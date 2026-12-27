@@ -14,12 +14,37 @@ updates:
       prefix: build
     cooldown:
       default-days: 7
+      exclude:
+        - "melodic-software/*"
+        - "actions/*"
+        - "github/*"
+        - "dependabot/*"
+        - "microsoft/*"
+        - "azure/*"
+        - "anthropics/*"
+        - "google/*"
+        - "google-github-actions/*"
+        - "openai/*"
     groups:
-      vendor-actions:
+      platform-actions:
         patterns:
-          - actions/*
-          - github/*
-          - anthropics/*
+          - "melodic-software/*"
+          - "actions/*"
+          - "github/*"
+          - "dependabot/*"
+          - "microsoft/*"
+          - "azure/*"
+          - "anthropics/*"
+          - "google/*"
+          - "google-github-actions/*"
+          - "openai/*"
+        update-types: [minor, patch]
+      ecosystem-actions:
+        patterns:
+          - "astral-sh/*"
+          - "docker/*"
+          - "pulumi/*"
+          - "tailscale/*"
         update-types: [minor, patch]
       github-actions:
         patterns:
