@@ -5,6 +5,7 @@ import { DEPENDABOT_USER_ID } from "#automation-core/code-hosting";
 import { createGhClient } from "../_review-verdict/gh-client.mjs";
 import { proveReviewed } from "../_review-verdict/verify-verdict.mjs";
 import { trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
+import { SHA_RE } from "./eligibility.mjs";
 
 const isFirstAttemptOf = (run, runId) => run.id === runId && run.run_attempt === 1;
 
@@ -31,10 +32,11 @@ function createProofReader(gh, runId) {
 
 /**
  * True when the review file of the newest other run proves that this commit passed against the base
- * commit that a new review would read. Only a run whose code review, security review and risk check
- * all passed writes that file. A failed read is no proof.
+ * commit that a new review would read. Only a run that passed the risk check, and whose code review
+ * and security review passed or were not needed, writes that file. A failed read is no proof.
  */
 export function hasPassedReview({ env, pr, gh = createGhClient() }) {
+  if (!SHA_RE.test(pr.base.sha)) return false;
   const reader = createProofReader(gh, Number(env.GITHUB_RUN_ID));
   try {
     const refusal = proveReviewed({

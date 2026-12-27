@@ -46,6 +46,8 @@ const reviewRun = (overrides) => ({
 });
 const PASSED = reviewRun();
 const OWN = reviewRun({ id: OWN_ID, status: "in_progress", conclusion: null });
+const RUNNING = reviewRun({ id: HELD_ID, status: "in_progress", conclusion: null });
+const CANCELLED = reviewRun({ id: HELD_ID, conclusion: "cancelled" });
 const HELD = reviewRun({ id: HELD_ID, conclusion: "failure" });
 
 const stage = {
@@ -69,7 +71,13 @@ const reviewFile = (overrides) => ({
   ...overrides,
 });
 
-function judge({ runs = [PASSED, OWN], file = reviewFile(), hasFile = true, failing } = {}) {
+function judge({
+  runs = [PASSED, OWN],
+  file = reviewFile(),
+  hasFile = true,
+  baseSha = BASE,
+  failing,
+} = {}) {
   const job = {
     id: 1,
     run_id: PASSED_ID,
@@ -84,7 +92,9 @@ function judge({ runs = [PASSED, OWN], file = reviewFile(), hasFile = true, fail
   };
   const routes = [
     [`runs/${PASSED_ID}/jobs`, [{ jobs: [job] }]],
+    [`runs/${HELD_ID}/jobs`, [{ jobs: [{ ...job, run_id: HELD_ID, conclusion: "cancelled" }] }]],
     [`runs/${PASSED_ID}/artifacts`, [{ artifacts: hasFile ? [artifact] : [] }]],
+    [`runs/${HELD_ID}/artifacts`, [{ artifacts: [] }]],
     ["/runs?event=workflow_dispatch&", [{ workflow_runs: [] }]],
     [`/runs?head_sha=${HEAD}`, { workflow_runs: runs }],
   ];
@@ -100,7 +110,7 @@ function judge({ runs = [PASSED, OWN], file = reviewFile(), hasFile = true, fail
   };
   return hasPassedReview({
     env: { GITHUB_REPOSITORY: REPO, GITHUB_RUN_ID: String(OWN_ID), STANDARDS_DIR },
-    pr: PULL,
+    pr: { ...PULL, base: { ...PULL.base, sha: baseSha } },
     gh,
   });
 }
@@ -109,6 +119,11 @@ for (const [name, options, expected] of [
   ["the same commit passed against the same base commit", {}, true],
   ["the base branch moved", { file: reviewFile({ base_sha: OTHER }) }, false],
   ["the review file has no base commit", { file: reviewFile({ base_sha: undefined }) }, false],
+  [
+    "neither side names a base commit",
+    { file: reviewFile({ base_sha: null }), baseSha: null },
+    false,
+  ],
   ["the file is of another commit", { file: reviewFile({ head_sha: OTHER }) }, false],
   [
     "the security review did not pass",
@@ -116,6 +131,8 @@ for (const [name, options, expected] of [
     false,
   ],
   ["a newer run held the commit", { runs: [PASSED, HELD, OWN] }, false],
+  ["a newer run is still reviewing the commit", { runs: [PASSED, RUNNING, OWN] }, false],
+  ["a newer run was cancelled", { runs: [PASSED, CANCELLED, OWN] }, false],
   ["the review file is gone", { hasFile: false }, false],
   ["no earlier run reviewed the commit", { runs: [OWN] }, false],
   [

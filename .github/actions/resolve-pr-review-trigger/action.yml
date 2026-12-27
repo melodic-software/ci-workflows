@@ -6,8 +6,8 @@ description: >-
   any other sender on that list) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
   When a hold label is removed, no review starts if the review file of the newest other run proves
-  that the same head commit passed code review, security review and the risk check against the same
-  base commit.
+  that the same head commit passed the risk check and every review it needed against the same base
+  commit.
   On `workflow_run` of checks for a non-Dependabot pull request, the pull request is reviewed
   when the workflow run completed with `success` on a same-repo `pull_request` event, passes all
   eligibility and trust checks, and has no confirmed non-degraded AI review verdict or review run
