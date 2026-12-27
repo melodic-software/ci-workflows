@@ -84,6 +84,29 @@ jobs:
         if: ${{ steps.opts.outputs.needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
       - parallel:
+          - name: Scan for secrets
+            id: gitleaks
+            if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/gitleaks
+          - name: Spell-check
+            id: typos
+            if: ${{ steps.opts.outputs.typos == 'true' && !contains(steps.detect.outputs.skipped, ',typos,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/typos
+            with:
+              options-json: ${{ steps.opts.outputs.typos-options-json }}
+          - name: Check editorconfig conformance
+            id: editorconfig
+            if: ${{ steps.opts.outputs.editorconfig == 'true' && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/editorconfig-checker
+            with:
+              exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
+      - parallel:
           - name: Lint comments
             id: comment_lint
             if: ${{ steps.opts.outputs.comment-lint == 'true' }}
@@ -93,28 +116,6 @@ jobs:
             with:
               scope: ${{ steps.opts.outputs.comment-lint-scope }}
               max-findings: ${{ steps.opts.outputs.comment-lint-max-findings }}
-          - name: Spell-check
-            id: typos
-            if: ${{ steps.opts.outputs.typos == 'true' && !contains(steps.detect.outputs.skipped, ',typos,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/typos
-            with:
-              options-json: ${{ steps.opts.outputs.typos-options-json }}
-          - name: Scan for secrets
-            id: gitleaks
-            if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/gitleaks
-          - name: Check editorconfig conformance
-            id: editorconfig
-            if: ${{ steps.opts.outputs.editorconfig == 'true' && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/editorconfig-checker
-            with:
-              exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
           - name: Lint shell scripts
             id: shellcheck
             if: ${{ steps.opts.outputs.shellcheck == 'true' && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
@@ -129,6 +130,15 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/actionlint
+          - name: Check estate extras
+            id: estate_extras
+            if: ${{ !cancelled() }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-estate-extras
+            with:
+              advisory-checks: sql
+      - parallel:
           - name: Verify shebang files are executable
             id: exec_bit
             if: ${{ steps.opts.outputs.exec-bit == 'true' && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
@@ -153,14 +163,6 @@ jobs:
             uses: $/.github/actions/check-comment-markers
             with:
               exclude: ${{ steps.opts.outputs.comment-hygiene-exclude }}
-          - name: Check estate extras
-            id: estate_extras
-            if: ${{ !cancelled() }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-estate-extras
-            with:
-              advisory-checks: sql
       - parallel:
           - name: Check max file lines policy
             id: max_file_lines

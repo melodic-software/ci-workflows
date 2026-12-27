@@ -233,7 +233,7 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   const contexts = {
     ...mergeGroupContext,
     needs: {
-      "detect-changes": { outputs: { results: relevant, skipped: "" } },
+      "detect-changes": { outputs: { "run-url": "", results: relevant, skipped: "" } },
     },
   };
   const gated = [];
@@ -468,10 +468,16 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
 test("ci-status passes a skipped lane only when change detection or the event explains it", () => {
   const { jobs } = parseFile(ciWorkflowPath);
   const optionsTemplate = jobs["ci-status"].steps[0].with["options-json"].toString();
-  const scopeOutputs = JSON.parse(optionsTemplate)["scope-outputs"];
+  const parsedOptions = JSON.parse(optionsTemplate);
+  assert.equal(parsedOptions["earlier-pass-job"], "detect-changes");
+  const scopeOutputs = parsedOptions["scope-outputs"];
   for (const [lane, expression] of Object.entries(scopeOutputs)) {
     const condition = expression.replace("${{ ", "").replace(" }}", "");
-    assert.equal(jobs[lane].if, `\${{ !cancelled() && ${condition} }}`, lane);
+    assert.equal(
+      jobs[lane].if,
+      `\${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
+      lane,
+    );
   }
 
   const directory = makeTemporaryDirectory("ci-status-");

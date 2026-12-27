@@ -44,7 +44,10 @@ const readScripts = (directory) =>
 const PLAIN_PATH = String.raw`[\w./][\w./-]*`;
 const NODE_TARGET = `(?:'[^' ]+'|${PLAIN_PATH})`;
 const COMMANDS_THAT_RUN_TESTS = [
-  new RegExp(`^node --test (?<files>${NODE_TARGET}(?: ${NODE_TARGET})*)$`, "u"),
+  new RegExp(
+    `^node --test (?:--test-shard=\\$\\{\\{ matrix\\.test-shard \\}\\} )?(?<files>${NODE_TARGET}(?: ${NODE_TARGET})*)$`,
+    "u",
+  ),
   new RegExp(`^(?:bash|pwsh -File) (?<files>${PLAIN_PATH})$`, "u"),
   new RegExp(
     `^python3 -B -m unittest discover -s (?<start>${PLAIN_PATH}) -p '(?<pattern>[^']+)'$`,
@@ -136,13 +139,17 @@ test("a new test file in each root runs without a workflow change", () => {
 
 test("narrowed discovery is reported with the files it drops", () => {
   const resolver = ".github/actions/resolve-run-checks-options/resolve.test.ts";
+  const shardExpr = ["$", "{{ matrix.test-shard }}"].join("");
   for (const narrowed of [
-    "node --test '.github/actions/**/*.test.cjs'",
+    `node --test --test-shard=${shardExpr} '.github/actions/**/*.test.cjs'`,
+    `node --test '.github/actions/**/*.test.{cjs,mjs,ts}' --test-shard=${shardExpr}`,
     "node --test .github/actions/**/*.test.ts",
   ]) {
     assert.ok(
       unreachedTests(trackedTests, {
-        scripts: { ...readScripts("."), "test:actions": narrowed },
+        steps: workflowSteps.map((step) =>
+          step.name === "Test composite actions" ? { ...step, run: narrowed } : step,
+        ),
       }).includes(resolver),
       narrowed,
     );
@@ -256,4 +263,61 @@ test("the shell runner reports every result and fails on any failing file", asyn
     reports.get(files[0]),
     /^::group::FAIL .*bad\.test\.sh .*\n::stop-commands::(?<token>.+)\nbroken\n::\k<token>::\n::endgroup::\n::error file=\.github\/scripts\/bad\.test\.sh::.* exited 3\..*is not a fix\.\n$/u,
   );
+});
+
+test("detect-earlier-pass skippable-jobs matches unpartitioned called workflow job names", () => {
+  const caller = readWorkflow(LANE_WORKFLOW);
+  const step = flattenSteps(caller.jobs["detect-changes"].steps ?? []).find(
+    (s) => s.id === "earlier-pass",
+  );
+  assert.ok(step?.with?.["skippable-jobs"], "expected earlier-pass skippable-jobs");
+  const skippable = String(step.with["skippable-jobs"])
+    .split(/\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const valid = new Set();
+  for (const job of Object.values(caller.jobs)) {
+    if (!job.uses || !String(job.uses).startsWith("$/")) continue;
+    const callerName = String(job.name ?? "");
+    valid.add(callerName);
+    const callee = readWorkflow(String(job.uses).slice(2));
+    for (const [subId, subJob] of Object.entries(callee.jobs ?? {})) {
+      const subName = String(subJob.name ?? subId).replace(/ \(.*\)$/u, "");
+      valid.add(`${callerName} / ${subName}`);
+    }
+  }
+  for (const entry of skippable) {
+    assert.ok(
+      valid.has(entry),
+      `skippable-jobs entry ${JSON.stringify(entry)} does not match any unpartitioned called workflow job`,
+    );
+  }
+});
+
+test("matrix.test-shard jobs cover 1/N..N/N without gaps or duplicates", () => {
+  const wf = readWorkflow(WORKFLOW);
+  const shardExpr = ["$", "{{ matrix.test-shard }}"].join("");
+  const shardedJobs = Object.entries(wf.jobs ?? {}).filter(([, job]) =>
+    flattenSteps(job.steps ?? []).some((s) =>
+      String(s.run ?? "").includes(`--test-shard=${shardExpr}`),
+    ),
+  );
+  assert.ok(shardedJobs.length > 0, "expected at least one sharded matrix job");
+  for (const [jobId, job] of shardedJobs) {
+    const entries = (job.strategy?.matrix?.include ?? []).map((row) =>
+      String(row["test-shard"] ?? ""),
+    );
+    assert.ok(entries.length >= 2, `${jobId}: expected >= 2 test-shard matrix entries`);
+    const expected = entries.map((_, idx) => `${idx + 1}/${entries.length}`);
+    assert.equal(
+      new Set(entries).size,
+      entries.length,
+      `${jobId}: duplicate test-shard entries found`,
+    );
+    assert.deepEqual(
+      new Set(entries),
+      new Set(expected),
+      `${jobId}: test-shard entries must cover 1/N..N/N`,
+    );
+  }
 });

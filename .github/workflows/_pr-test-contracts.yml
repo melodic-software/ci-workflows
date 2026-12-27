@@ -22,190 +22,163 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install the pinned PSScriptAnalyzer
-        if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
-      - name: Analyze composite action PowerShell
-        if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
-      - name: Prove a broken composite pwsh block fails
-        if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
-      - name: Prove the PowerShell formatting fix changes layout only
-        if: ${{ !contains(inputs.skipped, ',powershell,') }}
-        run: pwsh -File .github/scripts/Invoke-PssaFix.test.ps1
-      - name: Resolve heading citations
-        if: ${{ !contains(inputs.skipped, ',reference-integrity,') }}
-        uses: $/.github/actions/check-markdown-references
-        with:
-          globs: fixtures/reference-integrity/*.md
-      - name: Lint and format-check Python
-        if: ${{ !contains(inputs.skipped, ',python,') }}
-        uses: $/.github/actions/ruff
-        with:
-          paths: fixtures/python/good
-          config: fixtures/python/good/ruff.toml
-      - name: Type-check Python
-        if: ${{ !contains(inputs.skipped, ',python,') }}
-        uses: $/.github/actions/pyright
-        with:
-          config: fixtures/python/good/pyrightconfig.json
-      - name: Lint and format-check JS/TS fixture
-        if: ${{ !contains(inputs.skipped, ',typescript,') }}
-        uses: $/.github/actions/biome
-        with:
-          paths: fixtures/typescript/good
-          config: fixtures/typescript/good/biome.json
-      - name: Build .NET contract fixture
-        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
-        uses: $/.github/actions/dotnet-build
-        with:
-          project: fixtures/dotnet/good/good.csproj
-      - name: Verify .NET whitespace
-        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
-        uses: $/.github/actions/dotnet-format
-        with:
-          project: fixtures/dotnet/good/good.csproj
-      - name: Lint workflows
-        if: ${{ !contains(inputs.skipped, ',actionlint,') || !contains(inputs.skipped, ',selector-contract,') }}
-        uses: $/.github/actions/actionlint
-      - name: Verify the actionlint pin's build attestation
-        if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/verify-actionlint-attestation.sh
-      - name: Prove a tampered source digest fails attestation
-        if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/verify-actionlint-attestation.test.sh
+      - parallel:
+          - name: Set up Node
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            with:
+              node-version-file: .node-version
+              package-manager-cache: false
+          - name: Download standards for contract and policy tests
+            id: standards
+            uses: $/.github/actions/download-standards
+          - name: Install the pinned PSScriptAnalyzer
+            if: ${{ !contains(inputs.skipped, ',powershell,') }}
+            run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
+          - name: Install the version-bump engine's pinned yq
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/bump-versions/install-tools.sh
+          - name: Install bubblewrap for the agent sandbox tests
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            timeout-minutes: 5
+            uses: $/.github/actions/install-subprocess-isolation
+            with:
+              budget-seconds: '240'
       - name: Ensure Node for the embedded-script check
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
         run: bash .github/actions/setup-pinned-node/ensure-node.sh
-      - name: Prove embedded scripts are checked by ShellCheck
-        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
-        run: node .github/scripts/verify-actionlint-shellcheck.ts
-      - name: Lint composite action shell
-        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
-        run: bash .github/scripts/composite-run-shellcheck.sh
-      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-action-filename
-      - name: Validate composite actions
-        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-        uses: $/.github/actions/check-jsonschema
-        with:
-          builtin-schema: vendor.github-actions
-          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
-      - name: Check workflow and action naming
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        uses: $/.github/actions/check-workflow-naming
-      - name: Run a misnamed workflow fixture in enforcing mode
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        id: bad-enforcing
-        continue-on-error: true
-        uses: $/.github/actions/check-workflow-naming
-        with:
-          root: fixtures/workflow-naming/bad
-      - name: Prove the misnamed workflow fixture failed
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        env:
-          OUTCOME: ${{ steps.bad-enforcing.outcome }}
-        run: |
-          [[ "$OUTCOME" == failure ]] && exit 0
-          echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
-          exit 1
-      - name: Locate the naming conventions source
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        id: standards
-        uses: $/.github/actions/download-standards
-      - name: Test the runner against the real analyzer
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-        run: bash .github/actions/check-workflow-naming/run.test.sh
-      - name: Test the workflow policies against the real analyzers
-        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-        run: node --test .github/actions/check-workflow-policies/run.test.ts
-      - name: Download standards for the comment policy and line cap tests
-        id: comment-policy-standards
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        uses: $/.github/actions/download-standards
-      - name: Test where the comment lint reads its policy
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
-        run: bash .github/actions/check-comment-lint/policy-source.test.sh
-      - name: Test that no sync target can drop its link to standards
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
-        run: bash .github/actions/check-managed-files/standards-link.test.sh
-      - name: Test which files the line cap blocks
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
-        run: bash .github/actions/check-max-file-lines/enforcement.test.sh
-      - name: Test that shell files are found by the rule of standards
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
-        run: bash .github/actions/_shared/shell-files.test.sh
-      - name: Download standards for zizmor config
-        id: zizmor-standards
-        if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
-        uses: $/.github/actions/download-standards
-      - name: Resolve zizmor config for this repository
-        id: zizmor-config
-        if: ${{ steps.zizmor-standards.outputs.path != '' }}
-        uses: $/.github/actions/resolve-zizmor-config
-        with:
-          caller-config: .github/zizmor.yaml
-          standards-checkout: ${{ steps.zizmor-standards.outputs.path }}
-      - name: Audit this repository with the zizmor action
-        id: zizmor
-        if: ${{ steps.zizmor-config.outputs.config != '' }}
-        uses: $/.github/actions/zizmor
-        with:
-          paths: .github
-          options-json: ${{ format('{{"config":{0}}}', toJSON(steps.zizmor-config.outputs.config)) }}
-      - name: Audit every public caller of the workflow audit
-        if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
-        env:
-          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
-          GH_TOKEN: ${{ github.token }}
-          SKIP_REPOSITORY: ${{ github.repository }}
-        run: bash .github/actions/zizmor/fleet-check.sh
-      - name: Set up Node
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install test dependencies
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install the version-bump engine's pinned yq
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        run: bash .github/actions/bump-versions/install-tools.sh
-      - name: Install bubblewrap for the agent sandbox tests
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        timeout-minutes: 5
-        uses: $/.github/actions/install-subprocess-isolation
-        with:
-          budget-seconds: '240'
       - parallel:
+          - name: Install test dependencies
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm ci --ignore-scripts --no-audit --no-fund
+          - name: Analyze composite action PowerShell
+            if: ${{ !contains(inputs.skipped, ',powershell,') }}
+            run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
+          - name: Prove a broken composite pwsh block fails
+            if: ${{ !contains(inputs.skipped, ',powershell,') }}
+            run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
+          - name: Prove the PowerShell formatting fix changes layout only
+            if: ${{ !contains(inputs.skipped, ',powershell,') }}
+            run: pwsh -File .github/scripts/Invoke-PssaFix.test.ps1
+          - name: Resolve heading citations
+            if: ${{ !contains(inputs.skipped, ',reference-integrity,') }}
+            uses: $/.github/actions/check-markdown-references
+            with:
+              globs: fixtures/reference-integrity/*.md
+          - name: Lint and format-check Python
+            if: ${{ !contains(inputs.skipped, ',python,') }}
+            uses: $/.github/actions/ruff
+            with:
+              paths: fixtures/python/good
+              config: fixtures/python/good/ruff.toml
+          - name: Lint and format-check JS/TS fixture
+            if: ${{ !contains(inputs.skipped, ',typescript,') }}
+            uses: $/.github/actions/biome
+            with:
+              paths: fixtures/typescript/good
+              config: fixtures/typescript/good/biome.json
+          - name: Build .NET contract fixture
+            if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+            uses: $/.github/actions/dotnet-build
+            with:
+              project: fixtures/dotnet/good/good.csproj
+          - name: Lint workflows
+            if: ${{ !contains(inputs.skipped, ',actionlint,') || !contains(inputs.skipped, ',selector-contract,') }}
+            uses: $/.github/actions/actionlint
+          - name: Reject action.yaml metadata (action.yml is enforced exclusively)
+            if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+            uses: $/.github/actions/check-action-filename
+          - name: Check workflow and action naming
+            if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+            uses: $/.github/actions/check-workflow-naming
+          - name: Resolve zizmor config for this repository
+            id: zizmor-config
+            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') && steps.standards.outputs.path != '' }}
+            uses: $/.github/actions/resolve-zizmor-config
+            with:
+              caller-config: .github/zizmor.yaml
+              standards-checkout: ${{ steps.standards.outputs.path }}
+      - parallel:
+          - name: Type-check Python
+            if: ${{ !contains(inputs.skipped, ',python,') }}
+            uses: $/.github/actions/pyright
+            with:
+              config: fixtures/python/good/pyrightconfig.json
+          - name: Verify .NET whitespace
+            if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+            uses: $/.github/actions/dotnet-format
+            with:
+              project: fixtures/dotnet/good/good.csproj
+          - name: Verify the actionlint pin's build attestation
+            if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
+            env:
+              GH_TOKEN: ${{ github.token }}
+            run: bash .github/scripts/verify-actionlint-attestation.sh
+          - name: Prove a tampered source digest fails attestation
+            if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
+            env:
+              GH_TOKEN: ${{ github.token }}
+            run: bash .github/scripts/verify-actionlint-attestation.test.sh
+          - name: Prove embedded scripts are checked by ShellCheck
+            if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+            run: node .github/scripts/verify-actionlint-shellcheck.ts
+          - name: Lint composite action shell
+            if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+            run: bash .github/scripts/composite-run-shellcheck.sh
+          - name: Test the runner against the real analyzer
+            if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/check-workflow-naming/run.test.sh
+          - name: Test the workflow policies against the real analyzers
+            if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: node --test .github/actions/check-workflow-policies/run.test.ts
+          - name: Test where the comment lint reads its policy
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/check-comment-lint/policy-source.test.sh
+          - name: Test that no sync target can drop its link to standards
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/check-managed-files/standards-link.test.sh
+          - name: Test which files the line cap blocks
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/check-max-file-lines/enforcement.test.sh
+          - name: Test that shell files are found by the rule of standards
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/_shared/shell-files.test.sh
+          - name: Audit this repository with the zizmor action
+            id: zizmor
+            if: ${{ steps.zizmor-config.outputs.config != '' }}
+            uses: $/.github/actions/zizmor
+            with:
+              paths: .github
+              options-json: ${{ format('{{"config":{0}}}', toJSON(steps.zizmor-config.outputs.config)) }}
+      - parallel:
+          - name: Audit every public caller of the workflow audit
+            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
+            env:
+              ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+              GH_TOKEN: ${{ github.token }}
+              SKIP_REPOSITORY: ${{ github.repository }}
+            run: bash .github/actions/zizmor/fleet-check.sh
           - name: Test standards engine delegation against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
-              REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: node --test .github/scripts/load-standards-engine.test.cjs
           - name: Test language coverage against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
-              REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: node --test .github/actions/check-language-coverage/run.test.mjs
           - name: Test dead-suppression detector against real zizmor
             if: ${{ steps.zizmor.outputs.zizmor-path != '' }}
@@ -235,10 +208,39 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+      - name: Validate composite actions
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          builtin-schema: vendor.github-actions
+          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
+      - name: Run a misnamed workflow fixture in enforcing mode
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        id: bad-enforcing
+        continue-on-error: true
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          root: fixtures/workflow-naming/bad
+      - name: Prove the misnamed workflow fixture failed
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        env:
+          OUTCOME: ${{ steps.bad-enforcing.outcome }}
+        run: |
+          [[ "$OUTCOME" == failure ]] && exit 0
+          echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
+          exit 1
 
   test-actions:
-    name: Test Composite Actions
+    name: Test Composite Actions (${{ matrix.partition }})
     if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - partition: part-1
+            test-shard: '1/2'
+          - partition: part-2
+            test-shard: '2/2'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     cache-mode: none
@@ -257,17 +259,18 @@ jobs:
         uses: $/.github/actions/setup-uv
         with:
           python-version: '3.14.11'
-      - name: Install pinned ShellCheck for action tests
-        run: node .github/scripts/install-pinned-shellcheck.mjs
-      - name: Install test dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install bubblewrap for the agent sandbox tests
-        timeout-minutes: 5
-        uses: $/.github/actions/install-subprocess-isolation
-        with:
-          budget-seconds: '240'
+      - parallel:
+          - name: Install pinned ShellCheck for action tests
+            run: node .github/scripts/install-pinned-shellcheck.mjs
+          - name: Install test dependencies
+            run: npm ci --ignore-scripts --no-audit --no-fund
+          - name: Install bubblewrap for the agent sandbox tests
+            timeout-minutes: 5
+            uses: $/.github/actions/install-subprocess-isolation
+            with:
+              budget-seconds: '240'
       - name: Test composite actions
-        run: npm run test:actions
+        run: node --test --test-shard=${{ matrix.test-shard }} '.github/actions/**/*.test.{cjs,mjs,ts}'
 
   test-scripts:
     name: Test Scripts & Callers
@@ -281,22 +284,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Download standards for caller and reader checks
-        id: standards
-        uses: $/.github/actions/download-standards
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - parallel:
+          - name: Download standards for caller and reader checks
+            id: standards
+            uses: $/.github/actions/download-standards
+          - name: Set up Node
+            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            with:
+              node-version-file: .node-version
+              package-manager-cache: false
+          - name: Install bubblewrap for the agent sandbox tests
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            timeout-minutes: 5
+            uses: $/.github/actions/install-subprocess-isolation
+            with:
+              budget-seconds: '240'
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install bubblewrap for the agent sandbox tests
-        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        timeout-minutes: 5
-        uses: $/.github/actions/install-subprocess-isolation
-        with:
-          budget-seconds: '240'
       - parallel:
           - name: Test selector and generated workflow contracts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
