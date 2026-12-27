@@ -787,3 +787,141 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
     /allowedPrefetchHosts/u,
   );
 });
+
+test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.md, stamp context.json, keep hold=false, and fail closed on tamper", async () => {
+  const { DEFAULT_UPSTREAM_PROMPTS_DIR, prepareCapabilityInstructions } = await import(
+    "./prepare-prompts.mjs"
+  );
+  const { runPrepare } = await import("./prepare.mjs");
+
+  for (const [capability, expectedSnippets] of [
+    ["doc-ablation", ["tasks/ablate-agent-text/prompt.md", "Step 3 blinded multi-replicate"]],
+    [
+      "perf-hill-climb",
+      [
+        "tasks/hillclimb-metric/prompt.md",
+        "tasks/vet-benchmark-claim/prompt.md",
+        "`>= 10%` median improvement",
+      ],
+    ],
+    ["retro-audit", ["tasks/encode-recurring-mistakes/prompt.md"]],
+    ["simplify-code", ["tasks/simplify-repository/prompt.md"]],
+  ]) {
+    const staged = prepareCapabilityInstructions({ capability, mode: "readonly" });
+    assert.ok(staged, `expected staged instructions for ${capability}`);
+    assert.equal(staged.fileName, "capability-instructions.md");
+    assert.equal(staged.contextPath, ".automation-context/capability-instructions.md");
+    assert.match(staged.sourceCommit, /^[0-9a-f]{40}$/u);
+    for (const snippet of expectedSnippets) {
+      assert.ok(staged.content.includes(snippet), `${capability} missing snippet: ${snippet}`);
+    }
+  }
+
+  for (const unmapped of ["tidy-code", "scan-architecture", "custom"]) {
+    assert.equal(prepareCapabilityInstructions({ capability: unmapped, mode: "readonly" }), null);
+  }
+
+  const prContextDir = makeTemporaryDirectory("adhoc-ssot-pr-");
+  const prPrepared = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "simplify-code",
+      MODE: "pr",
+      HOLD: "false",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "510",
+      GITHUB_RUN_ATTEMPT: "1",
+      BROKER_URL: "https://broker.example.test",
+      BROKER_AUDIENCE: "melodic-lanes-broker",
+      GH_TOKEN: "tok",
+      CONTEXT_DIR: prContextDir,
+    },
+    countOpenPrs: async () => 0,
+    resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+  });
+  assert.equal(
+    prPrepared.outputs.hold,
+    "false",
+    "trusted capability-instructions.md must not trigger external-context hold",
+  );
+  const prContext = JSON.parse(fs.readFileSync(path.join(prContextDir, "context.json"), "utf8"));
+  assert.equal(prContext.hold, false);
+  assert.equal(
+    prContext.capability_instructions_file,
+    ".automation-context/capability-instructions.md",
+  );
+  assert.match(prContext.upstream_prompts_sha, /^[0-9a-f]{40}$/u);
+  const stagedMd = fs.readFileSync(path.join(prContextDir, "capability-instructions.md"), "utf8");
+  assert.match(stagedMd, /`OUTPUT_MODE`: `apply`/u);
+  assert.match(stagedMd, /tasks\/simplify-repository\/prompt\.md/u);
+
+  const unmappedContextDir = makeTemporaryDirectory("adhoc-ssot-unmapped-");
+  await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "tidy-code",
+      MODE: "readonly",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "511",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: unmappedContextDir,
+    },
+  });
+  const unmappedContext = JSON.parse(
+    fs.readFileSync(path.join(unmappedContextDir, "context.json"), "utf8"),
+  );
+  assert.equal(unmappedContext.capability_instructions_file, "");
+  assert.equal(unmappedContext.upstream_prompts_sha, "");
+  assert.equal(fs.existsSync(path.join(unmappedContextDir, "capability-instructions.md")), false);
+
+  const tamperedUpstreamDir = makeTemporaryDirectory("adhoc-ssot-tampered-");
+  fs.cpSync(DEFAULT_UPSTREAM_PROMPTS_DIR, tamperedUpstreamDir, { recursive: true });
+  const tamperedPrompt = path.join(tamperedUpstreamDir, "simplify-repository.md");
+  fs.writeFileSync(tamperedPrompt, `${fs.readFileSync(tamperedPrompt, "utf8")}\nTampered!\n`);
+
+  assert.throws(
+    () =>
+      prepareCapabilityInstructions({
+        capability: "simplify-code",
+        mode: "readonly",
+        upstreamDir: tamperedUpstreamDir,
+      }),
+    /SHA-256 mismatch/u,
+  );
+
+  const failClosedContextDir = path.join(makeTemporaryDirectory("adhoc-ssot-failclosed-"), "ctx");
+  await assert.rejects(
+    runPrepare({
+      env: {
+        GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+        EVENT_NAME: "workflow_dispatch",
+        CAPABILITY: "simplify-code",
+        MODE: "readonly",
+        BASE_BRANCH: "main",
+        DEFAULT_BRANCH: "main",
+        HEAD_SHA: "a".repeat(40),
+        GITHUB_RUN_ID: "512",
+        GITHUB_RUN_ATTEMPT: "1",
+        CONTEXT_DIR: failClosedContextDir,
+      },
+      loadCapabilityInstructions: ({ capability, mode }) =>
+        prepareCapabilityInstructions({
+          capability,
+          mode,
+          upstreamDir: tamperedUpstreamDir,
+        }),
+    }),
+    /SHA-256 mismatch/u,
+  );
+  assert.equal(
+    fs.existsSync(path.join(failClosedContextDir, "context.json")),
+    false,
+    "fail-closed tamper error must not stage context.json",
+  );
+});

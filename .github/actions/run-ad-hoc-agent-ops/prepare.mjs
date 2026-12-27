@@ -21,6 +21,7 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
+import { prepareCapabilityInstructions } from "./prepare-prompts.mjs";
 
 const MAX_PR_PAGES = 20;
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
@@ -269,12 +270,38 @@ function readPrepareParams(env) {
   };
 }
 
-async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUrl }) {
-  if (!decision.shouldRun || !decision.context) return "";
+async function stageContextFiles({
+  decision,
+  params,
+  fetchIssueArtifact,
+  fetchUrl,
+  loadCapabilityInstructions = prepareCapabilityInstructions,
+}) {
+  if (!decision.shouldRun || !decision.context) {
+    return { artifactName: "", context: decision.context };
+  }
+  const stagedInstructions = loadCapabilityInstructions({
+    capability: decision.context.capability,
+    mode: decision.context.mode,
+  });
+  const stagedContext = stagedInstructions
+    ? {
+        ...decision.context,
+        capability_instructions_file: stagedInstructions.contextPath,
+        upstream_prompts_sha: stagedInstructions.sourceCommit,
+      }
+    : decision.context;
   mkdirSync(params.contextDir, { recursive: true });
+  if (stagedInstructions) {
+    writeFileSync(
+      path.join(params.contextDir, stagedInstructions.fileName),
+      stagedInstructions.content,
+      "utf8",
+    );
+  }
   writeFileSync(
     path.join(params.contextDir, "context.json"),
-    `${JSON.stringify(decision.context, null, 2)}\n`,
+    `${JSON.stringify(stagedContext, null, 2)}\n`,
   );
   if (decision.parsedArtifactRef) {
     const rawArtifact = fetchIssueArtifact({
@@ -318,7 +345,10 @@ async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUr
       `${JSON.stringify(manifest, null, 2)}\n`,
     );
   }
-  return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
+  return {
+    artifactName: `automation-ad-hoc-context-${stagedContext.capability}-${stagedContext.mode}-${params.runId}-${params.runAttempt}`,
+    context: stagedContext,
+  };
 }
 
 function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
@@ -374,6 +404,7 @@ export async function runPrepare({
   resolveBaseSha = resolveBranchHeadSha,
   fetchUrl = (url, options) => fetchAllowlistedDocUrl(url, fetch, options),
   resolveRepoIds = resolveContextRepoIds,
+  loadCapabilityInstructions = prepareCapabilityInstructions,
 } = {}) {
   const params = readPrepareParams(env);
   const preliminary = prepareAdHocContext({ ...params, openPrCount: 0 });
@@ -443,17 +474,22 @@ export async function runPrepare({
           callerVisibility: params.callerVisibility,
         })
       : [];
-  const artifactName = await stageContextFiles({
+  const { artifactName, context: stagedContext } = await stageContextFiles({
     decision: effectiveDecision,
     params,
     fetchIssueArtifact,
     fetchUrl,
+    loadCapabilityInstructions,
   });
-  const canPublish = effectiveDecision.shouldRun && prMode && params.hasBroker;
+  const finalDecision =
+    stagedContext && stagedContext !== effectiveDecision.context
+      ? { ...effectiveDecision, context: stagedContext }
+      : effectiveDecision;
+  const canPublish = finalDecision.shouldRun && prMode && params.hasBroker;
   const outputs = {
-    "should-run": String(effectiveDecision.shouldRun),
+    "should-run": String(finalDecision.shouldRun),
     "can-publish": String(canPublish),
-    "skip-reason": effectiveDecision.skipReason,
+    "skip-reason": finalDecision.skipReason,
     capability: ctx.capability,
     mode: ctx.mode,
     hold: String(ctx.hold),
@@ -463,13 +499,13 @@ export async function runPrepare({
     "exclude-paths": JSON.stringify(ctx.exclude_paths),
     "context-repos": JSON.stringify(ctx.context_repos),
     "context-repo-ids": repoIds.join(","),
-    "context-dir": effectiveDecision.shouldRun ? params.contextDir : "",
+    "context-dir": finalDecision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
   };
   if (params.githubOutput) {
     writeGithubOutputs(outputs, params.githubOutput);
   }
-  return { decision: effectiveDecision, outputs };
+  return { decision: finalDecision, outputs };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

@@ -78,6 +78,8 @@ export interface AdHocContextEnvelope {
   readonly context_repos: readonly string[];
   readonly prefetch_urls: readonly string[];
   readonly task_instructions: string;
+  readonly capability_instructions_file: string;
+  readonly upstream_prompts_sha: string;
   readonly issue_artifact_ref: string;
   readonly untrusted_artifact_file: string;
   readonly max_open_prs: number;
@@ -317,6 +319,8 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
     context_repos: contextReposParsed.repos,
     prefetch_urls: prefetchUrlsParsed.urls,
     task_instructions: instructions,
+    capability_instructions_file: "",
+    upstream_prompts_sha: "",
     issue_artifact_ref: refParsed.ref?.canonical ?? "",
     untrusted_artifact_file: refParsed.ref ? ".automation-context/untrusted-issue-artifact.md" : "",
     max_open_prs: maxOpenPrs,

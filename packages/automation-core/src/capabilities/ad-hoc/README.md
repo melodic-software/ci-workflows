@@ -16,3 +16,12 @@ Parameterized capability for owner-dispatched and scheduled cloud runs (`ad-hoc-
 
 - `readonly`: emits canonical `result.json` + `report.md` artifacts; creates zero branches, issues, or PRs.
 - `draft-pr`: opens a Draft PR only when a verified patch clears all policy and benchmark gates.
+- `pr`: opens a ready-for-review PR (applying `needs-human` hold when requested or when external context is attached).
+
+## Upstream capability prompts
+
+Canonical gardening procedures from `melodic-software/agent-prompts` are stored as SHA-pinned snapshots outside `src/capabilities/` at `packages/automation-core/prompts/upstream/` with integrity digests in `upstream.lock.json`. At dispatch time, `.github/actions/run-ad-hoc-agent-ops/prepare-prompts.mjs` verifies SHA-256 digests and byte lengths fail-closed and stages trusted `.automation-context/capability-instructions.md` for `doc-ablation`, `perf-hill-climb`, `retro-audit`, and `simplify-code` (while `ad-hoc.md` rules always take precedence).
+
+- Refresh from a local checkout: `npm --prefix packages/automation-core run sync:upstream-prompts -- --source-dir <agent-prompts-path>`
+- Refresh from a pinned commit over HTTPS: `npm --prefix packages/automation-core run sync:upstream-prompts -- --commit <40-hex-sha>`
+- Offline integrity check: `npm --prefix packages/automation-core run verify:upstream-prompts`

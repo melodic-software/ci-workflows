@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "melodic-software/agent-prompts",
+  "sourceCommit": "f7a6ae5e81802fec5fdbf3697634dbf362eeb69d",
+  "files": {
+    "ablate-agent-text.md": {
+      "sourcePath": "tasks/ablate-agent-text/prompt.md",
+      "sha256": "6dd2691c586d2f0915eb5a4e9931b3b9fa81c3b15967b4a6f6465b510045b708",
+      "bytes": 7068
+    },
+    "encode-recurring-mistakes.md": {
+      "sourcePath": "tasks/encode-recurring-mistakes/prompt.md",
+      "sha256": "52e7f33b544539d47c746dcf945056c2906f0dc25edf30b36b45a2b23adc47f5",
+      "bytes": 3784
+    },
+    "hillclimb-metric.md": {
+      "sourcePath": "tasks/hillclimb-metric/prompt.md",
+      "sha256": "2b2092a8f0a90ee9f9bbdbe0802b9be468af26bb5197d05ab383d288b73ca79c",
+      "bytes": 8695
+    },
+    "simplify-repository.md": {
+      "sourcePath": "tasks/simplify-repository/prompt.md",
+      "sha256": "9d2f02a532477071f3f4862b78780844c56510d2da433966cec2ad5a65a50a63",
+      "bytes": 8321
+    },
+    "vet-benchmark-claim.md": {
+      "sourcePath": "tasks/vet-benchmark-claim/prompt.md",
+      "sha256": "09331d8d96d4b13fab59ea23ff264549b8aa8f47e1eb8d6738b608704422d49d",
+      "bytes": 6528
+    }
+  }
+}
