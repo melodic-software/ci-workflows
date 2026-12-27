@@ -227,7 +227,12 @@ function readSecurityReviewedSeparately(
       }
     }
   }
-  return typeof payload.runSecurityReview === "boolean" ? payload.runSecurityReview : undefined;
+  if (typeof payload.runSecurityReview !== "boolean") return undefined;
+  const rawCodex = asRecord(payload.codexFallback);
+  const securityClaudeDisabled = Boolean(
+    rawCodex?.securityClaudeDisabled ?? payload.securityClaudeDisabled,
+  );
+  return payload.runSecurityReview && !securityClaudeDisabled;
 }
 
 export function writeReviewStateIfRequested(params: {

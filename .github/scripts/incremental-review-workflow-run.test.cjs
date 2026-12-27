@@ -343,7 +343,12 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     },
   });
 
-  const buildRealNonPassState = async (p1FilesReviewed, p2Verdict, p2Findings) => {
+  const buildRealNonPassState = async (
+    p1FilesReviewed,
+    p2Verdict,
+    p2Findings,
+    { securityClaudeDisabled = false, includeSecurityOutputs = true } = {},
+  ) => {
     const outDir = fs.mkdtempSync(path.join(tmp, "out-"));
     const stateFile = path.join(outDir, "review-state.json");
     fs.writeFileSync(
@@ -368,21 +373,23 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
         summary: "p2 result",
       }),
     );
-    for (const [id, file] of [
-      ["01", "src/a.ts"],
-      ["02", "src/b.ts"],
-    ]) {
-      fs.writeFileSync(
-        path.join(outDir, `automation-structured-output-security-review-p${id}-primary-1.json`),
-        JSON.stringify({
-          head_sha: round1Head,
-          coverage_mode: "partitioned",
-          files_reviewed: [file],
-          verdict: "pass",
-          findings: [],
-          summary: "sec ok",
-        }),
-      );
+    if (includeSecurityOutputs) {
+      for (const [id, file] of [
+        ["01", "src/a.ts"],
+        ["02", "src/b.ts"],
+      ]) {
+        fs.writeFileSync(
+          path.join(outDir, `automation-structured-output-security-review-p${id}-primary-1.json`),
+          JSON.stringify({
+            head_sha: round1Head,
+            coverage_mode: "partitioned",
+            files_reviewed: [file],
+            verdict: "pass",
+            findings: [],
+            summary: "sec ok",
+          }),
+        );
+      }
     }
     const reduced = JSON.parse(
       (
@@ -401,6 +408,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
             stage: "all",
             runCodeReview: true,
             runSecurityReview: true,
+            securityClaudeDisabled,
             runSpecVerify: false,
             specEnabled: false,
             specSkip: true,
@@ -627,15 +635,13 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     );
   }
 
-  const consecutiveSecDisabledState = {
-    ...r1NonPassState,
-    security_reviewed_separately: false,
-    security_review: {
-      ...r1NonPassState.security_review,
-      verdict: "skip",
-      findings_count: 0,
-    },
-  };
+  const { state: consecutiveSecDisabledState } = await buildRealNonPassState(
+    ["src/a.ts"],
+    "changes-requested",
+    [{ severity: "error", path: "src/b.ts", line: 1, message: "Fix b" }],
+    { securityClaudeDisabled: true, includeSecurityOutputs: false },
+  );
+  assert.equal(consecutiveSecDisabledState.security_reviewed_separately, false);
   const r2ConsecutiveDisabled = await runRound2WithState(consecutiveSecDisabledState, {
     SEC_CLAUDE_DISABLED: "true",
   });
