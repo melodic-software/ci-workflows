@@ -70,7 +70,9 @@ test("trusted PR base needs PR metadata", async () => {
 });
 
 test("review context job stages the owner threat model right after partitioning, without a second checkout", () => {
-  const steps = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"].steps;
+  const steps = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"].steps.flatMap(
+    (s) => s.parallel ?? [s],
+  );
   const at = (name) => steps.findIndex((s) => s.name === name);
   assert.equal(at("Resolve trusted PR base"), -1);
   assert.ok(at("Fetch PR metadata, review threads, and open PR files") < at("Partition PR diff"));

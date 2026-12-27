@@ -235,6 +235,9 @@ outputs:
   max-concurrent:
     description: Resolved `max-concurrent` option.
     value: ${{ steps.resolve.outputs.max-concurrent }}
+  max-partitions:
+    description: Resolved `max-partitions` option.
+    value: ${{ steps.resolve.outputs.max-partitions }}
   max-rounds:
     description: Resolved `max-rounds` option.
     value: ${{ steps.resolve.outputs.max-rounds }}

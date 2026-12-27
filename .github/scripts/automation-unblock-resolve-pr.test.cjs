@@ -309,6 +309,42 @@ test("resolveUnblockPrNumber resolves PR number from display_title when pull_req
   assert.deepEqual(dispatched, { prNumber: "1811", headSha: SHA_PR, source: "display-title-pr" });
 });
 
+test("resolveUnblockPrNumber returns none for held or session-owned PRs on workflow_run", async () => {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const { MERGE_HOLD_LABELS } = await import("#automation-core/types");
+  for (const label of [...MERGE_HOLD_LABELS, "do-not-unblock", "no-auto-unblock"]) {
+    const core = makeCore();
+    const res = await resolveUnblockPrNumber({
+      github: {
+        rest: {
+          pulls: {
+            list: async () => ({
+              data: [
+                {
+                  number: 200,
+                  state: "open",
+                  draft: false,
+                  labels: [{ name: label }],
+                  base: { ref: "main" },
+                  head: { sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
+                },
+              ],
+            }),
+          },
+        },
+      },
+      context: { repo: REPO, payload: {} },
+      core,
+      env: sameRepoEnv({
+        FAILED_HEAD_SHA: SHA_PR,
+        WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
+      }),
+    });
+    assert.deepEqual(res, { prNumber: "", headSha: "", source: "none" }, label);
+    assert.equal(core.outputs["pr-number"], "", label);
+  }
+});
+
 test("resolveUnblockPrNumber returns none when display_title PR number returns HTTP 404", async () => {
   const { resolveUnblockPrNumber } = await loadOps();
   const core = makeCore();
