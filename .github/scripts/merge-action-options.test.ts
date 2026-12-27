@@ -30,7 +30,6 @@ import {
 } from "./merge-action-options.mts";
 
 const require = createRequire(import.meta.url);
-const { readConfig: readClaudeConfig } = require("../actions/run-claude-cli/lane-config.cjs");
 const selectCredential = require("../actions/select-model-credential/select.cjs");
 const { reportLaneOutcome } = require("../actions/report-lane-outcome/report.cjs");
 
@@ -234,7 +233,7 @@ test("formatShellExports rejects invalid environment variable names", () => {
   );
 });
 
-test("all 16 Wave 2D-2 composite actions and verify-trigger.yml declare options-json", () => {
+test("all 15 Wave 2D-2 composite actions and verify-trigger.yml declare options-json", () => {
   const actions = [
     "actionlint",
     "bump-versions",
@@ -246,7 +245,6 @@ test("all 16 Wave 2D-2 composite actions and verify-trigger.yml declare options-
     "zizmor",
     "check-trusted-trigger",
     "publish-stage-telemetry",
-    "run-claude-cli",
     "select-model-credential",
     "publish-verified-commit",
     "reconcile-auto-merge",
@@ -260,7 +258,7 @@ test("all 16 Wave 2D-2 composite actions and verify-trigger.yml declare options-
     );
     assert.match(text, /^ {2}options-json:/mu, `${name} missing options-json`);
   }
-  for (const name of ["check-trusted-trigger", "run-claude-cli"]) {
+  for (const name of ["check-trusted-trigger"]) {
     const text = fs.readFileSync(
       path.join(REPO_ROOT, ".github/actions", name, "action.yml"),
       "utf8",
@@ -449,55 +447,6 @@ test("publish-stage-telemetry merges options-json and derives file-stem paths", 
   assert.equal(payload.pipelineName, "review-pull-request");
   assert.equal(payload.taskName, "explicit-task");
   assert.equal(payload.turns, 7);
-});
-
-test("run-claude-cli merges options-json/payload-file while keeping secrets dedicated", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-opts-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const prompt = path.join(dir, "prompt.md");
-  fs.writeFileSync(prompt, "Hello\n", "utf8");
-
-  const config = readClaudeConfig({
-    LANE_API_KEY: "sk-ant-test-0000",
-    LANE_MODEL: "",
-    LANE_EFFORT: "high",
-    LANE_SANDBOX: "true",
-    LANE_DISALLOW_MCP: "true",
-    LANE_LIVE_LOG: "true",
-    LANE_OTEL_RECEIVER: "false",
-    LANE_BLOCK_OUTSIDE_READS: "false",
-    LANE_WATCHDOG_MAX_WAIT_MS: "1800000",
-    LANE_LEG_TIMEOUT_MINUTES: "30",
-    LANE_CLI_VERSION: "2.1.302",
-    LANE_CLI_PATH: "/usr/local/bin/claude",
-    LANE_WORK_DIR: dir,
-    GITHUB_WORKSPACE: dir,
-    OPTIONS_JSON: JSON.stringify({
-      lane: "code-review",
-      role: "reviews",
-      "prompt-file": prompt,
-      model: "sonnet",
-      effort: "low",
-      "max-turns": 12,
-      "permission-mode": "dontAsk",
-      "otel-receiver": true,
-    }),
-  });
-  assert.equal(config.lane, "code-review");
-  assert.equal(config.role, "reviews");
-  assert.equal(config.model, "sonnet");
-  assert.equal(config.effort, "high");
-  assert.equal(config.maxTurns, "12");
-  assert.equal(config.otelReceiver, true);
-
-  assert.throws(
-    () =>
-      readClaudeConfig({
-        LANE_API_KEY: "sk-ant-test-0000",
-        OPTIONS_JSON: JSON.stringify({ "api-key": "sk-forbidden" }),
-      }),
-    /Secret input "api-key"/u,
-  );
 });
 
 test("select-model-credential, publish-verified-commit, reconcile-auto-merge, report-lane-outcome, and run-automation-core support options-json", async () => {

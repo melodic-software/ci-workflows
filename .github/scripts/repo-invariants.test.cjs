@@ -814,6 +814,23 @@ function checkActionYamlRunClaudeCliRef(file, rel, violations) {
   }
 }
 
+function checkWorkflowYamlRunClaudeCliRef(file, rel, violations) {
+  const doc = readYaml(file);
+  for (const job of Object.values(doc.jobs ?? {})) {
+    if (job?.uses && RUN_CLAUDE_CLI_USES_RE.test(String(job.uses))) {
+      violations.push(`${rel} uses ${job.uses}`);
+    }
+    for (const step of flattenSteps(job?.steps)) {
+      if (step?.uses && RUN_CLAUDE_CLI_USES_RE.test(String(step.uses))) {
+        violations.push(`${rel} uses ${step.uses}`);
+      }
+      if (step?.run && hasActiveShellRunClaudeCliRef(String(step.run))) {
+        violations.push(`${rel} executes path under run-claude-cli`);
+      }
+    }
+  }
+}
+
 function checkFileRunClaudeCliRef(file, rel, violations) {
   if (path.basename(file) === "action.yml") {
     checkActionYamlRunClaudeCliRef(file, rel, violations);
@@ -829,13 +846,21 @@ function checkFileRunClaudeCliRef(file, rel, violations) {
   }
 }
 
-test("no active action outside run-claude-cli imports, uses, or executes files inside run-claude-cli", () => {
+test("retired run-claude-cli action stays removed and unreferenced across workflows, actions, and scripts", () => {
+  assert.equal(
+    fs.existsSync(RUN_CLAUDE_CLI_DIR),
+    false,
+    "retired .github/actions/run-claude-cli/ must not be reintroduced",
+  );
+
   const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
   const violations = [];
+  for (const file of listWorkflowFiles()) {
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    checkWorkflowYamlRunClaudeCliRef(file, rel, violations);
+  }
   const candidates = [
-    ...walkFiles(ACTIONS_DIR, { skipDirs }).filter(
-      (file) => !isInsideDir(file, RUN_CLAUDE_CLI_DIR),
-    ),
+    ...walkFiles(ACTIONS_DIR, { skipDirs }),
     ...walkFiles(SCRIPTS_DIR, { skipDirs }).filter((file) => !TEST_FILE_RE.test(file)),
   ];
 
@@ -847,6 +872,6 @@ test("no active action outside run-claude-cli imports, uses, or executes files i
   assert.deepEqual(
     violations,
     [],
-    `legacy .github/actions/run-claude-cli/ is quarantined; move shared helpers to their owning action instead of importing or executing files under run-claude-cli:\n${violations.join("\n")}`,
+    `legacy .github/actions/run-claude-cli/ has been retired; use run-automation-core instead:\n${violations.join("\n")}`,
   );
 });

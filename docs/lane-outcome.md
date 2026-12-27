@@ -10,9 +10,9 @@ this page and to the JSON Schema
 Every lane workflow emits one record per leg. Each handoff
 adds one: the leg that handed off writes its record with
 `handoff: true`, and the next leg writes its own. Which leg
-hands off to which, and on what stop, is owned by the `run-claude-cli` and
+hands off to which, and on what stop, is owned by the `run-automation-core` and
 `select-model-credential` actions
-([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). There are two
+([`run-automation-core`](../.github/actions/run-automation-core/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). There are two
 emitters, and a job uses one per leg:
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml),
 and [`publish-stage-telemetry`](../.github/actions/publish-stage-telemetry/action.yml),
@@ -147,7 +147,7 @@ other input named in the table is a key of the action's `options-json` input.
 | `githubCalls.githubToken`, `githubCalls.lanesApp` | no | object per token: `requests`, `graphql`, `notModified`, integers at least 0 | the job's api-budget readings for `github-token` and `lanes-app`; see [Run context](#run-context) |
 | `costUsd` | no | number, at least 0; US dollars at list price, never what was billed | the execution file's result message `total_cost_usd`, the CLI's own estimate, on every outcome |
 | `models` | no | array of strings, at most 8 | the execution file's `modelUsage` keys |
-| `usage.input`, `usage.output`, `usage.cacheRead`, `usage.cacheCreation` | no | integers, at least 0; the leg's input, output, cache-read and cache-creation tokens | the `log-file` input, run-claude-cli's credential-scanned log; never the execution file |
+| `usage.input`, `usage.output`, `usage.cacheRead`, `usage.cacheCreation` | no | integers, at least 0; the leg's input, output, cache-read and cache-creation tokens | the `log-file` input, the lane runner's credential-scanned log; never the execution file |
 | `windows.<window>` | no | object per subscription window: `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` or `overage` | the `log-file` input, from the leg's `rate_limit_event` messages |
 | `windows.<window>.utilization` | no | number from 0 to 1, rounded to 2 decimals; the highest fraction used during the leg, absent when no event gave one | as above |
 | `windows.<window>.resetsAt`, `windows.<window>.status` | `status` yes | ISO 8601 UTC time; `allowed`, `allowed_warning` or `rejected`, from the window's newest event | as above |
@@ -182,7 +182,7 @@ is the emitter's copy; a test holds the two equal.
 |---|---|
 | `auth` | the API refused the credential (401, 402 or 403): unusable until a human acts |
 | `credit-stop` | an API key's organization is out of credit or at a spend limit; never written as `rate-limit` |
-| `credential-stop` | run-claude-cli's credential scan withheld a clean leg's log or structured output |
+| `credential-stop` | the lane runner's credential scan withheld a clean leg's log or structured output |
 | `rate-limit` | a subscription usage limit (429) |
 | `overloaded` | an API 5xx, `api_error`, `timeout_error` or `overloaded_error` |
 | `max-turns` | the run used its turn cap |
@@ -212,15 +212,12 @@ shares it. A reader matches a record to its run attempt by `runId` and
 matrix with the same lane and credential share it. Each is left out when an
 input it needs is absent or out of shape.
 
-run-claude-cli passes the CLI `TRACEPARENT=00-<traceId>-<parent id>-01`, where
-`<traceId>` is always the run attempt's hash, even when the record continues a
-pipeline's trace, so any
-span or event the CLI exports for the leg joins the run attempt's trace. The
-parent id is the leg's own, the first 16 hex digits of SHA-256 over
-`run-claude-cli:<traceId>:<github.job>:<lane>:<credential.secret>` with
-run-claude-cli's `lane` option, and is not the record's `spanId`. With no valid
-`traceId` the leg gets no `TRACEPARENT`; an inherited one is always replaced.
-The action exports telemetry only when its `otel-receiver` option is `true`.
+`run-automation-core` derives the leg's `TRACEPARENT=00-<traceId>-<parent id>-01`
+via `deriveTraceContext`: when the caller supplies `traceparent`, the leg
+continues that trace; otherwise `deriveTraceContext` derives a trace per run
+attempt, stage, and leg (so legs share a trace only when a parent `traceparent`
+is passed). OpenTelemetry span export runs when an OTLP endpoint (`otlpEndpoint`)
+is configured.
 
 `githubCalls` counts the job's own GitHub API requests made before the
 report step, from the readings
@@ -233,18 +230,12 @@ limit, and `graphql` the GraphQL requests among `requests`. Only the
 read; a token with no file is left out. Calls after the report step, and calls
 no reading recorded, are not counted.
 
-## Usage warning
+## Rate-limit windows
 
-run-claude-cli writes one `::warning::` annotation per leg when any window's
-status is `allowed_warning` or `rejected`, or its utilization is 0.70 or more.
-It names the leg's secret (never its value) and, for each such window, the
-window, utilization, status and reset time, for example:
-
-```text
-AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN is near a subscription usage limit: window=five_hour utilization=0.82 status=allowed_warning resets=2026-10-22T05:00:00Z
-```
-
-The window fields follow the Agent SDK's
+Subscription window usage and reset times are recorded in the record's
+`windows.<window>` fields (see [Fields](#fields)); readers inspect the record
+rather than parsing workflow-command warnings. The window fields follow the
+Agent SDK's
 [`RateLimitInfo`](https://code.claude.com/docs/en/agent-sdk/python.md);
 each is read in camelCase (`rateLimitType`, `resetsAt`) or snake_case
 (`rate_limit_type`, `resets_at`).

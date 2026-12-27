@@ -1,5 +1,4 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -9,6 +8,12 @@ import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
+import {
+  laneReport,
+  MODEL_PATTERN,
+  recordText,
+  runContext,
+} from "../report-lane-outcome/classify.cjs";
 
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
 
@@ -327,9 +332,6 @@ export function buildTelemetryPayload(rawEnv) {
 export function laneRecordLine(rawEnv) {
   const env = resolveTelemetryEnv(rawEnv);
   if ((env.LANE_RECORD || "").trim() === "false") return "";
-  const { laneReport, MODEL_PATTERN, recordText, runContext } = createRequire(import.meta.url)(
-    "../report-lane-outcome/classify.cjs",
-  );
   const laneId = (env.CAPABILITY || env.LANE || env.STAGE || "").trim();
   const credential = (env.CREDENTIAL || "").trim();
   const outcome = (env.TASK_RESULT || "").trim() || "failure";
