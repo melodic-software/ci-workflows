@@ -39,6 +39,7 @@ const CHECKS = [
   "workflow-policies",
   "policy-literals",
   "glossary-policy",
+  "language-coverage",
   "biome",
   "ruff",
   "knip",
