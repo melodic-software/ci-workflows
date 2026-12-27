@@ -53,12 +53,21 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   assert.equal(runJob.uses, "$/.github/workflows/_partitioned-agent-stage.yml");
   assert.match(String(runJob.with.stage), /'ad-hoc-draft' \|\| 'ad-hoc'/u);
   assert.match(runJob.with["options-json"], /"trusted-prompts-only":true/u);
-  assert.match(runJob.with["options-json"], /"block-outside-reads":true/u);
+  assert.match(runJob.with["options-json"], /"block-outside-reads":/u);
   assert.match(
     runJob.with["options-json"],
     /"prompt-file":"packages\/automation-core\/src\/capabilities\/ad-hoc\/ad-hoc\.md"/u,
   );
-  assert.match(runJob.with["options-json"], /"disallowed-tools":"WebFetch\\nWebSearch"/u);
+  assert.match(runJob.with["options-json"], /"tool-profile":/u);
+  assert.doesNotMatch(
+    runJob.with["options-json"],
+    /WebFetch|WebSearch|Read\\nGrep/u,
+    "ad-hoc-agent.yml must delegate tool lists to harness drivers via abstract tool-profile",
+  );
+  for (const secretName of ["CODEX_AUTH_JSON", "OPENAI_API_KEY", "GEMINI_API_KEY"]) {
+    assert.ok(Object.hasOwn(wf.on.workflow_call.secrets, secretName), secretName);
+    assert.equal(runJob.secrets[secretName], `\${{ secrets.${secretName} }}`, secretName);
+  }
 
   for (const job of Object.values(wf.jobs)) {
     for (const step of job.steps ?? []) {
@@ -124,21 +133,18 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   assert.equal(uploadStep.with["retention-days"], 7);
 });
 
-test("ad-hoc-agent.yml renders valid options-json with real newline-separated tool lists for readonly and draft-pr", () => {
+test("ad-hoc-agent.yml renders valid options-json with capability tool-profile for readonly, draft-pr, and pr", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const template = wf.jobs["run-ad-hoc-agent"].with["options-json"];
-  assert.doesNotMatch(
-    template,
-    /toJSON\([^)]*Read\\nGrep/u,
-    "tool lists must not be wrapped in toJSON (GitHub expressions treat \\n as literal chars)",
-  );
   const escapeGithubActionsSingleQuotedBackslashes = (expr) =>
     expr.replace(/'(?:''|[^'])*'/gu, (lit) => lit.replaceAll("\\", "\\\\"));
   const ghaRawTemplate = escapeGithubActionsSingleQuotedBackslashes(template);
 
-  for (const [mode, expectedTools, expectedExport] of [
-    ["readonly", ["Read", "Grep", "Glob"], false],
-    ["draft-pr", ["Read", "Grep", "Glob", "Edit", "Write", "Bash"], true],
+  for (const [mode, harness, expectedProfile, expectedExport, expectedBlockOutsideReads] of [
+    ["readonly", "claude-code", "readonly-inspect", false, true],
+    ["draft-pr", "claude-code", "workspace-edit", true, true],
+    ["pr", "codex", "workspace-edit", true, false],
+    ["readonly", "gemini", "readonly-inspect", false, false],
   ]) {
     const rendered = evaluate(ghaRawTemplate, {
       github: { sha: "a".repeat(40) },
@@ -146,6 +152,7 @@ test("ad-hoc-agent.yml renders valid options-json with real newline-separated to
         "resolve-ad-hoc": {
           outputs: {
             mode,
+            harness,
             "head-sha": "b".repeat(40),
             capability: "simplify-code",
             "context-artifact": "ctx-base",
@@ -160,8 +167,10 @@ test("ad-hoc-agent.yml renders valid options-json with real newline-separated to
     });
     const parsed = JSON.parse(rendered);
     assert.equal(parsed["export-patch"], expectedExport);
-    assert.deepEqual(parsed.tools.split("\n"), expectedTools);
-    assert.deepEqual(parsed["allowed-tools"].split("\n"), expectedTools);
-    assert.deepEqual(parsed["disallowed-tools"].split("\n"), ["WebFetch", "WebSearch"]);
+    assert.equal(parsed["tool-profile"], expectedProfile);
+    assert.equal(parsed["block-outside-reads"], expectedBlockOutsideReads);
+    assert.equal(parsed.tools, undefined);
+    assert.equal(parsed["allowed-tools"], undefined);
+    assert.equal(parsed["disallowed-tools"], undefined);
   }
 });

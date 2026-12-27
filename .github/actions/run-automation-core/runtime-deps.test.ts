@@ -191,21 +191,64 @@ test("install-provider-cli.sh fails when the Claude Code signature is bad, and n
   }
 });
 
-test("install-provider-cli.sh installs nothing without a Claude credential and refuses another provider", () => {
+test("install-provider-cli.sh handles missing credentials, preinstalled codex/gemini CLIs, and refuses unknown providers without npm", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-none-"));
   try {
-    for (const [provider, credential, status] of [
-      ["claude", "false", 0],
-      ["codex", "true", 1],
+    for (const [provider, env, status] of [
+      ["claude", { HAS_CLAUDE_CREDENTIAL: "false" }, 0],
+      ["codex", { HAS_CODEX_CREDENTIAL: "false" }, 0],
+      ["codex", { HAS_CODEX_CREDENTIAL: "true" }, 1],
+      ["gemini", { HAS_GEMINI_CREDENTIAL: "false" }, 0],
+      ["gemini", { HAS_GEMINI_CREDENTIAL: "true" }, 1],
+      ["opencode", { HAS_CLAUDE_CREDENTIAL: "true" }, 1],
     ] as const) {
       const run = installProviderCli(tmp, {
         PROVIDER_NAME: provider,
-        HAS_CLAUDE_CREDENTIAL: credential,
+        ...env,
       });
-      assert.equal(run.status, status, provider);
+      assert.equal(run.status, status, `${provider} (${JSON.stringify(env)})`);
       assert.equal(run.ghPath, "");
       assert.equal(run.npmLog, "");
     }
+
+    const preinstalledDir = path.join(tmp, "preinstalled-bin");
+    mkdirSync(preinstalledDir, { recursive: true });
+    writeFileSync(path.join(preinstalledDir, "codex"), "#!/usr/bin/env bash\nexit 0\n", {
+      mode: 0o755,
+    });
+    writeFileSync(path.join(preinstalledDir, "gemini"), "#!/usr/bin/env bash\necho '0.74.1'\n", {
+      mode: 0o755,
+    });
+    const basePath = `${preinstalledDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`;
+    for (const [provider, credEnv] of [
+      ["codex", { HAS_CODEX_CREDENTIAL: "true" }],
+      ["gemini", { HAS_GEMINI_CREDENTIAL: "true" }],
+    ] as const) {
+      const run = spawnSync("bash", [path.join(ACTION_DIR, "install-provider-cli.sh")], {
+        encoding: "utf8",
+        env: {
+          PATH: basePath,
+          PROVIDER_NAME: provider,
+          ...credEnv,
+        },
+      });
+      assert.equal(run.status, 0, `${provider} preinstalled should exit 0: ${run.stderr}`);
+    }
+
+    const oldGeminiDir = path.join(tmp, "old-gemini-bin");
+    mkdirSync(oldGeminiDir, { recursive: true });
+    writeFileSync(path.join(oldGeminiDir, "gemini"), "#!/usr/bin/env bash\necho '0.29.0'\n", {
+      mode: 0o755,
+    });
+    const oldRun = spawnSync("bash", [path.join(ACTION_DIR, "install-provider-cli.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: `${oldGeminiDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+        PROVIDER_NAME: "gemini",
+        HAS_GEMINI_CREDENTIAL: "true",
+      },
+    });
+    assert.equal(oldRun.status, 1, "gemini < 0.30.0 must be refused");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

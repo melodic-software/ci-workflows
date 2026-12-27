@@ -40,6 +40,15 @@ export const PROVIDER_CATALOG: Readonly<Record<ProviderId, ProviderMetadata>> = 
     supportsFallbackCredential: false,
     oauthCredentialFormat: "json-document",
   }),
+  google: Object.freeze({
+    id: "google",
+    defaultHarness: "gemini",
+    defaultAuthMode: "metered-api-key",
+    defaultEnvVar: "GEMINI_API_KEY",
+    meteredEnvVar: "GEMINI_API_KEY",
+    supportsFallbackCredential: false,
+    oauthCredentialFormat: "token",
+  }),
 });
 
 const PROVIDER_ALIASES: Readonly<Record<string, ProviderId>> = Object.freeze({
@@ -48,6 +57,8 @@ const PROVIDER_ALIASES: Readonly<Record<string, ProviderId>> = Object.freeze({
   "claude-code": "anthropic",
   openai: "openai",
   codex: "openai",
+  google: "google",
+  gemini: "google",
 });
 
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {

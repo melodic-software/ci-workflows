@@ -39,6 +39,9 @@ outputs:
   agent-outcome:
     description: Resolved `agent-outcome` option.
     value: ${{ steps.resolve.outputs.agent-outcome }}
+  allowed-harnesses:
+    description: Resolved `allowed-harnesses` JSON array of repository-permitted harness identifiers.
+    value: ${{ steps.resolve.outputs.allowed-harnesses }}
   allowed-tools:
     description: Resolved `allowed-tools` option.
     value: ${{ steps.resolve.outputs.allowed-tools }}
@@ -232,6 +235,9 @@ outputs:
   max-concurrent:
     description: Resolved `max-concurrent` option.
     value: ${{ steps.resolve.outputs.max-concurrent }}
+  max-partitions:
+    description: Resolved `max-partitions` option.
+    value: ${{ steps.resolve.outputs.max-partitions }}
   max-rounds:
     description: Resolved `max-rounds` option.
     value: ${{ steps.resolve.outputs.max-rounds }}
@@ -496,6 +502,9 @@ outputs:
   timeout-minutes:
     description: Resolved `timeout-minutes` option.
     value: ${{ steps.resolve.outputs.timeout-minutes }}
+  tool-profile:
+    description: Resolved `tool-profile` tool permission profile (`readonly-inspect` or `workspace-edit`).
+    value: ${{ steps.resolve.outputs.tool-profile }}
   tools:
     description: Resolved `tools` option.
     value: ${{ steps.resolve.outputs.tools }}

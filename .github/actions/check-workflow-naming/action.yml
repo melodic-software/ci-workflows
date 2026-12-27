@@ -47,6 +47,7 @@ runs:
       uses: $/.github/actions/setup-pinned-node
       with:
         node-version-file: ${{ steps.standards.outputs.path }}/.node-version
+        allow-preinstalled: 'true'
 
     - name: Install analyzer dependencies
       shell: bash

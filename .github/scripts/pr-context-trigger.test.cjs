@@ -65,7 +65,7 @@ test("_resolve-pr-context.yml folds optional review trigger resolution before ch
     "callers omitting pr-number resolve the trigger inline",
   );
 
-  for (const step of steps.slice(checkoutIdx)) {
+  for (const step of steps.slice(checkoutIdx).flatMap((s) => s.parallel ?? [s])) {
     assert.ok(
       String(step.if ?? "").includes("steps.trigger.outputs.proceed != 'false'"),
       `step "${step.name}" must skip when inline trigger resolution stops`,

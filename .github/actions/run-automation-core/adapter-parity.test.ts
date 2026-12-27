@@ -15,6 +15,7 @@ import {
   parseStrictBoolean,
   readInvokePayload,
 } from "./commands/adapter-payload.ts";
+import { parseToolProfile } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 const require = createRequire(import.meta.url);
@@ -448,6 +449,21 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     JSON.parse(missingWithRoleOnly.outputs["result-json"] ?? "{}").message,
     /CLAUDE_CODE_OAUTH_TOKEN \(or UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN\)/u,
   );
+});
+
+test("parseToolProfile validates closed capability profiles and fails closed on unknown values", () => {
+  assert.equal(parseToolProfile(undefined), undefined);
+  assert.equal(parseToolProfile(""), undefined);
+  assert.equal(parseToolProfile("readonly-inspect"), "readonly-inspect");
+  assert.equal(parseToolProfile("workspace-edit"), "workspace-edit");
+  for (const invalid of ["read-only", "admin", "yolo", 123, {}]) {
+    assert.throws(
+      () => parseToolProfile(invalid),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "INVALID_TOOL_PROFILE",
+      JSON.stringify(invalid),
+    );
+  }
 });
 
 test("parseAllowedEffects fails closed on unknown effects or non-array JSON", () => {

@@ -69,7 +69,7 @@ test("options-json is an optional string and defaults to empty JSON object", () 
 
 const DEFAULT_RUNNER_ROLE = "LIGHT";
 const SMALL_RUNNER_TIMEOUT_MINUTES = 15;
-const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
+const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
 
 test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runner limit", () => {
   const runnerRoleInput = checks.on.workflow_call.inputs["runner-role"];
@@ -86,7 +86,7 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
       `${name} timeout-minutes must fit the small runner limit`,
     );
   }
-  for (const [role, expected] of [
+  for (const [role, expectedPrivate] of [
     ["LIGHT", "ubuntu-slim"],
     ["HOSTED_LIGHT", "ubuntu-slim"],
     ["BUILD", "ubuntu-24.04"],
@@ -97,9 +97,19 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
       evaluate(RUNNER_ROLE_EXPRESSION, {
         vars: {},
         inputs: { "runner-role": role },
+        github: { event: { repository: { visibility: "public" } } },
       }),
-      expected,
+      "ubuntu-24.04-arm",
       `${role} public fallback`,
+    );
+    assert.equal(
+      evaluate(RUNNER_ROLE_EXPRESSION, {
+        vars: {},
+        inputs: { "runner-role": role },
+        github: { event: { repository: { visibility: "private" } } },
+      }),
+      expectedPrivate,
+      `${role} private fallback`,
     );
   }
 });
@@ -562,8 +572,15 @@ test("run-checks compares with the base branch after the read-only checks, then 
   };
   assert.deepEqual(orderedIds("run-checks"), CORE_CHECK_ORDER);
   assert.deepEqual(orderedIds("run-checks-single"), [
-    ["gitleaks", "typos", "editorconfig"],
-    ["comment_lint", "shellcheck", "actionlint", "estate_extras"],
+    [
+      "gitleaks",
+      "typos",
+      "editorconfig",
+      "comment_lint",
+      "shellcheck",
+      "actionlint",
+      "estate_extras",
+    ],
     ["exec_bit", "machine_specific_paths", "eol_renormalize", "comment_hygiene"],
     ...CORE_CHECK_ORDER.slice(1),
     REPO_CODE_PARALLEL_CHECKS,

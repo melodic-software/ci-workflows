@@ -19,13 +19,13 @@ inputs:
 outputs:
   automation-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `automation.json`.
-    value: ${{ steps.automation_config_load.outcome == 'success' && steps.automation_config.outcome || steps.automation_config_load.outcome }}
+    value: ${{ steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}
   dependabot-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `.github/dependabot.yml`.
-    value: ${{ steps.dependabot_config.outcome }}
+    value: ${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}
   workflows-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for the workflow files.
-    value: ${{ steps.workflows.outcome }}
+    value: ${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}
   review-prompts-outcome:
     description: Outcome (`success` or `failure`, or `skipped` when `automation.json` does not load) for the review prompt overrides in `docs/review`.
     value: ${{ steps.review_prompts.outcome }}
@@ -47,31 +47,26 @@ runs:
         CONFIG_PATH: ${{ inputs.config-path }}
       run: node "$GITHUB_ACTION_PATH/load-config.mjs"
 
-    - name: Validate the automation config
-      id: automation_config
-      if: ${{ steps.automation_config_load.outcome == 'success' }}
+    - name: Set up uv for schema validation
+      if: ${{ steps.automation_config_load.outcome == 'success' || hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' || (inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '') }}
       continue-on-error: true
       uses: $/.github/actions/check-jsonschema
       with:
-        files: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
+        setup-uv-only: 'true'
 
-    - name: Validate the Dependabot config
-      id: dependabot_config
-      if: ${{ hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' }}
+    - name: Validate configuration schemas in parallel
+      id: schemas
+      if: ${{ steps.automation_config_load.outcome == 'success' || hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' || (inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '') }}
       continue-on-error: true
-      uses: $/.github/actions/check-jsonschema
-      with:
-        builtin-schema: vendor.dependabot
-        files: .github/dependabot.yml .github/dependabot.yaml
-
-    - name: Validate the workflows
-      id: workflows
-      if: ${{ inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '' }}
-      continue-on-error: true
-      uses: $/.github/actions/check-jsonschema
-      with:
-        builtin-schema: vendor.github-workflows
-        files: .github/workflows/*.yml .github/workflows/*.yaml
+      shell: bash
+      env:
+        RUN_AUTOMATION_CONFIG: ${{ steps.automation_config_load.outcome == 'success' }}
+        AUTOMATION_FILES: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
+        RUN_DEPENDABOT_CONFIG: ${{ hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' }}
+        RUN_WORKFLOWS: ${{ inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '' }}
+        UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python
+        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
+      run: bash "$GITHUB_ACTION_PATH/run-schemas.sh"
 
     - name: Compose the review prompts as the reviews do
       id: review_prompts
@@ -86,9 +81,9 @@ runs:
       if: ${{ contains(steps.*.outcome, 'failure') }}
       shell: bash
       env:
-        AUTOMATION_CONFIG: ${{ steps.automation_config.outcome }}
+        AUTOMATION_CONFIG: ${{ steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome }}
         AUTOMATION_CONFIG_LOAD: ${{ steps.automation_config_load.outcome }}
-        DEPENDABOT_CONFIG: ${{ steps.dependabot_config.outcome }}
-        WORKFLOWS: ${{ steps.workflows.outcome }}
+        DEPENDABOT_CONFIG: ${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}
+        WORKFLOWS: ${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}
         REVIEW_PROMPTS: ${{ steps.review_prompts.outcome }}
       run: bash "$GITHUB_ACTION_PATH/report.sh"

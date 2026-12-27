@@ -40,6 +40,15 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
+      CODEX_AUTH_JSON:
+        description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
+        required: false
+      OPENAI_API_KEY:
+        description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
+      GEMINI_API_KEY:
+        description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
     outputs:
       provider:
         description: Effective agent provider identifier.
@@ -182,7 +191,12 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           AUTOMATION_PROVIDER: ${{ steps.opts.outputs.provider }}
+          AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           AUTOMATION_PARTITION_ID: ${{ inputs.leg-id }}
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          HAS_CLAUDE_FALLBACK_CREDENTIAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_CODEX_CREDENTIAL: ${{ (inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && (secrets.CODEX_AUTH_JSON != '' || secrets.AGENT_CREDENTIAL != '')) || (vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.OPENAI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '')) }}
+          HAS_GEMINI_CREDENTIAL: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.GEMINI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '') }}
         with:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -196,8 +210,10 @@ jobs:
         env:
           PROVIDER_NAME: ${{ steps.prepare.outputs.provider }}
           CLAUDE_CLI_VERSION: ${{ steps.opts.outputs.cli-version }}
-          HAS_AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL != '' }}
+          HAS_AGENT_CREDENTIAL: ${{ steps.prepare.outputs.provider-fallback-applied != 'true' && secrets.AGENT_CREDENTIAL != '' }}
           HAS_CLAUDE_CREDENTIAL: ${{ (contains(',api-key,subscription,primary,', format(',{0},', steps.opts.outputs.credential-kind)) && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || (steps.opts.outputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
+          HAS_CODEX_CREDENTIAL: ${{ (inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && (secrets.CODEX_AUTH_JSON != '' || secrets.AGENT_CREDENTIAL != '')) || (vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.OPENAI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '')) }}
+          HAS_GEMINI_CREDENTIAL: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.GEMINI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '') }}
         with:
           command: ensure-provider-cli
           write-summary: 'false'
@@ -240,23 +256,29 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
-          AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
+          AGENT_CREDENTIAL: ${{ steps.prepare.outputs.provider-fallback-applied != 'true' && secrets.AGENT_CREDENTIAL || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ steps.prepare.outputs.provider == 'anthropic' && steps.prepare.outputs.provider-fallback-applied != 'true' && steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
+          CODEX_AUTH_JSON: ${{ steps.prepare.outputs.provider == 'openai' && inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && secrets.CODEX_AUTH_JSON || '' }}
+          OPENAI_API_KEY: ${{ steps.prepare.outputs.provider == 'openai' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ steps.prepare.outputs.provider == 'google' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
-          FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+          FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
           AUTOMATION_INVOKE_PROVIDER_ID: ${{ steps.prepare.outputs.provider }}
-          AUTOMATION_INVOKE_HARNESS: ${{ steps.opts.outputs.harness }}
-          AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.opts.outputs.credential-kind }}
+          AUTOMATION_INVOKE_HARNESS: ${{ steps.prepare.outputs.harness || steps.opts.outputs.harness }}
+          AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
-          AUTOMATION_INVOKE_MODEL: ${{ steps.opts.outputs.model }}
+          AUTOMATION_INVOKE_MODEL: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && steps.prepare.outputs.model || steps.opts.outputs.model }}
           AUTOMATION_INVOKE_EFFORT: ${{ steps.opts.outputs.effort }}
           AUTOMATION_INVOKE_MAX_TURNS: ${{ steps.opts.outputs.max-turns }}
           AUTOMATION_INVOKE_TIMEOUT_MINUTES: ${{ steps.opts.outputs.timeout-minutes }}
           AUTOMATION_INVOKE_PERMISSION_MODE: ${{ steps.opts.outputs.permission-mode }}
+          AUTOMATION_INVOKE_TOOL_PROFILE: ${{ steps.opts.outputs.tool-profile }}
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ steps.opts.outputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ steps.opts.outputs.disallowed-tools }}
@@ -356,7 +378,7 @@ jobs:
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON(contains(steps.opts.outputs.allowed-tools, 'Bash') && 'true' || 'false')) }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON((contains(steps.opts.outputs.allowed-tools, 'Bash') || steps.opts.outputs.tool-profile == 'workspace-edit') && 'true' || 'false')) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry

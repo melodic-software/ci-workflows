@@ -89,3 +89,37 @@ test("only Tier 2 manifests carry line ranges", () => {
   ]);
   assert.deepEqual(manifestKeys(301), [3, "partition-01.diff", shared]);
 });
+
+test("partitionPrDiff keeps full Tier 2 coverage and honors custom maxPartitions cap on Tier 3 diffs", () => {
+  const tier2Files: DiffFileInput[] = Array.from({ length: 40 }, (_, i) => ({
+    filename: `pkg-${i}/file-${i}.ts`,
+    additions: 200,
+    deletions: 10,
+  }));
+  const tier2Patches = new Map(tier2Files.map((f) => [f.filename, patchOf(f.filename, 5, 6_000)]));
+  const tier2Plan = partitionPrDiff({
+    files: tier2Files,
+    patchesByPath: tier2Patches,
+    maxPartitions: 4,
+  });
+  assert.equal(tier2Plan.tier, 2);
+  assert.ok(tier2Plan.partitions.length > 4, "Tier 2 keeps full coverage past Tier 3 cap");
+  assert.equal(tier2Plan.unseenFiles.length, 0);
+
+  const tier3Files: DiffFileInput[] = Array.from({ length: 305 }, (_, i) => ({
+    filename: `pkg-${i}/file-${i}.ts`,
+    additions: 100,
+    deletions: 5,
+  }));
+  const tier3Patches = new Map(tier3Files.map((f) => [f.filename, patchOf(f.filename, 6, 8_000)]));
+  const uncapped = partitionPrDiff({ files: tier3Files, patchesByPath: tier3Patches });
+  assert.ok(uncapped.partitions.length > 4, "Tier 3 fixture should exceed 4 partitions by default");
+  const capped = partitionPrDiff({
+    files: tier3Files,
+    patchesByPath: tier3Patches,
+    maxPartitions: 4,
+  });
+  assert.equal(capped.tier, 3);
+  assert.equal(capped.partitions.length, 4);
+  assert.ok(capped.unseenFiles.length > 0, "excess partitions move to unseenFiles");
+});

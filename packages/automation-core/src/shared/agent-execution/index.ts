@@ -72,6 +72,7 @@ export {
   verifyClaudeManagedSettings,
 } from "./harnesses/claude-code/managed-settings.ts";
 export { codexDriver } from "./harnesses/codex/driver.ts";
+export { geminiDriver } from "./harnesses/gemini/driver.ts";
 export {
   assertSafeExtraEnv,
   buildIsolatedDriverEnv,

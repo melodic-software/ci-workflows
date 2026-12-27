@@ -24,7 +24,7 @@
       ]
     },
     "harness": {
-      "enum": ["claude-code", "codex"]
+      "enum": ["claude-code", "codex", "gemini"]
     },
     "role": { "enum": ["system", "user", "assistant", "tool"] },
     "turn": { "type": "integer", "minimum": 0 },
