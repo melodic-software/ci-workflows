@@ -255,10 +255,9 @@ if [[ "$TITLE_MODE" == enforce ]]; then
 fi
 do_not_merge_result=pass
 do_not_merge_fix='Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person.'
-hold_release='a person removes it to release the hold; one that the review workflow added also goes once a newer commit passes review.'
 
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
-  check_merge_queue_contract "$pr_response" "$scratch" "$merge_group_branch" "$do_not_merge_fix" "$hold_release"
+  check_merge_queue_contract "$pr_response" "$scratch" "$merge_group_branch" "$do_not_merge_fix"
 fi
 
 pr_title_problem="$(title_problem "$pr_title")"
@@ -276,7 +275,7 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   hold_result=pass
   if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
     hold_result=fail
-    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label; ${hold_release}"
+    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label; a person removes it to release the hold."
   fi
 fi
 

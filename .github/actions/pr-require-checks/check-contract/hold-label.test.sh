@@ -21,7 +21,7 @@ label_pull 'documentation,needs-human'
 run_case 1 ENFORCE_HOLD_LABEL=true
 expect_output 'hold=fail'
 expect_output 'do-not-merge=pass'
-expect_log "::error::check-contract: this PR carries the 'needs-human' hold label; a person removes it to release the hold; one that the review workflow added also goes once a newer commit passes review."
+expect_log "::error::check-contract: this PR carries the 'needs-human' hold label; a person removes it to release the hold."
 
 echo 'case: enforce-hold-label passes a pull request without the hold label'
 label_pull 'documentation,needs-human-review'
@@ -76,7 +76,7 @@ echo 'case: a merge group fails when a pull request ahead in it carries the hold
 set_queue "1:4:" "2:5:needs-human" "3:${pr_number}:" "4:9:needs-human"
 run_queue_case 1 ENFORCE_HOLD_LABEL=true
 expect_output 'hold=fail'
-expect_log "::error::check-contract: queued pull request #5 carries the 'needs-human' hold label and is in this merge group; a person removes it to release the hold; one that the review workflow added also goes once a newer commit passes review."
+expect_log "::error::check-contract: queued pull request #5 carries the 'needs-human' hold label and is in this merge group; a person removes it to release the hold."
 expect_no_log 'queued pull request #4 carries'
 expect_no_log 'queued pull request #9 carries'
 expect_log "queued pull request #${pr_number} fails the contract"
