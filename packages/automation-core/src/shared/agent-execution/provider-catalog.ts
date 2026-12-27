@@ -21,39 +21,41 @@ export interface ProviderMetadata {
   readonly oauthCredentialFormat: "token" | "json-document";
 }
 
-const ANTHROPIC: ProviderMetadata = Object.freeze({
-  id: "anthropic",
-  defaultHarness: "claude-code",
-  defaultAuthMode: "oauth-secret",
-  defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
-  meteredEnvVar: "ANTHROPIC_API_KEY",
-  supportsFallbackCredential: true,
-  oauthCredentialFormat: "token",
+export const PROVIDER_CATALOG: Readonly<Record<ProviderId, ProviderMetadata>> = Object.freeze({
+  anthropic: Object.freeze({
+    id: "anthropic",
+    defaultHarness: "claude-code",
+    defaultAuthMode: "oauth-secret",
+    defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
+    meteredEnvVar: "ANTHROPIC_API_KEY",
+    supportsFallbackCredential: true,
+    oauthCredentialFormat: "token",
+  }),
+  openai: Object.freeze({
+    id: "openai",
+    defaultHarness: "codex",
+    defaultAuthMode: "oauth-secret",
+    defaultEnvVar: "CODEX_AUTH_JSON",
+    meteredEnvVar: "OPENAI_API_KEY",
+    supportsFallbackCredential: false,
+    oauthCredentialFormat: "json-document",
+  }),
 });
 
-const OPENAI: ProviderMetadata = Object.freeze({
-  id: "openai",
-  defaultHarness: "codex",
-  defaultAuthMode: "oauth-secret",
-  defaultEnvVar: "CODEX_AUTH_JSON",
-  meteredEnvVar: "OPENAI_API_KEY",
-  supportsFallbackCredential: false,
-  oauthCredentialFormat: "json-document",
+const PROVIDER_ALIASES: Readonly<Record<string, ProviderId>> = Object.freeze({
+  anthropic: "anthropic",
+  claude: "anthropic",
+  "claude-code": "anthropic",
+  openai: "openai",
+  codex: "openai",
 });
-
-const PROVIDER_METADATA_BY_ALIAS: ReadonlyMap<string, ProviderMetadata> = new Map<
-  string,
-  ProviderMetadata
->([
-  ["anthropic", ANTHROPIC],
-  ["claude", ANTHROPIC],
-  ["claude-code", ANTHROPIC],
-  ["openai", OPENAI],
-  ["codex", OPENAI],
-]);
 
 export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
-  const metadata = PROVIDER_METADATA_BY_ALIAS.get(providerOrHarness.trim().toLowerCase());
+  const normalized = providerOrHarness.trim().toLowerCase();
+  const providerId = Object.hasOwn(PROVIDER_ALIASES, normalized)
+    ? PROVIDER_ALIASES[normalized]
+    : undefined;
+  const metadata = providerId === undefined ? undefined : PROVIDER_CATALOG[providerId];
   if (metadata === undefined) {
     throw new SecurityGuardError(
       "UNKNOWN_PROVIDER",

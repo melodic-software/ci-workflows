@@ -114,6 +114,7 @@ export {
 } from "./pipeline.ts";
 export {
   getProviderMetadata,
+  PROVIDER_CATALOG,
   type ProviderCredentialBinding,
   type ProviderMetadata,
   providerSupportsFallbackCredential,
@@ -139,12 +140,20 @@ export {
   normalizeResetTimestamp,
 } from "./stream-metadata.ts";
 export {
+  type ParseAgentStreamOptions,
   type ParsedStreamResult,
   parseAgentStream,
 } from "./stream-parser.ts";
 export {
+  type MutableParseState,
+  parseJsonLinesStream,
+  pushEvent,
+  type StreamEventHandler,
+} from "./stream-state.ts";
+export {
   assertAllowedEffectsMatched,
   CANONICAL_TOOL_PERMISSIONS,
+  type ResolveToolsOptions,
   resolveToolsForHarness,
 } from "./tool-permissions.ts";
 export {
