@@ -313,7 +313,7 @@ for (const [name, list, error] of [
 }
 
 test("the closing step reads who opened the pull request by account id", async () => {
-  const source = fs.readFileSync(path.join(__dirname, "automation-unblock-ops.mjs"), "utf8");
+  const source = fs.readFileSync(path.join(__dirname, "automation-unblock-threads.mjs"), "utf8");
   const [, fields] = /\bpullRequest \{([\s\S]*?)repository \{/u.exec(source);
   assert.match(fields, /author \{ __typename \.\.\. on User \{ databaseId \} \}/u);
 });

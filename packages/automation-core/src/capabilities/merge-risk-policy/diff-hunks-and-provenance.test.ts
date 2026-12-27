@@ -348,6 +348,9 @@ test("critical verdict/staging enforcement files always require hold-critical", 
     ".github/actions/run-automation-core/commands/pr-verdicts.ts",
     ".github/scripts/stage-policy-input.mjs",
     ".github/scripts/stage-pr-payloads.mjs",
+    ".github/scripts/stage-pr-diff-files.mjs",
+    ".github/scripts/stage-pr-policy.mjs",
+    ".github/scripts/stage-pr-verdicts.mjs",
     ".github/scripts/automation-pr-review-ops.mjs",
   ]) {
     const decision = evaluateMergeRiskPolicy({
