@@ -3,6 +3,12 @@ import { describe, it } from "node:test";
 
 import {
   ALLOWED_PERSISTENT_EVENTS,
+  DEFAULT_INTAKE_RELAY_ASSETS_BINDING,
+  DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE,
+  DEFAULT_INTAKE_RELAY_MODULE_NAME,
+  DEFAULT_INTAKE_RELAY_PATHS,
+  DEFAULT_INTAKE_SERVICE_BINDING_NAME,
+  DEFAULT_INTAKE_SERVICE_NAME,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
@@ -23,6 +29,7 @@ import {
   renderUnconfiguredSummary,
   resolveDefaultProjectName,
   resolvePreviewAlias,
+  resolvePreviewIntakeRelayConfig,
   resolvePreviewProvider,
   SHARED_EPHEMERAL_PREVIEW_PROJECTS,
   validatePreviewInput,
@@ -355,5 +362,78 @@ describe("preview-deploy capability seam", () => {
       sha: sampleSha,
       lifecycle: "persistent",
     });
+  });
+
+  it("resolves same-origin intake relay defaults for shared pool, supports private opt-in, and fails closed on public pool", () => {
+    const shared = resolvePreviewIntakeRelayConfig({ projectName: DEFAULT_SHARED_PREVIEW_PROJECT });
+    assert.equal(shared.ok, true);
+    assert.deepEqual(shared.config, {
+      bindingName: DEFAULT_INTAKE_SERVICE_BINDING_NAME,
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
+      assetsBindingName: DEFAULT_INTAKE_RELAY_ASSETS_BINDING,
+      moduleName: DEFAULT_INTAKE_RELAY_MODULE_NAME,
+      compatibilityDate: DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE,
+      runWorkerFirstPaths: DEFAULT_INTAKE_RELAY_PATHS,
+    });
+
+    const sharedDisabled = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_SHARED_PREVIEW_PROJECT,
+      enabled: false,
+    });
+    assert.equal(sharedDisabled.ok, true);
+    assert.equal(sharedDisabled.config, null);
+
+    const disabledBeatsService = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_SHARED_PREVIEW_PROJECT,
+      enabled: false,
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
+    });
+    assert.equal(disabledBeatsService.ok, true);
+    assert.equal(disabledBeatsService.config, null);
+
+    const pub = resolvePreviewIntakeRelayConfig({ projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT });
+    assert.equal(pub.ok, true);
+    assert.equal(pub.config, null);
+
+    const pubEnabled = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT,
+      enabled: true,
+    });
+    assert.equal(pubEnabled.ok, false);
+    assert.match(pubEnabled.error ?? "", /only permitted on Access-protected preview pools/u);
+
+    const pubService = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_PUBLIC_PREVIEW_PROJECT,
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
+    });
+    assert.equal(pubService.ok, false);
+    assert.match(pubService.error ?? "", /only permitted on Access-protected preview pools/u);
+
+    const arbitraryProject = resolvePreviewIntakeRelayConfig({
+      projectName: "my-dedicated-site",
+      enabled: true,
+    });
+    assert.equal(arbitraryProject.ok, false);
+    assert.match(arbitraryProject.error ?? "", /only permitted on Access-protected preview pools/u);
+
+    const privDefault = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+    });
+    assert.equal(privDefault.ok, true);
+    assert.equal(privDefault.config, null);
+
+    const privOptIn = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+      serviceName: DEFAULT_INTAKE_SERVICE_NAME,
+    });
+    assert.equal(privOptIn.ok, true);
+    assert.equal(privOptIn.config?.serviceName, DEFAULT_INTAKE_SERVICE_NAME);
+
+    const unallowlistedService = resolvePreviewIntakeRelayConfig({
+      projectName: DEFAULT_PRIVATE_PREVIEW_PROJECT,
+      serviceName: "other-internal-worker",
+    });
+    assert.equal(unallowlistedService.ok, false);
+    assert.match(unallowlistedService.error ?? "", /not in the allowlist/u);
   });
 });

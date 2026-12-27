@@ -1,6 +1,8 @@
 import process from "node:process";
 
 import {
+  ALLOWED_INTAKE_RELAY_PROJECTS,
+  ALLOWED_INTAKE_SERVICE_NAMES,
   ALLOWED_PERSISTENT_EVENTS,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
@@ -142,6 +144,8 @@ async function createWorkersVersion({
   commitSha,
   completionJwt,
   controlConfigs,
+  intakeRelay,
+  relayModuleSource,
   apiToken,
   fetchImpl,
 }) {
@@ -159,13 +163,29 @@ async function createWorkersVersion({
           "workers/commit_sha": commitSha,
           "workers/message": `Interactive preview for ${previewAlias} (${shortSha})`,
         };
+  const assetsConfig = {
+    html_handling: "auto-trailing-slash",
+    ...controlConfigs,
+    ...(intakeRelay
+      ? {
+          run_worker_first: [...intakeRelay.runWorkerFirstPaths],
+        }
+      : {}),
+  };
   const metadata = {
+    ...(intakeRelay
+      ? {
+          main_module: intakeRelay.moduleName,
+          compatibility_date: intakeRelay.compatibilityDate,
+          bindings: [
+            { type: "assets", name: intakeRelay.assetsBindingName },
+            { type: "service", name: intakeRelay.bindingName, service: intakeRelay.serviceName },
+          ],
+        }
+      : {}),
     assets: {
       jwt: completionJwt,
-      config: {
-        html_handling: "auto-trailing-slash",
-        ...controlConfigs,
-      },
+      config: assetsConfig,
     },
     annotations,
   };
@@ -175,6 +195,13 @@ async function createWorkersVersion({
     new Blob([JSON.stringify(metadata)], { type: "application/json" }),
     "metadata",
   );
+  if (intakeRelay) {
+    versionForm.append(
+      intakeRelay.moduleName,
+      new Blob([relayModuleSource], { type: "application/javascript+module" }),
+      intakeRelay.moduleName,
+    );
+  }
   const version = await fetchCloudflareJson({
     url: `${scriptBase}/versions`,
     method: "POST",
@@ -275,6 +302,67 @@ function buildManifestAndIndex(assets) {
   return { manifest, filesByHash };
 }
 
+function assertValidRelayDeploymentInput({ intakeRelay, projectName, relayModuleSource }) {
+  if (!intakeRelay) return;
+  const normalizedProject = projectName.trim().toLowerCase();
+  if (!ALLOWED_INTAKE_RELAY_PROJECTS.includes(normalizedProject)) {
+    throw new Error(
+      `Refusing to attach intake relay module to preview project "${normalizedProject}"; permitted pools: ${ALLOWED_INTAKE_RELAY_PROJECTS.join(", ")}`,
+    );
+  }
+  const normalizedService = String(intakeRelay.serviceName ?? "")
+    .trim()
+    .toLowerCase();
+  if (!ALLOWED_INTAKE_SERVICE_NAMES.includes(normalizedService)) {
+    throw new Error(
+      `Refusing to bind intake relay to unallowlisted service "${normalizedService}"; permitted services: ${ALLOWED_INTAKE_SERVICE_NAMES.join(", ")}`,
+    );
+  }
+  if (typeof relayModuleSource !== "string" || relayModuleSource.trim() === "") {
+    throw new Error("Intake relay deployment requires a non-empty relay module source");
+  }
+}
+
+async function uploadStaticAssetsSession({
+  scriptBase,
+  accountBase,
+  manifest,
+  filesByHash,
+  apiToken,
+  fetchImpl,
+}) {
+  const session = await fetchCloudflareJson({
+    url: `${scriptBase}/assets-upload-session`,
+    method: "POST",
+    token: apiToken,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ manifest }),
+    fetchImpl,
+  });
+  const uploadJwt = typeof session?.jwt === "string" ? session.jwt.trim() : "";
+  if (!uploadJwt) {
+    throw new Error("Cloudflare Workers assets-upload-session response missing jwt");
+  }
+  maskSecretInActions(uploadJwt);
+  if (!Array.isArray(session?.buckets)) {
+    throw new Error("Cloudflare Workers assets-upload-session response missing buckets array");
+  }
+
+  const nonEmptyBuckets = session.buckets.filter(
+    (bucket) => Array.isArray(bucket) && bucket.length > 0,
+  );
+  if (nonEmptyBuckets.length === 0) {
+    return uploadJwt;
+  }
+  return uploadAssetBuckets({
+    accountBase,
+    uploadJwt,
+    buckets: nonEmptyBuckets,
+    filesByHash,
+    fetchImpl,
+  });
+}
+
 export async function deployCloudflareWorkersAssets({
   projectName,
   previewAlias,
@@ -289,6 +377,8 @@ export async function deployCloudflareWorkersAssets({
   allowedHostSuffixes,
   minHostnameLabels = 4,
   apiBaseUrl = DEFAULT_API_BASE,
+  intakeRelay = null,
+  relayModuleSource = "",
   fetchImpl = fetch,
 }) {
   if (!apiToken || !accountId) {
@@ -296,6 +386,7 @@ export async function deployCloudflareWorkersAssets({
       "PREVIEW_DEPLOY_TOKEN and PREVIEW_DEPLOY_ACCOUNT_ID are required for deployment",
     );
   }
+  assertValidRelayDeploymentInput({ intakeRelay, projectName, relayModuleSource });
   const { lifecycle: resolvedLifecycle, isDeclaredPrivate } = assertSafeDeployTarget({
     lifecycle,
     projectName,
@@ -334,36 +425,14 @@ export async function deployCloudflareWorkersAssets({
     throw new Error(`Constructed Workers preview URL is invalid: ${urlCheck.error}`);
   }
 
-  const session = await fetchCloudflareJson({
-    url: `${scriptBase}/assets-upload-session`,
-    method: "POST",
-    token: apiToken,
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ manifest }),
+  const completionJwt = await uploadStaticAssetsSession({
+    scriptBase,
+    accountBase,
+    manifest,
+    filesByHash,
+    apiToken,
     fetchImpl,
   });
-  const uploadJwt = typeof session?.jwt === "string" ? session.jwt.trim() : "";
-  if (!uploadJwt) {
-    throw new Error("Cloudflare Workers assets-upload-session response missing jwt");
-  }
-  maskSecretInActions(uploadJwt);
-  if (!Array.isArray(session?.buckets)) {
-    throw new Error("Cloudflare Workers assets-upload-session response missing buckets array");
-  }
-
-  const nonEmptyBuckets = session.buckets.filter(
-    (bucket) => Array.isArray(bucket) && bucket.length > 0,
-  );
-  const completionJwt =
-    nonEmptyBuckets.length === 0
-      ? uploadJwt
-      : await uploadAssetBuckets({
-          accountBase,
-          uploadJwt,
-          buckets: nonEmptyBuckets,
-          filesByHash,
-          fetchImpl,
-        });
 
   const versionId = await createWorkersVersion({
     scriptBase,
@@ -373,6 +442,8 @@ export async function deployCloudflareWorkersAssets({
     commitSha,
     completionJwt,
     controlConfigs,
+    intakeRelay,
+    relayModuleSource,
     apiToken,
     fetchImpl,
   });

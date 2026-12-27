@@ -9,10 +9,30 @@ async function assertMockVersionRequest({
   expectedAlias,
   expectedSha,
   lifecycle = "ephemeral",
+  expectedIntakeRelay = null,
 }) {
   const metadataBlob = init.body.get("metadata");
   const meta = JSON.parse(await metadataBlob.text());
-  assert.equal(Object.hasOwn(meta, "main_module"), false);
+  if (expectedIntakeRelay) {
+    assert.equal(meta.main_module, expectedIntakeRelay.moduleName);
+    assert.equal(meta.compatibility_date, expectedIntakeRelay.compatibilityDate);
+    assert.deepEqual(meta.bindings, [
+      { type: "assets", name: expectedIntakeRelay.assetsBindingName },
+      {
+        type: "service",
+        name: expectedIntakeRelay.bindingName,
+        service: expectedIntakeRelay.serviceName,
+      },
+    ]);
+    assert.equal(Object.hasOwn(meta.assets.config, "not_found_handling"), false);
+    assert.deepEqual(meta.assets.config.run_worker_first, expectedIntakeRelay.runWorkerFirstPaths);
+    const workerBlob = init.body.get(expectedIntakeRelay.moduleName);
+    assert.ok(workerBlob, "expected relay worker module blob in FormData");
+    const workerText = await workerBlob.text();
+    assert.match(workerText, /relayPreviewRequest/u);
+  } else {
+    assert.equal(Object.hasOwn(meta, "main_module"), false);
+  }
   assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
   assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
   if (expectRedirects) {
@@ -57,6 +77,7 @@ function buildMockWorkersFetch({
   bucketsMode,
   expectRedirects = false,
   lifecycle = "ephemeral",
+  expectedIntakeRelay = null,
   hasPreview = true,
   scriptSubdomainEnabled = true,
   accountSubdomainStatus = 200,
@@ -97,6 +118,7 @@ function buildMockWorkersFetch({
           expectedAlias,
           expectedSha,
           lifecycle,
+          expectedIntakeRelay,
         });
         return jsonOk({ id: "ver-uuid-777", metadata: { has_preview: hasPreview } });
       },
