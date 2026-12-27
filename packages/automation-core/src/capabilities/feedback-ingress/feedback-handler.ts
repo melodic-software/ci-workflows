@@ -352,6 +352,12 @@ export function createFeedbackIngressHandler(
   config: FeedbackIngressHandlerConfig,
 ): (request: Request) => Promise<Response> {
   const allowlist = compileOriginAllowlist(config.allowedOrigins);
+  if (allowlist.rejected.length > 0) {
+    emitAudit(config.onEvent, {
+      kind: "origin_config_invalid",
+      reason: allowlist.rejected.join(", "),
+    });
+  }
   const allowedTargets = new Set(
     (config.allowedTargetNumbers ?? []).filter((n) => Number.isSafeInteger(n) && n > 0),
   );
@@ -368,6 +374,7 @@ export function createFeedbackIngressHandler(
     const url = new URL(request.url);
     const origin = request.headers.get("origin");
     if (origin !== null && !isOriginAllowed(origin, allowlist)) {
+      emitAudit(config.onEvent, { kind: "origin_denied", reason: origin });
       return jsonResponse(403, { ok: false, error: "Origin not allowed" });
     }
     const cors = buildCorsHeaders(origin, allowlist);

@@ -59,6 +59,11 @@ export const FEEDBACK_UNTRUSTED_DATA_BANNER =
 
 export const FEEDBACK_MARKER_PREFIX = "<!-- automation-feedback:v1";
 
+export function isGitHubAppInstallationToken(token: string): boolean {
+  const trimmed = token.trim();
+  return trimmed.startsWith("ghs_") && trimmed.length > 4;
+}
+
 export function computeMaxRequestBodyBytes(
   maxAttachmentBytes: number = FEEDBACK_LIMITS.defaultMaxAttachmentBytes,
   maxAttachments: number = FEEDBACK_LIMITS.maxAttachmentsPerSubmission,
@@ -73,6 +78,8 @@ export function computeMaxRequestBodyBytes(
 
 export interface FeedbackIngressAuditEvent {
   readonly kind:
+    | "origin_config_invalid"
+    | "origin_denied"
     | "auth_failed"
     | "target_denied"
     | "rate_limited"

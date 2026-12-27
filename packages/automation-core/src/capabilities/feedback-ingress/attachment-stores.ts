@@ -3,6 +3,7 @@ import {
   type AttachmentWriteInput,
   CLOUDFLARE_KV_FREE_LIMITS,
   type FeedbackHttpFetch,
+  isGitHubAppInstallationToken,
   type KvNamespacePort,
   type LocalFileSystemPort,
   type StoredFeedbackAttachment,
@@ -144,8 +145,10 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
   private readonly fetchImpl: FeedbackHttpFetch;
 
   constructor(config: GitHubRepoContentsAttachmentStoreConfig) {
-    if (!config.token.trim()) {
-      throw new Error("GitHubRepoContentsAttachmentStore requires a non-empty token");
+    if (!isGitHubAppInstallationToken(config.token)) {
+      throw new Error(
+        "GitHubRepoContentsAttachmentStore requires a GitHub App installation token (ghs_...)",
+      );
     }
     if (!REPO_SLUG_RE.test(config.repository.trim())) {
       throw new Error(`Invalid repository "${config.repository}"`);

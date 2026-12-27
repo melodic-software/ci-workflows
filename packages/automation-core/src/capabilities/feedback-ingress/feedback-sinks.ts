@@ -5,6 +5,7 @@ import {
   type FeedbackHttpFetch,
   type FeedbackSink,
   type FeedbackSinkResult,
+  isGitHubAppInstallationToken,
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
@@ -78,8 +79,10 @@ export class GitHubIssueSink implements FeedbackSink {
   private readonly fetchImpl: FeedbackHttpFetch;
 
   constructor(config: GitHubIssueSinkConfig) {
-    if (!config.token.trim()) {
-      throw new Error("GitHubIssueSink requires a non-empty token");
+    if (!isGitHubAppInstallationToken(config.token)) {
+      throw new Error(
+        "GitHubIssueSink requires a GitHub App installation token (ghs_...) to prevent untrusted feedback from posting as a trusted member",
+      );
     }
     const { owner, repo } = assertValidRepository(config.repository);
     this.owner = owner;

@@ -12,6 +12,7 @@ const SHARED_MULTI_TENANT_SUFFIXES: readonly string[] = Object.freeze([
 export interface OriginAllowlist {
   readonly exact: ReadonlySet<string>;
   readonly wildcardSuffixes: readonly string[];
+  readonly rejected: readonly string[];
 }
 
 function isSharedMultiTenantDomain(domain: string): boolean {
@@ -52,17 +53,24 @@ function isSafeExactOrigin(trimmed: string): boolean {
 export function compileOriginAllowlist(origins: readonly string[]): OriginAllowlist {
   const exact = new Set<string>();
   const wildcardSuffixes: string[] = [];
+  const rejected: string[] = [];
   for (const raw of origins) {
     const trimmed = raw.trim().toLowerCase().replace(/\/+$/u, "");
-    if (!trimmed || trimmed === "*") continue;
+    if (!trimmed) continue;
+    if (trimmed === "*") {
+      rejected.push(raw.trim());
+      continue;
+    }
     const wildcard = parseWildcardOriginSuffix(trimmed);
     if (wildcard !== null) {
       wildcardSuffixes.push(wildcard);
     } else if (isSafeExactOrigin(trimmed)) {
       exact.add(trimmed);
+    } else {
+      rejected.push(raw.trim());
     }
   }
-  return { exact, wildcardSuffixes };
+  return { exact, wildcardSuffixes, rejected };
 }
 
 export function isOriginAllowed(origin: string, allowlist: OriginAllowlist): boolean {

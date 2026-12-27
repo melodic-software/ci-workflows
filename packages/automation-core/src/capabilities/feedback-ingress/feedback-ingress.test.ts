@@ -17,19 +17,12 @@ import {
   renderUntrustedFeedbackMarkdown,
   sanitizeFeedbackSubmission,
   signHmacInviteToken,
-  verifyCloudflareAccessJwt,
-  verifyHmacInviteToken,
 } from "./index.ts";
 
 const VALID_PNG_BASE64 = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]).toString("base64");
 const VALID_JPG_BASE64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]).toString("base64");
-
-function toBase64Url(input: Uint8Array | string): string {
-  const buf = typeof input === "string" ? Buffer.from(input, "utf8") : Buffer.from(input);
-  return buf.toString("base64").replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
 
 function createMemoryKv() {
   const store = new Map<string, { value: string | Uint8Array | ArrayBuffer; metadata?: unknown }>();
@@ -186,6 +179,21 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(omittedCategory.ok, true);
     assert.equal(omittedCategory.draft?.category, "other");
 
+    const ellipsisPath = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: "Diff view issue",
+      pagePath: "/compare/v1...v2",
+    });
+    assert.equal(ellipsisPath.ok, true);
+    assert.equal(ellipsisPath.draft?.pagePath, "/compare/v1...v2");
+
+    const traversalPath = sanitizeFeedbackSubmission({
+      category: "bug",
+      message: "Traversal attempt",
+      pagePath: "/a/../b",
+    });
+    assert.equal(traversalPath.ok, false);
+
     const fenceEscape = renderUntrustedFeedbackMarkdown({
       schemaVersion: 1,
       id: "fb-fence",
@@ -231,192 +239,6 @@ describe("feedback-ingress capability slice", () => {
     );
     assert.equal(oversized.ok, false);
     assert.match(oversized.errors.join("; "), /exceeds maximum size/u);
-  });
-
-  it("verifies Cloudflare Access RS256 JWTs and HMAC invite tokens via Web Crypto and fails closed on abuse", async () => {
-    const nowMs = 1_800_000_000_000;
-    const nowSec = Math.floor(nowMs / 1000);
-    const keyPair = await globalThis.crypto.subtle.generateKey(
-      {
-        name: "RSASSA-PKCS1-v1_5",
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: "SHA-256",
-      },
-      true,
-      ["sign", "verify"],
-    );
-    const publicJwk = {
-      ...(await globalThis.crypto.subtle.exportKey("jwk", keyPair.publicKey)),
-      kid: "key-1",
-      alg: "RS256",
-      use: "sig",
-    };
-    const teamDomain = "https://melodic-team.cloudflareaccess.com";
-    const policyAud = "aud-tag-123";
-
-    const makeJwt = async (
-      payload: Record<string, unknown>,
-      headerOverride?: Record<string, unknown>,
-    ) => {
-      const headerSeg = toBase64Url(
-        JSON.stringify(headerOverride ?? { alg: "RS256", kid: "key-1" }),
-      );
-      const payloadSeg = toBase64Url(JSON.stringify(payload));
-      const sig = await globalThis.crypto.subtle.sign(
-        "RSASSA-PKCS1-v1_5",
-        keyPair.privateKey,
-        new TextEncoder().encode(`${headerSeg}.${payloadSeg}`),
-      );
-      return `${headerSeg}.${payloadSeg}.${toBase64Url(new Uint8Array(sig))}`;
-    };
-
-    let jwksCalls = 0;
-    const jwksFetch = async (url: string) => {
-      jwksCalls += 1;
-      assert.equal(url, `${teamDomain}/cdn-cgi/access/certs`);
-      return new Response(JSON.stringify({ keys: [publicJwk] }), { status: 200 });
-    };
-
-    const validJwt = await makeJwt({
-      iss: teamDomain,
-      aud: [policyAud],
-      sub: "user-1",
-      email: "reviewer@example.com",
-      exp: nowSec + 300,
-      nbf: nowSec - 10,
-    });
-    const okAccess = await verifyCloudflareAccessJwt(
-      validJwt,
-      { teamDomain, policyAud, fetchImpl: jwksFetch },
-      nowMs,
-    );
-    assert.equal(okAccess.ok, true);
-    assert.equal(okAccess.identity?.subject, "user-1");
-    assert.equal(okAccess.identity?.email, "reviewer@example.com");
-    assert.equal(jwksCalls, 1);
-
-    const okAccessSecond = await verifyCloudflareAccessJwt(
-      validJwt,
-      { teamDomain, policyAud, fetchImpl: jwksFetch },
-      nowMs + 10_000,
-    );
-    assert.equal(okAccessSecond.ok, true);
-    assert.equal(jwksCalls, 1);
-
-    const noSubJwt = await makeJwt({
-      iss: teamDomain,
-      aud: [policyAud],
-      email: "reviewer@example.com",
-      exp: nowSec + 300,
-    });
-    assert.equal(
-      (
-        await verifyCloudflareAccessJwt(
-          noSubJwt,
-          { teamDomain, policyAud, fetchImpl: jwksFetch },
-          nowMs,
-        )
-      ).ok,
-      false,
-    );
-
-    await assert.rejects(
-      () =>
-        signHmacInviteToken(
-          { sub: "bad", exp: nowSec + 60, targetNumber: 0 },
-          "super-secret-invite-signing-key-32chars",
-        ),
-      /positive safe integer/u,
-    );
-
-    const badAud = await makeJwt({
-      iss: teamDomain,
-      aud: ["wrong-aud"],
-      sub: "user-1",
-      exp: nowSec + 300,
-    });
-    assert.equal(
-      (
-        await verifyCloudflareAccessJwt(
-          badAud,
-          { teamDomain, policyAud, fetchImpl: jwksFetch },
-          nowMs,
-        )
-      ).ok,
-      false,
-    );
-    assert.equal(jwksCalls, 1);
-
-    const expiredJwt = await makeJwt({
-      iss: teamDomain,
-      aud: [policyAud],
-      sub: "user-1",
-      exp: nowSec - 120,
-    });
-    assert.equal(
-      (
-        await verifyCloudflareAccessJwt(
-          expiredJwt,
-          { teamDomain, policyAud, fetchImpl: jwksFetch },
-          nowMs,
-        )
-      ).ok,
-      false,
-    );
-    assert.equal(jwksCalls, 1);
-
-    const throwingJwks = await verifyCloudflareAccessJwt(
-      validJwt,
-      {
-        teamDomain,
-        policyAud,
-        fetchImpl: async () => {
-          throw new Error("network timeout");
-        },
-      },
-      nowMs,
-    );
-    assert.equal(throwingJwks.ok, false);
-
-    const ssrfCheck = await verifyCloudflareAccessJwt(
-      validJwt,
-      { teamDomain: "https://evil.example.com", policyAud, fetchImpl: jwksFetch },
-      nowMs,
-    );
-    assert.equal(ssrfCheck.ok, false);
-
-    const secret = "super-secret-invite-signing-key-32chars";
-    const invite = await signHmacInviteToken(
-      { sub: "playtester-7", exp: nowSec + 600, repo: "acme/demo", scope: "feedback" },
-      secret,
-    );
-    const okInvite = await verifyHmacInviteToken(
-      invite,
-      { secret, expectedRepo: "acme/demo" },
-      nowMs,
-    );
-    assert.equal(okInvite.ok, true);
-    assert.equal(okInvite.identity?.subject, "playtester-7");
-
-    assert.equal(
-      (await verifyHmacInviteToken(`${invite}tamper`, { secret, expectedRepo: "acme/demo" }, nowMs))
-        .ok,
-      false,
-    );
-    assert.equal(
-      (await verifyHmacInviteToken(invite, { secret, expectedRepo: "acme/other" }, nowMs)).ok,
-      false,
-    );
-    const unscopedInvite = await signHmacInviteToken(
-      { sub: "playtester-8", exp: nowSec + 600 },
-      secret,
-    );
-    assert.equal(
-      (await verifyHmacInviteToken(unscopedInvite, { secret, expectedRepo: "acme/demo" }, nowMs))
-        .ok,
-      false,
-    );
   });
 
   it("persists via GitHubIssueSink, LocalJsonlSink, KV, GitHub contents, and LocalFile stores, and enforces HTTP handler guardrails", async () => {

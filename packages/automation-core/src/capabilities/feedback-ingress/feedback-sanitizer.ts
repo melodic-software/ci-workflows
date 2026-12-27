@@ -299,7 +299,7 @@ function validateScalarFields(raw: FeedbackSubmissionRaw) {
     stripBiDiControlChars(rawPagePath).trim() || "/",
     FEEDBACK_LIMITS.maxPagePathChars,
   );
-  if (!SAFE_PATH_RE.test(pagePath) || pagePath.includes("..")) {
+  if (!SAFE_PATH_RE.test(pagePath) || pagePath.split(/[/?#]/u).includes("..")) {
     errors.push(`pagePath "${pagePath}" must be a relative path starting with /`);
   }
   const rawViewport = readOptionalString(raw.viewport, "viewport", errors);

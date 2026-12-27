@@ -45,6 +45,7 @@ export {
   type FeedbackSink,
   type FeedbackSinkResult,
   type FeedbackSubmissionRaw,
+  isGitHubAppInstallationToken,
   type KvNamespacePort,
   type KvPutFn,
   type KvPutOptions,

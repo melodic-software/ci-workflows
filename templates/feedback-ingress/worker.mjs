@@ -7,6 +7,7 @@ import {
   createMemoryRateLimiter,
   FEEDBACK_LIMITS,
   GitHubIssueSink,
+  isGitHubAppInstallationToken,
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
@@ -91,6 +92,44 @@ function defaultAuditLogger(event) {
   }
 }
 
+function misconfiguredHandler() {
+  return async () =>
+    new Response(JSON.stringify({ ok: false, error: "Feedback ingress is not configured" }), {
+      status: 503,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+}
+
+function buildWorkerStorage({
+  env,
+  overrides,
+  targetRepo,
+  githubToken,
+  fetchImpl,
+  maxAttachmentBytes,
+}) {
+  const sink =
+    overrides.sink ??
+    new GitHubIssueSink({
+      repository: targetRepo,
+      token: githubToken,
+      apiBaseUrl: String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined,
+      fetchImpl,
+    });
+  const attachmentStore =
+    overrides.attachmentStore ??
+    (env?.FEEDBACK_ATTACHMENTS_KV
+      ? new CloudflareKvAttachmentStore({
+          kv: env.FEEDBACK_ATTACHMENTS_KV,
+          maxBytes: maxAttachmentBytes,
+        })
+      : undefined);
+  return { sink, attachmentStore };
+}
+
 export function createWorkerHandler(env, overrides = {}) {
   const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
   const githubToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
@@ -99,18 +138,10 @@ export function createWorkerHandler(env, overrides = {}) {
 
   if (
     !targetRepo ||
-    !githubToken ||
-    githubToken.startsWith("ghp_") ||
+    !isGitHubAppInstallationToken(githubToken) ||
     (!cloudflareAccess && !hmacInvite)
   ) {
-    return async () =>
-      new Response(JSON.stringify({ ok: false, error: "Feedback ingress is not configured" }), {
-        status: 503,
-        headers: {
-          "content-type": "application/json; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      });
+    return misconfiguredHandler();
   }
 
   const maxAttachmentBytes = parsePositiveInt(
@@ -122,23 +153,26 @@ export function createWorkerHandler(env, overrides = {}) {
     FEEDBACK_LIMITS.defaultRateLimitPerWindow,
   );
 
-  const sink =
-    overrides.sink ??
-    new GitHubIssueSink({
-      repository: targetRepo,
-      token: githubToken,
-      apiBaseUrl: String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined,
+  let storage;
+  try {
+    storage = buildWorkerStorage({
+      env,
+      overrides,
+      targetRepo,
+      githubToken,
       fetchImpl,
+      maxAttachmentBytes,
     });
-
-  const attachmentStore =
-    overrides.attachmentStore ??
-    (env?.FEEDBACK_ATTACHMENTS_KV
-      ? new CloudflareKvAttachmentStore({
-          kv: env.FEEDBACK_ATTACHMENTS_KV,
-          maxBytes: maxAttachmentBytes,
-        })
-      : undefined);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        service: "feedback-ingress",
+        kind: "config_error",
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return misconfiguredHandler();
+  }
 
   const isolateLimiter = getIsolateMemoryLimiter(rateLimitPerHour);
   const rateLimiter =
@@ -154,8 +188,8 @@ export function createWorkerHandler(env, overrides = {}) {
     repository: targetRepo,
     allowedOrigins: parseCsv(env?.ALLOWED_ORIGINS),
     allowedTargetNumbers: parseTargetNumbers(env?.ALLOWED_TARGET_NUMBERS),
-    sink,
-    attachmentStore,
+    sink: storage.sink,
+    attachmentStore: storage.attachmentStore,
     cloudflareAccess,
     hmacInvite,
     rateLimiter,

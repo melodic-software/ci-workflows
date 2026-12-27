@@ -42,15 +42,27 @@ test("templates/feedback-ingress/worker.mjs handles authenticated feedback E2E a
   );
   assert.equal(unconfRes.status, 503);
 
-  const personalPatHandler = createWorkerHandler({
-    TARGET_REPOSITORY: "acme/demo",
-    GITHUB_FEEDBACK_TOKEN: ["ghp_", "0".repeat(36)].join(""),
+  for (const prefix of ["ghp_", "github_pat_", "gho_", "ghu_"]) {
+    const disallowedHandler = createWorkerHandler({
+      TARGET_REPOSITORY: "acme/demo",
+      GITHUB_FEEDBACK_TOKEN: [prefix, "0".repeat(36)].join(""),
+      HMAC_INVITE_SECRET: "worker-template-secret-at-least-32-bytes",
+    });
+    const res = await disallowedHandler(
+      new Request("https://fb.workers.dev/feedback", { method: "POST" }),
+    );
+    assert.equal(res.status, 503);
+  }
+
+  const badRepoHandler = createWorkerHandler({
+    TARGET_REPOSITORY: "demo",
+    GITHUB_FEEDBACK_TOKEN: "ghs_test",
     HMAC_INVITE_SECRET: "worker-template-secret-at-least-32-bytes",
   });
-  const patRes = await personalPatHandler(
-    new Request("https://fb.workers.dev/feedback", { method: "POST" }),
+  const badRepoRes = await badRepoHandler(
+    new Request("https://fb.workers.dev/health", { method: "GET" }),
   );
-  assert.equal(patRes.status, 503);
+  assert.equal(badRepoRes.status, 503);
 
   const kvMap = new Map();
   const mockKv = {
