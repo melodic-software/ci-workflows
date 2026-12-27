@@ -98,17 +98,17 @@ jobs:
             with:
               caller-config: .github/zizmor.yaml
               standards-checkout: ${{ steps.standards.outputs.path }}
+      - name: Verify .NET whitespace
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        uses: $/.github/actions/dotnet-format
+        with:
+          project: fixtures/dotnet/good/good.csproj
       - parallel:
           - name: Type-check Python
             if: ${{ !contains(inputs.skipped, ',python,') }}
             uses: $/.github/actions/pyright
             with:
               config: fixtures/python/good/pyrightconfig.json
-          - name: Verify .NET whitespace
-            if: ${{ !contains(inputs.skipped, ',dotnet,') }}
-            uses: $/.github/actions/dotnet-format
-            with:
-              project: fixtures/dotnet/good/good.csproj
           - name: Verify the actionlint pin's build attestation
             if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
             env:
