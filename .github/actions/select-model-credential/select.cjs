@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
 const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
-const { secretName } = require("../run-claude-cli/lane-shared.cjs");
+const { secretName } = require("./credential-secrets.cjs");
 
 const NEXT = { key: "subscription", subscription: "fallback", fallback: "" };
 const HANDOFF_REASONS = {

@@ -5,7 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { FILE_COMMAND_VARIABLES, LaneError, sandboxEnabled } = require("./lane-shared.cjs");
-const { expectedBaseUrl, settingsProblem } = require("./managed-settings.cjs");
+const {
+  expectedBaseUrl,
+  settingsProblem,
+} = require("../apply-claude-managed-settings/managed-settings.cjs");
 
 const DOCKER_SOCKET = "/var/run/docker.sock";
 const BWRAP_PROBE = ["--unshare-pid", "--dev-bind", "/", "/", "true"];

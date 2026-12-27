@@ -6,9 +6,9 @@ description: >-
   ~/.claude/settings.json cannot repoint the lane's credential (for example
   through ANTHROPIC_BASE_URL or a helper that outranks
   CLAUDE_CODE_OAUTH_TOKEN) or add a hook. Needs sudo: run it before
-  runner isolation removes sudo and before any head checkout. run-claude-cli
-  refuses to run without the file. The check is
-  run-claude-cli/managed-settings.cjs, the same rule run-claude-cli applies.
+  runner isolation removes sudo and before any head checkout. Claude Code
+  lanes refuse to run without the file. The check is `managed-settings.cjs`
+  in this action, which lanes also import to enforce the same rule.
   With drop-in-file, it writes that file as a root-owned
   /etc/claude-code/managed-settings.d/<drop-in-name>.json instead and leaves
   managed-settings.json alone.
@@ -20,8 +20,8 @@ inputs:
       `apiKeyHelper`, `env.ANTHROPIC_BASE_URL` to `https://api.anthropic.com`
       (or to loopback-base-url when that is set),
       `permissions.disableBypassPermissionsMode` to `disable`, and
-      `allowManagedHooksOnly` or `disableAllHooks` to `true`; run-claude-cli
-      refuses anything else.
+      `allowManagedHooksOnly` or `disableAllHooks` to `true`; Claude Code
+      lanes refuse anything else.
     required: false
     default: >-
       {"apiKeyHelper": "", "allowManagedHooksOnly": true,
@@ -33,9 +33,9 @@ inputs:
       `https://api.anthropic.com`. Exactly `http://127.0.0.1:<port>` or
       `http://[::1]:<port>` (no path, query or userinfo) instead requires
       `settings` to pin it to that value, for a key proxy on the runner's
-      loopback. Pass run-claude-cli's loopback-base-url the same value; that
-      action refuses it on a subscription or fallback (OAuth) leg, which this
-      action cannot see.
+      loopback. Pass the lane's loopback-base-url the same value; the lane
+      refuses it on a subscription or fallback (OAuth) leg, which this action
+      cannot see.
     required: false
     default: ""
   drop-in-file:
@@ -67,7 +67,7 @@ runs:
         SETTINGS: ${{ inputs.settings }}
         LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
       run: |
-        node "$GITHUB_ACTION_PATH/../run-claude-cli/managed-settings.cjs"
+        node "$GITHUB_ACTION_PATH/managed-settings.cjs"
         node "$GITHUB_ACTION_PATH/apply.ts" settings
     - name: Write the managed settings drop-in
       if: inputs.drop-in-file != '' || inputs.drop-in-name != ''

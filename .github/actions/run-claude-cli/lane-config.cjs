@@ -6,7 +6,10 @@ const path = require("node:path");
 const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
 const { CREDENTIAL_PATTERN, MODEL_PATTERN } = require("../report-lane-outcome/classify.cjs");
 const { LaneError, optedIn, sandboxEnabled, secretName, switchedOn } = require("./lane-shared.cjs");
-const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
+const {
+  PINNED_BASE_URL,
+  expectedBaseUrl,
+} = require("../apply-claude-managed-settings/managed-settings.cjs");
 const {
   READ_BLOCK_MIN_CLI,
   READ_BLOCKED_ROOTS,

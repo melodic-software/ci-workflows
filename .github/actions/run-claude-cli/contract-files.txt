@@ -11,8 +11,9 @@ packages/automation-core/src/shared/agent-execution/execution-classifier.mts
 .github/actions/run-claude-cli/lane-shared.cjs
 .github/actions/run-claude-cli/lane-stream.cjs
 .github/actions/run-claude-cli/lane.cjs
-.github/actions/run-claude-cli/managed-settings.cjs
+.github/actions/apply-claude-managed-settings/managed-settings.cjs
 .github/actions/run-claude-cli/otlp-receiver.cjs
+.github/actions/select-model-credential/credential-secrets.cjs
 .github/actions/select-model-credential/select.cjs
 .github/scripts/merge-action-options.mts
 .github/actions/run-claude-cli/runner-root.cjs

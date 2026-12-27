@@ -112,7 +112,7 @@ export function applyManagedSettings(env: NodeJS.ProcessEnv, deps: ApplyDeps = {
   const io = resolveDeps(deps);
   const { writeStdout, writeStderr } = io;
 
-  const validator = path.join(io.actionDir, "..", "run-claude-cli", "managed-settings.cjs");
+  const validator = path.join(io.actionDir, "managed-settings.cjs");
   const check = io.spawn(io.nodePath, [validator], { env, encoding: "utf8" });
   if (check.stdout) writeStdout(check.stdout);
   if (check.stderr) writeStderr(check.stderr);
