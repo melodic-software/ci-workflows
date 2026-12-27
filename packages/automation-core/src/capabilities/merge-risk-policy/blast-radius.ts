@@ -38,6 +38,7 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/scripts/merge-action-options.mts",
   ".github/scripts/stage-policy-input.mjs",
   ".github/scripts/stage-pr-*.mjs",
+  ".github/scripts/automation-pr-review-holds.mjs",
   ".github/scripts/automation-pr-review-ops.mjs",
   ".github/scripts/collect-owner-release.mjs",
   "tailscale/policy.hujson",
