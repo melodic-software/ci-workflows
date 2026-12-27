@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, normalize, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
+import { writeGithubOutputs } from "#shared/runtime/index.ts";
 
 import {
   buildConsumerContracts,
@@ -143,12 +145,6 @@ export function renderSyncPrBody({
   return `${lines.join("\n")}\n`;
 }
 
-function writeOutputs(outputPath, entries) {
-  if (!outputPath) return;
-  const lines = Object.entries(entries).map(([k, v]) => `${k}=${v}`);
-  appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
-}
-
 function writePrBodyFile(prBodyPath, targets, contracts, postMergeNote) {
   if (!prBodyPath) return;
   mkdirSync(dirname(prBodyPath), { recursive: true });
@@ -187,15 +183,18 @@ function applySyncAndReport({
     rmSync(resolve(workspaceDir, cleanupDir), { recursive: true, force: true });
   }
   writePrBodyFile(prBodyPath, targets, contracts, opts.postMergeNote);
-  writeOutputs(outputPath, {
-    drifted: "true",
-    "source-commit": contracts.sourceCommit,
-    "short-commit": shortCommit,
-    branch: opts.branch,
-    title: opts.prTitle,
-    "commit-message": `${opts.commitPrefix} (${shortCommit})`,
-    "body-path": prBodyPath,
-  });
+  writeGithubOutputs(
+    {
+      drifted: "true",
+      "source-commit": contracts.sourceCommit,
+      "short-commit": shortCommit,
+      branch: opts.branch,
+      title: opts.prTitle,
+      "commit-message": `${opts.commitPrefix} (${shortCommit})`,
+      "body-path": prBodyPath,
+    },
+    outputPath,
+  );
   return 0;
 }
 
@@ -227,11 +226,14 @@ export function runSyncStep(env = process.env) {
     expectManifest: opts.manifest,
   });
   if (initialCheck.ok) {
-    writeOutputs(outputPath, {
-      drifted: "false",
-      "source-commit": contracts.sourceCommit,
-      "short-commit": shortCommit,
-    });
+    writeGithubOutputs(
+      {
+        drifted: "false",
+        "source-commit": contracts.sourceCommit,
+        "short-commit": shortCommit,
+      },
+      outputPath,
+    );
     process.stdout.write(
       `No automation contract drift detected against ${SOURCE_REPO}@${shortCommit}.\n`,
     );
@@ -239,22 +241,28 @@ export function runSyncStep(env = process.env) {
   }
   for (const err of initialCheck.errors) process.stderr.write(`DRIFT: ${err}\n`);
   if (mode === "check") {
-    writeOutputs(outputPath, {
-      drifted: "true",
-      "source-commit": contracts.sourceCommit,
-      "short-commit": shortCommit,
-    });
+    writeGithubOutputs(
+      {
+        drifted: "true",
+        "source-commit": contracts.sourceCommit,
+        "short-commit": shortCommit,
+      },
+      outputPath,
+    );
     process.stderr.write(
       `::error::Automation contracts drifted from ${SOURCE_REPO}@${env.UPSTREAM_REF ?? "main"}.\n`,
     );
     return 1;
   }
   if (env.DRY_RUN === "true") {
-    writeOutputs(outputPath, {
-      drifted: "true",
-      "source-commit": contracts.sourceCommit,
-      "short-commit": shortCommit,
-    });
+    writeGithubOutputs(
+      {
+        drifted: "true",
+        "source-commit": contracts.sourceCommit,
+        "short-commit": shortCommit,
+      },
+      outputPath,
+    );
     process.stdout.write("Drift detected (dry-run=true); skipping PR creation.\n");
     return 0;
   }

@@ -1,4 +1,8 @@
+import { isPlainObject } from "#automation-core/types";
+
 import { commitPulls, GitHubError, graphQLReader, isFault } from "./github-client.mjs";
+
+export { isPlainObject };
 
 export const PR_NUMBER = /^[1-9][0-9]{0,9}$/;
 export const HEAD_REF = /^[A-Za-z0-9._/-]+$/;
@@ -7,10 +11,6 @@ export const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
 export const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
 const HEAD_READ_DELAYS_MS = [5000, 10_000, 20_000, 25_000];
-
-export function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export const splitTokens = (value) => value.split(/[\s,]+/).filter(Boolean);
 

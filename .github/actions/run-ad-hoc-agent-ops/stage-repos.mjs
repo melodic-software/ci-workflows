@@ -16,10 +16,12 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
-import { isAgentInstructionPath } from "#automation-core/code-hosting";
+import { buildGithubApiHeaders, isAgentInstructionPath } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { isSiblingVisibilityAllowed } from "./prepare-prefetch.mjs";
+
+const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 function stripSymlinksAndInstructions(rootDir) {
   if (!existsSync(rootDir)) return 0;
@@ -98,11 +100,7 @@ async function verifyRepoIdsMatchSlugs({
   }
   const expected = new Set(repos.map((r) => r.toLowerCase()));
   const seen = new Set();
-  const headers = {
-    accept: "application/vnd.github+json",
-    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
-  };
+  const headers = buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT });
   const base = (apiUrl || "https://api.github.com").replace(/\/+$/u, "");
   for (const id of repoIds) {
     await verifySingleRepoId({

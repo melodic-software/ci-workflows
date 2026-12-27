@@ -1,14 +1,17 @@
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
-  CANONICAL_REVIEW_WORKFLOW_REF,
+  buildCanonicalReviewWorkflowRef,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
   type PriorCheckRunRecord,
+  type PriorReviewRunWorkflowOptions,
   type PriorReviewStateValidationResult,
   type PriorRunVerificationResult,
   type PriorWorkflowRunRecord,
   REVIEW_CALLER_PATH,
   REVIEW_STATE_SCHEMA_VERSION,
+  REVIEW_WORKFLOW_BRANCH,
+  REVIEW_WORKFLOW_PATH,
   type ReviewStatePartition,
   type ReviewStatePayload,
   type ValidatePriorReviewStateParams,
@@ -18,6 +21,7 @@ import {
 export const POLICY_DIGEST_MISMATCH = "review state policy_digest mismatch";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/iu;
+const REPOSITORY_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.freeze({
   low: 0,
   medium: 1,
@@ -25,15 +29,9 @@ export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.fr
   critical: 3,
 });
 
-const SELF_REPO_FULL_NAME = "melodic-software/ci-workflows";
-const CANONICAL_REVIEW_WORKFLOW_REFS = new Set([
-  CANONICAL_REVIEW_WORKFLOW_REF,
-  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/heads/main",
-]);
-const SELF_REVIEW_WORKFLOW_PATHS = new Set([
-  ...CANONICAL_REVIEW_WORKFLOW_REFS,
-  ".github/workflows/review-pull-request.yml@main",
-  ".github/workflows/review-pull-request.yml@refs/heads/main",
+const SELF_LOCAL_REVIEW_WORKFLOW_PATHS = new Set([
+  `${REVIEW_WORKFLOW_PATH}@${REVIEW_WORKFLOW_BRANCH}`,
+  `${REVIEW_WORKFLOW_PATH}@refs/heads/${REVIEW_WORKFLOW_BRANCH}`,
 ]);
 
 export function buildReviewStateArtifactName(
@@ -55,13 +53,20 @@ function isValidMergeRiskTier(value: unknown): value is MergeRiskTier {
 function referencesCanonicalReviewWorkflow(
   run: PriorWorkflowRunRecord,
   repository: string,
+  workflowsRepository: string | undefined,
 ): boolean {
+  const wfRepo = String(workflowsRepository ?? "").trim();
+  if (!REPOSITORY_SLUG_PATTERN.test(wfRepo)) return false;
+  const canonicalRefs = new Set([
+    buildCanonicalReviewWorkflowRef(wfRepo, REVIEW_WORKFLOW_BRANCH),
+    buildCanonicalReviewWorkflowRef(wfRepo, `refs/heads/${REVIEW_WORKFLOW_BRANCH}`),
+  ]);
   const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
-  const isSelfRepo = repository.toLowerCase() === SELF_REPO_FULL_NAME;
+  const isSelfRepo = repository.toLowerCase() === wfRepo.toLowerCase();
   return refs.some((wf) => {
     const wfPath = String(wf?.path ?? "").trim();
-    if (CANONICAL_REVIEW_WORKFLOW_REFS.has(wfPath)) return true;
-    return isSelfRepo && SELF_REVIEW_WORKFLOW_PATHS.has(wfPath);
+    if (canonicalRefs.has(wfPath)) return true;
+    return isSelfRepo && SELF_LOCAL_REVIEW_WORKFLOW_PATHS.has(wfPath);
   });
 }
 
@@ -102,6 +107,7 @@ function checkPriorRunIdentity(
   repository: string,
   prNumber: number,
   baseRef: string,
+  workflowsRepository: string | undefined,
 ): string {
   if (!run || !Number.isInteger(run.id) || run.id <= 0) {
     return "prior workflow run missing valid id";
@@ -124,7 +130,7 @@ function checkPriorRunIdentity(
   if (!isReviewWorkflowRun(run, baseRef)) {
     return "prior workflow run is not a run of the review workflow";
   }
-  if (!referencesCanonicalReviewWorkflow(run, repository)) {
+  if (!referencesCanonicalReviewWorkflow(run, repository, workflowsRepository)) {
     return "prior workflow run does not pin canonical review-pull-request.yml@main";
   }
   return "";
@@ -135,16 +141,19 @@ export function isPriorReviewRunCandidate(
   repository: string,
   prNumber: number,
   baseRef: string,
+  options?: PriorReviewRunWorkflowOptions,
 ): boolean {
-  return checkPriorRunIdentity(run, repository, prNumber, baseRef) === "";
+  return (
+    checkPriorRunIdentity(run, repository, prNumber, baseRef, options?.workflowsRepository) === ""
+  );
 }
 
 export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVerificationResult {
-  const { repository, prNumber, baseRef, run, checkRuns, artifacts } = params;
+  const { repository, prNumber, baseRef, workflowsRepository, run, checkRuns, artifacts } = params;
   const fail = (reason: string): PriorRunVerificationResult =>
     Object.freeze({ valid: false, reason, artifactName: "", artifactId: null });
 
-  const idError = checkPriorRunIdentity(run, repository, prNumber, baseRef);
+  const idError = checkPriorRunIdentity(run, repository, prNumber, baseRef, workflowsRepository);
   if (idError !== "") return fail(idError);
 
   const headSha = String(run.head_sha ?? "").trim();

@@ -51,6 +51,12 @@ export {
   upsertStickyComment,
 } from "./github-comments.ts";
 export {
+  buildGithubApiHeaders,
+  GITHUB_API_VERSION,
+  GITHUB_JSON_ACCEPT,
+  type GithubApiHeadersOptions,
+} from "./github-http.ts";
+export {
   findLatestStickyPrVerdictComment,
   type PullRequestCommentRecord,
   type StickyVerdictReadResult,

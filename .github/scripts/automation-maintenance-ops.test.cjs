@@ -11,7 +11,7 @@ const {
   readyIssue,
   repoContext,
   silentCore,
-} = require("./automation-wave1b-fixtures.cjs");
+} = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { requestedPermissions } = require("./workflow-permissions.cjs");
@@ -22,7 +22,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 test("automation-admission-ops and automation-telemetry-ops collect bounded data", async () => {
   const admissionOps = await import("./automation-admission-ops.mjs");
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-ops-");
+  const tmpDir = makeTemporaryDirectory("maintenance-ops-");
 
   const admitPayload = path.join(tmpDir, "admit.json");
   await admissionOps.fetchAdmissionState({
@@ -96,7 +96,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
 test("automation-simplify-run and automation-tidy-ops prepare context and upsert sticky PR updates", async () => {
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-simplify-tidy-");
+  const tmpDir = makeTemporaryDirectory("simplify-tidy-");
 
   const ctxFile = path.join(tmpDir, "ctx.json");
   const planFile = path.join(tmpDir, "plan.json");
@@ -177,7 +177,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   assert.deepEqual(parsedTidy.targets, ["packages/automation-core"]);
 });
 
-test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
+test("admission, telemetry, and cleanup workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
     "admit-work-items.yml": {
       inputs: ["issue-number", "work-item-id", "options-json"],
@@ -239,7 +239,7 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
   assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
   assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
 
-  const tmpDir = makeTemporaryDirectory("wave1b-admit-deps-");
+  const tmpDir = makeTemporaryDirectory("admit-deps-");
   const payloadFile = path.join(tmpDir, "admit-deps.json");
   await admissionOps.fetchAdmissionState({
     github: queueGithub([
@@ -276,7 +276,7 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
 test("batch simplify bootstraps first interval run and telemetry collects failure/rework/MTTR evidence", async () => {
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-simplify-telemetry-");
+  const tmpDir = makeTemporaryDirectory("simplify-telemetry-");
 
   const planFile = path.join(tmpDir, "simplify-plan.json");
   await simplifyRun.prepareSimplifyContext({
@@ -425,7 +425,7 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
 
 test("automation-tidy-ops persists and reloads area watermarks across clean and failed runs", async () => {
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-tidy-wm-");
+  const tmpDir = makeTemporaryDirectory("tidy-wm-");
   const wmFile = path.join(tmpDir, "tidy-watermarks.json");
   const outputs = {};
   const priorDoc = JSON.stringify({

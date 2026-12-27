@@ -4,6 +4,8 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting");
+
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = require("./constants.cjs");
 
 const WEB_FLOW_ID = 19864447;
@@ -21,7 +23,7 @@ const PACKAGE_ECOSYSTEMS = new Set([
 ]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 const LANE_AUTHOR = "github-actions[bot]";
-const VERDICT_AUTHORS = new Set([LANE_AUTHOR, "melodic-automation-lanes[bot]"]);
+const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
@@ -300,10 +302,32 @@ function isCleanVerdictMeta(meta) {
   return true;
 }
 
-function readAiVerdicts(comments, headSha) {
+function resolveVerdictAuthors(configured) {
+  if (configured === undefined || configured === null) return DEFAULT_VERDICT_AUTHORS;
+  let list = [];
+  if (configured instanceof Set || Array.isArray(configured)) {
+    list = [...configured];
+  } else if (typeof configured === "string") {
+    const trimmed = configured.trim();
+    if (trimmed === "") return DEFAULT_VERDICT_AUTHORS;
+    const parsed = trimmed.startsWith("[") ? parseJson(trimmed) : undefined;
+    list = Array.isArray(parsed) ? parsed : trimmed.split(/[\s,]+/u);
+  } else {
+    return DEFAULT_VERDICT_AUTHORS;
+  }
+  const normalized = list
+    .filter((entry) => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (normalized.length === 0) return DEFAULT_VERDICT_AUTHORS;
+  return new Set([LANE_AUTHOR, ...normalized]);
+}
+
+function readAiVerdicts(comments, headSha, verdictAuthors) {
   if (!Array.isArray(comments) || !headSha) return [];
+  const allowedAuthors = resolveVerdictAuthors(verdictAuthors);
   return comments
-    .filter((comment) => VERDICT_AUTHORS.has(comment?.user?.login))
+    .filter((comment) => allowedAuthors.has(comment?.user?.login))
     .map((comment) => parseAutomationVerdictMeta(headSha, comment.body))
     .filter(Boolean);
 }
@@ -453,9 +477,9 @@ function commitsFailure(commits, headSha) {
   return unverified ? `commit ${unverified.sha} is not a verified Dependabot commit` : "";
 }
 
-async function aiReviewFailure({ reason, headSha, listComments, proveReview }) {
+async function aiReviewFailure({ reason, headSha, listComments, proveReview, verdictAuthors }) {
   const comments = listComments ? await listComments() : [];
-  const unproven = readAiVerdicts(comments, headSha).every(isCleanVerdictMeta)
+  const unproven = readAiVerdicts(comments, headSha, verdictAuthors).every(isCleanVerdictMeta)
     ? await proveReview()
     : "a verdict comment on this commit is not clean";
   return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
@@ -484,7 +508,13 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   const headSha = pr.head?.sha;
   const unverified = commitsFailure(await listCommits(), headSha);
   if (unverified || aiReviewReasons.length === 0) return unverified;
-  return aiReviewFailure({ reason: aiReviewReasons[0], headSha, listComments, proveReview });
+  return aiReviewFailure({
+    reason: aiReviewReasons[0],
+    headSha,
+    listComments,
+    proveReview,
+    verdictAuthors: inputs.verdictAuthors,
+  });
 }
 
 function calculateUpdateType(previous, next) {
@@ -672,6 +702,7 @@ const callerInputs = (env) => ({
   publisherAllowlist: env.PUBLISHER_ALLOWLIST,
   packageAutoMerge: env.PACKAGE_AUTO_MERGE,
   reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
+  verdictAuthors: env.VERDICT_AUTHORS,
 });
 
 async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {
@@ -819,6 +850,7 @@ module.exports = {
   parseCommitMetadata,
   proveDependabotReview,
   readAiVerdicts,
+  resolveVerdictAuthors,
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,

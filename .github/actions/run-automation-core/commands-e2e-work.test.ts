@@ -6,9 +6,9 @@ import process from "node:process";
 import test from "node:test";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
-import { writeOutputs } from "./commands/shared.ts";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -744,13 +744,13 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
   }
 });
 
-test("writeOutputs keeps a value that contains a guessed delimiter in one output", () => {
+test("writeGithubOutputs keeps a value that contains a guessed delimiter in one output", () => {
   const dir = makeTempDir("write-outputs-");
   try {
     const file = path.join(dir, "output");
     const value = `log\nEOF_prompt_${process.pid}\nround=1\nEOF_prompt_1`;
-    writeOutputs({ prompt: value }, file);
-    writeOutputs({ prompt: value }, file);
+    writeGithubOutputs({ prompt: value }, file);
+    writeGithubOutputs({ prompt: value }, file);
     const written = readFileSync(file, "utf8");
     const [first, second] = [...written.matchAll(/^prompt<<(.+)$/gmu)].map((match) => match[1]);
     assert.notEqual(first, second);

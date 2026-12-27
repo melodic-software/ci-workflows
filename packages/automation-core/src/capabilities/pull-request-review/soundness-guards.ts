@@ -1,6 +1,6 @@
 import { SoundnessViolationError, type StageReport } from "#shared/kernel/index.ts";
 
-import type { SpecArtifactData } from "./verdict-types.ts";
+import type { SpecArtifactPayload } from "./verdict-types.ts";
 
 export { SoundnessViolationError };
 
@@ -63,9 +63,9 @@ function assertSoundPassCriterion(item: {
 }
 
 export function assertSoundSpecVerifyArtifact(
-  artifact: SpecArtifactData,
+  artifact: SpecArtifactPayload,
   expectedHeadSha?: string,
-): SpecArtifactData {
+): SpecArtifactPayload {
   if (expectedHeadSha !== undefined && artifact.head_sha !== expectedHeadSha) {
     throw new SoundnessViolationError(
       "spec-head-sha-mismatch",

@@ -1,4 +1,4 @@
-import { parseNextLink } from "#automation-core";
+import { buildGithubApiHeaders, parseNextLink } from "#automation-core";
 
 const MAX_LIST_PAGES = 50;
 
@@ -20,15 +20,6 @@ function isSameOrigin(baseUrl: string, nextUrl: string): boolean {
   } catch {
     return false;
   }
-}
-
-function githubHeaders(token: string, jsonBody = false): Record<string, string> {
-  return {
-    Accept: "application/vnd.github+json",
-    Authorization: `Bearer ${token}`,
-    "X-GitHub-Api-Version": "2022-11-28",
-    ...(jsonBody ? { "Content-Type": "application/json" } : {}),
-  };
 }
 
 function normalizeComment(raw: Record<string, unknown>): NormalizedComment {
@@ -81,7 +72,7 @@ export async function fetchPullRequestList(
     try {
       const response: Response = await fetchImpl(url, {
         method: "GET",
-        headers: githubHeaders(token),
+        headers: buildGithubApiHeaders({ token }),
       });
       if (!response.ok) {
         return {
@@ -142,7 +133,7 @@ export async function postPrComment(
   try {
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: githubHeaders(token, true),
+      headers: buildGithubApiHeaders({ token, jsonBody: true }),
       body: JSON.stringify({ body }),
     });
     return response.ok

@@ -10,7 +10,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 
-const WAVE1_REUSABLES = [
+const PR_REUSABLE_WORKFLOWS = [
   {
     file: "pr-check-contract-reusable.yml",
     jobId: "pr-check-contract",
@@ -69,9 +69,9 @@ const WAVE1_REUSABLES = [
   },
 ];
 
-test("Wave 1 reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {
+test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {
   const lockText = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/actions.lock"), "utf8");
-  for (const spec of WAVE1_REUSABLES) {
+  for (const spec of PR_REUSABLE_WORKFLOWS) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", spec.file), "utf8");
     assert.doesNotMatch(raw, /^\s*#/mu, `${spec.file} must have zero comments`);
     assert.doesNotMatch(raw, /\bfromJSON\s*\(/iu, `${spec.file} must not use fromJSON`);

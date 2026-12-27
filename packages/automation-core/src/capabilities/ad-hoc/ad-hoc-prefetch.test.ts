@@ -48,15 +48,42 @@ describe("ad-hoc context_repos and prefetch_urls validation", () => {
       false,
     );
     assert.equal(
-      parsePrefetchUrls([
-        "https://raw.githubusercontent.com/melodic-software/standards/main/README.md",
-      ]).ok,
+      parsePrefetchUrls(
+        ["https://raw.githubusercontent.com/acme/standards/main/README.md"],
+        undefined,
+        { currentRepository: "acme/demo-app" },
+      ).ok,
       false,
     );
     assert.equal(
       parsePrefetchUrls([
-        `https://raw.githubusercontent.com/melodic-software/standards/${"a".repeat(40)}/README.md`,
+        `https://raw.githubusercontent.com/acme/standards/${"a".repeat(40)}/README.md`,
       ]).ok,
+      false,
+      "raw.githubusercontent.com fails closed when no owner or repository context is injected",
+    );
+    assert.equal(
+      parsePrefetchUrls(
+        [`https://raw.githubusercontent.com/acme/standards/${"a".repeat(40)}/README.md`],
+        undefined,
+        { currentRepository: "acme/demo-app" },
+      ).ok,
+      true,
+    );
+    assert.equal(
+      parsePrefetchUrls(
+        [`https://raw.githubusercontent.com/other-org/standards/${"a".repeat(40)}/README.md`],
+        undefined,
+        { currentRepository: "acme/demo-app" },
+      ).ok,
+      false,
+    );
+    assert.equal(
+      parsePrefetchUrls(
+        [`https://raw.githubusercontent.com/synth-org/standards/${"b".repeat(40)}/README.md`],
+        undefined,
+        { allowedRawOwners: ["synth-org"] },
+      ).ok,
       true,
     );
   });
@@ -101,11 +128,17 @@ describe("ad-hoc context_repos and prefetch_urls validation", () => {
       repository: "acme/demo-app",
       runId: "12345",
       contextRepos: ["acme/lib-a"],
-      prefetchUrls: ["https://docs.github.com/en/actions"],
+      prefetchUrls: [
+        "https://docs.github.com/en/actions",
+        `https://raw.githubusercontent.com/acme/standards/${"c".repeat(40)}/GUIDE.md`,
+      ],
     });
     assert.equal(decision.ok, true);
     assert.deepEqual(decision.context?.context_repos, ["acme/lib-a"]);
-    assert.deepEqual(decision.context?.prefetch_urls, ["https://docs.github.com/en/actions"]);
+    assert.deepEqual(decision.context?.prefetch_urls, [
+      "https://docs.github.com/en/actions",
+      `https://raw.githubusercontent.com/acme/standards/${"c".repeat(40)}/GUIDE.md`,
+    ]);
   });
 
   it("merges validated repo-configured allowedPrefetchHosts and preserves 10-URL and port caps", () => {
@@ -209,9 +242,10 @@ describe("ad-hoc context_repos and prefetch_urls validation", () => {
       isAllowlistedPrefetchUrl(
         new URL("https://raw.githubusercontent.com/untrusted/repo/main/README.md"),
         new Set(["raw.githubusercontent.com"]),
+        { allowedRawOwners: ["acme"] },
       ),
       false,
-      "raw.githubusercontent.com must never bypass pinned melodic-software path enforcement",
+      "raw.githubusercontent.com must never bypass pinned owner-scoped path enforcement",
     );
     assert.equal(
       isAllowlistedPrefetchUrl(new URL("https://localhost/secret"), new Set(["localhost"])),

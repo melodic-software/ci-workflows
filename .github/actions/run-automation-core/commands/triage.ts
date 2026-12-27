@@ -24,7 +24,7 @@ import {
   normalizeOpenPrRefs,
   normalizeWorkComments,
   readWorkItemId,
-} from "./triage-helpers.ts";
+} from "./triage-context.ts";
 
 const TRIAGE_OUTCOMES = Object.keys({
   ready: true,

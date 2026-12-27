@@ -8,6 +8,10 @@ export interface FormatGithubOutputOptions {
   readonly alwaysHeredoc?: boolean;
 }
 
+export interface WriteGithubOutputsOptions extends FormatGithubOutputOptions {
+  readonly requireOutputPath?: boolean;
+}
+
 export function formatGithubOutputEntry(
   key: string,
   value: string,
@@ -25,13 +29,13 @@ export function formatGithubOutputEntry(
 }
 
 export function formatGithubOutputs(
-  outputs: Readonly<Record<string, string | number | boolean | undefined>>,
+  outputs: Readonly<Record<string, string | number | boolean | null | undefined>>,
   options: FormatGithubOutputOptions = {},
 ): string {
   let buffer = "";
   for (const [key, value] of Object.entries(outputs)) {
     if (value === undefined) continue;
-    buffer += formatGithubOutputEntry(key, String(value), options);
+    buffer += formatGithubOutputEntry(key, value === null ? "" : String(value), options);
   }
   return buffer;
 }
@@ -49,11 +53,16 @@ export function appendGithubOutputRaw(
 }
 
 export function writeGithubOutputs(
-  outputs: Readonly<Record<string, string | number | boolean | undefined>>,
+  outputs: Readonly<Record<string, string | number | boolean | null | undefined>>,
   outputPath = process.env.GITHUB_OUTPUT,
-  options: FormatGithubOutputOptions = {},
+  options: WriteGithubOutputsOptions = {},
 ): void {
-  if (!outputPath || outputPath.length === 0) return;
+  if (!outputPath || outputPath.length === 0) {
+    if (options.requireOutputPath) {
+      throw new Error("GITHUB_OUTPUT is not set");
+    }
+    return;
+  }
   const serialized = formatGithubOutputs(outputs, options);
   if (serialized.length === 0) return;
   appendFileSync(outputPath, serialized, "utf8");

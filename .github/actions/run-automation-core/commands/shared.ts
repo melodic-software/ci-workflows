@@ -9,7 +9,6 @@ import {
   type ModelLevel,
   type ResolvedAutomationConfig,
 } from "#automation-core/config";
-import { writeGithubOutputs } from "#automation-core/runtime";
 
 import levels from "../levels.json" with { type: "json" };
 import type { CommandExecutionContext } from "./batch.ts";
@@ -24,13 +23,6 @@ export const CONFIG_PROBE_CANDIDATES = Object.freeze([
 ]);
 
 export const MODEL_BY_LEVEL: Readonly<Record<ModelLevel, string>> = levels;
-
-export function writeOutputs(
-  outputs: Readonly<Record<string, string>>,
-  outputFile: string | undefined,
-): void {
-  writeGithubOutputs(outputs, outputFile);
-}
 
 export function safeResolveWithin(rootDir: string, relativePath: string): string {
   if (path.isAbsolute(relativePath)) {

@@ -20,7 +20,7 @@ function runCli(env: Readonly<Record<string, string>>): void {
 
 test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and never falls back to workItemRef.id = runId", async () => {
   const parentTraceparent = "00-0b699b050b699b050b699b050b699b05-6615a8616615a861-01";
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otel-wave2a-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otel-emit-"));
   try {
     const emitLeg = async (
       stage: string,

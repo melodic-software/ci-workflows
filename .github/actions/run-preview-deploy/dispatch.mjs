@@ -76,13 +76,6 @@ function collectPresentCredentials(descriptor, env) {
   return present;
 }
 
-function writeOutputsIfConfigured(outputs, env) {
-  const outputPath = envStr(env, "GITHUB_OUTPUT");
-  if (outputPath) {
-    writeGithubOutputs(outputs, outputPath);
-  }
-}
-
 async function writeSummaryIfConfigured(markdown, env) {
   const summaryPath = envStr(env, "GITHUB_STEP_SUMMARY");
   if (summaryPath) {
@@ -149,7 +142,7 @@ async function runPrepare(env) {
       "download-artifact-name": downloadArtifactName,
       reason: `missing secrets: ${readiness.missingCredentials.join(", ")}`,
     };
-    writeOutputsIfConfigured(outputs, env);
+    writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
     return { outputs };
   }
 
@@ -170,7 +163,7 @@ async function runPrepare(env) {
     "download-artifact-name": downloadArtifactName,
     reason: "",
   };
-  writeOutputsIfConfigured(outputs, env);
+  writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
   return { outputs };
 }
 
@@ -225,7 +218,7 @@ async function runDeploy(env, fetchImpl) {
     "artifact-dir": artifactDir,
     reason: "",
   };
-  writeOutputsIfConfigured(outputs, env);
+  writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
   return { outputs, record };
 }
 

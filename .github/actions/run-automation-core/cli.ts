@@ -3,7 +3,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
-import { writeStepSummary } from "#automation-core/runtime";
+import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
@@ -13,7 +13,7 @@ import {
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
-import { BUNDLED_ROOT, writeOutputs } from "./commands/shared.ts";
+import { BUNDLED_ROOT } from "./commands/shared.ts";
 
 type CommandHandler = (ctx: CommandExecutionContext) => CommandResult | Promise<CommandResult>;
 type CommandEntry = readonly [string, CommandHandler];
@@ -234,7 +234,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     entityId: env.AUTOMATION_ENTITY_ID || "",
     ...(inlinePayload === undefined ? {} : { payload: inlinePayload }),
   });
-  writeOutputs(result.outputs, env.GITHUB_OUTPUT);
+  writeGithubOutputs(result.outputs, env.GITHUB_OUTPUT);
   if (
     (env.AUTOMATION_WRITE_SUMMARY !== "false" || result.alwaysSummarize) &&
     result.summaryMarkdown !== ""

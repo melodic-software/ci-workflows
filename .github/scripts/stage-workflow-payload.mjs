@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { appendGithubOutputRaw } from "#automation-core/runtime";
 
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
-import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
+import { runScanMutationPayloadAction } from "./stage-scan-mutation-payloads.mjs";
 
 const CHECKS = [
   "change-detection",
@@ -229,7 +229,7 @@ const STAGERS = new Map([
 ]);
 
 export function stageWorkflowPayload(kind, env = process.env) {
-  const output = runPrPayloadAction(kind, env) ?? runWave1cPayloadAction(kind, env);
+  const output = runPrPayloadAction(kind, env) ?? runScanMutationPayloadAction(kind, env);
   if (kind === "diff-meta-base-sha") return output;
   if (output !== null) {
     appendGithubOutputRaw(output, env.GITHUB_OUTPUT);

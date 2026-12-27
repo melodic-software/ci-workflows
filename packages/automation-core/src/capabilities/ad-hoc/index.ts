@@ -36,21 +36,24 @@ export {
 } from "./ad-hoc-patch.ts";
 export {
   ALLOWED_PREFETCH_HOSTS,
-  type AutomationContextManifest,
-  buildContextManifest,
-  formatUntrustedPrefetchedDocument,
   isAllowedPrefetchContentType,
   isAllowlistedPrefetchUrl,
   MAX_CONTEXT_REPOS,
-  MAX_PREFETCH_BYTES,
   MAX_PREFETCH_URLS,
+  type PrefetchUrlValidationOptions,
   parseAllowedPrefetchHosts,
   parseContextRepos,
   parsePrefetchUrls,
+} from "./ad-hoc-prefetch.ts";
+export {
+  type AutomationContextManifest,
+  buildContextManifest,
+  formatUntrustedPrefetchedDocument,
+  MAX_PREFETCH_BYTES,
   prefetchFilenameForUrl,
   type StagedContextRepoRecord,
   type StagedPrefetchRecord,
-} from "./ad-hoc-prefetch.ts";
+} from "./ad-hoc-prefetch-manifest.ts";
 export {
   type RenderAdHocPrBodyInput,
   type RenderAdHocReportInput,

@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { invalidJsonMessage } from "#automation-core/config/json-syntax";
+import { isPlainObject } from "#automation-core/types";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
@@ -133,10 +134,6 @@ export function deriveCodeqlLanguages(checksLanguages) {
     }
   }
   return [...derived].sort((left, right) => left.localeCompare(right));
-}
-
-function isPlainObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function readRawConfigText(response) {

@@ -63,7 +63,17 @@ const EXPECTED_CAPABILITIES = [
 const ZERO_IO_SHARED_DIRS = new Set(["kernel", "presentation", "configuration"]);
 
 const IO_ALLOWED_CAPABILITIES = new Set(["telemetry-analysis"]);
-const SYNCED_STANDARDS_DIR_REL = path.join("capabilities", "repository-checks", "standards");
+
+const MUTABLE_INTERFACE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
+  [
+    "shared/agent-execution/middleware/types.ts#ExecutionContext",
+    "Mutable per-invocation middleware pipeline state bag.",
+  ],
+  [
+    "shared/agent-execution/stream-state.ts#MutableParseState",
+    "Mutable streaming NDJSON parser accumulator.",
+  ],
+]);
 
 const CONJUNCTION_FILENAME_PATTERN = /(?:^|[-_.])(?:and|or)(?:[-_.]|$)/iu;
 const RETIRED_MONIKER = ["fac", "tory"].join("");
@@ -188,7 +198,6 @@ function auditKernelPurity(kernelRoot: string, srcRoot: string): string[] {
 }
 
 function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: string): string[] {
-  const syncedStandardsRoot = path.join(srcRoot, SYNCED_STANDARDS_DIR_REL);
   const violations: string[] = [];
   for (const file of walkFiles(sharedRoot)) {
     const rel = toPosixRelative(srcRoot, file);
@@ -198,10 +207,7 @@ function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: st
         violations.push(`${rel} must stay zero-I/O (imported ${spec})`);
       }
       const resolved = resolveModuleImport(file, spec, sharedRoot);
-      const isSyncedStandardsJson = Boolean(
-        resolved?.endsWith(".json") && resolved.startsWith(`${syncedStandardsRoot}${path.sep}`),
-      );
-      if (resolved?.startsWith(`${capsRoot}${path.sep}`) && !isSyncedStandardsJson) {
+      if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
         violations.push(`${rel} imported capability module ${spec}`);
       }
     }
@@ -342,27 +348,53 @@ function auditCapabilities(capsRoot: string): string[] {
   return violations;
 }
 
-function auditReadonlyInterfaces(srcRoot: string): string[] {
+function auditReadonlyInterfaces(
+  srcRoot: string,
+  allowlist: ReadonlyMap<string, string> = MUTABLE_INTERFACE_ALLOWLIST,
+): string[] {
   const violations: string[] = [];
+  const usedAllowlistKeys = new Set<string>();
   for (const file of walkFiles(srcRoot)) {
     if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
     const rel = toPosixRelative(srcRoot, file);
-    if (rel.startsWith("shared/agent-execution/")) continue;
     const lines = readFileSync(file, "utf8").split("\n");
-    let inExportedInterface = false;
+    let currentInterface = "";
+    let parenDepth = 0;
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i] ?? "";
-      if (/^export interface\s+/u.test(line)) {
-        inExportedInterface = true;
-      } else if (inExportedInterface && /^\}/u.test(line)) {
-        inExportedInterface = false;
-      } else if (
-        inExportedInterface &&
+      const headerMatch = /^export interface\s+([A-Za-z_][A-Za-z0-9_]*)/u.exec(line);
+      if (headerMatch) {
+        currentInterface = headerMatch[1] ?? "";
+        parenDepth = 0;
+        continue;
+      }
+      if (currentInterface === "") continue;
+      if (/^\}/u.test(line)) {
+        currentInterface = "";
+        parenDepth = 0;
+        continue;
+      }
+      const key = `${rel}#${currentInterface}`;
+      if (
+        parenDepth === 0 &&
         /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(line) &&
         !/^\s+readonly\s/u.test(line)
       ) {
-        violations.push(`${rel}:${i + 1}: ${line.trim()}`);
+        if (allowlist.has(key)) {
+          usedAllowlistKeys.add(key);
+        } else {
+          violations.push(`${rel}:${i + 1}: ${line.trim()}`);
+        }
       }
+      for (const ch of line) {
+        if (ch === "(") parenDepth += 1;
+        else if (ch === ")" && parenDepth > 0) parenDepth -= 1;
+      }
+    }
+  }
+  for (const key of allowlist.keys()) {
+    if (!usedAllowlistKeys.has(key)) {
+      violations.push(`stale MUTABLE_INTERFACE_ALLOWLIST entry: ${key}`);
     }
   }
   return violations;
@@ -371,9 +403,11 @@ function auditReadonlyInterfaces(srcRoot: string): string[] {
 function auditArchitecture({
   srcRoot,
   actionScriptsRoot,
+  mutableInterfaceAllowlist = MUTABLE_INTERFACE_ALLOWLIST,
 }: {
   readonly srcRoot: string;
   readonly actionScriptsRoot: string;
+  readonly mutableInterfaceAllowlist?: ReadonlyMap<string, string>;
 }): ArchitectureAuditReport {
   const sharedRoot = path.join(srcRoot, "shared");
   const capsRoot = path.join(srcRoot, "capabilities");
@@ -384,7 +418,7 @@ function auditArchitecture({
     circularChains: auditCircularImports(srcRoot, sharedRoot),
     hygieneViolations: auditCodeHygiene(srcRoot, actionScriptsRoot),
     capabilityViolations: auditCapabilities(capsRoot),
-    mutableInterfaceViolations: auditReadonlyInterfaces(srcRoot),
+    mutableInterfaceViolations: auditReadonlyInterfaces(srcRoot, mutableInterfaceAllowlist),
   };
 }
 
@@ -446,6 +480,7 @@ test("capabilities cannot import each other by path, by package name or from a c
   const { boundaryViolations } = auditArchitecture({
     srcRoot: path.join(packageRoot, "src"),
     actionScriptsRoot: path.join(packageRoot, "scripts"),
+    mutableInterfaceAllowlist: new Map(),
   });
   const sibling = (file: string, spec: string) =>
     `capabilities/alpha/${file} imported sibling capability beta (${spec}); move shared logic to #shared/* or a cross-capability test to test/`;
@@ -455,6 +490,46 @@ test("capabilities cannot import each other by path, by package name or from a c
     sibling("index.ts", "../beta/index.ts"),
     sibling("index.ts", "@example/core/checks"),
     "capabilities/alpha/index.ts imported root barrel @example/core",
+  ]);
+});
+
+test("readonly interface audit catches non-allowlisted mutable fields in shared/agent-execution/ and ignores multi-line method params", (t) => {
+  const packageRoot = mkdtempSync(path.join(tmpdir(), "arch-readonly-"));
+  t.after(() => rmSync(packageRoot, { recursive: true, force: true }));
+  const write = (relative: string, text: string) => {
+    const file = path.join(packageRoot, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  write(
+    "src/shared/agent-execution/sample.ts",
+    [
+      "export interface AllowedBag {",
+      "  count: number;",
+      "}",
+      "export interface DisallowedMutable {",
+      "  leakedMutable: string;",
+      "}",
+      "export interface ReadonlyDriver {",
+      "  readonly id: string;",
+      "  transform(",
+      "    rawInput: unknown,",
+      "    schema: Readonly<Record<string, unknown>>,",
+      "  ): unknown;",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const violations = auditReadonlyInterfaces(
+    path.join(packageRoot, "src"),
+    new Map([
+      ["shared/agent-execution/sample.ts#AllowedBag", "Intentional mutable bag"],
+      ["shared/agent-execution/missing.ts#StaleBag", "Should be flagged stale"],
+    ]),
+  );
+  assert.deepEqual(violations, [
+    "shared/agent-execution/sample.ts:5: leakedMutable: string;",
+    "stale MUTABLE_INTERFACE_ALLOWLIST entry: shared/agent-execution/missing.ts#StaleBag",
   ]);
 });
 

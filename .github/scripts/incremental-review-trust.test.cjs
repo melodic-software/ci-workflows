@@ -158,8 +158,11 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",
@@ -453,8 +456,11 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
   const { hasReviewWorkflowOfBase, resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",

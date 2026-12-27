@@ -3,6 +3,7 @@ export {
   type FormatGithubOutputOptions,
   formatGithubOutputEntry,
   formatGithubOutputs,
+  type WriteGithubOutputsOptions,
   writeGithubOutputs,
 } from "./github-output.ts";
 export { appendJsonlRecord, readJsonlRecords } from "./jsonl-io.ts";

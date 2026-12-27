@@ -87,7 +87,7 @@ function handlePrepareArchitectureContext(ctx: CommandExecutionContext): Command
     : undefined;
   const telemetryHotspots = extractTelemetryHotspots(rawTelemetry);
 
-  const partInfo = resolvePartitionSummary(
+  const partitionSummary = resolvePartitionSummary(
     typeof payload.partition === "string" ? payload.partition : "",
   );
   const maxOpenIssues = stageCfg?.maxOpenIssues ?? 10;
@@ -97,7 +97,7 @@ function handlePrepareArchitectureContext(ctx: CommandExecutionContext): Command
   const contextDoc = {
     schemaVersion: 1,
     stage: "architecture-scanning",
-    partition: partInfo.label,
+    partition: partitionSummary.label,
     repository: typeof payload.repository === "string" ? payload.repository : undefined,
     headSha: typeof payload.headSha === "string" ? payload.headSha : undefined,
     config: {
@@ -119,7 +119,7 @@ function handlePrepareArchitectureContext(ctx: CommandExecutionContext): Command
     outputs: {
       "telemetry-available": String(telemetryHotspots.available),
       "hotspot-count": String(telemetryHotspots.hotspots.length),
-      "partition-count": String(partInfo.partitionCount),
+      "partition-count": String(partitionSummary.partitionCount),
       "max-open-issues": String(maxOpenIssues),
       "max-proposals-per-run": String(maxProposalsPerRun),
       "labels-json": JSON.stringify(labels),

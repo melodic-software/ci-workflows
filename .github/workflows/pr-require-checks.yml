@@ -157,7 +157,7 @@ jobs:
               .github/actions/**/action.yml
               .github/scripts/caller-breaks.cjs
               .github/scripts/check-workflow-call-surface.cjs
-              .github/scripts/load-standards-engine.cjs
+              .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
               .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
@@ -168,7 +168,7 @@ jobs:
               .github/workflows/_pr-test-contracts.yml
               .github/scripts/caller-breaks.cjs
               .github/scripts/check-caller-settings.ts
-              .github/scripts/load-standards-engine.cjs
+              .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
               .github/scripts/workflow-yaml.cjs
               packages/automation-core/**
@@ -192,7 +192,7 @@ jobs:
             repin-actions-lock:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
-              .github/scripts/load-standards-engine.cjs
+              .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
               .github/scripts/workflow-yaml.cjs
               .github/workflows/_pr-test-contracts.yml

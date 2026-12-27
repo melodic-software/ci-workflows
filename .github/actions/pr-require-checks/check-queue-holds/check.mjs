@@ -1,6 +1,8 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import {
   queryPullRequestState,
@@ -424,11 +426,6 @@ function createGhClient() {
   };
 }
 
-function writeOutputs(outputPath, checkedPrs, held) {
-  if (!outputPath) return;
-  appendFileSync(outputPath, `checked-prs=${checkedPrs}\nheld=${held ? "true" : "false"}\n`);
-}
-
 export function main(env = process.env, gh = createGhClient()) {
   const outputPath = env.GITHUB_OUTPUT ?? "";
   try {
@@ -440,7 +437,7 @@ export function main(env = process.env, gh = createGhClient()) {
       options,
     });
     const prList = result.checkedPrs.join(",");
-    writeOutputs(outputPath, prList, result.held);
+    writeGithubOutputs({ "checked-prs": prList, held: result.held ? "true" : "false" }, outputPath);
     if (result.held) {
       for (const finding of result.findings) {
         process.stderr.write(`::error::${finding}\n`);
@@ -454,7 +451,7 @@ export function main(env = process.env, gh = createGhClient()) {
     );
     return 0;
   } catch (err) {
-    writeOutputs(outputPath, "", true);
+    writeGithubOutputs({ "checked-prs": "", held: "true" }, outputPath);
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(`::error::${msg}\n`);
     return 1;

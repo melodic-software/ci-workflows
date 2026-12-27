@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { PartitionReviewData } from "../src/capabilities/pull-request-review/index.ts";
+import type { PartitionReviewPayload } from "../src/capabilities/pull-request-review/index.ts";
 import { findingsCountOf, HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
@@ -16,7 +16,7 @@ function reduceLane(
   lane: ReviewLane,
   anyFindings: boolean | null,
   unresolvedFindings: boolean | null,
-  ownReview?: PartitionReviewData,
+  ownReview?: PartitionReviewPayload,
 ) {
   const verdicts = ownReview ? { p01: { data: ownReview } } : {};
   const review = {

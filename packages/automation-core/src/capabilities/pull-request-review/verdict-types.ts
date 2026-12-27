@@ -36,7 +36,7 @@ export interface ReviewFindingRecord {
   readonly suggestion?: unknown;
 }
 
-export interface PartitionReviewData {
+export interface PartitionReviewPayload {
   readonly head_sha?: unknown;
   readonly coverage_mode?: unknown;
   readonly files_reviewed?: readonly unknown[];
@@ -47,7 +47,7 @@ export interface PartitionReviewData {
 
 export interface PartitionVerdictEntry {
   readonly leg?: string | undefined;
-  readonly data?: PartitionReviewData | null | undefined;
+  readonly data?: PartitionReviewPayload | null | undefined;
 }
 
 export interface PartitionContract {
@@ -82,7 +82,7 @@ export interface SpecArtifactCriterion {
   readonly evidence?: unknown;
 }
 
-export interface SpecArtifactData {
+export interface SpecArtifactPayload {
   readonly head_sha?: unknown;
   readonly verdict?: unknown;
   readonly criteria_checked?: readonly SpecArtifactCriterion[];
@@ -137,7 +137,7 @@ export interface ReducePrPipelineVerdictsParams {
     | Readonly<Record<string, PartitionVerdictEntry | null>>
     | undefined;
   readonly specResult?: string | undefined;
-  readonly specArtifactData?: SpecArtifactData | null | undefined;
+  readonly specArtifactData?: SpecArtifactPayload | null | undefined;
   readonly dependabotTier?: string | undefined;
   readonly dependabotCommitsVerified?: boolean | undefined;
   readonly codexFallback?: CodexFallbackInput | undefined;

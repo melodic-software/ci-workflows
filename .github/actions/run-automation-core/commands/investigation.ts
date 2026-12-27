@@ -13,7 +13,7 @@ import {
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload, toNonEmptyStrings, writeRequestedOutputFile } from "./payload.ts";
-import { readWorkItemId } from "./triage-helpers.ts";
+import { readWorkItemId } from "./triage-context.ts";
 
 function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
   if (!Array.isArray(raw)) return [];

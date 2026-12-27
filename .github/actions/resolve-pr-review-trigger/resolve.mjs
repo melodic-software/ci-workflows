@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { DEPENDABOT_USER_ID, DEPENDABOT_USER_LOGIN } from "#automation-core/code-hosting";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
 import { resolveDependabotReview } from "./dependabot-review.mjs";
@@ -320,14 +321,8 @@ async function fetchPullRequest({ request, repository, prNumber }) {
   }
 }
 
-function writeOutputs(values, outputFile) {
-  if (!outputFile) return;
-  const lines = Object.entries(values).map(([key, value]) => `${key}=${String(value ?? "")}`);
-  appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
-}
-
 function writeStopOutputs(reason, outputFile) {
-  writeOutputs(
+  writeGithubOutputs(
     {
       proceed: "false",
       reason,
@@ -424,7 +419,7 @@ export async function main(env = process.env) {
     return;
   }
 
-  writeOutputs(
+  writeGithubOutputs(
     {
       proceed: "true",
       reason: finalDecision.reason,

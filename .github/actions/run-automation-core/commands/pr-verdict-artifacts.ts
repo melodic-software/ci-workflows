@@ -5,10 +5,10 @@ import {
   CODEX_ELIGIBLE_FAILURE_CLASSES,
   evaluateSemanticClassifierGate,
   type JudgedStageKey,
-  type PartitionReviewData,
+  type PartitionReviewPayload,
   type PartitionVerdictEntry,
   type SemanticClassifierOutcome,
-  type SpecArtifactData,
+  type SpecArtifactPayload,
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
 } from "#automation-core";
@@ -189,7 +189,7 @@ export interface LoadedPrVerdictArtifacts {
   readonly securityVerdictsByPartition: Record<string, PartitionVerdictEntry | null>;
   readonly codePartitionFailureClasses: Record<string, string | null>;
   readonly securityPartitionFailureClasses: Record<string, string | null>;
-  readonly specArtifactData: SpecArtifactData | null;
+  readonly specArtifactData: SpecArtifactPayload | null;
   readonly classifierArtifactData?: unknown;
   readonly judgeProvenanceByStage?:
     | Partial<Record<JudgedStageKey, StickyJudgeProvenance>>
@@ -215,7 +215,7 @@ export function loadPrVerdictArtifacts(params: {
     const failureClasses: Record<string, string | null> = {};
     for (const part of partitions) {
       const escapedId = escapeRegex(part.id);
-      const picked = readWinningStructuredOutput<PartitionReviewData>(
+      const picked = readWinningStructuredOutput<PartitionReviewPayload>(
         outputFiles,
         outputsDir,
         maxAttempt,
@@ -253,7 +253,7 @@ export function loadPrVerdictArtifacts(params: {
   const code = loadPartitionStage("code-review");
   const security = loadPartitionStage("security-review");
 
-  const specPicked = readWinningStructuredOutput<SpecArtifactData>(
+  const specPicked = readWinningStructuredOutput<SpecArtifactPayload>(
     outputFiles,
     outputsDir,
     maxAttempt,

@@ -25,11 +25,15 @@ import {
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
+import {
+  classifyBaseCallers,
+  classifyCallerWorkflow,
+  DEFAULT_WORKFLOWS_REPOSITORY,
+  LOCAL_CALLER_TRUST_PATHS,
+  resolveWorkflowsRepository,
+} from "./automation-pr-review-caller.mjs";
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
-import workflowYaml from "./workflow-yaml.cjs";
-
-const { parseWorkflow } = workflowYaml;
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
@@ -176,49 +180,6 @@ function ensureCommit(git, sha) {
 }
 
 const isHandStarted = (run) => run.event === "workflow_dispatch";
-const REMOTE_TRUSTED_WORKFLOW_RE =
-  /^melodic-software\/ci-workflows\/\.github\/workflows\/[^\s@]+@[^\s]+$/u;
-const LOCAL_GITHUB_WORKFLOW_RE = /^(?:\.\/|\$\/)\.github\/workflows\/[^\s@]+$/u;
-const LOCAL_CALLER_TRUST_PATHS = [
-  ".github",
-  "packages",
-  "vendor",
-  "schemas",
-  "package.json",
-  "package-lock.json",
-  ".node-version",
-  ".npmrc",
-];
-const CALLER_RANK = { remote: 0, "local-github": 1, unsafe: 2 };
-
-function classifyCallerJob(job) {
-  if (!job || typeof job !== "object" || Array.isArray(job)) return "unsafe";
-  if (job.steps !== undefined || typeof job.uses !== "string") return "unsafe";
-  const ref = job.uses.trim();
-  if (REMOTE_TRUSTED_WORKFLOW_RE.test(ref)) return "remote";
-  if (LOCAL_GITHUB_WORKFLOW_RE.test(ref)) return "local-github";
-  return "unsafe";
-}
-
-function classifyCallerWorkflow(callerYaml) {
-  let doc;
-  try {
-    doc = parseWorkflow(callerYaml);
-  } catch {
-    return "unsafe";
-  }
-  const jobs = doc?.jobs;
-  if (!jobs || typeof jobs !== "object" || Array.isArray(jobs)) return "unsafe";
-  const entries = Object.values(jobs);
-  if (entries.length === 0) return "unsafe";
-  let worst = "remote";
-  for (const job of entries) {
-    const kind = classifyCallerJob(job);
-    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
-    if (worst === "unsafe") return "unsafe";
-  }
-  return worst;
-}
 const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
@@ -352,7 +313,16 @@ function hasNoRemoteBaseTag(git, baseRef) {
   return remote.status === 2;
 }
 
-function isTrustedDispatchRun({ cwd, gitEnv, git, run, mergeBase, baseSha, baseRef }) {
+function isTrustedDispatchRun({
+  cwd,
+  gitEnv,
+  git,
+  run,
+  mergeBase,
+  baseSha,
+  baseRef,
+  workflowsRepository,
+}) {
   if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
   if (!hasNoRemoteBaseTag(git, baseRef)) return false;
   ensureCommit(git, baseSha);
@@ -366,27 +336,31 @@ function isTrustedDispatchRun({ cwd, gitEnv, git, run, mergeBase, baseSha, baseR
     (baseTipTree.status === 0 && dispatchTree.stdout === baseTipTree.stdout);
   if (!matchesBaseCaller) return false;
   const caller = readReviewCallerAt(git, run.head_sha);
-  return caller !== null && classifyCallerWorkflow(caller) !== "unsafe";
+  return caller !== null && classifyCallerWorkflow(caller, workflowsRepository) !== "unsafe";
 }
 
-function classifyBaseCallers(git, mergeBase, baseSha) {
-  const commitsToInspect = baseSha === mergeBase ? [mergeBase] : [mergeBase, baseSha];
-  let worst = "remote";
-  for (const commit of commitsToInspect) {
-    const caller = readReviewCallerAt(git, commit);
-    if (caller === null) return "unsafe";
-    const kind = classifyCallerWorkflow(caller);
-    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
-    if (worst === "unsafe") return "unsafe";
-  }
-  return worst;
-}
-
-export function hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, baseRef = "" }) {
+export function hasReviewWorkflowOfBase({
+  cwd,
+  gitEnv,
+  run,
+  mergeBase,
+  baseSha,
+  baseRef = "",
+  workflowsRepository = DEFAULT_WORKFLOWS_REPOSITORY,
+}) {
   if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
   if (isHandStarted(run)) {
-    return isTrustedDispatchRun({ cwd, gitEnv, git, run, mergeBase, baseSha, baseRef });
+    return isTrustedDispatchRun({
+      cwd,
+      gitEnv,
+      git,
+      run,
+      mergeBase,
+      baseSha,
+      baseRef,
+      workflowsRepository,
+    });
   }
   ensureCommit(git, run.head_sha);
   ensureCommit(git, mergeBase);
@@ -396,7 +370,12 @@ export function hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, 
   if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout || !base.stdout.trim()) {
     return false;
   }
-  const worst = classifyBaseCallers(git, mergeBase, baseSha);
+  const worst = classifyBaseCallers(
+    (commit) => readReviewCallerAt(git, commit),
+    mergeBase,
+    baseSha,
+    workflowsRepository,
+  );
   if (worst === "unsafe") return false;
   if (worst === "remote") return true;
   const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
@@ -551,11 +530,22 @@ async function tryAcceptCandidateRun(run, params) {
     baseSha,
     mergeBase,
     policyDigest,
+    workflowsRepository,
     cwd,
     gitEnv,
     core,
   } = params;
-  if (!hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, baseRef })) {
+  if (
+    !hasReviewWorkflowOfBase({
+      cwd,
+      gitEnv,
+      run,
+      mergeBase,
+      baseSha,
+      baseRef,
+      workflowsRepository,
+    })
+  ) {
     core.info?.(
       `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the dispatch commit is not on ${baseRef}, or the caller could not be read`,
     );
@@ -577,6 +567,7 @@ async function tryAcceptCandidateRun(run, params) {
     repository,
     prNumber,
     baseRef,
+    workflowsRepository,
     run,
     checkRuns: checksRes?.data?.check_runs || [],
     artifacts: artifactsRes?.data?.artifacts || [],
@@ -618,6 +609,7 @@ async function listCandidateRuns({
   headRef,
   baseRef,
   currentRunId,
+  workflowsRepository,
 }) {
   const selectMatching = (res, expectedHandStarted) =>
     (res?.data?.workflow_runs || [])
@@ -627,7 +619,7 @@ async function listCandidateRuns({
           Number(run.id) !== currentRunId &&
           isHandStarted(run) === expectedHandStarted &&
           runMatchesExpectedBranch(run, headRef, baseRef) &&
-          isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
+          isPriorReviewRunCandidate(run, repository, prNumber, baseRef, { workflowsRepository }),
       )
       .sort((a, b) => Number(b.id) - Number(a.id))
       .slice(0, MAX_CANDIDATE_RUNS);
@@ -660,7 +652,17 @@ async function listCandidateRuns({
 }
 
 async function loadVerifiedPriorState(params) {
-  const { github, repo, repository, prNumber, headRef, currentRunId, baseRef, core } = params;
+  const {
+    github,
+    repo,
+    repository,
+    prNumber,
+    headRef,
+    currentRunId,
+    baseRef,
+    workflowsRepository,
+    core,
+  } = params;
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
     return null;
   }
@@ -682,6 +684,7 @@ async function loadVerifiedPriorState(params) {
     headRef: baseCheck.headRef,
     baseRef,
     currentRunId,
+    workflowsRepository,
   });
 
   for (const run of candidates) {
@@ -908,6 +911,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
       baseSha: inputs.baseSha,
       mergeBase: inputs.mergeBase,
       policyDigest: inputs.policyDigest,
+      workflowsRepository: resolveWorkflowsRepository(env),
       cwd,
       gitEnv,
       core,

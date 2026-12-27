@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const checkRunnerRolesScript = require("./check-runner-roles.cjs");
-const { loadStandardsEngine, loadStandardsEngineFromRoot } = require("./load-standards-engine.cjs");
+const { loadStandardsModule, loadStandardsModuleFromRoot } = require("./load-standards-module.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const verifyActionsLockScript = require("./verify-actions-lock.cjs");
 
@@ -180,7 +180,7 @@ test("explicit standards-root without an engine is not hijacked by ambient STAND
   });
 
   assert.equal(
-    loadStandardsEngine(
+    loadStandardsModule(
       {
         "INPUT_STANDARDS-ROOT": explicitWithoutEngine,
         STANDARDS_DIR: ambientWithEngine,
@@ -189,13 +189,13 @@ test("explicit standards-root without an engine is not hijacked by ambient STAND
     ),
     null,
   );
-  assert.equal(loadStandardsEngineFromRoot("", RUNNER_ROLES_ENGINE), null);
+  assert.equal(loadStandardsModuleFromRoot("", RUNNER_ROLES_ENGINE), null);
 
   const cacheDirWithoutEngine = makeFixture("standards-cache-root-", {
     "deadbeef/README.md": "nested checkout\n",
   });
   assert.equal(
-    loadStandardsEngine({ STANDARDS_DIR: cacheDirWithoutEngine }, ACTIONS_LOCK_ENGINE),
+    loadStandardsModule({ STANDARDS_DIR: cacheDirWithoutEngine }, ACTIONS_LOCK_ENGINE),
     null,
   );
 });

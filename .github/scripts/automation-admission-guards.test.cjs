@@ -11,13 +11,13 @@ const {
   readyIssue,
   repoContext,
   silentCore,
-} = require("./automation-wave1b-fixtures.cjs");
+} = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 test("admission honors size:large, max-turns, exhausted attempts, cooldown, and explicit dep states", async () => {
   const admissionOps = await import("./automation-admission-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-admit-filters-");
+  const tmpDir = makeTemporaryDirectory("admit-filters-");
 
   const queuePayloadFile = path.join(tmpDir, "queue-filters.json");
   const infos = [];
@@ -121,7 +121,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
 test("publishSimplifyResult and publishTidyResult skip write APIs cleanly when OIDC broker write token is absent", async () => {
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-brokerless-");
+  const tmpDir = makeTemporaryDirectory("admit-brokerless-");
   const checkpointFile = path.join(tmpDir, "checkpoint.json");
   const wmFile = path.join(tmpDir, "wm.json");
   let writeApiCalled = false;
@@ -186,7 +186,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-private-brokerless-");
+  const tmpDir = makeTemporaryDirectory("admit-private-brokerless-");
 
   const repo = { owner: "melodic-software", repo: "private-repo" };
   let pullsCalled = false;
@@ -266,7 +266,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
 
 test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count cadence while bounding file lookups", async () => {
   const simplifyRun = await import("./automation-simplify-run.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-simplify-paginated-");
+  const tmpDir = makeTemporaryDirectory("simplify-paginated-");
   const contextFile = path.join(tmpDir, "simplify-context.json");
   const planFile = path.join(tmpDir, "simplify-plan.json");
 
