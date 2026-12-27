@@ -61,6 +61,12 @@ outputs:
   provider-credential-env:
     description: Canonical credential environment variable name for the resolved provider.
     value: ${{ steps.run.outputs.provider-credential-env }}
+  provider-fallback-applied:
+    description: "`true` when resolve-adapter fell back from an unconfigured non-Claude provider to claude-code."
+    value: ${{ steps.run.outputs.provider-fallback-applied }}
+  fallback-from-provider:
+    description: Original configured provider before fail-soft fallback to anthropic, or empty.
+    value: ${{ steps.run.outputs.fallback-from-provider }}
   model:
     description: Resolved model identifier for the stage.
     value: ${{ steps.run.outputs.model }}

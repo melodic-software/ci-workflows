@@ -36,7 +36,7 @@ import {
   underReadBlockedRoot,
 } from "./runner-root.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
-import { CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
+import { applyClaudeToolProfile, CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
@@ -225,10 +225,12 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const { invocation } = input;
+    const invocation = applyClaudeToolProfile(input.invocation);
+    const effectiveInput: PrepareHarnessInput =
+      invocation === input.invocation ? input : { ...input, invocation };
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
-    assertRestrictedToolsLoaded(input);
+    assertRestrictedToolsLoaded(effectiveInput);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
     if (invocation.blockOutsideReads && sandboxEnabled) {
@@ -334,7 +336,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         input.jsonSchema === undefined
           ? undefined
           : JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema));
-      pushOptionalClaudeFlags(args, input, schemaJsonText);
+      pushOptionalClaudeFlags(args, effectiveInput, schemaJsonText);
 
       const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
       const stdinText = input.promptText + limitsNotice;

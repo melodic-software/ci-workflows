@@ -186,6 +186,7 @@ function lacksOnlyItsApiKey(params: {
     !isBlank(params.env.CLAUDE_CODE_OAUTH_TOKEN) ||
     (roleSubToken !== undefined && !isBlank(params.env[roleSubToken]));
   return (
+    params.providerId === "anthropic" &&
     mapCredentialKindToAuthMode(params.credentialKind) === "metered-api-key" &&
     isBlank(params.explicitEnvVar) &&
     isBlank(params.explicitSecretName) &&

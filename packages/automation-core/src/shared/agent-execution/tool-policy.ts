@@ -4,11 +4,29 @@ import {
   CANONICAL_TOOL_PERMISSIONS,
   type CanonicalToolPermission,
   SecurityGuardError,
+  type ToolProfile,
 } from "#shared/kernel/index.ts";
 
 export { CANONICAL_TOOL_PERMISSIONS };
 
 export type HarnessToolMap = Readonly<Partial<Record<CanonicalToolPermission, readonly string[]>>>;
+
+export interface ToolProfileCapabilities {
+  readonly allow: readonly CanonicalToolPermission[];
+  readonly deny: readonly CanonicalToolPermission[];
+}
+
+export const TOOL_PROFILE_CAPABILITIES: Readonly<Record<ToolProfile, ToolProfileCapabilities>> =
+  Object.freeze({
+    "readonly-inspect": Object.freeze({
+      allow: Object.freeze(["read", "search"] as const),
+      deny: Object.freeze(["edit", "write", "shell", "web"] as const),
+    }),
+    "workspace-edit": Object.freeze({
+      allow: Object.freeze(["read", "search", "edit", "write", "shell"] as const),
+      deny: Object.freeze(["web"] as const),
+    }),
+  });
 
 const CANONICAL_SET = new Set<string>(CANONICAL_TOOL_PERMISSIONS);
 const CANONICAL_MUTATING_TOOLS: readonly string[] = Object.freeze(["edit", "write"]);
@@ -57,6 +75,12 @@ export function assertAllowedEffectsMatchedForTools(
   const hasWriteEffect = allowedEffects.some((effect) => effect !== "read-only");
   if (hasWriteEffect) {
     return;
+  }
+  if (invocation.toolProfile === "workspace-edit") {
+    throw new SecurityGuardError(
+      "READ_ONLY_CAPABILITY_VIOLATION",
+      'toolProfile "workspace-edit" is forbidden when allowedEffects are read-only',
+    );
   }
   const mutatingTools = new Set<string>(
     [...CANONICAL_MUTATING_TOOLS, ...extraMutatingTools]

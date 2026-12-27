@@ -8,6 +8,7 @@ import {
 import { getProviderMetadata } from "../provider-catalog.ts";
 import { claudeCodeDriver } from "./claude-code/driver.ts";
 import { codexDriver } from "./codex/driver.ts";
+import { geminiDriver } from "./gemini/driver.ts";
 import type { HarnessDriver } from "./types.ts";
 
 export interface HarnessRegistry {
@@ -20,6 +21,7 @@ export interface HarnessRegistry {
 export const HARNESS_DRIVERS: Readonly<Record<HarnessId, HarnessDriver>> = Object.freeze({
   "claude-code": claudeCodeDriver,
   codex: codexDriver,
+  gemini: geminiDriver,
 });
 
 export function createHarnessRegistry(

@@ -5,9 +5,16 @@ import { type AllowedEffect, isPlainObject, SecurityGuardError } from "#shared/k
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
-import { assertAllowedEffectsMatchedForTools, resolveToolsWithMap } from "../../tool-policy.ts";
-import { findRunnerInstallRoot } from "../claude-code/runner-root.ts";
-import { buildStageLimits } from "../driver-common.ts";
+import {
+  assertAllowedEffectsMatchedForTools,
+  resolveToolsWithMap,
+  TOOL_PROFILE_CAPABILITIES,
+} from "../../tool-policy.ts";
+import {
+  assertHostedRunnerOnly,
+  buildStageLimits,
+  WORKSPACE_WRITE_EFFECTS,
+} from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -22,11 +29,6 @@ const CODEX_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
   suppressTextMatchForAuthAndMaxTurns: false,
   preferProblemsWhenApiErrorPresent: false,
 });
-
-const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
-  "branch-push",
-  "pull-request-write",
-]);
 
 const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
@@ -57,28 +59,6 @@ function assertCodexModelCompatible(model: string): void {
     throw new SecurityGuardError(
       "MODEL_INCOMPATIBLE",
       `codex driver refuses non-OpenAI model "${model}"`,
-    );
-  }
-}
-
-function assertCodexHostReadBoundary(input: PrepareHarnessInput): void {
-  const hostEnv = input.baseEnv ?? process.env;
-  const runnerEnvironment = (hostEnv.RUNNER_ENVIRONMENT ?? "").trim();
-  if (runnerEnvironment === "github-hosted") {
-    return;
-  }
-  if (runnerEnvironment === "self-hosted") {
-    throw new SecurityGuardError(
-      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
-      "codex driver refuses self-hosted runners until sandboxed read-deny of runner registration files is supported",
-    );
-  }
-  const onActions = (hostEnv.GITHUB_ACTIONS ?? process.env.GITHUB_ACTIONS) === "true";
-  const runnerRoot = input.runnerInstallRoot ?? (onActions ? findRunnerInstallRoot() : undefined);
-  if (runnerRoot !== undefined && runnerRoot.trim() !== "") {
-    throw new SecurityGuardError(
-      "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
-      `codex driver refuses runner host (${runnerRoot}) until sandboxed read-deny of runner registration files is supported`,
     );
   }
 }
@@ -118,6 +98,9 @@ function resolveCodexSandboxMode(
       "BYPASS_PERMISSIONS_FORBIDDEN",
       "codex driver refuses bypassPermissions",
     );
+  }
+  if (invocation.toolProfile === "readonly-inspect") {
+    return "read-only";
   }
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));
   if (!allowsWorkspaceWrite || invocation.permissionMode === "read-only") {
@@ -233,7 +216,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     const stage = invocation.stage ?? "ad-hoc";
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects);
-    assertCodexHostReadBoundary(input);
+    assertHostedRunnerOnly("codex", input);
     assertCodexModelCompatible(invocation.model);
     assertCodexSupportedRestrictions(input);
     const sandboxMode = resolveCodexSandboxMode(invocation, allowedEffects);
@@ -241,12 +224,16 @@ export const codexDriver: HarnessDriver = Object.freeze({
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
 
     try {
+      const manifestAllowedTools =
+        invocation.toolProfile !== undefined && invocation.allowedTools.length === 0
+          ? TOOL_PROFILE_CAPABILITIES[invocation.toolProfile].allow
+          : invocation.allowedTools;
       const manifestSubset = buildHarnessManifestSubset({
         harness: "codex",
         stage,
         model: invocation.model,
         maxTurns: invocation.maxTurns,
-        allowedTools: invocation.allowedTools,
+        allowedTools: manifestAllowedTools,
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined,
         pluginDirs: invocation.pluginDirs,

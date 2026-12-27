@@ -213,3 +213,67 @@ for (const [name, setup] of REFUSED) {
     assert.deepEqual(notices, []);
   });
 }
+
+for (const [providerId, harness, model, availabilityVar] of [
+  ["openai", "codex", "gpt-5.4", "HAS_CODEX_CREDENTIAL"],
+  ["google", "gemini", "gemini-2.5-pro", "HAS_GEMINI_CREDENTIAL"],
+] as const) {
+  test(`fail-soft provider fallback switches ${providerId}/${harness} to claude-code when secret is unset and Claude subscription is present`, async () => {
+    const tmp = makeTemporaryDirectory(`provider-fallback-${harness}-`);
+    writeFileSync(
+      path.join(tmp, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        execution: {
+          harnesses: ["claude-code", harness],
+          stages: {
+            "ad-hoc": { harness, model },
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const { result: adapterRes, log: adapterLog } = await withEnv(
+      {
+        [availabilityVar]: "false",
+        HAS_CLAUDE_FALLBACK_CREDENTIAL: "true",
+      },
+      async () =>
+        captureStderr(async () =>
+          executeCommandAsync({
+            command: "resolve-adapter",
+            workspaceDir: tmp,
+            stage: "ad-hoc",
+          }),
+        ),
+    );
+    assert.equal(adapterRes.outputs.provider, "anthropic");
+    assert.equal(adapterRes.outputs.harness, "claude-code");
+    assert.equal(adapterRes.outputs["provider-fallback-applied"], "true");
+    assert.equal(adapterRes.outputs["fallback-from-provider"], providerId);
+    assert.match(adapterRes.outputs.model ?? "", /^(?:haiku|sonnet|opus|claude-)/u);
+    assert.match(adapterLog, new RegExp(`::notice::.*${providerId}.*claude-code`, "u"));
+
+    const { outputs, runs, notices } = await signIn({
+      credentialKind: "api-key",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+      payload: { providerId, harness, model },
+    });
+    assert.equal(outputs.outcome, "success");
+    assert.equal(outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]?.CLAUDE_CODE_OAUTH_TOKEN, TOKEN);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0] ?? "", new RegExp(`${providerId}.*claude-code`, "u"));
+
+    const noCreds = await signIn({
+      credentialKind: "api-key",
+      env: {},
+      payload: { providerId, harness, model },
+    });
+    assert.equal(noCreds.outputs.outcome, "failure");
+    assert.equal(noCreds.outputs["failure-class"], "auth");
+    assert.equal(noCreds.runs.length, 0);
+  });
+}

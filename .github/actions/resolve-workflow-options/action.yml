@@ -496,6 +496,9 @@ outputs:
   timeout-minutes:
     description: Resolved `timeout-minutes` option.
     value: ${{ steps.resolve.outputs.timeout-minutes }}
+  tool-profile:
+    description: Resolved `tool-profile` capability option (`readonly-inspect` or `workspace-edit`).
+    value: ${{ steps.resolve.outputs.tool-profile }}
   tools:
     description: Resolved `tools` option.
     value: ${{ steps.resolve.outputs.tools }}

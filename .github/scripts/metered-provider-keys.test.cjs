@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -105,9 +106,50 @@ test("only the step that installs the CLI reads the Claude API key without the s
   );
 });
 
-test("the agent step gets no key of another provider", () => {
+test("the agent step scopes each provider secret to its own provider and gates metered keys on METERED_API_KEYS_ENABLED", () => {
   const { env } = Object.values(jobsOf("_execute-agent.yml"))
     .flatMap(({ steps }) => steps ?? [])
     .find(({ id }) => id === "adapter");
-  assert.doesNotMatch(JSON.stringify(env), /OPENAI_API_KEY|GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u);
+  assert.doesNotMatch(JSON.stringify(env), /CUSTOM_AGENT_TOKEN/u);
+  const secrets = {
+    CODEX_AUTH_JSON: "codex-auth-val",
+    OPENAI_API_KEY: "openai-key-val",
+    GEMINI_API_KEY: "gemini-key-val",
+  };
+  const evalEnv = (provider, metered) =>
+    Object.fromEntries(
+      ["CODEX_AUTH_JSON", "OPENAI_API_KEY", "GEMINI_API_KEY"].map((key) => [
+        key,
+        evaluate(env[key], {
+          secrets,
+          vars: { METERED_API_KEYS_ENABLED: metered },
+          steps: { prepare: { outputs: { provider } } },
+        }),
+      ]),
+    );
+  assert.deepEqual(evalEnv("anthropic", "true"), {
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "false"), {
+    CODEX_AUTH_JSON: "codex-auth-val",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "true"), {
+    CODEX_AUTH_JSON: "codex-auth-val",
+    OPENAI_API_KEY: "openai-key-val",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("google", "false"), {
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("google", "true"), {
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "gemini-key-val",
+  });
 });

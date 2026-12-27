@@ -432,7 +432,7 @@
     },
     "harnessId": {
       "type": "string",
-      "enum": ["claude-code", "codex"]
+      "enum": ["claude-code", "codex", "gemini"]
     },
     "runnerLabel": {
       "type": "string",

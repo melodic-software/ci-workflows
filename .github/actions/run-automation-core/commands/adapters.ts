@@ -24,7 +24,6 @@ import {
   SecurityGuardError,
 } from "#automation-core/types";
 
-import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   type AdapterResultFields,
   formatAdapterResult,
@@ -40,6 +39,11 @@ import {
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
+import {
+  buildResolvedAdapterResult,
+  loadCredentialWithProviderFallback,
+  parseToolProfile,
+} from "./provider-fallback.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import { assertTrustedRunBinary, pluginDirsForRun } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
@@ -93,21 +97,12 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     );
   }
 
-  const resolved = {
-    providerId: meta.id,
+  return buildResolvedAdapterResult({
+    meta,
     harness,
-    credentialEnvVar: meta.defaultEnvVar,
-  };
-
-  return {
-    outputs: {
-      "result-json": JSON.stringify(resolved),
-      provider: String(resolved.providerId),
-      harness: String(resolved.harness),
-      "provider-credential-env": String(resolved.credentialEnvVar),
-    },
-    summaryMarkdown: "",
-  };
+    allowedHarnesses: config.execution.harnesses,
+    env: process.env,
+  });
 }
 
 type InvokePayload = Readonly<Record<string, unknown>>;
@@ -159,20 +154,29 @@ function readInvocation(
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
+    readonly fallbackApplied?: boolean | undefined;
   },
 ): AgentInvocation {
+  const toolProfile = parseToolProfile(payload.toolProfile);
+  const isAdHocFallback =
+    (Boolean(resolved.fallbackApplied) || isTrueFlag(payload.providerFallbackApplied)) &&
+    (resolved.stage === "ad-hoc" || resolved.stage === "ad-hoc-draft");
   return {
     ...resolved,
     promptPath: String(payload.promptPath ?? ""),
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
-    tools: nonEmptyList(toStringArray(payload.tools)),
-    allowedTools: toStringArray(payload.allowedTools),
-    disallowedTools: nonEmptyList(toStringArray(payload.disallowedTools)),
+    tools: toolProfile === undefined ? nonEmptyList(toStringArray(payload.tools)) : undefined,
+    allowedTools: toolProfile === undefined ? toStringArray(payload.allowedTools) : [],
+    disallowedTools:
+      toolProfile === undefined ? nonEmptyList(toStringArray(payload.disallowedTools)) : undefined,
+    toolProfile,
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
-    blockOutsideReads: parseStrictBoolean(payload.blockOutsideReads, "blockOutsideReads") ?? false,
+    blockOutsideReads:
+      (parseStrictBoolean(payload.blockOutsideReads, "blockOutsideReads") ?? false) ||
+      isAdHocFallback,
     extraEnv: parseExtraEnv(payload.extraEnv),
     strictIsolation:
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
@@ -310,33 +314,38 @@ function adapterResultJson(
 
 async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<CommandResult> {
   const payload = readInvokePayload(ctx);
-  const provider = getProviderMetadata(String(payload.providerId ?? "claude"));
-  const driver = getHarnessDriver(readTrimmedString(payload.harness) || provider.id);
+  const requestedProvider = getProviderMetadata(String(payload.providerId ?? "claude"));
+  const requestedDriver = getHarnessDriver(
+    readTrimmedString(payload.harness) || requestedProvider.id,
+  );
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   assertTrustedRunBinary(ctx, payload, workingDir);
 
-  const model = readTrimmedString(payload.model);
-  const loaded = await loadAdapterCredential({
-    providerId: provider.id,
-    credentialKind: payload.credentialKind,
-    role: payload.role,
-    explicitEnvVar: payload.credentialEnvVar,
-    explicitSecretName: payload.secretName,
-    model,
+  const resolvedAuth = await loadCredentialWithProviderFallback({
+    provider: requestedProvider,
+    driver: requestedDriver,
+    payload,
+    model: readTrimmedString(payload.model),
     env: process.env,
   });
-  if (!loaded.ok) {
-    return loaded.failureResult;
+  if (!resolvedAuth.ok) {
+    return resolvedAuth.failureResult;
   }
+  const { provider, driver, credential, secretName, model, fallbackApplied } = resolvedAuth;
 
   const stage = readStageName(ctx, payload);
-  const { credential } = loaded;
   const report = await createExecutionPipeline().run(
     readPipelineInput(ctx, payload, {
       harness: driver.id,
       provider: provider.id,
       stage,
-      invocation: readInvocation(ctx, payload, { workingDir, stage, model, credential }),
+      invocation: readInvocation(ctx, payload, {
+        workingDir,
+        stage,
+        model,
+        credential,
+        fallbackApplied,
+      }),
     }),
   );
 
@@ -367,7 +376,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     resetsAt: outcome.resetsAt ?? "",
     turnsUsed: outcome.turnsUsed,
     modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
-    credential: loaded.secretName,
+    credential: secretName,
     transcriptFile: outcome.transcriptPath,
     transcriptJsonFile: outcome.transcriptJsonPath,
     otelFile: outcome.otelFile,
