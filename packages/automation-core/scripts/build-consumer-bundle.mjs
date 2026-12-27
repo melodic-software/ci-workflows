@@ -253,6 +253,26 @@ export function syncConsumerTargets(targets, contracts) {
   }
 }
 
+function diffManifestMetadata(actual, expected) {
+  if (!actual || !expected) return [];
+  const errors = [];
+  for (const field of ["version", "sourceRepository"]) {
+    if (actual[field] !== expected[field]) {
+      errors.push(
+        `manifest.json ${field} drift: local=${JSON.stringify(actual[field])} upstream=${JSON.stringify(expected[field])}`,
+      );
+    }
+  }
+  for (const field of ["exports", "sourcePaths"]) {
+    if (JSON.stringify(actual[field]) !== JSON.stringify(expected[field])) {
+      errors.push(
+        `manifest.json ${field} drift: local=${JSON.stringify(actual[field])} upstream=${JSON.stringify(expected[field])}`,
+      );
+    }
+  }
+  return errors;
+}
+
 export function checkConsumerTargets(
   targets,
   contracts,
@@ -266,6 +286,7 @@ export function checkConsumerTargets(
         checkPurity,
       });
       errors.push(...manifestResult.errors);
+      errors.push(...diffManifestMetadata(manifestResult.manifest, contracts.manifest));
     }
     const ignoreNames = expectManifest ? new Set(["manifest.json"]) : new Set();
     for (const err of diffDirectory(targets.resolverDir, contracts.modules, {

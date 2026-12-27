@@ -29,6 +29,16 @@ on:
         description: Check for drift without opening or updating a pull request (applies in `sync` mode).
         type: boolean
         default: false
+    outputs:
+      drifted:
+        description: "`true` when vendored contracts differed from upstream."
+        value: ${{ jobs.sync.outputs.drifted }}
+      source-commit:
+        description: Upstream 40-char `ci-workflows` commit SHA checked or synced.
+        value: ${{ jobs.sync.outputs.source-commit }}
+      short-commit:
+        description: 12-char short prefix of `source-commit`.
+        value: ${{ jobs.sync.outputs.short-commit }}
     secrets:
       MELODIC_PRIVATE_KEY:
         description: Private key of the melodic-ai App (required only when `mode=sync` and `dry-run=false`).
@@ -54,7 +64,8 @@ jobs:
         if: ${{ inputs.mode == 'sync' && !inputs.dry-run }}
         env:
           DISPATCH_REF: ${{ github.ref }}
-        run: '[ "$DISPATCH_REF" = "refs/heads/main" ] || { echo "::error::maintenance-sync-config-resolver may publish only from refs/heads/main; got $DISPATCH_REF."; exit 1; }'
+          UPSTREAM_REF: ${{ inputs.ref }}
+        run: '[ "$DISPATCH_REF" = "refs/heads/main" ] && [ "$UPSTREAM_REF" = "main" ] || { echo "::error::maintenance-sync-config-resolver may publish only from refs/heads/main with upstream ref=main (got ref=$DISPATCH_REF, upstream=$UPSTREAM_REF)."; exit 1; }'
 
       - name: Check out target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

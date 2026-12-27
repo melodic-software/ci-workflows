@@ -29,15 +29,27 @@ function validateRelativeTarget(value, label) {
   if (typeof value !== "string") {
     throw new Error(`${label} must be a string`);
   }
-  const normalized = normalize(value).replaceAll("\\", "/");
+  const normalized = normalize(value).replaceAll("\\", "/").replace(/\/+$/u, "");
+  const firstSegment = normalized.split("/")[0];
   if (
     isAbsolute(value) ||
     value.startsWith("/") ||
+    normalized === "" ||
+    normalized === "." ||
     normalized === ".." ||
     normalized.startsWith("../") ||
-    normalized.includes("/../")
+    normalized.includes("/../") ||
+    firstSegment === ".git"
   ) {
     throw new Error(`${label} must be a relative path inside the workspace (got ${value})`);
+  }
+  return value;
+}
+
+function readOptionalBoolean(value, fallback, label) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw new Error(`${label} must be a boolean`);
   }
   return value;
 }
@@ -79,8 +91,8 @@ export function parseSyncStepOptions(optionsJson) {
     resolverDir,
     schemasDir,
     layout,
-    manifest: parsed.manifest ?? true,
-    includeRetry: parsed.includeRetry ?? false,
+    manifest: readOptionalBoolean(parsed.manifest, true, "manifest"),
+    includeRetry: readOptionalBoolean(parsed.includeRetry, false, "includeRetry"),
     branch: singleLineString(parsed.branch, "chore/sync-automation-contracts", "branch"),
     prTitle: singleLineString(
       parsed.prTitle,
@@ -226,6 +238,11 @@ export function runSyncStep(env = process.env) {
   }
   for (const err of initialCheck.errors) process.stderr.write(`DRIFT: ${err}\n`);
   if (mode === "check") {
+    writeOutputs(outputPath, {
+      drifted: "true",
+      "source-commit": contracts.sourceCommit,
+      "short-commit": shortCommit,
+    });
     process.stderr.write(
       `::error::Automation contracts drifted from ${SOURCE_REPO}@${env.UPSTREAM_REF ?? "main"}.\n`,
     );

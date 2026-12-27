@@ -90,6 +90,16 @@ test("flat layout with manifest builds pure ESM+DTS bundle, executes loadConfig,
     const resolved = mod.loadConfigStrict({ schemaVersion: 1 });
     assert.equal(resolved.schemaVersion, 1);
 
+    const manifestPath = join(resolverDir, "manifest.json");
+    const origManifest = readFileSync(manifestPath, "utf8");
+    const bumpedManifest = JSON.parse(origManifest);
+    bumpedManifest.version = "9.9.9";
+    writeFileSync(manifestPath, `${JSON.stringify(bumpedManifest, null, 2)}\n`, "utf8");
+    const metaDrift = checkConsumerTargets({ resolverDir }, contracts, { expectManifest: true });
+    assert.equal(metaDrift.ok, false);
+    assert.ok(metaDrift.errors.some((e) => e.includes("manifest.json version drift")));
+    writeFileSync(manifestPath, origManifest, "utf8");
+
     const targetFile = join(resolverDir, "configuration", "index.js");
     writeFileSync(targetFile, `${readFileSync(targetFile, "utf8")}\n// tampered\n`, "utf8");
     const tampered = verifyManifestOnDisk(resolverDir);
@@ -136,11 +146,21 @@ test("shared layout with schemas builds automation-console structure and detects
   }
 });
 
-test("parseSyncStepOptions rejects unknown keys, path traversal, and multiline values", () => {
+test("parseSyncStepOptions rejects unknown keys, path traversal, root/git targets, non-booleans, and multiline values", () => {
   assert.throws(() => parseSyncStepOptions('{"unknown":true}'), /Unknown options-json key/);
+  for (const badPath of ["../escape", ".", "./", "a/..", ".git", ".git/hooks"]) {
+    assert.throws(
+      () => parseSyncStepOptions(JSON.stringify({ resolverDir: badPath })),
+      /relative path inside the workspace/,
+    );
+  }
   assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"../escape"}'),
-    /relative path inside the workspace/,
+    () => parseSyncStepOptions('{"resolverDir":"out","manifest":"false"}'),
+    /manifest must be a boolean/,
+  );
+  assert.throws(
+    () => parseSyncStepOptions('{"resolverDir":"out","includeRetry":"true"}'),
+    /includeRetry must be a boolean/,
   );
   assert.throws(
     () => parseSyncStepOptions('{"resolverDir":"out","branch":"a\\nb"}'),
@@ -168,13 +188,16 @@ test("runSyncStep detects drift in check mode and writes outputs and PR body in 
       manifest: true,
       branch: "chore/sync-test",
     });
+    const checkOutPath = join(workDir, "check-output");
     const checkRc = runSyncStep({
       MODE: "check",
       SOURCE_ROOT: DEFAULT_SOURCE_ROOT,
       WORKSPACE_DIR: workDir,
       OPTIONS_JSON: optionsJson,
+      GITHUB_OUTPUT: checkOutPath,
     });
     assert.equal(checkRc, 1);
+    assert.match(readFileSync(checkOutPath, "utf8"), /drifted=true/u);
 
     const syncRc = runSyncStep({
       MODE: "sync",

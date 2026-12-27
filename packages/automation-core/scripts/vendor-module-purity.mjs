@@ -113,7 +113,7 @@ function stepTemplateBrace(state, i, ch) {
   return null;
 }
 
-export function scanJsModule(source) {
+function scanJsModule(source) {
   const state = {
     source,
     out: { stripped: "", skeleton: "" },

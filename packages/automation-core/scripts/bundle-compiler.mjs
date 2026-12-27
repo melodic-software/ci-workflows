@@ -17,9 +17,9 @@ export const SOURCE_REPO = "melodic-software/ci-workflows";
 export const SOURCE_PACKAGE = "@melodic-software/automation-core";
 export const SOURCE_EXPORTS = Object.freeze(["./config", "./types"]);
 export const COMPILER_PACKAGE = "typescript";
-export const SOURCE_CONFIG_PATH = "packages/automation-core/src/shared/configuration";
-export const SOURCE_KERNEL_PATH = "packages/automation-core/src/shared/kernel";
-export const SOURCE_RETRY_PATH = "packages/automation-core/src/shared/runtime/retry.ts";
+const SOURCE_CONFIG_PATH = "packages/automation-core/src/shared/configuration";
+const SOURCE_KERNEL_PATH = "packages/automation-core/src/shared/kernel";
+const SOURCE_RETRY_PATH = "packages/automation-core/src/shared/runtime/retry.ts";
 export const SOURCE_SCHEMAS_PATH = "schemas/v1";
 
 const SUBPATH_IMPORT_PATTERN = /(\bfrom\s+["']|\bimport\s+["'])#shared\/([^"']+)(["'])/g;
@@ -88,7 +88,7 @@ function relativeSpecifier(fromDir, target) {
   return relativeTarget.startsWith(".") ? relativeTarget : `./${relativeTarget}`;
 }
 
-export function transformSourceModule(relPath, sourceText, { checkPurity = true } = {}) {
+function transformSourceModule(relPath, sourceText, { checkPurity = true } = {}) {
   const relDir = posix.dirname(relPath);
   const transformed = sourceText.replace(
     SUBPATH_IMPORT_PATTERN,
@@ -114,7 +114,7 @@ export function resolveTscPath(sourceRoot, explicitPath = "") {
   );
 }
 
-export function readInstalledTscVersion(tscPath) {
+function readInstalledTscVersion(tscPath) {
   const stdout = execFileSync(tscPath, ["--version"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
