@@ -220,6 +220,12 @@ outputs:
   checks-pre-pr-command:
     description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
     value: ${{ steps.run.outputs.checks-pre-pr-command }}
+  setup-pre-sandbox-command:
+    description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty.
+    value: ${{ steps.run.outputs.setup-pre-sandbox-command }}
+  setup-install-playwright:
+    description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
+    value: ${{ steps.run.outputs.setup-install-playwright }}
   active-author-cooldown-minutes:
     description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.
     value: ${{ steps.run.outputs.active-author-cooldown-minutes }}

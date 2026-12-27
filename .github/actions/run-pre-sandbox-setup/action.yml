@@ -1,0 +1,32 @@
+name: Run Pre Sandbox Setup
+description: >-
+  Run a validated repo-local pre-sandbox bootstrap command from trusted
+  default-branch automation.json before bubblewrap network isolation, with a
+  scrubbed token-free environment and no shell interpolation.
+
+inputs:
+  command:
+    description: Validated repo-local `setup.preSandboxCommand` from trusted default-branch `automation.json`.
+    required: true
+  stage:
+    description: Canonical agent stage identifier (must be a trusted default-branch stage).
+    required: true
+  trusted-prompts-only:
+    description: Must be `true` to confirm workspace overrides are disabled.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Run validated pre-sandbox setup command
+      shell: bash
+      env:
+        PRE_SANDBOX_COMMAND: ${{ inputs.command }}
+        AUTOMATION_STAGE: ${{ inputs.stage }}
+        TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

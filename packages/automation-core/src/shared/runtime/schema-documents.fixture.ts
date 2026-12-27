@@ -18,6 +18,7 @@ const TEXTS = [
   "1",
   "https://example.com/a",
   "docs.example.com",
+  "bash scripts/bootstrap.sh",
   "none",
 ];
 

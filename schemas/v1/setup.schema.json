@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pre-Sandbox Setup Configuration",
+  "description": "Opt-in pre-sandbox runner bootstrap settings read strictly from trusted default-branch automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "preSandboxCommand": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^(?!.*\\.\\.)(?:(?:bash|sh|node) (?:\\.\\/)?|\\.\\/)[A-Za-z0-9_][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_][A-Za-z0-9._-]*)*(?: (?:--?[A-Za-z0-9][A-Za-z0-9._=-]*|[A-Za-z0-9_][A-Za-z0-9._:@=-]*))*$",
+      "description": "Repo-local pre-sandbox bootstrap command run before bubblewrap network isolation with a scrubbed token-free environment (for example `bash public-parts` or `./scripts/bootstrap.sh`). Read only from trusted default-branch automation.json."
+    },
+    "installPlaywright": {
+      "type": "boolean",
+      "default": false,
+      "description": "Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed."
+    }
+  }
+}

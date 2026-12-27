@@ -60,6 +60,7 @@
         }
       }
     },
+    "setup": { "$ref": "./setup.schema.json" },
     "checks": {
       "type": "object",
       "additionalProperties": false,

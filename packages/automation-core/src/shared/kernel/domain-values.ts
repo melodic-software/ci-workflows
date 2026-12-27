@@ -304,6 +304,16 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     unsetState: "enabled",
     activationValue: "true",
   }),
+  Object.freeze({
+    name: "GOOGLE_PROVIDER_DISABLED",
+    scope: "organization",
+    overrideScopes: Object.freeze(["repository"] as const),
+    kind: "circuit-breaker",
+    polarity: "disabled",
+    failClosed: false,
+    unsetState: "enabled",
+    activationValue: "true",
+  }),
 ]);
 
 export const SHA_PATTERN = /^[0-9a-f]{40}$/iu;

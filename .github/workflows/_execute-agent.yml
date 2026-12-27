@@ -131,7 +131,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false"}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":""}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
@@ -194,6 +194,8 @@ jobs:
           AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           AUTOMATION_PARTITION_ID: ${{ inputs.leg-id }}
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
           HAS_CLAUDE_FALLBACK_CREDENTIAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_CODEX_CREDENTIAL: ${{ (inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && (secrets.CODEX_AUTH_JSON != '' || secrets.AGENT_CREDENTIAL != '')) || (vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.OPENAI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '')) }}
           HAS_GEMINI_CREDENTIAL: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.GEMINI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '') }}
@@ -245,6 +247,15 @@ jobs:
           runner: bash
           script: agent-stage-apply-prior-patch.sh
 
+      - name: Run pre-sandbox setup command
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && steps.opts.outputs.trusted-prompts-only == 'true' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/run-pre-sandbox-setup
+        with:
+          command: ${{ steps.opts.outputs.pre-sandbox-command }}
+          stage: ${{ inputs.stage }}
+          trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
+
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
@@ -263,6 +274,8 @@ jobs:
           OPENAI_API_KEY: ${{ steps.prepare.outputs.provider == 'openai' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.OPENAI_API_KEY || '' }}
           GEMINI_API_KEY: ${{ steps.prepare.outputs.provider == 'google' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
           AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
           FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}

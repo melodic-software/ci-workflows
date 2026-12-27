@@ -260,6 +260,8 @@ export function buildResolvedConfigOutputs(params: {
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
     "check-tools": JSON.stringify(params.config.checks.tools),
     "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
+    "setup-pre-sandbox-command": params.config.setup.preSandboxCommand ?? "",
+    "setup-install-playwright": String(params.config.setup.installPlaywright),
     "active-author-cooldown-minutes":
       params.activeAuthorCooldownMinutes === undefined
         ? ""

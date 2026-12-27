@@ -68,7 +68,77 @@ test("resolve-config exports ad-hoc-allowed-prefetch-hosts from capabilities.ad-
     });
     assert.equal(resolved.outputs["stage-enabled"], "true");
     assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], '["threejs.org","pixijs.com"]');
+    assert.equal(resolved.outputs["setup-pre-sandbox-command"], "");
+    assert.equal(resolved.outputs["setup-install-playwright"], "false");
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolve-config exports setup-pre-sandbox-command, setup-install-playwright, and honors GOOGLE_PROVIDER_DISABLED", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-a-c-setup-google-"));
+  const prevGoogleDisabled = process.env.GOOGLE_PROVIDER_DISABLED;
+  try {
+    fs.writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        setup: {
+          preSandboxCommand: "bash public-parts",
+          installPlaywright: true,
+        },
+        execution: {
+          harnesses: ["claude-code", "gemini"],
+          stages: {
+            "ad-hoc": {
+              enabled: true,
+              harness: "gemini",
+            },
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    delete process.env.GOOGLE_PROVIDER_DISABLED;
+    const enabled = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: dir,
+      configPath: "automation.json",
+      stage: "ad-hoc",
+    });
+    assert.equal(enabled.outputs["stage-enabled"], "true");
+    assert.equal(enabled.outputs.provider, "google");
+    assert.equal(enabled.outputs["setup-pre-sandbox-command"], "bash public-parts");
+    assert.equal(enabled.outputs["setup-install-playwright"], "true");
+
+    process.env.GOOGLE_PROVIDER_DISABLED = "true";
+    const disabled = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: dir,
+      configPath: "automation.json",
+      stage: "ad-hoc",
+    });
+    assert.equal(disabled.outputs["stage-enabled"], "false");
+    assert.match(disabled.summaryMarkdown, /GOOGLE_PROVIDER_DISABLED/u);
+
+    await assert.rejects(
+      () =>
+        executeCommandAsync({
+          command: "resolve-adapter",
+          workspaceDir: dir,
+          configPath: "automation.json",
+          stage: "ad-hoc",
+          payload: { provider: "google", allowedHarnesses: ["claude-code", "gemini"] },
+        }),
+      /GOOGLE_PROVIDER_DISABLED/u,
+    );
+  } finally {
+    if (prevGoogleDisabled === undefined) {
+      delete process.env.GOOGLE_PROVIDER_DISABLED;
+    } else {
+      process.env.GOOGLE_PROVIDER_DISABLED = prevGoogleDisabled;
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

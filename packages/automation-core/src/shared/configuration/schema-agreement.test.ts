@@ -109,6 +109,32 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     checks: { prePrCommand: "bash scripts/pre-pr-check.sh" },
   },
+  "setup with bash preSandboxCommand and installPlaywright": {
+    ...VERSION_1,
+    setup: {
+      preSandboxCommand: "bash public-parts",
+      installPlaywright: true,
+    },
+  },
+  "setup with nested bash script path": {
+    ...VERSION_1,
+    setup: {
+      preSandboxCommand: "bash workshop/public-parts",
+    },
+  },
+  "setup with direct executable script and safe flags": {
+    ...VERSION_1,
+    setup: {
+      preSandboxCommand: "./scripts/bootstrap.sh --ci --mode=offline",
+      installPlaywright: false,
+    },
+  },
+  "setup with node script": {
+    ...VERSION_1,
+    setup: {
+      preSandboxCommand: "node scripts/bootstrap.mjs",
+    },
+  },
   "an active-author cooldown on pull-request-unblocking": stage("pull-request-unblocking", {
     activeAuthorCooldownMinutes: 20,
   }),
@@ -410,6 +436,62 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     },
     "capabilities.ad-hoc-agent.allowedPrefetchHosts",
   ],
+  [
+    "a bash -c shell payload in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash -c id" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a node -e eval payload in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "node -e 1" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a shell command chain in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash public-parts && id" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a semicolon command separator in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash public-parts; id" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a path traversal in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash ../outside.sh" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "an absolute path in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash /etc/passwd" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a dot-prefixed hidden path in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash .git/hooks/pre-commit" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "an unallowlisted binary in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "curl https://example.com" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a newline in setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: "bash public-parts\nid" } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "an over-length setup.preSandboxCommand",
+    { ...VERSION_1, setup: { preSandboxCommand: `bash ${"a".repeat(200)}` } },
+    "setup.preSandboxCommand",
+  ],
+  [
+    "a non-boolean setup.installPlaywright",
+    { ...VERSION_1, setup: { installPlaywright: "true" } },
+    "setup.installPlaywright",
+  ],
+  ["an unknown setup key", { ...VERSION_1, setup: { unknownKey: true } }, "setup.unknownKey"],
 ];
 
 for (const [name, config, path] of REJECTED) {

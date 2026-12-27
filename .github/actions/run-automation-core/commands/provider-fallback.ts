@@ -182,6 +182,13 @@ export function buildResolvedAdapterResult(params: {
       `harness "${params.harness}" is not enabled in execution.harnesses for stage "${params.stageKey}"`,
     );
   }
+  const requestedBreaker = activeBreaker(params.meta.id, resolveEffectiveSwitches(params.env));
+  if (requestedBreaker !== undefined) {
+    throw new SecurityGuardError(
+      "PROVIDER_DISABLED",
+      `provider "${params.meta.id}" is disabled by circuit breaker ${requestedBreaker}`,
+    );
+  }
   const fallback = resolveProviderFallbackFromAvailability({
     providerId: params.meta.id,
     harness: params.harness,
@@ -241,6 +248,13 @@ export async function loadCredentialWithProviderFallback(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
+  const requestedBreaker = activeBreaker(params.provider.id, resolveEffectiveSwitches(params.env));
+  if (requestedBreaker !== undefined) {
+    throw new SecurityGuardError(
+      "PROVIDER_DISABLED",
+      `provider "${params.provider.id}" is disabled by circuit breaker ${requestedBreaker}`,
+    );
+  }
   const loaded = await loadAdapterCredential({
     providerId: params.provider.id,
     credentialKind: params.payload.credentialKind,

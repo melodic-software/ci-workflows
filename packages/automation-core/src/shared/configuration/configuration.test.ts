@@ -93,7 +93,7 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(overridden.stages["merge-risk"]?.semanticClassifier?.mode, "off");
 });
 
-test("switches share one canonical 9-switch catalog without SwitchKind shadowing or legacy aliases", () => {
+test("switches share one canonical 10-switch catalog without SwitchKind shadowing or legacy aliases", () => {
   assert.equal(CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.equal(ROOT_CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.deepEqual(CONFIGURATION_SWITCH_NAMES, [
@@ -106,6 +106,7 @@ test("switches share one canonical 9-switch catalog without SwitchKind shadowing
     "SECURITY_REVIEW_DISABLED",
     "ANTHROPIC_PROVIDER_DISABLED",
     "OPENAI_PROVIDER_DISABLED",
+    "GOOGLE_PROVIDER_DISABLED",
   ]);
   const configKinds: readonly SwitchKind[] = SWITCH_KINDS;
   const rootKinds: readonly RootSwitchKind[] = SWITCH_KINDS;
@@ -130,6 +131,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(defaultSwitches.securityReviewDisabled, false);
   assert.equal(defaultSwitches.anthropicProviderDisabled, false);
   assert.equal(defaultSwitches.openaiProviderDisabled, false);
+  assert.equal(defaultSwitches.googleProviderDisabled, false);
   for (const name of CONFIGURATION_SWITCH_NAMES) {
     assert.equal(defaultSwitches.resolvedFrom[name], "default");
   }
@@ -144,6 +146,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
     SECURITY_REVIEW_DISABLED: "true",
     ANTHROPIC_PROVIDER_DISABLED: "true",
     OPENAI_PROVIDER_DISABLED: "true",
+    GOOGLE_PROVIDER_DISABLED: "true",
   });
   assert.equal(canonicalEnabled.automationLanesEnabled, true);
   assert.equal(canonicalEnabled.automationLanesRepoEnabled, true);
@@ -154,6 +157,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(canonicalEnabled.securityReviewDisabled, true);
   assert.equal(canonicalEnabled.anthropicProviderDisabled, true);
   assert.equal(canonicalEnabled.openaiProviderDisabled, true);
+  assert.equal(canonicalEnabled.googleProviderDisabled, true);
   for (const name of CONFIGURATION_SWITCH_NAMES) {
     assert.equal(canonicalEnabled.resolvedFrom[name], "canonical");
   }
