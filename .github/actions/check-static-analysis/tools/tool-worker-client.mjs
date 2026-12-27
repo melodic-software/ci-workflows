@@ -1,0 +1,47 @@
+import { fork } from "node:child_process";
+
+export function runToolInWorker(workerPath, payload) {
+  return new Promise((resolve, reject) => {
+    const child = fork(workerPath, [], { silent: true });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let response = null;
+    let settled = false;
+
+    const finish = (handler) => {
+      if (settled) return;
+      settled = true;
+      handler();
+    };
+
+    child.stdout?.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr?.on("data", (chunk) => stderrChunks.push(chunk));
+
+    child.on("message", (message) => {
+      response = message;
+    });
+
+    child.on("error", (error) => {
+      finish(() => reject(error));
+    });
+
+    child.on("close", (code, signal) => {
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stderr = Buffer.concat(stderrChunks).toString("utf8");
+      if (response && typeof response.ok === "boolean") {
+        if (response.ok) {
+          finish(() => resolve({ result: response.result, stdout, stderr }));
+        } else {
+          finish(() => reject(new Error(response.errorMessage || "static-analysis worker failed")));
+        }
+        return;
+      }
+      const detail = stderr.trim();
+      const suffix = detail ? `: ${detail}` : "";
+      const exitReason = signal ? `signal ${signal}` : `exit ${String(code)}`;
+      finish(() => reject(new Error(`static-analysis worker exited (${exitReason})${suffix}`)));
+    });
+
+    child.send(payload);
+  });
+}

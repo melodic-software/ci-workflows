@@ -11,11 +11,14 @@ import {
 
 import { mergeActionOptions, parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { checkAstGrep } from "./tools/ast-grep.mjs";
+import { resolveStaticAnalysisConcurrency, runBoundedToolBatch } from "./tools/batch-scheduler.mjs";
 import { checkBiome } from "./tools/biome.mjs";
 import {
   createRepoSnapshot,
+  hydrateRepoSnapshot,
   resolveDiffBaseRef,
   resolveGitBaseRef,
+  serializeRepoSnapshot,
 } from "./tools/git-snapshots.mjs";
 import { checkGolangci } from "./tools/golangci.mjs";
 import { checkHadolint } from "./tools/hadolint.mjs";
@@ -34,12 +37,14 @@ import {
 } from "./tools/strictest-limits.mjs";
 import { checkTombi } from "./tools/tombi.mjs";
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
+import { runToolInWorker } from "./tools/tool-worker-client.mjs";
 import { checkTy } from "./tools/ty.mjs";
 import { checkYamllint } from "./tools/yamllint.mjs";
 
-export { resolveDiffBaseRef, resolveGitBaseRef };
+export { resolveDiffBaseRef, resolveGitBaseRef, resolveStaticAnalysisConcurrency };
 
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
+const TOOL_WORKER_PATH = fileURLToPath(new URL("./tools/tool-worker.mjs", import.meta.url));
 const TOOL_RUNNERS = new Map([
   ["osv-scanner", checkOsvScanner],
   ["biome", checkBiome],
@@ -290,7 +295,7 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
   });
 }
 
-export function runStaticAnalysisBatch(opts) {
+function prepareBatchContext(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
   const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
@@ -306,11 +311,9 @@ export function runStaticAnalysisBatch(opts) {
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
-
-  const resultsByTool = {};
-  let allOk = true;
-  for (const tool of enabledTools) {
-    const result = executeBatchTool(tool, {
+  return {
+    enabledTools,
+    shared: {
       opts,
       rootDir,
       env,
@@ -319,7 +322,41 @@ export function runStaticAnalysisBatch(opts) {
       standardsDir,
       includePlugins,
       explicitKeys,
-    });
+    },
+  };
+}
+
+function serializeSharedContext(shared) {
+  return {
+    opts: {
+      mode: shared.opts.mode,
+      modesByTool: shared.opts.modesByTool,
+      isolateErrors: shared.opts.isolateErrors,
+    },
+    rootDir: shared.rootDir,
+    env: { ...shared.env },
+    limitSources: shared.limitSources,
+    snapshot: serializeRepoSnapshot(shared.snapshot),
+    standardsDir: shared.standardsDir,
+    includePlugins: shared.includePlugins,
+    explicitKeys: [...shared.explicitKeys],
+  };
+}
+
+export function executeBatchToolFromSerialized({ tool, shared }) {
+  return executeBatchTool(tool, {
+    ...shared,
+    snapshot: hydrateRepoSnapshot(shared.rootDir, shared.snapshot),
+    explicitKeys: new Set(shared.explicitKeys),
+  });
+}
+
+export function runStaticAnalysisBatch(opts) {
+  const { enabledTools, shared } = prepareBatchContext(opts);
+  const resultsByTool = {};
+  let allOk = true;
+  for (const tool of enabledTools) {
+    const result = executeBatchTool(tool, shared);
     resultsByTool[tool] = result;
     if (!result.ok) allOk = false;
   }
@@ -327,7 +364,54 @@ export function runStaticAnalysisBatch(opts) {
     ok: allOk,
     orderedTools: [...enabledTools],
     resultsByTool,
-    snapshot,
+    snapshot: shared.snapshot,
+  };
+}
+
+export async function runStaticAnalysisBatchConcurrent(opts) {
+  const { enabledTools, shared } = prepareBatchContext(opts);
+  const concurrency = opts.concurrency ?? resolveStaticAnalysisConcurrency(shared.env);
+  if (enabledTools.length <= 1 || concurrency === 1) {
+    const resultsByTool = {};
+    let allOk = true;
+    for (const tool of enabledTools) {
+      const result = executeBatchTool(tool, shared);
+      resultsByTool[tool] = result;
+      if (!result.ok) allOk = false;
+    }
+    return {
+      ok: allOk,
+      orderedTools: [...enabledTools],
+      resultsByTool,
+      snapshot: shared.snapshot,
+    };
+  }
+
+  const serializedShared = serializeSharedContext(shared);
+  const bufferedLogs = new Map();
+  const batch = await runBoundedToolBatch({
+    tools: enabledTools,
+    concurrency,
+    isolateErrors: Boolean(opts.isolateErrors),
+    onErrorResult: (tool, error) => buildExecutionErrorResult(tool, opts.mode || "auto", error),
+    runTool: async (tool) => {
+      const { result, stdout, stderr } = await runToolInWorker(TOOL_WORKER_PATH, {
+        tool,
+        shared: serializedShared,
+      });
+      bufferedLogs.set(tool, { stdout, stderr });
+      return result;
+    },
+  });
+
+  for (const tool of batch.orderedTools) {
+    const logs = bufferedLogs.get(tool);
+    if (logs?.stdout) process.stdout.write(logs.stdout);
+    if (logs?.stderr) process.stderr.write(logs.stderr);
+  }
+  return {
+    ...batch,
+    snapshot: shared.snapshot,
   };
 }
 
@@ -477,12 +561,23 @@ function runOrExit(run) {
   }
 }
 
+async function runOrExitAsync(run) {
+  try {
+    return await run();
+  } catch (error) {
+    for (const line of [`[error] ${error.message}`, ...COULD_NOT_COMPARE]) {
+      writeError(`check-static-analysis: ${line}`);
+    }
+    return process.exit(1);
+  }
+}
+
 const TOOL_LISTS = {
   "--resolve-active": () => true,
   "--resolve-unpinned": (tool) => !isPinnedVersion(TOOL_PINS[tool], process.env),
 };
 
-function main() {
+async function main() {
   const env = resolveStaticAnalysisEnv(process.env);
   const argv = process.argv.slice(2);
   const listFlag = argv.find((arg) => Object.hasOwn(TOOL_LISTS, arg));
@@ -518,8 +613,8 @@ function main() {
     if (explicit) modesByTool[tool] = explicit;
   }
 
-  const batch = runOrExit(() =>
-    runStaticAnalysisBatch({
+  const batch = await runOrExitAsync(() =>
+    runStaticAnalysisBatchConcurrent({
       tools: activeTools,
       rootDir: env.ROOT_DIR || process.cwd(),
       env,
@@ -541,5 +636,5 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  await main();
 }

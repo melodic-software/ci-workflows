@@ -317,12 +317,8 @@ function assertNotBareRepository(rootDir) {
   }
 }
 
-export function createRepoSnapshot(rootDir, rawBaseRef) {
-  assertNotBareRepository(rootDir);
-  const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
-  const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
-  const repoFiles = listRepoFiles(rootDir).filter((p) => !SKIP_DIRS_PATTERN.test(p));
-  const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
+function buildRepoSnapshot(rootDir, data) {
+  const { baseRef, resolvedBaseRef, diffBaseRef, repoFiles, changedAll, renames } = data;
   let cachedBaseTree = null;
 
   const listBaseTreeFiles = (predicate) => {
@@ -342,7 +338,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
     }));
 
   return {
-    baseRef: normalizeBaseBranchName(rawBaseRef),
+    baseRef,
     resolvedBaseRef,
     diffBaseRef,
     repoFiles,
@@ -350,5 +346,45 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
     renames,
     atCurrentPaths,
     listBaseTreeFiles,
+    ...(typeof data.hasChangedSettings === "boolean"
+      ? { hasChangedSettings: data.hasChangedSettings }
+      : {}),
   };
+}
+
+export function serializeRepoSnapshot(snapshot) {
+  if (!snapshot) return null;
+  return {
+    baseRef: snapshot.baseRef,
+    resolvedBaseRef: snapshot.resolvedBaseRef,
+    diffBaseRef: snapshot.diffBaseRef,
+    repoFiles: snapshot.repoFiles,
+    changedAll: snapshot.changedAll,
+    renames: [...snapshot.renames.entries()],
+    hasChangedSettings: Boolean(snapshot.hasChangedSettings),
+  };
+}
+
+export function hydrateRepoSnapshot(rootDir, serialized) {
+  if (!serialized) return null;
+  return buildRepoSnapshot(rootDir, {
+    ...serialized,
+    renames: new Map(serialized.renames),
+  });
+}
+
+export function createRepoSnapshot(rootDir, rawBaseRef) {
+  assertNotBareRepository(rootDir);
+  const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
+  const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
+  const repoFiles = listRepoFiles(rootDir).filter((p) => !SKIP_DIRS_PATTERN.test(p));
+  const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
+  return buildRepoSnapshot(rootDir, {
+    baseRef: normalizeBaseBranchName(rawBaseRef),
+    resolvedBaseRef,
+    diffBaseRef,
+    repoFiles,
+    changedAll,
+    renames,
+  });
 }
