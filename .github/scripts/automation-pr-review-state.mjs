@@ -176,20 +176,32 @@ const isHandStarted = (run) => run.event === "workflow_dispatch";
 const LOCAL_GITHUB_REF_PATTERN = /(?:\.\/|\$\/)\.github\//u;
 const LOCAL_CALLER_TRUST_PATHS = [".github", "packages", "package.json", "package-lock.json"];
 
-export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
+function readReviewCallerAt(git, commit) {
+  ensureCommit(git, commit);
+  const caller = git("show", `${commit}:${REVIEW_CALLER_PATH}`);
+  return caller.status === 0 ? caller.stdout : null;
+}
+
+export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha) {
   if (isHandStarted(run)) return true;
+  if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
   ensureCommit(git, run.head_sha);
+  ensureCommit(git, mergeBase);
   const [own, base] = [run.head_sha, mergeBase].map((commit) =>
     git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
   );
-  if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout) {
+  if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout || !base.stdout.trim()) {
     return false;
   }
-  if (!base.stdout.trim()) return true;
-  const baseCaller = git("show", `${mergeBase}:${REVIEW_CALLER_PATH}`);
-  if (baseCaller.status !== 0) return false;
-  if (!LOCAL_GITHUB_REF_PATTERN.test(baseCaller.stdout)) return true;
+  const commitsToInspect = baseSha === mergeBase ? [mergeBase] : [mergeBase, baseSha];
+  let usesLocalCaller = false;
+  for (const commit of commitsToInspect) {
+    const caller = readReviewCallerAt(git, commit);
+    if (caller === null) return false;
+    if (LOCAL_GITHUB_REF_PATTERN.test(caller)) usesLocalCaller = true;
+  }
+  if (!usesLocalCaller) return true;
   const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
     git("ls-tree", commit, "--", ...LOCAL_CALLER_TRUST_PATHS),
   );
@@ -340,6 +352,7 @@ async function loadVerifiedPriorState({
   headRef,
   currentRunId,
   baseRef,
+  baseSha,
   mergeBase,
   policyDigest,
   cwd,
@@ -365,7 +378,7 @@ async function loadVerifiedPriorState({
     .slice(0, MAX_CANDIDATE_RUNS);
 
   for (const run of candidates) {
-    if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase)) {
+    if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha)) {
       core.info?.(
         `Ignored review run ${run.id}: its commit changes the review workflow or could not be read`,
       );
@@ -630,6 +643,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
       headRef: String(env.GITHUB_HEAD_REF || "").trim(),
       currentRunId: Number(env.GITHUB_RUN_ID || "0"),
       baseRef: inputs.baseRef,
+      baseSha: inputs.baseSha,
       mergeBase: inputs.mergeBase,
       policyDigest: inputs.policyDigest,
       cwd,

@@ -88,6 +88,8 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(repoDir);
   git(repoDir, "init", "--quiet", "--initial-branch=main");
   const baseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]:
+      "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n",
     "src/app.ts": "export const x = 1;\n",
     "docs/guide.md": "# Guide\n",
   });
@@ -705,7 +707,11 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   fs.mkdirSync(repoDir);
   const commit = (text) => commitFiles(repoDir, { "docs/guide.md": text });
   git(repoDir, "init", "--quiet", "--initial-branch=main");
-  const baseSha = commit("base\n");
+  const baseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]:
+      "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n",
+    "docs/guide.md": "base\n",
+  });
   const priorHead = commit("round 1\n");
   const headSha = commit("round 2\n");
   const contentHash = "a".repeat(64);
@@ -887,22 +893,32 @@ test("hasReviewWorkflowOfBase checks local trust paths when review caller refere
     ".github/scripts/automation-pr-review-state.mjs",
   );
   const { REVIEW_CALLER_PATH } = await loadEsm("packages/automation-core/src/index.ts");
-  const check = (callerYaml, mutate) => {
+  const check = (callerYaml, mutate, { baseTipCallerYaml } = {}) => {
     const repoDir = makeTemporaryDirectory("inc-base-caller-");
     git(repoDir, "init", "--quiet", "--initial-branch=main");
-    const baseSha = commitFiles(repoDir, {
-      [REVIEW_CALLER_PATH]: callerYaml,
+    const baseFiles = {
       ".github/workflows/helper.yml": "name: base\n",
       "packages/automation-core/src/index.ts": "export const v = 1;\n",
       "package.json": '{"name":"demo"}\n',
       "package-lock.json": '{"lockfileVersion":3}\n',
       "docs/guide.md": "base\n",
-    });
+    };
+    if (callerYaml !== null) baseFiles[REVIEW_CALLER_PATH] = callerYaml;
+    const mergeBase = commitFiles(repoDir, baseFiles);
+    git(repoDir, "checkout", "--quiet", "-b", "feat/pr");
     const headSha = commitFiles(repoDir, mutate);
+    let baseSha = mergeBase;
+    if (baseTipCallerYaml !== undefined) {
+      git(repoDir, "checkout", "--quiet", "main");
+      baseSha = commitFiles(repoDir, {
+        [REVIEW_CALLER_PATH]: baseTipCallerYaml,
+      });
+    }
     return hasReviewWorkflowOfBase(
       repoDir,
       process.env,
       { event: "pull_request", head_sha: headSha },
+      mergeBase,
       baseSha,
     );
   };
@@ -931,5 +947,50 @@ test("hasReviewWorkflowOfBase checks local trust paths when review caller refere
       [REVIEW_CALLER_PATH]: "jobs:\n  review:\n    uses: evil/repo/.github/workflows/x.yml@main\n",
     }),
     false,
+  );
+  assert.equal(check(null, { "docs/guide.md": "ok\n" }), false, "absent caller at mergeBase");
+  assert.equal(
+    check(null, { ".github/workflows/helper.yml": "name: pr\n" }),
+    false,
+    "absent caller at mergeBase with workflow edit",
+  );
+  assert.equal(
+    check(
+      external,
+      { ".github/workflows/helper.yml": "name: pr\n" },
+      { baseTipCallerYaml: localBlock },
+    ),
+    false,
+    "local caller introduced at baseSha rejects .github edit",
+  );
+  assert.equal(
+    check(
+      external,
+      { "packages/automation-core/src/index.ts": "export const v = 2;\n" },
+      { baseTipCallerYaml: localDollar },
+    ),
+    false,
+    "local dollar caller introduced at baseSha rejects packages edit",
+  );
+  assert.equal(
+    check(external, { "docs/guide.md": "ok\n" }, { baseTipCallerYaml: localBlock }),
+    true,
+    "local caller at baseSha allows unrelated doc edit",
+  );
+  assert.equal(
+    check(external, { "docs/guide.md": "ok\n" }, { baseTipCallerYaml: null }),
+    false,
+    "absent caller at baseSha fails closed",
+  );
+  assert.equal(
+    hasReviewWorkflowOfBase(
+      REPO_ROOT,
+      process.env,
+      { event: "pull_request", head_sha: "a".repeat(40) },
+      "b".repeat(40),
+      "",
+    ),
+    false,
+    "empty baseSha fails closed",
   );
 });
