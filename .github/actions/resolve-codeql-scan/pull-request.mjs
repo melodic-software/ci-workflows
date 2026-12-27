@@ -9,7 +9,7 @@ export const LANGUAGE_FILES = Object.freeze({
   python: /\.py$/iu,
 });
 
-export const SCAN_SETUP_FILE = /codeql/iu;
+const SCAN_SETUP_FILE = /codeql/iu;
 export const MAX_COMPARE_FILES = 300;
 export const COMPARE_ROUTE = "repos/{repo}/compare/{x}";
 

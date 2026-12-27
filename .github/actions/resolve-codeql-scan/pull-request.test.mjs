@@ -250,6 +250,55 @@ test("main passes PR and visibility options via OPTIONS_JSON and writes outputs"
   assert.match(output, /^skip-reason=private-repository$/mu);
 });
 
+test("weekly refresh with max-age-days=6 rescans an unchanged analysis aged 7 days minus 10 minutes", async () => {
+  const nowMs = Date.parse("2026-12-28T07:15:00Z");
+  const dayMs = 86_400_000;
+  const tenMinutesMs = 600_000;
+  const setupCommit = {
+    commit: { committer: { date: new Date(nowMs - 30 * dayMs).toISOString() } },
+  };
+  const makeFetch = (ageMs) => async (url) => {
+    if (url.includes("/commits?")) return mockResponse({ body: [setupCommit] });
+    return mockResponse({
+      body: [
+        {
+          category: "/language:actions",
+          commit_sha: HEAD_SHA,
+          created_at: new Date(nowMs - ageMs).toISOString(),
+        },
+      ],
+    });
+  };
+
+  const day7 = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    eventName: "schedule",
+    headSha: HEAD_SHA,
+    repositoryVisibility: "public",
+    languages: '["actions"]',
+    maxAgeDays: "6",
+    now: () => nowMs,
+    fetchImpl: makeFetch(7 * dayMs - tenMinutesMs),
+  });
+  assert.equal(day7.shouldRun, true);
+  assert.equal(day7.skipReason, "stale-analysis");
+
+  const day6 = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    eventName: "schedule",
+    headSha: HEAD_SHA,
+    repositoryVisibility: "public",
+    languages: '["actions"]',
+    maxAgeDays: "6",
+    now: () => nowMs,
+    fetchImpl: makeFetch(6 * dayMs - tenMinutesMs),
+  });
+  assert.equal(day6.shouldRun, false);
+  assert.equal(day6.skipReason, "unchanged-within-freshness-window");
+});
+
 test("CodeQL reusable and caller workflows enforce private skip, PR trigger, weekly refresh, and cache hygiene", () => {
   const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
   const reusable = readFileSync(
@@ -269,7 +318,8 @@ test("CodeQL reusable and caller workflows enforce private skip, PR trigger, wee
   assert.match(reusable, /github\/codeql-action\/init@[0-9a-f]{40}/u);
 
   assert.match(caller, /^\s*pull_request:/mu);
-  assert.match(caller, /cron:\s*'15 7 \* \* 1'/u);
+  assert.match(caller, /cron:\s*'15 7 \* \* \*'/u);
+  assert.match(caller, /max-age-days:\s*'6'/u);
   assert.match(
     caller,
     /group:\s*\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| github\.run_id\s*\}\}/u,
