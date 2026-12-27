@@ -145,7 +145,7 @@ function prove({
   const routes = [
     [`runs/${RUN_ID}/jobs`, [{ jobs }]],
     [`runs/${RUN_ID}/artifacts`, [{ artifacts: [own] }]],
-    [`runs/${OLDER_ID}/jobs`, [{ jobs: [] }]],
+    [`runs/${OLDER_ID}/jobs`, [{ jobs: olderRun?.jobs ?? [] }]],
     [
       `runs/${RERUN_ID}/jobs`,
       [
@@ -258,6 +258,19 @@ for (const [label, options] of [
     { again: { artifacts: [] } },
   ],
   ["a passing review before an older run that ran again without a verdict", olderRanAgain()],
+  [
+    "a passing review before a newer first-attempt run whose verdict job was cancelled",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [{ ...passingJob(VERDICT, 21, OLDER_ID), conclusion: "cancelled" }],
+      }),
+    },
+  ],
   [
     "a review that ran again after a failed hand-started one",
     {
@@ -453,6 +466,14 @@ for (const [label, options, expected] of [
   [
     "a passing review before an older run that ran again and failed",
     olderRanAgain({ conclusion: "failure" }),
+    /did not pass/u,
+  ],
+  [
+    "a passing review before a re-run attempt that was cancelled",
+    olderRanAgain({
+      conclusion: "cancelled",
+      jobs: [{ ...passingJob(VERDICT, 22, OLDER_ID), conclusion: "cancelled" }],
+    }),
     /did not pass/u,
   ],
   [

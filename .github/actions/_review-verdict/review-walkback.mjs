@@ -18,6 +18,7 @@ function inspectCandidateRun({ latestCheckRun, run }) {
   }
   if (run.conclusion === "cancelled") {
     if (
+      (run.run_attempt ?? 1) === 1 &&
       verdictCheck.status === "completed" &&
       (verdictCheck.conclusion === "cancelled" || verdictCheck.conclusion === "skipped")
     ) {

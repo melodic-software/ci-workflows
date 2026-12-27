@@ -867,6 +867,21 @@ describe("require-review-verdict", () => {
     assert.throws(
       () =>
         runWalkback(
+          [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled", run_attempt: 2 })],
+          {
+            200: [makeVerdictCheck(300)],
+            201: [
+              makeVerdictCheck(301, { conclusion: "failure" }),
+              makeVerdictCheck(302, { conclusion: "cancelled" }),
+            ],
+          },
+        ),
+      /runs\/101.*conclusion=cancelled/u,
+    );
+
+    assert.throws(
+      () =>
+        runWalkback(
           [
             makeReviewRun(100),
             makeReviewRun(101, { conclusion: "failure" }),
