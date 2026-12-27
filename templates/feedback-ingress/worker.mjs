@@ -3,6 +3,7 @@ import {
   computeMaxRequestBodyBytes,
   createCompositeRateLimiter,
   createFeedbackIngressHandler,
+  createGitHubAppTokenProvider,
   createKvRateLimiter,
   createMemoryRateLimiter,
   FEEDBACK_LIMITS,
@@ -12,6 +13,7 @@ import {
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
 const KV_LIMITERS_BY_BINDING = new WeakMap();
+const APP_TOKEN_PROVIDERS = new Map();
 const DEFAULT_FETCH = (url, init) => globalThis.fetch(url, init);
 
 function getIsolateMemoryLimiter(maxRequests) {
@@ -103,11 +105,66 @@ function misconfiguredHandler() {
     });
 }
 
+function getCachedAppTokenProvider({
+  appId,
+  installationId,
+  privateKeyPem,
+  targetRepo,
+  apiBaseUrl,
+  fetchImpl,
+}) {
+  const cacheKey = `${appId}:${installationId}:${targetRepo}:${apiBaseUrl ?? ""}`;
+  const existing = APP_TOKEN_PROVIDERS.get(cacheKey);
+  if (existing && existing.privateKeyPem === privateKeyPem) {
+    return existing.provider;
+  }
+  const provider = createGitHubAppTokenProvider({
+    appId,
+    installationId,
+    privateKeyPem,
+    repository: targetRepo,
+    apiBaseUrl,
+    fetchImpl,
+  });
+  APP_TOKEN_PROVIDERS.set(cacheKey, { privateKeyPem, provider });
+  return provider;
+}
+
+function resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl }) {
+  const appId = String(env?.GITHUB_APP_ID ?? "").trim();
+  const installationId = String(env?.GITHUB_APP_INSTALLATION_ID ?? "").trim();
+  const privateKeyPem = String(env?.GITHUB_APP_PRIVATE_KEY ?? "").trim();
+  const apiBaseUrl = String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined;
+  if (appId && installationId && privateKeyPem) {
+    if (overrides.fetchImpl || overrides.now) {
+      return createGitHubAppTokenProvider({
+        appId,
+        installationId,
+        privateKeyPem,
+        repository: targetRepo,
+        apiBaseUrl,
+        fetchImpl,
+        now: overrides.now,
+      });
+    }
+    return getCachedAppTokenProvider({
+      appId,
+      installationId,
+      privateKeyPem,
+      targetRepo,
+      apiBaseUrl,
+      fetchImpl,
+    });
+  }
+  const staticToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
+  return isGitHubAppInstallationToken(staticToken) ? async () => staticToken : null;
+}
+
 function buildWorkerStorage({
   env,
   overrides,
   targetRepo,
-  githubToken,
+  tokenProvider,
   fetchImpl,
   maxAttachmentBytes,
 }) {
@@ -115,7 +172,7 @@ function buildWorkerStorage({
     overrides.sink ??
     new GitHubIssueSink({
       repository: targetRepo,
-      token: githubToken,
+      tokenProvider,
       apiBaseUrl: String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined,
       fetchImpl,
     });
@@ -132,15 +189,10 @@ function buildWorkerStorage({
 
 export function createWorkerHandler(env, overrides = {}) {
   const targetRepo = String(env?.TARGET_REPOSITORY ?? "").trim();
-  const githubToken = String(env?.GITHUB_FEEDBACK_TOKEN ?? "").trim();
   const fetchImpl = overrides.fetchImpl ?? DEFAULT_FETCH;
   const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl);
 
-  if (
-    !targetRepo ||
-    !isGitHubAppInstallationToken(githubToken) ||
-    (!cloudflareAccess && !hmacInvite)
-  ) {
+  if (!targetRepo || (!cloudflareAccess && !hmacInvite)) {
     return misconfiguredHandler();
   }
 
@@ -155,11 +207,15 @@ export function createWorkerHandler(env, overrides = {}) {
 
   let storage;
   try {
+    const tokenProvider = resolveWorkerTokenProvider({ env, overrides, targetRepo, fetchImpl });
+    if (!tokenProvider && !overrides.sink) {
+      return misconfiguredHandler();
+    }
     storage = buildWorkerStorage({
       env,
       overrides,
       targetRepo,
-      githubToken,
+      tokenProvider: tokenProvider ?? (async () => ""),
       fetchImpl,
       maxAttachmentBytes,
     });

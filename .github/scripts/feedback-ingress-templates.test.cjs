@@ -204,6 +204,107 @@ test("templates/feedback-ingress/worker.mjs default export reuses JWKS cache acr
   }
 });
 
+test("templates/feedback-ingress/worker.mjs mints and refreshes GitHub App installation tokens past expiry", async () => {
+  const { createWorkerHandler } = await import(
+    pathToFileURL(path.join(TEMPLATE_DIR, "worker.mjs")).href
+  );
+  const { signHmacInviteToken } = await import(
+    pathToFileURL(
+      path.join(REPO_ROOT, "packages/automation-core/src/capabilities/feedback-ingress/index.ts"),
+    ).href
+  );
+  const appKeyPair = await globalThis.crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = new Uint8Array(
+    await globalThis.crypto.subtle.exportKey("pkcs8", appKeyPair.privateKey),
+  );
+  const pem = [
+    ["-----BEGIN ", "PRIVATE KEY-----"].join(""),
+    Buffer.from(pkcs8).toString("base64"),
+    ["-----END ", "PRIVATE KEY-----"].join(""),
+  ].join("\n");
+
+  let clockMs = 1_800_000_000_000;
+  let mintCount = 0;
+  const issueAuthHeaders = [];
+  const secret = "worker-app-token-secret-at-least-32-bytes";
+  const handler = createWorkerHandler(
+    {
+      TARGET_REPOSITORY: "acme/demo",
+      GITHUB_APP_ID: "4242",
+      GITHUB_APP_INSTALLATION_ID: "98765",
+      GITHUB_APP_PRIVATE_KEY: pem,
+      HMAC_INVITE_SECRET: secret,
+      ALLOWED_ORIGINS: "https://demo-shared.workers.dev",
+      RATE_LIMIT_PER_HOUR: "10",
+    },
+    {
+      now: () => clockMs,
+      onEvent: () => {},
+      fetchImpl: async (url, init = {}) => {
+        if (String(url).endsWith("/access_tokens")) {
+          mintCount += 1;
+          return new Response(
+            JSON.stringify({
+              token: `ghs_worker_${mintCount}`,
+              expires_at: new Date(clockMs + 3_600_000).toISOString(),
+            }),
+            { status: 201 },
+          );
+        }
+        issueAuthHeaders.push(init.headers?.authorization);
+        return new Response(
+          JSON.stringify({ id: 99, html_url: "https://github.com/acme/demo/issues/99" }),
+          { status: 201 },
+        );
+      },
+    },
+  );
+  const send = async () => {
+    const token = await signHmacInviteToken(
+      {
+        sub: "app-tester",
+        exp: Math.floor(clockMs / 1000) + 600,
+        repo: "acme/demo",
+        scope: "feedback",
+      },
+      secret,
+    );
+    return await handler(
+      new Request("https://fb.workers.dev/feedback", {
+        method: "POST",
+        headers: {
+          origin: "https://demo-shared.workers.dev",
+          "x-feedback-token": token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ category: "bug", message: "App token refresh check" }),
+      }),
+    );
+  };
+
+  assert.equal((await send()).status, 201);
+  assert.equal((await send()).status, 201);
+  assert.equal(mintCount, 1);
+
+  clockMs += 3_550_000;
+  assert.equal((await send()).status, 201);
+  assert.equal(mintCount, 2);
+  assert.deepEqual(issueAuthHeaders, [
+    "Bearer ghs_worker_1",
+    "Bearer ghs_worker_1",
+    "Bearer ghs_worker_2",
+  ]);
+});
+
 test("templates/feedback-ingress/feedback-overlay.js is zero-dependency, Shadow-DOM isolated, free of innerHTML, and transport-pluggable", async () => {
   const raw = fs.readFileSync(path.join(TEMPLATE_DIR, "feedback-overlay.js"), "utf8");
   assert.equal(/\binnerHTML\b/u.test(raw), false);

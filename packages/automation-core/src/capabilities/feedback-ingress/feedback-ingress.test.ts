@@ -749,5 +749,116 @@ describe("feedback-ingress capability slice", () => {
     );
     assert.equal(dupRes.status, 201);
     assert.equal(seenContentsPaths.size, 2);
+
+    const failEvents: FeedbackIngressAuditEvent[] = [];
+    const partialKv = createMemoryKv();
+    let putCount = 0;
+    const partialStore = {
+      name: "partial-kv",
+      async put(input: Parameters<CloudflareKvAttachmentStore["put"]>[0]) {
+        putCount += 1;
+        if (putCount === 2) throw new Error("second put failed");
+        const key = `partial/${input.submissionId}-${putCount}.png`;
+        await partialKv.put(key, input.attachment.bytes);
+        return {
+          id: `${input.submissionId}:${putCount}`,
+          storage: "partial-kv",
+          key,
+          filename: input.attachment.filename,
+          mimeType: input.attachment.mimeType,
+          sizeBytes: input.attachment.sizeBytes,
+          sha256: "b".repeat(64),
+        };
+      },
+      async delete(key: string) {
+        await partialKv.delete(key);
+      },
+    };
+    const partialHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: ghSink,
+      attachmentStore: partialStore,
+      hmacInvite: { secret, expectedRepo: "acme/demo" },
+      onEvent: (event) => {
+        failEvents.push(event);
+      },
+      now: () => nowMs,
+      createId: () => "fb-partial",
+    });
+    const partialRes = await partialHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
+        body: JSON.stringify({
+          category: "bug",
+          message: "Second attachment fails",
+          attachments: [
+            { filename: "1.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+            { filename: "2.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
+      }),
+    );
+    assert.equal(partialRes.status, 502);
+    assert.equal(partialKv.store.size, 0);
+    assert.ok(
+      failEvents.some((e) => e.kind === "attachment_error" && e.submissionId === "fb-partial"),
+    );
+
+    const orphanEvents: FeedbackIngressAuditEvent[] = [];
+    const noDeleteStore = {
+      name: "no-delete",
+      async put(input: Parameters<CloudflareKvAttachmentStore["put"]>[0]) {
+        return {
+          id: `${input.submissionId}:1`,
+          storage: "no-delete",
+          key: `orphan/${input.submissionId}.png`,
+          filename: input.attachment.filename,
+          mimeType: input.attachment.mimeType,
+          sizeBytes: input.attachment.sizeBytes,
+          sha256: "c".repeat(64),
+        };
+      },
+    };
+    const orphanHandler = createFeedbackIngressHandler({
+      repository: "acme/demo",
+      allowedOrigins: ["https://demo.melodicsoftware.com"],
+      sink: {
+        name: "failing",
+        persist: async () => {
+          throw new Error("sink down");
+        },
+      },
+      attachmentStore: noDeleteStore,
+      hmacInvite: { secret, expectedRepo: "acme/demo" },
+      onEvent: (event) => {
+        orphanEvents.push(event);
+      },
+      now: () => nowMs,
+      createId: () => "fb-orphan",
+    });
+    const orphanRes = await orphanHandler(
+      new Request("https://ingress.example/feedback", {
+        method: "POST",
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
+        body: JSON.stringify({
+          category: "bug",
+          message: "Orphan audit path",
+          attachments: [
+            { filename: "1.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 },
+          ],
+        }),
+      }),
+    );
+    assert.equal(orphanRes.status, 502);
+    assert.ok(
+      orphanEvents.some(
+        (e) =>
+          e.kind === "attachment_orphaned" &&
+          e.submissionId === "fb-orphan" &&
+          e.reason?.includes("orphan/fb-orphan.png"),
+      ),
+    );
   });
 });

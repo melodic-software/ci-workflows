@@ -5,6 +5,7 @@ import {
   type FeedbackHttpFetch,
   type FeedbackSink,
   type FeedbackSinkResult,
+  type FeedbackTokenProvider,
   isGitHubAppInstallationToken,
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
@@ -63,7 +64,8 @@ function buildFeedbackIssueTitle(record: SanitizedFeedbackRecord): string {
 
 export interface GitHubIssueSinkConfig {
   readonly repository: string;
-  readonly token: string;
+  readonly token?: string | undefined;
+  readonly tokenProvider?: FeedbackTokenProvider | undefined;
   readonly fetchImpl: FeedbackHttpFetch;
   readonly apiBaseUrl?: string | undefined;
   readonly defaultLabels?: readonly string[] | undefined;
@@ -73,27 +75,35 @@ export class GitHubIssueSink implements FeedbackSink {
   readonly name = "github-issue";
   private readonly owner: string;
   private readonly repo: string;
-  private readonly token: string;
+  private readonly resolveToken: FeedbackTokenProvider;
   private readonly apiBaseUrl: string;
   private readonly defaultLabels: readonly string[];
   private readonly fetchImpl: FeedbackHttpFetch;
 
   constructor(config: GitHubIssueSinkConfig) {
-    if (!isGitHubAppInstallationToken(config.token)) {
+    if (config.tokenProvider) {
+      this.resolveToken = config.tokenProvider;
+    } else if (typeof config.token === "string" && isGitHubAppInstallationToken(config.token)) {
+      const staticToken = config.token.trim();
+      this.resolveToken = async () => staticToken;
+    } else {
       throw new Error(
-        "GitHubIssueSink requires a GitHub App installation token (ghs_...) to prevent untrusted feedback from posting as a trusted member",
+        "GitHubIssueSink requires a GitHub App installation token (ghs_...) or tokenProvider to prevent untrusted feedback from posting as a trusted member",
       );
     }
     const { owner, repo } = assertValidRepository(config.repository);
     this.owner = owner;
     this.repo = repo;
-    this.token = config.token.trim();
     this.apiBaseUrl = assertSafeApiBaseUrl(config.apiBaseUrl ?? DEFAULT_GITHUB_API_BASE);
     this.defaultLabels = filterIssueLabels(config.defaultLabels ?? DEFAULT_ISSUE_LABELS);
     this.fetchImpl = config.fetchImpl;
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
+    const token = (await this.resolveToken()).trim();
+    if (!isGitHubAppInstallationToken(token)) {
+      throw new Error("GitHubIssueSink resolved token must be a GitHub App installation token");
+    }
     const body = renderUntrustedFeedbackMarkdown(record);
     const repoPath = `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
     const isComment = record.targetNumber !== null;
@@ -112,7 +122,7 @@ export class GitHubIssueSink implements FeedbackSink {
       method: "POST",
       headers: {
         accept: "application/vnd.github+json",
-        authorization: `Bearer ${this.token}`,
+        authorization: `Bearer ${token}`,
         "content-type": "application/json",
         "user-agent": "melodic-feedback-ingress",
         "x-github-api-version": "2022-11-28",

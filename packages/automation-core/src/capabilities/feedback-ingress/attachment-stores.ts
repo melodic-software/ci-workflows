@@ -3,6 +3,7 @@ import {
   type AttachmentWriteInput,
   CLOUDFLARE_KV_FREE_LIMITS,
   type FeedbackHttpFetch,
+  type FeedbackTokenProvider,
   isGitHubAppInstallationToken,
   type KvNamespacePort,
   type LocalFileSystemPort,
@@ -127,7 +128,8 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
 
 export interface GitHubRepoContentsAttachmentStoreConfig {
   readonly repository: string;
-  readonly token: string;
+  readonly token?: string | undefined;
+  readonly tokenProvider?: FeedbackTokenProvider | undefined;
   readonly fetchImpl: FeedbackHttpFetch;
   readonly pathPrefix?: string | undefined;
   readonly branch?: string | undefined;
@@ -138,16 +140,21 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
   readonly name = "github-repo-contents";
   private readonly owner: string;
   private readonly repo: string;
-  private readonly token: string;
+  private readonly resolveToken: FeedbackTokenProvider;
   private readonly pathPrefix: string;
   private readonly branch: string | undefined;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: FeedbackHttpFetch;
 
   constructor(config: GitHubRepoContentsAttachmentStoreConfig) {
-    if (!isGitHubAppInstallationToken(config.token)) {
+    if (config.tokenProvider) {
+      this.resolveToken = config.tokenProvider;
+    } else if (typeof config.token === "string" && isGitHubAppInstallationToken(config.token)) {
+      const staticToken = config.token.trim();
+      this.resolveToken = async () => staticToken;
+    } else {
       throw new Error(
-        "GitHubRepoContentsAttachmentStore requires a GitHub App installation token (ghs_...)",
+        "GitHubRepoContentsAttachmentStore requires a GitHub App installation token (ghs_...) or tokenProvider",
       );
     }
     if (!REPO_SLUG_RE.test(config.repository.trim())) {
@@ -156,7 +163,6 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
     const [owner = "", repo = ""] = config.repository.trim().split("/");
     this.owner = owner;
     this.repo = repo;
-    this.token = config.token.trim();
     this.pathPrefix = normalizeSafePrefix(
       config.pathPrefix ?? ".feedback-attachments",
       ".feedback-attachments",
@@ -172,6 +178,12 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
+    const token = (await this.resolveToken()).trim();
+    if (!isGitHubAppInstallationToken(token)) {
+      throw new Error(
+        "GitHubRepoContentsAttachmentStore resolved token must be a GitHub App installation token",
+      );
+    }
     const hash = await sha256Hex(input.attachment.bytes);
     const safeSub = sanitizeSubmissionSegment(input.submissionId);
     const indexPart = input.index === undefined ? "" : `-${input.index}`;
@@ -187,7 +199,7 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
       method: "PUT",
       headers: {
         accept: "application/vnd.github+json",
-        authorization: `Bearer ${this.token}`,
+        authorization: `Bearer ${token}`,
         "content-type": "application/json",
         "user-agent": "melodic-feedback-ingress",
         "x-github-api-version": "2022-11-28",

@@ -45,6 +45,7 @@ export {
   type FeedbackSink,
   type FeedbackSinkResult,
   type FeedbackSubmissionRaw,
+  type FeedbackTokenProvider,
   isGitHubAppInstallationToken,
   type KvNamespacePort,
   type KvPutFn,
@@ -55,6 +56,10 @@ export {
   type StoredFeedbackAttachment,
   type ValidatedFeedbackAttachment,
 } from "./feedback-contract.ts";
+export {
+  createGitHubAppTokenProvider,
+  type GitHubAppTokenProviderConfig,
+} from "./feedback-github-app.ts";
 export {
   createFeedbackIngressHandler,
   type FeedbackIngressHandlerConfig,

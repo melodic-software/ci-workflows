@@ -10,6 +10,7 @@ export const OVERLAY_DECISIONS = Object.freeze([
   "new-issue",
 ]);
 export const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
+export const MAX_OVERLAY_PINS = 25;
 export const OVERLAY_ELEMENT_TAG = "feedback-overlay";
 
 const OVERLAY_CSS = [
@@ -160,6 +161,9 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     this._pendingFileRead = Promise.resolve();
     this._submitting = false;
     this._onKeyDown = (event) => this._handleKeyDown(event);
+    this._onResize = () => {
+      if (this._mode === "draw" || this._mode === "pin") this._resizeCanvas();
+    };
   }
 
   connectedCallback() {
@@ -176,10 +180,13 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     }
     globalThis.removeEventListener?.("keydown", this._onKeyDown);
     globalThis.addEventListener?.("keydown", this._onKeyDown);
+    globalThis.removeEventListener?.("resize", this._onResize);
+    globalThis.addEventListener?.("resize", this._onResize);
   }
 
   disconnectedCallback() {
     globalThis.removeEventListener?.("keydown", this._onKeyDown);
+    globalThis.removeEventListener?.("resize", this._onResize);
   }
 
   _buildPanel(doc) {
@@ -279,6 +286,10 @@ export class FeedbackOverlayElement extends BaseHtmlElement {
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     if (this._mode === "pin") {
+      if (this._pins.length >= MAX_OVERLAY_PINS) {
+        this._statusEl.textContent = `Maximum of ${MAX_OVERLAY_PINS} pins.`;
+        return;
+      }
       this._pins.push({
         x: rect.width > 0 ? x / rect.width : 0,
         y: rect.height > 0 ? y / rect.height : 0,

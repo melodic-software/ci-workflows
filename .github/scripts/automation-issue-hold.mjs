@@ -1,4 +1,4 @@
-import { isTrustedAuthor } from "./automation-work-comments.mjs";
+import { isTrustedAuthor, isUntrustedFeedbackBody } from "./automation-work-comments.mjs";
 
 export const ISSUE_CHANGES_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { title body bodyText lastEditedAt issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } timelineItems(last: 100, itemTypes: [ISSUE_FIELD_ADDED_EVENT, ISSUE_FIELD_CHANGED_EVENT, RENAMED_TITLE_EVENT]) { nodes { __typename ... on IssueFieldAddedEvent { createdAt actor { __typename } value issueField { ... on IssueFieldSingleSelect { name } } } ... on IssueFieldChangedEvent { createdAt actor { __typename } newValue issueField { ... on IssueFieldSingleSelect { name } } } ... on RenamedTitleEvent { createdAt } } } } } }";
@@ -73,10 +73,13 @@ export async function readIssueHold({
   number,
   author,
   association,
+  body,
   trustedList,
   statusField = "Work status",
 }) {
-  if (isTrustedAuthor(author, association, trustedList)) return { reason: "" };
+  if (!isUntrustedFeedbackBody(body) && isTrustedAuthor(author, association, trustedList)) {
+    return { reason: "" };
+  }
   const data =
     typeof github?.graphql === "function"
       ? await github.graphql(ISSUE_CHANGES_QUERY, {

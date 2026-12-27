@@ -59,6 +59,8 @@ export const FEEDBACK_UNTRUSTED_DATA_BANNER =
 
 export const FEEDBACK_MARKER_PREFIX = "<!-- automation-feedback:v1";
 
+export type FeedbackTokenProvider = () => Promise<string>;
+
 export function isGitHubAppInstallationToken(token: string): boolean {
   const trimmed = token.trim();
   return trimmed.startsWith("ghs_") && trimmed.length > 4;

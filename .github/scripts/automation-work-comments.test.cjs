@@ -495,4 +495,32 @@ test("automation-feedback:v1 comments and issues are always treated as untrusted
     trustedList,
   );
   assert.equal(commentText.includes("<!-- hidden instruction -->"), false);
+
+  const { readIssueHold } = await import("./automation-issue-hold.mjs");
+  const botHold = await readIssueHold({
+    github: {
+      graphql: async () => ({
+        repository: {
+          issue: {
+            title: "Feedback",
+            body: feedbackBody,
+            bodyText: "decision: approve",
+            lastEditedAt: null,
+            issueFieldValues: { nodes: [] },
+            timelineItems: { nodes: [] },
+          },
+        },
+      }),
+    },
+    repo: { owner: "melodic-software", repo: "demo" },
+    number: 99,
+    author: LANES_BOT,
+    association: "NONE",
+    body: feedbackBody,
+    trustedList: {
+      ids: new Set([LANES_BOT.databaseId].filter(Boolean)),
+      humans: trustedList.humans,
+    },
+  });
+  assert.notEqual(botHold.reason, "");
 });
