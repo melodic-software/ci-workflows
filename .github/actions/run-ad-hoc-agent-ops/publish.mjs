@@ -166,6 +166,68 @@ function attachPrContext(error, pr) {
   return wrapped;
 }
 
+async function closePullRequestFailClosed({
+  apiUrl,
+  token,
+  owner,
+  repo,
+  prNumber,
+  fetchImpl = fetch,
+}) {
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(String(prNumber))}`;
+  const response = await fetchImpl(url, {
+    method: "PATCH",
+    headers: githubHeaders(token),
+    body: JSON.stringify({ state: "closed" }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(
+      `Failed to close unheld PR #${prNumber} fail-closed (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+    );
+  }
+}
+
+async function applyLabelsWithRollback({
+  apiUrl,
+  token,
+  owner,
+  repo,
+  pr,
+  labels,
+  closeOnLabelFailure,
+  fetchImpl,
+}) {
+  try {
+    await applyPullRequestLabels({
+      apiUrl,
+      token,
+      owner,
+      repo,
+      prNumber: pr.number,
+      labels,
+      fetchImpl,
+    });
+  } catch (labelError) {
+    if (!closeOnLabelFailure) throw labelError;
+    try {
+      await closePullRequestFailClosed({
+        apiUrl,
+        token,
+        owner,
+        repo,
+        prNumber: pr.number,
+        fetchImpl,
+      });
+    } catch (closeError) {
+      const labelMsg = labelError instanceof Error ? labelError.message : String(labelError);
+      const closeMsg = closeError instanceof Error ? closeError.message : String(closeError);
+      throw new Error(`${labelMsg}; fail-closed PR close also failed: ${closeMsg}`);
+    }
+    throw labelError;
+  }
+}
+
 async function applyLabelsAndFinalizePr({
   apiUrl,
   token,
@@ -174,17 +236,19 @@ async function applyLabelsAndFinalizePr({
   pr,
   labels,
   promoteToReady,
+  closeOnLabelFailure = false,
   fetchImpl,
 }) {
   try {
     if (labels.length > 0) {
-      await applyPullRequestLabels({
+      await applyLabelsWithRollback({
         apiUrl,
         token,
         owner,
         repo,
-        prNumber: pr.number,
+        pr,
         labels,
+        closeOnLabelFailure,
         fetchImpl,
       });
     }
@@ -242,7 +306,7 @@ export async function ensureDraftPullRequest({
   if (!owner || !repo || !token) {
     throw new Error("Pull request publication requires repository and scoped token");
   }
-  const failClosedHoldPromote = !draft && labels.length > 0;
+  const requiresHoldRollback = !draft && labels.length > 0;
   const existing = await findExistingOpenPr({
     apiUrl,
     token,
@@ -259,12 +323,11 @@ export async function ensureDraftPullRequest({
       repo,
       pr: existing,
       labels,
-      promoteToReady: failClosedHoldPromote && existing.isDraft,
+      promoteToReady: !draft && existing.isDraft,
       fetchImpl,
     });
     return { number: existing.number, url: existing.url };
   }
-  const createAsDraft = Boolean(draft) || failClosedHoldPromote;
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   const response = await fetchImpl(url, {
     method: "POST",
@@ -274,7 +337,7 @@ export async function ensureDraftPullRequest({
       body,
       head: headBranch,
       base: baseBranch,
-      draft: createAsDraft,
+      draft: Boolean(draft),
     }),
   });
   if (!response.ok) {
@@ -295,7 +358,8 @@ export async function ensureDraftPullRequest({
       repo,
       pr,
       labels,
-      promoteToReady: failClosedHoldPromote,
+      promoteToReady: false,
+      closeOnLabelFailure: requiresHoldRollback,
       fetchImpl,
     });
   }
