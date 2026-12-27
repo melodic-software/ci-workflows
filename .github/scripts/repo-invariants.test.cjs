@@ -264,22 +264,28 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
 });
 
 function standardsReaders(steps, gateOutput) {
-  const downloadAt = steps.findIndex((s) => s.uses === "$/.github/actions/download-standards");
+  const waveOf = (predicate) =>
+    steps.findIndex((entry) => (entry?.parallel ?? [entry]).some(predicate));
+  const findStep = (predicate) => flattenSteps(steps).find(predicate);
+  const downloadAt = waveOf((s) => s.uses === "$/.github/actions/download-standards");
   assert.notEqual(downloadAt, -1);
+  const downloadStep = findStep((s) => s.uses === "$/.github/actions/download-standards");
   const downloadsItself = (step) =>
     actionTexts(step).some((text) =>
       /^\s*uses: \$\/\.github\/actions\/download-standards\s*$/mu.test(text),
     );
   const readsStandards = (step) =>
-    downloadsItself(step) ||
-    actionTexts(step).some((text) => text.includes("/download-standards/"));
-  assert.deepEqual(flattenSteps(steps.slice(0, downloadAt)).filter(readsStandards), []);
+    step.uses !== "$/.github/actions/download-standards" &&
+    (downloadsItself(step) ||
+      actionTexts(step).some((text) => text.includes("/download-standards/")));
+  assert.deepEqual(flattenSteps(steps.slice(0, downloadAt + 1)).filter(readsStandards), []);
   const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(readsStandards);
-  const gate = steps.find((s) => s.id === "opts");
+  const gateAt = waveOf((s) => s.id === "opts");
+  const gate = findStep((s) => s.id === "opts");
   assert.ok(gate, "the resolve-run-checks-options step exists");
   assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
-  assert.equal(steps[downloadAt].if, `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`);
-  assert.ok(steps.indexOf(gate) < downloadAt);
+  assert.equal(downloadStep.if, `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`);
+  assert.ok(gateAt >= 0 && gateAt < downloadAt);
   return {
     ownDownload: readers.filter(downloadsItself).map((step) => step.id),
     needPreWarm: readers.filter((step) => !downloadsItself(step)),

@@ -74,32 +74,34 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-      - name: Resolve check options
-        id: opts
-        uses: $/.github/actions/resolve-run-checks-options
-        with:
-          options-json: ${{ inputs.options-json }}
-          run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-          execution-mode: ${{ inputs.execution-mode == 'auto' && 'split' || inputs.execution-mode }}
-      - name: Derive trace context
-        id: trace
-        uses: $/.github/actions/resolve-checks-trace
-        with:
-          stage: checks
-          traceparent: ${{ steps.opts.outputs.traceparent }}
-      - name: Detect relevant checks
-        id: detect
-        uses: $/.github/actions/detect-changes
-        with:
-          filters: ${{ inputs.filters }}
-          defaults: run-checks
-      - name: Restore shared check tool cache
-        id: tool_cache
-        uses: $/.github/actions/setup-check-tool-cache
-      - name: Pre-warm standards checkout for linters
-        id: standards
-        if: ${{ steps.opts.outputs.needs-standards == 'true' }}
-        uses: $/.github/actions/download-standards
+      - parallel:
+          - name: Resolve check options
+            id: opts
+            uses: $/.github/actions/resolve-run-checks-options
+            with:
+              options-json: ${{ inputs.options-json }}
+              run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+              execution-mode: ${{ inputs.execution-mode == 'auto' && 'split' || inputs.execution-mode }}
+          - name: Detect relevant checks
+            id: detect
+            uses: $/.github/actions/detect-changes
+            with:
+              filters: ${{ inputs.filters }}
+              defaults: run-checks
+          - name: Restore shared check tool cache
+            id: tool_cache
+            uses: $/.github/actions/setup-check-tool-cache
+      - parallel:
+          - name: Derive trace context
+            id: trace
+            uses: $/.github/actions/resolve-checks-trace
+            with:
+              stage: checks
+              traceparent: ${{ steps.opts.outputs.traceparent }}
+          - name: Pre-warm standards checkout for linters
+            id: standards
+            if: ${{ steps.opts.outputs.needs-standards == 'true' }}
+            uses: $/.github/actions/download-standards
       - parallel:
           - name: Lint comments
             id: comment_lint

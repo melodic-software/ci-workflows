@@ -9,7 +9,19 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Reuse cached uv release tarball
+      id: cached
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+        UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python
+        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
+      run: bash "$GITHUB_ACTION_PATH/uv-cache.sh" reuse
+
     - name: Set up uv
+      if: ${{ steps.cached.outputs.hit != 'true' }}
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       env:
         UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python
@@ -20,3 +32,14 @@ runs:
         require-checksums: ${{ contains(',Linux/X64,Linux/ARM64,', format(',{0}/{1},', runner.os, runner.arch)) }}
         enable-cache: false
         python-version: ${{ inputs.python-version }}
+
+    - name: Cache verified uv release tarball
+      if: ${{ steps.cached.outputs.hit != 'true' && !startsWith(github.event_name, 'pull_request') && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+        EVENT_NAME: ${{ github.event_name }}
+        GITHUB_REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: bash "$GITHUB_ACTION_PATH/uv-cache.sh" save
