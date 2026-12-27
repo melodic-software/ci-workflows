@@ -517,6 +517,26 @@ for (const [label, options, expected] of [
     /did not pass/u,
   ],
   [
+    "a passing review before a cancelled run with unrecognized non-empty steps",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [
+          {
+            ...passingJob(VERDICT, 25, OLDER_ID),
+            conclusion: "cancelled",
+            steps: [{ name: "Renamed publish step", status: "completed", conclusion: "cancelled" }],
+          },
+        ],
+      }),
+    },
+    /did not pass/u,
+  ],
+  [
     "a passing review before a cancelled run that uploaded a review state artifact",
     {
       run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),

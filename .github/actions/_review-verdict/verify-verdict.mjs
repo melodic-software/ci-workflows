@@ -576,7 +576,7 @@ function isExemptWithoutVerdict(exemption, resolved, latest) {
   );
 }
 
-const PUBLISH_VERDICT_STEP = "Publish PR verdict";
+export const PUBLISH_VERDICT_STEP = "Publish PR verdict";
 
 function stepNeverRan(step) {
   return step.status === "queued" || step.conclusion === "skipped";
@@ -599,8 +599,9 @@ function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
           candidate.id === verdictCheck.id && candidate.name === options.verdictCheckName,
       );
   if (!job || !Array.isArray(job.steps)) return true;
-  if (job.steps.some((step) => step.name === PUBLISH_VERDICT_STEP && !stepNeverRan(step))) {
-    return true;
+  if (job.steps.length > 0) {
+    const publishStep = job.steps.find((step) => step.name === PUBLISH_VERDICT_STEP);
+    if (!publishStep || !stepNeverRan(publishStep)) return true;
   }
   return hasVerdictArtifact(listRunArtifacts(gh, options, run.id));
 }

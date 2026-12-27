@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { resolveVerdictCandidate } from "./review-walkback.mjs";
+import { PUBLISH_VERDICT_STEP } from "./verify-verdict.mjs";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const makeRun = (id, overrides = {}) => ({
   id,
@@ -106,5 +112,23 @@ describe("resolveVerdictCandidate cancelled verdict walkback", () => {
       assert.equal(resolved.kind, "blocked", label);
       assert.equal(resolved.run.id, 101, label);
     }
+  });
+
+  test("PUBLISH_VERDICT_STEP matches the publish-pr-verdict step in review-pull-request.yml", () => {
+    const workflow = readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/review-pull-request.yml"),
+      "utf8",
+    );
+    const jobStart = workflow.indexOf("  publish-pipeline-verdict:");
+    assert.notEqual(jobStart, -1, "publish-pipeline-verdict job must exist");
+    const nextJob = workflow.indexOf("\n  merge-pull-request:", jobStart);
+    const jobBlock = workflow.slice(jobStart, nextJob === -1 ? workflow.length : nextJob);
+    assert.match(
+      jobBlock,
+      new RegExp(
+        `- name: ${PUBLISH_VERDICT_STEP}\\n\\s+id: publish\\n\\s+uses: \\$/\\.github/actions/publish-pr-verdict`,
+        "u",
+      ),
+    );
   });
 });
