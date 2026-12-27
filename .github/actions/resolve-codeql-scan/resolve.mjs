@@ -7,24 +7,21 @@ import { invalidJsonMessage } from "#automation-core/config/json-syntax";
 import { isPlainObject } from "#automation-core/types";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+import {
+  COMPARE_ROUTE,
+  isPrivateRepository,
+  isRelevantFileForLanguage,
+  isTrueFlag,
+  LANGUAGE_FILES,
+  MAX_COMPARE_FILES,
+  resolvePullRequestScan,
+} from "./pull-request.mjs";
 
-// CodeQL reads only certain files for each language:
-// https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
-const LANGUAGE_FILES = Object.freeze({
-  actions: /^\.github\/workflows\/[^/]+\.ya?ml$|(?:^|\/)action\.ya?ml$/iu,
-  csharp: /\.(?:cs|cshtml|razor|xaml|csproj|slnx?|props|targets|config|json)$/iu,
-  go: /\.go$|(?:^|\/)go\.(?:mod|sum|work)$/iu,
-  "javascript-typescript":
-    /\.(?:[cm]?[jt]sx?|es6?|vue|x?html?|hbs|ejs|njk|json|ya?ml|raml|xml)$|(?:^|\/)[^./]+$/iu,
-  python: /\.py$/iu,
-});
-const SCAN_SETUP_FILE = /codeql/iu;
 const SCAN_SETUP_REPOSITORY = "melodic-software/ci-workflows";
 const SCAN_SETUP_PATHS = Object.freeze([
   ".github/codeql",
   ".github/workflows/maintenance-scan-codeql.yml",
 ]);
-const MAX_COMPARE_FILES = 300;
 
 export const ALLOWED_LANGUAGES = Object.freeze(Object.keys(LANGUAGE_FILES));
 
@@ -39,7 +36,6 @@ const MS_PER_DAY = 86_400_000;
 const MAX_COMMIT_TO_MERGE_MS = MS_PER_DAY;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
-const COMPARE_ROUTE = "repos/{repo}/compare/{x}";
 const COMMITS_ROUTE = "repos/{repo}/commits";
 const CONTENTS_ROUTE = "repos/{repo}/contents/{x}";
 const AUTOMATION_CONFIG_PATHS = Object.freeze(["automation.json", ".github/automation.json"]);
@@ -68,6 +64,15 @@ const RESOLVE_OPTION_SPECS = [
     envVar: "DEFAULT_BRANCH",
     defaultValue: DEFAULT_BRANCH,
   },
+  { key: "event-name", envVar: "EVENT_NAME", defaultValue: "" },
+  { key: "base-sha", envVar: "BASE_SHA", defaultValue: "" },
+  {
+    key: "repository-visibility",
+    envVar: "REPOSITORY_VISIBILITY",
+    defaultValue: "",
+  },
+  { key: "is-private", envVar: "IS_PRIVATE", defaultValue: "" },
+  { key: "is-fork", envVar: "IS_FORK", defaultValue: "" },
 ];
 
 const KNOWN_RATE_LIMIT_RESOURCES = new Map([
@@ -424,9 +429,7 @@ async function resolveScanReason({
   try {
     if (entry.commitSha !== headSha) {
       const files = await readChangedFiles(getJson, repository, entry.commitSha, headSha);
-      const isRelevant = (file) =>
-        SCAN_SETUP_FILE.test(file) || LANGUAGE_FILES[language].test(file);
-      if (files.some(isRelevant)) return "new-commits";
+      if (files.some((file) => isRelevantFileForLanguage(language, file))) return "new-commits";
     }
     const setupChangeMs = await readScanSetupChangeMs(getJson);
     return setupChangeMs < entry.createdAtMs - MAX_COMMIT_TO_MERGE_MS ? null : "scan-setup-changed";
@@ -494,8 +497,12 @@ async function readResponseMessage(response) {
   return "";
 }
 
+function isCodeSecurityUnavailable(status, message) {
+  return (status === 403 || status === 404) && CODE_SECURITY_UNAVAILABLE_RE.test(message);
+}
+
 function classifyNonOkResponse(status, message, repository) {
-  if ((status === 403 || status === 404) && CODE_SECURITY_UNAVAILABLE_RE.test(message)) {
+  if (isCodeSecurityUnavailable(status, message)) {
     return { shouldRun: false, skipReason: "code-security-unavailable" };
   }
   if (status === 404) {
@@ -567,84 +574,37 @@ function evaluateRateLimitBudget(headers, minRemaining) {
   };
 }
 
-export async function resolveCodeqlScan(options) {
-  const {
-    token,
-    repository,
-    headSha,
-    languages: rawLanguages = "",
-    minRateLimitRemaining: rawMinRemaining = "",
-    maxAgeDays: rawMaxAgeDays = "",
-    force: rawForce = "false",
-    defaultBranch: rawDefaultBranch = DEFAULT_BRANCH,
-    apiBaseUrl = "https://api.github.com",
-    fetchImpl = fetch,
-    now = () => Date.now(),
-    budgetDir = "",
-    budgetTokenName = "github-token",
-  } = options;
-
-  if (!REPOSITORY_RE.test(String(repository ?? ""))) {
-    throw new Error("repository must be in owner/name form");
-  }
-  const normalizedHeadSha = String(headSha ?? "").trim();
-  if (!normalizedHeadSha) {
-    throw new Error("head-sha is required");
-  }
-  const defaultBranch = normalizeDefaultBranch(rawDefaultBranch);
-  const force =
-    String(rawForce ?? "")
-      .trim()
-      .toLowerCase() === "true";
-  const baseUrl = normalizeApiBaseUrl(apiBaseUrl);
-  const encodedBranch = encodeBranchPath(defaultBranch);
-
-  const resolved = await resolveScanInputs({
-    rawLanguages,
-    token,
-    baseUrl,
-    repository,
-    encodedBranch,
-    fetchImpl,
-    budgetDir,
-    budgetTokenName,
-  });
-  const languages = resolved.languages;
-  const minRemaining = parseNonNegativeInt(
-    rawMinRemaining,
-    "min-rate-limit-remaining",
-    resolved.minRateLimitRemaining ?? DEFAULT_MIN_RATE_LIMIT_REMAINING,
-  );
-  const maxAgeDays = parsePositiveNumber(
-    rawMaxAgeDays,
-    "max-age-days",
-    resolved.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS,
-  );
-  const matrix = buildMatrix(languages);
-
-  if (force) {
+function earlySkipDecision({ repositoryVisibility, isPrivate, eventName, isFork }) {
+  if (isPrivateRepository(repositoryVisibility, isPrivate)) {
     return {
-      shouldRun: true,
-      skipReason: "forced",
-      matrix,
+      shouldRun: false,
+      skipReason: "private-repository",
+      matrix: buildMatrix([]),
       rateLimitRemaining: null,
     };
   }
-
-  if (!String(token ?? "").trim()) {
-    throw new Error("token is required");
+  if (eventName === "pull_request" && isTrueFlag(isFork)) {
+    return {
+      shouldRun: false,
+      skipReason: "fork-pull-request",
+      matrix: buildMatrix([]),
+      rateLimitRemaining: null,
+    };
   }
+  return null;
+}
 
-  const request = (route, apiPath) =>
-    githubGet({
-      url: `${baseUrl}${apiPath}`,
-      accept: "application/vnd.github+json",
-      route,
-      token,
-      fetchImpl,
-      budgetDir,
-      budgetTokenName,
-    });
+async function resolveDefaultBranchScan({
+  repository,
+  encodedBranch,
+  normalizedHeadSha,
+  languages,
+  matrix,
+  minRemaining,
+  maxAgeDays,
+  now,
+  request,
+}) {
   const response = await request(
     ANALYSES_ROUTE,
     `/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`,
@@ -707,6 +667,125 @@ export async function resolveCodeqlScan(options) {
   };
 }
 
+export async function resolveCodeqlScan(options) {
+  const {
+    token,
+    repository,
+    headSha,
+    languages: rawLanguages = "",
+    minRateLimitRemaining: rawMinRemaining = "",
+    maxAgeDays: rawMaxAgeDays = "",
+    force: rawForce = "false",
+    defaultBranch: rawDefaultBranch = DEFAULT_BRANCH,
+    eventName: rawEventName = "",
+    baseSha: rawBaseSha = "",
+    repositoryVisibility: rawRepositoryVisibility = "",
+    isPrivate: rawIsPrivate = "",
+    isFork: rawIsFork = "",
+    apiBaseUrl = "https://api.github.com",
+    fetchImpl = fetch,
+    now = () => Date.now(),
+    budgetDir = "",
+    budgetTokenName = "github-token",
+  } = options;
+
+  if (!REPOSITORY_RE.test(String(repository ?? ""))) {
+    throw new Error("repository must be in owner/name form");
+  }
+  const normalizedHeadSha = String(headSha ?? "").trim();
+  if (!normalizedHeadSha) {
+    throw new Error("head-sha is required");
+  }
+  const defaultBranch = normalizeDefaultBranch(rawDefaultBranch);
+  const eventName = String(rawEventName ?? "")
+    .trim()
+    .toLowerCase();
+  const earlySkip = earlySkipDecision({
+    repositoryVisibility: rawRepositoryVisibility,
+    isPrivate: rawIsPrivate,
+    eventName,
+    isFork: rawIsFork,
+  });
+  if (earlySkip !== null) {
+    return earlySkip;
+  }
+
+  const force = isTrueFlag(rawForce);
+  const baseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const encodedBranch = encodeBranchPath(defaultBranch);
+  const resolved = await resolveScanInputs({
+    rawLanguages,
+    token,
+    baseUrl,
+    repository,
+    encodedBranch,
+    fetchImpl,
+    budgetDir,
+    budgetTokenName,
+  });
+  const languages = resolved.languages;
+  const minRemaining = parseNonNegativeInt(
+    rawMinRemaining,
+    "min-rate-limit-remaining",
+    resolved.minRateLimitRemaining ?? DEFAULT_MIN_RATE_LIMIT_REMAINING,
+  );
+  const maxAgeDays = parsePositiveNumber(
+    rawMaxAgeDays,
+    "max-age-days",
+    resolved.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS,
+  );
+  const matrix = buildMatrix(languages);
+
+  if (force) {
+    return {
+      shouldRun: true,
+      skipReason: "forced",
+      matrix,
+      rateLimitRemaining: null,
+    };
+  }
+
+  if (!String(token ?? "").trim()) {
+    throw new Error("token is required");
+  }
+
+  const request = (route, apiPath) =>
+    githubGet({
+      url: `${baseUrl}${apiPath}`,
+      accept: "application/vnd.github+json",
+      route,
+      token,
+      fetchImpl,
+      budgetDir,
+      budgetTokenName,
+    });
+  if (eventName === "pull_request") {
+    return resolvePullRequestScan({
+      languages,
+      repository,
+      baseSha: rawBaseSha,
+      headSha: normalizedHeadSha,
+      minRemaining,
+      request,
+      evaluateRateLimitBudget,
+      buildMatrix,
+      readResponseMessage,
+      isCodeSecurityUnavailable,
+    });
+  }
+  return resolveDefaultBranchScan({
+    repository,
+    encodedBranch,
+    normalizedHeadSha,
+    languages,
+    matrix,
+    minRemaining,
+    maxAgeDays,
+    now,
+    request,
+  });
+}
+
 export async function main(rawEnv = process.env) {
   const env = mergeActionOptions({
     env: rawEnv,
@@ -722,6 +801,11 @@ export async function main(rawEnv = process.env) {
     maxAgeDays: env.MAX_AGE_DAYS,
     force: env.FORCE,
     defaultBranch: env.DEFAULT_BRANCH,
+    eventName: env.EVENT_NAME,
+    baseSha: env.BASE_SHA,
+    repositoryVisibility: env.REPOSITORY_VISIBILITY,
+    isPrivate: env.IS_PRIVATE,
+    isFork: env.IS_FORK,
     apiBaseUrl: env.GITHUB_API_URL || "https://api.github.com",
     budgetDir: env.RUNNER_TEMP || "",
     budgetTokenName: env.API_BUDGET_TOKEN || "github-token",

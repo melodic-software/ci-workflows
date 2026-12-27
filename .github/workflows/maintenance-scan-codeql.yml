@@ -29,6 +29,7 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve CodeQL Scan
+    if: ${{ github.event.repository.private != true && github.event.repository.visibility != 'private' && github.event.repository.visibility != 'internal' }}
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     cache-mode: none
     timeout-minutes: 5
@@ -53,11 +54,11 @@ jobs:
         with:
           token: ${{ github.token }}
           repository: ${{ github.repository }}
-          head-sha: ${{ github.sha }}
+          head-sha: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           languages: ${{ inputs.languages }}
           force: ${{ inputs.force && 'true' || 'false' }}
           default-branch: ${{ github.event.repository.default_branch || 'main' }}
-          options-json: ${{ format('{{"min-rate-limit-remaining":{0},"max-age-days":{1}}}', toJSON(inputs.min-rate-limit-remaining), toJSON(inputs.max-age-days)) }}
+          options-json: ${{ format('{{"min-rate-limit-remaining":{0},"max-age-days":{1},"event-name":{2},"base-sha":{3},"repository-visibility":{4},"is-private":{5},"is-fork":{6}}}', toJSON(inputs.min-rate-limit-remaining), toJSON(inputs.max-age-days), toJSON(github.event_name), toJSON(github.event.pull_request.base.sha || ''), toJSON(github.event.repository.visibility || ''), toJSON(github.event.repository.private == true && 'true' || 'false'), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'true' || 'false')) }}
 
       - name: Report API budget
         if: ${{ always() }}

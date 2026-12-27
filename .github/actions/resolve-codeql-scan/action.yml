@@ -1,9 +1,11 @@
 name: Resolve CodeQL Scan
 description: >-
-  Decide which languages a scheduled or dispatched CodeQL scan should cover, and
-  emit them as the language/build-mode matrix. A language is left out while its last
-  analysis on the default branch is fresh and no file it reads has changed since;
-  any doubt scans it. A low REST API budget or missing Code Security skips the scan.
+  Decide which languages a pull-request, scheduled, or dispatched CodeQL scan
+  should cover, and emit them as the language/build-mode matrix. On pull
+  requests, only languages with changed files are scanned; on default-branch
+  runs, a language is left out while its last analysis is fresh and no file it
+  reads has changed since; any doubt scans it. Private repositories, fork pull
+  requests, a low REST API budget, or missing Code Security skip the scan.
 
 inputs:
   token:
@@ -33,7 +35,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case scan options (min-rate-limit-remaining,
-      max-age-days, force, default-branch). Secrets such as token must be passed as dedicated inputs.
+      max-age-days, force, default-branch, event-name, base-sha, repository-visibility,
+      is-private, is-fork). Secrets such as token must be passed as dedicated inputs.
     required: false
     default: '{}'
 
