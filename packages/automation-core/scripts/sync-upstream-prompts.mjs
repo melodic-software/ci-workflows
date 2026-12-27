@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -9,6 +18,7 @@ import { parseArgs } from "node:util";
 
 import {
   listRequiredUpstreamPromptFiles,
+  MAX_UPSTREAM_PROMPT_BYTES,
   parseUpstreamPromptLock,
   UPSTREAM_PROMPT_CATALOG,
   UPSTREAM_PROMPT_LOCK_FILENAME,
@@ -22,6 +32,7 @@ export const DEFAULT_UPSTREAM_PROMPTS_DIR = resolve(HERE, "..", "prompts", "upst
 
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
 const RAW_GITHUB_BASE_URL = "https://raw.githubusercontent.com";
+const ALLOWED_REMOTE_CONTENT_TYPES = new Set(["text/plain", "text/markdown"]);
 
 function compareCodeUnits(left, right) {
   if (left === right) return 0;
@@ -43,6 +54,54 @@ function validateCommitSha(commit, flagName) {
     );
   }
   return commit;
+}
+
+function assertNotSymlink(filePath, label) {
+  const stat = lstatSync(filePath);
+  if (stat.isSymbolicLink()) {
+    throw new Error(`Refusing symlink for ${label}: ${filePath}`);
+  }
+  return stat;
+}
+
+function assertAllowedRemoteContentType(response, url) {
+  const rawType = (response?.headers?.get?.("content-type") ?? "").trim();
+  if (rawType === "") return;
+  const mimeType = rawType.split(";")[0].trim().toLowerCase();
+  if (!ALLOWED_REMOTE_CONTENT_TYPES.has(mimeType)) {
+    throw new Error(`Upstream prompt ${url} returned disallowed Content-Type "${rawType}"`);
+  }
+}
+
+async function readBoundedResponseText(response, url) {
+  if (!response.body) {
+    const text = await response.text();
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > MAX_UPSTREAM_PROMPT_BYTES) {
+      throw new Error(
+        `Upstream prompt ${url} exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit (${bytes} bytes)`,
+      );
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      total += value.byteLength;
+      if (total > MAX_UPSTREAM_PROMPT_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`Upstream prompt ${url} exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 function resolveCommitFromSourceDir(sourceDir, explicitCommit) {
@@ -74,6 +133,17 @@ function buildLockPayload(sourceCommit, snapshotRecords) {
   };
 }
 
+function safeReplaceTextFile(filePath, content) {
+  try {
+    if (lstatSync(filePath).isSymbolicLink()) {
+      unlinkSync(filePath);
+    }
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  writeFileSync(filePath, content, "utf8");
+}
+
 function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
   const rawLock = `${JSON.stringify(lockPayload, null, 2)}\n`;
   const parsedLock = parseUpstreamPromptLock(rawLock);
@@ -85,7 +155,14 @@ function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
     throw new Error(`Refusing to write invalid prompt snapshot: ${verification.errors.join("; ")}`);
   }
 
-  mkdirSync(targetDir, { recursive: true });
+  if (existsSync(targetDir)) {
+    const targetStat = assertNotSymlink(targetDir, "target directory");
+    if (!targetStat.isDirectory()) {
+      throw new Error(`Target path is not a directory: ${targetDir}`);
+    }
+  } else {
+    mkdirSync(targetDir, { recursive: true });
+  }
   const expectedNames = new Set([
     UPSTREAM_PROMPT_LOCK_FILENAME,
     ...snapshotRecords.map((record) => record.fileName),
@@ -96,9 +173,9 @@ function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
     }
   }
   for (const record of snapshotRecords) {
-    writeFileSync(join(targetDir, record.fileName), record.content, "utf8");
+    safeReplaceTextFile(join(targetDir, record.fileName), record.content);
   }
-  writeFileSync(join(targetDir, UPSTREAM_PROMPT_LOCK_FILENAME), rawLock, "utf8");
+  safeReplaceTextFile(join(targetDir, UPSTREAM_PROMPT_LOCK_FILENAME), rawLock);
   return parsedLock;
 }
 
@@ -117,8 +194,17 @@ export function syncUpstreamPromptsFromDir({
     if (!existsSync(sourceFile)) {
       throw new Error(`Missing canonical upstream prompt: ${sourceFile}`);
     }
+    const stat = assertNotSymlink(sourceFile, `source prompt "${entry.sourcePath}"`);
+    if (!stat.isFile()) {
+      throw new Error(`Canonical upstream prompt is not a regular file: ${sourceFile}`);
+    }
     const content = normalizePromptText(readFileSync(sourceFile, "utf8"));
     const buf = Buffer.from(content, "utf8");
+    if (buf.byteLength > MAX_UPSTREAM_PROMPT_BYTES) {
+      throw new Error(
+        `Canonical upstream prompt "${entry.sourcePath}" exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`,
+      );
+    }
     return {
       fileName: entry.fileName,
       sourcePath: entry.sourcePath,
@@ -152,7 +238,8 @@ export async function syncUpstreamPromptsFromRemote({
     if (!response.ok) {
       throw new Error(`Failed to fetch ${url} (HTTP ${response.status})`);
     }
-    const content = normalizePromptText(await response.text());
+    assertAllowedRemoteContentType(response, url);
+    const content = normalizePromptText(await readBoundedResponseText(response, url));
     const buf = Buffer.from(content, "utf8");
     records.push({
       fileName: entry.fileName,
@@ -165,24 +252,6 @@ export async function syncUpstreamPromptsFromRemote({
   const lockPayload = buildLockPayload(sourceCommit, records);
   const lock = writeSyncedDirectory(resolve(targetDir), lockPayload, records);
   return { lock, count: records.length };
-}
-
-function verifyCatalogCoverage(lock, errors) {
-  if (lock.sourceRepository !== UPSTREAM_PROMPTS_REPOSITORY) {
-    errors.push(
-      `${UPSTREAM_PROMPT_LOCK_FILENAME} sourceRepository must equal "${UPSTREAM_PROMPTS_REPOSITORY}" (got "${lock.sourceRepository}")`,
-    );
-  }
-  for (const entry of UPSTREAM_PROMPT_CATALOG) {
-    const lockEntry = lock.files[entry.fileName];
-    if (!lockEntry) {
-      errors.push(`${UPSTREAM_PROMPT_LOCK_FILENAME} is missing catalog file "${entry.fileName}"`);
-    } else if (lockEntry.sourcePath !== entry.sourcePath) {
-      errors.push(
-        `${UPSTREAM_PROMPT_LOCK_FILENAME} sourcePath mismatch for "${entry.fileName}": expected "${entry.sourcePath}", got "${lockEntry.sourcePath}"`,
-      );
-    }
-  }
 }
 
 export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR } = {}) {
@@ -207,6 +276,7 @@ export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR 
 
   let lock;
   try {
+    assertNotSymlink(lockPath, UPSTREAM_PROMPT_LOCK_FILENAME);
     lock = parseUpstreamPromptLock(readFileSync(lockPath, "utf8"));
   } catch (error) {
     return {
@@ -236,7 +306,6 @@ export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR 
     });
   }
 
-  verifyCatalogCoverage(lock, errors);
   const verification = verifyUpstreamPromptSnapshots(lock, snapshots, {
     strictAllFiles: true,
     requiredFiles: listRequiredUpstreamPromptFiles(),

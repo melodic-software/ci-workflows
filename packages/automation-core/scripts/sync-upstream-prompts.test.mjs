@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -14,6 +17,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  MAX_UPSTREAM_PROMPT_BYTES,
   UPSTREAM_PROMPT_CATALOG,
   UPSTREAM_PROMPT_LOCK_FILENAME,
   UPSTREAM_PROMPTS_REPOSITORY,
@@ -65,7 +69,7 @@ test("committed upstream prompts pass offline checkUpstreamPrompts and CLI --che
   assert.equal(exitCode, 0);
 });
 
-test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, and removes stale files", (t) => {
+test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, rejects source symlinks, and replaces target symlinks safely", (t) => {
   const workDir = mkdtempSync(join(tmpdir(), "sync-upstream-dir-"));
   t.after(() => rmSync(workDir, { recursive: true, force: true }));
 
@@ -74,25 +78,36 @@ test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, and removes
   mkdirSync(targetDir, { recursive: true });
   writeFileSync(join(targetDir, "stale-old.md"), "# stale\n", "utf8");
 
+  const sentinelFile = join(workDir, "outside-sentinel.txt");
+  writeFileSync(sentinelFile, "DO_NOT_OVERWRITE", "utf8");
+  symlinkSync(sentinelFile, join(targetDir, "ablate-agent-text.md"));
+
   const synced = syncUpstreamPromptsFromDir({ sourceDir, targetDir });
   assert.equal(synced.count, UPSTREAM_PROMPT_CATALOG.length);
   assert.equal(synced.lock.sourceCommit, gitSha);
+  assert.equal(readFileSync(sentinelFile, "utf8"), "DO_NOT_OVERWRITE");
+  assert.equal(lstatSync(join(targetDir, "ablate-agent-text.md")).isSymbolicLink(), false);
 
   const verified = checkUpstreamPrompts({ targetDir });
   assert.equal(verified.ok, true, verified.errors.join("\n"));
+  assert.equal(
+    readFileSync(join(targetDir, "ablate-agent-text.md"), "utf8").includes("\r\n"),
+    false,
+  );
 
-  const firstContent = readFileSync(join(targetDir, "ablate-agent-text.md"), "utf8");
-  assert.equal(firstContent.includes("\r\n"), false);
-
-  const overrideSynced = syncUpstreamPromptsFromDir({
-    sourceDir,
-    commit: TEST_SHA,
-    targetDir,
-  });
+  const overrideSynced = syncUpstreamPromptsFromDir({ sourceDir, commit: TEST_SHA, targetDir });
   assert.equal(overrideSynced.lock.sourceCommit, TEST_SHA);
+
+  const symSourcePath = join(sourceDir, UPSTREAM_PROMPT_CATALOG[0].sourcePath);
+  unlinkSync(symSourcePath);
+  symlinkSync(sentinelFile, symSourcePath);
+  assert.throws(
+    () => syncUpstreamPromptsFromDir({ sourceDir, commit: TEST_SHA, targetDir }),
+    /Refusing symlink/u,
+  );
 });
 
-test("syncUpstreamPromptsFromRemote fetches pinned commit URLs and fails closed on HTTP error", async (t) => {
+test("syncUpstreamPromptsFromRemote validates Content-Type, enforces streaming byte cap, and fails closed on HTTP error", async (t) => {
   const workDir = mkdtempSync(join(tmpdir(), "sync-upstream-remote-"));
   t.after(() => rmSync(workDir, { recursive: true, force: true }));
   const targetDir = join(workDir, "target");
@@ -106,6 +121,7 @@ test("syncUpstreamPromptsFromRemote fetches pinned commit URLs and fails closed 
       return {
         ok: true,
         status: 200,
+        headers: new Headers({ "content-type": "text/plain; charset=utf-8" }),
         text: async () => `# Remote Prompt\r\nFrom ${url}\r\n`,
       };
     },
@@ -116,8 +132,48 @@ test("syncUpstreamPromptsFromRemote fetches pinned commit URLs and fails closed 
     requestedUrls[0],
     `https://raw.githubusercontent.com/${UPSTREAM_PROMPTS_REPOSITORY}/${TEST_SHA}/${UPSTREAM_PROMPT_CATALOG[0].sourcePath}`,
   );
-  const verified = checkUpstreamPrompts({ targetDir });
-  assert.equal(verified.ok, true, verified.errors.join("\n"));
+  assert.equal(checkUpstreamPrompts({ targetDir }).ok, true);
+
+  await assert.rejects(
+    syncUpstreamPromptsFromRemote({
+      commit: TEST_SHA,
+      targetDir,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/html; charset=utf-8" }),
+        text: async () => "<html>blocked</html>",
+      }),
+    }),
+    /disallowed Content-Type/u,
+  );
+
+  let chunksEmitted = 0;
+  let cancelled = false;
+  await assert.rejects(
+    syncUpstreamPromptsFromRemote({
+      commit: TEST_SHA,
+      targetDir,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/markdown" }),
+        body: new ReadableStream({
+          pull(controller) {
+            chunksEmitted += 1;
+            controller.enqueue(new Uint8Array(40_960).fill(65));
+            if (chunksEmitted >= 10) controller.close();
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+      }),
+    }),
+    new RegExp(`exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`, "u"),
+  );
+  assert.equal(cancelled, true);
+  assert.ok(chunksEmitted <= 5, `expected bounded stream cancel, emitted ${chunksEmitted} chunks`);
 
   await assert.rejects(
     syncUpstreamPromptsFromRemote({
@@ -129,7 +185,7 @@ test("syncUpstreamPromptsFromRemote fetches pinned commit URLs and fails closed 
   );
 });
 
-test("checkUpstreamPrompts detects tampering, missing files, extra files, BiDi, and lockfile drift", async (t) => {
+test("checkUpstreamPrompts detects tampering, missing/extra files, BiDi, exact catalog mismatch, and CLI errors", async (t) => {
   const workDir = mkdtempSync(join(tmpdir(), "sync-upstream-tamper-"));
   t.after(() => rmSync(workDir, { recursive: true, force: true }));
 
@@ -142,44 +198,62 @@ test("checkUpstreamPrompts detects tampering, missing files, extra files, BiDi, 
   const tamperedContentDir = copyDir("tampered-content");
   const targetMd = join(tamperedContentDir, "simplify-repository.md");
   writeFileSync(targetMd, `${readFileSync(targetMd, "utf8")}\n<!-- tampered -->\n`, "utf8");
-  const contentResult = checkUpstreamPrompts({ targetDir: tamperedContentDir });
-  assert.equal(contentResult.ok, false);
-  assert.match(contentResult.errors.join("; "), /SHA-256 mismatch/u);
+  assert.match(
+    checkUpstreamPrompts({ targetDir: tamperedContentDir }).errors.join("; "),
+    /SHA-256 mismatch/u,
+  );
   assert.equal(await main(["--check", "--target-dir", tamperedContentDir]), 1);
 
   const missingFileDir = copyDir("missing-file");
   unlinkSync(join(missingFileDir, "vet-benchmark-claim.md"));
-  const missingResult = checkUpstreamPrompts({ targetDir: missingFileDir });
-  assert.equal(missingResult.ok, false);
-  assert.match(missingResult.errors.join("; "), /Missing upstream prompt snapshot/u);
+  assert.match(
+    checkUpstreamPrompts({ targetDir: missingFileDir }).errors.join("; "),
+    /Missing upstream prompt snapshot/u,
+  );
 
   const extraMdDir = copyDir("extra-md");
   writeFileSync(join(extraMdDir, "extra-unpinned.md"), "# unpinned\n", "utf8");
-  const extraMdResult = checkUpstreamPrompts({ targetDir: extraMdDir });
-  assert.equal(extraMdResult.ok, false);
-  assert.match(extraMdResult.errors.join("; "), /Unexpected extra prompt snapshot/u);
+  assert.match(
+    checkUpstreamPrompts({ targetDir: extraMdDir }).errors.join("; "),
+    /Unexpected extra prompt snapshot/u,
+  );
+
+  const extraPinnedDir = copyDir("extra-pinned");
+  const extraBody = "# Rogue pinned prompt\n";
+  writeFileSync(join(extraPinnedDir, "zz-rogue.md"), extraBody, "utf8");
+  const extraLockPath = join(extraPinnedDir, UPSTREAM_PROMPT_LOCK_FILENAME);
+  const extraLockJson = JSON.parse(readFileSync(extraLockPath, "utf8"));
+  extraLockJson.files["zz-rogue.md"] = {
+    sourcePath: "tasks/zz-rogue/prompt.md",
+    sha256: createHash("sha256").update(extraBody).digest("hex"),
+    bytes: Buffer.byteLength(extraBody, "utf8"),
+  };
+  writeFileSync(extraLockPath, `${JSON.stringify(extraLockJson, null, 2)}\n`, "utf8");
+  const extraPinnedResult = checkUpstreamPrompts({ targetDir: extraPinnedDir });
+  assert.equal(extraPinnedResult.ok, false);
+  assert.match(extraPinnedResult.errors.join("; "), /not declared in UPSTREAM_PROMPT_CATALOG/u);
 
   const extraOtherDir = copyDir("extra-other");
   writeFileSync(join(extraOtherDir, "stray.txt"), "hello\n", "utf8");
-  const extraOtherResult = checkUpstreamPrompts({ targetDir: extraOtherDir });
-  assert.equal(extraOtherResult.ok, false);
-  assert.match(extraOtherResult.errors.join("; "), /Unexpected non-prompt entry/u);
+  assert.match(
+    checkUpstreamPrompts({ targetDir: extraOtherDir }).errors.join("; "),
+    /Unexpected non-prompt entry/u,
+  );
 
   const bidiDir = copyDir("bidi");
   const bidiFile = join(bidiDir, "ablate-agent-text.md");
   writeFileSync(bidiFile, `${readFileSync(bidiFile, "utf8")}\u202E`, "utf8");
-  const bidiResult = checkUpstreamPrompts({ targetDir: bidiDir });
-  assert.equal(bidiResult.ok, false);
-  assert.match(bidiResult.errors.join("; "), /BiDi/u);
+  assert.match(checkUpstreamPrompts({ targetDir: bidiDir }).errors.join("; "), /BiDi/u);
 
   const tamperedLockDir = copyDir("tampered-lock");
   const lockPath = join(tamperedLockDir, UPSTREAM_PROMPT_LOCK_FILENAME);
   const lockJson = JSON.parse(readFileSync(lockPath, "utf8"));
   lockJson.files["simplify-repository.md"].sourcePath = "tasks/other/prompt.md";
   writeFileSync(lockPath, `${JSON.stringify(lockJson, null, 2)}\n`, "utf8");
-  const lockResult = checkUpstreamPrompts({ targetDir: tamperedLockDir });
-  assert.equal(lockResult.ok, false);
-  assert.match(lockResult.errors.join("; "), /sourcePath mismatch/u);
+  assert.match(
+    checkUpstreamPrompts({ targetDir: tamperedLockDir }).errors.join("; "),
+    /sourcePath mismatch/u,
+  );
 
   await assert.rejects(main([]), /Specify one of --check/u);
   await assert.rejects(main(["--check", "--source-dir", workDir]), /--check cannot be combined/u);

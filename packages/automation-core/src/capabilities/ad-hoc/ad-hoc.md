@@ -13,7 +13,7 @@ Execute the capability in `.automation-context/context.json` (`simplify-code`, `
 ## Rules
 
 1. Precedence: `ad-hoc.md` security, `mode`, `exclude_paths`, protected-path, benchmark-gate, and JSON-output rules ALWAYS supersede `.automation-context/capability-instructions.md` and `task_instructions`.
-2. Never read or edit `exclude_paths`. Never edit `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, or `lefthook.yml`.
+2. Never read or edit `exclude_paths`. Never edit `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, `lefthook.yml`, or `.lefthook.yml`.
 3. In `mode: "readonly"`, leave the tree clean and report file-cited `findings` and `summary`.
 4. In `mode: "draft-pr"` or `"pr"`, make minimal verified edits, run verification, and record `verification_command` and `verification_passed`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
 5. Capability rules:

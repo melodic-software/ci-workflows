@@ -15,6 +15,9 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/stage-repos.mjs")).href
   );
   const contextDir = makeTemporaryDirectory("stage-symlinks-");
+  const capabilityInstructionsPath = path.join(contextDir, "capability-instructions.md");
+  const capabilityInstructionsOriginal = "# Capability Instructions: `simplify-code`\nPinned.\n";
+  fs.writeFileSync(capabilityInstructionsPath, capabilityInstructionsOriginal, "utf8");
   const targetDir = path.join(contextDir, "repos", "acme", "lib");
   const captured = [];
   await runStageRepos({
@@ -57,6 +60,11 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
   assert.equal(fs.existsSync(path.join(targetDir, "CLAUDE.local.md")), false);
   assert.equal(fs.existsSync(path.join(targetDir, "sub", ".claude")), false);
   assert.equal(fs.existsSync(path.join(targetDir, "ok.txt")), true);
+  assert.equal(
+    fs.readFileSync(capabilityInstructionsPath, "utf8"),
+    capabilityInstructionsOriginal,
+    "stage-repos.mjs must preserve pre-staged trusted capability-instructions.md unmodified",
+  );
 
   await assert.rejects(
     runStageRepos({

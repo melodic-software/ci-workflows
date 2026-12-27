@@ -855,8 +855,67 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
   );
   assert.match(prContext.upstream_prompts_sha, /^[0-9a-f]{40}$/u);
   const stagedMd = fs.readFileSync(path.join(prContextDir, "capability-instructions.md"), "utf8");
-  assert.match(stagedMd, /`OUTPUT_MODE`: `apply`/u);
+  assert.match(stagedMd, /`DELIVERY_MODE`: `ask-before-commit`/u);
+  assert.match(stagedMd, /`HARNESS_OVERLAY`: `none`/u);
   assert.match(stagedMd, /tasks\/simplify-repository\/prompt\.md/u);
+
+  const draftContextDir = makeTemporaryDirectory("adhoc-ssot-draft-");
+  await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "perf-hill-climb",
+      MODE: "draft-pr",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "513",
+      GITHUB_RUN_ATTEMPT: "1",
+      BROKER_URL: "https://broker.example.test",
+      BROKER_AUDIENCE: "melodic-lanes-broker",
+      GH_TOKEN: "tok",
+      CONTEXT_DIR: draftContextDir,
+    },
+    countOpenPrs: async () => 0,
+    resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+  });
+  assert.match(
+    fs.readFileSync(path.join(draftContextDir, "capability-instructions.md"), "utf8"),
+    /`OUTPUT_MODE`: `apply`/u,
+  );
+
+  const skippedContextDir = path.join(makeTemporaryDirectory("adhoc-ssot-skipped-"), "ctx");
+  const skipped = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      EVENT_NAME: "schedule",
+      CAPABILITY: "perf-hill-climb",
+      MODE: "draft-pr",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "514",
+      GITHUB_RUN_ATTEMPT: "1",
+      BROKER_URL: "https://broker.example.test",
+      BROKER_AUDIENCE: "melodic-lanes-broker",
+      GH_TOKEN: "tok",
+      CONTEXT_DIR: skippedContextDir,
+    },
+    countOpenPrs: async () => 1,
+    resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+  });
+  assert.equal(skipped.outputs["should-run"], "false");
+  assert.equal(fs.existsSync(skippedContextDir), false);
+
+  assert.throws(
+    () =>
+      prepareCapabilityInstructions({
+        capability: "simplify-code",
+        mode: "readonly",
+        upstreamDir: makeTemporaryDirectory("adhoc-ssot-nolock-"),
+      }),
+    /Missing upstream prompt lockfile/u,
+  );
 
   const unmappedContextDir = makeTemporaryDirectory("adhoc-ssot-unmapped-");
   await runPrepare({

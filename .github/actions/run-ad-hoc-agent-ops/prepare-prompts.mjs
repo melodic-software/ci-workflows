@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,11 +28,19 @@ function sha256Hex(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+function assertRegularFile(filePath, label) {
+  const stat = lstatSync(filePath);
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw new Error(`Refusing non-regular file for ${label}: ${filePath}`);
+  }
+}
+
 function readSnapshotRecord(upstreamDir, fileName) {
   const filePath = path.join(upstreamDir, fileName);
   if (!existsSync(filePath)) {
     throw new Error(`Missing staged upstream prompt file "${fileName}" in ${upstreamDir}`);
   }
+  assertRegularFile(filePath, fileName);
   const rawBuffer = readFileSync(filePath);
   return {
     fileName,
@@ -56,6 +64,7 @@ export function prepareCapabilityInstructions({
       `Missing upstream prompt lockfile "${UPSTREAM_PROMPT_LOCK_FILENAME}" in ${upstreamDir}`,
     );
   }
+  assertRegularFile(lockPath, UPSTREAM_PROMPT_LOCK_FILENAME);
   const lock = parseUpstreamPromptLock(readFileSync(lockPath, "utf8"));
   const snapshots = requiredFiles.map((fileName) => readSnapshotRecord(upstreamDir, fileName));
   const content = renderCapabilityInstructions({

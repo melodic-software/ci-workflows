@@ -6,6 +6,7 @@ import {
   CAPABILITY_INSTRUCTIONS_CONTEXT_PATH,
   getCapabilityUpstreamPromptFiles,
   listRequiredUpstreamPromptFiles,
+  MAX_UPSTREAM_PROMPT_BYTES,
   parseUpstreamPromptLock,
   prepareAdHocContext,
   renderCapabilityInstructions,
@@ -95,6 +96,7 @@ test("parseUpstreamPromptLock validates schema, sorting, digests, and rejects tr
   assert.equal(lock.schemaVersion, 1);
   assert.equal(lock.sourceRepository, "melodic-software/agent-prompts");
   assert.equal(lock.sourceCommit, TEST_COMMIT_SHA);
+  assert.equal(MAX_UPSTREAM_PROMPT_BYTES, 131_072);
   assert.deepEqual(
     Object.keys(lock.files),
     UPSTREAM_PROMPT_CATALOG.map((entry) => entry.fileName),
@@ -209,7 +211,7 @@ test("parseUpstreamPromptLock validates schema, sorting, digests, and rejects tr
   );
 });
 
-test("verifyUpstreamPromptSnapshots fails closed on missing, extra, mismatched, empty, duplicate, and BiDi snapshots", () => {
+test("verifyUpstreamPromptSnapshots enforces repository/catalog parity and fails closed on tampering, extras, and BiDi", () => {
   const { rawLock, snapshots } = makeSampleLockAndSnapshots();
   const lock = parseUpstreamPromptLock(rawLock);
 
@@ -217,6 +219,48 @@ test("verifyUpstreamPromptSnapshots fails closed on missing, extra, mismatched, 
     ok: true,
     errors: [],
   });
+
+  const wrongRepoLock = parseUpstreamPromptLock(
+    JSON.stringify({ ...JSON.parse(rawLock), sourceRepository: "evil-org/agent-prompts" }),
+  );
+  const wrongRepoResult = verifyUpstreamPromptSnapshots(wrongRepoLock, snapshots, {
+    requiredFiles: ["simplify-repository.md"],
+  });
+  assert.equal(wrongRepoResult.ok, false);
+  assert.match(wrongRepoResult.errors.join("; "), /sourceRepository must equal/u);
+
+  const wrongSourcePathObj = JSON.parse(rawLock) as {
+    files: Record<string, { sourcePath: string; sha256: string; bytes: number }>;
+  };
+  const simplifyEntry = wrongSourcePathObj.files["simplify-repository.md"];
+  assert.ok(simplifyEntry);
+  simplifyEntry.sourcePath = "tasks/tampered/prompt.md";
+  const wrongSourcePathLock = parseUpstreamPromptLock(JSON.stringify(wrongSourcePathObj));
+  const wrongPathResult = verifyUpstreamPromptSnapshots(wrongSourcePathLock, snapshots, {
+    requiredFiles: ["simplify-repository.md"],
+  });
+  assert.equal(wrongPathResult.ok, false);
+  assert.match(wrongPathResult.errors.join("; "), /sourcePath mismatch/u);
+
+  const extraCatalogObj = JSON.parse(rawLock) as {
+    files: Record<string, { sourcePath: string; sha256: string; bytes: number }>;
+  };
+  extraCatalogObj.files["zz-extra.md"] = {
+    sourcePath: "tasks/zz-extra/prompt.md",
+    sha256: makeTestDigest("9"),
+    bytes: 10,
+  };
+  const extraCatalogLock = parseUpstreamPromptLock(JSON.stringify(extraCatalogObj));
+  const extraCatalogResult = verifyUpstreamPromptSnapshots(
+    extraCatalogLock,
+    [
+      ...snapshots,
+      { fileName: "zz-extra.md", content: "# Extra\n  ", sha256: makeTestDigest("9"), bytes: 10 },
+    ],
+    { strictAllFiles: true },
+  );
+  assert.equal(extraCatalogResult.ok, false);
+  assert.match(extraCatalogResult.errors.join("; "), /not declared in UPSTREAM_PROMPT_CATALOG/u);
 
   const missingOne = verifyUpstreamPromptSnapshots(lock, snapshots.slice(1), {
     strictAllFiles: true,
@@ -247,43 +291,48 @@ test("verifyUpstreamPromptSnapshots fails closed on missing, extra, mismatched, 
   const badDigest = snapshots.map((item) =>
     item.fileName === "simplify-repository.md" ? { ...item, sha256: makeTestDigest("e") } : item,
   );
-  const digestResult = verifyUpstreamPromptSnapshots(lock, badDigest, { strictAllFiles: true });
-  assert.equal(digestResult.ok, false);
-  assert.match(digestResult.errors.join("; "), /SHA-256 mismatch/u);
+  assert.match(
+    verifyUpstreamPromptSnapshots(lock, badDigest, { strictAllFiles: true }).errors.join("; "),
+    /SHA-256 mismatch/u,
+  );
 
   const badBytes = snapshots.map((item) =>
     item.fileName === "simplify-repository.md" ? { ...item, bytes: item.bytes + 1 } : item,
   );
-  const bytesResult = verifyUpstreamPromptSnapshots(lock, badBytes, { strictAllFiles: true });
-  assert.equal(bytesResult.ok, false);
-  assert.match(bytesResult.errors.join("; "), /Byte-length mismatch/u);
+  assert.match(
+    verifyUpstreamPromptSnapshots(lock, badBytes, { strictAllFiles: true }).errors.join("; "),
+    /Byte-length mismatch/u,
+  );
 
   const emptyContent = snapshots.map((item) =>
     item.fileName === "simplify-repository.md" ? { ...item, content: "   \n" } : item,
   );
-  const emptyResult = verifyUpstreamPromptSnapshots(lock, emptyContent, { strictAllFiles: true });
-  assert.equal(emptyResult.ok, false);
-  assert.match(emptyResult.errors.join("; "), /is empty/u);
+  assert.match(
+    verifyUpstreamPromptSnapshots(lock, emptyContent, { strictAllFiles: true }).errors.join("; "),
+    /is empty/u,
+  );
 
   const bidiContent = snapshots.map((item) =>
     item.fileName === "simplify-repository.md"
       ? { ...item, content: `${item.content}\u202E` }
       : item,
   );
-  const bidiResult = verifyUpstreamPromptSnapshots(lock, bidiContent, { strictAllFiles: true });
-  assert.equal(bidiResult.ok, false);
-  assert.match(bidiResult.errors.join("; "), /BiDi/u);
+  assert.match(
+    verifyUpstreamPromptSnapshots(lock, bidiContent, { strictAllFiles: true }).errors.join("; "),
+    /BiDi/u,
+  );
 
   const firstSnapshot = snapshots[0];
   assert.ok(firstSnapshot);
-  const duplicateResult = verifyUpstreamPromptSnapshots(lock, [...snapshots, firstSnapshot], {
-    strictAllFiles: true,
-  });
-  assert.equal(duplicateResult.ok, false);
-  assert.match(duplicateResult.errors.join("; "), /Duplicate prompt snapshot/u);
+  assert.match(
+    verifyUpstreamPromptSnapshots(lock, [...snapshots, firstSnapshot], {
+      strictAllFiles: true,
+    }).errors.join("; "),
+    /Duplicate prompt snapshot/u,
+  );
 });
 
-test("renderCapabilityInstructions maps capabilities, renders provenance/precedence/cloud bindings, and fails closed", () => {
+test("renderCapabilityInstructions binds per-capability modes, cloud execution rules, and fails closed", () => {
   const { rawLock, snapshots } = makeSampleLockAndSnapshots();
   const lock = parseUpstreamPromptLock(rawLock);
 
@@ -318,44 +367,81 @@ test("renderCapabilityInstructions maps capabilities, renders provenance/precede
   assert.match(docAblation, new RegExp(`Source commit: \`${TEST_COMMIT_SHA}\``, "u"));
   assert.match(docAblation, /`tasks\/ablate-agent-text\/prompt\.md`/u);
   assert.match(docAblation, /`OUTPUT_MODE`: `read-only`/u);
+  assert.match(docAblation, /`\.lefthook\.yml`/u);
   assert.match(docAblation, /`ad-hoc\.md` rules .* ALWAYS supersede/u);
   assert.match(docAblation, /Steps 1 and 2/u);
   assert.match(docAblation, /Step 3 blinded multi-replicate ablation/u);
   assert.match(docAblation, /# Ablate Agent Text/u);
 
-  const perfHillClimb = renderCapabilityInstructions({
+  const perfReadonly = renderCapabilityInstructions({
+    capability: "perf-hill-climb",
+    mode: "readonly",
+    lock,
+    snapshots,
+  });
+  assert.ok(perfReadonly !== null);
+  assert.match(perfReadonly, /`OUTPUT_MODE`: `plan-only`/u);
+  assert.match(perfReadonly, /`HARNESS_OVERLAY`: `none`/u);
+
+  const perfDraft = renderCapabilityInstructions({
     capability: "perf-hill-climb",
     mode: "draft-pr",
     lock,
     snapshots,
   });
-  assert.ok(perfHillClimb !== null);
-  assert.match(perfHillClimb, /`OUTPUT_MODE`: `apply`/u);
-  assert.match(perfHillClimb, /`>= 10%` median improvement/u);
-  assert.match(perfHillClimb, /`>= 3` sigma separation/u);
-  assert.match(perfHillClimb, /`>= 5` samples/u);
-  assert.match(perfHillClimb, /`max_open_prs = 1`/u);
-  assert.match(perfHillClimb, /# Hillclimb Metric/u);
-  assert.match(perfHillClimb, /# Vet Benchmark Claim/u);
+  assert.ok(perfDraft !== null);
+  assert.match(perfDraft, /`OUTPUT_MODE`: `apply`/u);
+  assert.match(perfDraft, /`HARNESS_OVERLAY`: `none`/u);
+  assert.match(perfDraft, /`>= 10%` median improvement/u);
+  assert.match(perfDraft, /`>= 3` sigma separation/u);
+  assert.match(perfDraft, /`>= 5` samples/u);
+  assert.match(perfDraft, /`max_open_prs = 1`/u);
+  assert.match(perfDraft, /decisions\.tsv/u);
+  assert.match(perfDraft, /# Hillclimb Metric/u);
+  assert.match(perfDraft, /# Vet Benchmark Claim/u);
 
-  const retroAudit = renderCapabilityInstructions({
+  const retroReadonly = renderCapabilityInstructions({
+    capability: "retro-audit",
+    mode: "readonly",
+    lock,
+    snapshots,
+  });
+  assert.ok(retroReadonly !== null);
+  assert.match(retroReadonly, /`OUTPUT_MODE`: `read-only`/u);
+  assert.match(retroReadonly, /`HARNESS_OVERLAY`: `none`/u);
+  assert.match(retroReadonly, /fetch-depth: 1/u);
+  assert.match(retroReadonly, /# Encode Recurring Mistakes/u);
+
+  const retroPr = renderCapabilityInstructions({
     capability: "retro-audit",
     mode: "pr",
     lock,
     snapshots,
   });
-  assert.ok(retroAudit !== null);
-  assert.match(retroAudit, /`OUTPUT_MODE`: `apply`/u);
-  assert.match(retroAudit, /# Encode Recurring Mistakes/u);
+  assert.ok(retroPr !== null);
+  assert.match(retroPr, /`OUTPUT_MODE`: `apply`/u);
 
-  const simplifyCode = renderCapabilityInstructions({
+  const simplifyReadonly = renderCapabilityInstructions({
     capability: "simplify-code",
     mode: "readonly",
     lock,
     snapshots,
   });
-  assert.ok(simplifyCode !== null);
-  assert.match(simplifyCode, /# Simplify Repository/u);
+  assert.ok(simplifyReadonly !== null);
+  assert.match(simplifyReadonly, /`DELIVERY_MODE`: `read-only`/u);
+  assert.match(simplifyReadonly, /`HARNESS_OVERLAY`: `none`/u);
+  assert.match(simplifyReadonly, /NEVER create separate git worktrees/u);
+  assert.match(simplifyReadonly, /NEVER run `git push`/u);
+  assert.match(simplifyReadonly, /# Simplify Repository/u);
+
+  const simplifyPr = renderCapabilityInstructions({
+    capability: "simplify-code",
+    mode: "pr",
+    lock,
+    snapshots,
+  });
+  assert.ok(simplifyPr !== null);
+  assert.match(simplifyPr, /`DELIVERY_MODE`: `ask-before-commit`/u);
 
   const tampered = snapshots.map((item) =>
     item.fileName === "vet-benchmark-claim.md" ? { ...item, sha256: makeTestDigest("0") } : item,
