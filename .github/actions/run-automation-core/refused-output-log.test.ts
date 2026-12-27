@@ -28,6 +28,10 @@ const REFUSED = [
     },
   },
 ];
+const LIMIT_REJECTED = {
+  type: "rate_limit_event",
+  rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1767225600 },
+};
 const LIMIT = {
   type: "result",
   subtype: "success",
@@ -66,7 +70,7 @@ async function invoke(events: readonly object[], fallbackReady: string) {
 }
 
 test("the job log names the stop reason and the next step after refused output", async () => {
-  const last = await invoke([...REFUSED, LIMIT], "");
+  const last = await invoke([...REFUSED, LIMIT_REJECTED, LIMIT], "");
   assert.equal(last.outputs["failure-class"], "schema-invalid");
   assert.equal(last.outputs["handoff-reason"], "limit-stop");
   assert.ok(
@@ -75,7 +79,7 @@ test("the job log names the stop reason and the next step after refused output",
     ),
   );
 
-  const first = await invoke([...REFUSED, LIMIT], "next-credential");
+  const first = await invoke([...REFUSED, LIMIT_REJECTED, LIMIT], "next-credential");
   assert.ok(first.log.includes("(limit-stop); the second credential runs next\n"));
 });
 

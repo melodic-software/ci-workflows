@@ -66,6 +66,10 @@ export interface ExecutionContext {
   readonly rework?: ReworkMetrics | undefined;
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly exportPatchOnSuccess?: boolean | undefined;
+  readonly liveLog?: boolean | undefined;
+  readonly liveLogWriter?: ((text: string) => void) | undefined;
+  readonly writeLogFile?: boolean | undefined;
+  readonly writeTranscriptJson?: boolean | undefined;
   readonly gitExecutor?:
     | ((
         args: readonly string[],
@@ -91,6 +95,7 @@ export interface ExecutionContext {
   outcome?: AgentOutcome | undefined;
   otelPayload?: OtlpSpanRecord | undefined;
   readonly extraProblems: string[];
+  liveLogLines?: readonly string[] | undefined;
 }
 
 export type MiddlewareNext = () => Promise<void>;

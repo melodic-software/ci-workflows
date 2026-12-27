@@ -2,9 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import type { AgentInvocation } from "#shared/kernel/index.ts";
+import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
-import { SAFE_BASE_ENV_KEYS } from "../constants.ts";
+import {
+  ALLOWED_EXTRA_ENV_KEYS,
+  MAX_EXTRA_ENV_ENTRIES,
+  MAX_EXTRA_ENV_VALUE_BYTES,
+  SAFE_BASE_ENV_KEYS,
+  SAFE_EXTRA_ENV_KEY_PATTERN,
+  STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
+} from "../constants.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 
 export interface IsolatedHomeLayout {
@@ -20,6 +27,37 @@ export interface IsolatedHomeLayout {
 export function harnessTempBase(): string | undefined {
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
   return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== "" ? runnerTemp : undefined;
+}
+
+export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | undefined): void {
+  if (extraEnv === undefined) return;
+  const entries = Object.entries(extraEnv);
+  if (entries.length > MAX_EXTRA_ENV_ENTRIES) {
+    throw new SecurityGuardError(
+      "EXTRA_ENV_LIMIT_EXCEEDED",
+      `extraEnv exceeds maximum ${MAX_EXTRA_ENV_ENTRIES} entries (got ${entries.length})`,
+    );
+  }
+  for (const [rawKey, value] of entries) {
+    if (!SAFE_EXTRA_ENV_KEY_PATTERN.test(rawKey) || !ALLOWED_EXTRA_ENV_KEYS.has(rawKey)) {
+      throw new SecurityGuardError(
+        "FORBIDDEN_EXTRA_ENV_KEY",
+        `extraEnv key ${JSON.stringify(rawKey)} is not in the isolated execution allowlist`,
+      );
+    }
+    if (typeof value !== "string" || value.includes("\0")) {
+      throw new SecurityGuardError(
+        "FORBIDDEN_EXTRA_ENV_VALUE",
+        `extraEnv value for "${rawKey}" must be a string without null bytes`,
+      );
+    }
+    if (Buffer.byteLength(value, "utf8") > MAX_EXTRA_ENV_VALUE_BYTES) {
+      throw new SecurityGuardError(
+        "FORBIDDEN_EXTRA_ENV_VALUE",
+        `extraEnv value for "${rawKey}" exceeds maximum ${MAX_EXTRA_ENV_VALUE_BYTES} bytes`,
+      );
+    }
+  }
 }
 
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
@@ -59,20 +97,51 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   };
 }
 
+function copySafeBaseEnv(
+  source: Readonly<Record<string, string | undefined>>,
+  strict: boolean,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of SAFE_BASE_ENV_KEYS) {
+    if (strict && STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS.has(key)) {
+      continue;
+    }
+    const val = source[key];
+    if (typeof val === "string" && val !== "") {
+      env[key] = val;
+    }
+  }
+  return env;
+}
+
+function applyCredentialToEnv(
+  env: Record<string, string>,
+  credential: AgentInvocation["credential"],
+): void {
+  if (credential.value !== "" && credential.envVar.trim() !== "") {
+    env[credential.envVar.trim()] = credential.value;
+  }
+  if (credential.extraEnv === undefined) return;
+  for (const [k, v] of Object.entries(credential.extraEnv)) {
+    if (k.trim() !== "") {
+      env[k] = v;
+    }
+  }
+}
+
 export function buildIsolatedDriverEnv(params: {
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly layout: IsolatedHomeLayout;
   readonly invocation: AgentInvocation;
   readonly driverVars?: Readonly<Record<string, string>> | undefined;
+  readonly strictIsolation?: boolean | undefined;
 }): Readonly<Record<string, string>> {
-  const source = params.baseEnv ?? process.env;
-  const env: Record<string, string> = {};
+  const strict = Boolean(params.strictIsolation) || Boolean(params.invocation.strictIsolation);
+  const env = copySafeBaseEnv(params.baseEnv ?? process.env, strict);
 
-  for (const key of SAFE_BASE_ENV_KEYS) {
-    const val = source[key];
-    if (typeof val === "string" && val !== "") {
-      env[key] = val;
-    }
+  assertSafeExtraEnv(params.invocation.extraEnv);
+  if (params.invocation.extraEnv !== undefined) {
+    Object.assign(env, params.invocation.extraEnv);
   }
 
   env.HOME = params.layout.homeDir;
@@ -81,17 +150,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
 
-  const { credential } = params.invocation;
-  if (credential.value !== "" && credential.envVar.trim() !== "") {
-    env[credential.envVar.trim()] = credential.value;
-  }
-  if (credential.extraEnv !== undefined) {
-    for (const [k, v] of Object.entries(credential.extraEnv)) {
-      if (k.trim() !== "") {
-        env[k] = v;
-      }
-    }
-  }
+  applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);
 
   return Object.freeze(env);

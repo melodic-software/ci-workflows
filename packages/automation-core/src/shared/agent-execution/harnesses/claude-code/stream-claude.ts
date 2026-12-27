@@ -1,4 +1,5 @@
 import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "../../canonical-transcript.ts";
+import type { LiveLogEntry, LiveLogParsedLine } from "../../live-log.ts";
 import {
   emptyAgentUsage,
   extractResultCostUsd,
@@ -146,6 +147,45 @@ function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unk
   for (const block of messageBlocks(obj)) {
     recordClaudeAssistantBlock(state, block, model);
   }
+}
+
+function extractBlockLiveEntries(block: Record<string, unknown>): readonly LiveLogEntry[] {
+  if (block.type === "text" && typeof block.text === "string") {
+    return block.text
+      .split(/[\r\n]+/u)
+      .filter((line) => line.trim() !== "")
+      .map((line) => ({ kind: "text" as const, text: line }));
+  }
+  if (block.type === "tool_use") {
+    return [
+      {
+        kind: "tool-call" as const,
+        toolName: String(block.name ?? ""),
+        toolInput: asRecord(block.input) ?? {},
+      },
+    ];
+  }
+  return [];
+}
+
+function parseJsonMessage(rawLine: string): Record<string, unknown> | null {
+  const trimmed = rawLine.trim();
+  if (trimmed === "") return null;
+  try {
+    return asRecord(JSON.parse(trimmed));
+  } catch {
+    return null;
+  }
+}
+
+export function parseClaudeLiveLogLine(rawLine: string): LiveLogParsedLine | null {
+  const message = parseJsonMessage(rawLine);
+  if (message === null) return null;
+  if (message.type === "user") return { kind: "turn-reset" };
+  if (message.type !== "assistant" || typeof message.error === "string") return null;
+
+  const entries = messageBlocks(message).flatMap(extractBlockLiveEntries);
+  return entries.length > 0 ? { kind: "turn-lines", entries } : null;
 }
 
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {

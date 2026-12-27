@@ -14,16 +14,28 @@ import {
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
-import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
+import type {
+  HarnessDriver,
+  HarnessManagedSettingsCheckInput,
+  PreparedHarnessInvocation,
+  PrepareHarnessInput,
+} from "../types.ts";
 import {
+  DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH,
+  type ManagedSettingsIo,
+  verifyClaudeManagedSettings,
+} from "./managed-settings.ts";
+import {
+  buildClaudeSettingsDocument,
+  containsPath,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
-  readDenyRules,
+  resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { handleClaudeEvent } from "./stream-claude.ts";
+import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import { CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
@@ -60,61 +72,47 @@ function assertRunnerTempReadBlocked(): void {
   );
 }
 
-function containsPath(parent: string, child: string): boolean {
-  const rel = path.relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
-function pathsOverlap(a: string, b: string): boolean {
-  const normA = path.resolve(a);
-  const normB = path.resolve(b);
-  return containsPath(normA, normB) || containsPath(normB, normA);
-}
-
-function resolveSandboxReadOnlyPaths(
-  candidates: readonly string[],
-  protectedRoots: readonly (string | undefined)[],
+function resolveExternalPluginCandidates(
+  workingDir: string,
+  realWorkingDir: string,
+  pluginDirs: readonly string[] | undefined,
 ): readonly string[] {
-  const realProtected = protectedRoots
-    .filter((entry): entry is string => entry !== undefined && entry.trim() !== "")
-    .map((entry) => (fs.existsSync(entry) ? fs.realpathSync(entry) : path.resolve(entry)));
-  const resolved: string[] = [];
-  for (const raw of candidates) {
-    const trimmed = raw.trim();
-    if (trimmed === "" || !path.isAbsolute(trimmed)) continue;
-    const real = fs.existsSync(trimmed) ? fs.realpathSync(trimmed) : path.resolve(trimmed);
-    if (realProtected.some((secretRoot) => pathsOverlap(real, secretRoot))) {
+  const external: string[] = [];
+  for (const dir of pluginDirs ?? []) {
+    const candidate = path.resolve(workingDir, dir);
+    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
+    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
       throw new SecurityGuardError(
-        "READ_ONLY_PATH_OVERLAPS_SECRET_ROOT",
-        `claude-code driver refuses readOnlyPath (${real}) overlapping harness or runner secret root`,
+        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
+        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
       );
     }
-    if (fs.existsSync(real) && !resolved.includes(real)) {
-      resolved.push(real);
+    if (!containsPath(realWorkingDir, realCandidate)) {
+      external.push(candidate);
     }
   }
-  return Object.freeze(resolved);
+  return external;
 }
 
-function buildSandboxFilesystemSettings(
-  denyRead: readonly string[],
-  readOnlyPaths: readonly string[],
-): Record<string, unknown> {
-  return {
-    denyRead,
-    ...(readOnlyPaths.length > 0 ? { allowRead: readOnlyPaths, denyWrite: readOnlyPaths } : {}),
-  };
-}
-
-function appendReadOnlyAddDirs(
+function appendAddDirs(
   args: string[],
   blockOutsideReads: boolean | undefined,
   readOnlyPaths: readonly string[],
+  pluginDirs: readonly string[] | undefined,
 ): void {
-  if (!blockOutsideReads) return;
-  for (const dir of readOnlyPaths) {
-    args.push("--add-dir", dir);
+  const dirs = new Set<string>();
+  const canonicalSeen = new Set<string>();
+  const addDir = (dir: string) => {
+    const canonical = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
+    if (canonicalSeen.has(canonical)) return;
+    canonicalSeen.add(canonical);
+    dirs.add(dir);
+  };
+  if (blockOutsideReads) {
+    for (const dir of readOnlyPaths) addDir(dir);
   }
+  for (const dir of pluginDirs ?? []) addDir(dir);
+  for (const dir of dirs) args.push("--add-dir", dir);
 }
 
 function resolveRunnerRootForDriver(
@@ -149,40 +147,6 @@ function assertHarnessTempReadBlocked(
       `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
     );
   }
-}
-
-function readOnlyWriteDenyRules(readOnlyPaths: readonly string[]): readonly string[] {
-  return readOnlyPaths.flatMap((dir) => [`Edit(/${dir}/**)`, `Write(/${dir}/**)`]);
-}
-
-function buildClaudeSettingsDocument(params: {
-  readonly sandboxEnabled: boolean;
-  readonly allowedDomains: readonly string[];
-  readonly denyRead: readonly string[];
-  readonly readOnlyPaths: readonly string[];
-  readonly permissionMode: string | undefined;
-  readonly blockOutsideReads: boolean | undefined;
-}): Record<string, unknown> {
-  return {
-    disableAllHooks: true,
-    cleanupPeriodDays: 1,
-    ...(params.sandboxEnabled
-      ? {
-          sandbox: {
-            enabled: true,
-            allowUnsandboxedCommands: false,
-            failIfUnavailable: true,
-            network: { allowedDomains: params.allowedDomains },
-            filesystem: buildSandboxFilesystemSettings(params.denyRead, params.readOnlyPaths),
-          },
-        }
-      : {}),
-    permissions: {
-      defaultMode: params.permissionMode ?? "acceptEdits",
-      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDenyRules(params.readOnlyPaths)],
-      ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
-    },
-  };
 }
 
 function sanitizeClaudeOutputSchema(
@@ -250,6 +214,15 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  parseLiveLogLine: parseClaudeLiveLogLine,
+  verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
+    const io = (input.io ?? {}) as ManagedSettingsIo;
+    verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
+      ...io,
+      authMode: io.authMode ?? input.authMode,
+      loopbackBaseUrl: io.loopbackBaseUrl ?? input.env?.LANE_LOOPBACK_BASE_URL ?? "",
+    });
+  },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;
@@ -297,10 +270,18 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
-      const readOnlyPaths = resolveSandboxReadOnlyPaths(invocation.sandbox.readOnlyPaths, [
-        harnessRoot,
-        ...runnerRootDenyRead(runnerRoot),
-      ]);
+      const realWorkingDir = fs.existsSync(invocation.workingDir)
+        ? fs.realpathSync(invocation.workingDir)
+        : path.resolve(invocation.workingDir);
+      const externalPluginCandidates = resolveExternalPluginCandidates(
+        invocation.workingDir,
+        realWorkingDir,
+        invocation.pluginDirs,
+      );
+      const readOnlyPaths = resolveSandboxReadOnlyPaths(
+        [...invocation.sandbox.readOnlyPaths, ...externalPluginCandidates],
+        [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
+      );
       const denyRead = [
         ...[manifestPath, settingsRelativePath, mcpConfigPath]
           .filter((file): file is string => file !== undefined)
@@ -344,7 +325,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "--permission-prompts",
         "none",
       ];
-      appendReadOnlyAddDirs(args, invocation.blockOutsideReads, readOnlyPaths);
+      appendAddDirs(args, invocation.blockOutsideReads, readOnlyPaths, invocation.pluginDirs);
       if (mcpConfigPath !== undefined) {
         args.push("--mcp-config", mcpConfigPath);
       }

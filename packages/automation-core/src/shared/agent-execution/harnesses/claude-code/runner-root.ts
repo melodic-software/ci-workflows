@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { SecurityGuardError } from "#shared/kernel/index.ts";
+
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
   executable(pid: number): string | undefined;
@@ -130,4 +132,79 @@ export function readDenyRules(paths: readonly string[]): string[] {
       ? [`Read(/${file})`, `Read(/${file}/**)`]
       : [`Read(/${file})`],
   );
+}
+
+export function containsPath(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+function pathsOverlap(a: string, b: string): boolean {
+  const normA = path.resolve(a);
+  const normB = path.resolve(b);
+  return containsPath(normA, normB) || containsPath(normB, normA);
+}
+
+export function resolveSandboxReadOnlyPaths(
+  candidates: readonly string[],
+  protectedRoots: readonly (string | undefined)[],
+): readonly string[] {
+  const realProtected = protectedRoots
+    .filter((entry): entry is string => entry !== undefined && entry.trim() !== "")
+    .map((entry) => (fs.existsSync(entry) ? fs.realpathSync(entry) : path.resolve(entry)));
+  const resolved: string[] = [];
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (trimmed === "" || !path.isAbsolute(trimmed)) continue;
+    const real = fs.existsSync(trimmed) ? fs.realpathSync(trimmed) : path.resolve(trimmed);
+    if (realProtected.some((secretRoot) => pathsOverlap(real, secretRoot))) {
+      throw new SecurityGuardError(
+        "READ_ONLY_PATH_OVERLAPS_SECRET_ROOT",
+        `claude-code driver refuses readOnlyPath (${real}) overlapping harness or runner secret root`,
+      );
+    }
+    if (fs.existsSync(real) && !resolved.includes(real)) {
+      resolved.push(real);
+    }
+  }
+  return Object.freeze(resolved);
+}
+
+export function buildClaudeSettingsDocument(params: {
+  readonly sandboxEnabled: boolean;
+  readonly allowedDomains: readonly string[];
+  readonly denyRead: readonly string[];
+  readonly readOnlyPaths: readonly string[];
+  readonly permissionMode: string | undefined;
+  readonly blockOutsideReads: boolean | undefined;
+}): Record<string, unknown> {
+  const readOnlyWriteDeny = params.readOnlyPaths.flatMap((dir) => [
+    `Edit(/${dir}/**)`,
+    `Write(/${dir}/**)`,
+  ]);
+  return {
+    disableAllHooks: true,
+    cleanupPeriodDays: 1,
+    ...(params.sandboxEnabled
+      ? {
+          sandbox: {
+            enabled: true,
+            allowUnsandboxedCommands: false,
+            failIfUnavailable: true,
+            network: { allowedDomains: params.allowedDomains },
+            filesystem: {
+              denyRead: params.denyRead,
+              ...(params.readOnlyPaths.length > 0
+                ? { allowRead: params.readOnlyPaths, denyWrite: params.readOnlyPaths }
+                : {}),
+            },
+          },
+        }
+      : {}),
+    permissions: {
+      defaultMode: params.permissionMode ?? "acceptEdits",
+      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny],
+      ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
+    },
+  };
 }

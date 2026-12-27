@@ -94,6 +94,8 @@ export interface AgentInvocation {
   readonly pluginDirs?: readonly string[] | undefined;
   readonly skills?: readonly string[] | undefined;
   readonly blockOutsideReads?: boolean | undefined;
+  readonly extraEnv?: Readonly<Record<string, string>> | undefined;
+  readonly strictIsolation?: boolean | undefined;
 }
 
 export interface AgentUsage {
@@ -109,6 +111,7 @@ export interface AgentOutcome {
   readonly structuredOutputPath?: string | undefined;
   readonly structuredOutput?: unknown;
   readonly transcriptPath: string;
+  readonly transcriptJsonPath?: string | undefined;
   readonly canonicalTranscriptPath?: string | undefined;
   readonly executionFilePath?: string | undefined;
   readonly executionFileClean?: boolean | undefined;
@@ -144,6 +147,8 @@ export interface ProcessExecutionOptions {
   readonly stdinText: string;
   readonly signal?: AbortSignal | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly maxOutputBytes?: number | undefined;
+  readonly onStdoutLine?: ((line: string) => void) | undefined;
 }
 
 export type ProcessExecutor = (
