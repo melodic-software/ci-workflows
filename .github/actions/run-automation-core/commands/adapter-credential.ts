@@ -52,6 +52,7 @@ interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
   readonly envVar: string;
   readonly secretName: string;
+  readonly roleAlternativeSecret?: string | undefined;
   readonly envOverlay: Readonly<Record<string, string | undefined>>;
   readonly envMapping: Readonly<Record<string, string>>;
 }
@@ -94,7 +95,7 @@ function resolvePrimaryCredentialValue(params: {
   return {
     directValue,
     resolvedValue: directValue,
-    secretName: params.explicitSecret || params.roleSecret || params.defaultSecretName,
+    secretName: params.explicitSecret || params.explicitEnv || params.defaultSecretName,
   };
 }
 
@@ -126,7 +127,7 @@ function resolveAdapterCredentialSelection(params: {
 
   if (kind === "fallback") {
     const sourceEnv = explicitEnv || "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
-    const secretName = explicitSecret || roleSecret || sourceEnv;
+    const secretName = explicitSecret || sourceEnv;
     const rawValue = params.env[sourceEnv] ?? "";
     return {
       authMode,
@@ -146,11 +147,16 @@ function resolveAdapterCredentialSelection(params: {
     roleSecret,
     defaultSecretName: binding.secretName,
   });
+  const roleAlternativeSecret =
+    explicitSecret === "" && explicitEnv === "" && roleSecret !== secretName
+      ? roleSecret
+      : undefined;
   const needsOverlay = targetEnv !== binding.envVar || resolvedValue !== directValue;
   return {
     authMode,
     envVar: binding.envVar,
     secretName,
+    ...(roleAlternativeSecret === undefined ? {} : { roleAlternativeSecret }),
     envOverlay: needsOverlay ? { ...params.env, [binding.envVar]: resolvedValue } : params.env,
     envMapping: { [binding.envVar]: secretName },
   };
@@ -246,6 +252,10 @@ export async function loadAdapterCredential(params: {
   }
 
   if (credential === undefined || credential.value.trim() === "") {
+    const expected =
+      selection.roleAlternativeSecret === undefined
+        ? selection.secretName
+        : `${selection.secretName} (or ${selection.roleAlternativeSecret})`;
     return {
       ok: false,
       failureResult: formatAdapterResult({
@@ -253,7 +263,7 @@ export async function loadAdapterCredential(params: {
           ok: false,
           providerId: params.providerId,
           code: "auth",
-          message: `missing required credential ${selection.secretName} for ${params.providerId} adapter`,
+          message: `missing required credential ${expected} for ${params.providerId} adapter`,
         },
         outcome: "failure",
         failureClass: "auth",

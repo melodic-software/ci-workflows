@@ -56,7 +56,8 @@ test("run-automation-core/handoff-contract.cjs has 100% API and behavioral parit
       is_error: true,
       api_error_status: 400,
       usage: { output_tokens: 0 },
-      result: "You have reached your specified workspace API usage limits",
+      result:
+        "You have reached your specified workspace API usage limits. You will regain access on 2026-12-20 at 14:30 UTC.",
     }),
   ].join("\n");
 
@@ -67,19 +68,180 @@ test("run-automation-core/handoff-contract.cjs has 100% API and behavioral parit
     modernContract.isCreditStop(modernMessages, { exitCode: 1 }),
     legacyContract.isCreditStop(legacyMessages, { exitCode: 1 }),
   );
+  assert.equal(modernContract.isCreditStop(modernMessages, { exitCode: 1 }), true);
+});
+
+test("run-automation-core/handoff-contract.cjs judgeLeg matches legacy contract.cjs across rate-limit, credit-stop, success, and limitResets transcripts", () => {
+  const sampleJsonl = [
+    JSON.stringify({ type: "system", subtype: "init" }),
+    JSON.stringify({ type: "assistant", error: "billing_error", message: { content: [] } }),
+    JSON.stringify({
+      type: "result",
+      is_error: true,
+      api_error_status: 400,
+      usage: { output_tokens: 0 },
+      result:
+        "You have reached your specified workspace API usage limits. You will regain access on 2026-12-20 at 14:30 UTC.",
+    }),
+  ].join("\n");
+  const modernMessages = modernContract.linesToMessages(sampleJsonl);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "contract-parity-"));
   try {
-    const execFile = path.join(tmp, "exec.json");
-    fs.writeFileSync(execFile, JSON.stringify(modernMessages), "utf8");
-    for (const leg of legs) {
-      for (const timedOut of [false, true]) {
-        assert.deepEqual(
-          modernContract.judgeLeg({ leg, executionFile: execFile, exitCode: 1, timedOut }),
-          legacyContract.judgeLeg({ leg, executionFile: execFile, exitCode: 1, timedOut }),
-          JSON.stringify({ leg, timedOut }),
-        );
-      }
+    const scenarios: readonly {
+      readonly name: string;
+      readonly messages: readonly Record<string, unknown>[];
+      readonly leg: { readonly leg: string };
+      readonly exitCode: number;
+      readonly timedOut: boolean;
+      readonly limitResets?: string | null;
+      readonly expectedClass: string;
+      readonly expectedResets: string | null;
+    }[] = [
+      {
+        name: "api-key credit-stop with regain access timestamp",
+        messages: modernMessages,
+        leg: { leg: "api-key" },
+        exitCode: 1,
+        timedOut: false,
+        expectedClass: "credit-stop",
+        expectedResets: "2026-12-20T14:30:00Z",
+      },
+      {
+        name: "subscription rejected rate_limit_event with camelCase resetsAt as last event",
+        messages: [
+          { type: "system", subtype: "init" },
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "rejected",
+              rateLimitType: "five_hour",
+              resetsAt: 1767225600,
+            },
+          },
+        ],
+        leg: { leg: "subscription" },
+        exitCode: 1,
+        timedOut: true,
+        expectedClass: "rate-limit",
+        expectedResets: "2026-01-01T00:00:00Z",
+      },
+      {
+        name: "api-key rejected rate_limit_event stays timeout when timed out",
+        messages: [
+          { type: "system", subtype: "init" },
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "rejected",
+              rateLimitType: "five_hour",
+              resetsAt: 1767225600,
+            },
+          },
+        ],
+        leg: { leg: "api-key" },
+        exitCode: 1,
+        timedOut: true,
+        expectedClass: "timeout",
+        expectedResets: null,
+      },
+      {
+        name: "subscription rejected rate_limit_event with snake_case resets_at as last event",
+        messages: [
+          { type: "system", subtype: "init" },
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "rejected",
+              rate_limit_type: "seven_day",
+              resets_at: 1767830400,
+            },
+          },
+        ],
+        leg: { leg: "subscription" },
+        exitCode: 1,
+        timedOut: false,
+        expectedClass: "rate-limit",
+        expectedResets: "2026-01-08T00:00:00Z",
+      },
+      {
+        name: "subscription rejected rate_limit_event followed by assistant message stays timeout",
+        messages: [
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "rejected",
+              rateLimitType: "five_hour",
+              resetsAt: 1767225600,
+            },
+          },
+          {
+            type: "assistant",
+            message: { content: [{ type: "text", text: "Continuing work." }] },
+          },
+        ],
+        leg: { leg: "subscription" },
+        exitCode: 1,
+        timedOut: true,
+        expectedClass: "timeout",
+        expectedResets: null,
+      },
+      {
+        name: "subscription allowed rate_limit_event stays timeout",
+        messages: [
+          {
+            type: "rate_limit_event",
+            rate_limit_info: {
+              status: "allowed",
+              rateLimitType: "five_hour",
+              resetsAt: 1767225600,
+            },
+          },
+        ],
+        leg: { leg: "subscription" },
+        exitCode: 1,
+        timedOut: true,
+        expectedClass: "timeout",
+        expectedResets: null,
+      },
+      {
+        name: "clean exitCode 0 with non-error result succeeds",
+        messages: [{ type: "result", subtype: "success", is_error: false, num_turns: 2 }],
+        leg: { leg: "subscription" },
+        exitCode: 0,
+        timedOut: false,
+        expectedClass: "",
+        expectedResets: null,
+      },
+      {
+        name: "explicit non-null limitResets overrides failureClass and resets",
+        messages: [{ type: "system", subtype: "init" }],
+        leg: { leg: "subscription" },
+        exitCode: 1,
+        timedOut: false,
+        limitResets: "2026-01-02T03:04:05Z",
+        expectedClass: "rate-limit",
+        expectedResets: "2026-01-02T03:04:05Z",
+      },
+    ];
+
+    for (let i = 0; i < scenarios.length; i += 1) {
+      const scenario = scenarios[i];
+      if (scenario === undefined) continue;
+      const execFile = path.join(tmp, `exec-${i}.json`);
+      fs.writeFileSync(execFile, JSON.stringify(scenario.messages), "utf8");
+      const input = {
+        leg: scenario.leg,
+        executionFile: execFile,
+        exitCode: scenario.exitCode,
+        timedOut: scenario.timedOut,
+        ...(scenario.limitResets === undefined ? {} : { limitResets: scenario.limitResets }),
+      };
+      const modern = modernContract.judgeLeg(input);
+      const legacy = legacyContract.judgeLeg(input);
+      assert.deepEqual(modern, legacy, scenario.name);
+      assert.equal(modern.failureClass, scenario.expectedClass, `${scenario.name} class`);
+      assert.equal(modern.resets, scenario.expectedResets, `${scenario.name} resets`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

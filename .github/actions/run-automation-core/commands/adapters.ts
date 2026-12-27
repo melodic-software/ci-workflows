@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -195,7 +195,8 @@ function resolveCliDir(payload: InvokePayload): string | undefined {
   const explicit = nonEmptyString(payload.cliDir);
   if (explicit !== undefined) return explicit;
   const binary = readTrimmedString(payload.binary);
-  return binary !== "" && path.isAbsolute(binary) ? path.dirname(binary) : undefined;
+  if (binary === "" || !path.isAbsolute(binary)) return undefined;
+  return existsSync(binary) ? realpathSync(binary) : path.resolve(binary);
 }
 
 function readPipelineInput(

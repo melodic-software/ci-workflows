@@ -179,42 +179,57 @@ export function collectLockTargets(params: {
   const runnerWorkspace = (env.RUNNER_WORKSPACE ?? "").trim();
   const actionsDir =
     runnerWorkspace === "" ? "" : path.join(path.dirname(runnerWorkspace), "_actions");
-  const candidates = [
-    params.cliDir ?? "",
-    actionsDir,
-    ...params.snapshots.map((item) => item.file),
-    ...(params.extraDirs ?? []),
-  ];
-  const unique: string[] = [];
-  for (const raw of candidates) {
-    const trimmed = raw.trim();
-    if (trimmed === "" || !fs.existsSync(trimmed) || unique.includes(trimmed)) continue;
-    unique.push(trimmed);
+
+  const explicit = [params.cliDir ?? "", ...(params.extraDirs ?? [])]
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+  const missing = explicit.filter((entry) => !fs.existsSync(entry));
+  if (missing.length > 0) {
+    throw new SecurityGuardError(
+      "LOCK_TARGET_MISSING",
+      `read-only-paths entries do not exist: ${missing.join(", ")}`,
+    );
   }
-  return Object.freeze(unique);
+
+  const implicit = [actionsDir, ...params.snapshots.map((item) => item.file)]
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "" && fs.existsSync(entry));
+
+  return Object.freeze([...new Set([...explicit, ...implicit])]);
 }
 
-export function restorePathModes(modes: readonly SavedPathMode[]): void {
+export function restorePathModes(
+  modes: readonly SavedPathMode[],
+  chmod: (target: string, mode: number) => void = fs.chmodSync,
+): void {
+  const errors: unknown[] = [];
   for (const { entry, mode } of [...modes].reverse()) {
     try {
-      fs.chmodSync(entry, mode);
+      chmod(entry, mode);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | undefined)?.code;
       if (code !== "ENOENT") {
-        throw error;
+        errors.push(error);
       }
     }
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) {
+    throw new AggregateError(errors, `failed to restore modes on ${errors.length} locked path(s)`);
+  }
 }
 
-export function lockPathsReadOnly(targets: readonly string[]): readonly SavedPathMode[] {
+export function lockPathsReadOnly(
+  targets: readonly string[],
+  chmod: (target: string, mode: number) => void = fs.chmodSync,
+): readonly SavedPathMode[] {
   const saved: SavedPathMode[] = [];
   const walk = (entry: string): void => {
     const info = fs.lstatSync(entry);
     if (info.isSymbolicLink()) return;
     const mode = info.mode & 0o7777;
+    chmod(entry, info.mode & 0o7555);
     saved.push(Object.freeze({ entry, mode }));
-    fs.chmodSync(entry, info.mode & 0o7555);
     if (info.isDirectory()) {
       for (const name of fs.readdirSync(entry)) {
         walk(path.join(entry, name));
@@ -226,7 +241,7 @@ export function lockPathsReadOnly(targets: readonly string[]): readonly SavedPat
       walk(target);
     }
   } catch (error) {
-    restorePathModes(saved);
+    restorePathModes(saved, chmod);
     throw error;
   }
   return Object.freeze(saved);

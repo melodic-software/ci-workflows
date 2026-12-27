@@ -8,7 +8,11 @@ import test from "node:test";
 import { SecurityGuardError } from "#automation-core/types";
 
 import { executeCommandAsync } from "./cli.ts";
-import { parseStrictBoolean, readInvokePayload } from "./commands/adapter-payload.ts";
+import {
+  parseAllowedEffects,
+  parseStrictBoolean,
+  readInvokePayload,
+} from "./commands/adapter-payload.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 const require = createRequire(import.meta.url);
@@ -385,6 +389,71 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     explicitSecretOverrideWithRole.outputs.credential,
     "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN",
   );
+
+  const customFallbackEnvWithRole = await invokeCase({
+    env: {
+      CUSTOM_FALLBACK_TOKEN: FALLBACK_TOKEN,
+    },
+    payload: {
+      credentialKind: "fallback",
+      credentialEnvVar: "CUSTOM_FALLBACK_TOKEN",
+      role: "upstream-apply",
+    },
+    events: doneEvents.slice(1),
+    exitCode: 0,
+  });
+  assert.equal(customFallbackEnvWithRole.outputs.outcome, "success");
+  assert.equal(customFallbackEnvWithRole.outputs.credential, "CUSTOM_FALLBACK_TOKEN");
+
+  const missingWithRoleAndCustomEnv = await invokeCase({
+    env: {},
+    payload: {
+      credentialKind: "subscription",
+      credentialEnvVar: "CUSTOM_SUB_TOKEN",
+      role: "upstream-apply",
+    },
+    events: [],
+  });
+  assert.equal(missingWithRoleAndCustomEnv.outputs.outcome, "failure");
+  assert.equal(missingWithRoleAndCustomEnv.outputs.credential, "CUSTOM_SUB_TOKEN");
+
+  const missingWithRoleOnly = await invokeCase({
+    env: {},
+    payload: {
+      credentialKind: "subscription",
+      role: "upstream-apply",
+    },
+    events: [],
+  });
+  assert.equal(missingWithRoleOnly.outputs.outcome, "failure");
+  assert.equal(missingWithRoleOnly.outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
+  assert.match(
+    JSON.parse(missingWithRoleOnly.outputs["result-json"] ?? "{}").message,
+    /CLAUDE_CODE_OAUTH_TOKEN \(or UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN\)/u,
+  );
+});
+
+test("parseAllowedEffects fails closed on unknown effects or non-array JSON", () => {
+  assert.equal(parseAllowedEffects(undefined), undefined);
+  assert.equal(parseAllowedEffects(""), undefined);
+  assert.equal(parseAllowedEffects("   "), undefined);
+  assert.deepEqual(parseAllowedEffects("read-only,branch-push"), ["read-only", "branch-push"]);
+  assert.deepEqual(parseAllowedEffects('["read-only"]'), ["read-only"]);
+
+  for (const invalid of [
+    "readonly",
+    ["read-only", "typo-effect"],
+    '{"effect":"read-only"}',
+    "[not-json",
+    123,
+  ]) {
+    assert.throws(
+      () => parseAllowedEffects(invalid),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "INVALID_ALLOWED_EFFECTS",
+      JSON.stringify(invalid),
+    );
+  }
 });
 
 test("security switches parse strictly and unset AUTOMATION_INVOKE_LOCK_FILE_COMMANDS defaults to verifyIsolation", async () => {
@@ -517,6 +586,49 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
   assert.equal(modeDuringRun & 0o222, 0);
   assert.equal(fs.statSync(ghOutput).mode & 0o777, 0o644);
   assert.equal(fs.readFileSync(ghOutput, "utf8"), "before=1\n");
+
+  const sharedBinDir = path.join(tmp, "shared-bin");
+  const fakeBinary = path.join(sharedBinDir, "claude");
+  const siblingFile = path.join(sharedBinDir, "unrelated-tool");
+  fs.mkdirSync(sharedBinDir, { recursive: true });
+  fs.writeFileSync(fakeBinary, "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(siblingFile, "#!/bin/sh\n", { mode: 0o755 });
+
+  let binaryModeDuringRun = 0;
+  let siblingModeDuringRun = 0;
+  let binaryArgs: readonly string[] = [];
+  const binRes = await withEnv({ ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN }, () =>
+    executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "exploration",
+      runProcess: async (_cmd, args) => {
+        binaryArgs = args;
+        binaryModeDuringRun = fs.statSync(fakeBinary).mode & 0o777;
+        siblingModeDuringRun = fs.statSync(siblingFile).mode & 0o777;
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ type: "result", subtype: "success", is_error: false }),
+          stderr: "",
+          timedOut: false,
+        };
+      },
+      payload: {
+        providerId: "claude",
+        binary: fakeBinary,
+        promptPath,
+        outputDir: path.join(tmp, "out-bin"),
+        workingDir: tmp,
+        lockFileCommands: true,
+      },
+    }),
+  );
+  assert.equal(binRes.outputs.outcome, "success");
+  assert.equal(binaryModeDuringRun & 0o222, 0);
+  assert.equal(siblingModeDuringRun & 0o222, 0o200);
+  assert.ok(binaryArgs.includes(fs.realpathSync(fakeBinary)));
+  assert.equal(binaryArgs.includes(sharedBinDir), false);
+  assert.equal(fs.statSync(fakeBinary).mode & 0o777, 0o755);
 
   for (const extraEnv of [
     { NODE_OPTIONS: "--require=/tmp/evil.js" },

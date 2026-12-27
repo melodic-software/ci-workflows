@@ -13,6 +13,7 @@ import {
   buildIsolatedDriverEnv,
   classifyExecutionFailure,
   claudeCodeDriver,
+  collectLockTargets,
   createExecutionPipeline,
   createIsolatedHomeLayout,
   createProcessTransport,
@@ -21,10 +22,12 @@ import {
   judgeLeg,
   LIVE_LOG_WITHHELD_LINE,
   linesToMessages,
+  lockPathsReadOnly,
   MAX_OUTPUT_MAX_BYTES,
   neutralizeWorkflowCommands,
   resolveAdapterHandoff,
   resolveExpectedAnthropicBaseUrl,
+  restorePathModes,
   verifyAmbientEnvironment,
   verifyClaudeManagedSettings,
   verifyHostIsolation,
@@ -527,6 +530,76 @@ test("runtime-isolation verifies ambient env, managed settings, sudo/docker/bwra
     assert.equal(fs.statSync(ghOutput).mode & 0o777, 0o644);
     assert.equal(fs.statSync(cliBin).mode & 0o777, 0o755);
     assert.equal(fs.readFileSync(ghEnv, "utf8"), "SAFE=1\n");
+
+    assert.throws(
+      () =>
+        collectLockTargets({
+          baseEnv: {},
+          snapshots: [],
+          extraDirs: [path.join(tmp, "does-not-exist")],
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.code === "LOCK_TARGET_MISSING" &&
+        /read-only-paths entries do not exist/u.test(error.message),
+    );
+    assert.throws(
+      () =>
+        collectLockTargets({
+          baseEnv: {},
+          snapshots: [],
+          cliDir: path.join(tmp, "missing-cli-dir"),
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "LOCK_TARGET_MISSING",
+    );
+    assert.deepEqual(
+      collectLockTargets({
+        baseEnv: { RUNNER_WORKSPACE: path.join(tmp, "absent-runner", "work") },
+        snapshots: [],
+      }),
+      [],
+    );
+
+    const fileA = path.join(tmp, "rollback-a");
+    const fileB = path.join(tmp, "rollback-b");
+    const fileC = path.join(tmp, "rollback-c");
+    fs.writeFileSync(fileA, "a", { mode: 0o644 });
+    fs.writeFileSync(fileB, "b", { mode: 0o644 });
+    fs.writeFileSync(fileC, "c", { mode: 0o644 });
+
+    const lockCalls: string[] = [];
+    assert.throws(
+      () =>
+        lockPathsReadOnly([fileA, fileB], (target, mode) => {
+          lockCalls.push(`${target}:${mode.toString(8)}`);
+          if (target === fileB) {
+            throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+          }
+          fs.chmodSync(target, mode);
+        }),
+      /EPERM/u,
+    );
+    assert.equal(fs.statSync(fileA).mode & 0o777, 0o644);
+    assert.equal(lockCalls.filter((entry) => entry.startsWith(`${fileB}:`)).length, 1);
+
+    const saved = lockPathsReadOnly([fileA, fileB, fileC]);
+    assert.equal(fs.statSync(fileA).mode & 0o222, 0);
+    assert.equal(fs.statSync(fileB).mode & 0o222, 0);
+    assert.equal(fs.statSync(fileC).mode & 0o222, 0);
+    assert.throws(
+      () =>
+        restorePathModes(saved, (target, mode) => {
+          if (target === fileB) {
+            throw Object.assign(new Error("EPERM on B"), { code: "EPERM" });
+          }
+          fs.chmodSync(target, mode);
+        }),
+      /EPERM on B/u,
+    );
+    assert.equal(fs.statSync(fileA).mode & 0o777, 0o644);
+    assert.equal(fs.statSync(fileC).mode & 0o777, 0o644);
+    fs.chmodSync(fileB, 0o644);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

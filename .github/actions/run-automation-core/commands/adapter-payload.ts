@@ -55,14 +55,38 @@ export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
 
 const ALLOWED_EFFECT_SET = new Set<string>(ALLOWED_EFFECTS);
 
+function parseJsonEffectsArray(trimmed: string): readonly unknown[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects must be a JSON array or delimited list of valid effects (got invalid JSON)`,
+    );
+  }
+  if (!Array.isArray(parsed)) {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects JSON must be an array of valid effects`,
+    );
+  }
+  return parsed;
+}
+
 function rawEffectsToList(rawEffects: unknown): readonly unknown[] | undefined {
-  if (Array.isArray(rawEffects)) return rawEffects;
-  if (typeof rawEffects !== "string") return undefined;
+  if (rawEffects === undefined || rawEffects === null) return undefined;
+  if (Array.isArray(rawEffects)) return rawEffects.length > 0 ? rawEffects : undefined;
+  if (typeof rawEffects !== "string") {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects must be an array or string of valid effects`,
+    );
+  }
   const trimmed = rawEffects.trim();
   if (trimmed === "") return undefined;
-  if (trimmed.startsWith("[")) {
-    const parsed: unknown = JSON.parse(trimmed);
-    return Array.isArray(parsed) ? parsed : undefined;
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    return parseJsonEffectsArray(trimmed);
   }
   return trimmed
     .split(/[\r\n,]+/u)
@@ -73,12 +97,18 @@ function rawEffectsToList(rawEffects: unknown): readonly unknown[] | undefined {
 export function parseAllowedEffects(rawEffects: unknown): readonly AllowedEffect[] | undefined {
   const items = rawEffectsToList(rawEffects);
   if (items === undefined) return undefined;
-  const filtered = items
-    .filter(
-      (item): item is string => typeof item === "string" && ALLOWED_EFFECT_SET.has(item.trim()),
-    )
-    .map((item) => item.trim() as AllowedEffect);
-  return filtered.length > 0 ? filtered : undefined;
+  if (items.length === 0) return undefined;
+  const validated: AllowedEffect[] = [];
+  for (const item of items) {
+    if (typeof item !== "string" || !ALLOWED_EFFECT_SET.has(item.trim())) {
+      throw new SecurityGuardError(
+        "INVALID_ALLOWED_EFFECTS",
+        `unknown allowedEffects entry ${JSON.stringify(item)}; allowed: ${ALLOWED_EFFECTS.join(", ")}`,
+      );
+    }
+    validated.push(item.trim() as AllowedEffect);
+  }
+  return validated;
 }
 
 export function parseExtraEnv(raw: unknown): Readonly<Record<string, string>> | undefined {
