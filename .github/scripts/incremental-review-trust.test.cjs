@@ -116,6 +116,26 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
     "absent caller at baseSha fails closed",
   );
   assert.equal(
+    check(
+      "jobs:\n  review:\n    runs-on: ubuntu-slim\n    steps:\n      - run: node .github/scripts/x.mjs\n",
+      { "docs/guide.md": "ok\n" },
+    ),
+    false,
+    "caller with run steps is rejected",
+  );
+  assert.equal(
+    check("jobs:\n  review:\n    uses: ./actions/custom.yml\n", { "docs/guide.md": "ok\n" }),
+    false,
+    "caller with local uses outside .github/workflows is rejected",
+  );
+  assert.equal(
+    check("jobs:\n  review:\n    uses: other-org/other-repo/.github/workflows/review.yml@main\n", {
+      "docs/guide.md": "ok\n",
+    }),
+    false,
+    "caller with untrusted remote workflow is rejected",
+  );
+  assert.equal(
     hasReviewWorkflowOfBase(
       REPO_ROOT,
       process.env,
@@ -159,7 +179,13 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   const repository = { full_name: "melodic-software/demo" };
   const policySha = "e".repeat(40);
 
-  const runResolve = async ({ state, baseHistory, headRef = "feat/demo" }) => {
+  const runResolve = async ({
+    state,
+    baseHistory,
+    headRef = "feat/demo",
+    runHeadBranch = "feat/demo",
+    runPullRequests = [{ number: 77 }],
+  }) => {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
     writeStagedPrompts(contextDir);
     fs.writeFileSync(
@@ -167,6 +193,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
       JSON.stringify({ tier: 1, partitions: [partition] }),
     );
     const outputs = {};
+    const listQueries = [];
     await resolveIncrementalReviewState({
       github: {
         graphql: async () => {
@@ -175,27 +202,31 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
         },
         rest: {
           actions: {
-            listWorkflowRunsForRepo: async () => ({
-              data: {
-                workflow_runs: state
-                  ? [
-                      {
-                        id: 5001,
-                        run_attempt: 1,
-                        path: REVIEW_CALLER_PATH,
-                        event: "pull_request",
-                        status: "completed",
-                        conclusion: "success",
-                        head_sha: priorHead,
-                        repository,
-                        head_repository: repository,
-                        pull_requests: [{ number: 77 }],
-                        referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
-                      },
-                    ]
-                  : [],
-              },
-            }),
+            listWorkflowRunsForRepo: async (query) => {
+              listQueries.push(query);
+              return {
+                data: {
+                  workflow_runs: state
+                    ? [
+                        {
+                          id: 5001,
+                          run_attempt: 1,
+                          path: REVIEW_CALLER_PATH,
+                          event: "pull_request",
+                          status: "completed",
+                          conclusion: "success",
+                          ...(runHeadBranch ? { head_branch: runHeadBranch } : {}),
+                          head_sha: priorHead,
+                          repository,
+                          head_repository: repository,
+                          pull_requests: runPullRequests,
+                          referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+                        },
+                      ]
+                    : [],
+                },
+              };
+            },
             listWorkflowRunArtifacts: async () => ({
               data: {
                 artifacts: [
@@ -250,7 +281,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
         CI_WORKFLOWS_SHA: policySha,
       },
     });
-    return outputs;
+    return { outputs, listQueries };
   };
 
   const makeHistory = ({
@@ -278,7 +309,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     },
   });
 
-  const first = await runResolve({ state: null, baseHistory: makeHistory() });
+  const { outputs: first } = await runResolve({ state: null, baseHistory: makeHistory() });
   const snapshot = {
     verdict: "pass",
     provenance: "none",
@@ -350,7 +381,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     ["truncated same-branch PR page", makeHistory({ hasNextPage: true })],
     ["GraphQL lookup failure", new Error("network failure")],
   ]) {
-    const blocked = await runResolve({ state, baseHistory });
+    const { outputs: blocked } = await runResolve({ state, baseHistory });
     assert.equal(blocked["review-round"], "1", `${label} must reject prior review round`);
     assert.equal(
       blocked["code-carried-forward"],
@@ -364,7 +395,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     );
   }
 
-  const forkSameBranch = await runResolve({
+  const { outputs: forkSameBranch } = await runResolve({
     state,
     baseHistory: makeHistory({
       sameBranch: [
@@ -385,6 +416,28 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     headRef: "",
     baseHistory: makeHistory(),
   });
-  assert.equal(workflowRunLookup["review-round"], "4");
-  assert.equal(workflowRunLookup["security-carried-forward"], "true");
+  assert.equal(workflowRunLookup.listQueries[0].branch, "feat/demo");
+  assert.equal(workflowRunLookup.outputs["review-round"], "4");
+  assert.equal(workflowRunLookup.outputs["security-carried-forward"], "true");
+
+  const crossBranchWorkflowRun = await runResolve({
+    state,
+    headRef: "",
+    runHeadBranch: "feat/other-branch",
+    runPullRequests: [],
+    baseHistory: makeHistory(),
+  });
+  assert.equal(crossBranchWorkflowRun.outputs["review-round"], "1");
+  assert.equal(crossBranchWorkflowRun.outputs["code-carried-forward"], "false");
+  assert.equal(crossBranchWorkflowRun.outputs["security-carried-forward"], "false");
+
+  const missingBranchRun = await runResolve({
+    state,
+    headRef: "",
+    runHeadBranch: null,
+    runPullRequests: [],
+    baseHistory: makeHistory(),
+  });
+  assert.equal(missingBranchRun.outputs["review-round"], "1");
+  assert.equal(missingBranchRun.outputs["security-carried-forward"], "false");
 });

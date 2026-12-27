@@ -22,7 +22,7 @@ const GUARD = Array.from({ length: 20 }, (_, line) => `guard ${line}\n`).join(""
 const ORIGINAL = {
   "src/app.ts": "1\n",
   "src/guard.ts": GUARD,
-  [REVIEW_WORKFLOW]: "on: x\n",
+  [REVIEW_WORKFLOW]: `on: pull_request\njobs:\n  review:\n    uses: ${SHARED}\n`,
 };
 
 function createHistory(pushes) {
@@ -176,6 +176,7 @@ function reviewRun(state, run = {}) {
     event: "pull_request",
     status: "completed",
     conclusion: "success",
+    head_branch: "feat/demo",
     head_sha: state.head_sha,
     repository,
     head_repository: repository,

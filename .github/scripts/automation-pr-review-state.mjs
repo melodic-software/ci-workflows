@@ -27,6 +27,9 @@ import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-
 
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
+import workflowYaml from "./workflow-yaml.cjs";
+
+const { parseWorkflow } = workflowYaml;
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
@@ -173,8 +176,40 @@ function ensureCommit(git, sha) {
 }
 
 const isHandStarted = (run) => run.event === "workflow_dispatch";
-const LOCAL_GITHUB_REF_PATTERN = /(?:\.\/|\$\/)\.github\//u;
+const REMOTE_TRUSTED_WORKFLOW_RE =
+  /^melodic-software\/ci-workflows\/\.github\/workflows\/[^\s@]+@[^\s]+$/u;
+const LOCAL_GITHUB_WORKFLOW_RE = /^(?:\.\/|\$\/)\.github\/workflows\/[^\s@]+$/u;
 const LOCAL_CALLER_TRUST_PATHS = [".github", "packages", "package.json", "package-lock.json"];
+const CALLER_RANK = { remote: 0, "local-github": 1, unsafe: 2 };
+
+function classifyCallerJob(job) {
+  if (!job || typeof job !== "object" || Array.isArray(job)) return "unsafe";
+  if (job.steps !== undefined || typeof job.uses !== "string") return "unsafe";
+  const ref = job.uses.trim();
+  if (REMOTE_TRUSTED_WORKFLOW_RE.test(ref)) return "remote";
+  if (LOCAL_GITHUB_WORKFLOW_RE.test(ref)) return "local-github";
+  return "unsafe";
+}
+
+function classifyCallerWorkflow(callerYaml) {
+  let doc;
+  try {
+    doc = parseWorkflow(callerYaml);
+  } catch {
+    return "unsafe";
+  }
+  const jobs = doc?.jobs;
+  if (!jobs || typeof jobs !== "object" || Array.isArray(jobs)) return "unsafe";
+  const entries = Object.values(jobs);
+  if (entries.length === 0) return "unsafe";
+  let worst = "remote";
+  for (const job of entries) {
+    const kind = classifyCallerJob(job);
+    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
+    if (worst === "unsafe") return "unsafe";
+  }
+  return worst;
+}
 const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
@@ -261,7 +296,7 @@ function hasOtherBasePr(entry, baseRef) {
 export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, baseRef, core }) {
   const skip = (reason) => {
     core?.info?.(`Skipped prior review state: ${reason}`);
-    return false;
+    return { ok: false, headRef: "" };
   };
   if (!baseRef || !Number.isInteger(prNumber) || prNumber <= 0) {
     return skip("pull request metadata is incomplete");
@@ -290,7 +325,7 @@ export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, bas
       `#${other.number} from branch ${resolvedHeadRef} targeted or changed another base branch`,
     );
   }
-  return true;
+  return { ok: true, headRef: resolvedHeadRef };
 }
 
 function readReviewCallerAt(git, commit) {
@@ -312,13 +347,15 @@ export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha) {
     return false;
   }
   const commitsToInspect = baseSha === mergeBase ? [mergeBase] : [mergeBase, baseSha];
-  let usesLocalCaller = false;
+  let worst = "remote";
   for (const commit of commitsToInspect) {
     const caller = readReviewCallerAt(git, commit);
     if (caller === null) return false;
-    if (LOCAL_GITHUB_REF_PATTERN.test(caller)) usesLocalCaller = true;
+    const kind = classifyCallerWorkflow(caller);
+    if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
+    if (worst === "unsafe") return false;
   }
-  if (!usesLocalCaller) return true;
+  if (worst === "remote") return true;
   const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
     git("ls-tree", commit, "--", ...LOCAL_CALLER_TRUST_PATHS),
   );
@@ -525,39 +562,41 @@ async function tryAcceptCandidateRun(run, params) {
   return null;
 }
 
+function runMatchesExpectedBranch(run, resolvedHeadRef, baseRef) {
+  if (!run?.head_branch) return false;
+  return isHandStarted(run) ? run.head_branch === baseRef : run.head_branch === resolvedHeadRef;
+}
+
 async function loadVerifiedPriorState(params) {
   const { github, repo, repository, prNumber, headRef, currentRunId, baseRef, core } = params;
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
     return null;
   }
+  const baseCheck = await hasCleanBaseHistory({
+    github,
+    repo,
+    prNumber,
+    headRef,
+    baseRef,
+    core,
+  });
+  if (!baseCheck.ok || !baseCheck.headRef) return null;
+
   const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
     ...repo,
     status: "completed",
     per_page: 100,
-    ...(headRef ? { branch: headRef } : {}),
+    branch: baseCheck.headRef,
   });
   const candidates = (runsRes?.data?.workflow_runs || [])
     .filter(
       (run) =>
         run &&
         Number(run.id) !== currentRunId &&
+        runMatchesExpectedBranch(run, baseCheck.headRef, baseRef) &&
         isPriorReviewRunCandidate(run, repository, prNumber, baseRef),
     )
     .slice(0, MAX_CANDIDATE_RUNS);
-
-  if (candidates.length === 0) return null;
-  if (
-    !(await hasCleanBaseHistory({
-      github,
-      repo,
-      prNumber,
-      headRef,
-      baseRef,
-      core,
-    }))
-  ) {
-    return null;
-  }
 
   for (const run of candidates) {
     const accepted = await tryAcceptCandidateRun(run, params);

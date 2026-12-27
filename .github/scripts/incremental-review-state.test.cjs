@@ -136,6 +136,26 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   });
   await resolveIncrementalReviewState({
     github: {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            baseChanges: { nodes: [] },
+          },
+          pullRequests: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                number: 77,
+                baseRefName: "main",
+                isCrossRepository: false,
+                baseChanges: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({
@@ -295,6 +315,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
                   event: "pull_request",
                   status: "completed",
                   conclusion: "success",
+                  head_branch: "feat/demo",
                   head_sha: round1Head,
                   repository: { full_name: "melodic-software/demo" },
                   head_repository: { full_name: "melodic-software/demo" },
@@ -680,6 +701,26 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
 
   await resolveIncrementalReviewState({
     github: {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            baseChanges: { nodes: [] },
+          },
+          pullRequests: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                number: 42,
+                baseRefName: "main",
+                isCrossRepository: false,
+                baseChanges: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => {
@@ -757,6 +798,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     event: "pull_request",
     status: "completed",
     conclusion: "success",
+    head_branch: "feat/demo",
     head_sha: priorHead,
     repository,
     head_repository: repository,
@@ -768,7 +810,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     referenced_workflows: [],
   }));
 
-  async function resolve({ state, ciWorkflowsSha, baseHistory }) {
+  async function resolve({ state, ciWorkflowsSha }) {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
     writeStagedPrompts(contextDir);
     fs.writeFileSync(
@@ -799,10 +841,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     };
     await resolveIncrementalReviewState({
       github: {
-        graphql: async () => {
-          if (baseHistory instanceof Error) throw baseHistory;
-          return baseHistory ?? defaultBaseHistory;
-        },
+        graphql: async () => defaultBaseHistory,
         rest: {
           actions: {
             listWorkflowRunsForRepo: async (query) => {
