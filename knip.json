@@ -38,6 +38,7 @@
       "ignoreBinaries": ["gitleaks", "uvx"]
     },
     "packages/automation-core": {
+      "entry": ["scripts/build-consumer-bundle.mjs", "scripts/run-contract-sync-step.mjs"],
       "project": ["**/*.{js,cjs,mjs,ts,mts}"]
     }
   }

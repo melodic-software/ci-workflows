@@ -1,0 +1,144 @@
+name: Maintenance Sync Config Resolver
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: Operation mode (`sync` opens or updates a PR on drift; `check` fails on drift without writing).
+        type: string
+        default: sync
+      options-json:
+        description: >-
+          JSON object describing target contract paths and sync metadata:
+          `resolverDir` (relative path for compiled automation-config-resolver),
+          `schemasDir` (optional relative path for schemas/v1 mirror),
+          `layout` (`flat` or `shared`, default `flat`),
+          `manifest` (boolean, default `true`),
+          `includeRetry` (boolean, default `false`),
+          `branch` (sync PR branch, default `chore/sync-automation-contracts`),
+          `prTitle` (sync PR title),
+          `commitPrefix` (commit message prefix),
+          `postMergeNote` (optional post-merge bullet in PR body).
+        type: string
+        required: true
+      ref:
+        description: Upstream melodic-software/ci-workflows ref (branch, tag, or 40-char commit SHA).
+        type: string
+        default: main
+      dry-run:
+        description: Check for drift without opening or updating a pull request (applies in `sync` mode).
+        type: boolean
+        default: false
+    secrets:
+      MELODIC_PRIVATE_KEY:
+        description: Private key of the melodic-ai App (required only when `mode=sync` and `dry-run=false`).
+        required: false
+
+permissions: {}
+
+jobs:
+  sync:
+    name: Sync Automation Contracts
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      drifted: ${{ steps.prepare.outputs.drifted }}
+      source-commit: ${{ steps.prepare.outputs.source-commit }}
+      short-commit: ${{ steps.prepare.outputs.short-commit }}
+    steps:
+      - name: Reject unreviewed ref for sync publication
+        if: ${{ inputs.mode == 'sync' && !inputs.dry-run }}
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: '[ "$DISPATCH_REF" = "refs/heads/main" ] || { echo "::error::maintenance-sync-config-resolver may publish only from refs/heads/main; got $DISPATCH_REF."; exit 1; }'
+
+      - name: Check out target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out ci-workflows contract sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: melodic-software/ci-workflows
+          ref: ${{ inputs.ref }}
+          path: .work/ci-workflows
+          persist-credentials: false
+          sparse-checkout: |
+            package.json
+            package-lock.json
+            packages/automation-core/package.json
+            packages/automation-core/scripts
+            packages/automation-core/src/shared/configuration
+            packages/automation-core/src/shared/kernel
+            packages/automation-core/src/shared/runtime/retry.ts
+            schemas/v1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install ci-workflows compiler dependencies
+        run: npm --prefix .work/ci-workflows ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check or sync automation contracts
+        id: prepare
+        env:
+          MODE: ${{ inputs.mode }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          UPSTREAM_REF: ${{ inputs.ref }}
+          OPTIONS_JSON: ${{ inputs.options-json }}
+          SOURCE_ROOT: .work/ci-workflows
+          CLEANUP_SOURCE_DIR: .work/ci-workflows
+          PR_BODY_PATH: ${{ runner.temp }}/automation-contracts-sync-pr-body.md
+        run: node .work/ci-workflows/packages/automation-core/scripts/run-contract-sync-step.mjs
+
+      - name: Compute the prepared sync tree
+        id: prepared
+        if: ${{ inputs.mode == 'sync' && !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: $/.github/actions/build-sync-prepared-tree
+        env:
+          GIT_INDEX_FILE: ${{ runner.temp }}/automation-contracts-sync-prepared.index
+        with:
+          working-directory: .
+
+      - name: Mint the melodic-ai App token
+        id: app-token
+        if: ${{ inputs.mode == 'sync' && !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23liB36cN0ipXYShXh
+          private-key: ${{ secrets.MELODIC_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Check whether a sync PR is in the merge queue
+        id: merge-queue
+        if: ${{ inputs.mode == 'sync' && !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: $/.github/actions/check-sync-merge-queue
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: ${{ steps.prepare.outputs.branch }}
+          owner: ${{ github.repository_owner }}
+          repo: ${{ github.event.repository.name }}
+
+      - name: Open or update the sync pull request
+        id: publish
+        if: ${{ inputs.mode == 'sync' && !inputs.dry-run && steps.prepare.outputs.drifted == 'true' && steps.merge-queue.outputs.queued != 'true' }}
+        uses: $/.github/actions/publish-sync-pr
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          repository: ${{ github.repository }}
+          base-sha: ${{ steps.prepared.outputs.base-sha }}
+          base-tree: ${{ steps.prepared.outputs.base-tree }}
+          prepared-tree: ${{ steps.prepared.outputs.tree }}
+          commit-message: ${{ steps.prepare.outputs.commit-message }}
+          options-json: >-
+            ${{ format('{{"branch":{0},"title":{1},"path":".","body-path":{2}}}', toJSON(steps.prepare.outputs.branch), toJSON(steps.prepare.outputs.title), toJSON(steps.prepare.outputs.body-path)) }}
