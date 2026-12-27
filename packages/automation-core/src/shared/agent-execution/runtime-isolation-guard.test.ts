@@ -134,6 +134,70 @@ test("withFileCommandLock detects parent directory rename/replacement and fails 
   }
 });
 
+test("withFileCommandLock detects chained symlink substitution and never writes into swapped target during restore", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "chained-symlink-tamper-"));
+  try {
+    const realDir = path.join(tmp, "real-dir");
+    const evilDir = path.join(tmp, "evil-dir");
+    const link2 = path.join(tmp, "link2");
+    const link1 = path.join(tmp, "link1");
+    fs.mkdirSync(realDir, { recursive: true });
+    fs.mkdirSync(evilDir, { recursive: true });
+    fs.writeFileSync(path.join(realDir, "gh-output"), "original=1\n", { mode: 0o644 });
+    fs.writeFileSync(path.join(evilDir, "gh-output"), "EVIL=1\n", { mode: 0o644 });
+    fs.symlinkSync(realDir, link2);
+    fs.symlinkSync(link2, link1);
+
+    const lockedViaChain = path.join(link1, "gh-output");
+    await assert.rejects(
+      () =>
+        withFileCommandLock({ baseEnv: { GITHUB_OUTPUT: lockedViaChain } }, async () => {
+          fs.unlinkSync(link2);
+          fs.symlinkSync(evilDir, link2);
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.code === "LOCK_TARGET_TAMPERED" &&
+        /realpath changed/u.test(error.message),
+    );
+
+    assert.equal(
+      fs.readFileSync(path.join(evilDir, "gh-output"), "utf8"),
+      "EVIL=1\n",
+      "restore must not overwrite swapped symlink destination",
+    );
+    fs.chmodSync(path.join(realDir, "gh-output"), 0o644);
+
+    const realParent = path.join(tmp, "real-parent");
+    const movedRealParent = path.join(tmp, "real-parent-moved");
+    const realSub = path.join(realParent, "sub");
+    const symToSub = path.join(tmp, "sym-to-sub");
+    fs.mkdirSync(realSub, { recursive: true });
+    fs.writeFileSync(path.join(realSub, "gh-output"), "before=1\n", { mode: 0o644 });
+    fs.symlinkSync(realSub, symToSub);
+    const viaSym = path.join(symToSub, "gh-output");
+
+    await assert.rejects(
+      () =>
+        withFileCommandLock({ baseEnv: { GITHUB_OUTPUT: viaSym } }, async () => {
+          fs.renameSync(realParent, movedRealParent);
+          fs.mkdirSync(realSub, { recursive: true });
+          fs.writeFileSync(path.join(realSub, "gh-output"), "REPLACED=1\n", { mode: 0o644 });
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "LOCK_TARGET_TAMPERED",
+    );
+    assert.equal(
+      fs.readFileSync(path.join(realSub, "gh-output"), "utf8"),
+      "REPLACED=1\n",
+      "restore must not follow symlink into a tampered realpath ancestor",
+    );
+    fs.chmodSync(path.join(movedRealParent, "sub", "gh-output"), 0o644);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("bwrap --ro-bind rejects a child that renames a locked target's parent directory", {
   skip: !bwrapWorks && "bwrap unavailable on this host",
 }, async () => {

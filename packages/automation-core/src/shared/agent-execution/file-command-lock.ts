@@ -5,6 +5,15 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import { FILE_COMMAND_ENV_VARS } from "./constants.ts";
+import {
+  findTamperedIdentities,
+  isPathUnderTampered,
+  type LockedPathIdentity,
+  snapshotLockTargetIdentities,
+  verifyLockTargetIdentities,
+} from "./lock-target-identity.ts";
+
+export { type LockedPathIdentity, snapshotLockTargetIdentities, verifyLockTargetIdentities };
 
 const BWRAP_RO_BIND_PROBE_ARGS: readonly string[] = Object.freeze([
   "--die-with-parent",
@@ -29,12 +38,6 @@ export interface FileCommandSnapshot {
 export interface SavedPathMode {
   readonly entry: string;
   readonly mode: number;
-}
-
-export interface LockedPathIdentity {
-  readonly path: string;
-  readonly dev: bigint;
-  readonly ino: bigint;
 }
 
 export function snapshotFileCommands(
@@ -173,78 +176,6 @@ export function lockPathsReadOnly(
   return Object.freeze(saved);
 }
 
-function collectPathAndAncestors(target: string): readonly string[] {
-  const chain: string[] = [];
-  let current = path.resolve(target);
-  for (;;) {
-    chain.push(current);
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
-  }
-  return chain;
-}
-
-export function snapshotLockTargetIdentities(
-  targets: readonly string[],
-): readonly LockedPathIdentity[] {
-  const seen = new Set<string>();
-  const identities: LockedPathIdentity[] = [];
-  const record = (entry: string): void => {
-    if (seen.has(entry)) return;
-    seen.add(entry);
-    const stat = fs.lstatSync(entry, { bigint: true });
-    identities.push(Object.freeze({ path: entry, dev: stat.dev, ino: stat.ino }));
-  };
-  for (const target of targets) {
-    const resolved = path.resolve(target);
-    for (const candidate of collectPathAndAncestors(resolved)) {
-      record(candidate);
-    }
-    const real = fs.realpathSync(resolved);
-    if (real !== resolved) {
-      for (const candidate of collectPathAndAncestors(real)) {
-        record(candidate);
-      }
-    }
-  }
-  return Object.freeze(identities);
-}
-
-function findTamperedIdentities(
-  identities: readonly LockedPathIdentity[],
-): readonly { readonly path: string; readonly reason: string }[] {
-  const tampered: { readonly path: string; readonly reason: string }[] = [];
-  for (const expected of identities) {
-    let current: fs.BigIntStats;
-    try {
-      current = fs.lstatSync(expected.path, { bigint: true });
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code ?? "UNKNOWN";
-      tampered.push({ path: expected.path, reason: `inaccessible (${code})` });
-      continue;
-    }
-    if (current.dev !== expected.dev || current.ino !== expected.ino) {
-      tampered.push({
-        path: expected.path,
-        reason: `dev/ino changed (${expected.dev}:${expected.ino} -> ${current.dev}:${current.ino})`,
-      });
-    }
-  }
-  return tampered;
-}
-
-export function verifyLockTargetIdentities(identities: readonly LockedPathIdentity[]): void {
-  const tampered = findTamperedIdentities(identities);
-  if (tampered.length > 0) {
-    const summary = tampered.map((item) => `${item.path}: ${item.reason}`).join("; ");
-    throw new SecurityGuardError(
-      "LOCK_TARGET_TAMPERED",
-      `locked target or ancestor directory was renamed/replaced during execution: ${summary}`,
-    );
-  }
-}
-
 export function assertBwrapRoBindAvailable(spawn?: SyncCommandProbe): void {
   const runProbe: SyncCommandProbe =
     spawn ?? ((cmd, args, spawnOpts) => spawnSync(cmd, [...args], spawnOpts));
@@ -287,16 +218,6 @@ export function wrapCommandWithBwrapRoBind(
   });
 }
 
-function isPathUnderTampered(entry: string, tamperedPaths: readonly string[]): boolean {
-  if (tamperedPaths.length === 0) return false;
-  const resolved = path.resolve(entry);
-  return tamperedPaths.some((tampered) => {
-    if (resolved === tampered) return true;
-    const prefix = tampered === path.sep ? path.sep : `${tampered}${path.sep}`;
-    return resolved.startsWith(prefix);
-  });
-}
-
 export async function withFileCommandLock<T>(
   params: {
     readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
@@ -323,6 +244,8 @@ export async function withFileCommandLock<T>(
   let fnFailed = false;
   let tamperedPaths: readonly string[] = [];
   let tamperError: SecurityGuardError | undefined;
+  let restoreError: unknown;
+  let restoreFailed = false;
   try {
     const identities = snapshotLockTargetIdentities(targets);
     try {
@@ -346,13 +269,21 @@ export async function withFileCommandLock<T>(
       (item) => !isPathUnderTampered(item.file, tamperedPaths),
     );
     try {
-      restorePathModes(safeModes);
-    } finally {
-      restoreFileCommands(safeSnapshots);
+      try {
+        restorePathModes(safeModes);
+      } finally {
+        restoreFileCommands(safeSnapshots);
+      }
+    } catch (error) {
+      restoreError = error;
+      restoreFailed = true;
     }
   }
   if (tamperError !== undefined) {
     throw tamperError;
+  }
+  if (restoreFailed) {
+    throw restoreError;
   }
   if (fnFailed) {
     throw fnError;
