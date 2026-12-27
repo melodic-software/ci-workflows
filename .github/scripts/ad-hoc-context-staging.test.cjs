@@ -193,6 +193,127 @@ test("prepare-prefetch.mjs enforces redirect allowlist, bounded streaming read, 
   );
 });
 
+test("prepare-prefetch.mjs supports repo-configured allowedPrefetchHosts, redirect validation, and content-type enforcement", async () => {
+  const { fetchAllowlistedDocUrl } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/prepare-prefetch.mjs"))
+      .href
+  );
+
+  const fetched = [];
+  const doc = await fetchAllowlistedDocUrl(
+    "https://threejs.org/docs/index.html",
+    async (url) => {
+      fetched.push(url);
+      if (url === "https://threejs.org/docs/index.html") {
+        return {
+          status: 302,
+          headers: new Headers({ location: "https://pixijs.com/guides/basics" }),
+        };
+      }
+      return {
+        status: 200,
+        ok: true,
+        headers: new Headers({ "content-type": "text/markdown; charset=utf-8" }),
+        text: async () => "# PixiJS Guide",
+      };
+    },
+    { allowedPrefetchHosts: ["threejs.org", "pixijs.com"] },
+  );
+  assert.equal(doc, "# PixiJS Guide");
+  assert.deepEqual(fetched, [
+    "https://threejs.org/docs/index.html",
+    "https://pixijs.com/guides/basics",
+  ]);
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl("https://threejs.org/docs/index.html", async () => ({
+      status: 200,
+      ok: true,
+      text: async () => "should not fetch",
+    })),
+    /disallowed host/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl(
+      "https://threejs.org/docs/index.html",
+      async () => ({
+        status: 302,
+        headers: new Headers({ location: "https://evil.example.com/ssrf" }),
+      }),
+      { allowedPrefetchHosts: ["threejs.org"] },
+    ),
+    /disallowed target/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl(
+      "https://threejs.org/docs/index.html",
+      async () => ({
+        status: 302,
+        headers: new Headers({ location: "http://threejs.org/downgrade" }),
+      }),
+      { allowedPrefetchHosts: ["threejs.org"] },
+    ),
+    /disallowed target/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl(
+      "https://threejs.org/docs/index.html",
+      async () => ({
+        status: 302,
+        headers: new Headers({}),
+      }),
+      { allowedPrefetchHosts: ["threejs.org"] },
+    ),
+    /without a Location header/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl(
+      "https://threejs.org/docs/binary.bin",
+      async () => ({
+        status: 200,
+        ok: true,
+        headers: new Headers({ "content-type": "application/octet-stream" }),
+        text: async () => "binary",
+      }),
+      { allowedPrefetchHosts: ["threejs.org"] },
+    ),
+    /disallowed Content-Type/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl(
+      "https://threejs.org/docs/index.html",
+      async (url) => {
+        if (url === "https://threejs.org/docs/index.html") {
+          return {
+            status: 302,
+            headers: new Headers({ location: "https://pixijs.com/manual.pdf" }),
+          };
+        }
+        return {
+          status: 200,
+          ok: true,
+          headers: new Headers({ "content-type": "application/pdf" }),
+          text: async () => "%PDF",
+        };
+      },
+      { allowedPrefetchHosts: ["threejs.org", "pixijs.com"] },
+    ),
+    /disallowed Content-Type/u,
+  );
+
+  await assert.rejects(
+    fetchAllowlistedDocUrl("https://docs.github.com/en", async () => ({ status: 200, ok: true }), {
+      allowedPrefetchHosts: ["169.254.169.254"],
+    }),
+    /Invalid allowedPrefetchHosts/u,
+  );
+});
+
 test("automation-wip-branch.mjs verifies bot checkpoint commits, restricted paths, and fails closed on API errors", async () => {
   const { resolveVerifiedWipBranch } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/scripts/automation-wip-branch.mjs")).href

@@ -1,8 +1,30 @@
 import {
+  isAllowedPrefetchContentType,
   isAllowlistedPrefetchUrl,
   MAX_CONTEXT_REPOS,
   MAX_PREFETCH_BYTES,
+  parseAllowedPrefetchHosts,
 } from "#automation-core/capabilities/ad-hoc";
+
+const PREFETCH_REQUEST_HEADERS = Object.freeze({
+  accept: "text/plain, text/markdown, text/html;q=0.8",
+  "user-agent": "melodic-ci-workflows-prefetch",
+});
+
+function assertAllowedPrefetchContentType(response, url) {
+  const contentType = response?.headers?.get?.("content-type") ?? "";
+  if (contentType !== "" && !isAllowedPrefetchContentType(contentType)) {
+    throw new Error(`Prefetch URL "${url}" returned disallowed Content-Type "${contentType}"`);
+  }
+}
+
+function resolveExtraAllowedHostSet(rawHosts) {
+  const parsed = parseAllowedPrefetchHosts(rawHosts);
+  if (!parsed.ok) {
+    throw new Error(`Invalid allowedPrefetchHosts: ${parsed.error}`);
+  }
+  return parsed.hosts.length > 0 ? new Set(parsed.hosts) : undefined;
+}
 
 function normalizeVisibility(visibility) {
   return String(visibility ?? "")
@@ -59,19 +81,31 @@ async function readBoundedResponseText(response, maxBytes) {
   return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString("utf8");
 }
 
-export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
+export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch, options = {}) {
+  const extraHosts = resolveExtraAllowedHostSet(options?.allowedPrefetchHosts);
+  let initialTarget;
+  try {
+    initialTarget = new URL(url);
+  } catch {
+    throw new Error(`Prefetch URL "${url}" is not a valid URL`);
+  }
+  if (!isAllowlistedPrefetchUrl(initialTarget, extraHosts)) {
+    throw new Error(
+      `Prefetch URL "${url}" targets disallowed host "${initialTarget.hostname}${initialTarget.pathname}"`,
+    );
+  }
   const response = await fetchImpl(url, {
     redirect: "manual",
     signal: AbortSignal.timeout(15_000),
-    headers: {
-      accept: "text/plain, text/markdown, text/html;q=0.8",
-      "user-agent": "melodic-ci-workflows-prefetch",
-    },
+    headers: PREFETCH_REQUEST_HEADERS,
   });
   if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get("location") ?? "";
+    const location = (response.headers?.get?.("location") ?? "").trim();
+    if (!location) {
+      throw new Error(`Prefetch URL "${url}" redirected without a Location header`);
+    }
     const target = new URL(location, url);
-    if (!isAllowlistedPrefetchUrl(target)) {
+    if (!isAllowlistedPrefetchUrl(target, extraHosts)) {
       throw new Error(
         `Prefetch URL "${url}" redirected to disallowed target "${target.hostname}${target.pathname}"`,
       );
@@ -79,11 +113,14 @@ export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch) {
     const follow = await fetchImpl(target.toString(), {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
+      headers: PREFETCH_REQUEST_HEADERS,
     });
     if (!follow.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${follow.status})`);
+    assertAllowedPrefetchContentType(follow, target.toString());
     return readBoundedResponseText(follow, MAX_PREFETCH_BYTES);
   }
   if (!response.ok) throw new Error(`Prefetch URL "${url}" failed (HTTP ${response.status})`);
+  assertAllowedPrefetchContentType(response, url);
   return readBoundedResponseText(response, MAX_PREFETCH_BYTES);
 }
 

@@ -4,6 +4,9 @@ import { describe, it } from "node:test";
 import {
   buildContextManifest,
   formatUntrustedPrefetchedDocument,
+  isAllowedPrefetchContentType,
+  isAllowlistedPrefetchUrl,
+  parseAllowedPrefetchHosts,
   parseContextRepos,
   parsePrefetchUrls,
   prefetchFilenameForUrl,
@@ -103,5 +106,141 @@ describe("ad-hoc context_repos and prefetch_urls validation", () => {
     assert.equal(decision.ok, true);
     assert.deepEqual(decision.context?.context_repos, ["acme/lib-a"]);
     assert.deepEqual(decision.context?.prefetch_urls, ["https://docs.github.com/en/actions"]);
+  });
+
+  it("merges validated repo-configured allowedPrefetchHosts and preserves 10-URL and port caps", () => {
+    const ok = parsePrefetchUrls(
+      ["https://threejs.org/docs/index.html", "https://docs.github.com/en/actions"],
+      ["threejs.org", "pixijs.com"],
+    );
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.urls, [
+      "https://threejs.org/docs/index.html",
+      "https://docs.github.com/en/actions",
+    ]);
+
+    assert.equal(
+      parsePrefetchUrls(["https://threejs.org:443/docs"], ["threejs.org"]).ok,
+      true,
+      "default HTTPS port 443 normalizes cleanly",
+    );
+    const customPort = parsePrefetchUrls(["https://threejs.org:8443/docs"], ["threejs.org"]);
+    assert.equal(customPort.ok, false);
+    assert.match(customPort.error, /non-default port/u);
+
+    const elevenUrls = Array.from({ length: 11 }, (_, i) => `https://threejs.org/docs/${i}`);
+    const tooMany = parsePrefetchUrls(elevenUrls, ["threejs.org"]);
+    assert.equal(tooMany.ok, false);
+    assert.match(tooMany.error, /maximum of 10 URLs/u);
+
+    const prepared = prepareAdHocContext({
+      eventName: "workflow_dispatch",
+      capability: "scan-architecture",
+      mode: "readonly",
+      headSha: "a".repeat(40),
+      repository: "acme/games",
+      runId: "12346",
+      prefetchUrls: ["https://threejs.org/docs/index.html"],
+      allowedPrefetchHosts: '["threejs.org"]',
+    });
+    assert.equal(prepared.ok, true);
+    assert.deepEqual(prepared.context?.prefetch_urls, ["https://threejs.org/docs/index.html"]);
+  });
+
+  it("rejects SSRF, IP literals, wildcards, internal suffixes, uppercase, ports, paths, duplicates, >20 hosts, and raw.githubusercontent.com", () => {
+    const invalidHosts = [
+      "127.0.0.1",
+      "169.254.169.254",
+      "10.0.0.1",
+      "192.168.1.1",
+      "[::1]",
+      "::1",
+      "*.example.com",
+      "*",
+      "https://threejs.org",
+      "threejs.org/docs",
+      "threejs.org:443",
+      "user@threejs.org",
+      "threejs.org.",
+      "ThreeJS.org",
+      " threejs.org",
+      "threejs.org ",
+      "-bad.example.com",
+      "bad-.example.com",
+      "bad..example.com",
+      "localhost",
+      "sub.localhost",
+      "printer.local",
+      "host.localdomain",
+      "metadata.google.internal",
+      "router.lan",
+      "home.arpa",
+      "box.home.arpa",
+      "1.0.0.127.in-addr.arpa",
+      "nas.home",
+      "wiki.intranet",
+      "docs.corp",
+      "app.private",
+      "127.0.0.1.nip.io",
+      "127-0-0-1.sslip.io",
+      "10.0.0.1.xip.io",
+      "raw.githubusercontent.com",
+    ];
+    for (const badHost of invalidHosts) {
+      assert.equal(
+        parseAllowedPrefetchHosts([badHost]).ok,
+        false,
+        `expected ${badHost} to be rejected`,
+      );
+      assert.equal(
+        parsePrefetchUrls(["https://docs.github.com/en"], [badHost]).ok,
+        false,
+        `expected parsePrefetchUrls to fail closed for ${badHost}`,
+      );
+    }
+
+    assert.equal(parseAllowedPrefetchHosts(["threejs.org", "threejs.org"]).ok, false);
+    assert.equal(parseAllowedPrefetchHosts("threejs.org").ok, false);
+    assert.equal(parseAllowedPrefetchHosts("{bad").ok, false);
+    const twentyOne = Array.from({ length: 21 }, (_, i) => `host${i}.example.com`);
+    assert.equal(parseAllowedPrefetchHosts(twentyOne).ok, false);
+
+    assert.equal(
+      isAllowlistedPrefetchUrl(
+        new URL("https://raw.githubusercontent.com/untrusted/repo/main/README.md"),
+        new Set(["raw.githubusercontent.com"]),
+      ),
+      false,
+      "raw.githubusercontent.com must never bypass pinned melodic-software path enforcement",
+    );
+    assert.equal(
+      isAllowlistedPrefetchUrl(new URL("https://localhost/secret"), new Set(["localhost"])),
+      false,
+      "isAllowlistedPrefetchUrl must defend against unvalidated extra host sets",
+    );
+  });
+
+  it("enforces text/doc content-types for prefetched responses", () => {
+    for (const okType of [
+      "text/plain",
+      "text/markdown; charset=utf-8",
+      "text/html; charset=UTF-8",
+      "application/json",
+      "application/xml",
+      "application/xhtml+xml",
+    ]) {
+      assert.equal(isAllowedPrefetchContentType(okType), true, okType);
+    }
+    for (const badType of [
+      "",
+      "application/octet-stream",
+      "application/pdf",
+      "application/zip",
+      "image/png",
+      "video/mp4",
+      "multipart/form-data",
+    ]) {
+      assert.equal(isAllowedPrefetchContentType(badType), false, badType);
+    }
   });
 });

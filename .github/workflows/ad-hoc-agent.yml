@@ -191,6 +191,7 @@ jobs:
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
+          ALLOWED_PREFETCH_HOSTS: ${{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}
           OPTIONS_JSON: ${{ inputs.options-json }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:

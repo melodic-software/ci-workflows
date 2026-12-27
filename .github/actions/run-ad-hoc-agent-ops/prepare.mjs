@@ -264,6 +264,7 @@ function readPrepareParams(env) {
       "prefetchUrls",
       "prefetch_urls",
     ]),
+    allowedPrefetchHosts: envStr(env, "ALLOWED_PREFETCH_HOSTS"),
     maxOpenPrs: resolveOptionField(env, "MAX_OPEN_PRS", ["max-open-prs", "maxOpenPrs"]),
     callerVisibility: envStr(env, "CALLER_REPO_VISIBILITY"),
     hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),
@@ -296,7 +297,9 @@ async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUr
     mkdirSync(fetchedDir, { recursive: true });
     for (let i = 0; i < decision.context.prefetch_urls.length; i += 1) {
       const url = decision.context.prefetch_urls[i];
-      const rawText = await fetchUrl(url);
+      const rawText = await fetchUrl(url, {
+        allowedPrefetchHosts: params.allowedPrefetchHosts,
+      });
       const doc = formatUntrustedPrefetchedDocument(url, rawText);
       const fileName = prefetchFilenameForUrl(url, i);
       writeFileSync(path.join(fetchedDir, fileName), doc.content);
@@ -372,7 +375,7 @@ export async function runPrepare({
   countOpenPrs = countOpenCapabilityPrs,
   fetchIssueArtifact = downloadIssueArtifactText,
   resolveBaseSha = resolveBranchHeadSha,
-  fetchUrl = fetchAllowlistedDocUrl,
+  fetchUrl = (url, options) => fetchAllowlistedDocUrl(url, fetch, options),
   resolveRepoIds = resolveContextRepoIds,
 } = {}) {
   const params = readPrepareParams(env);

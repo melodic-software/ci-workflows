@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { CAPABILITY_METADATA, isCapabilityId } from "#shared/kernel/index.ts";
+
+import { buildCapabilityMap } from "../scripts/generate-capability-map.ts";
 import { validatePrompts } from "../scripts/validate-prompts.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -68,6 +71,34 @@ test("repository capability prompts and outputSchemas pass validation", () => {
   assert.equal(result.ok, true, result.errors.join("\n"));
   assert.equal(result.checked, 14);
   assert.deepEqual(result.errors, []);
+});
+
+test("docs/automation-capability-map.md stays in sync with manifests and kernel metadata including ad-hoc-agent parity", () => {
+  const map = buildCapabilityMap({ repoRoot: REPO_ROOT });
+  const committed = readFileSync(
+    path.join(REPO_ROOT, "docs", "automation-capability-map.md"),
+    "utf8",
+  );
+  assert.equal(committed, map.markdown);
+
+  const adHoc = map.entries.find((entry) => entry.capability === "ad-hoc");
+  assert.ok(adHoc, "expected ad-hoc entry in capability map");
+  assert.equal(adHoc.workflowKey, "ad-hoc-agent");
+  assert.deepEqual(adHoc.allowedEffects, CAPABILITY_METADATA["ad-hoc"].allowedEffects);
+  assert.ok(adHoc.allowedEffects.includes("label"));
+
+  for (const entry of map.entries) {
+    assert.ok(isCapabilityId(entry.capability), `unknown capability ${entry.capability}`);
+    const kernelEffects = new Set(CAPABILITY_METADATA[entry.capability].allowedEffects);
+    for (const effect of entry.allowedEffects) {
+      assert.ok(
+        kernelEffects.has(
+          effect as (typeof CAPABILITY_METADATA)[typeof entry.capability]["allowedEffects"][number],
+        ),
+        `${entry.manifestPath} declares effect "${effect}" outside kernel metadata`,
+      );
+    }
+  }
 });
 
 test("validatePrompts accepts Draft-07 and omitted $schema", () => {

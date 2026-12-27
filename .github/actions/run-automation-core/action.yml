@@ -112,6 +112,9 @@ outputs:
   discovery-strict-clean-room:
     description: "`true` when discovery stages disable read-only web access."
     value: ${{ steps.run.outputs.discovery-strict-clean-room }}
+  ad-hoc-allowed-prefetch-hosts:
+    description: JSON array of repository-configured HTTPS hostnames allowed for pre-sandbox ad-hoc prefetch.
+    value: ${{ steps.run.outputs.ad-hoc-allowed-prefetch-hosts }}
   simplify-trigger:
     description: Configured simplification cadence trigger.
     value: ${{ steps.run.outputs.simplify-trigger }}

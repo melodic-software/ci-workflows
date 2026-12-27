@@ -1,6 +1,11 @@
-import { ALLOWED_EFFECTS } from "#shared/kernel/index.ts";
+import {
+  ALLOWED_EFFECTS,
+  isValidAllowedPrefetchHost,
+  MAX_ALLOWED_PREFETCH_HOSTS,
+} from "#shared/kernel/index.ts";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { rejectRepeatedItem } from "./list-readers.ts";
 import type {
   CapabilityActivityPolicy,
   CapabilityGrantPolicy,
@@ -9,6 +14,7 @@ import type {
 } from "./types.ts";
 import {
   acceptsObject,
+  DEFAULT_THEN_APPLIES,
   readEnumValue,
   readObject,
   readOptionalBoolean,
@@ -16,11 +22,18 @@ import {
   rejectUnknownKeys,
 } from "./validators.ts";
 
-const CAPABILITY_KEYS: ReadonlySet<string> = new Set([
+const CAPABILITY_KEY_LIST = [
   "enabled",
   "allowedEffects",
   "activities",
-] satisfies (keyof CapabilityGrantPolicy)[]);
+] as const satisfies readonly (keyof CapabilityGrantPolicy)[];
+
+const CAPABILITY_KEYS: ReadonlySet<string> = new Set(CAPABILITY_KEY_LIST);
+
+const AD_HOC_AGENT_CAPABILITY_KEYS: ReadonlySet<string> = new Set([
+  ...CAPABILITY_KEY_LIST,
+  "allowedPrefetchHosts",
+] as const satisfies readonly (keyof CapabilityGrantPolicy)[]);
 
 const CAPABILITY_ACTIVITY_KEYS: ReadonlySet<string> = new Set([
   "enabled",
@@ -57,6 +70,65 @@ function parseAllowedEffects(
   return raw.flatMap(
     (effect, index) => readEnumValue(effect, `${path}[${index}]`, EFFECT_SPEC, rejections) ?? [],
   );
+}
+
+function parseAllowedPrefetchHostsConfig(
+  raw: unknown,
+  path: string,
+  rejections: Rejection[],
+): CapabilityGrantPolicy["allowedPrefetchHosts"] {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw)) {
+    return rejectFound(
+      raw,
+      path,
+      {
+        expected: `a list of up to ${MAX_ALLOWED_PREFETCH_HOSTS} distinct lowercase HTTPS hostnames`,
+        fix: 'write public lowercase hostnames such as ["docs.example.com"] in square brackets, or delete the setting',
+        notAFix: DEFAULT_THEN_APPLIES,
+        code: "invalid-array",
+      },
+      rejections,
+    );
+  }
+  if (raw.length > MAX_ALLOWED_PREFETCH_HOSTS) {
+    return rejectFound(
+      raw,
+      path,
+      {
+        expected: `at most ${MAX_ALLOWED_PREFETCH_HOSTS} distinct lowercase HTTPS hostnames`,
+        fix: `keep at most ${MAX_ALLOWED_PREFETCH_HOSTS} entries`,
+        notAFix: DEFAULT_THEN_APPLIES,
+        code: "invalid-array",
+      },
+      rejections,
+    );
+  }
+  if (rejectRepeatedItem(raw, path, rejections)) {
+    return undefined;
+  }
+  const hosts: string[] = [];
+  for (const [index, entry] of raw.entries()) {
+    if (isValidAllowedPrefetchHost(entry)) {
+      hosts.push(entry);
+    } else {
+      rejectFound(
+        entry,
+        `${path}[${index}]`,
+        {
+          expected:
+            "a lowercase HTTPS hostname without scheme, port, path, wildcard, IP literal, or internal suffix",
+          fix: 'write a public lowercase FQDN such as "docs.example.com"',
+          notAFix: "using wildcards, IP addresses, localhost, or internal domains",
+          code: "invalid-string",
+        },
+        rejections,
+      );
+    }
+  }
+  return hosts;
 }
 
 function parseActivity(
@@ -96,6 +168,38 @@ function parseActivities(
   );
 }
 
+function parseSingleCapability(
+  id: string,
+  entry: unknown,
+  rejections: Rejection[],
+): CapabilityGrantPolicy | undefined {
+  const path = `capabilities.${id}`;
+  if (!acceptsObject(entry, path, "capability", rejections)) return undefined;
+  const allowedKeys = id === "ad-hoc-agent" ? AD_HOC_AGENT_CAPABILITY_KEYS : CAPABILITY_KEYS;
+  rejectUnknownKeys(entry, allowedKeys, path, rejections, "capability property");
+  const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
+  const allowedEffects = parseAllowedEffects(
+    entry.allowedEffects,
+    `${path}.allowedEffects`,
+    rejections,
+  );
+  const activities = parseActivities(entry.activities, `${path}.activities`, rejections);
+  const allowedPrefetchHosts =
+    id === "ad-hoc-agent"
+      ? parseAllowedPrefetchHostsConfig(
+          entry.allowedPrefetchHosts,
+          `${path}.allowedPrefetchHosts`,
+          rejections,
+        )
+      : undefined;
+  return {
+    ...(enabled === undefined ? {} : { enabled }),
+    ...(allowedEffects === undefined ? {} : { allowedEffects }),
+    ...(activities === undefined ? {} : { activities }),
+    ...(allowedPrefetchHosts === undefined ? {} : { allowedPrefetchHosts }),
+  };
+}
+
 export function parseCapabilitiesConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -107,24 +211,8 @@ export function parseCapabilitiesConfig(
     return DEFAULT_AUTOMATION_CONFIG.capabilities;
   const capabilities: [string, CapabilityGrantPolicy][] = [];
   for (const [id, entry] of Object.entries(raw)) {
-    const path = `capabilities.${id}`;
-    if (!acceptsObject(entry, path, "capability", rejections)) continue;
-    rejectUnknownKeys(entry, CAPABILITY_KEYS, path, rejections, "capability property");
-    const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
-    const allowedEffects = parseAllowedEffects(
-      entry.allowedEffects,
-      `${path}.allowedEffects`,
-      rejections,
-    );
-    const activities = parseActivities(entry.activities, `${path}.activities`, rejections);
-    capabilities.push([
-      id,
-      {
-        ...(enabled === undefined ? {} : { enabled }),
-        ...(allowedEffects === undefined ? {} : { allowedEffects }),
-        ...(activities === undefined ? {} : { activities }),
-      },
-    ]);
+    const parsed = parseSingleCapability(id, entry, rejections);
+    if (parsed !== undefined) capabilities.push([id, parsed]);
   }
   return Object.fromEntries(capabilities);
 }

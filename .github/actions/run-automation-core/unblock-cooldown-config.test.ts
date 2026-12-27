@@ -35,6 +35,39 @@ test("resolve-config exports checks-pre-pr-command and active-author-cooldown-mi
     });
     assert.equal(resolved.outputs["checks-pre-pr-command"], "bash scripts/pre-pr-check.sh");
     assert.equal(resolved.outputs["active-author-cooldown-minutes"], "0");
+    assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], "[]");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolve-config exports ad-hoc-allowed-prefetch-hosts from capabilities.ad-hoc-agent", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-a-c-ad-hoc-hosts-"));
+  try {
+    const cfgPath = path.join(dir, "automation.json");
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        stages: { "ad-hoc": { enabled: true } },
+        capabilities: {
+          "ad-hoc-agent": {
+            enabled: true,
+            allowedPrefetchHosts: ["threejs.org", "pixijs.com"],
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const resolved = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: dir,
+      configPath: "automation.json",
+      stage: "ad-hoc",
+    });
+    assert.equal(resolved.outputs["stage-enabled"], "true");
+    assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], '["threejs.org","pixijs.com"]');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

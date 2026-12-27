@@ -248,6 +248,7 @@ export interface CapabilityGrantPolicy {
   readonly enabled?: boolean | undefined;
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
   readonly activities?: Readonly<Record<string, CapabilityActivityPolicy>> | undefined;
+  readonly allowedPrefetchHosts?: readonly string[] | undefined;
 }
 
 export interface WorkAdmissionConfig {
