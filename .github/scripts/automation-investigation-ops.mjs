@@ -9,6 +9,7 @@ import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
   isTrustedAuthor,
+  isUntrustedFeedbackBody,
   readCommentText,
   readIssueText,
   selectReporterContextComments,
@@ -62,9 +63,16 @@ export async function stageInvestigationContext({
     trustedList,
   ).slice(-MAX_COMMENTS);
   const trustedIssueContext =
+    !isUntrustedFeedbackBody(issue.body) &&
     isTrustedAuthor(issue.user, issue.author_association, trustedList) &&
-    selectedRawComments.every((c) =>
-      isTrustedAuthor(c.author ?? c.user, c.authorAssociation ?? c.author_association, trustedList),
+    selectedRawComments.every(
+      (c) =>
+        !isUntrustedFeedbackBody(c.body) &&
+        isTrustedAuthor(
+          c.author ?? c.user,
+          c.authorAssociation ?? c.author_association,
+          trustedList,
+        ),
     );
   const comments = selectedRawComments.map((c) => {
     const author = c.author ?? c.user;

@@ -603,6 +603,7 @@ export async function isIssueHeld({
       number: item.number,
       author: item.author ?? item.user,
       association: item.authorAssociation ?? item.author_association,
+      body: item.body,
       trustedList,
       statusField,
     }),
