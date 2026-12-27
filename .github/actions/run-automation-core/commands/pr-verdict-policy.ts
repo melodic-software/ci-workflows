@@ -11,6 +11,7 @@ import {
   type MergeRiskPolicyDecisionSummary,
   type MergeRiskPolicyRuntimeContext,
   type OwnerReleaseVerificationInput,
+  type RepositoryTrustFacts,
   type SemanticClassifierOutcome,
 } from "#automation-core";
 
@@ -20,6 +21,7 @@ interface LoadedPolicyInput {
   readonly actor: Record<string, unknown>;
   readonly files: readonly BlastRadiusFileInput[];
   readonly hunks?: readonly DiffHunkSample[] | undefined;
+  readonly repository?: RepositoryTrustFacts | undefined;
   readonly mergeRiskEnabled: boolean;
   readonly filesTruncated: boolean;
   readonly commitsTruncated: boolean;
@@ -53,6 +55,16 @@ function asStringArray(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((line): line is string => typeof line === "string") : [];
 }
 
+function asNumberArray(raw: unknown): number[] {
+  return Array.isArray(raw) ? raw.filter((line): line is number => typeof line === "number") : [];
+}
+
+function normalizeRepository(raw: unknown): RepositoryTrustFacts | undefined {
+  const rec = asRecord(raw);
+  if (!rec) return undefined;
+  return { pinnedFirstPartyActions: asStringArray(rec.pinnedFirstPartyActions) };
+}
+
 function normalizePolicyHunks(raw: unknown): readonly DiffHunkSample[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const hunks: DiffHunkSample[] = [];
@@ -61,10 +73,14 @@ function normalizePolicyHunks(raw: unknown): readonly DiffHunkSample[] | undefin
     if (!rec || typeof rec.filename !== "string" || rec.filename.trim() === "") continue;
     const removedIfBlockLines = asStringArray(rec.removedIfBlockLines);
     const addedIfBlockLines = asStringArray(rec.addedIfBlockLines);
+    const documents = asRecord(rec.documents);
     hunks.push({
       filename: rec.filename.trim(),
       addedLines: asStringArray(rec.addedLines),
       removedLines: asStringArray(rec.removedLines),
+      addedLineNumbers: asNumberArray(rec.addedLineNumbers),
+      removedLineNumbers: asNumberArray(rec.removedLineNumbers),
+      ...(documents === null ? {} : { documents: { base: documents.base, head: documents.head } }),
       ...(removedIfBlockLines.length > 0 ? { removedIfBlockLines } : {}),
       ...(addedIfBlockLines.length > 0 ? { addedIfBlockLines } : {}),
     });
@@ -83,6 +99,7 @@ function parseRawPolicyObject(raw: unknown): PolicyLoadResult {
   }
   const actor = asRecord(rec.actor) ?? {};
   const hunks = normalizePolicyHunks(rec.hunks);
+  const repository = normalizeRepository(rec.repository);
   const config = asRecord(rec.config) as MergeRiskPolicyConfig | null;
   return {
     status: "loaded",
@@ -90,6 +107,7 @@ function parseRawPolicyObject(raw: unknown): PolicyLoadResult {
       actor,
       files,
       ...(hunks === undefined ? {} : { hunks }),
+      ...(repository === undefined ? {} : { repository }),
       mergeRiskEnabled: typeof rec.mergeRiskEnabled === "boolean" ? rec.mergeRiskEnabled : true,
       filesTruncated: Boolean(rec.filesTruncated),
       commitsTruncated: Boolean(rec.commitsTruncated),
@@ -257,6 +275,7 @@ export function buildPolicyEvaluator(params: {
       actor,
       files: input.files,
       ...(input.hunks === undefined ? {} : { hunks: input.hunks }),
+      repository: input.repository,
       semanticClassifierOutcome: params.semanticClassifierOutcome,
       securityVerdict: runtimeCtx.securityVerdict,
       securityFindingsCount: runtimeCtx.securityFindingsCount,

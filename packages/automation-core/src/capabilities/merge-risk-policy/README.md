@@ -7,7 +7,27 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 - `types.ts`: Orthogonal dimension IR, policy configuration, owner-release contract, and digest payload types.
 - `actor-trust.ts`: Evaluates `untrusted-external`, `verified-dependabot`, `org-automation-bot`, and `trusted-owner`.
 - `change-direction.ts`: Classifies diff hunks as `permission-widening`, `control-weakening`, `cost-increasing`, `control-hardening`, or `neutral-or-docs`.
+- `cron-frequency.ts`: Compares the schedule of a workflow before and after a change by its number of runs.
+- `workflow-structure.ts`: Lists the lines of a parsed workflow by job and step, whatever their position or indentation.
+- `workflow-hunk-checks.ts`: Finds unpinned actions, removed gate actions, and removed or changed `permissions` and `if` lines in a diff.
 - `blast-radius.ts`: Classifies touched and renamed paths as `reversible-local`, `reversible-ci`, `trust-root-control-plane`, or `irreversible-live-prod`.
 - `owner-release.ts`: Verifies SHA-bound owner release receipts (approved owner review, `/release-hold <sha>`, or `<!-- owner-risk-release sha=<40-hex> -->`).
 - `policy-matrix.ts`: Combines dimensions into `allow`, `allow-with-digest`, or `hold-critical`.
 - `digest-renderer.ts`: Builds structured JSON/Markdown async awareness digests.
+
+## What a workflow change releases
+
+The review stages the parsed workflow of the merge base and of the head. With both, the rule releases:
+
+- an action of `actions`, `github`, or the repository owner whose `actions.lock` entry has the same commit in the base and the head;
+- a write permission, `secrets: inherit`, or `continue-on-error: true` that only moved or changed indentation inside its job or step;
+- a schedule that runs no more often than before.
+
+A changed schedule stays held when the runs cannot be counted, when one of its cron lines never runs, or when the workflow names `event.schedule`. Without the parsed workflows, only line comparison remains and every added cron line stays held.
+
+## What the rule cannot see
+
+- Whether a changed gate is as strict as before. It compares `if` and `permissions` lines as text, so a harmless rewrite stays held, and a gate that moves to another job in the same diff counts as kept.
+- A schedule that is read outside the workflow file or without `event.schedule`: in a called workflow, an action, a script, or `toJSON(github.event)`. A job that depends on the old cron line can then stop without a hold.
+- Whether a rarer schedule still runs often enough, or whether a removed schedule was needed.
+- A change to unchanged lines: a job that already had write permission or `continue-on-error: true` can get new steps without a signal from these rules.

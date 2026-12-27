@@ -50,21 +50,29 @@ test("parseUnifiedDiffHunks parses additions, deletions, deleted files, and git-
     filename: ".github/zizmor.yml",
     addedLines: ["persona: regular"],
     removedLines: ["persona: pedantic"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[1], {
     filename: ".github/CODEOWNERS",
     addedLines: [],
     removedLines: ["* @org-owner"],
+    addedLineNumbers: [],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[2], {
     filename: "docs/my file.md",
     addedLines: ["new"],
     removedLines: ["old"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
   assert.deepEqual(hunks[3], {
     filename: "docs/café.md",
     addedLines: ["after"],
     removedLines: ["before"],
+    addedLineNumbers: [1],
+    removedLineNumbers: [1],
   });
 });
 

@@ -6,6 +6,7 @@ export interface HunkDirectionRule {
   readonly pathPattern: RegExp;
   readonly addedPattern?: RegExp | undefined;
   readonly removedPattern?: RegExp | undefined;
+  readonly mayMove?: true | undefined;
   readonly reason: string;
 }
 
@@ -30,6 +31,8 @@ export const TOKEN_BROKER_OR_RULESET_PATH_RE =
 
 export const UNPINNED_THIRD_PARTY_ACTION_RE =
   /^\s*-?\s*uses\s*:\s*(?!\$\/|\.\/|docker:\/\/)([A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+)@(?!([0-9a-f]{40})\b)(\S+)/iu;
+export const SCHEDULE_CHANGED_RULE_ID = "workflow-schedule-changed";
+export const CRON_LINE_RE = /\bcron\s*:/iu;
 export const VERSION_TAG_REF_RE = /^v?\d+(?:\.\d+)*(?:[-+][A-Za-z0-9._-]+)?$/u;
 export const SECURITY_GATE_ACTION_RE =
   /\b(check-trusted-trigger|check-kill-switch|check-merge-kill-switch|mint-lane-token|request-lane-token|delete-lane-token)\b/iu;
@@ -42,6 +45,7 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
     direction: "permission-widening",
     pathPattern: WORKFLOW_PATH_RE,
     addedPattern: /\b(?:permissions\s*:\s*write-all|[a-z][a-z-]*\s*:\s*write)\b/iu,
+    mayMove: true,
     reason: "workflow adds write or OIDC token permissions",
   }),
   Object.freeze({
@@ -49,6 +53,7 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
     direction: "permission-widening",
     pathPattern: WORKFLOW_PATH_RE,
     addedPattern: /^\s*(?:-\s*)?secrets\s*:\s*inherit\b/iu,
+    mayMove: true,
     reason: "workflow adds secrets: inherit",
   }),
   Object.freeze({
@@ -86,6 +91,7 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
     direction: "control-weakening",
     pathPattern: WORKFLOW_OR_ACTION_PATH_RE,
     addedPattern: /^\s*(?:-\s*)?continue-on-error\s*:\s*true\b/iu,
+    mayMove: true,
     reason: "workflow or composite action adds continue-on-error: true",
   }),
   Object.freeze({
@@ -157,11 +163,12 @@ export const DEFAULT_HUNK_DIRECTION_RULES: readonly HunkDirectionRule[] = Object
     reason: "IaC or cloud stack adds provisioned resources or capacity/budget settings",
   }),
   Object.freeze({
-    id: "workflow-cron-added",
+    id: SCHEDULE_CHANGED_RULE_ID,
     direction: "cost-increasing",
     pathPattern: WORKFLOW_PATH_RE,
-    addedPattern: /^\s*-\s*cron\s*:/iu,
-    reason: "workflow adds a scheduled cron trigger",
+    addedPattern: CRON_LINE_RE,
+    reason:
+      "workflow schedules more runs, or a changed schedule that cannot be counted, never runs, or can stop a job",
   }),
   Object.freeze({
     id: "control-hardening-guard-added",

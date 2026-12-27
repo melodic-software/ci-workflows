@@ -161,6 +161,10 @@ test("evaluateChangeDirection distinguishes weakening/widening from hardening, c
         filename: ".github/workflows/maintenance-run-review-evals.yml",
         removedLines: ["    - cron: '0 6 * * 1'"],
         addedLines: ["    - cron: '0 6 1 * *'"],
+        documents: {
+          base: { on: { schedule: [{ cron: "0 6 * * 1" }] } },
+          head: { on: { schedule: [{ cron: "0 6 1 * *" }] } },
+        },
       },
     ],
   });
