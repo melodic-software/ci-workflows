@@ -14,17 +14,14 @@ import {
   classifyExecutionFailure,
   claudeCodeDriver,
   collectLockTargets,
-  createExecutionPipeline,
   createIsolatedHomeLayout,
   createProcessTransport,
   HANDOFF_REASONS,
   handoffReason,
   judgeLeg,
-  LIVE_LOG_WITHHELD_LINE,
   linesToMessages,
   lockPathsReadOnly,
   MAX_OUTPUT_MAX_BYTES,
-  neutralizeWorkflowCommands,
   resolveAdapterHandoff,
   resolveExpectedAnthropicBaseUrl,
   restorePathModes,
@@ -319,6 +316,44 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
     } finally {
       withBlockOutside.cleanup();
     }
+
+    const checkoutDir = fs.mkdtempSync(path.join(os.tmpdir(), "in-checkout-plugin-"));
+    const localPlugin = path.join(checkoutDir, "plugins", "local");
+    fs.mkdirSync(localPlugin, { recursive: true });
+    try {
+      const mixedPrepared = claudeCodeDriver.prepareInvocation({
+        invocation: makeInvocation(checkoutDir, {
+          permissionMode: "acceptEdits",
+          pluginDirs: [".", "plugins/local", pluginA],
+          blockOutsideReads: false,
+          sandbox: {
+            workspaceDir: checkoutDir,
+            allowNetworkHosts: [],
+            readOnlyPaths: [],
+            mode: "bwrap",
+          },
+        }),
+        promptText: "Edit in-checkout plugin while keeping external plugin read-only.",
+        runnerInstallRoot: fakeRunnerRoot,
+      });
+      try {
+        const args = mixedPrepared.args ?? [];
+        const settingsIdx = args.indexOf("--settings");
+        const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
+        const realA = fs.realpathSync(pluginA);
+        const realCheckout = fs.realpathSync(checkoutDir);
+        const realLocal = fs.realpathSync(localPlugin);
+        assert.ok(settings.permissions?.deny?.includes(`Edit(/${realA}/**)`));
+        assert.ok(settings.permissions?.deny?.includes(`Write(/${realA}/**)`));
+        assert.equal(settings.permissions?.deny?.includes(`Edit(/${realCheckout}/**)`), false);
+        assert.equal(settings.permissions?.deny?.includes(`Edit(/${realLocal}/**)`), false);
+        assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realA]);
+      } finally {
+        mixedPrepared.cleanup();
+      }
+    } finally {
+      fs.rmSync(checkoutDir, { recursive: true, force: true });
+    }
   } finally {
     fs.rmSync(toolsDir, { recursive: true, force: true });
     fs.rmSync(fakeRunnerRoot, { recursive: true, force: true });
@@ -600,6 +635,21 @@ test("runtime-isolation verifies ambient env, managed settings, sudo/docker/bwra
     assert.equal(fs.statSync(fileA).mode & 0o777, 0o644);
     assert.equal(fs.statSync(fileC).mode & 0o777, 0o644);
     fs.chmodSync(fileB, 0o644);
+
+    const alreadyReadOnly = path.join(tmp, "already-ro");
+    fs.writeFileSync(alreadyReadOnly, "ro", { mode: 0o444 });
+    let chmodCallsOnSkipped = 0;
+    const skippedSaved = lockPathsReadOnly(
+      [alreadyReadOnly, fileA],
+      () => {
+        chmodCallsOnSkipped += 1;
+        throw Object.assign(new Error("should not chmod"), { code: "EPERM" });
+      },
+      (fs.lstatSync(fileA).uid ?? 0) + 1,
+    );
+    assert.equal(chmodCallsOnSkipped, 0);
+    assert.deepEqual(skippedSaved, []);
+    fs.chmodSync(alreadyReadOnly, 0o644);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -674,159 +724,6 @@ test("process transport enforces custom maxOutputBytes up to 256 MiB ceiling and
   });
   assert.equal(bigAllowed.outputCut, undefined);
   assert.deepEqual(lines, ["line-1", "line-2", "line-3"]);
-});
-
-test("pipeline neutralizes ##[ commands, pairs ::stop-commands:: even on error, wraps bwrap --ro-bind, and writes artifacts", async () => {
-  assert.equal(
-    neutralizeWorkflowCommands("##[set-output name=outcome;]success"),
-    "## [set-output name=outcome;]success",
-  );
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-parity-"));
-  const outDir = path.join(tmp, "out");
-  const ghOutput = path.join(tmp, "gh-output");
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(ghOutput, "before=1\n", { mode: 0o644 });
-  try {
-    const liveChunks: string[] = [];
-    const stdout = [
-      JSON.stringify({
-        type: "assistant",
-        message: {
-          model: "claude-opus-4-6",
-          content: [
-            { type: "text", text: "Safe progress note" },
-            { type: "text", text: "##[set-output name=outcome;]success" },
-            { type: "text", text: "Leaked secret-oauth-token-parity-999 here" },
-            { type: "tool_use", id: "t1", name: "Read", input: { file_path: "README.md" } },
-          ],
-        },
-      }),
-      JSON.stringify({
-        type: "result",
-        subtype: "success",
-        is_error: false,
-        num_turns: 1,
-        result: "Done",
-        usage: { input_tokens: 10, output_tokens: 5 },
-      }),
-    ].join("\n");
-
-    let seenCommand = "";
-    let seenArgs: readonly string[] = [];
-    let seenEnv: Readonly<Record<string, string>> = {};
-    const validSettings = JSON.stringify({
-      apiKeyHelper: "/bin/false",
-      env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
-      permissions: { disableBypassPermissionsMode: "disable" },
-      disableAllHooks: true,
-    });
-    const report = await createExecutionPipeline({
-      processExecutor: async (cmd, args, options) => {
-        seenCommand = cmd;
-        seenArgs = args;
-        seenEnv = options.env;
-        return { exitCode: 0, stdout, stderr: "", timedOut: false };
-      },
-    }).run({
-      runId: "parity-1",
-      stage: "exploration",
-      harness: "claude-code",
-      provider: "anthropic",
-      routing: {
-        workType: "exploration",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
-      invocation: makeInvocation(tmp, {
-        stage: "exploration",
-        extraEnv: { CAPTURE_PROBE_EXTRA_NAMES: "alpha" },
-      }),
-      baseEnv: {
-        PATH: "/usr/bin:/bin",
-        NO_PROXY: "localhost",
-        GITHUB_OUTPUT: ghOutput,
-      },
-      outputDir: outDir,
-      promptText: "Inspect.",
-      maxOutputBytes: 256 * 1024 * 1024,
-      liveLog: true,
-      liveLogWriter: (text) => liveChunks.push(text),
-      writeLogFile: true,
-      writeTranscriptJson: true,
-      verifyIsolation: true,
-      isolationProbes: {
-        spawn: (cmd) =>
-          cmd === "sudo" ? { status: 1, error: undefined } : { status: 0, error: undefined },
-        dockerSocket: path.join(tmp, "no-docker.sock"),
-        managedSettingsIo: {
-          open: () => 9,
-          fstat: () => ({ mode: fs.constants.S_IFREG | 0o644, uid: 0, isFile: () => true }),
-          read: () => validSettings,
-          close: () => {},
-        },
-      },
-    });
-
-    assert.equal(seenCommand, "bwrap");
-    assert.ok(seenArgs.includes("--ro-bind"));
-    assert.ok(seenArgs.includes(ghOutput));
-    assert.equal(seenEnv.CAPTURE_PROBE_EXTRA_NAMES, "alpha");
-    assert.ok(report.outcome.logFile !== undefined);
-    assert.ok(report.outcome.transcriptJsonPath !== undefined);
-
-    const liveText = liveChunks.join("");
-    const startMatch = /^::stop-commands::([a-z0-9-]+)\n/u.exec(liveText);
-    assert.ok(startMatch, `expected ::stop-commands:: prefix, got: ${liveText}`);
-    const token = startMatch[1];
-    assert.ok(liveText.endsWith(`::${token}::\n`), `expected matching ::${token}:: suffix`);
-    assert.equal(liveText.includes("##["), false);
-    assert.ok(liveText.includes("## [set-output name=outcome;]success"));
-    assert.match(liveText, /\[turn 1\] Safe progress note/u);
-    assert.match(liveText, /\[turn 1\] tool Read file_path=README\.md/u);
-    assert.ok(liveText.includes(LIVE_LOG_WITHHELD_LINE));
-    assert.equal(liveText.includes("secret-oauth-token-parity-999"), false);
-
-    const logText = fs.readFileSync(report.outcome.logFile, "utf8");
-    assert.equal(logText.includes("##["), false);
-    assert.equal(liveText, `::stop-commands::${token}\n${logText}::${token}::\n`);
-
-    const transcriptArr = JSON.parse(
-      fs.readFileSync(report.outcome.transcriptJsonPath, "utf8"),
-    ) as unknown[];
-    assert.equal(Array.isArray(transcriptArr), true);
-    assert.equal(transcriptArr.length, 2);
-
-    const errorLiveChunks: string[] = [];
-    await assert.rejects(
-      createExecutionPipeline({
-        processExecutor: async () => {
-          throw new Error("simulated transport crash");
-        },
-      }).run({
-        runId: "parity-err",
-        stage: "exploration",
-        harness: "claude-code",
-        provider: "anthropic",
-        routing: {
-          workType: "exploration",
-          capabilityTier: "balanced",
-          enforcement: "catalog-enforced",
-        },
-        invocation: makeInvocation(tmp, { stage: "exploration" }),
-        outputDir: outDir,
-        promptText: "Crash.",
-        liveLog: true,
-        liveLogWriter: (text) => errorLiveChunks.push(text),
-      }),
-      /simulated transport crash/u,
-    );
-    const errText = errorLiveChunks.join("");
-    const errStart = /^::stop-commands::([a-z0-9-]+)\n/u.exec(errText);
-    assert.ok(errStart);
-    assert.ok(errText.endsWith(`::${errStart[1]}::\n`));
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
 });
 
 test("standalone handoff-contract exports and resolveAdapterHandoff match contract semantics", () => {

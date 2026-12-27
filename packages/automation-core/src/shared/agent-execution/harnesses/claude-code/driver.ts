@@ -34,7 +34,7 @@ import {
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { handleClaudeEvent } from "./stream-claude.ts";
+import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import { CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
@@ -191,6 +191,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  parseLiveLogLine: parseClaudeLiveLogLine,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
@@ -245,11 +246,18 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
-      const resolvedPluginCandidates = (invocation.pluginDirs ?? []).map((dir) =>
-        path.resolve(invocation.workingDir, dir),
-      );
+      const realWorkingDir = fs.existsSync(invocation.workingDir)
+        ? fs.realpathSync(invocation.workingDir)
+        : path.resolve(invocation.workingDir);
+      const externalPluginCandidates = (invocation.pluginDirs ?? [])
+        .map((dir) => path.resolve(invocation.workingDir, dir))
+        .filter((candidate) => {
+          const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
+          const rel = path.relative(realWorkingDir, realCandidate);
+          return rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel));
+        });
       const readOnlyPaths = resolveSandboxReadOnlyPaths(
-        [...invocation.sandbox.readOnlyPaths, ...resolvedPluginCandidates],
+        [...invocation.sandbox.readOnlyPaths, ...externalPluginCandidates],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
       );
       const denyRead = [

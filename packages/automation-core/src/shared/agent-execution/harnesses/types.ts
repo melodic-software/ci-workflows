@@ -7,6 +7,7 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../failure-classifier.ts";
+import type { LiveLogParsedLine } from "../live-log.ts";
 import type { ParsedStreamResult } from "../stream-state.ts";
 
 export interface PrepareHarnessInput {
@@ -53,6 +54,7 @@ export interface HarnessDriver {
   readonly mutatingTools: readonly string[];
   resolveTools(requestedTools: readonly string[]): readonly string[];
   parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
+  parseLiveLogLine?(rawLine: string): LiveLogParsedLine | null;
   normalizeStructuredOutput?(
     rawOutput: unknown,
     originalSchema: Readonly<Record<string, unknown>>,

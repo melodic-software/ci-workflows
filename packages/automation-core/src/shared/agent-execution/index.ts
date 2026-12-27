@@ -109,6 +109,9 @@ export {
   createLiveLogCollector,
   LIVE_LOG_WITHHELD_LINE,
   type LiveLogCollector,
+  type LiveLogEntry,
+  type LiveLogLineParser,
+  type LiveLogParsedLine,
   neutralizeWorkflowCommands,
 } from "./live-log.ts";
 export {

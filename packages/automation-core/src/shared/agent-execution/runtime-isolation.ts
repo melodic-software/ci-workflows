@@ -219,17 +219,55 @@ export function restorePathModes(
   }
 }
 
+function isWritableByCurrentUser(target: string): boolean {
+  try {
+    fs.accessSync(target, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function shouldChmodEntry(
+  info: Pick<fs.Stats, "mode" | "uid">,
+  currentUid: number | undefined,
+): boolean {
+  if ((info.mode & 0o222) === 0) return false;
+  return currentUid === undefined || info.uid === currentUid;
+}
+
+function lockSingleEntry(params: {
+  readonly entry: string;
+  readonly info: fs.Stats;
+  readonly chmod: (target: string, mode: number) => void;
+  readonly currentUid: number | undefined;
+  readonly saved: SavedPathMode[];
+}): void {
+  if (!shouldChmodEntry(params.info, params.currentUid)) return;
+  const mode = params.info.mode & 0o7777;
+  try {
+    params.chmod(params.entry, params.info.mode & 0o7555);
+    params.saved.push(Object.freeze({ entry: params.entry, mode }));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "EPERM" || isWritableByCurrentUser(params.entry)) {
+      throw error;
+    }
+  }
+}
+
 export function lockPathsReadOnly(
   targets: readonly string[],
   chmod: (target: string, mode: number) => void = fs.chmodSync,
+  currentUid: number | undefined = typeof process.getuid === "function"
+    ? process.getuid()
+    : undefined,
 ): readonly SavedPathMode[] {
   const saved: SavedPathMode[] = [];
   const walk = (entry: string): void => {
     const info = fs.lstatSync(entry);
     if (info.isSymbolicLink()) return;
-    const mode = info.mode & 0o7777;
-    chmod(entry, info.mode & 0o7555);
-    saved.push(Object.freeze({ entry, mode }));
+    lockSingleEntry({ entry, info, chmod, currentUid, saved });
     if (info.isDirectory()) {
       for (const name of fs.readdirSync(entry)) {
         walk(path.join(entry, name));

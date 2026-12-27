@@ -302,8 +302,8 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next)
     ? writeOutputArtifact(ctx.outputDir, "transcript.json", JSON.stringify(linesToMessages(stdout)))
     : undefined;
   const logFile =
-    ctx.writeLogFile || ctx.liveLog
-      ? writeOutputArtifact(ctx.outputDir, "execution.log", (ctx.liveLogLines ?? []).join(""))
+    (ctx.writeLogFile || ctx.liveLog) && ctx.liveLogLines !== undefined
+      ? writeOutputArtifact(ctx.outputDir, "execution.log", ctx.liveLogLines.join(""))
       : undefined;
   const canonicalText = formatCanonicalTranscriptJsonl(ctx.parsedStream?.canonicalEvents ?? []);
   const canonicalTranscriptPath = writeOutputArtifact(

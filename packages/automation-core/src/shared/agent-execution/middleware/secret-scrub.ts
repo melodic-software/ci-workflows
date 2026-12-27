@@ -15,9 +15,11 @@ function collectAllSecrets(ctx: ExecutionContext): readonly string[] {
 }
 
 function attachLiveLogCollector(ctx: ExecutionContext): LiveLogCollector | undefined {
-  if (!ctx.liveLog && !ctx.writeLogFile) return undefined;
+  const parseLine = ctx.driver?.parseLiveLogLine;
+  if ((!ctx.liveLog && !ctx.writeLogFile) || parseLine === undefined) return undefined;
   const collector = createLiveLogCollector({
     secrets: ctx.secretsToScrub,
+    parseLine,
     write: ctx.liveLog ? (ctx.liveLogWriter ?? ((text) => process.stdout.write(text))) : undefined,
   });
   const existingOnLine = ctx.transportRequest.onStdoutLine;
