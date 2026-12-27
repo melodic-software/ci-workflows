@@ -17,11 +17,6 @@ export const PRE_SANDBOX_ALLOWED_STAGES: ReadonlySet<string> = new Set([
   "ad-hoc",
   "ad-hoc-draft",
   "work-implementation",
-  "exploration",
-  "research",
-  "code-simplification",
-  "code-tidying",
-  "architecture-scanning",
 ]);
 
 export const PRE_SANDBOX_SETUP_ENV_ALLOWLIST: readonly string[] = Object.freeze([
@@ -104,8 +99,7 @@ function readPreSandboxCommand(value: unknown, rejections: Rejection[]): string 
     value,
     "setup.preSandboxCommand",
     {
-      expected:
-        "a repo-local command of at most 200 characters invoking a tracked script via bash, sh, node, or ./ without shell operators or path traversal",
+      expected: `a repo-local command of at most ${String(PRE_SANDBOX_COMMAND_MAX_LENGTH)} characters invoking a tracked script via bash, sh, node, or ./ without shell operators or path traversal`,
       fix: 'use a single repo-local script command such as "bash public-parts" or "./scripts/bootstrap.sh"',
       notAFix: DEFAULT_THEN_APPLIES,
       code: "invalid-string",

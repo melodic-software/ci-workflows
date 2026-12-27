@@ -128,6 +128,7 @@ jobs:
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
       pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
+      pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}

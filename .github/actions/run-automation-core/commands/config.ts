@@ -1,13 +1,10 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import process from "node:process";
 
 import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
   activeBreaker,
   normalizeStageKey,
-  parsePreSandboxCommand,
+  PRE_SANDBOX_ALLOWED_STAGES,
   resolveEffectiveSwitches,
   resolveSemanticClassifierConfig,
   SECTIONED_PROMPT_STAGES,
@@ -30,35 +27,7 @@ import {
   requireStagedFile,
   resolvePromptOrSchemaFile,
 } from "./shared.ts";
-
-function resolveRegularRepoFile(realWorkspace: string, scriptRelPath: string): string | null {
-  let current = realWorkspace;
-  const segments = scriptRelPath.split("/");
-  for (let i = 0; i < segments.length; i += 1) {
-    const segment = segments[i];
-    if (!segment || segment === "." || segment === "..") return null;
-    current = path.join(current, segment);
-    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
-    if (!stat || stat.isSymbolicLink()) return null;
-    const isLast = i === segments.length - 1;
-    if (isLast ? !stat.isFile() : !stat.isDirectory()) return null;
-  }
-  const realTarget = fs.realpathSync(current);
-  const rel = path.relative(realWorkspace, realTarget);
-  if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    return null;
-  }
-  return realTarget;
-}
-
-function computePreSandboxScriptSha256(workspaceDir: string, command: string | undefined): string {
-  if (!command) return "";
-  const parsed = parsePreSandboxCommand(command);
-  if (parsed === null || !fs.existsSync(workspaceDir)) return "";
-  const realTarget = resolveRegularRepoFile(fs.realpathSync(workspaceDir), parsed.scriptRelPath);
-  if (realTarget === null) return "";
-  return crypto.createHash("sha256").update(fs.readFileSync(realTarget)).digest("hex");
-}
+import { NO_SETUP, resolveTrustedSetup } from "./trusted-setup.ts";
 
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
@@ -103,10 +72,10 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     payload,
   });
 
-  const preSandboxScriptSha256 = computePreSandboxScriptSha256(
-    ctx.workspaceDir,
-    config.setup.preSandboxCommand,
-  );
+  const setup =
+    enabled && PRE_SANDBOX_ALLOWED_STAGES.has(canonicalStage)
+      ? resolveTrustedSetup(ctx.workspaceDir, config.setup)
+      : NO_SETUP;
 
   return {
     outputs: buildResolvedConfigOutputs({
@@ -118,7 +87,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       harness,
       model,
       nestedClassifier,
-      preSandboxScriptSha256,
+      setup,
       ...runtime,
     }),
     summaryMarkdown: renderStageStepSummary({

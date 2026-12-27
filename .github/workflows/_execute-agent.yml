@@ -131,7 +131,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":""}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
@@ -146,11 +146,38 @@ jobs:
         with:
           remove-sudo: 'true'
 
+      - name: Check out the trusted default-branch commit for setup
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.opts.outputs.pre-sandbox-trusted-ref }}
+          persist-credentials: false
+
+      - name: Run pre-sandbox setup command
+        id: pre-sandbox-setup
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/run-pre-sandbox-setup
+        with:
+          command: ${{ steps.opts.outputs.pre-sandbox-command }}
+          expected-sha256: ${{ steps.opts.outputs.pre-sandbox-script-sha256 }}
+          trusted-ref: ${{ steps.opts.outputs.pre-sandbox-trusted-ref }}
+          stage: ${{ inputs.stage }}
+          trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
+
       - name: Check out target repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.opts.outputs.checkout-ref }}
+          clean: ${{ steps.pre-sandbox-setup.outcome != 'success' }}
           persist-credentials: false
+
+      - name: Remove setup outputs that the target commit does not ignore
+        if: ${{ steps.pre-sandbox-setup.outcome == 'success' }}
+        uses: $/.github/actions/run-automation-script
+        with:
+          runner: bash
+          script: agent-stage-remove-unignored-setup-outputs.sh
 
       - name: Record checkout base SHA
         id: base-sha
@@ -227,16 +254,6 @@ jobs:
           bwrap --unshare-pid --dev-bind / / true && exit 0
           echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, use a seccomp profile that allows user namespaces; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
           exit 1
-
-      - name: Run pre-sandbox setup command
-        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && steps.opts.outputs.trusted-prompts-only == 'true' }}
-        timeout-minutes: 10
-        uses: $/.github/actions/run-pre-sandbox-setup
-        with:
-          command: ${{ steps.opts.outputs.pre-sandbox-command }}
-          expected-sha256: ${{ steps.opts.outputs.pre-sandbox-script-sha256 }}
-          stage: ${{ inputs.stage }}
-          trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
 
       - name: Download prior checkpoint patch
         if: ${{ steps.opts.outputs.prior-patch-artifact != '' }}

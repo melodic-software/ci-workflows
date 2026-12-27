@@ -79,6 +79,7 @@ jobs:
       check-tools: ${{ steps.config.outputs.check-tools }}
       pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
+      pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
       required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
       role: ${{ steps.opts.outputs.role }}

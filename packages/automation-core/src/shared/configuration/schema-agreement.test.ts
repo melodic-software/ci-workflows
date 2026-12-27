@@ -14,7 +14,12 @@ import {
   namedProperties,
 } from "#shared/runtime/schema-documents.fixture.ts";
 
-import { EFFORT_ESCALATION, loadConfig, parseAutomationConfig } from "./index.ts";
+import {
+  EFFORT_ESCALATION,
+  loadConfig,
+  PRE_SANDBOX_ALLOWED_STAGES,
+  parseAutomationConfig,
+} from "./index.ts";
 
 const validate = compileAutomationSchema();
 
@@ -500,6 +505,17 @@ for (const [name, config, path] of REJECTED) {
     assert.deepEqual(rejectedPaths(config), [path]);
   });
 }
+
+test("the setup schema names exactly the stages that run setup, in both places that describe it", () => {
+  const setupSchema = JSON.parse(
+    readFileSync(path.join(path.dirname(SCHEMA_FILE), "setup.schema.json"), "utf8"),
+  );
+  const descriptions = [setupSchema.description, LOADER_SCHEMA.schema.properties.setup.description];
+  for (const description of descriptions) {
+    const named = [...description.matchAll(/`([a-z]+(?:-[a-z]+)+)`/gu)].map(([, name]) => name);
+    assert.deepEqual(named, [...PRE_SANDBOX_ALLOWED_STAGES]);
+  }
+});
 
 test("a JSON null is a broken document, not a request for the defaults", () => {
   assert.equal(validate(null), false);

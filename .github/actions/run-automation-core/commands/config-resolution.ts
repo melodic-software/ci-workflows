@@ -15,6 +15,7 @@ import {
 
 import { nonBlankString } from "./payload.ts";
 import { type DEFAULT_STAGE_ROUTING, MODEL_BY_LEVEL } from "./shared.ts";
+import type { TrustedSetup } from "./trusted-setup.ts";
 
 const effortRank = (effort: string): number => (EFFORT_LEVELS as readonly string[]).indexOf(effort);
 
@@ -184,7 +185,7 @@ export function buildResolvedConfigOutputs(params: {
   readonly prompt: string;
   readonly incrementalConfig: unknown;
   readonly prePushSimplify: boolean;
-  readonly preSandboxScriptSha256: string;
+  readonly setup: TrustedSetup;
   readonly activeAuthorCooldownMinutes: number | undefined;
   readonly nestedClassifier:
     | {
@@ -261,9 +262,10 @@ export function buildResolvedConfigOutputs(params: {
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
     "check-tools": JSON.stringify(params.config.checks.tools),
     "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
-    "setup-pre-sandbox-command": params.config.setup.preSandboxCommand ?? "",
-    "setup-pre-sandbox-script-sha256": params.preSandboxScriptSha256,
-    "setup-install-playwright": String(params.config.setup.installPlaywright),
+    "setup-pre-sandbox-command": params.setup.preSandboxCommand,
+    "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
+    "setup-trusted-ref": params.setup.trustedRef,
+    "setup-install-playwright": String(params.setup.installPlaywright),
     "active-author-cooldown-minutes":
       params.activeAuthorCooldownMinutes === undefined
         ? ""

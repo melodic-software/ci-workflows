@@ -8,6 +8,7 @@ case "$AUTOMATION_SCRIPT" in
   agent-stage-apply-prior-patch.sh | \
     agent-stage-export-patch.sh | \
     agent-stage-normalize-outputs.sh | \
+    agent-stage-remove-unignored-setup-outputs.sh | \
     automation-investigation-plan-phases.sh | \
     automation-pr-diff-stage.sh | \
     automation-pr-switch-matrix.sh)

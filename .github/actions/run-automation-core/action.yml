@@ -221,11 +221,14 @@ outputs:
     description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
     value: ${{ steps.run.outputs.checks-pre-pr-command }}
   setup-pre-sandbox-command:
-    description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty.
+    description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty when unset or when the stage does not run setup.
     value: ${{ steps.run.outputs.setup-pre-sandbox-command }}
   setup-pre-sandbox-script-sha256:
     description: Hex SHA-256 digest of the repo-local script targeted by `setup.preSandboxCommand` on the trusted default branch, or empty.
     value: ${{ steps.run.outputs.setup-pre-sandbox-script-sha256 }}
+  setup-trusted-ref:
+    description: Default-branch commit SHA that supplied `setup.preSandboxCommand` and its script digest, or empty.
+    value: ${{ steps.run.outputs.setup-trusted-ref }}
   setup-install-playwright:
     description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
     value: ${{ steps.run.outputs.setup-install-playwright }}

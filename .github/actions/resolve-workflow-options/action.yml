@@ -340,6 +340,9 @@ outputs:
   pre-sandbox-script-sha256:
     description: Resolved `pre-sandbox-script-sha256` trusted default-branch SHA-256 digest of the pre-sandbox setup script.
     value: ${{ steps.resolve.outputs.pre-sandbox-script-sha256 }}
+  pre-sandbox-trusted-ref:
+    description: Resolved `pre-sandbox-trusted-ref` default-branch commit SHA on which the pre-sandbox setup command runs.
+    value: ${{ steps.resolve.outputs.pre-sandbox-trusted-ref }}
   preamble:
     description: Resolved `preamble` option.
     value: ${{ steps.resolve.outputs.preamble }}
