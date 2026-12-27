@@ -1,11 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "schemaVersion": 1,
-  "compute": {
-    "agentRunner": "ubuntu-24.04",
-    "controlRunner": "ubuntu-slim",
-    "tokenBrokerRunner": "ubuntu-slim"
-  },
   "checks": {
     "languages": [
       "shell",
@@ -51,10 +46,8 @@
     "trustedBots": ["claude", "chatgpt-codex-connector"]
   },
   "execution": {
-    "defaultHarness": "claude-code",
     "stages": {
       "work-triage": {
-        "enabled": true,
         "profile": {
           "workType": "triage"
         },
@@ -64,68 +57,43 @@
         "enabled": false,
         "profile": {
           "workType": "exploration"
-        },
-        "effort": "medium",
-        "maxTurns": 25
+        }
       },
       "research": {
         "enabled": false,
         "profile": {
           "workType": "research"
-        },
-        "effort": "high",
-        "maxTurns": 35
+        }
       },
       "work-implementation": {
         "enabled": false,
         "profile": {
           "workType": "coding"
-        },
-        "effort": "medium",
-        "escalateOn": ["deterministic-failure"]
+        }
       },
       "code-review": {
-        "enabled": true,
         "profile": {
           "workType": "review"
-        },
-        "effort": "medium",
-        "mode": "enforcing"
+        }
       },
       "security-review": {
-        "enabled": true,
         "profile": {
           "workType": "security"
-        },
-        "effort": "high",
-        "mode": "enforcing"
+        }
       }
     }
   },
   "stages": {
     "checks": { "enabled": true },
-    "work-triage": { "enabled": true },
     "work-implementation": { "enabled": false },
     "code-simplification": { "enabled": false },
     "code-tidying": { "enabled": false },
-    "code-review": {
-      "enabled": true,
-      "mode": "enforcing"
-    },
-    "security-review": {
-      "enabled": true,
-      "mode": "enforcing"
-    },
     "merge-risk": {
-      "enabled": true,
-      "mode": "tiered",
-      "escalateOn": ["security-path", "billing"],
       "semanticClassifier": {
         "enabled": true,
         "mode": "advisory"
       }
     },
-    "spec-verify": { "enabled": false },
     "pull-request-unblocking": { "enabled": false },
     "pull-request-merging": { "enabled": false },
     "merge": { "enabled": false },
@@ -217,8 +185,5 @@
         "open-red-main-revert-pr": { "enabled": true, "effect": "pull-request-write" }
       }
     }
-  },
-  "policyCascade": {
-    "enabled": true
   }
 }
