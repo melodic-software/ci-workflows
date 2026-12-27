@@ -1,7 +1,7 @@
-export const HARNESS_IDS = Object.freeze(["claude-code", "codex"] as const);
+export const HARNESS_IDS = Object.freeze(["claude-code", "codex", "gemini"] as const);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
-export const PROVIDER_IDS = Object.freeze(["anthropic", "openai"] as const);
+export const PROVIDER_IDS = Object.freeze(["anthropic", "openai", "google"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const MODEL_LEVELS = Object.freeze(["frontier", "strong", "balanced", "fast"] as const);
@@ -202,6 +202,9 @@ export const CANONICAL_TOOL_PERMISSIONS = Object.freeze([
   "web",
 ] as const);
 export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number];
+
+export const TOOL_PROFILES = Object.freeze(["readonly-inspect", "workspace-edit"] as const);
+export type ToolProfile = (typeof TOOL_PROFILES)[number];
 
 export interface ConfigurationSwitchDefinition {
   readonly name: string;

@@ -47,6 +47,15 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
         required: false
+      CODEX_AUTH_JSON:
+        description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
+        required: false
+      OPENAI_API_KEY:
+        description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
+      GEMINI_API_KEY:
+        description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
+        required: false
     outputs:
       outcome:
         description: Evaluated outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
@@ -116,6 +125,7 @@ jobs:
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
+      allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}
       max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}
@@ -287,12 +297,15 @@ jobs:
       stage: ${{ (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":true,"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tools":{3},"allowed-tools":{3},"disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && '"Read\nGrep\nGlob\nEdit\nWrite\nBash"' || '"Read\nGrep\nGlob"', toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact)) }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":{6},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tool-profile":{3},"checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || 'readonly-inspect'), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_AGENT_CREDENTIAL || secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   push-ad-hoc-draft:
     name: Push Ad-Hoc Verified Branch
@@ -319,19 +332,11 @@ jobs:
           ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           persist-credentials: false
 
-      - name: Download structured output artifact
-        if: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact != '' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download ad-hoc structured output and patch artifacts
+        uses: $/.github/actions/download-ad-hoc-artifacts
         with:
-          name: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/ad-hoc-structured
-
-      - name: Download exported patch artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
-          path: ${{ runner.temp }}/ad-hoc-patch
+          structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+          patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
 
       - name: Evaluate policy and benchmark publish gate
         id: evaluate
@@ -409,21 +414,12 @@ jobs:
           ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           persist-credentials: false
 
-      - name: Download structured output artifact
-        if: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact != '' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download ad-hoc structured output and patch artifacts
+        uses: $/.github/actions/download-ad-hoc-artifacts
         with:
-          name: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/ad-hoc-structured
-
-      - name: Download exported patch artifact
-        if: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
-          path: ${{ runner.temp }}/ad-hoc-patch
+          structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+          patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
+          patch-continue-on-error: 'true'
 
       - name: Mint OIDC pull-request token
         id: mint

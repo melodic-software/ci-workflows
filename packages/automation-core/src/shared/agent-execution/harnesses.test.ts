@@ -252,6 +252,66 @@ test("claude-code driver refuses each tool that changes files in a read-only sta
   prepare(["Read", "Grep", "Glob", "Bash", "Bash(git diff *)", "mcp__docs__edit"]).cleanup();
 });
 
+test("claude-code driver maps capability toolProfile into native tool flags and blocks workspace-edit on read-only stages", () => {
+  const driver = HARNESS_DRIVERS["claude-code"];
+  const readonlyPrepared = driver.prepareInvocation({
+    invocation: makeInvocation({
+      stage: "ad-hoc",
+      allowedTools: [],
+      toolProfile: "readonly-inspect",
+    }),
+    allowedEffects: ["read-only"],
+    promptText: "Inspect only.",
+  });
+  try {
+    const args = readonlyPrepared.args ?? [];
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob");
+    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob");
+    assert.equal(
+      args[args.indexOf("--disallowedTools") + 1],
+      "Edit,MultiEdit,Write,Bash,WebFetch,WebSearch",
+    );
+  } finally {
+    readonlyPrepared.cleanup();
+  }
+
+  const editPrepared = driver.prepareInvocation({
+    invocation: makeInvocation({
+      stage: "ad-hoc-draft",
+      allowedTools: [],
+      toolProfile: "workspace-edit",
+    }),
+    allowedEffects: ["read-only", "branch-push"],
+    promptText: "Edit workspace.",
+  });
+  try {
+    const args = editPrepared.args ?? [];
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+    assert.equal(
+      args[args.indexOf("--allowedTools") + 1],
+      "Read,Grep,Glob,Edit,MultiEdit,Write,Bash",
+    );
+    assert.equal(args[args.indexOf("--disallowedTools") + 1], "WebFetch,WebSearch");
+  } finally {
+    editPrepared.cleanup();
+  }
+
+  assert.throws(
+    () =>
+      driver.prepareInvocation({
+        invocation: makeInvocation({
+          stage: "ad-hoc",
+          allowedTools: [],
+          toolProfile: "workspace-edit",
+        }),
+        allowedEffects: ["read-only"],
+        promptText: "Must fail.",
+      }),
+    (error: unknown) =>
+      error instanceof SecurityGuardError && error.code === "READ_ONLY_CAPABILITY_VIOLATION",
+  );
+});
+
 test("tool permission translation, D4 manifest subset, and provider credential binding work deterministically", () => {
   assert.deepEqual(resolveToolsForHarness(["read", "edit"]), ["Read", "Edit", "MultiEdit"]);
 
