@@ -146,6 +146,7 @@ function prove({
     [`runs/${RUN_ID}/jobs`, [{ jobs }]],
     [`runs/${RUN_ID}/artifacts`, [{ artifacts: [own] }]],
     [`runs/${OLDER_ID}/jobs`, [{ jobs: olderRun?.jobs ?? [] }]],
+    [`runs/${OLDER_ID}/artifacts`, [{ artifacts: olderRun?.artifacts ?? [] }]],
     [
       `runs/${RERUN_ID}/jobs`,
       [
@@ -259,7 +260,7 @@ for (const [label, options] of [
   ],
   ["a passing review before an older run that ran again without a verdict", olderRanAgain()],
   [
-    "a passing review before a newer first-attempt run whose verdict job was cancelled",
+    "a passing review before a newer first-attempt run whose verdict job was cancelled before publishing",
     {
       run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
       olderRun: reviewRun({
@@ -267,7 +268,26 @@ for (const [label, options] of [
         run_attempt: 1,
         conclusion: "cancelled",
         run_started_at: "2026-12-22T12:00:00Z",
-        jobs: [{ ...passingJob(VERDICT, 21, OLDER_ID), conclusion: "cancelled" }],
+        jobs: [{ ...passingJob(VERDICT, 21, OLDER_ID), conclusion: "cancelled", steps: [] }],
+      }),
+    },
+  ],
+  [
+    "a passing review before a newer first-attempt run whose verdict job skipped Publish PR verdict",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [
+          {
+            ...passingJob(VERDICT, 21, OLDER_ID),
+            conclusion: "cancelled",
+            steps: [{ name: "Publish PR verdict", status: "completed", conclusion: "skipped" }],
+          },
+        ],
       }),
     },
   ],
@@ -472,8 +492,49 @@ for (const [label, options, expected] of [
     "a passing review before a re-run attempt that was cancelled",
     olderRanAgain({
       conclusion: "cancelled",
-      jobs: [{ ...passingJob(VERDICT, 22, OLDER_ID), conclusion: "cancelled" }],
+      jobs: [{ ...passingJob(VERDICT, 22, OLDER_ID), conclusion: "cancelled", steps: [] }],
     }),
+    /did not pass/u,
+  ],
+  [
+    "a passing review before a cancelled run whose Publish PR verdict step ran",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [
+          {
+            ...passingJob(VERDICT, 23, OLDER_ID),
+            conclusion: "cancelled",
+            steps: [{ name: "Publish PR verdict", status: "completed", conclusion: "cancelled" }],
+          },
+        ],
+      }),
+    },
+    /did not pass/u,
+  ],
+  [
+    "a passing review before a cancelled run that uploaded a review state artifact",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [{ ...passingJob(VERDICT, 24, OLDER_ID), conclusion: "cancelled", steps: [] }],
+        artifacts: [
+          {
+            id: 29,
+            name: `automation-review-state-${NUMBER}-${OLDER_ID}-1`,
+            workflow_run: { id: OLDER_ID },
+          },
+        ],
+      }),
+    },
     /did not pass/u,
   ],
   [

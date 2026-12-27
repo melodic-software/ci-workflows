@@ -576,12 +576,43 @@ function isExemptWithoutVerdict(exemption, resolved, latest) {
   );
 }
 
+const PUBLISH_VERDICT_STEP = "Publish PR verdict";
+
+function stepNeverRan(step) {
+  return step.status === "queued" || step.conclusion === "skipped";
+}
+
+function hasVerdictArtifact(artifacts) {
+  return artifacts.some((a) => {
+    const name = String(a.name ?? "");
+    return (
+      name.startsWith("automation-review-state-") || name.startsWith("automation-otel-review-")
+    );
+  });
+}
+
+function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
+  const job = options.passFileOnly
+    ? verdictCheck
+    : listOwnJobs(gh, options.repository, run).find(
+        (candidate) =>
+          candidate.id === verdictCheck.id && candidate.name === options.verdictCheckName,
+      );
+  if (!job || !Array.isArray(job.steps)) return true;
+  if (job.steps.some((step) => step.name === PUBLISH_VERDICT_STEP && !stepNeverRan(step))) {
+    return true;
+  }
+  return hasVerdictArtifact(listRunArtifacts(gh, options, run.id));
+}
+
 function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha, exemption }) {
   if (exemption.exempt && (latest.conclusion === "skipped" || latest.status !== "completed")) {
     return exemptResult(exemption, latest);
   }
   const resolved = resolveVerdictCandidate({
     latestCheckRun: (run) => latestCheckRun(gh, options, run, options.verdictCheckName),
+    hasPublishedOutcome: (run, verdictCheck) =>
+      hasPublishedOutcome({ gh, options, run, verdictCheck }),
     latest,
     nonSkipped,
     isAfter: runOrder(options),
