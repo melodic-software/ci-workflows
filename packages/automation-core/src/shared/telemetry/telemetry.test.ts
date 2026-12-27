@@ -27,6 +27,7 @@ import {
   sha256Hex,
   validateOtlpEndpoint,
 } from "./index.ts";
+import { buildAutomationSpanAttributes as buildCoreAutomationSpanAttributes } from "./otlp-primitives.ts";
 
 function findRepoRoot(startDir: string): string {
   let current = startDir;
@@ -515,6 +516,27 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
     );
   }
   assert.equal(SECRET_LIKE_PATTERN.test("OPENAI_API_KEY"), false);
+  assert.equal(sanitizeCredentialName("NPM_TOKEN"), "NPM_TOKEN");
+  assert.equal(sanitizeCredentialName("HF_TOKEN"), "HF_TOKEN");
+
+  const coreWithoutSanitizer = buildCoreAutomationSpanAttributes({
+    stage: "synthetic",
+    harness: "claude-code",
+    provider: "anthropic",
+    workType: "coding",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "synth-2",
+    model: "claude-sonnet-4-6",
+    turnsUsed: 1,
+    durationMs: 50,
+    inputTokens: 10,
+    outputTokens: 5,
+    harnessProblems: ["raw error text"],
+  });
+  assert.equal(coreWithoutSanitizer["automation.harness_problems_count"], 1);
+  assert.equal("automation.harness_problems" in coreWithoutSanitizer, false);
 });
 
 test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, IPs, URLs, and emails", () => {

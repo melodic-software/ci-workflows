@@ -16,7 +16,7 @@ import { parseTraceparent } from "./trace-context.ts";
 
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 export const SECRET_LIKE_PATTERN =
-  /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-f]{40}$|[0-9a-f]{64}$)/iu;
+  /^(?:(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+|sk-|gh[pousr]_|github_pat_|glpat-|npm_|hf_|AIza|AKIA|xox[baprs]-|eyJ|[0-9a-fA-F]{40}$|[0-9a-fA-F]{64}$)/u;
 
 export function sanitizeCredentialName(raw: unknown): string {
   if (typeof raw !== "string") {
@@ -68,6 +68,38 @@ function setOptionalText(attrs: SpanAttributeDraft, key: string, value: string |
 function setOptionalCount(attrs: SpanAttributeDraft, key: string, value: number | undefined): void {
   if (value !== undefined) {
     attrs[key] = toNonNegativeInt(value);
+  }
+}
+
+function applyHarnessProblemAttributes(
+  attrs: SpanAttributeDraft,
+  input: AutomationSpanAttributeInput,
+  sanitizeHarnessProblems:
+    | ((problems: readonly string[] | undefined) => readonly string[] | undefined)
+    | undefined,
+): void {
+  const sanitizedProblems = sanitizeHarnessProblems?.(input.harnessProblems);
+  const derivedProblemsCount =
+    sanitizeHarnessProblems === undefined
+      ? input.harnessProblems !== undefined && input.harnessProblems.length > 0
+        ? input.harnessProblems.length
+        : undefined
+      : sanitizedProblems?.length;
+  const explicitProblemsCount =
+    input.harnessProblemsCount !== undefined &&
+    Number.isFinite(input.harnessProblemsCount) &&
+    input.harnessProblemsCount >= 0
+      ? Math.trunc(input.harnessProblemsCount)
+      : undefined;
+  const effectiveProblemsCount =
+    explicitProblemsCount === undefined
+      ? derivedProblemsCount
+      : Math.max(explicitProblemsCount, derivedProblemsCount ?? 0);
+  if (effectiveProblemsCount !== undefined) {
+    attrs["automation.harness_problems_count"] = effectiveProblemsCount;
+  }
+  if (sanitizedProblems !== undefined) {
+    attrs["automation.harness_problems"] = JSON.stringify(sanitizedProblems);
   }
 }
 
@@ -129,23 +161,7 @@ export function buildAutomationSpanAttributes(
   setOptionalText(attrs, "automation.entity.kind", input.entityKind);
   setOptionalText(attrs, "automation.entity.id", input.entityId);
   setOptionalText(attrs, "automation.repository", input.repository);
-  const sanitizedProblems = options?.sanitizeHarnessProblems?.(input.harnessProblems);
-  const explicitProblemsCount =
-    input.harnessProblemsCount !== undefined &&
-    Number.isFinite(input.harnessProblemsCount) &&
-    input.harnessProblemsCount >= 0
-      ? Math.trunc(input.harnessProblemsCount)
-      : undefined;
-  const effectiveProblemsCount =
-    explicitProblemsCount === undefined
-      ? sanitizedProblems?.length
-      : Math.max(explicitProblemsCount, sanitizedProblems?.length ?? 0);
-  if (effectiveProblemsCount !== undefined) {
-    attrs["automation.harness_problems_count"] = effectiveProblemsCount;
-  }
-  if (sanitizedProblems !== undefined) {
-    attrs["automation.harness_problems"] = JSON.stringify(sanitizedProblems);
-  }
+  applyHarnessProblemAttributes(attrs, input, options?.sanitizeHarnessProblems);
 
   return Object.freeze(attrs);
 }
