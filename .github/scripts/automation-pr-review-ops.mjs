@@ -18,6 +18,7 @@ import {
 import {
   applyReviewHold,
   clearStaleHoldLabels,
+  TRUSTED_VERDICT_MARKERS,
   withReviewHoldRecord,
 } from "./automation-pr-review-holds.mjs";
 
@@ -43,7 +44,6 @@ const NON_CLOSING_MARKDOWN =
   /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
 const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
-const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 
 function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(

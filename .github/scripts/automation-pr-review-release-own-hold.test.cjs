@@ -11,6 +11,7 @@ const NEXT_SHA = "2".repeat(40);
 const LATER_SHA = "3".repeat(40);
 const FIXED_SHA = "4".repeat(40);
 const HOLD_LABEL = "needs-human";
+const OUTSIDE_ACTOR_LABEL = "security: outside-actor";
 const LANES_BOT = { login: "melodic-automation-lanes[bot]", type: "Bot" };
 const ACTIONS_BOT = { login: "github-actions[bot]", type: "Bot" };
 const PERSON = { login: "kyle-sexton", type: "User" };
@@ -80,7 +81,7 @@ function createPullRequest() {
   return { pr, events, comments, warnings, api, hasLabel, addLabel, removeLabel, addComment };
 }
 
-async function review(pull, headSha, reduced, { liveSha = headSha } = {}) {
+async function review(pull, headSha, reduced, { liveSha = headSha, whilePublishing } = {}) {
   const { publishPrVerdict } = await import(
     pathToFileURL(path.join(__dirname, "automation-pr-review-ops.mjs")).href
   );
@@ -90,10 +91,15 @@ async function review(pull, headSha, reduced, { liveSha = headSha } = {}) {
     [
       "<!-- automation-review-pull-request -->",
       `<!-- automation-review-pull-request:v1 sha=${headSha} outcome=${reduced.pipelineOutcome} -->`,
-      "### Review",
+      `### Review\n\nA finding that names ${HOLD_LABEL}.`,
     ].join("\n"),
   );
   pull.pr.head.sha = liveSha;
+  const { updateComment } = pull.api.issues;
+  pull.api.issues.updateComment = async (params) => {
+    await updateComment(params);
+    whilePublishing?.();
+  };
   await publishPrVerdict({
     github: { rest: pull.api },
     context: {
@@ -164,6 +170,15 @@ test("a hold that the review adds again after a release is its own again", async
   assert.equal(pull.hasLabel(HOLD_LABEL), false);
 });
 
+async function flagOutsideActor(pull) {
+  const { MARKER } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/label-outside-actor/flag.mjs")).href
+  );
+  pull.addComment(ACTIONS_BOT, `${MARKER} actor=12345 -->\nAn outside account acted here.`);
+  pull.addLabel(ACTIONS_BOT, OUTSIDE_ACTOR_LABEL);
+  pull.addLabel(ACTIONS_BOT, HOLD_LABEL);
+}
+
 const heldByReview = async (pull) => review(pull, HELD_SHA, HOLD);
 
 const OTHER_ORIGINS = [
@@ -230,8 +245,26 @@ const OTHER_ORIGINS = [
     "the outside-actor labeler while the review's label is still on",
     async (pull) => {
       await heldByReview(pull);
-      pull.addLabel(ACTIONS_BOT, "security: outside-actor");
+      pull.addLabel(ACTIONS_BOT, OUTSIDE_ACTOR_LABEL);
       pull.addLabel(ACTIONS_BOT, HOLD_LABEL);
+    },
+  ],
+  [
+    "the outside-actor labeler after a person took off only its own label",
+    async (pull) => {
+      await heldByReview(pull);
+      await flagOutsideActor(pull);
+      pull.removeLabel(PERSON, OUTSIDE_ACTOR_LABEL);
+    },
+  ],
+  [
+    "another lane, although another bot comment carries a record",
+    async (pull) => {
+      pull.addLabel(LANES_BOT, HOLD_LABEL);
+      pull.addComment(
+        ACTIONS_BOT,
+        `coverage report\n<!-- automation-review-hold -->\n<!-- automation-review-hold:v1 sha=${HELD_SHA} label_event=${pull.events[0].id} -->`,
+      );
     },
   ],
   [
@@ -256,6 +289,25 @@ for (const [origin, arrange] of OTHER_ORIGINS) {
     assert.equal(pull.hasLabel(HOLD_LABEL), true);
   });
 }
+
+test("the hold stays when the pull request changes while the verdict is published", async () => {
+  const changes = [
+    (pull) => {
+      pull.pr.head.sha = LATER_SHA;
+    },
+    (pull) => {
+      pull.addLabel(ACTIONS_BOT, OUTSIDE_ACTOR_LABEL);
+      pull.addLabel(ACTIONS_BOT, HOLD_LABEL);
+    },
+    (pull) => pull.addComment(LANES_BOT, NEEDS_HUMAN_ESCALATION),
+  ];
+  for (const change of changes) {
+    const pull = createPullRequest();
+    await heldByReview(pull);
+    await review(pull, NEXT_SHA, PASS, { whilePublishing: () => change(pull) });
+    assert.equal(pull.hasLabel(HOLD_LABEL), true);
+  }
+});
 
 test("the hold stays when the label events cannot be read, at the hold or at the pass", async () => {
   const unreadable = async () => {

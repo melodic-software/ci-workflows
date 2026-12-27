@@ -1,9 +1,6 @@
-import fs from "node:fs";
-
 import {
   findLatestTrustedStickyComment,
   isTrustedAutomationBotComment,
-  listIssueComments,
 } from "#automation-core/code-hosting";
 import {
   formatStickyMarker,
@@ -12,15 +9,24 @@ import {
   parseStickyCardMeta,
 } from "#automation-core/presentation";
 
-import { DEFAULT_LABEL as OUTSIDE_ACTOR_LABEL } from "../actions/label-outside-actor/flag.mjs";
+import {
+  DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL,
+  DEFAULT_LABEL as OUTSIDE_ACTOR_LABEL,
+  MARKER as OUTSIDE_ACTOR_MARKER,
+} from "../actions/label-outside-actor/flag.mjs";
+import {
+  findLabel,
+  findLatestAutomationLabelEvent,
+  removeLabelBestEffort,
+  resolveCommentsForLabelCheck,
+  resolveLivePrForLabelCheck,
+} from "./automation-pr-review-label-state.mjs";
 
-const NEEDS_HUMAN_LABEL = "needs-human";
+export const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const NEEDS_SESSION_LABEL = "needs-session";
 const REVIEW_HOLD_RECORD = "review-hold";
 const PASS_VERDICT = "pass";
 const UNBLOCK_NEEDS_SESSION_STATUSES = new Set(["needs-session", "escalate-max-rounds"]);
-const ISSUE_EVENTS_PER_PAGE = 100;
-const MAX_ISSUE_EVENT_PAGES = 10;
 const LABEL_EVENT_GRACE_MS = 120_000;
 const SHA_HEX_RE = /^[0-9a-f]{7,40}$/u;
 const SHA_TOKEN_RE = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/giu;
@@ -28,17 +34,6 @@ const MERGE_QUEUE_ESCALATION_MARKER_RE =
   /<!--\s*merge-queue-escalation(?:\s*-->|\s+[^\s>\r\n][^>\r\n]*?-->)/iu;
 const MERGE_QUEUE_FINGERPRINT_RE =
   /<!--\s*merge-queue-escalation-fingerprint[ \t]+([^\s>\r\n][^>\r\n]*?)-->/giu;
-
-function findLabel(pr, labelName) {
-  if (!Array.isArray(pr?.labels)) return null;
-  for (const label of pr.labels) {
-    const name = typeof label === "string" ? label : label?.name;
-    if (typeof name === "string" && name.trim().toLowerCase() === labelName) {
-      return name;
-    }
-  }
-  return null;
-}
 
 function extractShaTokens(rawValue) {
   if (typeof rawValue !== "string" || rawValue.trim() === "") return [];
@@ -96,7 +91,7 @@ function commentTimestampMs(comment) {
 
 function hasOnlyStaleAutomatedEscalations({ comments, headSha, labelEvent }) {
   const labeledAtMs = parseTimestampMs(labelEvent.created_at);
-  if (!Number.isFinite(labeledAtMs)) {
+  if (!Array.isArray(comments) || !Number.isFinite(labeledAtMs)) {
     return false;
   }
   let staleCount = 0;
@@ -124,24 +119,26 @@ function readReviewHold(body) {
   return parseStickyCardMeta(body ?? "", REVIEW_HOLD_RECORD);
 }
 
-function namesHumanHold(comment) {
+function asksForHuman(comment) {
+  const body = String(comment.body ?? "");
   return (
-    isTrustedAutomationBotComment(comment) && String(comment.body ?? "").includes(NEEDS_HUMAN_LABEL)
+    isTrustedAutomationBotComment(comment) &&
+    [NEEDS_HUMAN_LABEL, OUTSIDE_ACTOR_MARKER].some((text) => body.includes(text))
   );
 }
 
 function isOwnSettledHold({ pr, comments, headSha, labelEvent, ownerReleased }) {
-  const recordComment = findLatestTrustedStickyComment({
+  const verdictComment = findLatestTrustedStickyComment({
     comments,
-    markers: [formatStickyMarker(REVIEW_HOLD_RECORD)],
+    markers: TRUSTED_VERDICT_MARKERS,
   });
-  const { sha = "", label_event: labelEventId } = readReviewHold(recordComment?.body);
+  const { sha = "", label_event: labelEventId } = readReviewHold(verdictComment?.body);
   return (
     SHA_HEX_RE.test(sha) &&
     (ownerReleased || !shaMatchesHead(sha, headSha)) &&
     labelEventId === String(labelEvent.id) &&
     findLabel(pr, OUTSIDE_ACTOR_LABEL) === null &&
-    !comments.some((comment) => comment !== recordComment && namesHumanHold(comment))
+    !comments.some((comment) => comment !== verdictComment && asksForHuman(comment))
   );
 }
 
@@ -156,146 +153,6 @@ export function withReviewHoldRecord({ body, previousBody, hold }) {
     : body;
 }
 
-function isHttp404(error) {
-  return error?.status === 404 || error?.response?.status === 404;
-}
-
-async function listIssueEvents({ github, repo, issueNumber }) {
-  if (typeof github?.rest?.issues?.listEvents !== "function") {
-    return null;
-  }
-  if (typeof github.paginate === "function") {
-    const paged = await github.paginate(github.rest.issues.listEvents, {
-      ...repo,
-      issue_number: issueNumber,
-      per_page: ISSUE_EVENTS_PER_PAGE,
-    });
-    return Array.isArray(paged) ? paged : null;
-  }
-  const collected = [];
-  for (let page = 1; page <= MAX_ISSUE_EVENT_PAGES; page += 1) {
-    const res = await github.rest.issues.listEvents({
-      ...repo,
-      issue_number: issueNumber,
-      per_page: ISSUE_EVENTS_PER_PAGE,
-      page,
-    });
-    const batch = Array.isArray(res?.data) ? res.data : [];
-    collected.push(...batch);
-    if (batch.length < ISSUE_EVENTS_PER_PAGE) return collected;
-  }
-  return null;
-}
-
-function findLatestLabelEvent(events, labelName) {
-  if (!Array.isArray(events)) return null;
-  for (let i = events.length - 1; i >= 0; i -= 1) {
-    const ev = events[i];
-    if (
-      ev?.event === "labeled" &&
-      String(ev?.label?.name || "")
-        .trim()
-        .toLowerCase() === labelName
-    ) {
-      return ev;
-    }
-  }
-  return null;
-}
-
-async function findLatestAutomationLabelEvent({ github, repo, core, prNum, labelName }) {
-  let events;
-  try {
-    events = await listIssueEvents({ github, repo, issueNumber: prNum });
-  } catch (err) {
-    core.warning?.(
-      `Could not read issue events for #${prNum} to see who added the '${labelName}' label: ${err?.message || String(err)}`,
-    );
-    return null;
-  }
-  const latestEvent = findLatestLabelEvent(events, labelName);
-  return latestEvent?.actor && isTrustedAutomationBotComment({ user: latestEvent.actor })
-    ? latestEvent
-    : null;
-}
-
-async function loadCommentsForLabelCheck({ github, repo, prNum, env, loadedComments }) {
-  if (Array.isArray(loadedComments)) return loadedComments;
-  if (env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)) {
-    return JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"));
-  }
-  if (
-    typeof github?.paginate !== "function" &&
-    typeof github?.rest?.issues?.listComments !== "function"
-  ) {
-    return null;
-  }
-  return listIssueComments({ github, repo, issueNumber: prNum });
-}
-
-async function resolveCommentsForLabelCheck({
-  github,
-  repo,
-  core,
-  prNum,
-  env,
-  loadedComments,
-  labelName,
-}) {
-  try {
-    return await loadCommentsForLabelCheck({
-      github,
-      repo,
-      prNum,
-      env,
-      loadedComments,
-    });
-  } catch (err) {
-    core.warning?.(
-      `Could not read comments for #${prNum} before checking stale '${labelName}' label: ${err?.message || String(err)}`,
-    );
-    return null;
-  }
-}
-
-async function removeLabelBestEffort({ github, repo, core, prNum, labelName, shortSha }) {
-  if (typeof github?.rest?.issues?.removeLabel !== "function") return;
-  try {
-    await github.rest.issues.removeLabel({
-      ...repo,
-      issue_number: prNum,
-      name: labelName,
-    });
-    core.info?.(
-      `Cleared stale '${labelName}' label on #${prNum} after passing review on ${shortSha}.`,
-    );
-  } catch (err) {
-    if (isHttp404(err)) return;
-    core.warning?.(
-      `Could not clear stale '${labelName}' label on #${prNum}: ${err?.message || String(err)}`,
-    );
-  }
-}
-
-async function resolveLivePrForLabelCheck({ github, repo, core, prNum, livePr }) {
-  if (livePr || typeof github?.rest?.pulls?.get !== "function") {
-    return livePr;
-  }
-  try {
-    return (
-      await github.rest.pulls.get({
-        ...repo,
-        pull_number: prNum,
-      })
-    )?.data;
-  } catch (err) {
-    core.warning?.(
-      `Could not read PR #${prNum} before checking its stale hold labels: ${err?.message || String(err)}`,
-    );
-    return null;
-  }
-}
-
 function isFreshOpenHead(pr, normalizedHeadSha) {
   const liveHeadSha = String(pr?.head?.sha || "")
     .trim()
@@ -308,18 +165,13 @@ function isFreshOpenHead(pr, normalizedHeadSha) {
   );
 }
 
-async function clearStaleHoldLabel({
-  holdLabel,
-  isStale,
-  env,
-  pr,
-  headSha,
-  loadedComments,
-  ...target
-}) {
-  const labelName = findLabel(pr, holdLabel);
+async function clearStaleNeedsSessionLabel({ env, pr, headSha, loadedComments, ...target }) {
+  const labelName = findLabel(pr, NEEDS_SESSION_LABEL);
   if (!labelName) return;
-  const labelEvent = await findLatestAutomationLabelEvent({ ...target, labelName: holdLabel });
+  const labelEvent = await findLatestAutomationLabelEvent({
+    ...target,
+    labelName: NEEDS_SESSION_LABEL,
+  });
   if (!labelEvent) return;
   const comments = await resolveCommentsForLabelCheck({
     ...target,
@@ -327,8 +179,34 @@ async function clearStaleHoldLabel({
     loadedComments,
     labelName,
   });
-  if (!Array.isArray(comments) || !isStale({ pr, comments, headSha, labelEvent })) return;
+  if (!hasOnlyStaleAutomatedEscalations({ comments, headSha, labelEvent })) return;
   await removeLabelBestEffort({ ...target, labelName, shortSha: headSha.slice(0, 7) });
+}
+
+async function readLiveHold(target) {
+  const labelName = NEEDS_HUMAN_LABEL;
+  const labelEvent = await findLatestAutomationLabelEvent({ ...target, labelName });
+  const comments = await resolveCommentsForLabelCheck({ ...target, env: {}, labelName });
+  const pr = await resolveLivePrForLabelCheck(target);
+  return { labelEvent, comments, pr };
+}
+
+async function releaseOwnHold({ headSha, ownerReleased, ...target }) {
+  const { labelEvent, comments, pr } = await readLiveHold(target);
+  const labelName = findLabel(pr, NEEDS_HUMAN_LABEL);
+  const isReleasable =
+    labelName &&
+    labelEvent &&
+    Array.isArray(comments) &&
+    isFreshOpenHead(pr, headSha) &&
+    isOwnSettledHold({ pr, comments, headSha, labelEvent, ownerReleased });
+  if (isReleasable) {
+    await removeLabelBestEffort({ ...target, labelName, shortSha: headSha.slice(0, 7) });
+    return;
+  }
+  target.core.info?.(
+    `Kept '${NEEDS_HUMAN_LABEL}' on #${target.prNum}: it is not certain that only this review asked for it and that ${headSha.slice(0, 7)} is still the head.`,
+  );
 }
 
 function passedReviewsAndRiskCheck({ codeVerdict, securityVerdict, mergeRiskHold }) {
@@ -346,18 +224,12 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
     .trim()
     .toLowerCase();
   if (!isFreshOpenHead(pr, headSha)) return;
-  const check = { ...target, env, pr, headSha, loadedComments };
-  await clearStaleHoldLabel({
-    ...check,
-    holdLabel: NEEDS_SESSION_LABEL,
-    isStale: hasOnlyStaleAutomatedEscalations,
-  });
-  if (!passedReviewsAndRiskCheck(reduced)) return;
-  await clearStaleHoldLabel({
-    ...check,
-    holdLabel: NEEDS_HUMAN_LABEL,
-    isStale: (state) =>
-      isOwnSettledHold({ ...state, ownerReleased: Boolean(reduced.ownerReleased) }),
+  await clearStaleNeedsSessionLabel({ ...target, env, pr, headSha, loadedComments });
+  if (!findLabel(pr, NEEDS_HUMAN_LABEL) || !passedReviewsAndRiskCheck(reduced)) return;
+  await releaseOwnHold({
+    ...target,
+    headSha,
+    ownerReleased: Boolean(reduced.ownerReleased),
   });
 }
 
