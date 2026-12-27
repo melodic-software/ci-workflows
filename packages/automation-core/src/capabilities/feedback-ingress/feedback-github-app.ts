@@ -9,14 +9,19 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const REFRESH_BUFFER_MS = 120_000;
 const DEFAULT_TOKEN_TTL_MS = 3_600_000;
 const INSTALLATION_ID_RE = /^[1-9][0-9]{0,19}$/u;
+const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
+const DEFAULT_APP_PERMISSIONS: Readonly<Record<string, "read" | "write">> = Object.freeze({
+  issues: "write",
+});
 const textEncoder = new TextEncoder();
 
 export interface GitHubAppTokenProviderConfig {
   readonly appId: string;
   readonly installationId: string;
   readonly privateKeyPem: string;
+  readonly repository: string;
   readonly fetchImpl: FeedbackHttpFetch;
-  readonly repository?: string | undefined;
+  readonly permissions?: Readonly<Record<string, "read" | "write">> | undefined;
   readonly apiBaseUrl?: string | undefined;
   readonly now?: (() => number) | undefined;
 }
@@ -72,11 +77,13 @@ function assertSafeApiBaseUrl(rawUrl: string): string {
   return parsed.toString().replace(/\/+$/u, "");
 }
 
-function extractRepoName(repository: string | undefined): string | undefined {
-  const trimmed = (repository ?? "").trim();
-  if (!trimmed) return undefined;
-  const parts = trimmed.split("/");
-  return parts.length === 2 && parts[1] ? parts[1] : undefined;
+function assertValidRepoName(repository: string): string {
+  const trimmed = repository.trim();
+  if (!REPO_SLUG_RE.test(trimmed)) {
+    throw new Error(`Invalid GitHub App target repository "${repository}"`);
+  }
+  const [, repo = ""] = trimmed.split("/");
+  return repo;
 }
 
 async function signAppJwt(appId: string, privateKey: CryptoKey, nowMs: number): Promise<string> {
@@ -105,31 +112,26 @@ export function createGitHubAppTokenProvider(
   }
   const pkcs8Der = decodePkcs8Pem(config.privateKeyPem);
   const apiBaseUrl = assertSafeApiBaseUrl(config.apiBaseUrl ?? DEFAULT_GITHUB_API_BASE);
-  const repoName = extractRepoName(config.repository);
+  const repoName = assertValidRepoName(config.repository);
+  const permissions = config.permissions ?? DEFAULT_APP_PERMISSIONS;
   const nowFn = config.now ?? (() => Date.now());
 
-  let keyPromise: Promise<CryptoKey> | null = null;
   let cached: { readonly token: string; readonly expiresAtMs: number } | null = null;
-  let inflight: Promise<string> | null = null;
 
-  const getPrivateKey = (): Promise<CryptoKey> => {
-    if (!keyPromise) {
-      keyPromise = globalThis.crypto.subtle.importKey(
-        "pkcs8",
-        pkcs8Der.slice(0),
-        { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-        false,
-        ["sign"],
-      );
-    }
-    return keyPromise;
-  };
+  const importPrivateKey = (): Promise<CryptoKey> =>
+    globalThis.crypto.subtle.importKey(
+      "pkcs8",
+      pkcs8Der.slice(0),
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
 
   const mintInstallationToken = async (): Promise<string> => {
     const nowMs = nowFn();
-    const key = await getPrivateKey();
+    const key = await importPrivateKey();
     const jwt = await signAppJwt(appId, key, nowMs);
-    const body = repoName ? { repositories: [repoName] } : {};
+    const body = { repositories: [repoName], permissions };
     const res = await config.fetchImpl(
       `${apiBaseUrl}/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
       {
@@ -168,11 +170,6 @@ export function createGitHubAppTokenProvider(
     if (cached && nowMs < cached.expiresAtMs - REFRESH_BUFFER_MS) {
       return cached.token;
     }
-    if (!inflight) {
-      inflight = mintInstallationToken().finally(() => {
-        inflight = null;
-      });
-    }
-    return await inflight;
+    return await mintInstallationToken();
   };
 }

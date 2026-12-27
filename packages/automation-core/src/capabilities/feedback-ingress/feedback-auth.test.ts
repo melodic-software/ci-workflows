@@ -359,6 +359,12 @@ describe("feedback-ingress auth, token allowlist, and origin auditing", () => {
           String((init?.headers as Record<string, string>)?.authorization ?? ""),
           /^Bearer /u,
         );
+        const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
+          readonly repositories?: readonly string[];
+          readonly permissions?: Record<string, string>;
+        };
+        assert.deepEqual(reqBody.repositories, ["demo"]);
+        assert.deepEqual(reqBody.permissions, { issues: "write" });
         return new Response(
           JSON.stringify({
             token: `ghs_minted_${mintCalls}`,

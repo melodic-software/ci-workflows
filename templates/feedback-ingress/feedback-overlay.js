@@ -44,6 +44,26 @@ export function sanitizeAttachmentFilename(rawName) {
   return cleaned || "attachment.png";
 }
 
+function isSafeTokenEndpoint(targetUrl) {
+  if (targetUrl.startsWith("/")) return true;
+  try {
+    const parsed = new URL(targetUrl);
+    return (
+      parsed.protocol === "https:" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function formatTransportError(body, status) {
+  if (typeof body?.error === "string") return body.error;
+  if (Array.isArray(body?.errors)) return body.errors.join("; ");
+  return `HTTP ${status}`;
+}
+
 export function createFeedbackTransport({
   mode = "cloudflare",
   endpoint = "/feedback",
@@ -57,7 +77,12 @@ export function createFeedbackTransport({
     endpoint: targetUrl,
     async submit(payload) {
       const headers = { "content-type": "application/json" };
-      if (authToken) headers["x-feedback-token"] = authToken;
+      if (authToken) {
+        if (!isSafeTokenEndpoint(targetUrl)) {
+          throw new Error("Refusing to send auth token over insecure non-loopback endpoint");
+        }
+        headers["x-feedback-token"] = authToken;
+      }
       const res = await fetchImpl(targetUrl, {
         method: "POST",
         headers,
@@ -66,13 +91,7 @@ export function createFeedbackTransport({
       });
       const body = await res.json().catch(() => ({ ok: false }));
       if (!res.ok) {
-        const msg =
-          typeof body?.error === "string"
-            ? body.error
-            : Array.isArray(body?.errors)
-              ? body.errors.join("; ")
-              : `HTTP ${res.status}`;
-        throw new Error(msg);
+        throw new Error(formatTransportError(body, res.status));
       }
       return body;
     },

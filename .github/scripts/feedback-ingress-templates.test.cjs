@@ -349,6 +349,17 @@ test("templates/feedback-ingress/feedback-overlay.js is zero-dependency, Shadow-
   await localTransport.submit(mod.buildFeedbackPayload({ category: "bug", message: "Local test" }));
   await cfTransport.submit(mod.buildFeedbackPayload({ category: "ux", message: "Edge test" }));
 
+  const insecureTransport = mod.createFeedbackTransport({
+    mode: "cloudflare",
+    endpoint: "http://evil.example/feedback",
+    authToken: "tok-secret",
+    fetchImpl: fakeFetch,
+  });
+  await assert.rejects(
+    () => insecureTransport.submit(mod.buildFeedbackPayload({ category: "bug", message: "No" })),
+    /insecure/u,
+  );
+
   assert.equal(seen.length, 2);
   assert.equal(seen[0].init.credentials, "same-origin");
   assert.equal(seen[0].init.headers["x-feedback-token"], "tok-1");

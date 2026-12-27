@@ -200,6 +200,9 @@ export async function signHmacInviteToken(
   if (!secret || secret.length < 16) {
     throw new Error("HMAC invite secret must be at least 16 characters");
   }
+  if (!claims.sub || claims.sub.trim() === "" || claims.sub.includes("@")) {
+    throw new Error("HMAC invite sub claim must be a non-empty opaque identifier");
+  }
   if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
     throw new Error("HMAC invite targetNumber claim must be a positive safe integer");
   }
@@ -252,12 +255,17 @@ function validateHmacClaims(
   );
   if (timeErr !== null) return { ok: false, identity: null, error: timeErr };
   const subject = typeof claims.sub === "string" ? claims.sub.trim() : "";
-  if (!subject) return { ok: false, identity: null, error: "HMAC invite token missing subject" };
+  if (!subject || subject.includes("@")) {
+    return { ok: false, identity: null, error: "HMAC invite token missing opaque subject" };
+  }
   if (config.expectedRepo && claims.repo !== config.expectedRepo) {
     return { ok: false, identity: null, error: "HMAC invite token repository scope mismatch" };
   }
   if (config.expectedScope && claims.scope !== config.expectedScope) {
     return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
+  }
+  if (!claims.sub || claims.sub.trim() === "" || claims.sub.includes("@")) {
+    throw new Error("HMAC invite sub claim must be a non-empty opaque identifier");
   }
   if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
     return { ok: false, identity: null, error: "HMAC invite token has invalid targetNumber claim" };
