@@ -13,6 +13,7 @@ import {
   collectResolverSources,
   compareCodeUnits,
   compileResolverBundle,
+  normalizeCapabilitySlices,
   resolveTscPath,
   SOURCE_EXPORTS,
   SOURCE_PACKAGE,
@@ -199,7 +200,7 @@ export function buildConsumerContracts({
   sourceRoot = DEFAULT_SOURCE_ROOT,
   sourceCommit = "",
   layout = "flat",
-  includeRetry = false,
+  slices = [],
   includeManifest = true,
   includeSchemas = false,
   checkPurity = true,
@@ -207,22 +208,15 @@ export function buildConsumerContracts({
 }) {
   const commit = resolveSourceCommit(sourceRoot, sourceCommit);
   const resolvedTsc = resolveTscPath(sourceRoot, tscPath);
-  const { tsModules, sourcePaths } = collectResolverSources(sourceRoot, {
-    includeRetry,
+  const { tsModules, sourcePaths, exportsList } = collectResolverSources(sourceRoot, {
+    slices,
     checkPurity,
   });
   const { compilerVersion, modules } = compileResolverBundle(tsModules, {
     tscPath: resolvedTsc,
     layout,
     checkPurity,
-    ...(includeRetry
-      ? {
-          typeRoots: [join(sourceRoot, "node_modules", "@types")],
-          types: ["node"],
-        }
-      : {}),
   });
-  const exportsList = includeRetry ? [...SOURCE_EXPORTS, "./runtime/retry"] : SOURCE_EXPORTS;
   const manifest = includeManifest
     ? buildManifest({
         sourceCommit: commit,
@@ -317,12 +311,18 @@ export function parseCli(argv) {
       layout: { type: "string", default: "flat" },
       manifest: { type: "boolean", default: true },
       "no-manifest": { type: "boolean", default: false },
-      "include-retry": { type: "boolean", default: false },
+      slice: { type: "string", multiple: true, default: [] },
       "no-purity": { type: "boolean", default: false },
       tsc: { type: "string", default: "" },
       "json-summary": { type: "boolean", default: false },
     },
   });
+  const rawSlices = values.slice.flatMap((entry) =>
+    entry
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean),
+  );
   return {
     mode: values.sync ? "sync" : "check",
     verifyManifestOnly: values["verify-manifest-only"],
@@ -332,7 +332,7 @@ export function parseCli(argv) {
     schemasDir: values["schemas-dir"] ? resolve(values["schemas-dir"]) : "",
     layout: values.layout,
     includeManifest: values["no-manifest"] ? false : values.manifest,
-    includeRetry: values["include-retry"],
+    slices: normalizeCapabilitySlices(rawSlices),
     checkPurity: !values["no-purity"],
     tscPath: values.tsc ? resolve(values.tsc) : "",
     jsonSummary: values["json-summary"],
@@ -381,7 +381,7 @@ export function main(argv = process.argv.slice(2)) {
     sourceRoot: opts.sourceRoot,
     sourceCommit: opts.sourceCommit,
     layout: opts.layout,
-    includeRetry: opts.includeRetry,
+    slices: opts.slices,
     includeManifest: opts.includeManifest,
     includeSchemas: Boolean(opts.schemasDir),
     checkPurity: opts.checkPurity,

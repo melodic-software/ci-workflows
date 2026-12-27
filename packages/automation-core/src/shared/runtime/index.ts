@@ -36,6 +36,7 @@ export {
   type RetryDecision,
   type RetryOptions,
   type RetryOutcome,
+  readHeader,
   withBoundedRetry,
   withBoundedRetryDetailed,
 } from "./retry.ts";

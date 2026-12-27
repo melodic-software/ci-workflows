@@ -57,7 +57,7 @@ test("assertPureVendorModule rejects dynamic import, node builtins, fetch, bare 
   );
 });
 
-test("flat layout with manifest builds pure ESM+DTS bundle, executes loadConfig, and detects tamper", async () => {
+test("flat layout with manifest builds minimal default ESM+DTS bundle, executes loadConfig, and detects tamper", async () => {
   const workDir = mkdtempSync(join(tmpdir(), "bundle-flat-test-"));
   const resolverDir = join(workDir, "vendor", "automation-config-resolver");
   try {
@@ -67,15 +67,17 @@ test("flat layout with manifest builds pure ESM+DTS bundle, executes loadConfig,
       layout: "flat",
       includeManifest: true,
       includeSchemas: false,
-      includeRetry: true,
     });
     assert.ok(contracts.modules.has("configuration/index.js"));
     assert.ok(contracts.modules.has("configuration/index.d.ts"));
     assert.ok(contracts.modules.has("kernel/index.js"));
     assert.ok(contracts.modules.has("kernel/index.d.ts"));
-    assert.ok(contracts.modules.has("runtime/retry.js"));
+    assert.equal(contracts.modules.has("runtime/retry-policy.js"), false);
+    assert.equal(contracts.modules.has("code-hosting/pr-snapshot-parser.js"), false);
+    assert.equal(contracts.modules.has("telemetry/otlp-primitives.js"), false);
     assert.ok(contracts.manifest !== null);
     assert.equal(contracts.manifest.sourceCommit, FAKE_SHA);
+    assert.deepEqual(contracts.manifest.exports, ["./config", "./types"]);
 
     syncConsumerTargets({ resolverDir }, contracts);
     const verified = checkConsumerTargets({ resolverDir }, contracts, {
@@ -110,7 +112,7 @@ test("flat layout with manifest builds pure ESM+DTS bundle, executes loadConfig,
   }
 });
 
-test("shared layout with schemas builds automation-console structure and detects schema drift", () => {
+test("shared layout with slices, manifest, and schemas builds and executes all pure slices cleanly", async () => {
   const workDir = mkdtempSync(join(tmpdir(), "bundle-shared-test-"));
   const resolverDir = join(workDir, "schemas", "automation-config-resolver");
   const schemasDir = join(workDir, "schemas", "v1");
@@ -119,23 +121,91 @@ test("shared layout with schemas builds automation-console structure and detects
       sourceRoot: DEFAULT_SOURCE_ROOT,
       sourceCommit: FAKE_SHA,
       layout: "shared",
-      includeManifest: false,
+      slices: ["retry-policy", "pr-snapshot", "telemetry-primitives"],
+      includeManifest: true,
       includeSchemas: true,
     });
     assert.ok(contracts.modules.has("shared/configuration/index.js"));
     assert.ok(contracts.modules.has("shared/configuration/validators.js"));
     assert.ok(contracts.modules.has("shared/kernel/index.js"));
+    assert.ok(contracts.modules.has("shared/runtime/retry-policy.js"));
+    assert.ok(contracts.modules.has("shared/code-hosting/pr-snapshot-parser.js"));
+    assert.ok(contracts.modules.has("shared/telemetry/sha256-pure.js"));
+    assert.ok(contracts.modules.has("shared/telemetry/trace-context.js"));
+    assert.ok(contracts.modules.has("shared/telemetry/otlp-primitives.js"));
+    assert.ok(contracts.manifest !== null);
+    assert.deepEqual(contracts.manifest.exports, [
+      "./config",
+      "./types",
+      "./code-hosting/pr-snapshot-parser",
+      "./runtime/retry-policy",
+      "./telemetry/otlp-primitives",
+      "./telemetry/sha256-pure",
+      "./telemetry/trace-context",
+    ]);
     assert.ok(contracts.schemas?.has("automation.schema.json"));
 
     syncConsumerTargets({ resolverDir, schemasDir }, contracts);
     const ok = checkConsumerTargets({ resolverDir, schemasDir }, contracts, {
-      expectManifest: false,
+      expectManifest: true,
     });
     assert.equal(ok.ok, true, ok.errors.join("\n"));
 
+    const offline = verifyManifestOnDisk(resolverDir);
+    assert.equal(offline.ok, true, offline.errors.join("\n"));
+
+    const retryMod = await import(
+      pathToFileURL(join(resolverDir, "shared", "runtime", "retry-policy.js")).href
+    );
+    assert.equal(retryMod.isRetryableHttpStatus(429), true);
+    assert.equal(retryMod.parseRetryAfterMs({ "Retry-After": "2" }), 2000);
+
+    const prMod = await import(
+      pathToFileURL(join(resolverDir, "shared", "code-hosting", "pr-snapshot-parser.js")).href
+    );
+    const pr = prMod.parseGitHubPrSnapshot({
+      number: 12,
+      headRefOid: "deadbeef1234",
+      checks: [{ name: "ci", status: "COMPLETED", conclusion: null }],
+    });
+    assert.equal(pr.checks[0]?.state, "FAILURE");
+
+    const traceMod = await import(
+      pathToFileURL(join(resolverDir, "shared", "telemetry", "trace-context.js")).href
+    );
+    const otlpMod = await import(
+      pathToFileURL(join(resolverDir, "shared", "telemetry", "otlp-primitives.js")).href
+    );
+    const ctx = traceMod.deriveTraceContext({ runId: "r-1", stage: "sync" });
+    const span = otlpMod.buildOtlpSpanRecord({
+      traceparent: ctx.traceparent,
+      spanName: "automation.sync",
+      startTimeUnixNano: "1",
+      endTimeUnixNano: "2",
+      statusCode: "OK",
+      scopeName: "automation-console",
+      serviceName: "automation-console",
+      attributes: otlpMod.buildAutomationSpanAttributes({
+        stage: "sync",
+        harness: "claude-code",
+        provider: "anthropic",
+        workType: "coding",
+        routingEnforcement: "catalog-enforced",
+        stopReason: "completed",
+        status: "pass",
+        runId: "r-1",
+        model: "claude-sonnet-4-6",
+        turnsUsed: 1,
+        durationMs: 100,
+        inputTokens: 10,
+        outputTokens: 5,
+      }),
+    });
+    assert.equal(span.resourceSpans[0]?.scopeSpans[0]?.scope.name, "automation-console");
+
     writeFileSync(join(schemasDir, "automation.schema.json"), "{}\n", "utf8");
     const drifted = checkConsumerTargets({ resolverDir, schemasDir }, contracts, {
-      expectManifest: false,
+      expectManifest: true,
     });
     assert.equal(drifted.ok, false);
     assert.ok(
@@ -159,8 +229,18 @@ test("parseSyncStepOptions rejects unknown keys, path traversal, root/git target
     /manifest must be a boolean/,
   );
   assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"out","includeRetry":"true"}'),
-    /includeRetry must be a boolean/,
+    () => parseSyncStepOptions('{"resolverDir":"out","slices":"retry-policy"}'),
+    /slices must be an array/,
+  );
+  assert.throws(
+    () => parseSyncStepOptions('{"resolverDir":"out","slices":["unknown-slice"]}'),
+    /Unknown capability slice "unknown-slice"/,
+  );
+  assert.deepEqual(
+    parseSyncStepOptions(
+      '{"resolverDir":"out","slices":["configuration","kernel","telemetry-primitives","retry-policy"]}',
+    ).slices,
+    ["retry-policy", "telemetry-primitives"],
   );
   assert.throws(
     () => parseSyncStepOptions('{"resolverDir":"out","branch":"a\\nb"}'),

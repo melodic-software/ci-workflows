@@ -25,6 +25,7 @@ export {
   type OtlpSpanEntry,
   type OtlpSpanRecord,
   parseTraceparent,
+  SECRET_LIKE_PATTERN,
   sanitizeClosedToken,
   sanitizeCredentialName,
   type TelemetryPrimitive,

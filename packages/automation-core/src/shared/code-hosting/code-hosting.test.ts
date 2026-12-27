@@ -146,6 +146,26 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(lanesVerdict?.marker.meta.outcome, "hold");
 });
 
+test("parseGitHubPrSnapshot fails closed when check status is COMPLETED with null conclusion", () => {
+  const snapshot = parseGitHubPrSnapshot({
+    number: 91,
+    headRefOid: "deadbeef9999",
+    checks: [
+      { name: "completed-null-conclusion", status: "COMPLETED", conclusion: null },
+      { name: "completed-state-only", state: "COMPLETED" },
+      { name: "completed-success", status: "COMPLETED", conclusion: "SUCCESS" },
+    ],
+  });
+  assert.deepEqual(
+    snapshot.checks.map((check) => [check.name, check.state]),
+    [
+      ["completed-null-conclusion", "FAILURE"],
+      ["completed-state-only", "FAILURE"],
+      ["completed-success", "SUCCESS"],
+    ],
+  );
+});
+
 test("verified-commit helpers parse raw diffs, enforce restricted automation.json paths, and build GraphQL inputs", () => {
   assert.equal(RESTRICTED_EXACT_PATHS.has("automation.json"), true);
   assert.match(CREATE_COMMIT_ON_BRANCH_MUTATION, /createCommitOnBranch\(input: \$input\)/);
