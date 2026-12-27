@@ -345,6 +345,18 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
     (await badScopesHandler(new Request("https://intake.workers.dev/health"))).status,
     503,
   );
+
+  const multiOwnerAppHandler = createWorkerHandler({
+    ALLOWED_REPOSITORIES: "acme/alpha,other/beta",
+    GITHUB_APP_ID: "12345",
+    GITHUB_APP_INSTALLATION_ID: "67890",
+    GITHUB_APP_PRIVATE_KEY: pem,
+    HMAC_INVITE_SECRET: secret,
+  });
+  assert.equal(
+    (await multiOwnerAppHandler(new Request("https://intake.workers.dev/health"))).status,
+    503,
+  );
 });
 
 test("templates/intake/worker.mjs default export reuses JWKS cache across requests", async () => {

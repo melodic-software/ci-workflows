@@ -6,7 +6,8 @@ import {
 
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
 const TARGET_QUALIFIED_RE = /^([A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100})#([1-9][0-9]{0,9})$/u;
-const SAFE_KEY_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+const SAFE_KEY_SEGMENT_RE = /^[A-Za-z0-9._-]{1,128}$/u;
+const MAX_ATTACHMENT_KEY_SEGMENTS = 8;
 const ALLOWED_MIME_SET: ReadonlySet<string> = new Set(FEEDBACK_ALLOWED_MIME_TYPES);
 
 export interface CompiledAllowedTargets {
@@ -164,7 +165,7 @@ export function decodeSafeAttachmentKey(rawPathTail: string): string | null {
   if (!rawPathTail || rawPathTail.startsWith("/") || rawPathTail.endsWith("/")) return null;
   if (rawPathTail.includes("\\") || hasAsciiControlChar(rawPathTail)) return null;
   const rawSegments = rawPathTail.split("/");
-  if (rawSegments.length === 0 || rawSegments.length > 6) return null;
+  if (rawSegments.length === 0 || rawSegments.length > MAX_ATTACHMENT_KEY_SEGMENTS) return null;
   const decodedSegments: string[] = [];
   for (const rawSeg of rawSegments) {
     let seg: string;

@@ -51,7 +51,12 @@ function normalizeSafePrefix(raw: string, fallback: string): string {
     .replaceAll("\\", "/")
     .replace(/^\/+|\/+$/gu, "");
   const value = cleaned || fallback;
-  if (!PREFIX_RE.test(value) || value.split("/").includes("..")) {
+  const segments = value.split("/");
+  if (
+    !PREFIX_RE.test(value) ||
+    segments.length > 4 ||
+    segments.some((seg) => seg === "." || seg === ".." || seg.length > 128)
+  ) {
     throw new Error(`Invalid attachment path prefix "${raw}"`);
   }
   return value;
@@ -64,6 +69,35 @@ function sanitizeSubmissionSegment(raw: string): string {
     .replaceAll(/-+/gu, "-")
     .replace(/^-+|-+$/gu, "");
   return (cleaned || "submission").slice(0, 48);
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+function buildValidatedAttachmentBlob(
+  bytes: Uint8Array,
+  meta: Readonly<Record<string, unknown>>,
+): StoredAttachmentBlob | null {
+  if (!isAllowedAttachmentMime(meta.mimeType)) return null;
+  if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
+  const repository = nonEmptyString(meta.repository);
+  const submitter = nonEmptyString(meta.submitter);
+  const filename = nonEmptyString(meta.filename);
+  const sha256 = nonEmptyString(meta.sha256);
+  const targetNumber =
+    typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
+      ? meta.targetNumber
+      : undefined;
+  return {
+    bytes,
+    mimeType: meta.mimeType,
+    ...(repository ? { repository } : {}),
+    ...(targetNumber === undefined ? {} : { targetNumber }),
+    ...(submitter ? { submitter } : {}),
+    ...(filename ? { filename } : {}),
+    ...(sha256 ? { sha256 } : {}),
+  };
 }
 
 export interface CloudflareKvAttachmentStoreConfig {
@@ -117,6 +151,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
         sha256: hash,
         ...(input.repository ? { repository: input.repository } : {}),
         ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
+        ...(input.submitter ? { submitter: input.submitter } : {}),
       },
     });
     return {
@@ -141,21 +176,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
     const result = await this.kv.getWithMetadata(safeKey, "arrayBuffer");
     if (!result.value) return null;
     const bytes = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
-    const meta = result.metadata ?? {};
-    if (!isAllowedAttachmentMime(meta.mimeType)) return null;
-    if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
-    return {
-      bytes,
-      mimeType: meta.mimeType,
-      ...(typeof meta.repository === "string" && meta.repository
-        ? { repository: meta.repository }
-        : {}),
-      ...(typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
-        ? { targetNumber: meta.targetNumber }
-        : {}),
-      ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
-      ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
-    };
+    return buildValidatedAttachmentBlob(bytes, result.metadata ?? {});
   }
 
   async delete(key: string): Promise<void> {
@@ -273,6 +294,7 @@ export interface LocalFileAttachmentStoreConfig {
 export class LocalFileAttachmentStore implements AttachmentStore {
   readonly name = "local-file";
   readonly get?: ((key: string) => Promise<StoredAttachmentBlob | null>) | undefined;
+  readonly delete?: ((key: string) => Promise<void>) | undefined;
   private readonly baseDir: string;
   private readonly fs: LocalFileSystemPort;
 
@@ -286,6 +308,9 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     if (typeof config.fs.readFile === "function") {
       this.get = (key: string) => this.readAttachment(key);
     }
+    if (typeof config.fs.unlink === "function") {
+      this.delete = (key: string) => this.removeAttachment(key);
+    }
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
@@ -296,15 +321,24 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     const targetDir = `${this.baseDir}/${bucket}`;
     const key = `${bucket}/${safeSub}${indexPart}-${hash.slice(0, 16)}.${input.attachment.extension}`;
     await this.fs.mkdir(targetDir);
-    await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
     const metaJson = JSON.stringify({
       mimeType: input.attachment.mimeType,
       filename: input.attachment.filename,
       sha256: hash,
       ...(input.repository ? { repository: input.repository } : {}),
       ...(typeof input.targetNumber === "number" ? { targetNumber: input.targetNumber } : {}),
+      ...(input.submitter ? { submitter: input.submitter } : {}),
     });
-    await this.fs.writeFile(`${this.baseDir}/${key}.meta.json`, textEncoder.encode(metaJson));
+    const metaPath = `${this.baseDir}/${key}.meta.json`;
+    await this.fs.writeFile(metaPath, textEncoder.encode(metaJson));
+    try {
+      await this.fs.writeFile(`${this.baseDir}/${key}`, input.attachment.bytes);
+    } catch (error) {
+      if (typeof this.fs.unlink === "function") {
+        await this.fs.unlink(metaPath).catch(() => {});
+      }
+      throw error;
+    }
     return {
       id: `${input.submissionId}:${hash.slice(0, 12)}`,
       storage: this.name,
@@ -314,6 +348,15 @@ export class LocalFileAttachmentStore implements AttachmentStore {
       sizeBytes: input.attachment.sizeBytes,
       sha256: hash,
     };
+  }
+
+  private async removeAttachment(key: string): Promise<void> {
+    const safeKey = decodeSafeAttachmentKey(key);
+    if (!safeKey || safeKey.endsWith(".meta.json") || typeof this.fs.unlink !== "function") {
+      return;
+    }
+    await this.fs.unlink(`${this.baseDir}/${safeKey}`).catch(() => {});
+    await this.fs.unlink(`${this.baseDir}/${safeKey}.meta.json`).catch(() => {});
   }
 
   private async readAttachment(key: string): Promise<StoredAttachmentBlob | null> {
@@ -330,19 +373,6 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     } catch {
       return null;
     }
-    if (!isAllowedAttachmentMime(meta.mimeType)) return null;
-    if (matchesImageMagicBytes(meta.mimeType, bytes) === null) return null;
-    return {
-      bytes,
-      mimeType: meta.mimeType,
-      ...(typeof meta.repository === "string" && meta.repository
-        ? { repository: meta.repository }
-        : {}),
-      ...(typeof meta.targetNumber === "number" && Number.isSafeInteger(meta.targetNumber)
-        ? { targetNumber: meta.targetNumber }
-        : {}),
-      ...(typeof meta.filename === "string" && meta.filename ? { filename: meta.filename } : {}),
-      ...(typeof meta.sha256 === "string" && meta.sha256 ? { sha256: meta.sha256 } : {}),
-    };
+    return buildValidatedAttachmentBlob(bytes, meta);
   }
 }

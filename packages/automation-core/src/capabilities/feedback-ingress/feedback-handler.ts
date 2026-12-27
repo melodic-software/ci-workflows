@@ -55,6 +55,7 @@ export interface FeedbackIngressHandlerConfig {
   readonly cloudflareAccess?: CloudflareAccessAuthConfig | undefined;
   readonly hmacInvite?: HmacInviteAuthConfig | undefined;
   readonly rateLimiter?: FeedbackRateLimiter | undefined;
+  readonly attachmentRateLimiter?: FeedbackRateLimiter | undefined;
   readonly onEvent?: FeedbackAuditLogger | undefined;
   readonly maxAttachmentBytes?: number | undefined;
   readonly maxRequestBodyBytes?: number | undefined;
@@ -68,6 +69,7 @@ interface HandlerDeps {
   readonly resolveSink: FeedbackSinkResolver;
   readonly attachmentBaseUrl: string | null;
   readonly rateLimiter: FeedbackRateLimiter;
+  readonly attachmentRateLimiter: FeedbackRateLimiter;
   readonly maxBodyBytes: number;
   readonly nowFn: () => number;
   readonly idFn: () => string;
@@ -120,6 +122,7 @@ async function gateAuthAndRateLimit(
   config: FeedbackIngressHandlerConfig,
   deps: HandlerDeps,
   cors: Readonly<Record<string, string>>,
+  routeClass: "intake" | "attachment",
 ): Promise<
   | { readonly ok: true; readonly identity: FeedbackIdentity; readonly nowMs: number }
   | { readonly ok: false; readonly response: Response }
@@ -133,9 +136,11 @@ async function gateAuthAndRateLimit(
       response: jsonResponse(401, { ok: false, error: auth.error || "Unauthorized" }, cors),
     };
   }
+  const limiter = routeClass === "attachment" ? deps.attachmentRateLimiter : deps.rateLimiter;
+  const keyPrefix = routeClass === "attachment" ? "attachment:" : "";
   const rateError = await checkRateLimitSafe(
-    deps.rateLimiter,
-    `${auth.identity.authMethod}:${auth.identity.subject}`,
+    limiter,
+    `${keyPrefix}${auth.identity.authMethod}:${auth.identity.subject}`,
     nowMs,
     config.onEvent,
     cors,
@@ -198,7 +203,7 @@ async function handleIntakePost(
   deps: HandlerDeps,
   cors: Readonly<Record<string, string>>,
 ): Promise<Response> {
-  const gated = await gateAuthAndRateLimit(request, config, deps, cors);
+  const gated = await gateAuthAndRateLimit(request, config, deps, cors, "intake");
   if (!gated.ok) return gated.response;
 
   const bodyCheck = await readBoundedJsonObject(request, deps.maxBodyBytes);
@@ -305,6 +310,8 @@ function buildHandlerDeps(config: FeedbackIngressHandlerConfig): HandlerDeps {
     resolveSink,
     attachmentBaseUrl: resolveAttachmentBaseUrl(config.attachmentPublicBaseUrl),
     rateLimiter: config.rateLimiter ?? createMemoryRateLimiter(),
+    attachmentRateLimiter:
+      config.attachmentRateLimiter ?? createMemoryRateLimiter({ maxRequests: 200 }),
     maxBodyBytes: config.maxRequestBodyBytes ?? defaultBodyCap,
     nowFn: config.now ?? (() => Date.now()),
     idFn: config.createId ?? defaultSubmissionId,
@@ -322,12 +329,13 @@ async function dispatchAuthorizedRoute(
     return jsonResponse(200, { ok: true, service: "melodic-intake" }, cors);
   }
   if (request.method === "GET" && url.pathname.startsWith(ATTACHMENT_ROUTE_PREFIX)) {
-    const gated = await gateAuthAndRateLimit(request, config, deps, cors);
+    const gated = await gateAuthAndRateLimit(request, config, deps, cors, "attachment");
     if (!gated.ok) return gated.response;
     return await serveAuthenticatedAttachment({
       rawKeyTail: url.pathname.slice(ATTACHMENT_ROUTE_PREFIX.length),
       identity: gated.identity,
       allowedRepos: deps.allowedRepos,
+      allowedTargets: deps.allowedTargets,
       attachmentStore: config.attachmentStore,
       onEvent: config.onEvent,
       cors,

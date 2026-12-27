@@ -196,6 +196,25 @@ function buildTokenProviderForRepo({ env, overrides, repository, fetchImpl }) {
   return isGitHubAppInstallationToken(staticToken) ? async () => staticToken : null;
 }
 
+function assertSingleOwnerForAppInstallation(env, allowedRepos) {
+  const hasAppCreds = Boolean(
+    String(env?.GITHUB_APP_ID ?? "").trim() &&
+      String(env?.GITHUB_APP_INSTALLATION_ID ?? "").trim() &&
+      String(env?.GITHUB_APP_PRIVATE_KEY ?? "").trim(),
+  );
+  if (!hasAppCreds) return;
+  const owners = new Set();
+  for (const canonicalRepo of allowedRepos.values()) {
+    const owner = canonicalRepo.split("/")[0]?.toLowerCase() ?? "";
+    if (owner) owners.add(owner);
+  }
+  if (owners.size > 1) {
+    throw new Error(
+      `ALLOWED_REPOSITORIES spans multiple owners (${[...owners].join(", ")}) for a single GITHUB_APP_INSTALLATION_ID`,
+    );
+  }
+}
+
 function buildWorkerSinksAndStorage({
   env,
   overrides,
@@ -206,6 +225,7 @@ function buildWorkerSinksAndStorage({
   const apiBaseUrl = String(env?.GITHUB_API_BASE_URL ?? "").trim() || undefined;
   const sinkMap = new Map();
   if (!overrides.sink && !overrides.resolveSink) {
+    assertSingleOwnerForAppInstallation(env, allowedRepos);
     for (const [repoKey, canonicalRepo] of allowedRepos) {
       const tokenProvider = buildTokenProviderForRepo({
         env,
@@ -292,6 +312,8 @@ export function createWorkerHandler(env, overrides = {}) {
       cloudflareAccess,
       hmacInvite,
       rateLimiter: resolveWorkerRateLimiter(env, overrides, rateLimitPerHour),
+      attachmentRateLimiter:
+        overrides.attachmentRateLimiter ?? getIsolateMemoryLimiter(rateLimitPerHour * 10),
       onEvent: overrides.onEvent ?? defaultAuditLogger,
       maxAttachmentBytes,
       maxRequestBodyBytes: computeMaxRequestBodyBytes(maxAttachmentBytes),

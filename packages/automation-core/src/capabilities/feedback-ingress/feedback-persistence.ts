@@ -140,6 +140,7 @@ async function persistDraftAttachments(
           index,
           repository: record.repository,
           targetNumber: record.targetNumber,
+          submitter: `${record.authMethod}:${record.actor}`,
         }),
       );
     }

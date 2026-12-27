@@ -144,6 +144,7 @@ export interface StoredAttachmentBlob {
   readonly mimeType: FeedbackAttachmentMimeType;
   readonly repository?: string | undefined;
   readonly targetNumber?: number | undefined;
+  readonly submitter?: string | undefined;
   readonly filename?: string | undefined;
   readonly sha256?: string | undefined;
 }
@@ -218,6 +219,7 @@ export interface AttachmentWriteInput {
   readonly index?: number | undefined;
   readonly repository?: string | undefined;
   readonly targetNumber?: number | null | undefined;
+  readonly submitter?: string | undefined;
 }
 
 export type AttachmentGetFn = (key: string) => Promise<StoredAttachmentBlob | null>;
@@ -278,4 +280,5 @@ export interface LocalFileSystemPort {
   readonly appendFile: (filePath: string, content: string) => Promise<void>;
   readonly writeFile: (filePath: string, data: Uint8Array) => Promise<void>;
   readonly readFile?: ((filePath: string) => Promise<Uint8Array | null>) | undefined;
+  readonly unlink?: ((filePath: string) => Promise<void>) | undefined;
 }
