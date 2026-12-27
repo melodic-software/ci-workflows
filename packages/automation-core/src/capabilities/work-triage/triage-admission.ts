@@ -2,6 +2,8 @@ import type { ModelLevel } from "#shared/configuration/index.ts";
 import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   extractMarkdownSectionByHeadings,
+  hasCompleteBugReproSections,
+  isNonEmptySectionText,
 } from "#shared/presentation/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
@@ -32,28 +34,11 @@ const BUG_TERMS = ["bug", "fix", "regression", "crash", "broken", "fail"];
 const DOCS_TERMS = ["docs", "readme", "documentation", "typo"];
 const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
 
-const BUG_REPRO_HEADING_GROUPS: readonly (readonly string[])[] = Object.freeze([
-  ["Steps to reproduce"],
-  ["Expected behavior"],
-  ["Actual behavior"],
-]);
-
-function isNonEmptySection(text: string): boolean {
-  const trimmed = text.trim();
-  return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
-}
-
 function isBugWorkItem(workItem: WorkItemSnapshot): boolean {
   if (workItem.issueTypeName?.trim().toLowerCase() === "bug") {
     return true;
   }
   return workItem.labels.some((label) => label.trim().toLowerCase() === "bug");
-}
-
-function hasCompleteBugReproSections(body: string): boolean {
-  return BUG_REPRO_HEADING_GROUPS.every((headings) =>
-    isNonEmptySection(extractMarkdownSectionByHeadings(body, headings)),
-  );
 }
 
 export function evaluateWorkTriageAdmission(
@@ -91,7 +76,7 @@ export function evaluateWorkTriageAdmission(
     workItem.body,
     ACCEPTANCE_CRITERIA_HEADINGS,
   );
-  const hasAcceptanceCriteria = isNonEmptySection(criteriaText);
+  const hasAcceptanceCriteria = isNonEmptySectionText(criteriaText);
   const bugIssue = isBugWorkItem(workItem);
   const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body);
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria && !hasBugRepro) {
