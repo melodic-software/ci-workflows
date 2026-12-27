@@ -25,6 +25,11 @@ mapfile -t changed_files < <(
   } | sort -u
 )
 
+npm_dependent_tests=(
+  .github/scripts/check-graphql-operations.test.cjs
+  .github/scripts/empirical-pr-pipeline.test.cjs
+)
+
 json_files=()
 script_tests=()
 for file in "${changed_files[@]}"; do
@@ -37,8 +42,17 @@ for file in "${changed_files[@]}"; do
       ;;
   esac
   if [[ "$file" == .github/scripts/*.test.cjs ]]; then
-    if [[ -d "$repo_root/node_modules" || "$file" != ".github/scripts/check-graphql-operations.test.cjs" ]]; then
+    needs_npm=false
+    for dep in "${npm_dependent_tests[@]}"; do
+      if [[ "$file" == "$dep" ]]; then
+        needs_npm=true
+        break
+      fi
+    done
+    if [[ -d "$repo_root/node_modules" || "$needs_npm" == false ]]; then
       script_tests+=("$file")
+    else
+      echo "pre-pr-check: skipped $file (node_modules absent; run 'npm ci --ignore-scripts' locally to include it)" >&2
     fi
   fi
   if [[ "$file" == *.sh || "$file" == *.bash ]]; then

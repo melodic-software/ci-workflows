@@ -131,13 +131,6 @@ jobs:
           - name: Lint composite action shell
             if: ${{ !contains(inputs.skipped, ',actionlint,') }}
             run: bash .github/scripts/composite-run-shellcheck.sh
-          - name: Run a misnamed workflow fixture in enforcing mode
-            if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-            id: bad-enforcing
-            continue-on-error: true
-            uses: $/.github/actions/check-workflow-naming
-            with:
-              root: fixtures/workflow-naming/bad
           - name: Test the runner against the real analyzer
             if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
             env:
@@ -221,6 +214,13 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+      - name: Run a misnamed workflow fixture in enforcing mode
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        id: bad-enforcing
+        continue-on-error: true
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          root: fixtures/workflow-naming/bad
       - name: Prove the misnamed workflow fixture failed
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         env:
