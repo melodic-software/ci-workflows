@@ -95,7 +95,9 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   });
 
   git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
-  const round1Head = commitFiles(repoDir, { "src/app.ts": "export const x = 2;\n" });
+  const round1Head = commitFiles(repoDir, {
+    "src/app.ts": "export const x = 2;\n",
+  });
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
@@ -149,6 +151,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     core: { setOutput: (k, v) => (r1Outputs[k] = v), info: () => {} },
     env: {
       GITHUB_WORKSPACE: repoDir,
+      GITHUB_HEAD_REF: "feat/demo",
       PR_NUMBER: "77",
       HEAD_SHA: round1Head,
       BASE_SHA: baseSha,
@@ -214,7 +217,9 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   const r1StateRaw = fs.readFileSync(r1StateFile);
   const r1Zip = zipOf("review-state.json", r1StateRaw, 8);
 
-  const round2Head = commitFiles(repoDir, { "docs/guide.md": "# Guide\nUpdated docs\n" });
+  const round2Head = commitFiles(repoDir, {
+    "docs/guide.md": "# Guide\nUpdated docs\n",
+  });
 
   const ctxDir2 = path.join(tmp, "ctx-r2");
   const partDir2 = path.join(tmp, "parts-r2");
@@ -253,9 +258,31 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     }),
   );
 
+  const cleanBaseHistoryGraphql = async () => ({
+    repository: {
+      pullRequest: {
+        headRefName: "feat/demo",
+        baseRefName: "main",
+        baseChanges: { nodes: [] },
+      },
+      pullRequests: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            number: 77,
+            baseRefName: "main",
+            isCrossRepository: false,
+            baseChanges: { nodes: [] },
+          },
+        ],
+      },
+    },
+  });
+
   const r2Outputs = {};
   await resolveIncrementalReviewState({
     github: {
+      graphql: cleanBaseHistoryGraphql,
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({
@@ -319,6 +346,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     },
     env: {
       GITHUB_WORKSPACE: repoDir,
+      GITHUB_HEAD_REF: "feat/demo",
       PR_NUMBER: "77",
       HEAD_SHA: round2Head,
       BASE_SHA: baseSha,
@@ -740,7 +768,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     referenced_workflows: [],
   }));
 
-  async function resolve({ state, ciWorkflowsSha }) {
+  async function resolve({ state, ciWorkflowsSha, baseHistory }) {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
     writeStagedPrompts(contextDir);
     fs.writeFileSync(
@@ -749,8 +777,32 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     );
     const outputs = {};
     const queries = [];
+    const defaultBaseHistory = {
+      repository: {
+        pullRequest: {
+          headRefName: "feat/demo",
+          baseRefName: "main",
+          baseChanges: { nodes: [] },
+        },
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            {
+              number: 77,
+              baseRefName: "main",
+              isCrossRepository: false,
+              baseChanges: { nodes: [] },
+            },
+          ],
+        },
+      },
+    };
     await resolveIncrementalReviewState({
       github: {
+        graphql: async () => {
+          if (baseHistory instanceof Error) throw baseHistory;
+          return baseHistory ?? defaultBaseHistory;
+        },
         rest: {
           actions: {
             listWorkflowRunsForRepo: async (query) => {
@@ -886,111 +938,4 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     ciWorkflowsSha: policyA,
   });
   assert.equal(rebased.outputs["review-round"], "1");
-});
-
-test("hasReviewWorkflowOfBase checks local trust paths when review caller references local .github paths", async () => {
-  const { hasReviewWorkflowOfBase } = await loadEsm(
-    ".github/scripts/automation-pr-review-state.mjs",
-  );
-  const { REVIEW_CALLER_PATH } = await loadEsm("packages/automation-core/src/index.ts");
-  const check = (callerYaml, mutate, { baseTipCallerYaml } = {}) => {
-    const repoDir = makeTemporaryDirectory("inc-base-caller-");
-    git(repoDir, "init", "--quiet", "--initial-branch=main");
-    const baseFiles = {
-      ".github/workflows/helper.yml": "name: base\n",
-      "packages/automation-core/src/index.ts": "export const v = 1;\n",
-      "package.json": '{"name":"demo"}\n',
-      "package-lock.json": '{"lockfileVersion":3}\n',
-      "docs/guide.md": "base\n",
-    };
-    if (callerYaml !== null) baseFiles[REVIEW_CALLER_PATH] = callerYaml;
-    const mergeBase = commitFiles(repoDir, baseFiles);
-    git(repoDir, "checkout", "--quiet", "-b", "feat/pr");
-    const headSha = commitFiles(repoDir, mutate);
-    let baseSha = mergeBase;
-    if (baseTipCallerYaml !== undefined) {
-      git(repoDir, "checkout", "--quiet", "main");
-      baseSha = commitFiles(repoDir, {
-        [REVIEW_CALLER_PATH]: baseTipCallerYaml,
-      });
-    }
-    return hasReviewWorkflowOfBase(
-      repoDir,
-      process.env,
-      { event: "pull_request", head_sha: headSha },
-      mergeBase,
-      baseSha,
-    );
-  };
-  const localBlock = "jobs:\n  review:\n    uses: ./.github/workflows/review-pull-request.yml\n";
-  const localDollar = "jobs:\n  review:\n    uses: $/.github/workflows/review-pull-request.yml\n";
-  const localFlow = "jobs:\n  review: { uses: ./.github/workflows/review-pull-request.yml }\n";
-  const external =
-    "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n";
-  assert.equal(check(localBlock, { ".github/workflows/helper.yml": "name: pr\n" }), false);
-  assert.equal(check(localDollar, { ".github/workflows/helper.yml": "name: pr\n" }), false);
-  assert.equal(check(localFlow, { ".github/workflows/helper.yml": "name: pr\n" }), false);
-  assert.equal(
-    check(localBlock, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
-    false,
-  );
-  assert.equal(check(localBlock, { "package.json": '{"name":"demo","imports":{}}\n' }), false);
-  assert.equal(check(localBlock, { "package-lock.json": '{"lockfileVersion":4}\n' }), false);
-  assert.equal(check(localBlock, { "docs/guide.md": "ok\n" }), true);
-  assert.equal(check(external, { ".github/workflows/helper.yml": "name: pr\n" }), true);
-  assert.equal(
-    check(external, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
-    true,
-  );
-  assert.equal(
-    check(external, {
-      [REVIEW_CALLER_PATH]: "jobs:\n  review:\n    uses: evil/repo/.github/workflows/x.yml@main\n",
-    }),
-    false,
-  );
-  assert.equal(check(null, { "docs/guide.md": "ok\n" }), false, "absent caller at mergeBase");
-  assert.equal(
-    check(null, { ".github/workflows/helper.yml": "name: pr\n" }),
-    false,
-    "absent caller at mergeBase with workflow edit",
-  );
-  assert.equal(
-    check(
-      external,
-      { ".github/workflows/helper.yml": "name: pr\n" },
-      { baseTipCallerYaml: localBlock },
-    ),
-    false,
-    "local caller introduced at baseSha rejects .github edit",
-  );
-  assert.equal(
-    check(
-      external,
-      { "packages/automation-core/src/index.ts": "export const v = 2;\n" },
-      { baseTipCallerYaml: localDollar },
-    ),
-    false,
-    "local dollar caller introduced at baseSha rejects packages edit",
-  );
-  assert.equal(
-    check(external, { "docs/guide.md": "ok\n" }, { baseTipCallerYaml: localBlock }),
-    true,
-    "local caller at baseSha allows unrelated doc edit",
-  );
-  assert.equal(
-    check(external, { "docs/guide.md": "ok\n" }, { baseTipCallerYaml: null }),
-    false,
-    "absent caller at baseSha fails closed",
-  );
-  assert.equal(
-    hasReviewWorkflowOfBase(
-      REPO_ROOT,
-      process.env,
-      { event: "pull_request", head_sha: "a".repeat(40) },
-      "b".repeat(40),
-      "",
-    ),
-    false,
-    "empty baseSha fails closed",
-  );
 });

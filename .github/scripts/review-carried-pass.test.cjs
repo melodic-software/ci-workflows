@@ -116,8 +116,28 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
       ],
     },
   });
+  const graphql = async () => ({
+    repository: {
+      pullRequest: {
+        headRefName: "feat/demo",
+        baseRefName: "main",
+        baseChanges: { nodes: [] },
+      },
+      pullRequests: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            number: 7,
+            baseRefName: "main",
+            isCrossRepository: false,
+            baseChanges: { nodes: [] },
+          },
+        ],
+      },
+    },
+  });
   await resolveIncrementalReviewState({
-    github: { rest: { actions, checks: { listForRef } } },
+    github: { graphql, rest: { actions, checks: { listForRef } } },
     context: {
       eventName,
       repo: { owner: "melodic-software", repo: "demo" },
@@ -129,6 +149,7 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
     },
     env: {
       GITHUB_WORKSPACE: cwd,
+      GITHUB_HEAD_REF: "feat/demo",
       GITHUB_RUN_ID: String(number),
       PR_NUMBER: "7",
       HEAD_SHA: head,
@@ -451,7 +472,10 @@ test("a review file from before this rule is no proof and no start for a follow-
   ]);
   assert.deepEqual(reviews, [FULL, FOLLOWING, FULL]);
   assert.match(
-    await refusalOfText(JSON.stringify(old), { number: old.run_id, head: old.head_sha }),
+    await refusalOfText(JSON.stringify(old), {
+      number: old.run_id,
+      head: old.head_sha,
+    }),
     /names schema_version '1'/u,
   );
 });
@@ -531,7 +555,10 @@ for (const [label, pushes, options] of [
     const reviews = await reviewPushes([{}, second, {}], pushes);
     assert.deepEqual(
       reviews,
-      [FULL, FULL, FOLLOWING].map((review, index) => ({ ...review, refusal: refusals[index] })),
+      [FULL, FULL, FOLLOWING].map((review, index) => ({
+        ...review,
+        refusal: refusals[index],
+      })),
     );
   });
 }

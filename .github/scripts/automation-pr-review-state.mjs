@@ -175,6 +175,123 @@ function ensureCommit(git, sha) {
 const isHandStarted = (run) => run.event === "workflow_dispatch";
 const LOCAL_GITHUB_REF_PATTERN = /(?:\.\/|\$\/)\.github\//u;
 const LOCAL_CALLER_TRUST_PATHS = [".github", "packages", "package.json", "package-lock.json"];
+const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      headRefName
+      baseRefName
+      baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+        nodes { __typename }
+      }
+    }
+    pullRequests(headRefName: $head, first: 100) {
+      pageInfo { hasNextPage }
+      nodes {
+        number
+        baseRefName
+        isCrossRepository
+        baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+          nodes { __typename }
+        }
+      }
+    }
+  }
+}`;
+const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      headRefName
+      baseRefName
+      baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+        nodes { __typename }
+      }
+    }
+  }
+}`;
+const SAME_BRANCH_PULLS = `query($owner: String!, $repo: String!, $head: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequests(headRefName: $head, first: 100) {
+      pageInfo { hasNextPage }
+      nodes {
+        number
+        baseRefName
+        isCrossRepository
+        baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+          nodes { __typename }
+        }
+      }
+    }
+  }
+}`;
+
+async function queryBaseHistory(github, repo, prNumber, headRef) {
+  if (headRef) {
+    const data = await github.graphql(PULL_BASE_HISTORY, {
+      owner: repo.owner,
+      repo: repo.repo,
+      number: prNumber,
+      head: headRef,
+    });
+    return {
+      pull: data?.repository?.pullRequest,
+      sameBranch: data?.repository?.pullRequests,
+    };
+  }
+  const pullData = await github.graphql(PULL_HEAD_AND_BASE, {
+    owner: repo.owner,
+    repo: repo.repo,
+    number: prNumber,
+  });
+  const pull = pullData?.repository?.pullRequest;
+  if (!pull?.headRefName) return { pull, sameBranch: null };
+  const branchData = await github.graphql(SAME_BRANCH_PULLS, {
+    owner: repo.owner,
+    repo: repo.repo,
+    head: pull.headRefName,
+  });
+  return { pull, sameBranch: branchData?.repository?.pullRequests };
+}
+
+function hasOtherBasePr(entry, baseRef) {
+  if (entry?.isCrossRepository) return false;
+  if (entry?.baseRefName !== baseRef) return true;
+  return !Array.isArray(entry?.baseChanges?.nodes) || entry.baseChanges.nodes.length > 0;
+}
+
+export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, baseRef, core }) {
+  const skip = (reason) => {
+    core?.info?.(`Skipped prior review state: ${reason}`);
+    return false;
+  };
+  if (!baseRef || !Number.isInteger(prNumber) || prNumber <= 0) {
+    return skip("pull request metadata is incomplete");
+  }
+  if (typeof github?.graphql !== "function") {
+    return skip("GraphQL client is unavailable to verify base history");
+  }
+  const { pull, sameBranch } = await queryBaseHistory(github, repo, prNumber, headRef);
+  const resolvedHeadRef = pull?.headRefName || "";
+  if (
+    !resolvedHeadRef ||
+    (headRef && resolvedHeadRef !== headRef) ||
+    pull.baseRefName !== baseRef
+  ) {
+    return skip("pull request head/base did not match live metadata");
+  }
+  if (!Array.isArray(pull.baseChanges?.nodes) || pull.baseChanges.nodes.length > 0) {
+    return skip("pull request changed its base branch");
+  }
+  if (!Array.isArray(sameBranch?.nodes) || sameBranch.pageInfo?.hasNextPage) {
+    return skip("same-branch pull request history could not be read completely");
+  }
+  const other = sameBranch.nodes.find((entry) => hasOtherBasePr(entry, baseRef));
+  if (other) {
+    return skip(
+      `#${other.number} from branch ${resolvedHeadRef} targeted or changed another base branch`,
+    );
+  }
+  return true;
+}
 
 function readReviewCallerAt(git, commit) {
   ensureCommit(git, commit);
@@ -344,21 +461,72 @@ function acceptPriorState(params) {
   return { state: null, reusable: false, reason: checked.reason };
 }
 
-async function loadVerifiedPriorState({
-  github,
-  repo,
-  repository,
-  prNumber,
-  headRef,
-  currentRunId,
-  baseRef,
-  baseSha,
-  mergeBase,
-  policyDigest,
-  cwd,
-  gitEnv,
-  core,
-}) {
+async function tryAcceptCandidateRun(run, params) {
+  const {
+    github,
+    repo,
+    repository,
+    prNumber,
+    baseRef,
+    baseSha,
+    mergeBase,
+    policyDigest,
+    cwd,
+    gitEnv,
+    core,
+  } = params;
+  if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha)) {
+    core.info?.(
+      `Ignored review run ${run.id}: its commit changes the review caller or, for a caller with local references, .github, packages or the package manifests, or could not be read`,
+    );
+    return null;
+  }
+  const [checksRes, artifactsRes] = await Promise.all([
+    github.rest.checks.listForRef({
+      ...repo,
+      ref: run.head_sha,
+      per_page: 100,
+    }),
+    github.rest.actions.listWorkflowRunArtifacts({
+      ...repo,
+      run_id: run.id,
+      per_page: 100,
+    }),
+  ]);
+  const verified = verifyPriorReviewRun({
+    repository,
+    prNumber,
+    baseRef,
+    run,
+    checkRuns: checksRes?.data?.check_runs || [],
+    artifacts: artifactsRes?.data?.artifacts || [],
+  });
+  if (!verified.valid || !verified.artifactId) return null;
+
+  const dl = await github.rest.actions.downloadArtifact({
+    ...repo,
+    artifact_id: verified.artifactId,
+    archive_format: "zip",
+  });
+  const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
+  const accepted = acceptPriorState({
+    state: parsedState,
+    repository,
+    prNumber,
+    expectedRunId: run.id,
+    expectedRunAttempt: run.run_attempt,
+    expectedHeadSha: isHandStarted(run) ? "" : run.head_sha,
+    baseRef,
+    mergeBase,
+    currentPolicyDigest: policyDigest,
+  });
+  if (accepted.state) return accepted;
+  core.info?.(`Ignored prior review state from run ${run.id}: ${accepted.reason}`);
+  return null;
+}
+
+async function loadVerifiedPriorState(params) {
+  const { github, repo, repository, prNumber, headRef, currentRunId, baseRef, core } = params;
   if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
     return null;
   }
@@ -377,54 +545,23 @@ async function loadVerifiedPriorState({
     )
     .slice(0, MAX_CANDIDATE_RUNS);
 
-  for (const run of candidates) {
-    if (!hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase, baseSha)) {
-      core.info?.(
-        `Ignored review run ${run.id}: its commit changes the review workflow or could not be read`,
-      );
-      continue;
-    }
-    const [checksRes, artifactsRes] = await Promise.all([
-      github.rest.checks.listForRef({
-        ...repo,
-        ref: run.head_sha,
-        per_page: 100,
-      }),
-      github.rest.actions.listWorkflowRunArtifacts({
-        ...repo,
-        run_id: run.id,
-        per_page: 100,
-      }),
-    ]);
-    const verified = verifyPriorReviewRun({
-      repository,
+  if (candidates.length === 0) return null;
+  if (
+    !(await hasCleanBaseHistory({
+      github,
+      repo,
       prNumber,
+      headRef,
       baseRef,
-      run,
-      checkRuns: checksRes?.data?.check_runs || [],
-      artifacts: artifactsRes?.data?.artifacts || [],
-    });
-    if (!verified.valid || !verified.artifactId) continue;
+      core,
+    }))
+  ) {
+    return null;
+  }
 
-    const dl = await github.rest.actions.downloadArtifact({
-      ...repo,
-      artifact_id: verified.artifactId,
-      archive_format: "zip",
-    });
-    const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
-    const accepted = acceptPriorState({
-      state: parsedState,
-      repository,
-      prNumber,
-      expectedRunId: run.id,
-      expectedRunAttempt: run.run_attempt,
-      expectedHeadSha: isHandStarted(run) ? "" : run.head_sha,
-      baseRef,
-      mergeBase,
-      currentPolicyDigest: policyDigest,
-    });
-    if (accepted.state) return accepted;
-    core.info?.(`Ignored prior review state from run ${run.id}: ${accepted.reason}`);
+  for (const run of candidates) {
+    const accepted = await tryAcceptCandidateRun(run, params);
+    if (accepted) return accepted;
   }
   return null;
 }
