@@ -226,3 +226,21 @@ export function isAllowedAttachmentMime(
 ): value is (typeof FEEDBACK_ALLOWED_MIME_TYPES)[number] {
   return typeof value === "string" && ALLOWED_MIME_SET.has(value);
 }
+
+export function isIdentityAuthorizedForRepo(
+  identity: FeedbackIdentity,
+  canonicalRepoLower: string,
+  allowedReposCount: number,
+): boolean {
+  if (identity.authMethod === "hmac-invite") {
+    const tokenRepo = identity.allowedRepo?.trim().toLowerCase() ?? "";
+    return Boolean(tokenRepo) && tokenRepo === canonicalRepoLower;
+  }
+  if (identity.allowedRepositories !== undefined) {
+    return identity.allowedRepositories.some((entry) => {
+      const norm = entry.trim().toLowerCase();
+      return norm === "*" || norm === canonicalRepoLower;
+    });
+  }
+  return allowedReposCount === 1;
+}

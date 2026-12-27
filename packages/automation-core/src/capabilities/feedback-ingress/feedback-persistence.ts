@@ -81,7 +81,7 @@ export async function checkRateLimitSafe(
   return null;
 }
 
-export async function rollbackAttachments(
+async function rollbackAttachments(
   store: AttachmentStore | undefined,
   stored: readonly StoredFeedbackAttachment[],
   submissionId: string,

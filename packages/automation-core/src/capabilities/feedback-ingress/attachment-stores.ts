@@ -75,6 +75,7 @@ export interface CloudflareKvAttachmentStoreConfig {
 
 export class CloudflareKvAttachmentStore implements AttachmentStore {
   readonly name = "cloudflare-kv";
+  readonly get?: ((key: string) => Promise<StoredAttachmentBlob | null>) | undefined;
   private readonly kv: KvNamespacePort;
   private readonly keyPrefix: string;
   private readonly maxBytes: number;
@@ -91,6 +92,9 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
       60,
       config.expirationTtlSeconds ?? CLOUDFLARE_KV_FREE_LIMITS.defaultTtlSeconds,
     );
+    if (typeof config.kv.getWithMetadata === "function") {
+      this.get = (key: string) => this.readAttachment(key);
+    }
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
@@ -126,7 +130,7 @@ export class CloudflareKvAttachmentStore implements AttachmentStore {
     };
   }
 
-  async get(key: string): Promise<StoredAttachmentBlob | null> {
+  private async readAttachment(key: string): Promise<StoredAttachmentBlob | null> {
     const safeKey = decodeSafeAttachmentKey(key);
     if (
       !safeKey?.startsWith(`${this.keyPrefix}/`) ||
@@ -268,6 +272,7 @@ export interface LocalFileAttachmentStoreConfig {
 
 export class LocalFileAttachmentStore implements AttachmentStore {
   readonly name = "local-file";
+  readonly get?: ((key: string) => Promise<StoredAttachmentBlob | null>) | undefined;
   private readonly baseDir: string;
   private readonly fs: LocalFileSystemPort;
 
@@ -278,6 +283,9 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     }
     this.baseDir = dir;
     this.fs = config.fs;
+    if (typeof config.fs.readFile === "function") {
+      this.get = (key: string) => this.readAttachment(key);
+    }
   }
 
   async put(input: AttachmentWriteInput): Promise<StoredFeedbackAttachment> {
@@ -308,7 +316,7 @@ export class LocalFileAttachmentStore implements AttachmentStore {
     };
   }
 
-  async get(key: string): Promise<StoredAttachmentBlob | null> {
+  private async readAttachment(key: string): Promise<StoredAttachmentBlob | null> {
     const safeKey = decodeSafeAttachmentKey(key);
     if (!safeKey || safeKey.endsWith(".meta.json") || typeof this.fs.readFile !== "function") {
       return null;

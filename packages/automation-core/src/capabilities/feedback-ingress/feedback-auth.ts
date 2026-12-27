@@ -18,6 +18,7 @@ export interface CloudflareAccessAuthConfig {
   readonly policyAud: string;
   readonly fetchImpl: FeedbackHttpFetch;
   readonly clockSkewSeconds?: number | undefined;
+  readonly subjectAllowedRepositories?: Readonly<Record<string, readonly string[]>> | undefined;
 }
 
 export interface HmacInviteAuthConfig {
@@ -129,6 +130,26 @@ function validateAccessJwtClaims(
   };
 }
 
+function resolveAccessAllowedRepositories(
+  identity: FeedbackIdentity,
+  scopes?: Readonly<Record<string, readonly string[]>>,
+): readonly string[] | undefined {
+  if (!scopes) return undefined;
+  const normalizedMap = new Map<string, readonly string[]>();
+  for (const [key, repos] of Object.entries(scopes)) {
+    const k = key.trim().toLowerCase();
+    if (k) normalizedMap.set(k, repos);
+  }
+  const emailKey = identity.email?.trim().toLowerCase() ?? "";
+  const subKey = identity.subject.trim().toLowerCase();
+  const matched =
+    (emailKey ? normalizedMap.get(emailKey) : undefined) ??
+    normalizedMap.get(subKey) ??
+    normalizedMap.get("*");
+  if (!matched) return [];
+  return matched.map((r) => r.trim().toLowerCase()).filter(Boolean);
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -181,7 +202,18 @@ export async function verifyCloudflareAccessJwt(
   if (!sigCheck.ok) {
     return { ok: false, identity: null, error: sigCheck.error };
   }
-  return claimsCheck;
+  const baseIdentity = claimsCheck.identity;
+  if (!baseIdentity) return claimsCheck;
+  const allowedRepositories = resolveAccessAllowedRepositories(
+    baseIdentity,
+    config.subjectAllowedRepositories,
+  );
+  if (allowedRepositories === undefined) return claimsCheck;
+  return {
+    ok: true,
+    identity: { ...baseIdentity, allowedRepositories },
+    error: "",
+  };
 }
 
 async function importHmacKey(secret: string, usages: readonly KeyUsage[]): Promise<CryptoKey> {

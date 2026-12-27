@@ -3,7 +3,11 @@ import type {
   FeedbackAuditLogger,
   FeedbackIdentity,
 } from "./feedback-contract.ts";
-import { decodeSafeAttachmentKey, isAllowedAttachmentMime } from "./feedback-routing.ts";
+import {
+  decodeSafeAttachmentKey,
+  isAllowedAttachmentMime,
+  isIdentityAuthorizedForRepo,
+} from "./feedback-routing.ts";
 
 const ATTACHMENT_SECURITY_HEADERS = Object.freeze({
   "content-security-policy": "default-src 'none'; sandbox",
@@ -58,17 +62,14 @@ function isAuthorizedForAttachment(
   if (!blobRepo || !allowedRepos.has(blobRepo)) {
     return { ok: false, error: "Attachment repository is not allowed" };
   }
-  if (identity.authMethod === "hmac-invite") {
-    const tokenRepo = identity.allowedRepo?.trim().toLowerCase() ?? "";
-    if (!tokenRepo || tokenRepo !== blobRepo) {
-      return { ok: false, error: "Credential is not authorized for this attachment" };
-    }
-    if (
-      identity.allowedTargetNumber !== undefined &&
-      blobTargetNumber !== identity.allowedTargetNumber
-    ) {
-      return { ok: false, error: "Credential is not authorized for this attachment target" };
-    }
+  if (!isIdentityAuthorizedForRepo(identity, blobRepo, allowedRepos.size)) {
+    return { ok: false, error: "Credential is not authorized for this attachment" };
+  }
+  if (
+    identity.allowedTargetNumber !== undefined &&
+    blobTargetNumber !== identity.allowedTargetNumber
+  ) {
+    return { ok: false, error: "Credential is not authorized for this attachment target" };
   }
   return { ok: true, error: "" };
 }

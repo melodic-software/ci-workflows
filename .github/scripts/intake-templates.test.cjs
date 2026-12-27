@@ -322,6 +322,29 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
   );
   assert.equal(okBeta.status, 201);
   assert.deepEqual(mintedBodies[1], { repositories: ["beta"], permissions: { issues: "write" } });
+
+  const badBaseUrlHandler = createWorkerHandler({
+    ALLOWED_REPOSITORIES: "acme/alpha",
+    GITHUB_INTAKE_TOKEN: "ghs_test",
+    HMAC_INVITE_SECRET: secret,
+    ATTACHMENT_PUBLIC_BASE_URL: "http://evil.example",
+  });
+  assert.equal(
+    (await badBaseUrlHandler(new Request("https://intake.workers.dev/health"))).status,
+    503,
+  );
+
+  const badScopesHandler = createWorkerHandler({
+    ALLOWED_REPOSITORIES: "acme/alpha,acme/beta",
+    GITHUB_INTAKE_TOKEN: "ghs_test",
+    CF_ACCESS_TEAM_DOMAIN: "https://team.cloudflareaccess.com",
+    CF_ACCESS_POLICY_AUD: "aud-1",
+    CF_ACCESS_REPO_SCOPES: "{not-json",
+  });
+  assert.equal(
+    (await badScopesHandler(new Request("https://intake.workers.dev/health"))).status,
+    503,
+  );
 });
 
 test("templates/intake/worker.mjs default export reuses JWKS cache across requests", async () => {
@@ -409,6 +432,20 @@ test("templates/intake/intake-overlay.js is zero-dependency, Shadow-DOM isolated
   const mod = await import(pathToFileURL(path.join(TEMPLATE_DIR, "intake-overlay.js")).href);
   assert.equal(mod.OVERLAY_ELEMENT_TAG, "intake-overlay");
   assert.equal(mod.OVERLAY_SHORTCUT_KEY, "u");
+  assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "TEXTAREA" }), true);
+  assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "DIV", isContentEditable: true }), true);
+  assert.equal(mod.shouldIgnoreShortcutTarget({ tagName: "DIV" }), false);
+  const shadowTextarea = { tagName: "TEXTAREA" };
+  const shadowEvent = {
+    target: { tagName: "INTAKE-OVERLAY" },
+    composedPath: () => [shadowTextarea, { tagName: "INTAKE-OVERLAY" }],
+  };
+  assert.equal(mod.shouldIgnoreShortcutTarget(mod.resolveEventOriginTarget(shadowEvent)), true);
+  assert.equal(
+    mod.sanitizeAttachmentFilename("Screenshot 2026-12-26 at 1.23.45 PM.png"),
+    "Screenshot-2026-12-26-at-1.23.45-PM.png",
+  );
+  assert.equal(mod.sanitizeAttachmentFilename("../../.."), "attachment.png");
   assert.equal(
     mod.buildAttachmentUrl(
       "https://intake.melodicsoftware.workers.dev/v1/intake",
@@ -434,20 +471,30 @@ test("templates/intake/intake-overlay.js is zero-dependency, Shadow-DOM isolated
     }
     return new Response(JSON.stringify({ ok: true, id: "in-1" }), { status: 201 });
   };
+  const localTransport = mod.createFeedbackTransport({
+    mode: "local",
+    endpoint: "http://127.0.0.1:8775/api/feedback",
+    authToken: "tok-local",
+    fetchImpl: fakeFetch,
+  });
   const cfTransport = mod.createFeedbackTransport({
     mode: "cloudflare",
     endpoint: "https://intake.melodicsoftware.workers.dev/v1/intake",
     authToken: "tok-1",
     fetchImpl: fakeFetch,
   });
+  await localTransport.submit(mod.buildFeedbackPayload({ category: "bug", message: "Local test" }));
   await cfTransport.submit(payload);
   const blob = await cfTransport.fetchAttachment("feedback/2026-12-27/a.png");
   assert.equal(blob.size, VALID_PNG_BYTES.length);
+  assert.equal(seen[0].init.credentials, "same-origin");
+  assert.equal(seen[0].init.headers["x-feedback-token"], "tok-local");
+  assert.equal(seen[1].init.credentials, "include");
   assert.equal(
-    seen[1].url,
+    seen[2].url,
     "https://intake.melodicsoftware.workers.dev/v1/attachments/feedback/2026-12-27/a.png",
   );
-  assert.equal(seen[1].init.headers["x-feedback-token"], "tok-1");
+  assert.equal(seen[2].init.headers["x-feedback-token"], "tok-1");
 
   for (const badEndpoint of [
     "http://evil.example/v1/intake",

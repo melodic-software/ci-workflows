@@ -166,6 +166,7 @@ export interface FeedbackIdentity {
   readonly email?: string | undefined;
   readonly scope?: string | undefined;
   readonly allowedRepo?: string | undefined;
+  readonly allowedRepositories?: readonly string[] | undefined;
   readonly allowedTargetNumber?: number | undefined;
 }
 

@@ -59,12 +59,48 @@ function parsePositiveInt(raw, fallback) {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseScopeRepoList(subject, list) {
+  if (!Array.isArray(list)) {
+    throw new Error(`CF_ACCESS_REPO_SCOPES entry "${subject}" must be an array of repositories`);
+  }
+  const entries = [];
+  for (const item of list) {
+    const val = String(item ?? "").trim();
+    if (!val) continue;
+    if (val !== "*") parseAllowedRepositories([val]);
+    entries.push(val);
+  }
+  return entries;
+}
+
+function parseAccessRepoScopes(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return undefined;
+  const parsed = JSON.parse(trimmed);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("CF_ACCESS_REPO_SCOPES must be a JSON object mapping subject to repo list");
+  }
+  const out = {};
+  for (const [subject, list] of Object.entries(parsed)) {
+    const key = subject.trim().toLowerCase();
+    if (!key) throw new Error("CF_ACCESS_REPO_SCOPES contains an empty subject key");
+    out[key] = parseScopeRepoList(subject, list);
+  }
+  return out;
+}
+
 function buildAuthConfig(env, fetchImpl, allowedRepositories) {
   const teamDomain = String(env?.CF_ACCESS_TEAM_DOMAIN ?? "").trim();
   const policyAud = String(env?.CF_ACCESS_POLICY_AUD ?? "").trim();
+  const subjectAllowedRepositories = parseAccessRepoScopes(env?.CF_ACCESS_REPO_SCOPES);
   const cloudflareAccess =
     teamDomain && policyAud && !teamDomain.includes("<") && !policyAud.includes("<")
-      ? { teamDomain, policyAud, fetchImpl }
+      ? {
+          teamDomain,
+          policyAud,
+          fetchImpl,
+          ...(subjectAllowedRepositories ? { subjectAllowedRepositories } : {}),
+        }
       : undefined;
   const hmacSecret = String(env?.HMAC_INVITE_SECRET ?? "").trim();
   const singleRepo = allowedRepositories.length === 1 ? allowedRepositories[0] : undefined;
@@ -223,12 +259,6 @@ function resolveWorkerRateLimiter(env, overrides, rateLimitPerHour) {
 export function createWorkerHandler(env, overrides = {}) {
   const allowedList = parseCsv(env?.ALLOWED_REPOSITORIES ?? env?.TARGET_REPOSITORY);
   const fetchImpl = overrides.fetchImpl ?? DEFAULT_FETCH;
-  const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl, allowedList);
-
-  if (allowedList.length === 0 || (!cloudflareAccess && !hmacInvite)) {
-    return misconfiguredHandler();
-  }
-
   const maxAttachmentBytes = parsePositiveInt(
     env?.MAX_ATTACHMENT_BYTES,
     FEEDBACK_LIMITS.defaultMaxAttachmentBytes,
@@ -238,11 +268,13 @@ export function createWorkerHandler(env, overrides = {}) {
     FEEDBACK_LIMITS.defaultRateLimitPerWindow,
   );
 
-  let storage;
-  let allowedRepos;
   try {
-    allowedRepos = parseAllowedRepositories(allowedList);
-    storage = buildWorkerSinksAndStorage({
+    const { cloudflareAccess, hmacInvite } = buildAuthConfig(env, fetchImpl, allowedList);
+    if (allowedList.length === 0 || (!cloudflareAccess && !hmacInvite)) {
+      return misconfiguredHandler();
+    }
+    const allowedRepos = parseAllowedRepositories(allowedList);
+    const storage = buildWorkerSinksAndStorage({
       env,
       overrides,
       allowedRepos,
@@ -250,6 +282,22 @@ export function createWorkerHandler(env, overrides = {}) {
       maxAttachmentBytes,
     });
     if (!storage) return misconfiguredHandler();
+    return createFeedbackIngressHandler({
+      allowedRepositories: [...allowedRepos.values()],
+      allowedOrigins: parseCsv(env?.ALLOWED_ORIGINS),
+      allowedTargets: parseCsv(env?.ALLOWED_TARGETS ?? env?.ALLOWED_TARGET_NUMBERS),
+      attachmentPublicBaseUrl: String(env?.ATTACHMENT_PUBLIC_BASE_URL ?? "").trim() || undefined,
+      resolveSink: storage.resolveSink,
+      attachmentStore: storage.attachmentStore,
+      cloudflareAccess,
+      hmacInvite,
+      rateLimiter: resolveWorkerRateLimiter(env, overrides, rateLimitPerHour),
+      onEvent: overrides.onEvent ?? defaultAuditLogger,
+      maxAttachmentBytes,
+      maxRequestBodyBytes: computeMaxRequestBodyBytes(maxAttachmentBytes),
+      now: overrides.now,
+      createId: overrides.createId,
+    });
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -260,23 +308,6 @@ export function createWorkerHandler(env, overrides = {}) {
     );
     return misconfiguredHandler();
   }
-
-  return createFeedbackIngressHandler({
-    allowedRepositories: [...allowedRepos.values()],
-    allowedOrigins: parseCsv(env?.ALLOWED_ORIGINS),
-    allowedTargets: parseCsv(env?.ALLOWED_TARGETS ?? env?.ALLOWED_TARGET_NUMBERS),
-    attachmentPublicBaseUrl: String(env?.ATTACHMENT_PUBLIC_BASE_URL ?? "").trim() || undefined,
-    resolveSink: storage.resolveSink,
-    attachmentStore: storage.attachmentStore,
-    cloudflareAccess,
-    hmacInvite,
-    rateLimiter: resolveWorkerRateLimiter(env, overrides, rateLimitPerHour),
-    onEvent: overrides.onEvent ?? defaultAuditLogger,
-    maxAttachmentBytes,
-    maxRequestBodyBytes: computeMaxRequestBodyBytes(maxAttachmentBytes),
-    now: overrides.now,
-    createId: overrides.createId,
-  });
 }
 
 export default {

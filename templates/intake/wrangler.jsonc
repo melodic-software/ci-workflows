@@ -21,6 +21,7 @@
     "ATTACHMENT_PUBLIC_BASE_URL": "",
     "CF_ACCESS_TEAM_DOMAIN": "https://<team-name>.cloudflareaccess.com",
     "CF_ACCESS_POLICY_AUD": "<REPLACE_WITH_ACCESS_POLICY_AUD>",
+    "CF_ACCESS_REPO_SCOPES": "",
     "RATE_LIMIT_PER_HOUR": "20",
     "MAX_ATTACHMENT_BYTES": "2097152"
   }

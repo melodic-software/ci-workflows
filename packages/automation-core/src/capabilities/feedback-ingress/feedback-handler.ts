@@ -30,6 +30,7 @@ import { createMemoryRateLimiter } from "./feedback-rate-limit.ts";
 import {
   type CompiledAllowedTargets,
   compileAllowedTargets,
+  isIdentityAuthorizedForRepo,
   isTargetAllowedForRepoAndIdentity,
   normalizeSafeBaseUrl,
   parseAllowedRepositories,
@@ -166,23 +167,26 @@ function authorizeRepositoryForIdentity(
       response: jsonResponse(repoCheck.status, { ok: false, error: repoCheck.error }, cors),
     };
   }
-  if (identity.authMethod === "hmac-invite") {
-    const tokenRepo = identity.allowedRepo?.trim().toLowerCase() ?? "";
-    if (!tokenRepo || tokenRepo !== repoCheck.repository.toLowerCase()) {
-      emitAudit(onEvent, {
-        kind: "repository_denied",
-        authMethod: identity.authMethod,
-        reason: `mismatch:${repoCheck.repository}`,
-      });
-      return {
-        ok: false,
-        response: jsonResponse(
-          403,
-          { ok: false, error: "Credential is not authorized for target repository" },
-          cors,
-        ),
-      };
-    }
+  if (
+    !isIdentityAuthorizedForRepo(
+      identity,
+      repoCheck.repository.toLowerCase(),
+      deps.allowedRepos.size,
+    )
+  ) {
+    emitAudit(onEvent, {
+      kind: "repository_denied",
+      authMethod: identity.authMethod,
+      reason: `mismatch:${repoCheck.repository}`,
+    });
+    return {
+      ok: false,
+      response: jsonResponse(
+        403,
+        { ok: false, error: "Credential is not authorized for target repository" },
+        cors,
+      ),
+    };
   }
   return { ok: true, repository: repoCheck.repository };
 }
@@ -254,10 +258,9 @@ async function handleIntakePost(
     redactionCount: sanitized.draft.redactionCount,
   };
   const effectiveBaseUrl =
-    deps.attachmentBaseUrl ??
-    (typeof config.attachmentStore?.get === "function"
-      ? normalizeSafeBaseUrl(requestOrigin)
-      : null);
+    typeof config.attachmentStore?.get === "function"
+      ? (deps.attachmentBaseUrl ?? normalizeSafeBaseUrl(requestOrigin))
+      : null;
   return await persistSubmissionWithRollback({
     attachmentStore: config.attachmentStore,
     resolveSink: deps.resolveSink,
