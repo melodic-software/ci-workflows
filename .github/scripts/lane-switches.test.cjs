@@ -85,11 +85,7 @@ const canRun = (condition, knownValue) => {
   const expression = body.replace(CONTEXT_PATH, (name) => placeholders.get(name));
   return assignments.some((values) => {
     const env = Object.fromEntries(paths.map((name, index) => [`p${index}`, values[name]]));
-    try {
-      return Boolean(evaluate(expression, { env }));
-    } catch {
-      return false;
-    }
+    return Boolean(evaluate(expression, { env }));
   });
 };
 
@@ -405,20 +401,58 @@ for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
       groupsOf("false", [DISPATCH, ...refused]).filter((group) => accepted.has(group)),
       [],
     );
+    const resolveJob = workflow.jobs["resolve-unblock"];
+    if (resolveJob?.concurrency?.group) {
+      const jobGroupsOf = (proceed, runs) =>
+        runs.flatMap((trigger) =>
+          [1, 2].map((id) =>
+            evaluateTemplate(resolveJob.concurrency.group, {
+              ...contextsOf(proceed, trigger, id),
+              needs: { "resolve-pr": { outputs: { "pr-number": "" } } },
+            }),
+          ),
+        );
+      const jobAccepted = new Set([
+        ...jobGroupsOf("true", [DISPATCH]),
+        ...jobGroupsOf("false", automatic),
+      ]);
+      assert.deepEqual([...jobAccepted], ["pull-request-unblocking-pr-7"]);
+      assert.deepEqual(
+        jobGroupsOf("false", [DISPATCH, ...refused]).filter((group) => jobAccepted.has(group)),
+        [],
+      );
+    }
   });
 }
 
-test("each caller in this repository passes the verdict of verify-trigger", () => {
-  const calls = Object.entries(parseAll(SOURCES)).flatMap(([file, { jobs }]) =>
+const verifyTriggerCallerProblems = (sources) =>
+  Object.entries(parseAll(sources)).flatMap(([file, { jobs }]) =>
     Object.values(jobs)
       .filter((job) => Object.hasOwn(TRIGGERS, calledFile(job)))
-      .map((job) => [file, job]),
+      .filter(
+        (job) =>
+          job.with?.["verify-proceed"] !==
+          `\${{ needs.verify-trigger.outputs.proceed || 'false' }}`,
+      )
+      .map(() => file),
   );
-  for (const [file, job] of calls) {
-    assert.equal(
-      job.with["verify-proceed"],
-      `\${{ needs.verify-trigger.outputs.proceed || 'false' }}`,
-      file,
-    );
-  }
+
+test("each caller in this repository passes the verdict of verify-trigger", () => {
+  assert.deepEqual(verifyTriggerCallerProblems(SOURCES), []);
+  const caller = (verifyProceed) =>
+    [
+      "on: workflow_dispatch",
+      "jobs:",
+      "  call:",
+      "    uses: $/.github/workflows/unblock-pull-request.yml",
+      "    with:",
+      `      verify-proceed: "${verifyProceed}"`,
+    ].join("\n");
+  assert.deepEqual(
+    verifyTriggerCallerProblems({
+      "good.yml": caller(`\${{ needs.verify-trigger.outputs.proceed || 'false' }}`),
+    }),
+    [],
+  );
+  assert.deepEqual(verifyTriggerCallerProblems({ "bad.yml": caller("true") }), ["bad.yml"]);
 });

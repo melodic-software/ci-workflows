@@ -699,7 +699,34 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   );
 
   const coalesced = `\${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}`;
-  assert.equal(job.concurrency.group, `pull-request-unblocking-pr-${coalesced}`);
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_run", prNumber: "42" }),
+      github: { ...context().github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_dispatch", prNumber: "42", proceed: "true" }),
+      github: { ...context({ eventName: "workflow_dispatch" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "workflow_dispatch", prNumber: "42", proceed: "false" }),
+      github: { ...context({ eventName: "workflow_dispatch" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42-refused-99",
+  );
+  assert.equal(
+    evaluateTemplate(job.concurrency.group, {
+      ...context({ eventName: "schedule", prNumber: "42", proceed: "false" }),
+      github: { ...context({ eventName: "schedule" }).github, run_id: 99 },
+    }),
+    "pull-request-unblocking-pr-42-refused-99",
+  );
   assert.equal(gateStep.env.PR_NUMBER, coalesced);
   assert.equal(job.outputs["pr-number"], `\${{ steps.gate.outputs.pr-number }}`);
   assert.equal(job.outputs["entity-id"], `\${{ steps.gate.outputs.pr-number }}`);
