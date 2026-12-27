@@ -12,7 +12,6 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const MAX_WORKFLOW_BYTES = 400_000;
 const MAX_SCRIPT_LINES = 400;
-const MAX_LEGACY_SCRIPT_LINES = 1000;
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const SCRIPT_ROOTS = [
@@ -24,51 +23,51 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "fixtures", "standards-engine
 const TEST_OR_HARNESS_RE =
   /(?:\.(?:test|spec)\.[a-z0-9]+|(?:^|-)test-helpers\.sh|-(?:harness|fixtures)\.[cm]?[jt]s)$/iu;
 
-const LEGACY_OVERSIZED_SCRIPT_FILES = new Set([
-  ".github/actions/_review-verdict/verdict-schema.mjs",
-  ".github/actions/_review-verdict/verify-verdict.mjs",
-  ".github/actions/automerge-dependabot/fleet.cjs",
-  ".github/actions/automerge-dependabot/gate.cjs",
-  ".github/actions/automerge-dependabot/queue.cjs",
-  ".github/actions/check-graphql-operations/check.cjs",
-  ".github/actions/check-static-analysis/run.mjs",
-  ".github/actions/check-static-analysis/tools/knip.mjs",
-  ".github/actions/check-static-analysis/tools/package-deps.mjs",
-  ".github/actions/check-static-analysis/tools/ruff.mjs",
-  ".github/actions/check-trusted-trigger/check-trusted-trigger.mjs",
-  ".github/actions/collect-review-standards/collect.mjs",
-  ".github/actions/collect-unblock-context/collect.cjs",
-  ".github/actions/delete-stale-branches/cleanup.mjs",
-  ".github/actions/pr-require-checks/check-queue-holds/check.mjs",
-  ".github/actions/publish-stage-telemetry/stage-payload.mjs",
-  ".github/actions/publish-sync-pr/publish-pr.cjs",
-  ".github/actions/publish-work-result/publish.mjs",
-  ".github/actions/reconcile-ci-budget-failover/policy.ts",
-  ".github/actions/reconcile-ci-budget-failover/repository-routing.ts",
-  ".github/actions/reconcile-ci-budget-failover/state-machine.ts",
-  ".github/actions/repin-actions-lock/official-tags.cjs",
-  ".github/actions/repin-actions-lock/relock.sh",
-  ".github/actions/report-lane-outcome/classify.cjs",
-  ".github/actions/request-lane-token/mint.sh",
-  ".github/actions/resolve-codeql-scan/resolve.mjs",
-  ".github/actions/resolve-pr-review-trigger/resolve.mjs",
-  ".github/actions/resolve-zizmor-config/merge-config.mjs",
-  ".github/actions/run-ad-hoc-agent-ops/prepare.mjs",
-  ".github/actions/run-ad-hoc-agent-ops/publish.mjs",
-  ".github/actions/run-automation-core/install-check-tools.sh",
-  ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs",
-  ".github/actions/setup-api-budget/rate-guard.mjs",
-  ".github/scripts/automation-admission-ops.mjs",
-  ".github/scripts/automation-pr-review-ops.mjs",
-  ".github/scripts/automation-pr-review-state.mjs",
-  ".github/scripts/automation-red-main-ops.mjs",
-  ".github/scripts/automation-work-ops.mjs",
-  ".github/scripts/automation-work-queue.mjs",
-  ".github/scripts/automation-work-triage-ops.mjs",
-  ".github/scripts/caller-breaks.cjs",
-  ".github/scripts/check-private-callers.cjs",
-  ".github/scripts/partitioned-leg-ops.mjs",
-]);
+const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
+  ".github/actions/_review-verdict/verdict-schema.mjs": 456,
+  ".github/actions/_review-verdict/verify-verdict.mjs": 905,
+  ".github/actions/automerge-dependabot/fleet.cjs": 571,
+  ".github/actions/automerge-dependabot/gate.cjs": 883,
+  ".github/actions/automerge-dependabot/queue.cjs": 423,
+  ".github/actions/check-graphql-operations/check.cjs": 679,
+  ".github/actions/check-static-analysis/run.mjs": 545,
+  ".github/actions/check-static-analysis/tools/knip.mjs": 613,
+  ".github/actions/check-static-analysis/tools/package-deps.mjs": 413,
+  ".github/actions/check-static-analysis/tools/ruff.mjs": 405,
+  ".github/actions/check-trusted-trigger/check-trusted-trigger.mjs": 467,
+  ".github/actions/collect-review-standards/collect.mjs": 410,
+  ".github/actions/collect-unblock-context/collect.cjs": 756,
+  ".github/actions/delete-stale-branches/cleanup.mjs": 447,
+  ".github/actions/pr-require-checks/check-queue-holds/check.mjs": 463,
+  ".github/actions/publish-stage-telemetry/stage-payload.mjs": 422,
+  ".github/actions/publish-sync-pr/publish-pr.cjs": 674,
+  ".github/actions/publish-work-result/publish.mjs": 408,
+  ".github/actions/reconcile-ci-budget-failover/policy.ts": 600,
+  ".github/actions/reconcile-ci-budget-failover/repository-routing.ts": 483,
+  ".github/actions/reconcile-ci-budget-failover/state-machine.ts": 536,
+  ".github/actions/repin-actions-lock/official-tags.cjs": 560,
+  ".github/actions/repin-actions-lock/relock.sh": 515,
+  ".github/actions/report-lane-outcome/classify.cjs": 484,
+  ".github/actions/request-lane-token/mint.sh": 406,
+  ".github/actions/resolve-codeql-scan/resolve.mjs": 836,
+  ".github/actions/resolve-pr-review-trigger/resolve.mjs": 440,
+  ".github/actions/resolve-zizmor-config/merge-config.mjs": 585,
+  ".github/actions/run-ad-hoc-agent-ops/prepare.mjs": 480,
+  ".github/actions/run-ad-hoc-agent-ops/publish.mjs": 515,
+  ".github/actions/run-automation-core/install-check-tools.sh": 405,
+  ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs": 469,
+  ".github/actions/setup-api-budget/rate-guard.mjs": 654,
+  ".github/scripts/automation-admission-ops.mjs": 522,
+  ".github/scripts/automation-pr-review-ops.mjs": 918,
+  ".github/scripts/automation-pr-review-state.mjs": 975,
+  ".github/scripts/automation-red-main-ops.mjs": 752,
+  ".github/scripts/automation-work-ops.mjs": 489,
+  ".github/scripts/automation-work-queue.mjs": 949,
+  ".github/scripts/automation-work-triage-ops.mjs": 497,
+  ".github/scripts/caller-breaks.cjs": 571,
+  ".github/scripts/check-private-callers.cjs": 675,
+  ".github/scripts/partitioned-leg-ops.mjs": 438,
+});
 
 function checkWorkflowSizes(dir, maxBytes = MAX_WORKFLOW_BYTES) {
   const entries = fs
@@ -119,15 +118,14 @@ function checkScriptLineCounts({
   repoRoot,
   roots,
   maxLines = MAX_SCRIPT_LINES,
-  maxLegacyLines = MAX_LEGACY_SCRIPT_LINES,
-  legacyAllowlist = LEGACY_OVERSIZED_SCRIPT_FILES,
+  legacyLineLimits = LEGACY_SCRIPT_LINE_LIMITS,
 }) {
   const files = collectProductionScripts(roots);
   const violations = [];
   for (const fullPath of files) {
     const rel = path.relative(repoRoot, fullPath).replace(/\\/gu, "/");
     const lines = countLines(fullPath);
-    const limit = legacyAllowlist.has(rel) ? maxLegacyLines : maxLines;
+    const limit = Object.hasOwn(legacyLineLimits, rel) ? legacyLineLimits[rel] : maxLines;
     if (lines > limit) {
       violations.push({ rel, lines, limit });
     }
@@ -180,29 +178,28 @@ test("every production script under .github/actions and .github/scripts respects
   );
 });
 
-test("checkScriptLineCounts enforces default 400-line and legacy 1000-line ceilings", () => {
+test("checkScriptLineCounts enforces default 400-line and per-file legacy ratchet ceilings", () => {
   const dir = makeTemporaryDirectory("script-line-ratchet-");
   const scriptsDir = path.join(dir, ".github", "scripts");
   fs.mkdirSync(scriptsDir, { recursive: true });
   fs.writeFileSync(path.join(scriptsDir, "at-limit.mjs"), `${"a\n".repeat(10)}`);
   fs.writeFileSync(path.join(scriptsDir, "over-limit.mjs"), `${"a\n".repeat(11)}`);
-  fs.writeFileSync(path.join(scriptsDir, "legacy-ok.mjs"), `${"a\n".repeat(20)}`);
-  fs.writeFileSync(path.join(scriptsDir, "legacy-too-big.mjs"), `${"a\n".repeat(21)}`);
+  fs.writeFileSync(path.join(scriptsDir, "legacy-ok.mjs"), `${"a\n".repeat(15)}`);
+  fs.writeFileSync(path.join(scriptsDir, "legacy-grew.mjs"), `${"a\n".repeat(16)}`);
   fs.writeFileSync(path.join(scriptsDir, "ignored.test.mjs"), `${"a\n".repeat(50)}`);
 
   const { count, violations } = checkScriptLineCounts({
     repoRoot: dir,
     roots: [scriptsDir],
     maxLines: 10,
-    maxLegacyLines: 20,
-    legacyAllowlist: new Set([
-      ".github/scripts/legacy-ok.mjs",
-      ".github/scripts/legacy-too-big.mjs",
-    ]),
+    legacyLineLimits: {
+      ".github/scripts/legacy-ok.mjs": 15,
+      ".github/scripts/legacy-grew.mjs": 15,
+    },
   });
   assert.equal(count, 4);
   assert.deepEqual(violations, [
-    { rel: ".github/scripts/legacy-too-big.mjs", lines: 21, limit: 20 },
+    { rel: ".github/scripts/legacy-grew.mjs", lines: 16, limit: 15 },
     { rel: ".github/scripts/over-limit.mjs", lines: 11, limit: 10 },
   ]);
 });
