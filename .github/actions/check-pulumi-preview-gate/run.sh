@@ -2,6 +2,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# shellcheck source=../_shared/workflow-command.sh
+# shellcheck disable=SC1091 # false-positive: sibling shared helper resolved via BASH_SOURCE at runtime
+source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
+
 : "${PREVIEW_FILE:?PREVIEW_FILE is required}"
 
 mode="${MODE:-up}"
@@ -62,11 +66,16 @@ write_output() {
 
 block() {
   local reason="$1" guidance="$2" table="${3:-}" count="${4:-0}"
-  local next_text
+  local next_text table_file
   next_text="$(format_guidance "${guidance}")"
   write_output "false" "${count}"
-  echo "::error title=Deploy blocked::${reason} ${next_text}."
-  [[ -z "${table}" ]] || printf '%s\n' "${table}"
+  printf '::error title=Deploy blocked::%s\n' "$(escape_data "${reason} ${next_text}.")"
+  if [[ -n "${table}" ]]; then
+    table_file="$(mktemp)"
+    printf '%s\n' "${table}" >"${table_file}"
+    print_without_commands "${table_file}"
+    rm -f "${table_file}"
+  fi
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     {
       echo '## Deploy blocked'
@@ -122,8 +131,9 @@ if ((summary_destructive_count > destructive_count)); then
 fi
 
 blocking="$(jq -r --argjson allowed "${allowed}" '
+  def cell: tostring | gsub("[\\r\\n]+"; " ") | gsub("\\|"; "\\|");
   [.steps[] | select((type != "object") or ((.op | type) != "string") or ((.op | IN($allowed[])) | not))]
-  | .[] | "| \(if type == "object" then (.op // "missing" | tostring) else "malformed step" end) | \(if type == "object" then (.urn // "unknown") else "unknown" end) |"
+  | .[] | "| \(if type == "object" then ((.op // "missing") | cell) else "malformed step" end) | \(if type == "object" then ((.urn // "unknown") | cell) else "unknown" end) |"
 ' "${PREVIEW_FILE}")" || block 'The preview steps could not be read.' \
   "Regenerate the preview output and retry" "" "${destructive_count}"
 
@@ -154,7 +164,8 @@ if ! jq -e '(.changeSummary // {} | type) == "object"' "${PREVIEW_FILE}" >/dev/n
 fi
 
 summary="$(jq -r --argjson allowed "${allowed}" '
-  (.changeSummary // {}) | to_entries[] | select((.key | IN($allowed[])) | not) | select(.value != 0) | "| \(.key) (\(.value)) | changeSummary |"
+  def cell: tostring | gsub("[\\r\\n]+"; " ") | gsub("\\|"; "\\|");
+  (.changeSummary // {}) | to_entries[] | select((.key | IN($allowed[])) | not) | select(.value != 0) | "| \(.key | cell) (\(.value | cell)) | changeSummary |"
 ' "${PREVIEW_FILE}")" || block 'The preview change summary could not be read.' \
   "Regenerate the preview output and retry" "" "${destructive_count}"
 

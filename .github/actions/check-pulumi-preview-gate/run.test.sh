@@ -136,4 +136,19 @@ out10="${tmp}/out10"
 sum10="${tmp}/sum10"
 expect_block "case10" "${tmp}/array-op.json" "${out10}" "${sum10}" MODE=no-changes
 
+echo "case: URN containing newline and workflow command is sanitized and wrapped in stop-commands"
+cat >"${tmp}/inject.json" <<'EOF'
+{"steps":[{"op":"delete","urn":"urn:a\n::error::spoofed|cell"}],"changeSummary":{"delete":1}}
+EOF
+out11="${tmp}/out11"
+sum11="${tmp}/sum11"
+rc11=0
+stdout11="$(env "PREVIEW_FILE=${tmp}/inject.json" "GITHUB_OUTPUT=${out11}" "GITHUB_STEP_SUMMARY=${sum11}" MODE=up bash "${script}" 2>&1)" || rc11=$?
+[[ "${rc11}" -ne 0 ]] || {
+  echo "FAIL (case11): expected inject preview to block" >&2
+  exit 1
+}
+assert_contains "${stdout11}" "::stop-commands::" "case11 stop-commands"
+assert_contains "$(cat "${sum11}")" 'urn:a ::error::spoofed\|cell' "case11 sanitized cell"
+
 echo "check-pulumi-preview-gate: all tests passed"

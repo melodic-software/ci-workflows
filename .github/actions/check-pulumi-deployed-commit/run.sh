@@ -2,6 +2,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# shellcheck source=../_shared/workflow-command.sh
+# shellcheck disable=SC1091 # false-positive: sibling shared helper resolved via BASH_SOURCE at runtime
+source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
+
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 : "${DEPLOY_STEP_NAME:?DEPLOY_STEP_NAME is required}"
@@ -82,12 +86,15 @@ fi
 
 write_outputs() {
   local live_sha="$1" head_sha="$2" failed_val="$3" overdue_val="$4" pending_val="$5" archive_val="$6" body_text="$7"
-  local delim
+  local delim body_file
   delim="DEPLOYED_COMMIT_BODY_$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')"
   if [[ "${write_summary}" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf '## %s\n\n%s\n\n' "${summary_heading}" "${body_text}" >>"${GITHUB_STEP_SUMMARY}"
   fi
-  echo "${body_text}"
+  body_file="$(mktemp)"
+  printf '%s\n' "${body_text}" >"${body_file}"
+  print_without_commands "${body_file}"
+  rm -f "${body_file}"
   {
     printf 'live-commit=%s\n' "${live_sha}"
     printf 'head-commit=%s\n' "${head_sha}"
@@ -133,7 +140,7 @@ if [[ -z "${live}" ]]; then
   unknown_msg="None of the last ${per_page} ${run_status} \`${workflow}\` runs completed \`${DEPLOY_STEP_NAME}\` from a commit of ${branch}, so the live commit is unknown."
   unknown_msg="$(append_remedy "${unknown_msg}")"
   if [[ "${fail_on_unknown}" == true ]]; then
-    echo "::error::${unknown_msg}"
+    printf '::error::%s\n' "$(escape_data "${unknown_msg}")"
     exit 1
   fi
   write_outputs "" "${head_sha}" "true" "false" "0" "" "${unknown_msg}"
@@ -163,11 +170,11 @@ case "${differs}" in
     ;;
 esac
 
-pending_count="$(git rev-list --count "${live}..${head_sha}" -- "${deployable[@]}")"
+pending_count="$(git rev-list --count --first-parent "${live}..${head_sha}" -- "${deployable[@]}")"
 overdue="false"
 waited=""
 if ((overdue_hours > 0)); then
-  oldest="$(git log --format='%ct' "${live}..${head_sha}" -- "${deployable[@]}" | sort -n | sed -n 1p)"
+  oldest="$(git log --first-parent --format='%ct' "${live}..${head_sha}" -- "${deployable[@]}" | sort -n | sed -n 1p)"
   if [[ -n "${oldest}" ]]; then
     now_epoch="${NOW_EPOCH:-$(date +%s)}"
     waited=$(((now_epoch - oldest) / 3600))
@@ -175,14 +182,14 @@ if ((overdue_hours > 0)); then
       overdue="true"
     fi
   fi
-  commits="$(git log -n 50 --format='%h %cI %s' "${live}..${head_sha}" -- "${deployable[@]}")"
+  commits="$(git log --first-parent -n 50 --format='%h %cI %s' "${live}..${head_sha}" -- "${deployable[@]}")"
   if [[ -n "${waited}" ]]; then
     header="Not deployed yet: the last deploy was ${live} (${branch} is at ${head_sha}), and these merged commits wait for a deploy, the oldest for ${waited} hours:"
   else
     header="Not deployed yet: the last deploy was ${live} (${branch} is at ${head_sha}), and merged commits wait for a deploy:"
   fi
 else
-  commits="$(git log -n 50 --format='%h %s' "${live}..${head_sha}" -- "${deployable[@]}")"
+  commits="$(git log --first-parent -n 50 --format='%h %s' "${live}..${head_sha}" -- "${deployable[@]}")"
   header="The last successful deploy published ${live}. \`${branch}\` is at ${head_sha}, and these merged commits change deployable code that is not live:"
 fi
 

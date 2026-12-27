@@ -253,6 +253,17 @@ rc7=0
   exit 1
 }
 
+echo "case: commit subject with workflow command markers is wrapped in stop-commands"
+c4="$(commit_file src/app.cs 'v3' 'fix ##[error]spoofed command' 1700020000)"
+out8="${tmp}/out8"
+sum8="${tmp}/sum8"
+stdout8="$(run_case "${out8}" "${sum8}" \
+  "FAKE_RUNS_JSON=${runs_json}" \
+  "DEPLOY_STEP_NAME=Publish stack" \
+  "DEPLOYABLE_PATHS=src")"
+assert_contains "${stdout8}" "::stop-commands::" "case8 stop-commands"
+[[ -n "${c4}" ]]
+
 [[ -n "${c1}" ]]
 
 echo "check-pulumi-deployed-commit: all tests passed"
