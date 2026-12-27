@@ -57,7 +57,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     harness,
     overridden,
     stageExec,
-    defaultTier: defaults?.profile?.capabilityTier ?? "balanced",
+    defaultLevel: defaults?.profile?.capabilityTier ?? "balanced",
     payload,
   });
   const runtime = resolveStageRuntimeSettings({

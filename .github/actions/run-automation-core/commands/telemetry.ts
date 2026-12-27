@@ -17,13 +17,13 @@ import {
 } from "#automation-core/telemetry";
 import {
   asWorkItemId,
-  CAPABILITY_TIERS,
-  type CapabilityTier,
   EFFORT_LEVELS,
   FAILURE_CLASSES,
   type FailureClass,
   inferWorkTypeForStage,
   type LifecycleEventStatus,
+  MODEL_LEVELS,
+  type ModelLevel,
   ROUTING_ENFORCEMENTS,
   STOP_REASONS,
   type StopReason,
@@ -100,9 +100,9 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
     explicitHarness: stringField(payload.harness),
   });
   const workType = inferWorkTypeForStage(capability || stage, stringField(payload.workType));
-  const capabilityTier: CapabilityTier = sanitizeClosedToken(
-    payload.capabilityTier,
-    CAPABILITY_TIERS,
+  const modelLevel: ModelLevel = sanitizeClosedToken(
+    payload.modelLevel ?? payload.capabilityTier,
+    MODEL_LEVELS,
     "balanced",
   );
   const routingEnforcement = sanitizeClosedToken(
@@ -131,7 +131,7 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
     harness,
     provider: providerId,
     workType,
-    capabilityTier,
+    modelLevel,
     routingEnforcement,
     stopReason,
     status: toKpiStatus(taskResult),

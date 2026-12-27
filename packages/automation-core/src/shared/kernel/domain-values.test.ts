@@ -19,10 +19,9 @@ import {
   CANONICAL_TOOL_PERMISSIONS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
-  CAPABILITY_TIERS,
   CONFIGURATION_SWITCHES,
   COST_SOURCES,
-  DEFAULT_CAPABILITY_TIER,
+  DEFAULT_MODEL_LEVEL,
   EFFORT_LEVELS,
   FAILURE_CLASSES,
   HARNESS_IDS,
@@ -33,6 +32,7 @@ import {
   MAX_ALLOWED_PREFETCH_HOSTS,
   MAX_PREFETCH_HOST_LENGTH,
   MIN_PREFETCH_HOST_LENGTH,
+  MODEL_LEVELS,
   REMEDIATION_KINDS,
   ROUTING_ENFORCEMENTS,
   SECRET_PROVIDERS,
@@ -67,14 +67,14 @@ test("CAPABILITY_METADATA covers all 17 capabilities without any fast-tier stage
     "branch-push",
     "pull-request-write",
   ]);
-  assert.equal(DEFAULT_CAPABILITY_TIER, "balanced");
+  assert.equal(DEFAULT_MODEL_LEVEL, "balanced");
   assert.deepEqual(AUTONOMY_TIERS, [1, 2, 3]);
   assert.deepEqual(CANONICAL_TOOL_PERMISSIONS, ["read", "search", "edit", "write", "shell", "web"]);
 
   for (const id of CAPABILITY_IDS) {
     const meta = CAPABILITY_METADATA[id];
     assert.equal(meta.id, id);
-    assert.notEqual(meta.defaultCapabilityTier, "fast");
+    assert.notEqual(meta.defaultModelLevel, "fast");
     assert.ok(meta.allowedEffects.length > 0);
   }
 
@@ -98,7 +98,7 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   const manifestProps = promptManifestSchema.properties as JsonObject;
 
   assert.deepEqual((automationDefs.harnessId as JsonObject).enum, HARNESS_IDS);
-  assert.deepEqual((automationDefs.capabilityTier as JsonObject).enum, CAPABILITY_TIERS);
+  assert.deepEqual((automationDefs.capabilityTier as JsonObject).enum, MODEL_LEVELS);
   assert.deepEqual((automationDefs.effort as JsonObject).enum, EFFORT_ESCALATION);
   assert.deepEqual((automationDefs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);

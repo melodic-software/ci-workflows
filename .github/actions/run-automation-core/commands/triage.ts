@@ -171,8 +171,8 @@ function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResul
       }),
       "deterministic-feature": String(deterministicFeature),
       "preclassify-reason": hasFeatureType
-        ? `native-issue-type=Feature, workType=${pre.workType}, tier=${pre.recommendedTier}`
-        : `workType=${pre.workType}, tier=${pre.recommendedTier}`,
+        ? `native-issue-type=Feature, workType=${pre.workType}, level=${pre.recommendedLevel}`
+        : `workType=${pre.workType}, level=${pre.recommendedLevel}`,
       "trusted-org-author": String(trusted),
       "trusted-actor-reason": trusted ? "trusted" : "untrusted",
     },

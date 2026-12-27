@@ -89,7 +89,6 @@ export {
   WEB_FLOW_USER_LOGIN,
 } from "./shared/code-hosting/index.ts";
 export {
-  CAPABILITY_TIER_RANK,
   CONFIG_DISCOVERY_PATHS,
   CONFIGURATION_SWITCH_NAMES,
   type ConfigLoadResult,
@@ -108,12 +107,13 @@ export {
   type LoadConfigInput,
   loadConfig,
   loadConfigStrict,
+  MODEL_LEVEL_RANK,
   PROVIDER_CREDENTIAL_ENV,
   parseAutomationConfig,
   type Rejection,
   resolveEffectiveSwitches,
+  resolveModelLevelForAdapter,
   resolveSemanticClassifierConfig,
-  resolveTierForAdapter,
 } from "./shared/configuration/index.ts";
 export * from "./shared/kernel/index.ts";
 export * from "./shared/presentation/index.ts";

@@ -1,5 +1,4 @@
 import type {
-  CapabilityTier,
   CommandLifecycleState,
   CostSource,
   EffortLevel,
@@ -7,6 +6,7 @@ import type {
   HandoffReason,
   HarnessId,
   LifecycleEventType,
+  ModelLevel,
   ProviderId,
   RemediationKind,
   RoutingEnforcement,
@@ -53,7 +53,7 @@ export interface AgentExecutionCost {
 
 export interface AgentExecutionRouting {
   readonly workType: WorkType;
-  readonly capabilityTier: CapabilityTier;
+  readonly capabilityTier: ModelLevel;
   readonly effort?: EffortLevel | undefined;
   readonly enforcement: RoutingEnforcement;
   readonly catalogSha?: string | undefined;
@@ -153,7 +153,7 @@ export interface AutomationSpanAttributeInput {
   readonly harness: HarnessId;
   readonly provider: ProviderId | string;
   readonly workType: WorkType;
-  readonly capabilityTier: CapabilityTier;
+  readonly modelLevel: ModelLevel;
   readonly routingEnforcement: RoutingEnforcement;
   readonly stopReason: StopReason;
   readonly status: AgentExecutionResult["status"];

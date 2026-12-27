@@ -15,9 +15,9 @@ import type {
 import type {
   AllowedEffect,
   AuthMode,
-  CapabilityTier,
   EffortLevel,
   HarnessId,
+  ModelLevel,
   ProviderId,
   SecretProvider,
   WorkType,
@@ -195,7 +195,7 @@ export interface ConventionsConfig {
 
 export interface StageProfileConfig {
   readonly workType?: WorkType | undefined;
-  readonly capabilityTier?: CapabilityTier | undefined;
+  readonly capabilityTier?: ModelLevel | undefined;
   readonly workload?: string | undefined;
 }
 

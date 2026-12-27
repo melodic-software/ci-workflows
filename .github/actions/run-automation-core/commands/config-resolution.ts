@@ -1,7 +1,10 @@
 import process from "node:process";
 
 import { getProviderMetadata, type ProviderMetadata } from "#automation-core/agent-execution";
-import { DEFAULT_STAGE_INCREMENTAL_CONFIG, resolveTierForAdapter } from "#automation-core/config";
+import {
+  DEFAULT_STAGE_INCREMENTAL_CONFIG,
+  resolveModelLevelForAdapter,
+} from "#automation-core/config";
 import {
   EFFORT_LEVELS,
   type HarnessId,
@@ -98,11 +101,11 @@ export function resolveStageModel(params: {
   readonly harness: HarnessId;
   readonly overridden: boolean;
   readonly stageExec: StageExecutionConfig | undefined;
-  readonly defaultTier: keyof typeof MODEL_BY_LEVEL;
+  readonly defaultLevel: keyof typeof MODEL_BY_LEVEL;
   readonly payload: Readonly<Record<string, unknown>>;
 }): string {
-  const requestedTier = params.stageExec?.profile?.capabilityTier ?? params.defaultTier;
-  const effectiveTier = resolveTierForAdapter(requestedTier, params.defaultTier);
+  const requestedLevel = params.stageExec?.profile?.capabilityTier ?? params.defaultLevel;
+  const effectiveLevel = resolveModelLevelForAdapter(requestedLevel, params.defaultLevel);
   const preserveStageModel = !params.overridden && params.stageExec?.model !== undefined;
   const explicitModel =
     nonBlankString(params.payload.model)?.trim() ??
@@ -110,7 +113,7 @@ export function resolveStageModel(params: {
   if (params.harness !== "claude-code") {
     return explicitModel ?? "";
   }
-  return explicitModel ?? MODEL_BY_LEVEL[effectiveTier];
+  return explicitModel ?? MODEL_BY_LEVEL[effectiveLevel];
 }
 
 export function isStageConfigured(

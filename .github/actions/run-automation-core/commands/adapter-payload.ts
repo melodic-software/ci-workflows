@@ -7,13 +7,13 @@ import {
   ALLOWED_EFFECTS,
   type AllowedEffect,
   type AuthMode,
-  CAPABILITY_TIERS,
-  type CapabilityTier,
-  DEFAULT_CAPABILITY_TIER,
+  DEFAULT_MODEL_LEVEL,
   EFFORT_LEVELS,
   type EffortLevel,
   isJudgedStageId,
   type JudgeProvenance,
+  MODEL_LEVELS,
+  type ModelLevel,
   SecurityGuardError,
 } from "#automation-core/types";
 
@@ -45,8 +45,8 @@ export function mapCredentialKindToAuthMode(rawKind: unknown): AuthMode | undefi
   }
 }
 
-export function parseCapabilityTier(rawTier: unknown): CapabilityTier {
-  return CAPABILITY_TIERS.find((tier) => tier === rawTier) ?? DEFAULT_CAPABILITY_TIER;
+export function parseModelLevel(rawLevel: unknown): ModelLevel {
+  return MODEL_LEVELS.find((level) => level === rawLevel) ?? DEFAULT_MODEL_LEVEL;
 }
 
 export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {

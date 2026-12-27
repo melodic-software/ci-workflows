@@ -2,11 +2,11 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
-  type CapabilityTier,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
   DEFAULT_STAGE_ROUTING,
   loadConfig,
+  type ModelLevel,
   type ResolvedAutomationConfig,
 } from "#automation-core/config";
 import { writeGithubOutputs } from "#automation-core/runtime";
@@ -23,7 +23,7 @@ export const CONFIG_PROBE_CANDIDATES = Object.freeze([
   ".github/automation.json",
 ]);
 
-export const MODEL_BY_LEVEL: Readonly<Record<CapabilityTier, string>> = levels;
+export const MODEL_BY_LEVEL: Readonly<Record<ModelLevel, string>> = levels;
 
 export function writeOutputs(
   outputs: Readonly<Record<string, string>>,

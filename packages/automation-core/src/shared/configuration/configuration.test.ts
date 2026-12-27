@@ -17,7 +17,6 @@ import {
   type SwitchKind as RootSwitchKind,
 } from "../../index.ts";
 import {
-  CAPABILITY_TIERS,
   CONFIGURATION_SWITCH_NAMES,
   CONFIGURATION_SWITCHES,
   ConfigValidationError,
@@ -26,6 +25,7 @@ import {
   DEFAULT_STAGE_ROUTING,
   loadConfig,
   loadConfigStrict,
+  MODEL_LEVELS,
   parseAutomationConfig,
   resolveEffectiveSwitches,
   type SwitchKind,
@@ -39,7 +39,7 @@ function assertConfigRejected(section: Readonly<Record<string, unknown>>, patter
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  assert.deepEqual(CAPABILITY_TIERS, ["frontier", "strong", "balanced", "fast"]);
+  assert.deepEqual(MODEL_LEVELS, ["frontier", "strong", "balanced", "fast"]);
   assert.equal(DEFAULT_STAGE_ROUTING.triage?.profile?.capabilityTier, "balanced");
   assert.equal(DEFAULT_STAGE_ROUTING["work-triage"]?.profile?.capabilityTier, "balanced");
   for (const [stageId, stage] of Object.entries(DEFAULT_STAGE_ROUTING)) {
@@ -244,16 +244,16 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
 });
 
 test("each level keeps its own name", () => {
-  for (const capabilityTier of CAPABILITY_TIERS) {
+  for (const modelLevel of MODEL_LEVELS) {
     const config = loadConfigStrict({
       schemaVersion: 1,
       execution: {
-        stages: { "pull-request-unblocking": { profile: { capabilityTier } } },
+        stages: { "pull-request-unblocking": { profile: { capabilityTier: modelLevel } } },
       },
     });
     assert.equal(
       config.execution.stages["pull-request-unblocking"]?.profile?.capabilityTier,
-      capabilityTier,
+      modelLevel,
     );
   }
 });

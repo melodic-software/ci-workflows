@@ -46,7 +46,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     harness: ctx.harness,
     provider: ctx.provider,
     workType: ctx.routing.workType,
-    capabilityTier: ctx.routing.capabilityTier,
+    modelLevel: ctx.routing.capabilityTier,
     routingEnforcement: ctx.routing.enforcement,
     stopReason,
     status,
