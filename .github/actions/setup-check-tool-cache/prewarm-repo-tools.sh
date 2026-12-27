@@ -29,11 +29,11 @@ if [[ "${PREWARM_PRINT_PINS:-}" == "true" ]]; then
   exit 0
 fi
 
-complete="true"
+incomplete="false"
 record_failure() {
   local tool="$1"
   echo "::warning::setup-check-tool-cache: pre-warm failed for ${tool}; skipping exact-key cache save so a subsequent run retries." >&2
-  complete="false"
+  incomplete="true"
 }
 
 if ! bash "$actions_root/run-automation-core/ensure-runtime-deps.sh" >/dev/null; then
@@ -95,5 +95,5 @@ if [[ -n "$shfmt_pid" ]] && ! wait "$shfmt_pid"; then
 fi
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  printf 'complete=%s\n' "$complete" >>"$GITHUB_OUTPUT"
+  printf 'incomplete=%s\n' "$incomplete" >>"$GITHUB_OUTPUT"
 fi

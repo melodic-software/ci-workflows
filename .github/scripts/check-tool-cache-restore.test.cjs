@@ -35,7 +35,10 @@ function runs(stepName, context) {
     )
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
     .replace(/inputs\.cache-hit/gu, JSON.stringify(context.cacheHit ?? "false"))
-    .replace(/steps\.prewarm\.outputs\.complete/gu, JSON.stringify(context.prewarmComplete ?? ""))
+    .replace(
+      /steps\.prewarm\.outputs\.incomplete/gu,
+      JSON.stringify(context.prewarmIncomplete ?? ""),
+    )
     .replace(
       "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))",
       String(["pull_request", "merge_group", "schedule"].includes(context.event)),
@@ -103,8 +106,8 @@ test("the shared tool cache is saved only on the default branch or a schedule", 
   assert.equal(save("pull_request_review", "refs/heads/main"), false);
   assert.equal(save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), false);
   assert.equal(save("workflow_dispatch", "refs/heads/feature"), false);
-  assert.equal(save("push", "refs/heads/main", "main", { prewarmComplete: "false" }), false);
-  assert.equal(save("push", "refs/heads/main", "main", { prewarmComplete: "true" }), true);
+  assert.equal(save("push", "refs/heads/main", "main", { prewarmIncomplete: "true" }), false);
+  assert.equal(save("push", "refs/heads/main", "main", { prewarmIncomplete: "false" }), true);
 });
 
 test("pre-warm runs only in save mode on default-branch or schedule cache miss and parses exact action pins", () => {
