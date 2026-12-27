@@ -38,6 +38,12 @@ export interface PreparedHarnessInvocation {
   readonly cleanup: () => void;
 }
 
+export interface HarnessManagedSettingsCheckInput {
+  readonly managedSettingsPath?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly io?: Readonly<Record<string, unknown>> | undefined;
+}
+
 export interface HarnessDriver {
   readonly id: HarnessId;
   readonly supportsNativeOutputSchema: boolean;
@@ -51,5 +57,6 @@ export interface HarnessDriver {
     rawOutput: unknown,
     originalSchema: Readonly<Record<string, unknown>>,
   ): unknown;
+  verifyManagedSettings?(input: HarnessManagedSettingsCheckInput): void;
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation;
 }

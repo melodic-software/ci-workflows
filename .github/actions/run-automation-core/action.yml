@@ -517,6 +517,9 @@ outputs:
   transcript-file:
     description: Path to the adapter's raw transcript file emitted by `invoke-agent-adapter`, or empty.
     value: ${{ steps.run.outputs.transcript-file }}
+  transcript-json-file:
+    description: Path to the optional JSON array transcript file emitted when `writeTranscriptJson` is enabled, or empty.
+    value: ${{ steps.run.outputs.transcript-json-file }}
   otel-file:
     description: Path to captured local OTLP JSONL telemetry, or empty.
     value: ${{ steps.run.outputs.otel-file }}

@@ -1,0 +1,251 @@
+import { type SpawnSyncOptions, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+import { SecurityGuardError } from "#shared/kernel/index.ts";
+
+import { FILE_COMMAND_ENV_VARS } from "./constants.ts";
+
+const DEFAULT_DOCKER_SOCKET = "/var/run/docker.sock";
+const BWRAP_PROBE_ARGS: readonly string[] = Object.freeze([
+  "--unshare-pid",
+  "--dev-bind",
+  "/",
+  "/",
+  "true",
+]);
+
+export const DANGEROUS_AMBIENT_ENV_KEYS: ReadonlySet<string> = new Set([
+  "NODE_OPTIONS",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "LD_AUDIT",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "BASH_ENV",
+  "ENV",
+  "NODE_EXTRA_CA_CERTS",
+  "NODE_TLS_REJECT_UNAUTHORIZED",
+]);
+
+export type SyncCommandProbe = (
+  command: string,
+  args: readonly string[],
+  options: SpawnSyncOptions,
+) => { readonly status: number | null; readonly error?: Error | undefined };
+
+export interface IsolationVerificationOptions {
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly spawn?: SyncCommandProbe | undefined;
+  readonly dockerSocket?: string | undefined;
+  readonly checkBwrap?: boolean | undefined;
+  readonly checkSocat?: boolean | undefined;
+  readonly managedSettingsValidator?: (() => void) | undefined;
+}
+
+export interface FileCommandSnapshot {
+  readonly file: string;
+  readonly content: Buffer;
+}
+
+export interface SavedPathMode {
+  readonly entry: string;
+  readonly mode: number;
+}
+
+export function verifyAmbientEnvironment(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  const unsafe = Object.keys(env)
+    .filter((name) => {
+      const upper = name.toUpperCase();
+      return (
+        DANGEROUS_AMBIENT_ENV_KEYS.has(upper) || (upper.endsWith("_PROXY") && upper !== "NO_PROXY")
+      );
+    })
+    .filter((name) => (env[name] ?? "") !== "")
+    .sort((left, right) => (left < right ? -1 : 1));
+  if (unsafe.length > 0) {
+    throw new SecurityGuardError(
+      "UNSAFE_AMBIENT_ENVIRONMENT",
+      `step environment sets dangerous variable(s) ${unsafe.join(", ")}: refuse isolated agent execution`,
+    );
+  }
+}
+
+function isSocketWritable(socketPath: string): boolean {
+  if (!fs.existsSync(socketPath)) return false;
+  try {
+    fs.accessSync(socketPath, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function probeSandboxBinaries(
+  runProbe: SyncCommandProbe,
+  checkBwrap: boolean,
+  checkSocat: boolean,
+): void {
+  if (checkBwrap) {
+    const probe = runProbe("bwrap", BWRAP_PROBE_ARGS, { stdio: "ignore" });
+    const errCode = (probe.error as NodeJS.ErrnoException | undefined)?.code;
+    if (errCode === "ENOENT") {
+      throw new SecurityGuardError(
+        "BWRAP_UNAVAILABLE",
+        "bubblewrap (bwrap) is missing: isolated execution requires bubblewrap",
+      );
+    }
+    if (probe.status !== 0) {
+      throw new SecurityGuardError(
+        "BWRAP_UNAVAILABLE",
+        `bwrap ${BWRAP_PROBE_ARGS.join(" ")} failed: bubblewrap cannot create a PID namespace`,
+      );
+    }
+  }
+  if (checkSocat) {
+    const socat = runProbe("socat", ["-V"], { stdio: "ignore" });
+    const errCode = (socat.error as NodeJS.ErrnoException | undefined)?.code;
+    if (socat.error || socat.status !== 0) {
+      throw new SecurityGuardError(
+        "SOCAT_UNAVAILABLE",
+        `socat is missing or failed (${errCode ?? `exit ${socat.status}`}): sandbox network proxy requires socat`,
+      );
+    }
+  }
+}
+
+export function verifyHostIsolation(options: IsolationVerificationOptions = {}): void {
+  const env = options.env ?? process.env;
+  const runProbe: SyncCommandProbe =
+    options.spawn ?? ((cmd, args, spawnOpts) => spawnSync(cmd, [...args], spawnOpts));
+  const dockerSocket = options.dockerSocket ?? DEFAULT_DOCKER_SOCKET;
+
+  verifyAmbientEnvironment(env);
+  options.managedSettingsValidator?.();
+
+  if (runProbe("sudo", ["-n", "true"], { stdio: "ignore" }).status === 0) {
+    throw new SecurityGuardError(
+      "SUDO_AVAILABLE",
+      "sudo still works without a password: run runner isolation before executing the agent",
+    );
+  }
+  if (isSocketWritable(dockerSocket)) {
+    throw new SecurityGuardError(
+      "DOCKER_SOCKET_WRITABLE",
+      `${dockerSocket} is writable: runner isolation must remove docker access`,
+    );
+  }
+  probeSandboxBinaries(runProbe, options.checkBwrap ?? true, Boolean(options.checkSocat));
+}
+
+export function snapshotFileCommands(
+  baseEnv: Readonly<Record<string, string | undefined>> = process.env,
+): readonly FileCommandSnapshot[] {
+  const snapshots: FileCommandSnapshot[] = [];
+  for (const name of FILE_COMMAND_ENV_VARS) {
+    const file = (baseEnv[name] ?? "").trim();
+    if (file === "" || !fs.existsSync(file)) continue;
+    snapshots.push(Object.freeze({ file, content: fs.readFileSync(file) }));
+  }
+  return Object.freeze(snapshots);
+}
+
+export function restoreFileCommands(snapshots: readonly FileCommandSnapshot[]): void {
+  for (const { file, content } of snapshots) {
+    if (!fs.existsSync(file) || !fs.readFileSync(file).equals(content)) {
+      fs.writeFileSync(file, content);
+    }
+  }
+}
+
+export function collectLockTargets(params: {
+  readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly snapshots: readonly FileCommandSnapshot[];
+  readonly cliDir?: string | undefined;
+  readonly extraDirs?: readonly string[] | undefined;
+}): readonly string[] {
+  const env = params.baseEnv ?? process.env;
+  const runnerWorkspace = (env.RUNNER_WORKSPACE ?? "").trim();
+  const actionsDir =
+    runnerWorkspace === "" ? "" : path.join(path.dirname(runnerWorkspace), "_actions");
+  const candidates = [
+    params.cliDir ?? "",
+    actionsDir,
+    ...params.snapshots.map((item) => item.file),
+    ...(params.extraDirs ?? []),
+  ];
+  const unique: string[] = [];
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (trimmed === "" || !fs.existsSync(trimmed) || unique.includes(trimmed)) continue;
+    unique.push(trimmed);
+  }
+  return Object.freeze(unique);
+}
+
+export function restorePathModes(modes: readonly SavedPathMode[]): void {
+  for (const { entry, mode } of [...modes].reverse()) {
+    try {
+      fs.chmodSync(entry, mode);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (code !== "ENOENT") {
+        throw error;
+      }
+    }
+  }
+}
+
+export function lockPathsReadOnly(targets: readonly string[]): readonly SavedPathMode[] {
+  const saved: SavedPathMode[] = [];
+  const walk = (entry: string): void => {
+    const info = fs.lstatSync(entry);
+    if (info.isSymbolicLink()) return;
+    const mode = info.mode & 0o7777;
+    saved.push(Object.freeze({ entry, mode }));
+    fs.chmodSync(entry, info.mode & 0o7555);
+    if (info.isDirectory()) {
+      for (const name of fs.readdirSync(entry)) {
+        walk(path.join(entry, name));
+      }
+    }
+  };
+  try {
+    for (const target of targets) {
+      walk(target);
+    }
+  } catch (error) {
+    restorePathModes(saved);
+    throw error;
+  }
+  return Object.freeze(saved);
+}
+
+export async function withFileCommandLock<T>(
+  params: {
+    readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
+    readonly cliDir?: string | undefined;
+    readonly extraDirs?: readonly string[] | undefined;
+  },
+  fn: () => Promise<T>,
+): Promise<T> {
+  const snapshots = snapshotFileCommands(params.baseEnv);
+  const targets = collectLockTargets({
+    baseEnv: params.baseEnv,
+    snapshots,
+    cliDir: params.cliDir,
+    extraDirs: params.extraDirs,
+  });
+  const savedModes = lockPathsReadOnly(targets);
+  try {
+    return await fn();
+  } finally {
+    try {
+      restorePathModes(savedModes);
+    } finally {
+      restoreFileCommands(snapshots);
+    }
+  }
+}

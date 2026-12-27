@@ -12,6 +12,7 @@ import {
   getProviderMetadata,
   type PipelineExecutionReport,
   type RunAgentPipelineInput,
+  resolveAdapterHandoff,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
 import { normalizeStageKey } from "#automation-core/config";
@@ -30,6 +31,8 @@ import {
   parseAllowedEffects,
   parseCapabilityTier,
   parseEffortLevel,
+  parseExtraEnv,
+  parsePositiveInteger,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
@@ -115,8 +118,16 @@ function readTimeoutMs(raw: unknown): number | undefined {
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 }
 
+function isTrueFlag(value: unknown): boolean {
+  return typeof value === "boolean" && value;
+}
+
+function isFalseFlag(value: unknown): boolean {
+  return typeof value === "boolean" && !value;
+}
+
 function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
-  const isExternal = payload.sandboxMode === "external" || payload.sandbox === false;
+  const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
   const checkToolsDir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
   const readOnlyPaths = [
     ...new Set([
@@ -150,7 +161,9 @@ function readInvocation(
     disallowedTools: nonEmptyList(toStringArray(payload.disallowedTools)),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
-    blockOutsideReads: payload.blockOutsideReads === true,
+    blockOutsideReads: isTrueFlag(payload.blockOutsideReads),
+    extraEnv: parseExtraEnv(payload.extraEnv),
+    strictIsolation: isTrueFlag(payload.strictIsolation) || isTrueFlag(payload.verifyIsolation),
     sandbox: readSandboxPolicy(payload, resolved.workingDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
@@ -163,6 +176,13 @@ function prepareOutputDir(payload: InvokePayload, runId: string): string {
     path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
   mkdirSync(outputDir, { recursive: true });
   return outputDir;
+}
+
+function resolveCliDir(payload: InvokePayload): string | undefined {
+  const explicit = nonEmptyString(payload.cliDir);
+  if (explicit !== undefined) return explicit;
+  const binary = readTrimmedString(payload.binary);
+  return binary !== "" && path.isAbsolute(binary) ? path.dirname(binary) : undefined;
 }
 
 function readPipelineInput(
@@ -198,6 +218,16 @@ function readPipelineInput(
       explicitRubricHash: payload.rubricHash,
     }),
     timeoutMs: readTimeoutMs(payload.timeoutMs),
+    maxOutputBytes: parsePositiveInteger(payload.maxOutputBytes),
+    liveLog: isTrueFlag(payload.liveLog),
+    writeLogFile: isTrueFlag(payload.writeLogFile),
+    writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),
+    verifyIsolation: isTrueFlag(payload.verifyIsolation),
+    lockFileCommands:
+      typeof payload.lockFileCommands === "boolean" ? payload.lockFileCommands : undefined,
+    managedSettingsPath: nonEmptyString(payload.managedSettingsPath),
+    cliDir: resolveCliDir(payload),
+    isolationLockDirs: nonEmptyList(toStringArray(payload.isolationLockDirs)),
     exportPatchOnSuccess:
       typeof payload.exportPatchOnSuccess === "boolean" ? payload.exportPatchOnSuccess : undefined,
     processExecutor: ctx.runProcess,
@@ -210,7 +240,11 @@ function executionFileFields({
   runResult,
 }: PipelineExecutionReport): Pick<AdapterResultFields, "executionFile" | "executionFileClean"> {
   return {
-    executionFile: outcome.executionFilePath ?? outcome.runResultPath ?? outcome.transcriptPath,
+    executionFile:
+      outcome.executionFilePath ??
+      outcome.transcriptJsonPath ??
+      outcome.runResultPath ??
+      outcome.transcriptPath,
     executionFileClean:
       outcome.executionFileClean ??
       !["schema-invalid", "policy-blocked"].includes(runResult.stopReason),
@@ -250,6 +284,7 @@ function adapterResultJson(
     turnsUsed: outcome.turnsUsed,
     usage: outcome.usage,
     transcriptPath: outcome.transcriptPath,
+    transcriptJsonPath: outcome.transcriptJsonPath ?? "",
     canonicalTranscriptPath: outcome.canonicalTranscriptPath ?? "",
     runResultPath: outcome.runResultPath ?? "",
     executionFilePath,
@@ -271,6 +306,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   const loaded = await loadAdapterCredential({
     providerId: provider.id,
     credentialKind: payload.credentialKind,
+    role: payload.role,
     explicitEnvVar: payload.credentialEnvVar,
     explicitSecretName: payload.secretName,
     model,
@@ -292,8 +328,15 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   );
 
   const { outcome, runResult } = report;
-  const handoffReason = outcome.handoffReason ?? runResult.handoffReason ?? "";
-  const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
+  const { handoff, handoffReason } = resolveAdapterHandoff({
+    authMode: credential.authMode,
+    credentialKind: readTrimmedString(payload.credentialKind),
+    fallbackReady: Boolean(payload.fallbackReady),
+    failureClass: runResult.failureClass,
+    rawHandoffReason: outcome.handoffReason ?? runResult.handoffReason ?? "",
+    apiErrorStatus: report.apiErrorStatus,
+    limitRejected: report.limitRejected,
+  });
   writeRunWarnings(report, handoff, handoffReason);
 
   const executionFile = executionFileFields(report);
@@ -313,6 +356,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
     credential: loaded.secretName,
     transcriptFile: outcome.transcriptPath,
+    transcriptJsonFile: outcome.transcriptJsonPath,
     otelFile: outcome.otelFile,
     logFile: outcome.logFile,
     structuredOutputFile: outcome.structuredOutputPath,

@@ -9,6 +9,7 @@ import {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
 } from "../failure-classifier.ts";
+import { linesToMessages } from "../handoff-contract.ts";
 import { scrubCredentials, scrubValueCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";
@@ -251,10 +252,16 @@ function collectScrubbedProblems(
   return Object.freeze([...new Set(merged)]);
 }
 
+function optionalField<K extends string, V>(key: K, value: V | undefined): Record<K, V> | object {
+  return value === undefined ? {} : { [key]: value };
+}
+
 function buildCanonicalAgentOutcome(params: {
   readonly ctx: ExecutionContext;
   readonly transcriptPath: string;
+  readonly transcriptJsonPath: string | undefined;
   readonly canonicalTranscriptPath: string;
+  readonly logFile: string | undefined;
   readonly structuredOutputPath: string | undefined;
   readonly scrubbedOutput: unknown;
   readonly rawProblems: readonly string[];
@@ -263,17 +270,16 @@ function buildCanonicalAgentOutcome(params: {
   const { ctx, scrubbedOutput, rawProblems, classified } = params;
   const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
   const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
-  const handoffReason = classified?.handoffReason;
   const modelsUsed = ctx.parsedStream?.modelsUsed;
 
   return Object.freeze({
     transcriptPath: params.transcriptPath,
     canonicalTranscriptPath: params.canonicalTranscriptPath,
-    ...(params.structuredOutputPath === undefined
-      ? {}
-      : { structuredOutputPath: params.structuredOutputPath }),
-    ...(scrubbedOutput === undefined ? {} : { structuredOutput: scrubbedOutput }),
-    ...(ctx.patchPath === undefined ? {} : { patchPath: ctx.patchPath }),
+    ...optionalField("transcriptJsonPath", params.transcriptJsonPath),
+    ...optionalField("logFile", params.logFile),
+    ...optionalField("structuredOutputPath", params.structuredOutputPath),
+    ...optionalField("structuredOutput", scrubbedOutput),
+    ...optionalField("patchPath", ctx.patchPath),
     ...(modelsUsed !== undefined && modelsUsed.length > 0 ? { modelsUsed } : {}),
     resetsAt: ctx.parsedStream?.resetsAt ?? null,
     durationMs,
@@ -281,11 +287,9 @@ function buildCanonicalAgentOutcome(params: {
     usage: parsedUsage,
     turnsUsed: ctx.parsedStream?.turnsUsed ?? 0,
     stopReason: classified?.stopReason ?? "completed",
-    ...(handoffReason === undefined ? {} : { handoffReason }),
+    ...optionalField("handoffReason", classified?.handoffReason),
     ...(rawProblems.length > 0 ? { harnessProblems: rawProblems } : {}),
-    ...(ctx.prepared.discloseLimits === undefined
-      ? {}
-      : { discloseLimits: ctx.prepared.discloseLimits }),
+    ...optionalField("discloseLimits", ctx.prepared.discloseLimits),
   });
 }
 
@@ -294,6 +298,13 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next)
 
   const stdout = ctx.transportResponse?.stdout ?? "";
   const transcriptPath = writeOutputArtifact(ctx.outputDir, "transcript.jsonl", stdout);
+  const transcriptJsonPath = ctx.writeTranscriptJson
+    ? writeOutputArtifact(ctx.outputDir, "transcript.json", JSON.stringify(linesToMessages(stdout)))
+    : undefined;
+  const logFile =
+    ctx.writeLogFile || ctx.liveLog
+      ? writeOutputArtifact(ctx.outputDir, "execution.log", (ctx.liveLogLines ?? []).join(""))
+      : undefined;
   const canonicalText = formatCanonicalTranscriptJsonl(ctx.parsedStream?.canonicalEvents ?? []);
   const canonicalTranscriptPath = writeOutputArtifact(
     ctx.outputDir,
@@ -321,7 +332,9 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (ctx, next)
   const outcome = buildCanonicalAgentOutcome({
     ctx,
     transcriptPath,
+    transcriptJsonPath,
     canonicalTranscriptPath,
+    logFile,
     structuredOutputPath,
     scrubbedOutput,
     rawProblems,

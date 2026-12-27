@@ -12,11 +12,17 @@ export {
   DEFAULT_MAX_TURNS,
   DEFAULT_OUTPUT_MAX_BYTES,
   DEFAULT_TIMEOUT_MINUTES,
+  FILE_COMMAND_ENV_VARS,
+  FORBIDDEN_EXTRA_ENV_KEYS,
+  MAX_EXTRA_ENV_ENTRIES,
+  MAX_EXTRA_ENV_VALUE_BYTES,
+  MAX_OUTPUT_MAX_BYTES,
   OWNED_CLI_FLAGS_TO_REJECT,
   SAFE_BASE_ENV_KEYS,
   SAFE_STAGE_NAME_PATTERN,
   SEAL_ALGORITHM_ID,
   SEAL_FORMAT_VERSION,
+  STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
   STRIPPED_PROVIDER_ENV_KEYS,
 } from "./constants.ts";
 export {
@@ -44,9 +50,30 @@ export {
   classifyStreamError,
   handoffReasonForFailureClass,
 } from "./failure-classifier.ts";
+export {
+  type AdapterHandoffDecision,
+  type AdapterHandoffInput,
+  HANDOFF_REASONS,
+  type HandoffLegDescriptor,
+  type HandoffReasonOptions,
+  handoffReason,
+  type JudgeLegInput,
+  type JudgeLegResult,
+  judgeLeg,
+  linesToMessages,
+  resolveAdapterHandoff,
+} from "./handoff-contract.ts";
 export { claudeCodeDriver } from "./harnesses/claude-code/driver.ts";
+export {
+  DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH,
+  type ManagedSettingsIo,
+  PINNED_ANTHROPIC_BASE_URL,
+  resolveExpectedAnthropicBaseUrl,
+  verifyClaudeManagedSettings,
+} from "./harnesses/claude-code/managed-settings.ts";
 export { codexDriver } from "./harnesses/codex/driver.ts";
 export {
+  assertSafeExtraEnv,
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
   type IsolatedHomeLayout,
@@ -79,6 +106,11 @@ export {
   getStagePacingNotice,
 } from "./limits-notice.ts";
 export {
+  createLiveLogCollector,
+  LIVE_LOG_WITHHELD_LINE,
+  type LiveLogCollector,
+} from "./live-log.ts";
+export {
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   readMidRunHarnessProblems,
   withCanonicalOutcomeWriter,
@@ -109,6 +141,7 @@ export { withWorkspacePatchValidator } from "./middleware/workspace-patch-valida
 export {
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,
+  type IsolationProbeOverrides,
   type PipelineExecutionReport,
   type RunAgentPipelineInput,
 } from "./pipeline.ts";
@@ -121,6 +154,21 @@ export {
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
 } from "./provider-catalog.ts";
+export {
+  collectLockTargets,
+  DANGEROUS_AMBIENT_ENV_KEYS,
+  type FileCommandSnapshot,
+  type IsolationVerificationOptions,
+  lockPathsReadOnly,
+  restoreFileCommands,
+  restorePathModes,
+  type SavedPathMode,
+  type SyncCommandProbe,
+  snapshotFileCommands,
+  verifyAmbientEnvironment,
+  verifyHostIsolation,
+  withFileCommandLock,
+} from "./runtime-isolation.ts";
 export {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,

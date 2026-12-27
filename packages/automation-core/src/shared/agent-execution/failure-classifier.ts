@@ -19,7 +19,7 @@ interface ClassificationRule {
 const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
   {
     pattern:
-      /\b(?:credit balance is too low|insufficient[_ ]quota|out of credits|billing hard limit|payment required|exceeded your current quota)\b/iu,
+      /\b(?:credit balance is too low|insufficient[_ ]quota|out of credits|billing hard limit|exceeded your current quota|you have reached your specified (?:workspace )?api usage limits|you have reached your api usage limits|enforced_spend_limit_reached)\b/iu,
     failureClass: "credit-stop",
     stopReason: "budget-exhausted",
     retryable: false,
@@ -105,6 +105,8 @@ export function handoffReasonForFailureClass(
 
 const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
   [401, "auth"],
+  [402, "auth"],
+  [403, "auth"],
   [429, "rate-limit"],
   [529, "overloaded"],
 ]);
@@ -154,7 +156,7 @@ function reportedClass(report: HarnessReport): FailureClass | undefined {
   const byText = FAILURE_RULES.find(({ pattern, failureClass }) =>
     pattern.test(textNaming(failureClass, report)),
   )?.failureClass;
-  if (byText === "credit-stop") {
+  if (byText === "credit-stop" && report.apiErrorStatus !== 403) {
     return byText;
   }
   if (report.apiErrorStatus !== undefined) {
@@ -165,10 +167,60 @@ function reportedClass(report: HarnessReport): FailureClass | undefined {
 
 function reportedRule(report: HarnessReport): ClassificationRule | undefined {
   const reported = reportedClass(report);
-  if (report.outputCut && (reported === "rate-limit" || reported === "credit-stop")) {
+  const hasStructuredSignal = report.apiErrorStatus !== undefined || Boolean(report.limitRejected);
+  if (
+    report.outputCut &&
+    !hasStructuredSignal &&
+    (reported === "rate-limit" || reported === "credit-stop")
+  ) {
     return undefined;
   }
   return FAILURE_RULES.find(({ failureClass }) => failureClass === reported);
+}
+
+function classifyExitCodeFallback(exitCode: number): ClassifiedExecutionFailure {
+  if (exitCode === 124) {
+    return Object.freeze({
+      failureClass: "timeout",
+      stopReason: "timeout",
+      retryable: true,
+      summary: "Process exited with timeout code 124",
+    });
+  }
+  if (exitCode === 130 || exitCode === 143) {
+    return Object.freeze({
+      failureClass: "other",
+      stopReason: "cancelled",
+      retryable: false,
+      summary: `Process cancelled with signal exit code ${exitCode}`,
+    });
+  }
+  return Object.freeze({
+    failureClass: exitCode === 0 ? "no-outcome" : "shell-failed",
+    stopReason: exitCode === 0 ? "schema-invalid" : "tool-error",
+    retryable: false,
+    summary:
+      exitCode === 0
+        ? "Harness exited cleanly without producing a valid outcome"
+        : `Harness exited with status ${exitCode}`,
+  });
+}
+
+function classifyFromRule(
+  rule: ClassificationRule,
+  apiErrorStatus: number | undefined,
+): ClassifiedExecutionFailure {
+  const handoffReason =
+    rule.failureClass === "auth" && apiErrorStatus === 403
+      ? undefined
+      : handoffReasonForFailureClass(rule.failureClass);
+  return Object.freeze({
+    failureClass: rule.failureClass,
+    stopReason: rule.stopReason,
+    ...(handoffReason === undefined ? {} : { handoffReason }),
+    retryable: rule.retryable,
+    summary: rule.summary,
+  });
 }
 
 export function classifyExecutionFailure(
@@ -192,8 +244,7 @@ export function classifyExecutionFailure(
       summary: `Execution failed with ${params.explicitFailureClass}`,
     });
   }
-
-  if (params.timedOut === true) {
+  if (params.timedOut) {
     return Object.freeze({
       failureClass: "timeout",
       stopReason: "timeout",
@@ -201,46 +252,10 @@ export function classifyExecutionFailure(
       summary: "Harness process timed out",
     });
   }
-
   const rule = reportedRule(params);
-  if (rule !== undefined) {
-    const handoffReason = handoffReasonForFailureClass(rule.failureClass);
-    return Object.freeze({
-      failureClass: rule.failureClass,
-      stopReason: rule.stopReason,
-      ...(handoffReason === undefined ? {} : { handoffReason }),
-      retryable: rule.retryable,
-      summary: rule.summary,
-    });
-  }
-
-  if (params.exitCode === 124) {
-    return Object.freeze({
-      failureClass: "timeout",
-      stopReason: "timeout",
-      retryable: true,
-      summary: "Process exited with timeout code 124",
-    });
-  }
-
-  if (params.exitCode === 130 || params.exitCode === 143) {
-    return Object.freeze({
-      failureClass: "other",
-      stopReason: "cancelled",
-      retryable: false,
-      summary: `Process cancelled with signal exit code ${params.exitCode}`,
-    });
-  }
-
-  return Object.freeze({
-    failureClass: params.exitCode === 0 ? "no-outcome" : "shell-failed",
-    stopReason: params.exitCode === 0 ? "schema-invalid" : "tool-error",
-    retryable: false,
-    summary:
-      params.exitCode === 0
-        ? "Harness exited cleanly without producing a valid outcome"
-        : `Harness exited with status ${params.exitCode}`,
-  });
+  return rule === undefined
+    ? classifyExitCodeFallback(params.exitCode)
+    : classifyFromRule(rule, params.apiErrorStatus);
 }
 
 export function classifyStreamError(message: string, exitCode = 1): ClassifiedExecutionFailure {

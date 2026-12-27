@@ -172,7 +172,7 @@ async function readPatch(git: GitRunner): Promise<string> {
 }
 
 async function exportValidatedPatch(ctx: ExecutionContext, withGit: WithGit): Promise<void> {
-  if (ctx.exportPatchOnSuccess === false) {
+  if (ctx.exportPatchOnSuccess !== undefined && !ctx.exportPatchOnSuccess) {
     return;
   }
   const patch = await withGit("head", readPatch);
@@ -207,6 +207,10 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
   const canMutateFiles = ctx.allowedEffects.some(
     (effect) => effect === "branch-push" || effect === "pull-request-write",
   );
+  if (canMutateFiles && ctx.exportPatchOnSuccess !== undefined && !ctx.exportPatchOnSuccess) {
+    await next();
+    return;
+  }
   const before = await withGit("checkout-index", readStatus);
   const hasHead = repository === undefined || repository.head !== undefined;
   const snapshot = canMutateFiles
