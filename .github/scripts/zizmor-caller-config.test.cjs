@@ -15,7 +15,9 @@ const fixtures = path.join(__dirname, "fixtures", "zizmor-caller-config");
 const { steps } = parseWorkflow(
   fs.readFileSync(path.join(repositoryRoot, ".github", "workflows", "run-checks.yml"), "utf8"),
 ).jobs["run-checks"];
-const step = steps.find((entry) => entry?.id === "zizmor_config");
+const step = steps
+  .flatMap((entry) => entry?.parallel ?? [entry])
+  .find((entry) => entry?.id === "zizmor_config");
 const actionDir = path.join(repositoryRoot, ".github", "actions", "resolve-zizmor-config");
 const findCallerConfigScript = path.join(actionDir, "find-caller-config.sh");
 

@@ -535,16 +535,17 @@ const CORE_CHECK_ORDER = [
     "comment_hygiene",
     "estate_extras",
   ],
-  ["max_file_lines", "policy_ratchets"],
-  "configuration_schemas",
-  "osv_scanner",
+  ["max_file_lines", "policy_ratchets", "zizmor_config"],
+  [
+    "configuration_schemas",
+    "osv_scanner",
+    "zizmor",
+    "actions_lock",
+    "runner_roles",
+    "workflow_policies",
+    "policy_literals",
+  ],
   "managed_files_guard",
-  "zizmor_config",
-  "zizmor",
-  "actions_lock",
-  "runner_roles",
-  "workflow_policies",
-  "policy_literals",
 ];
 
 test("run-checks compares with the base branch after the read-only checks, then runs the rest in order", () => {

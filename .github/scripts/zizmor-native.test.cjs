@@ -37,7 +37,12 @@ const resolveConfigScript = read(
 );
 const { jobs } = parseWorkflow(runChecks);
 const { steps } = jobs["run-checks"];
-const step = (id) => steps.find((entry) => entry?.id === id);
+const flatSteps = steps.flatMap((entry) => entry?.parallel ?? [entry]);
+const step = (id) => flatSteps.find((entry) => entry?.id === id);
+const stageIndex = (id) =>
+  steps.findIndex(
+    (entry) => entry?.id === id || (entry?.parallel ?? []).some((sub) => sub?.id === id),
+  );
 
 test("each run-checks job only reads, and its pinned checkout keeps no credentials", () => {
   const repoCodeJobs = parseWorkflow(
@@ -64,7 +69,7 @@ test("each run-checks job only reads, and its pinned checkout keeps no credentia
 });
 
 test("run-checks runs zizmor once, through the zizmor action, with no SARIF path", () => {
-  const zizmorSteps = steps.filter(
+  const zizmorSteps = flatSteps.filter(
     (entry) => String(entry?.uses ?? "") === "$/.github/actions/zizmor",
   );
   assert.deepEqual(
@@ -75,7 +80,7 @@ test("run-checks runs zizmor once, through the zizmor action, with no SARIF path
     paths: `\${{ steps.opts.outputs.zizmor-paths }}`,
     "options-json": `\${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}`,
   });
-  for (const entry of steps) {
+  for (const entry of flatSteps) {
     assert.doesNotMatch(String(entry?.uses ?? ""), /upload-sarif/u);
     assert.doesNotMatch(String(entry?.run ?? ""), /sarif/iu);
   }
@@ -375,11 +380,11 @@ test("run-checks resolves the caller's config against standards before it runs z
     `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}`,
   );
   assert.equal(resolve.with["standards-checkout"], `\${{ steps.standards.outputs.path }}`);
-  const order = ["standards", "zizmor_config", "zizmor"].map((id) => steps.indexOf(step(id)));
+  const order = ["standards", "zizmor_config", "zizmor"].map(stageIndex);
   assert.ok(!order.includes(-1));
-  assert.deepEqual(
-    order,
-    order.toSorted((a, b) => a - b),
+  assert.ok(
+    order[0] < order[1] && order[1] < order[2],
+    `expected strictly increasing stages: ${order}`,
   );
 });
 

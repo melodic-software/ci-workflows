@@ -486,10 +486,11 @@ test("run-checks.yml wires all 10 static-analysis tools with automation.json abs
     ],
   ]) {
     const steps = workflowDoc.jobs[job].steps;
-    const opts = steps.find((step) => step.id === "opts");
+    const flatSteps = steps.flatMap((step) => step?.parallel ?? [step]);
+    const opts = flatSteps.find((step) => step.id === "opts");
     assert.ok(opts, `${job}: opts step must exist`);
     assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
-    const sa = steps.find((step) => step.id === id);
+    const sa = flatSteps.find((step) => step.id === id);
     assert.ok(sa, `${job}: ${id} step must exist`);
     assert.equal(sa.uses, "$/.github/actions/check-static-analysis");
     assert.equal(sa.with["options-json"], `\${{ steps.opts.outputs.${output} }}`);
