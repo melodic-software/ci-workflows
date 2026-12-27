@@ -173,7 +173,8 @@ function ensureCommit(git, sha) {
 }
 
 const isHandStarted = (run) => run.event === "workflow_dispatch";
-const LOCAL_WORKFLOW_USES_PATTERN = /^\s*(?:-\s+)?uses:\s*['"]?(?:\.\/|\$\/)\.github\//mu;
+const LOCAL_GITHUB_REF_PATTERN = /(?:\.\/|\$\/)\.github\//u;
+const LOCAL_CALLER_TRUST_PATHS = [".github", "packages", "package.json", "package-lock.json"];
 
 export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
   if (isHandStarted(run)) return true;
@@ -188,9 +189,9 @@ export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
   if (!base.stdout.trim()) return true;
   const baseCaller = git("show", `${mergeBase}:${REVIEW_CALLER_PATH}`);
   if (baseCaller.status !== 0) return false;
-  if (!LOCAL_WORKFLOW_USES_PATTERN.test(baseCaller.stdout)) return true;
+  if (!LOCAL_GITHUB_REF_PATTERN.test(baseCaller.stdout)) return true;
   const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
-    git("ls-tree", commit, "--", ".github"),
+    git("ls-tree", commit, "--", ...LOCAL_CALLER_TRUST_PATHS),
   );
   return ownTree.status === 0 && baseTree.status === 0 && ownTree.stdout === baseTree.stdout;
 }

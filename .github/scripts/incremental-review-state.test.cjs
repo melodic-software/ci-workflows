@@ -882,17 +882,20 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   assert.equal(rebased.outputs["review-round"], "1");
 });
 
-test("hasReviewWorkflowOfBase checks full .github tree when review caller invokes local .github reusables", async () => {
+test("hasReviewWorkflowOfBase checks local trust paths when review caller references local .github paths", async () => {
   const { hasReviewWorkflowOfBase } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
   const { REVIEW_CALLER_PATH } = await loadEsm("packages/automation-core/src/index.ts");
-  const check = (callerUses, mutate) => {
+  const check = (callerYaml, mutate) => {
     const repoDir = makeTemporaryDirectory("inc-base-caller-");
     git(repoDir, "init", "--quiet", "--initial-branch=main");
     const baseSha = commitFiles(repoDir, {
-      [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${callerUses}\n`,
+      [REVIEW_CALLER_PATH]: callerYaml,
       ".github/workflows/helper.yml": "name: base\n",
+      "packages/automation-core/src/index.ts": "export const v = 1;\n",
+      "package.json": '{"name":"demo"}\n',
+      "package-lock.json": '{"lockfileVersion":3}\n',
       "docs/guide.md": "base\n",
     });
     const headSha = commitFiles(repoDir, mutate);
@@ -903,30 +906,28 @@ test("hasReviewWorkflowOfBase checks full .github tree when review caller invoke
       baseSha,
     );
   };
+  const localBlock = "jobs:\n  review:\n    uses: ./.github/workflows/review-pull-request.yml\n";
+  const localDollar = "jobs:\n  review:\n    uses: $/.github/workflows/review-pull-request.yml\n";
+  const localFlow = "jobs:\n  review: { uses: ./.github/workflows/review-pull-request.yml }\n";
+  const external =
+    "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n";
+  assert.equal(check(localBlock, { ".github/workflows/helper.yml": "name: pr\n" }), false);
+  assert.equal(check(localDollar, { ".github/workflows/helper.yml": "name: pr\n" }), false);
+  assert.equal(check(localFlow, { ".github/workflows/helper.yml": "name: pr\n" }), false);
   assert.equal(
-    check("./.github/workflows/review-pull-request.yml", {
-      ".github/workflows/helper.yml": "name: pr\n",
-    }),
+    check(localBlock, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
     false,
   );
+  assert.equal(check(localBlock, { "package.json": '{"name":"demo","imports":{}}\n' }), false);
+  assert.equal(check(localBlock, { "package-lock.json": '{"lockfileVersion":4}\n' }), false);
+  assert.equal(check(localBlock, { "docs/guide.md": "ok\n" }), true);
+  assert.equal(check(external, { ".github/workflows/helper.yml": "name: pr\n" }), true);
   assert.equal(
-    check("$/.github/workflows/review-pull-request.yml", {
-      ".github/workflows/helper.yml": "name: pr\n",
-    }),
-    false,
-  );
-  assert.equal(
-    check("./.github/workflows/review-pull-request.yml", { "docs/guide.md": "ok\n" }),
+    check(external, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
     true,
   );
   assert.equal(
-    check("melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main", {
-      ".github/workflows/helper.yml": "name: pr\n",
-    }),
-    true,
-  );
-  assert.equal(
-    check("melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main", {
+    check(external, {
       [REVIEW_CALLER_PATH]: "jobs:\n  review:\n    uses: evil/repo/.github/workflows/x.yml@main\n",
     }),
     false,
