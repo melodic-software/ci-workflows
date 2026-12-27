@@ -14,6 +14,10 @@ const PROVIDER_BREAKERS: Readonly<Record<string, ProviderBreakerBinding>> = Obje
     envVar: "OPENAI_PROVIDER_DISABLED",
     isDisabled: (switches) => switches.openaiProviderDisabled,
   },
+  google: {
+    envVar: "GOOGLE_PROVIDER_DISABLED",
+    isDisabled: (switches) => switches.googleProviderDisabled,
+  },
 });
 
 export function activeBreaker(provider: string, switches: EffectiveSwitches): string | undefined {

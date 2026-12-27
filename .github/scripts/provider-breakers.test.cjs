@@ -60,7 +60,9 @@ test("every lane that runs an agent passes its breaker to its configuration", ()
   assert.equal(LANES.length, 10);
   for (const file of LANES) {
     const { env } = configStepOf(file);
-    assert.equal(env?.[BREAKER], `\${{ vars.${BREAKER} == 'true' }}`, file);
+    for (const breaker of [BREAKER, "OPENAI_PROVIDER_DISABLED", "GOOGLE_PROVIDER_DISABLED"]) {
+      assert.equal(env?.[breaker], `\${{ vars.${breaker} == 'true' }}`, `${file}:${breaker}`);
+    }
   }
 });
 
@@ -79,7 +81,10 @@ for (const file of LANES) {
       );
       assert.equal(off.summary, unset.summary);
     }
-    const others = resolve({ OPENAI_PROVIDER_DISABLED: "true" });
+    const others = resolve({
+      OPENAI_PROVIDER_DISABLED: "true",
+      GOOGLE_PROVIDER_DISABLED: "true",
+    });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
   });
 
@@ -292,6 +297,8 @@ test("each review stage is switched off by its own provider and by the automatio
   assert.deepEqual(off({ REPO_ON: "false" }), stages);
   assert.deepEqual(off({ REPO_ON: "" }), stages);
   assert.deepEqual(off({ OPENAI_OFF: "true" }), []);
+  assert.deepEqual(off({ GOOGLE_OFF: "true" }), []);
+  assert.deepEqual(off({ CODE_PROV: "google", GOOGLE_OFF: "true" }), ["code"]);
   assert.deepEqual(off({ SPEC_PROV: "other", ANTHROPIC_OFF: "true" }), ["code", "sec"]);
 });
 

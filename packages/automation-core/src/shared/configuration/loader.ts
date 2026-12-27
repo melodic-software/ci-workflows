@@ -17,6 +17,7 @@ import {
   parseSecretsSeam,
   parseWorkTrackingSeam,
 } from "./seam-parsers.ts";
+import { parseSetupConfig } from "./setup-parser.ts";
 import { parseSimplifyConfig } from "./simplify-parsers.ts";
 import { parseStageConfigurations } from "./stage-parsers.ts";
 import { type EffectiveSwitches, resolveEffectiveSwitches } from "./switches.ts";
@@ -43,6 +44,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "secrets",
   "workTracking",
   "compute",
+  "setup",
   "checks",
   "execution",
   "stages",
@@ -189,6 +191,7 @@ export function parseAutomationConfig(
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
+  const setup = parseSetupConfig(root.setup, rejections);
   const executionBase = parseExecutionSeam(root.execution, rejections);
   const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
   const investigation = parseInvestigationConfig(root.investigation, rejections);
@@ -226,6 +229,7 @@ export function parseAutomationConfig(
       secrets,
       workTracking,
       compute,
+      setup,
       checks,
       execution,
       stages: policyStages,

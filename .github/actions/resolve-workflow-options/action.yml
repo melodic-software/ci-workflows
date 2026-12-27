@@ -211,6 +211,9 @@ outputs:
   high-risk-files:
     description: Resolved `high-risk-files` option.
     value: ${{ steps.resolve.outputs.high-risk-files }}
+  install-playwright:
+    description: Resolved `install-playwright` option (`true` to stage Playwright Chromium before sudo removal).
+    value: ${{ steps.resolve.outputs.install-playwright }}
   investigation-branch:
     description: Resolved `investigation-branch` option.
     value: ${{ steps.resolve.outputs.investigation-branch }}
@@ -337,6 +340,15 @@ outputs:
   pr-number:
     description: Resolved `pr-number` option.
     value: ${{ steps.resolve.outputs.pr-number }}
+  pre-sandbox-command:
+    description: Resolved `pre-sandbox-command` repo-local pre-sandbox bootstrap command from trusted default-branch config.
+    value: ${{ steps.resolve.outputs.pre-sandbox-command }}
+  pre-sandbox-script-sha256:
+    description: Resolved `pre-sandbox-script-sha256` trusted default-branch SHA-256 digest of the pre-sandbox setup script.
+    value: ${{ steps.resolve.outputs.pre-sandbox-script-sha256 }}
+  pre-sandbox-trusted-ref:
+    description: Resolved `pre-sandbox-trusted-ref` default-branch commit SHA on which the pre-sandbox setup command runs.
+    value: ${{ steps.resolve.outputs.pre-sandbox-trusted-ref }}
   preamble:
     description: Resolved `preamble` option.
     value: ${{ steps.resolve.outputs.preamble }}
