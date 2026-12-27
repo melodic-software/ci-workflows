@@ -74,6 +74,9 @@
         ".github/scripts/merge-action-options.mts",
         ".github/scripts/partitioned-leg-ops.mjs",
         ".github/scripts/stage-*",
+        ".github/scripts/standards-engines/dependabot-policy/**",
+        ".github/scripts/standards-engines/github-api-client/**",
+        ".github/scripts/standards-engines/trusted-actors/**",
         ".github/workflows/_execute-agent.yml",
         ".github/workflows/_partitioned-agent-stage.yml",
         ".github/workflows/_resolve-pr-context.yml",
@@ -96,8 +99,10 @@
         ".github/workflows/pr-automerge-dependabot-fleet.yml",
         "components/dependabot-automerge/**",
         "components/dependabot-policy/**",
+        "components/github-api-client/**",
         "components/pr-review/**",
         "components/trusted-actors/**",
+        "components/vendor-module-purity/**",
         "distribution/render-workflow-callers.mjs",
         "distribution/select-dependabot-fleet.sh"
       ]

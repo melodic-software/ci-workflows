@@ -25,22 +25,26 @@ const V3_POLICY = JSON.stringify({
     own: {
       autoMergeUpdates: ["patch", "zero-minor", "minor"],
       majorGate: "ai-review",
+      skipAiReview: true,
       ecosystems: { "github-actions": ["melodic-software/*"], npm: ["@melodic/*"] },
     },
     platform: {
       autoMergeUpdates: ["patch", "zero-minor", "minor"],
       majorGate: "ai-review",
+      skipAiReview: true,
       ecosystems: { "github-actions": ["actions/*"], npm: [] },
     },
     ecosystem: {
       autoMergeUpdates: ["patch", "zero-minor", "minor"],
       majorGate: "ai-review",
+      skipAiReview: true,
       ecosystems: { "github-actions": [], npm: ["eslint"] },
     },
     community: {
       autoMergeUpdates: [],
       nonMajorGate: "ai-review",
       majorGate: "ai-review",
+      skipAiReview: false,
     },
   },
 });

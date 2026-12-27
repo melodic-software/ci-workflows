@@ -150,6 +150,7 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
     updates,
     listCommits: async () => commits,
     listComments: gate.listPrComments({ github, context, pullNumber: pr.number }),
+    listFiles: () => gate.listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
     proveReview: async () =>
       reviewEnabled
         ? gate.proveDependabotReview({ github, repo: context.repo, pr })

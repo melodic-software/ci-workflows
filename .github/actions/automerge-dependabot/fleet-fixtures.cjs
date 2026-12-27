@@ -30,6 +30,7 @@ Signed-off-by: dependabot[bot] <support@github.com>`;
 const tier = (autoMergeUpdates, ecosystems = {}) => ({
   autoMergeUpdates,
   majorGate: "ai-review",
+  skipAiReview: autoMergeUpdates.length > 0,
   ecosystems,
 });
 const policyWith = (reviewOnly) =>

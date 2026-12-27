@@ -1,26 +1,13 @@
 "use strict";
 
-const { normalizePolicyEcosystem } = require("./gate.cjs");
+const {
+  MANIFEST_PATTERNS,
+  normalizePolicyEcosystem,
+} = require("../../scripts/standards-engines/dependabot-policy/dependabot-policy-core.mjs");
 
-const DEPENDENCY_FILES = {
-  "github-actions": [
-    /^\.github\/workflows\/[^/]+\.ya?ml$/u,
-    /^\.github\/workflows\/actions\.lock$/u,
-    /(?:^|\/)action\.ya?ml$/u,
-  ],
-  npm: [/(?:^|\/)package(?:-lock)?\.json$/u],
-  pip: [/(?:^|\/)requirements[^/]*\.(?:txt|in)$/u, /(?:^|\/)pyproject\.toml$/u],
-  uv: [/(?:^|\/)(?:pyproject\.toml|uv\.lock)$/u],
-  nuget: [
-    /(?:^|\/)[^/]+\.(?:cs|fs|vb)proj$/u,
-    /(?:^|\/)Directory\.(?:Packages|Build)\.props$/u,
-    /(?:^|\/)packages\.lock\.json$/u,
-    /(?:^|\/)dotnet-tools\.json$/u,
-  ],
-  "dotnet-sdk": [/(?:^|\/)global\.json$/u],
-  gomod: [/(?:^|\/)go\.(?:mod|sum)$/u],
-  docker: [/(?:^|\/)Dockerfile[^/]*$/u],
-};
+const DEPENDENCY_FILES = Object.freeze(
+  Object.fromEntries(Object.entries(MANIFEST_PATTERNS).map(([eco, pattern]) => [eco, [pattern]])),
+);
 
 /** Why the files of an update are not only the dependency files of its ecosystem, or "". */
 function fileRefusal(headRef, files) {

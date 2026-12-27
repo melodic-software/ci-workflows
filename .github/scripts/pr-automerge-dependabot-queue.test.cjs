@@ -82,7 +82,7 @@ const GROUP_BODY =
 const SETUP_DOTNET = {
   dependencyName: "actions/setup-dotnet",
   updateType: "version-update:semver-minor",
-  packageEcosystem: "github_actions",
+  packageEcosystem: "github-actions",
   prevVersion: "6.0.0",
   newVersion: "6.1.0",
 };
@@ -100,9 +100,9 @@ test("parseCommitMetadata reads a group's versions from its Updates lines", () =
   assert.deepEqual(parseCommitMetadata(GROUP_MESSAGE, GROUP_BRANCH), [SETUP_DOTNET, SETUP_DOTNET]);
 });
 
-test("parseCommitMetadata takes the ecosystem from the branch name", () => {
+test("parseCommitMetadata takes the normalized ecosystem from the branch name", () => {
   const [update] = parseCommitMetadata(SINGLE_MESSAGE, "dependabot/npm_and_yarn/lefthook-2.1.0");
-  assert.equal(update.packageEcosystem, "npm_and_yarn");
+  assert.equal(update.packageEcosystem, "npm");
 });
 
 test("parseCommitMetadata computes the update type when the metadata has none", () => {

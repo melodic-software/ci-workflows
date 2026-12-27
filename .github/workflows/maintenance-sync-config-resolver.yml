@@ -80,6 +80,7 @@ jobs:
           path: .work/ci-workflows
           persist-credentials: false
           sparse-checkout: |
+            .github/scripts/standards-engines/vendor-module-purity
             package.json
             package-lock.json
             packages/automation-core/package.json
