@@ -88,12 +88,16 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(repoDir);
   git(repoDir, "init", "--quiet", "--initial-branch=main");
   const baseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]:
+      "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n",
     "src/app.ts": "export const x = 1;\n",
     "docs/guide.md": "# Guide\n",
   });
 
   git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
-  const round1Head = commitFiles(repoDir, { "src/app.ts": "export const x = 2;\n" });
+  const round1Head = commitFiles(repoDir, {
+    "src/app.ts": "export const x = 2;\n",
+  });
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
@@ -132,6 +136,26 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   });
   await resolveIncrementalReviewState({
     github: {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            baseChanges: { nodes: [] },
+          },
+          pullRequests: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                number: 77,
+                baseRefName: "main",
+                isCrossRepository: false,
+                baseChanges: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({
@@ -147,6 +171,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     core: { setOutput: (k, v) => (r1Outputs[k] = v), info: () => {} },
     env: {
       GITHUB_WORKSPACE: repoDir,
+      GITHUB_HEAD_REF: "feat/demo",
       PR_NUMBER: "77",
       HEAD_SHA: round1Head,
       BASE_SHA: baseSha,
@@ -212,7 +237,9 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   const r1StateRaw = fs.readFileSync(r1StateFile);
   const r1Zip = zipOf("review-state.json", r1StateRaw, 8);
 
-  const round2Head = commitFiles(repoDir, { "docs/guide.md": "# Guide\nUpdated docs\n" });
+  const round2Head = commitFiles(repoDir, {
+    "docs/guide.md": "# Guide\nUpdated docs\n",
+  });
 
   const ctxDir2 = path.join(tmp, "ctx-r2");
   const partDir2 = path.join(tmp, "parts-r2");
@@ -251,9 +278,31 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     }),
   );
 
+  const cleanBaseHistoryGraphql = async () => ({
+    repository: {
+      pullRequest: {
+        headRefName: "feat/demo",
+        baseRefName: "main",
+        baseChanges: { nodes: [] },
+      },
+      pullRequests: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            number: 77,
+            baseRefName: "main",
+            isCrossRepository: false,
+            baseChanges: { nodes: [] },
+          },
+        ],
+      },
+    },
+  });
+
   const r2Outputs = {};
   await resolveIncrementalReviewState({
     github: {
+      graphql: cleanBaseHistoryGraphql,
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({
@@ -266,6 +315,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
                   event: "pull_request",
                   status: "completed",
                   conclusion: "success",
+                  head_branch: "feat/demo",
                   head_sha: round1Head,
                   repository: { full_name: "melodic-software/demo" },
                   head_repository: { full_name: "melodic-software/demo" },
@@ -317,6 +367,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     },
     env: {
       GITHUB_WORKSPACE: repoDir,
+      GITHUB_HEAD_REF: "feat/demo",
       PR_NUMBER: "77",
       HEAD_SHA: round2Head,
       BASE_SHA: baseSha,
@@ -650,6 +701,26 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
 
   await resolveIncrementalReviewState({
     github: {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            baseChanges: { nodes: [] },
+          },
+          pullRequests: {
+            pageInfo: { hasNextPage: false },
+            nodes: [
+              {
+                number: 42,
+                baseRefName: "main",
+                isCrossRepository: false,
+                baseChanges: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => {
@@ -705,7 +776,11 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   fs.mkdirSync(repoDir);
   const commit = (text) => commitFiles(repoDir, { "docs/guide.md": text });
   git(repoDir, "init", "--quiet", "--initial-branch=main");
-  const baseSha = commit("base\n");
+  const baseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]:
+      "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n",
+    "docs/guide.md": "base\n",
+  });
   const priorHead = commit("round 1\n");
   const headSha = commit("round 2\n");
   const contentHash = "a".repeat(64);
@@ -723,6 +798,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     event: "pull_request",
     status: "completed",
     conclusion: "success",
+    head_branch: "feat/demo",
     head_sha: priorHead,
     repository,
     head_repository: repository,
@@ -743,8 +819,29 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     );
     const outputs = {};
     const queries = [];
+    const defaultBaseHistory = {
+      repository: {
+        pullRequest: {
+          headRefName: "feat/demo",
+          baseRefName: "main",
+          baseChanges: { nodes: [] },
+        },
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            {
+              number: 77,
+              baseRefName: "main",
+              isCrossRepository: false,
+              baseChanges: { nodes: [] },
+            },
+          ],
+        },
+      },
+    };
     await resolveIncrementalReviewState({
       github: {
+        graphql: async () => defaultBaseHistory,
         rest: {
           actions: {
             listWorkflowRunsForRepo: async (query) => {

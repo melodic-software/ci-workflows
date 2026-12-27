@@ -102,6 +102,8 @@ jobs:
   resolve-pr-context:
     name: Resolve PR Context
     permissions:
+      actions: read
+      checks: read
       contents: read
       issues: read
       pull-requests: read

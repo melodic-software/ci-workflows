@@ -22,11 +22,16 @@ const GUARD = Array.from({ length: 20 }, (_, line) => `guard ${line}\n`).join(""
 const ORIGINAL = {
   "src/app.ts": "1\n",
   "src/guard.ts": GUARD,
-  [REVIEW_WORKFLOW]: "on: x\n",
+  [REVIEW_WORKFLOW]: `on: pull_request\njobs:\n  review:\n    uses: ${SHARED}\n`,
 };
 
 function createHistory(pushes) {
-  const cwd = makeTemporaryDirectory("carried-pass-");
+  const root = makeTemporaryDirectory("carried-pass-");
+  const origin = path.join(root, "origin.git");
+  const cwd = path.join(root, "work");
+  fs.mkdirSync(origin);
+  fs.mkdirSync(cwd);
+  git(origin, "init", "--bare", "--quiet");
   const commit = ({ submodule, ...contents }) => {
     writeFiles(cwd, contents);
     git(cwd, "add", "-A");
@@ -37,7 +42,10 @@ function createHistory(pushes) {
     return git(cwd, "rev-parse", "HEAD");
   };
   git(cwd, "init", "--quiet", "--initial-branch=main");
-  return { cwd, base: commit(ORIGINAL), heads: pushes.map(commit) };
+  git(cwd, "remote", "add", "origin", origin);
+  const base = commit(ORIGINAL);
+  git(cwd, "push", "--quiet", "origin", "main");
+  return { cwd, base, heads: pushes.map(commit) };
 }
 
 const addAndTakeOut = (files) => [
@@ -93,8 +101,16 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
   const change = await partition(history);
   const outputs = {};
   const actions = {
-    listWorkflowRunsForRepo: async () => ({
-      data: { workflow_runs: prior ? [prior.run] : [] },
+    listWorkflowRunsForRepo: async (query = {}) => ({
+      data: {
+        workflow_runs: prior
+          ? [prior.run].filter(
+              (run) =>
+                (!query.branch || run.head_branch === query.branch) &&
+                (!query.event || run.event === query.event),
+            )
+          : [],
+      },
     }),
     listWorkflowRunArtifacts: async () => ({
       data: {
@@ -116,8 +132,28 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
       ],
     },
   });
+  const graphql = async () => ({
+    repository: {
+      pullRequest: {
+        headRefName: "feat/demo",
+        baseRefName: "main",
+        baseChanges: { nodes: [] },
+      },
+      pullRequests: {
+        pageInfo: { hasNextPage: false },
+        nodes: [
+          {
+            number: 7,
+            baseRefName: "main",
+            isCrossRepository: false,
+            baseChanges: { nodes: [] },
+          },
+        ],
+      },
+    },
+  });
   await resolveIncrementalReviewState({
-    github: { rest: { actions, checks: { listForRef } } },
+    github: { graphql, rest: { actions, checks: { listForRef } } },
     context: {
       eventName,
       repo: { owner: "melodic-software", repo: "demo" },
@@ -129,6 +165,7 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
     },
     env: {
       GITHUB_WORKSPACE: cwd,
+      GITHUB_HEAD_REF: "feat/demo",
       GITHUB_RUN_ID: String(number),
       PR_NUMBER: "7",
       HEAD_SHA: head,
@@ -148,19 +185,24 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
 
 function reviewRun(state, run = {}) {
   const repository = { full_name: REPOSITORY };
-  return {
+  const resolved = {
     id: state.run_id,
     run_attempt: 1,
     path: REVIEW_WORKFLOW,
     event: "pull_request",
     status: "completed",
     conclusion: "success",
+    head_branch: "feat/demo",
     head_sha: state.head_sha,
     repository,
     head_repository: repository,
     referenced_workflows: [{ path: SHARED }],
     ...run,
   };
+  if (resolved.event === "workflow_dispatch" && resolved.head_sha === "BASE_SHA") {
+    resolved.head_sha = state.base_sha;
+  }
+  return resolved;
 }
 
 async function reviewAfter({ files = {}, run = {}, eventName }) {
@@ -359,7 +401,7 @@ test("a pass that the review workflow gave earlier is reused, but is no proof fo
 const BY_HAND = {
   event: "workflow_dispatch",
   head_branch: "main",
-  head_sha: "9".repeat(40),
+  head_sha: "BASE_SHA",
 };
 const FULL = { round: "1", staged: [], code: "pass", refusal: "" };
 const FOLLOWING = { round: "2", staged: FOLLOW_UP, code: "pass", refusal: "" };
@@ -451,7 +493,10 @@ test("a review file from before this rule is no proof and no start for a follow-
   ]);
   assert.deepEqual(reviews, [FULL, FOLLOWING, FULL]);
   assert.match(
-    await refusalOfText(JSON.stringify(old), { number: old.run_id, head: old.head_sha }),
+    await refusalOfText(JSON.stringify(old), {
+      number: old.run_id,
+      head: old.head_sha,
+    }),
     /names schema_version '1'/u,
   );
 });
@@ -531,7 +576,10 @@ for (const [label, pushes, options] of [
     const reviews = await reviewPushes([{}, second, {}], pushes);
     assert.deepEqual(
       reviews,
-      [FULL, FULL, FOLLOWING].map((review, index) => ({ ...review, refusal: refusals[index] })),
+      [FULL, FULL, FOLLOWING].map((review, index) => ({
+        ...review,
+        refusal: refusals[index],
+      })),
     );
   });
 }
