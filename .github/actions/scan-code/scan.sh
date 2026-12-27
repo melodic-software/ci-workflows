@@ -67,5 +67,12 @@ jq -e '.paths.scanned | length > 0' "$report" >/dev/null ||
 git -C "$GITHUB_WORKSPACE" ls-files -z >"$work/tracked"
 
 prefix="${work#/}/rules/"
+if [[ -n "${TRIAGE_REPORT:-}" ]]; then
+  digest=$(jq -c --arg prefix "${prefix//\//.}" \
+    '[.results[] | [(.check_id | ltrimstr($prefix)), .path, .start.line]] | sort' \
+    "$report" 2>/dev/null | sha256sum)
+  jq -c --arg fingerprint "${digest%% *}" -f "$here/triage.jq" "$report" >"$TRIAGE_REPORT" 2>/dev/null ||
+    fail 'Could not prepare the code-free triage report.'
+fi
 jq -r -f "$here/summary.jq" --rawfile tracked "$work/tracked" --arg version "$VERSION" --arg commit "$GITHUB_SHA" --arg prefix "${prefix//\//.}" "$report" >>"$GITHUB_STEP_SUMMARY"
 jq -r '"Opengrep read \(.paths.scanned | length) file(s) and found \(.results | length) possible bug(s). The job summary lists them."' "$report"
