@@ -790,3 +790,19 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   });
   assert.equal(dependabotTrustRoot.tier, "hold-critical");
 });
+
+test("the release command counts on the first line, with an explanation only below it", () => {
+  const command = `/release-hold ${HEAD_SHA}`;
+  const accepted = [
+    command,
+    `${command}\n\nAll checks passed.`,
+    `${command} \r\nAll checks passed.`,
+  ];
+  for (const body of accepted) {
+    assert.equal(parseOwnerReleaseCommand(body)?.shaToken, HEAD_SHA, body);
+  }
+  const refused = [`Do not post this:\n${command}`, `> ${command}`, `${command} is wrong`];
+  for (const body of refused) {
+    assert.equal(parseOwnerReleaseCommand(body), null, body);
+  }
+});

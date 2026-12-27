@@ -11,7 +11,7 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 - `workflow-structure.ts`: Lists the lines of a parsed workflow by job and step, whatever their position or indentation.
 - `workflow-hunk-checks.ts`: Finds unpinned actions, removed gate actions, and removed or changed `permissions` and `if` lines in a diff.
 - `blast-radius.ts`: Classifies touched and renamed paths as `reversible-local`, `reversible-ci`, `trust-root-control-plane`, or `irreversible-live-prod`.
-- `owner-release.ts`: Verifies SHA-bound owner release receipts (approved owner review, `/release-hold <sha>`, or `<!-- owner-risk-release sha=<40-hex> -->`).
+- `owner-release.ts`: Verifies SHA-bound owner release receipts (approved owner review, `/release-hold <sha>` on the first line, or `<!-- owner-risk-release sha=<40-hex> -->`).
 - `policy-matrix.ts`: Combines dimensions into `allow`, `allow-with-digest`, or `hold-critical`.
 - `digest-renderer.ts`: Builds structured JSON/Markdown async awareness digests.
 

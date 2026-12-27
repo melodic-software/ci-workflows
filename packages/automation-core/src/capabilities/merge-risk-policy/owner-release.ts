@@ -71,7 +71,8 @@ export function parseOwnerReleaseCommand(
       `^${escapeRegExp(trimmedCommand)}\\s+([0-9a-f]{${MIN_OWNER_RELEASE_SHA_PREFIX_LEN},40})$`,
       "iu",
     );
-    const cmdMatch = commandRe.exec(trimmedBody);
+    const [firstLine = ""] = trimmedBody.split(/\r?\n/u, 1);
+    const cmdMatch = commandRe.exec(firstLine.trimEnd());
     if (cmdMatch?.[1]) {
       return Object.freeze({
         source: "owner-release-command",
