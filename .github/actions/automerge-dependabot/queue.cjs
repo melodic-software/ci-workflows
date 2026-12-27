@@ -19,32 +19,25 @@ const {
   standardsNamed,
 } = require("./gate.cjs");
 
-function readWorkspacePolicy(workspace, readStandards) {
-  let automationConfig = "";
+function readOptionalWorkspaceFile(workspace, relativePath) {
   try {
-    automationConfig = fs.readFileSync(path.join(workspace, AUTOMATION_CONFIG_PATH), "utf8");
+    return { content: fs.readFileSync(path.join(workspace, relativePath), "utf8") };
   } catch (error) {
-    if (error.code !== "ENOENT") {
-      return {
-        failure: `${AUTOMATION_CONFIG_PATH} could not be read: ${error.message}`,
-      };
-    }
+    if (error.code === "ENOENT") return { content: "" };
+    return { failure: `${relativePath} could not be read: ${error.message}` };
   }
-  if (hasAutomationStandardsRepository(automationConfig)) {
-    const named = standardsNamed(automationConfig);
+}
+
+function readWorkspacePolicy(workspace, readStandards) {
+  const automation = readOptionalWorkspaceFile(workspace, AUTOMATION_CONFIG_PATH);
+  if (automation.failure) return automation;
+  if (hasAutomationStandardsRepository(automation.content)) {
+    const named = standardsNamed(automation.content);
     return named.failure ? named : readStandards();
   }
-  let sourceControl = "";
-  try {
-    sourceControl = fs.readFileSync(path.join(workspace, SOURCE_CONTROL_PATH), "utf8");
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      return {
-        failure: `${SOURCE_CONTROL_PATH} could not be read: ${error.message}`,
-      };
-    }
-  }
-  const named = standardsNamed(sourceControl);
+  const sourceControl = readOptionalWorkspaceFile(workspace, SOURCE_CONTROL_PATH);
+  if (sourceControl.failure) return sourceControl;
+  const named = standardsNamed(sourceControl.content);
   return named.failure ? named : readStandards();
 }
 
