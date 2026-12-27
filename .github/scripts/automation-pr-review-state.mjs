@@ -755,8 +755,7 @@ function prepareCodeReview(params) {
 function willRunSecurityReview(env, securityStageEnabled) {
   const selectedStage = String(env.STAGE || "all").trim();
   const securityStageSelected = selectedStage === "all" || selectedStage === "security-review";
-  const securityReviewSkipped =
-    env.SEC_REVIEW_SKIP === "true" || String(env.SEC_REVIEW_SKIP_REASON || "").trim() !== "";
+  const securityReviewSkipped = String(env.SEC_REVIEW_SKIP_REASON || "").trim() !== "";
   return (
     securityStageSelected &&
     securityStageEnabled &&

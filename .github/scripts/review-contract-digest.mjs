@@ -136,15 +136,29 @@ function walkTransitiveLocalImports(rootDir, seedModules, collected) {
   }
 }
 
+const NAMESPACED_SCRIPT_MAP = Object.freeze({
+  "partitioned-stage:select-pending": ".github/scripts/partitioned-leg-ops.mjs",
+  "pr-review:collect-owner-release": ".github/scripts/collect-owner-release.mjs",
+  "pr-review:fetch-metadata": ".github/scripts/automation-pr-review-ops.mjs",
+  "pr-review:publish-verdict": ".github/scripts/automation-pr-review-ops.mjs",
+  "pr-review:resolve-incremental-state": ".github/scripts/automation-pr-review-state.mjs",
+});
+
 function resolveReferencedScriptPath(rootDir, scriptName) {
   if (scriptName.startsWith("stage-workflow-payload:")) {
     return ".github/scripts/stage-workflow-payload.mjs";
   }
-  if (!scriptName.includes(":")) {
-    const candidate = `.github/scripts/${scriptName}`;
-    if (fs.existsSync(path.join(rootDir, candidate))) return candidate;
+  if (Object.hasOwn(NAMESPACED_SCRIPT_MAP, scriptName)) {
+    return NAMESPACED_SCRIPT_MAP[scriptName];
   }
-  return "";
+  if (scriptName.includes(":")) {
+    throw new Error(`Unmapped review contract script reference: ${scriptName}`);
+  }
+  const candidate = `.github/scripts/${scriptName}`;
+  if (!fs.existsSync(path.join(rootDir, candidate))) {
+    throw new Error(`Missing review contract script file: ${candidate}`);
+  }
+  return candidate;
 }
 
 function scanYamlForActionsAndScripts(rootDir, yamlRel, actionQueue, collected, importSeeds) {

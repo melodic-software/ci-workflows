@@ -47,6 +47,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/scripts/automation-pr-review-state.mjs",
     ".github/scripts/automation-pr-review-caller.mjs",
     ".github/scripts/automation-pr-switch-matrix.sh",
+    ".github/scripts/collect-owner-release.mjs",
     ".github/scripts/review-base-trust.mjs",
     ".github/scripts/review-contract-digest.mjs",
     ".github/scripts/pr-git.mjs",

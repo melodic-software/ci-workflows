@@ -183,8 +183,56 @@ function completedWholeCodeReview(state: ReviewStatePayload): boolean {
     COMPLETED_CODE_VERDICTS.has(verdict) &&
     typeof findings_count === "number" &&
     partitions.length > 0 &&
-    partitions.every((part) => COMPLETED_CODE_VERDICTS.has(part.verdict))
+    partitions.every(
+      (part) =>
+        COMPLETED_CODE_VERDICTS.has(part.verdict) &&
+        (part.verdict === "pass" || part.findings.length > 0),
+    )
   );
+}
+
+function allPriorFindingsStaged(
+  priorState: ReviewStatePayload,
+  planned: readonly IncrementalCodePartitionPlan[],
+): boolean {
+  const staged = new Set<ReviewFindingRecord>();
+  for (const part of planned) {
+    if (part.cached) continue;
+    for (const finding of part.priorFindings) staged.add(finding);
+  }
+  for (const priorPart of priorState.code_review.partitions) {
+    for (const finding of priorPart.findings) {
+      if (!staged.has(finding)) return false;
+    }
+  }
+  return true;
+}
+
+function buildFullCodeReviewPlan(
+  partitions: PlanIncrementalCodeReviewParams["partitions"],
+): IncrementalCodeReviewPlan {
+  const planned = partitions.map((part) =>
+    Object.freeze({
+      id: part.id,
+      partitionId: part.partitionId,
+      contentHash: part.contentHash,
+      files: Object.freeze([...part.files]),
+      cached: false,
+      provenance: "",
+      priorFindings: Object.freeze([]),
+    }),
+  );
+  return Object.freeze({
+    enabled: false,
+    round: 1,
+    effectiveFollowUpMode: "full" as const,
+    priorHeadSha: "",
+    allPartitionsCached: false,
+    cachedPartitionIds: Object.freeze([]),
+    activePartitionIds: Object.freeze(planned.map((p) => p.partitionId)),
+    partitions: Object.freeze(planned),
+    carriedForwardProvenance: "",
+  });
 }
 
 export function planIncrementalCodeReview(
@@ -208,10 +256,11 @@ export function planIncrementalCodeReview(
     !hasCleanPriorSecurityPass(candidateState);
   const priorState = securityCoverageLost ? null : candidateState;
   const active = incremental.enabled && priorState !== null;
-  const round = active ? priorState.round + 1 : 1;
-  const effectiveFollowUpMode = resolveFollowUpMode(active, round, incremental);
-  const priorPassByHash = buildPriorPassByHash(active, incremental, priorState);
-  const provenance = active ? formatCarriedForwardProvenance(priorState.head_sha) : "";
+  if (!active) return buildFullCodeReviewPlan(partitions);
+  const round = priorState.round + 1;
+  const effectiveFollowUpMode = resolveFollowUpMode(true, round, incremental);
+  const priorPassByHash = buildPriorPassByHash(true, incremental, priorState);
+  const provenance = formatCarriedForwardProvenance(priorState.head_sha);
   let planned: IncrementalCodePartitionPlan[] = partitions.map((part) => {
     const matched = priorPassByHash.get(part.contentHash);
     const cached = Boolean(matched && sameSortedFiles(matched.files, part.files));
@@ -229,7 +278,6 @@ export function planIncrementalCodeReview(
   });
 
   const nonPassStageCannotCarryAll =
-    active &&
     priorState.code_review.verdict !== "pass" &&
     planned.length > 0 &&
     planned.every((p) => p.cached);
@@ -246,16 +294,19 @@ export function planIncrementalCodeReview(
       }),
     );
   }
+  if (priorState.code_review.verdict !== "pass" && !allPriorFindingsStaged(priorState, planned)) {
+    return buildFullCodeReviewPlan(partitions);
+  }
 
   const cachedPartitionIds = planned.filter((p) => p.cached).map((p) => p.partitionId);
   const activePartitionIds = planned.filter((p) => !p.cached).map((p) => p.partitionId);
   const allPartitionsCached = planned.length > 0 && activePartitionIds.length === 0;
 
   return Object.freeze({
-    enabled: active,
+    enabled: true,
     round,
     effectiveFollowUpMode,
-    priorHeadSha: active ? priorState.head_sha : "",
+    priorHeadSha: priorState.head_sha,
     allPartitionsCached,
     cachedPartitionIds: Object.freeze(cachedPartitionIds),
     activePartitionIds: Object.freeze(activePartitionIds),
