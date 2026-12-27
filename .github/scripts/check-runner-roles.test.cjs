@@ -245,11 +245,10 @@ test("a job whose caller picks the role is safe on every role", () => {
   refuses(job(CHOSEN, [], { minutes: 30 }), /timeout-minutes of 15 or less/u);
 });
 
-test("containers and services run only on the build roles", () => {
+test("containers and services run only on roles that allow containers", () => {
   for (const lines of [["container: node:24"], ["services:", "  db:", "    image: postgres:18"]]) {
-    accepts(job(named("BUILD"), lines));
-    accepts(job(named("HOSTED_BUILD"), lines));
-    for (const role of ["LIGHT", "HOSTED_LIGHT", "AGENT"])
+    for (const role of ["BUILD", "HOSTED_BUILD", "AGENT"]) accepts(job(named(role), lines));
+    for (const role of ["LIGHT", "HOSTED_LIGHT"])
       refuses(job(named(role), lines), /runs a container/u);
   }
 });
@@ -599,8 +598,11 @@ test("fails when the standards checkout has no usable runner-roles.json", () => 
   }
 });
 
-test("uses the built-in roles when no standards checkout is given", () => {
-  assert.equal(loadRunnerRolesCatalog().source, "built-in");
+test("uses the synced standards runner-roles catalog when no standards checkout is given", () => {
+  assert.equal(
+    loadRunnerRolesCatalog().source,
+    path.join(__dirname, "standards-engines", "runner-roles", "runner-roles.json"),
+  );
 });
 
 test("no shared workflow has a runner input", () => {
