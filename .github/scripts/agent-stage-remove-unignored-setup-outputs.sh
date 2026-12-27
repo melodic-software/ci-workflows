@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -20,8 +21,7 @@ if [[ -n "$removals" ]]; then
   clean_outputs --quiet
   echo "::warning::Removed setup outputs that the target commit does not ignore to keep them out of the agent's patch."
   while IFS= read -r removal; do
-    plain_text "$removal"
-    printf '\n'
+    print_plain_line "$removal"
   done <<<"$removals"
 fi
 outputs="$(mktemp "$RUNNER_TEMP/setup-outputs.XXXXXXXX")"
