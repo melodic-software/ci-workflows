@@ -20,7 +20,7 @@ const modernContract = require(
   path.join(repoRoot, ".github", "actions", "run-automation-core", "handoff-contract.cjs"),
 );
 
-test("run-automation-core/handoff-contract.cjs preserves exported surface and behavioral contract", () => {
+test("run-automation-core/handoff-contract.cjs re-exports agent-execution contract and satisfies handoff matrix", () => {
   assert.deepEqual(
     Object.keys(modernContract).sort((a, b) => a.localeCompare(b)),
     [
@@ -34,58 +34,99 @@ test("run-automation-core/handoff-contract.cjs preserves exported surface and be
       "start",
     ],
   );
-  assert.deepEqual(modernContract.HANDOFF_REASONS, HANDOFF_REASONS);
+  assert.equal(modernContract.HANDOFF_REASONS, HANDOFF_REASONS);
+  assert.equal(modernContract.handoffReason, handoffReason);
+  assert.equal(modernContract.isCreditStop, isCreditStop);
+  assert.equal(modernContract.judgeLeg, judgeLeg);
+  assert.equal(modernContract.linesToMessages, linesToMessages);
+  assert.deepEqual(modernContract.HANDOFF_REASONS, {
+    key: ["credit-stop", "auth"],
+    subscription: ["limit-stop", "credit-stop", "auth"],
+    fallback: [],
+  });
 
-  const legs = [{ leg: "api-key" }, { leg: "subscription" }, { leg: "fallback" }] as const;
-  const classes = ["", "credit-stop", "auth", "rate-limit", "overloaded", "max-turns", "timeout"];
-  const statuses = [null, 400, 401, 402, 403, 429, 529];
-  const flagSets = [
-    { fallbackReady: false, limitStop: false, creditStop: false },
-    { fallbackReady: true, limitStop: false, creditStop: false },
-    { fallbackReady: true, limitStop: true, creditStop: false },
-    { fallbackReady: true, limitStop: false, creditStop: true },
+  const expectedCases: readonly {
+    readonly leg: { readonly leg: string };
+    readonly failureClass: string;
+    readonly status: number | null;
+    readonly flags?: {
+      readonly fallbackReady?: boolean;
+      readonly limitStop?: boolean;
+      readonly creditStop?: boolean;
+    };
+    readonly expected: string;
+  }[] = [
+    { leg: { leg: "api-key" }, failureClass: "credit-stop", status: 400, expected: "credit-stop" },
+    { leg: { leg: "api-key" }, failureClass: "auth", status: 401, expected: "auth" },
+    { leg: { leg: "api-key" }, failureClass: "auth", status: 402, expected: "auth" },
+    { leg: { leg: "api-key" }, failureClass: "auth", status: 403, expected: "" },
+    { leg: { leg: "api-key" }, failureClass: "rate-limit", status: 429, expected: "" },
+    { leg: { leg: "api-key" }, failureClass: "overloaded", status: 529, expected: "" },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "rate-limit",
+      status: 429,
+      flags: { fallbackReady: true, limitStop: true },
+      expected: "limit-stop",
+    },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "rate-limit",
+      status: 429,
+      flags: { fallbackReady: true, limitStop: false },
+      expected: "",
+    },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "rate-limit",
+      status: 429,
+      flags: { fallbackReady: false, limitStop: true },
+      expected: "",
+    },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "credit-stop",
+      status: 400,
+      flags: { fallbackReady: true, creditStop: true },
+      expected: "credit-stop",
+    },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "auth",
+      status: 401,
+      flags: { fallbackReady: true },
+      expected: "auth",
+    },
+    {
+      leg: { leg: "subscription" },
+      failureClass: "",
+      status: null,
+      flags: { fallbackReady: true, limitStop: true },
+      expected: "",
+    },
+    {
+      leg: { leg: "fallback" },
+      failureClass: "rate-limit",
+      status: 429,
+      flags: { fallbackReady: true, limitStop: true },
+      expected: "",
+    },
+    {
+      leg: { leg: "fallback" },
+      failureClass: "auth",
+      status: 401,
+      flags: { fallbackReady: true },
+      expected: "",
+    },
   ];
 
-  for (const leg of legs) {
-    for (const failureClass of classes) {
-      for (const status of statuses) {
-        for (const flags of flagSets) {
-          assert.equal(
-            modernContract.handoffReason(leg, failureClass, status, flags),
-            handoffReason(leg, failureClass, status, flags),
-            JSON.stringify({ leg, failureClass, status, flags }),
-          );
-        }
-      }
-    }
+  for (const c of expectedCases) {
+    assert.equal(
+      modernContract.handoffReason(c.leg, c.failureClass, c.status, c.flags),
+      c.expected,
+      JSON.stringify(c),
+    );
   }
-
-  assert.equal(
-    modernContract.handoffReason({ leg: "api-key" }, "credit-stop", 400, {}),
-    "credit-stop",
-  );
-  assert.equal(modernContract.handoffReason({ leg: "api-key" }, "auth", 401, {}), "auth");
-  assert.equal(
-    modernContract.handoffReason({ leg: "subscription" }, "rate-limit", 429, {
-      fallbackReady: true,
-      limitStop: true,
-    }),
-    "limit-stop",
-  );
-  assert.equal(
-    modernContract.handoffReason({ leg: "subscription" }, "rate-limit", 429, {
-      fallbackReady: false,
-      limitStop: true,
-    }),
-    "",
-  );
-  assert.equal(
-    modernContract.handoffReason({ leg: "fallback" }, "rate-limit", 429, {
-      fallbackReady: true,
-      limitStop: true,
-    }),
-    "",
-  );
 
   const sampleJsonl = [
     JSON.stringify({ type: "system", subtype: "init" }),
@@ -102,16 +143,15 @@ test("run-automation-core/handoff-contract.cjs preserves exported surface and be
   ].join("\n");
 
   const modernMessages = modernContract.linesToMessages(sampleJsonl);
-  assert.deepEqual(modernMessages, linesToMessages(sampleJsonl));
   assert.equal(modernMessages.length, 3);
-  assert.equal(
-    modernContract.isCreditStop(modernMessages, { exitCode: 1 }),
-    isCreditStop(modernMessages, { exitCode: 1 }),
-  );
+  assert.equal(modernMessages[0]?.type, "system");
+  assert.equal(modernMessages[1]?.type, "assistant");
+  assert.equal(modernMessages[2]?.type, "result");
   assert.equal(modernContract.isCreditStop(modernMessages, { exitCode: 1 }), true);
+  assert.equal(modernContract.isCreditStop(modernMessages, { exitCode: 0 }), false);
 });
 
-test("run-automation-core/handoff-contract.cjs judgeLeg matches agent-execution across rate-limit, credit-stop, success, and limitResets transcripts", () => {
+test("run-automation-core/handoff-contract.cjs judgeLeg classifies rate-limit, credit-stop, success, and limitResets transcripts", () => {
   const sampleJsonl = [
     JSON.stringify({ type: "system", subtype: "init" }),
     JSON.stringify({ type: "assistant", error: "billing_error", message: { content: [] } }),
@@ -278,8 +318,6 @@ test("run-automation-core/handoff-contract.cjs judgeLeg matches agent-execution 
         ...(scenario.limitResets === undefined ? {} : { limitResets: scenario.limitResets }),
       };
       const modern = modernContract.judgeLeg(input);
-      const coreResult = judgeLeg(input);
-      assert.deepEqual(modern, coreResult, scenario.name);
       assert.equal(modern.failureClass, scenario.expectedClass, `${scenario.name} class`);
       assert.equal(modern.resets, scenario.expectedResets, `${scenario.name} resets`);
     }

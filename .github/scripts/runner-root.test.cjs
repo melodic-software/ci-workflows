@@ -40,9 +40,28 @@ test("automation-core runner-root resolves install roots, read-block policy, and
   );
   assert.equal(engine.underReadBlockedRoot("/opt/runner/_temp", "/opt/runner"), true);
   assert.equal(engine.underReadBlockedRoot("/homework/_temp"), false);
-  assert.ok(engine.RUNNER_ROOT_SECRET_ENTRIES.length > 0);
-  assert.ok(engine.READ_BLOCKED_ROOTS.length > 0);
-  assert.equal(engine.READ_BLOCK_MIN_CLI.length, 3);
+  assert.deepEqual(
+    [...engine.RUNNER_ROOT_SECRET_ENTRIES],
+    [
+      ".credentials",
+      ".credentials_migrated",
+      ".credentials_rsaparams",
+      ".credential_store",
+      ".credential_store.keychain",
+      ".certificates",
+      ".runner",
+      ".runner_migrated",
+      ".env",
+      ".path",
+      ".setup_info",
+      "_diag",
+    ],
+  );
+  assert.deepEqual(
+    [...engine.READ_BLOCKED_ROOTS],
+    ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media", "/run/media", "/srv"],
+  );
+  assert.deepEqual([...engine.READ_BLOCK_MIN_CLI], [2, 1, 257]);
   for (const [version, expected] of [
     ["2.1.257", true],
     ["2.1.300", true],
@@ -54,5 +73,9 @@ test("automation-core runner-root resolves install roots, read-block policy, and
   ]) {
     assert.equal(engine.cliSupportsReadBlock(version), expected, version);
   }
-  assert.ok(engine.readDenyRules(engine.runnerRootDenyRead("/opt/runner")).length > 0);
+  const denyRules = engine.readDenyRules(engine.runnerRootDenyRead("/opt/runner"));
+  assert.equal(denyRules.length, engine.RUNNER_ROOT_SECRET_ENTRIES.length + 1);
+  assert.ok(denyRules.includes("Read(//opt/runner/.credentials_rsaparams)"));
+  assert.ok(denyRules.includes("Read(//opt/runner/_diag)"));
+  assert.ok(denyRules.includes("Read(//opt/runner/_diag/**)"));
 });

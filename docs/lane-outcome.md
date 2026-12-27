@@ -213,10 +213,11 @@ matrix with the same lane and credential share it. Each is left out when an
 input it needs is absent or out of shape.
 
 `run-automation-core` derives the leg's `TRACEPARENT=00-<traceId>-<parent id>-01`
-from `parent-traceparent` when provided, or from the run attempt's trace
-context otherwise, so any span or event the CLI exports for the leg joins the
-run trace. The action exports telemetry only when its OTLP telemetry receiver
-is enabled.
+via `deriveTraceContext`: when the caller supplies `traceparent`, the leg
+continues that trace; otherwise `deriveTraceContext` derives a trace per run
+attempt, stage, and leg (so legs share a trace only when a parent `traceparent`
+is passed). OpenTelemetry span export runs when an OTLP endpoint (`otlpEndpoint`)
+is configured.
 
 `githubCalls` counts the job's own GitHub API requests made before the
 report step, from the readings
@@ -229,18 +230,12 @@ limit, and `graphql` the GraphQL requests among `requests`. Only the
 read; a token with no file is left out. Calls after the report step, and calls
 no reading recorded, are not counted.
 
-## Usage warning
+## Rate-limit windows
 
-The lane runner writes one `::warning::` annotation per leg when any window's
-status is `allowed_warning` or `rejected`, or its utilization is 0.70 or more.
-It names the leg's secret (never its value) and, for each such window, the
-window, utilization, status and reset time, for example:
-
-```text
-AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN is near a subscription usage limit: window=five_hour utilization=0.82 status=allowed_warning resets=2026-10-22T05:00:00Z
-```
-
-The window fields follow the Agent SDK's
+Subscription window usage and reset times are recorded in the record's
+`windows.<window>` fields (see [Fields](#fields)); readers inspect the record
+rather than parsing workflow-command warnings. The window fields follow the
+Agent SDK's
 [`RateLimitInfo`](https://code.claude.com/docs/en/agent-sdk/python.md);
 each is read in camelCase (`rateLimitType`, `resetsAt`) or snake_case
 (`rate_limit_type`, `resets_at`).
