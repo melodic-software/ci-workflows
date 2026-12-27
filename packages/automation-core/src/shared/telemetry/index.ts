@@ -47,4 +47,4 @@ export {
   buildRunResult,
   resolveCostAttribution,
 } from "./run-result.ts";
-export { sha256Hex } from "./sha256.ts";
+export { sha256Hex } from "./sha256-pure.ts";

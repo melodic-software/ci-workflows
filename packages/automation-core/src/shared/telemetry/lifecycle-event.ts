@@ -12,7 +12,7 @@ import {
 import { appendJsonlRecord } from "#shared/runtime/index.ts";
 
 import { isValidTraceparent } from "./otel-telemetry.ts";
-import { sha256Hex } from "./sha256.ts";
+import { sha256Hex } from "./sha256-pure.ts";
 
 export interface BuildLifecycleEventInput {
   readonly eventId?: string | undefined;

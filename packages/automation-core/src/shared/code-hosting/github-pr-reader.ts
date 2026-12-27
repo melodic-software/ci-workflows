@@ -3,8 +3,6 @@ import { readStickyMarker, type StickyMarkerMatch } from "#shared/presentation/i
 
 import { TRUSTED_AUTOMATION_BOT_LOGINS } from "./github-bots.ts";
 
-export { parseGitHubPrSnapshot } from "./pr-snapshot-parser.ts";
-
 export interface PullRequestCommentRecord {
   readonly id: string;
   readonly authorLogin: string;

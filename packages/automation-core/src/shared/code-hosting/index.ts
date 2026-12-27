@@ -53,10 +53,10 @@ export {
 export {
   findLatestStickyPrVerdictComment,
   type PullRequestCommentRecord,
-  parseGitHubPrSnapshot,
   type StickyVerdictReadResult,
   toChangeRef,
 } from "./github-pr-reader.ts";
+export { parseGitHubPrSnapshot } from "./pr-snapshot-parser.ts";
 export {
   buildCreateCommitOnBranchVariables,
   type CommitAdditionInput,

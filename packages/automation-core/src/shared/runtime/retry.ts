@@ -1,5 +1,6 @@
 import {
   calculateBackoffMs,
+  DEFAULT_MAX_DELAY_MS,
   type HeaderSource,
   isRetryableHttpStatus,
   parseRateLimitResetMs,
@@ -13,12 +14,10 @@ export {
   isRetryableHttpStatus,
   parseRateLimitResetMs,
   parseRetryAfterMs,
-  readHeader,
 };
 
 const NS_PER_MS = 1_000_000n;
 const DEFAULT_MAX_ATTEMPTS = 4;
-const DEFAULT_MAX_DELAY_MS = 60_000;
 
 const TRANSIENT_ERROR_CODES = new Set([
   "ECONNRESET",
