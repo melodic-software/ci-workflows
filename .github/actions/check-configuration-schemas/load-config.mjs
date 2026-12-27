@@ -6,6 +6,7 @@ import { parseAutomationConfig } from "#automation-core/config";
 import { closestName } from "#automation-core/config/closest-name";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
+import { configFiles, refuse } from "./config-files.mjs";
 
 const { escapeData, escapeProperty } = workflowCommands;
 const WORKFLOW_DIRECTORIES = [
@@ -31,13 +32,7 @@ function warnAboutUnknownCapability(file, id) {
   process.stdout.write(`::warning file=${escapeProperty(file)}::${escapeData(message)}\n`);
 }
 
-const files = new Set(
-  [process.env.CONFIG_PATH ?? "", "automation.json", ".github/automation.json"]
-    .map((file) => path.posix.normalize(file.trim()))
-    .filter((file) => file !== "." && existsSync(file)),
-);
-
-for (const file of files) {
+for (const file of configFiles()) {
   const outcome = parseAutomationConfig({
     jsonText: readFileSync(file, "utf8"),
     sourcePath: file,
@@ -48,9 +43,5 @@ for (const file of files) {
     }
     continue;
   }
-  for (const rejection of outcome.rejections) {
-    const problem = `${file}: ${rejection.path}: ${rejection.message}`;
-    process.stderr.write(`${problem.replaceAll(/[\r\n]/gu, " ")}\n`);
-  }
-  process.exitCode = 1;
+  refuse(file, outcome.rejections);
 }
