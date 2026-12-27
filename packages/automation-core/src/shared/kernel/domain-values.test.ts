@@ -14,6 +14,7 @@ import {
   ALLOWED_EFFECTS,
   AUTH_MODES,
   AUTONOMY_TIERS,
+  asWorkItemId,
   CANONICAL_TOOL_PERMISSIONS,
   CAPABILITY_IDS,
   CAPABILITY_METADATA,
@@ -279,4 +280,11 @@ test("inferAgentEffectsForStage enables write effects for coding stages and keep
   assert.ok(inferAgentEffectsForStage("pull-request-unblocking").includes("branch-push"));
   assert.ok(inferAgentEffectsForStage("unblock").includes("pull-request-write"));
   assert.ok(inferAgentEffectsForStage("code-simplification").includes("branch-push"));
+});
+
+test("asWorkItemId trims whitespace and rejects blank input with RangeError", () => {
+  assert.equal(asWorkItemId(" 123 "), "123");
+  assert.equal(asWorkItemId(42), "42");
+  assert.throws(() => asWorkItemId(" "), RangeError);
+  assert.throws(() => asWorkItemId(""), RangeError);
 });

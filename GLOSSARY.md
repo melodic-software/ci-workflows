@@ -20,7 +20,7 @@ Logical compute slot (`agentRunner`, `controlRunner`, or `tokenBrokerRunner`) th
 
 ## StagePolicyEntry
 
-Per-stage policy block under `stages.<stage>` in `automation.json` governing enablement, enforcement mode (`enforcing`, `advisory`, `tiered`, or `off`), escalation triggers, and skip rules.
+Per-stage policy block under `stages.<stage>` in `automation.json` governing enablement, stage mode (defined by the `mode` enum in [`schemas/v1/automation.schema.json`](schemas/v1/automation.schema.json)), escalation triggers, and skip rules.
 
 ## ToolPermission
 
