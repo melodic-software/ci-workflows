@@ -4,8 +4,21 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
+base_ref=""
+if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+  base_ref="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+elif git rev-parse --verify --quiet main >/dev/null 2>&1; then
+  base_ref="$(git merge-base HEAD main 2>/dev/null || true)"
+fi
+if [[ -z "$base_ref" ]]; then
+  echo "pre-pr-check: could not resolve base ref (origin/main or main); checking working tree changes only" >&2
+fi
+
 mapfile -t changed_files < <(
   {
+    if [[ -n "$base_ref" ]]; then
+      git diff --name-only --diff-filter=ACMR "$base_ref"...HEAD 2>/dev/null || true
+    fi
     git diff --name-only --diff-filter=ACMR HEAD 2>/dev/null || true
     git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true
     git ls-files --others --exclude-standard 2>/dev/null || true

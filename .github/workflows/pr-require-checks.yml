@@ -45,8 +45,7 @@ jobs:
           skippable-jobs: |
             Test Contracts
             Test Contracts / Run
-            Test Contracts / Test Composite Actions (part-1)
-            Test Contracts / Test Composite Actions (part-2)
+            Test Contracts / Test Composite Actions
             Test Contracts / Test Scripts & Callers
             Test Contracts / Install Claude Code
             Test Contracts / Test Lua
