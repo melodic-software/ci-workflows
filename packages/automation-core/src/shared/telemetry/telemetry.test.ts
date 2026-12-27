@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -19,12 +20,14 @@ import {
   MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
   MAX_TELEMETRY_HARNESS_PROBLEMS,
   OtlpEndpointError,
+  SECRET_LIKE_PATTERN,
   sanitizeCredentialName,
   sanitizeHarnessProblems,
   sanitizeTelemetryHarnessProblems,
   sha256Hex,
   validateOtlpEndpoint,
 } from "./index.ts";
+import { buildAutomationSpanAttributes as buildCoreAutomationSpanAttributes } from "./otlp-primitives.ts";
 
 function findRepoRoot(startDir: string): string {
   let current = startDir;
@@ -384,6 +387,9 @@ test("telemetry sha256Hex and derived trace context keep their known values", ()
     "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
   );
   assert.equal(sha256Hex("\u20ac\ud800"), sha256Hex("\u20ac\ufffd"));
+  for (const sample of ["", "abc", "hello world", "café naïve 🚀 日本語", "a".repeat(200)]) {
+    assert.equal(sha256Hex(sample), createHash("sha256").update(sample, "utf8").digest("hex"));
+  }
   const root = deriveTraceContext({ runId: "run-3", stage: "work-triage" });
   assert.deepEqual(root, {
     traceId: "a2aa1422ff51e08fb3d83a8285609b0f",
@@ -463,6 +469,76 @@ test("buildOtlpSpanRecord keeps a valid traceparent and rejects an invalid one",
   assert.equal(span?.spanId, "1ac4cfceb318a1a3");
   assert.throws(() => build("not-a-traceparent"), /otel-span:traceparent/);
   assert.throws(() => build(""), /otel-span:traceparent/);
+
+  const customScope = buildOtlpSpanRecord({
+    traceparent: `00-${traceId}-1ac4cfceb318a1a3-01`,
+    spanName: "automation.stage.synthetic",
+    startTimeUnixNano: "1",
+    endTimeUnixNano: "2",
+    statusCode: "OK",
+    serviceName: "automation-console",
+    scopeName: "automation-console",
+    attributes: buildAutomationSpanAttributes({
+      stage: "synthetic",
+      harness: "claude-code",
+      provider: "anthropic",
+      workType: "coding",
+      routingEnforcement: "catalog-enforced",
+      stopReason: "completed",
+      status: "pass",
+      runId: "synth-1",
+      model: "claude-sonnet-4-6",
+      turnsUsed: 1,
+      durationMs: 100,
+      inputTokens: 10,
+      outputTokens: 5,
+    }),
+  });
+  assert.equal(customScope.resourceSpans[0]?.scopeSpans[0]?.scope.name, "automation-console");
+  assert.equal(
+    customScope.resourceSpans[0]?.scopeSpans[0]?.spans[0]?.attributes.some(
+      (kv) => kv.key === "automation.capability_tier",
+    ),
+    false,
+  );
+  for (const secretLike of [
+    "bEaReR secret-example",
+    "bAsIc c2VjcmV0",
+    "glpat-abc123",
+    "npm_secret",
+    "hf_secret",
+    "xoxb-1234",
+    "eyJhbGciOiJIUzI1NiJ9",
+    "a".repeat(40),
+  ]) {
+    assert.equal(
+      SECRET_LIKE_PATTERN.test(secretLike),
+      true,
+      `expected secret match: ${secretLike}`,
+    );
+  }
+  assert.equal(SECRET_LIKE_PATTERN.test("OPENAI_API_KEY"), false);
+  assert.equal(sanitizeCredentialName("NPM_TOKEN"), "NPM_TOKEN");
+  assert.equal(sanitizeCredentialName("HF_TOKEN"), "HF_TOKEN");
+
+  const coreWithoutSanitizer = buildCoreAutomationSpanAttributes({
+    stage: "synthetic",
+    harness: "claude-code",
+    provider: "anthropic",
+    workType: "coding",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "synth-2",
+    model: "claude-sonnet-4-6",
+    turnsUsed: 1,
+    durationMs: 50,
+    inputTokens: 10,
+    outputTokens: 5,
+    harnessProblems: ["raw error text"],
+  });
+  assert.equal(coreWithoutSanitizer["automation.harness_problems_count"], 1);
+  assert.equal("automation.harness_problems" in coreWithoutSanitizer, false);
 });
 
 test("sanitizeTelemetryHarnessProblems bounds, deduplicates, and scrubs secrets, paths, IPs, URLs, and emails", () => {

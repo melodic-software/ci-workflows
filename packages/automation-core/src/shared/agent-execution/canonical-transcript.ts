@@ -1,61 +1,15 @@
-import type { AgentUsage, HarnessId, StopReason } from "#shared/kernel/index.ts";
+import type {
+  AgentUsage,
+  CanonicalTranscriptEvent,
+  CanonicalTranscriptKind,
+  CanonicalTranscriptUsage,
+  HarnessId,
+} from "#shared/kernel/index.ts";
 import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
 
 import { normalizeResetTimestamp } from "./stream-metadata.ts";
 
-export type CanonicalTranscriptKind =
-  | "session.start"
-  | "turn.assistant"
-  | "tool.call"
-  | "tool.result"
-  | "rate_limit"
-  | "error"
-  | "log"
-  | "session.result";
-
-export interface CanonicalTranscriptUsage {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheWriteTokens: number;
-  readonly reasoningTokens: number;
-}
-
-export interface CanonicalTranscriptEvent {
-  readonly schemaVersion: 1;
-  readonly sequence: number;
-  readonly timestamp: string;
-  readonly kind: CanonicalTranscriptKind;
-  readonly harness: HarnessId;
-  readonly role?: "system" | "user" | "assistant" | "tool" | undefined;
-  readonly turn?: number | undefined;
-  readonly messageId?: string | undefined;
-  readonly parentToolUseId?: string | null | undefined;
-  readonly model?: string | undefined;
-  readonly toolName?: string | undefined;
-  readonly toolUseId?: string | undefined;
-  readonly text?: string | undefined;
-  readonly isError?: boolean | undefined;
-  readonly error?:
-    | {
-        readonly code?: string | undefined;
-        readonly status?: number | undefined;
-        readonly message?: string | undefined;
-      }
-    | undefined;
-  readonly stopReason?: StopReason | undefined;
-  readonly usage?: CanonicalTranscriptUsage | undefined;
-  readonly costUsd?: number | null | undefined;
-  readonly durationMs?: number | null | undefined;
-  readonly rateLimit?:
-    | {
-        readonly window: string;
-        readonly utilization?: number | null | undefined;
-        readonly resetsAt?: string | null | undefined;
-        readonly status: string;
-      }
-    | undefined;
-}
+export type { CanonicalTranscriptEvent, CanonicalTranscriptKind, CanonicalTranscriptUsage };
 
 export function toCanonicalTranscriptUsage(usage: AgentUsage): CanonicalTranscriptUsage {
   return Object.freeze({

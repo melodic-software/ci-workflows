@@ -28,6 +28,10 @@ const TEST_ONLY_MODULE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
     "shared/agent-execution/middleware/otlp-receiver.ts",
     "Pending telemetry OTLP receiver production wiring.",
   ],
+  [
+    "shared/code-hosting/pr-snapshot-parser.ts",
+    "Optional consumer contract slice (pr-snapshot) bundled by scripts/bundle-compiler.mjs for downstream consumers.",
+  ],
 ]);
 
 const EXPECTED_CAPABILITIES = [

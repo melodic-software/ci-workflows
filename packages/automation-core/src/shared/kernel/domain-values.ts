@@ -148,6 +148,34 @@ export const COMMAND_LIFECYCLE_STATES = Object.freeze([
 ] as const);
 export type CommandLifecycleState = (typeof COMMAND_LIFECYCLE_STATES)[number];
 
+export const LIFECYCLE_EVENT_STATUSES = Object.freeze([
+  ...COMMAND_LIFECYCLE_STATES,
+  "waiting-human",
+] as const);
+export type LifecycleEventStatus = (typeof LIFECYCLE_EVENT_STATUSES)[number];
+
+export const AGENT_RUN_STATUSES = Object.freeze([
+  "pass",
+  "fail",
+  "skip",
+  "hold",
+  "error",
+  "cancelled",
+] as const);
+export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
+
+export const CANONICAL_TRANSCRIPT_KINDS = Object.freeze([
+  "session.start",
+  "turn.assistant",
+  "tool.call",
+  "tool.result",
+  "rate_limit",
+  "error",
+  "log",
+  "session.result",
+] as const);
+export type CanonicalTranscriptKind = (typeof CANONICAL_TRANSCRIPT_KINDS)[number];
+
 export type HandoffReason = "credit-stop" | "limit-stop" | "auth";
 
 export const LIFECYCLE_EVENT_TYPES = Object.freeze([

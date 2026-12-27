@@ -19,8 +19,60 @@ export const SOURCE_EXPORTS = Object.freeze(["./config", "./types"]);
 export const COMPILER_PACKAGE = "typescript";
 const SOURCE_CONFIG_PATH = "packages/automation-core/src/shared/configuration";
 const SOURCE_KERNEL_PATH = "packages/automation-core/src/shared/kernel";
-const SOURCE_RETRY_PATH = "packages/automation-core/src/shared/runtime/retry.ts";
 export const SOURCE_SCHEMAS_PATH = "schemas/v1";
+
+const BASE_CAPABILITY_SLICES = new Set(["configuration", "kernel"]);
+
+const OPTIONAL_CAPABILITY_SLICES = new Map([
+  [
+    "pr-snapshot",
+    Object.freeze({
+      exports: Object.freeze(["./code-hosting/pr-snapshot-parser"]),
+      files: Object.freeze([
+        Object.freeze({
+          relPath: "code-hosting/pr-snapshot-parser.ts",
+          repoPath: "packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts",
+        }),
+      ]),
+    }),
+  ],
+  [
+    "retry-policy",
+    Object.freeze({
+      exports: Object.freeze(["./runtime/retry-policy"]),
+      files: Object.freeze([
+        Object.freeze({
+          relPath: "runtime/retry-policy.ts",
+          repoPath: "packages/automation-core/src/shared/runtime/retry-policy.ts",
+        }),
+      ]),
+    }),
+  ],
+  [
+    "telemetry-primitives",
+    Object.freeze({
+      exports: Object.freeze([
+        "./telemetry/otlp-primitives",
+        "./telemetry/sha256-pure",
+        "./telemetry/trace-context",
+      ]),
+      files: Object.freeze([
+        Object.freeze({
+          relPath: "telemetry/sha256-pure.ts",
+          repoPath: "packages/automation-core/src/shared/telemetry/sha256-pure.ts",
+        }),
+        Object.freeze({
+          relPath: "telemetry/trace-context.ts",
+          repoPath: "packages/automation-core/src/shared/telemetry/trace-context.ts",
+        }),
+        Object.freeze({
+          relPath: "telemetry/otlp-primitives.ts",
+          repoPath: "packages/automation-core/src/shared/telemetry/otlp-primitives.ts",
+        }),
+      ]),
+    }),
+  ],
+]);
 
 const SUBPATH_IMPORT_PATTERN = /(\bfrom\s+["']|\bimport\s+["'])#shared\/([^"']+)(["'])/g;
 const DECLARATION_FILE = /\.d\.ts$/;
@@ -51,6 +103,32 @@ const BASE_TSC_OPTIONS = Object.freeze({
 export const compareCodeUnits = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const toLf = (text) => text.replace(/\r\n/g, "\n");
 const childOutput = (error) => `${error?.stdout ?? ""}${error?.stderr ?? ""}`.trim();
+
+export function normalizeCapabilitySlices(rawSlices = []) {
+  if (!Array.isArray(rawSlices)) {
+    throw new Error("slices must be an array of capability slice names");
+  }
+  const optional = new Set();
+  const validNames = [...BASE_CAPABILITY_SLICES, ...OPTIONAL_CAPABILITY_SLICES.keys()].sort(
+    compareCodeUnits,
+  );
+  for (const entry of rawSlices) {
+    if (typeof entry !== "string" || entry.trim() === "") {
+      throw new Error("slices entries must be non-empty strings");
+    }
+    const name = entry.trim();
+    if (BASE_CAPABILITY_SLICES.has(name)) {
+      continue;
+    }
+    if (!OPTIONAL_CAPABILITY_SLICES.has(name)) {
+      throw new Error(
+        `Unknown capability slice "${name}" (valid slices: ${validNames.join(", ")})`,
+      );
+    }
+    optional.add(name);
+  }
+  return [...optional].sort(compareCodeUnits);
+}
 
 export function writeTextFile(rootDir, relPath, text) {
   const dest = join(rootDir, relPath);
@@ -126,16 +204,15 @@ function readInstalledTscVersion(tscPath) {
   return match[1];
 }
 
-export function collectResolverSources(
-  sourceRoot,
-  { includeRetry = false, checkPurity = true } = {},
-) {
+export function collectResolverSources(sourceRoot, { slices = [], checkPurity = true } = {}) {
+  const normalizedSlices = normalizeCapabilitySlices(slices);
   const areas = [
     { area: "configuration", repoPath: SOURCE_CONFIG_PATH },
     { area: "kernel", repoPath: SOURCE_KERNEL_PATH },
   ];
   const tsModules = new Map();
   const sourcePaths = areas.map(({ repoPath }) => repoPath);
+  const exportsList = [...SOURCE_EXPORTS];
   for (const { area, repoPath } of areas) {
     const dir = join(sourceRoot, repoPath);
     if (!existsSync(dir)) {
@@ -153,26 +230,29 @@ export function collectResolverSources(
       tsModules.set(relPath, transformSourceModule(relPath, raw, { checkPurity }));
     }
   }
-  if (includeRetry) {
-    const retryFile = join(sourceRoot, SOURCE_RETRY_PATH);
-    if (!existsSync(retryFile)) {
-      throw new Error(`Missing upstream retry module: ${retryFile}`);
+  for (const sliceName of normalizedSlices) {
+    const spec = OPTIONAL_CAPABILITY_SLICES.get(sliceName);
+    for (const file of spec.files) {
+      const absFile = join(sourceRoot, file.repoPath);
+      if (!existsSync(absFile)) {
+        throw new Error(`Missing upstream slice module (${sliceName}): ${absFile}`);
+      }
+      tsModules.set(
+        file.relPath,
+        transformSourceModule(file.relPath, readFileSync(absFile, "utf8"), {
+          checkPurity,
+        }),
+      );
+      sourcePaths.push(file.repoPath);
     }
-    const relPath = "runtime/retry.ts";
-    tsModules.set(
-      relPath,
-      transformSourceModule(relPath, readFileSync(retryFile, "utf8"), {
-        checkPurity,
-      }),
-    );
-    sourcePaths.push(SOURCE_RETRY_PATH);
+    exportsList.push(...spec.exports);
   }
-  return { tsModules, sourcePaths };
+  return { tsModules, sourcePaths, exportsList };
 }
 
 export function compileResolverBundle(
   tsModules,
-  { tscPath, layout = "flat", checkPurity = true, typeRoots = [], types = [] } = {},
+  { tscPath, layout = "flat", checkPurity = true } = {},
 ) {
   if (layout !== "flat" && layout !== "shared") {
     throw new Error(`Unsupported bundle layout "${layout}" (expected "flat" or "shared")`);
@@ -187,8 +267,6 @@ export function compileResolverBundle(
         ...BASE_TSC_OPTIONS,
         rootDir,
         outDir: "./out",
-        ...(typeRoots.length > 0 ? { typeRoots } : {}),
-        types,
       },
       include: ["src/shared/**/*.ts"],
     };

@@ -10,14 +10,14 @@ import {
   DEFAULT_SOURCE_ROOT,
   syncConsumerTargets,
 } from "./build-consumer-bundle.mjs";
-import { COMPILER_PACKAGE, SOURCE_REPO } from "./bundle-compiler.mjs";
+import { COMPILER_PACKAGE, normalizeCapabilitySlices, SOURCE_REPO } from "./bundle-compiler.mjs";
 
 const ALLOWED_OPTION_KEYS = new Set([
   "resolverDir",
   "schemasDir",
   "layout",
   "manifest",
-  "includeRetry",
+  "slices",
   "branch",
   "prTitle",
   "commitPrefix",
@@ -87,12 +87,13 @@ export function parseSyncStepOptions(optionsJson) {
   if (layout !== "flat" && layout !== "shared") {
     throw new Error(`options-json layout must be "flat" or "shared" (got ${String(layout)})`);
   }
+  const slices = parsed.slices === undefined ? [] : normalizeCapabilitySlices(parsed.slices);
   return {
     resolverDir,
     schemasDir,
     layout,
     manifest: readOptionalBoolean(parsed.manifest, true, "manifest"),
-    includeRetry: readOptionalBoolean(parsed.includeRetry, false, "includeRetry"),
+    slices,
     branch: singleLineString(parsed.branch, "chore/sync-automation-contracts", "branch"),
     prTitle: singleLineString(
       parsed.prTitle,
@@ -217,7 +218,7 @@ export function runSyncStep(env = process.env) {
   const contracts = buildConsumerContracts({
     sourceRoot: resolve(env.SOURCE_ROOT ?? DEFAULT_SOURCE_ROOT),
     layout: opts.layout,
-    includeRetry: opts.includeRetry,
+    slices: opts.slices,
     includeManifest: opts.manifest,
     includeSchemas: Boolean(targets.schemasDir),
   });

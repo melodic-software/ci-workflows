@@ -14,7 +14,7 @@ on:
           `schemasDir` (optional relative path for schemas/v1 mirror),
           `layout` (`flat` or `shared`, default `flat`),
           `manifest` (boolean, default `true`),
-          `includeRetry` (boolean, default `false`),
+          `slices` (optional array of extra capability slices: `retry-policy`, `pr-snapshot`, `telemetry-primitives`),
           `branch` (sync PR branch, default `chore/sync-automation-contracts`),
           `prTitle` (sync PR title),
           `commitPrefix` (commit message prefix),
@@ -84,9 +84,13 @@ jobs:
             package-lock.json
             packages/automation-core/package.json
             packages/automation-core/scripts
+            packages/automation-core/src/shared/code-hosting/pr-snapshot-parser.ts
             packages/automation-core/src/shared/configuration
             packages/automation-core/src/shared/kernel
-            packages/automation-core/src/shared/runtime/retry.ts
+            packages/automation-core/src/shared/runtime/retry-policy.ts
+            packages/automation-core/src/shared/telemetry/otlp-primitives.ts
+            packages/automation-core/src/shared/telemetry/sha256-pure.ts
+            packages/automation-core/src/shared/telemetry/trace-context.ts
             schemas/v1
 
       - name: Set up Node.js
