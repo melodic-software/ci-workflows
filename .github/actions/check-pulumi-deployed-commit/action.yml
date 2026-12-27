@@ -1,0 +1,78 @@
+name: Check Pulumi Deployed Commit
+description: >-
+  Locate the last successful deploy commit from workflow run history, compare
+  deployable repository paths against HEAD, optionally archive a path from the
+  live commit, and report undeployed or overdue commits.
+
+inputs:
+  workflow:
+    description: Workflow filename whose runs record deployments.
+    required: false
+    default: release-deploy.yml
+  step-name:
+    description: Exact name of the successful job step that proves a deploy occurred.
+    required: true
+  deployable-paths:
+    description: Newline-separated git pathspecs considered deployable.
+    required: true
+  archive-path:
+    description: >-
+      Optional repository path to extract from the resolved live commit via
+      `git archive` into `$RUNNER_TEMP/deployed-XXXXXX`.
+    required: false
+    default: ''
+  remedy:
+    description: Optional remediation instructions appended to undeployed or unknown reports.
+    required: false
+    default: ''
+  options-json:
+    description: >-
+      Optional JSON object for behavioral tuning: `runStatus` (`success`|`completed`),
+      `perPage` (1-100), `branch` (`main`), `event` (`workflow_dispatch`),
+      `overdueHours` (non-negative integer), `failOnUnknown` (boolean),
+      `writeSummary` (boolean), `summaryHeading` (string), `emitNotice` (boolean).
+    required: false
+    default: '{}'
+  token:
+    description: "GitHub token with actions:read permission for querying workflow runs and jobs."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  live-commit:
+    description: Resolved 40-char live commit SHA, or empty if unknown.
+    value: ${{ steps.check.outputs.live-commit }}
+  head-commit:
+    description: Checked-out HEAD 40-char commit SHA.
+    value: ${{ steps.check.outputs.head-commit }}
+  failed:
+    description: "`true` when undeployed commits exist or the live commit is unknown."
+    value: ${{ steps.check.outputs.failed }}
+  overdue:
+    description: "`true` when `overdueHours > 0` and the oldest undeployed commit exceeds it."
+    value: ${{ steps.check.outputs.overdue }}
+  pending-count:
+    description: Number of undeployed commits touching deployable paths.
+    value: ${{ steps.check.outputs.pending-count }}
+  archive-dir:
+    description: Extracted path under `$RUNNER_TEMP` when `archive-path` is configured.
+    value: ${{ steps.check.outputs.archive-dir }}
+  body:
+    description: Human-readable report body summarizing deployment status.
+    value: ${{ steps.check.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare live deployed commit with HEAD
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        WORKFLOW: ${{ inputs.workflow }}
+        DEPLOY_STEP_NAME: ${{ inputs.step-name }}
+        DEPLOYABLE_PATHS: ${{ inputs.deployable-paths }}
+        ARCHIVE_PATH: ${{ inputs.archive-path }}
+        REMEDY: ${{ inputs.remedy }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

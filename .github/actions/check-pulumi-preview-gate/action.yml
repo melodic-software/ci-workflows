@@ -1,0 +1,56 @@
+name: Check Pulumi Preview Gate
+description: >-
+  Deterministic gate over `pulumi preview --json` output: validates JSON shape,
+  rejects corrupt stack state (`maybeCorrupt`) and unexpected operations, and
+  blocks destructive operations unless explicitly permitted.
+
+inputs:
+  preview-file:
+    description: Path to JSON output produced by `pulumi preview --json`.
+    required: true
+  mode:
+    description: >-
+      Gate mode: `up` permits non-destructive operations (and destructive
+      operations when `allow-destructive` is `true`); `no-changes` permits only
+      `same`.
+    required: false
+    default: up
+  allow-destructive:
+    description: When `true` in `up` mode, permits destructive operations (`delete`, `replace`, etc.).
+    required: false
+    default: 'false'
+  require-non-empty-steps:
+    description: When `true`, rejects preview JSON with an empty `steps` array.
+    required: false
+    default: 'true'
+  resource-label:
+    description: Human-readable resource label used in diagnostic messages.
+    required: false
+    default: stack resources
+  runbook-hint:
+    description: Optional runbook or operator instruction appended to block messages.
+    required: false
+    default: ''
+
+outputs:
+  ok:
+    description: "`true` when the preview passed the gate."
+    value: ${{ steps.gate.outputs.ok }}
+  destructive-count:
+    description: Number of destructive operations reported in the preview.
+    value: ${{ steps.gate.outputs.destructive-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate Pulumi preview gate
+      id: gate
+      shell: bash
+      env:
+        PREVIEW_FILE: ${{ inputs.preview-file }}
+        MODE: ${{ inputs.mode }}
+        ALLOW_DESTRUCTIVE: ${{ inputs.allow-destructive }}
+        REQUIRE_NON_EMPTY_STEPS: ${{ inputs.require-non-empty-steps }}
+        RESOURCE_LABEL: ${{ inputs.resource-label }}
+        RUNBOOK_HINT: ${{ inputs.runbook-hint }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
