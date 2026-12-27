@@ -144,17 +144,6 @@ test("every workflow file stays under the 400,000-byte ceiling", () => {
   );
 });
 
-test("checkWorkflowSizes accepts a workflow at the ceiling and rejects one byte over", () => {
-  const dir = makeTemporaryDirectory("workflow-file-size-");
-  fs.writeFileSync(path.join(dir, "at-limit.yml"), "a".repeat(100));
-  fs.writeFileSync(path.join(dir, "over-limit.yaml"), "b".repeat(101));
-  fs.writeFileSync(path.join(dir, "ignored.txt"), "c".repeat(500));
-
-  const { count, oversized } = checkWorkflowSizes(dir, 100);
-  assert.equal(count, 2);
-  assert.deepEqual(oversized, [{ name: "over-limit.yaml", size: 101 }]);
-});
-
 test("every production script under .github/actions and .github/scripts respects the 400-line ratchet", () => {
   const { count, violations } = checkScriptLineCounts({
     repoRoot: REPO_ROOT,

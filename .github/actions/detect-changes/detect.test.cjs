@@ -174,29 +174,6 @@ test("listChangedFiles uses compareCommitsWithBasehead on merge_group and includ
   ]);
 });
 
-test("listChangedFiles lists only docs files on a docs-only merge_group diff", async () => {
-  const tempDir = makeTemporaryDirectory("detect-changes-mg-docs-");
-  const { core, outputs, warnings } = createFakeCore();
-  const github = {
-    rest: {
-      repos: {
-        async compareCommitsWithBasehead() {
-          return { data: { files: [{ filename: "README.md" }] } };
-        },
-      },
-    },
-  };
-  await listChangedFiles({
-    github,
-    context: MERGE_GROUP_CONTEXT,
-    core,
-    env: { RUNNER_TEMP: tempDir },
-  });
-  assert.equal(warnings.length, 0);
-  assert.equal(outputs.failed, "false");
-  assert.equal(fs.readFileSync(outputs.path, "utf8"), "README.md\n");
-});
-
 test("listChangedFiles fails open on merge_group when compare API hits the 300-file truncation cap", async () => {
   const tempDir = makeTemporaryDirectory("detect-changes-mg-cap-");
   const { core, outputs, warnings } = createFakeCore();

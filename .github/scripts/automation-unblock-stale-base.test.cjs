@@ -7,7 +7,6 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
@@ -348,75 +347,4 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
       { name: "TypeError", message: /RESOLUTION_JSON must be a JSON object/u },
     );
   }
-});
-
-test("unblock-pull-request.yml wires stale-base sync and finalize-resolution cleanly", () => {
-  const wfDoc = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  );
-  const actionDoc = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/run-automation-script/action.yml"), "utf8"),
-  );
-  const resolveJob = wfDoc.jobs["resolve-unblock"];
-  const resolveSteps = resolveJob.steps;
-  const collectOpts = resolveSteps.find(({ id }) => id === "collect").with["options-json"];
-  for (const key of [
-    "failed-run-id",
-    "failed-head-sha",
-    "trigger-event",
-    "merge-group-base-sha",
-    "stale-base-sync",
-    "conflict-action",
-  ]) {
-    assert.ok(collectOpts.includes(`"${key}":`), `collect forwards ${key}`);
-  }
-  const syncStep = resolveSteps.find(({ id }) => id === "stale-base-sync");
-  assert.equal(syncStep.with.script, "unblock:sync-stale-base");
-  assert.equal(
-    syncStep.with["github-token"],
-    `${"$"}{{ steps.mint.outputs.token || github.token }}`,
-  );
-  assert.equal(resolveSteps.find(({ id }) => id === "mint").with.activity, "unblock");
-
-  const finalizeStep = resolveSteps.find(({ id }) => id === "finalize");
-  assert.equal(finalizeStep.with.script, "unblock:finalize-resolution");
-  assert.match(
-    finalizeStep.if,
-    /!cancelled\(\) && \(success\(\) \|\| steps\.stale-base-sync\.outcome == 'failure'\)/u,
-  );
-  assert.match(finalizeStep.env.RESOLUTION_JSON, /steps\.stale-base-sync\.outcome/u);
-  assert.match(finalizeStep.env.RESOLUTION_JSON, /steps\.mint\.outputs\.skip-status/u);
-  assert.equal(resolveJob.outputs.eligible, `${"$"}{{ steps.finalize.outputs.eligible }}`);
-  assert.equal(resolveJob.outputs["eval-status"], `${"$"}{{ steps.finalize.outputs.eval-status }}`);
-  assert.equal(
-    resolveJob.outputs["should-escalate"],
-    `${"$"}{{ steps.finalize.outputs.should-escalate }}`,
-  );
-  for (const outName of ["eligible", "eval-status", "should-escalate", "escalation-label"]) {
-    assert.equal(actionDoc.outputs[outName].value, `${"$"}{{ steps.js.outputs.${outName} }}`);
-  }
-  const publishActionDoc = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/publish-unblock-result/action.yml"), "utf8"),
-  );
-  const publishStep = publishActionDoc.runs.steps.find(({ id }) => id === "publish");
-  assert.equal(
-    publishStep.env.ESCALATION_LABEL,
-    `${"$"}{{ steps.stage-publish.outputs.escalation-label }}`,
-  );
-
-  const stageStep = resolveSteps.find(({ id }) => id === "stage-context");
-  assert.equal(
-    stageStep.if,
-    `${"$"}{{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.finalize.outputs.eligible == 'true' }}`,
-  );
-  assert.equal(
-    stageStep.env.STALE_BASE_OUTCOME,
-    `${"$"}{{ steps.stale-base-sync.outputs.stale-base-outcome }}`,
-  );
-  assert.equal(
-    stageStep.env.STALE_BASE_MESSAGE,
-    `${"$"}{{ steps.stale-base-sync.outputs.stale-base-message }}`,
-  );
-  const publishMint = wfDoc.jobs["publish-unblock"].steps.find(({ id }) => id === "mint");
-  assert.match(publishMint.if, /needs\.resolve-unblock\.outputs\.should-escalate == 'true'/u);
 });

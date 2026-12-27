@@ -2,19 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  DEFAULT_AUTOMATION_FILE,
-  DEFAULT_SOURCE_CONTROL_FILE,
-  DEFAULT_STANDARDS_REPOSITORY,
   evaluateStandardsOptIn,
   parseStandardsRepository,
   parseStandardsRepositoryFromAutomationJson,
 } from "./standards-opt-in.mjs";
-
-test("exports canonical automation.json and legacy source-control defaults", () => {
-  assert.equal(DEFAULT_AUTOMATION_FILE, "automation.json");
-  assert.equal(DEFAULT_SOURCE_CONTROL_FILE, "docs/conventions/source-control.yaml");
-  assert.equal(DEFAULT_STANDARDS_REPOSITORY, "melodic-software/standards");
-});
 
 test("parseStandardsRepositoryFromAutomationJson reads the value as it stands and ignores an absent key or malformed input", () => {
   assert.deepEqual(

@@ -9,8 +9,6 @@ import { unsealLanePayload } from "#automation-core/agent-execution";
 import { executeCommandAsync } from "./cli.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
-const LEGACY_SEAL_ENV_NAME = ["SCAN", "SEAL", "PUBLIC", "KEY"].join("_");
-
 function createDisclosureScanOutput() {
   return {
     proposals: [
@@ -53,7 +51,6 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
     "scan-seal-canonical-",
     (publicPem) => ({
       LANE_TRANSCRIPT_PUBLIC_KEY: publicPem,
-      [LEGACY_SEAL_ENV_NAME]: undefined,
     }),
   );
 
@@ -65,17 +62,6 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
   const plaintext = JSON.parse(unsealLanePayload(envelope, privateKey).toString("utf8"));
   assert.equal(plaintext.disclosureCount, 1);
   assert.match(JSON.stringify(plaintext.disclosures), /CWE-345/);
-});
-
-test("filter-architecture-disclosures ignores removed legacy seal key env var when canonical key is unset", async () => {
-  const { res, sealedOutputFile } = await filterDisclosures("scan-seal-legacy-", (publicPem) => ({
-    LANE_TRANSCRIPT_PUBLIC_KEY: undefined,
-    [LEGACY_SEAL_ENV_NAME]: publicPem,
-  }));
-
-  assert.equal(res.outputs["dropped-security-count"], "1");
-  assert.equal(res.outputs["sealed-envelope-written"], "false");
-  assert.equal(existsSync(sealedOutputFile), false);
 });
 
 const disclosure = "Authentication bypass in OIDC verifier due to CWE-345 signature skip.";

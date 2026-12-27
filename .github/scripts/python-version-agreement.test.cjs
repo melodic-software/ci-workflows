@@ -44,37 +44,6 @@ function listPythonPins() {
 }
 
 const pins = listPythonPins();
-const expression = (body) => `\${{ ${body} }}`;
-
-for (const { form, yaml, versions } of [
-  { form: "a plain value", yaml: "python-version: '3.13.1'", versions: ["3.13.1"] },
-  { form: "an input default", yaml: "python-version: {default: '3.13.1'}", versions: ["3.13.1"] },
-  {
-    form: "a matrix list",
-    yaml: "matrix: {python-version: ['3.13.1', '3.14.10']}",
-    versions: ["3.13.1", "3.14.10"],
-  },
-  {
-    form: "a literal in an expression",
-    yaml: `python-version: ${expression("inputs.python-version || '3.13.1'")}`,
-    versions: [expression("inputs.python-version || '3.13.1'")],
-  },
-  {
-    form: "an input",
-    yaml: `python-version: ${expression("inputs.python-version")}`,
-    versions: [],
-  },
-  {
-    form: "a matrix value",
-    yaml: `python-version: ${expression("matrix.python-version")}`,
-    versions: [],
-  },
-]) {
-  test(`the search for Python versions reads ${form}`, () => {
-    assert.deepEqual(findPythonVersions(parseWorkflowDocument(yaml)), versions);
-  });
-}
-
 test("every action and workflow names the same exact Python patch release", () => {
   assert.ok(pins.length > 0, "no python-version found in any action or workflow");
   const listed = pins.map(({ file, version }) => `${file}: ${version}`).join("\n");

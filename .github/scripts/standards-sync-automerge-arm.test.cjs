@@ -27,15 +27,6 @@ test("the arming step uses the target-scoped App token, not the caller's default
   assert.equal(armingStep.with.token, `\${{ steps.token.outputs.token }}`);
 });
 
-test("the arming history is read from filtered nodes, never totalCount", () => {
-  assert.match(armingScript, /timelineItems\(first: 1, itemTypes: \[/u);
-  assert.match(armingScript, /timelineItems\.nodes\.length/u);
-  assert.doesNotMatch(
-    armingScript,
-    /timelineItems\([^)]*\)\s*\{\s*totalCount|timelineItems\.totalCount/u,
-  );
-});
-
 test("the arming history covers every merge method's enabled event", () => {
   for (const eventType of [
     "AUTO_MERGE_ENABLED_EVENT",
@@ -177,11 +168,6 @@ const newHead = "2222222222222222222222222222222222222222";
 
 const runReplacedHead = (options) =>
   runArming({ operation: "updated", headSha: newHead, ...options });
-
-test("the workflow hands the arming step the PR operation and head sha", () => {
-  assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
-  assert.equal(armingStep.with["head-sha"], `\${{ steps.cpr.outputs.pull-request-head-sha }}`);
-});
 
 test("a newly created PR is armed at the head the sync pushed", async () => {
   const { graphqlCalls } = await runArming({

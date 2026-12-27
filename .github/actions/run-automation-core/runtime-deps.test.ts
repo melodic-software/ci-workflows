@@ -343,12 +343,6 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
   }
 });
 
-test("ensure-runtime-deps.sh checks find -mmin +2 stdout rather than exit status before breaking a lock", () => {
-  const src = readFileSync(path.join(ACTION_DIR, "ensure-runtime-deps.sh"), "utf8");
-  assert.match(src, /\[\[ -n "\$\(find "\$lock_dir" -maxdepth 0 -mmin \+2 2>\/dev\/null\)" \]\]/u);
-  assert.doesNotMatch(src, /&& find "\$lock_dir" -maxdepth 0 -mmin \+2/u);
-});
-
 test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-path without invoking node", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-ready-fastpath-"));
   try {

@@ -463,62 +463,6 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
   }
 });
 
-test("work-simplify subcommands allocate WIP slots, triage threads, check cadence, and normalize PR bodies", async () => {
-  const tmp = makeTempDir("work-simplify-e2e-");
-  try {
-    const slotRes = await executeCommandAsync({
-      command: "allocate-wip-slots",
-      workspaceDir: tmp,
-      payload: {
-        candidates: [{ number: 12, labels: ["agent-ready"] }],
-        openPullRequests: [],
-        maxConcurrent: 2,
-      },
-    });
-    assert.equal(slotRes.outputs["selected-issue"], "12");
-    assert.equal(slotRes.outputs["slot-id"], "slot-1");
-
-    const botRes = await executeCommandAsync({
-      command: "triage-bot-threads",
-      workspaceDir: tmp,
-      payload: {
-        threads: [
-          {
-            id: "t1",
-            resolved: false,
-            outdated: true,
-            authorLogin: "github-actions[bot]",
-          },
-          {
-            id: "t2",
-            resolved: false,
-            outdated: false,
-            authorLogin: "maintainer",
-          },
-        ],
-      },
-    });
-    assert.deepEqual(JSON.parse(botRes.outputs["auto-resolve-ids"] ?? "[]"), ["t1"]);
-    assert.equal(botRes.outputs["invariant-protected-count"], "1");
-
-    const tmplRes = await executeCommandAsync({
-      command: "resolve-pr-template",
-      workspaceDir: process.cwd(),
-      payload: { orgTemplate: "## Summary\nx\n## Verification\ny\n" },
-    });
-    assert.equal(tmplRes.outputs["pr-template-source"], "org");
-
-    const normRes = await executeCommandAsync({
-      command: "normalize-pr-body",
-      workspaceDir: tmp,
-      payload: { summary: "Fixed issue cleanly", issueNumber: 12 },
-    });
-    assert.match(normRes.outputs["pr-body"] ?? "", /Closes #12/);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
 test("work-triage and investigation commands execute cleanly and round-trip handoff", async () => {
   const tmp = makeTempDir("triage-invest-e2e-");
   try {

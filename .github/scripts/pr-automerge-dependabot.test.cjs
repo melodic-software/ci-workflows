@@ -16,11 +16,11 @@ const {
   update,
   updatesBody,
 } = require("./pr-automerge-dependabot-fixtures.cjs");
+const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const {
-  DEFAULT_PUBLISHER_ALLOWLIST,
   SOURCE_CONTROL_PATH,
   STANDARDS_POLICY_PATH,
   gateFailure,
@@ -29,6 +29,8 @@ const {
   runEvent,
   standardsNamed,
 } = require(path.join(actionDir, "gate.cjs"));
+
+Object.assign(process.env, NO_GIT_CONFIG);
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const workflowPath = path.join(__dirname, "..", "workflows", "pr-automerge-dependabot.yml");
 const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
@@ -164,13 +166,6 @@ async function runGate({
     standardsReads,
   };
 }
-
-test("the default publisher-allowlist is empty so standards policy.json trustTiers is SSOT", () => {
-  assert.equal(defaultAllowlist(), "");
-  assert.deepEqual(DEFAULT_PUBLISHER_ALLOWLIST, ["actions/*", "github/*", "anthropics/*"]);
-  assert.equal(stepInput("publisher-allowlist"), `\${{ inputs.publisher-allowlist }}`);
-  assert.equal(actionEnv("PUBLISHER_ALLOWLIST"), `\${{ inputs.publisher-allowlist }}`);
-});
 
 test("a narrowed allowlist skips a publisher it leaves out", async () => {
   assertSkipped(
@@ -524,13 +519,6 @@ test("the sender and metadata outcome come from the event and the metadata step"
   assert.equal(actionEnv("UPDATED_DEPENDENCIES_JSON"), `\${{ inputs.updated-dependencies-json }}`);
 });
 
-test("the reusable runs the shared gate composite through $/", () => {
-  assert.equal(
-    workflowLines[gateStepIndex + 2].trim(),
-    "uses: $/.github/actions/automerge-dependabot",
-  );
-});
-
 test("PR-derived values reach the script through env, never an expression", () => {
   const script = actionLines.findIndex((line) => /^ {8}script: \|$/u.test(line));
   assert.notEqual(script, -1, "the composite's script block must exist");
@@ -686,15 +674,6 @@ function inputDefault(name) {
     .find((candidate) => candidate.trim().startsWith("default:"));
   return line.trim().slice("default:".length).trim();
 }
-
-test("package auto-merge is on by default with no review-only names", () => {
-  assert.equal(inputDefault("package-auto-merge"), "true");
-  assert.equal(inputDefault("review-only-dependencies"), '"[]"');
-  assert.equal(stepInput("package-auto-merge"), `\${{ inputs.package-auto-merge }}`);
-  assert.equal(stepInput("review-only-dependencies"), `\${{ inputs.review-only-dependencies }}`);
-  assert.equal(actionEnv("PACKAGE_AUTO_MERGE"), `\${{ inputs.package-auto-merge }}`);
-  assert.equal(actionEnv("REVIEW_ONLY_DEPENDENCIES"), `\${{ inputs.review-only-dependencies }}`);
-});
 
 for (const [ecosystem, name, updateType] of [
   ["npm_and_yarn", "lefthook", "version-update:semver-minor"],

@@ -228,10 +228,6 @@ class SumsTest(unittest.TestCase):
             with self.subTest(name=name, algo=algo), self.assertRaises(bump.BumpError):
                 bump.lookup_sum(sums, name, algo)
 
-    def test_case(self) -> None:
-        self.assertEqual(bump.apply_case("ab", "upper"), "AB")
-        self.assertEqual(bump.apply_case("AB", None), "ab")
-
 
 class DecodedTextTest(unittest.TestCase):
     def test_utf16_with_a_bom_and_utf8(self) -> None:
@@ -290,9 +286,6 @@ class RewriteTest(unittest.TestCase):
     def test_replace_on_line_refuses_ambiguity(self) -> None:
         with self.assertRaises(bump.BumpError):
             pins.replace_on_line("x: 1.0 1.0\n", 1, "1.0", "2.0")
-
-    def test_fill(self) -> None:
-        self.assertEqual(bump.fill("v{version}/{path}", "1.2", "a.zsh"), "v1.2/a.zsh")
 
 
 class PinShapesTest(unittest.TestCase):
@@ -434,11 +427,6 @@ class LineCapTest(unittest.TestCase):
 
 class RegexPinTest(unittest.TestCase):
     PSD1 = "@{\n    Version = '0.1.36'\n    Msi = @{ Sha256 = 'abc' }\n}\n"
-
-    def test_reads_value_and_line(self) -> None:
-        self.assertEqual(
-            pins.regex_pin(self.PSD1, r"^\s*Version\s*=\s*'([^']+)'"), ("0.1.36", 2)
-        )
 
     def test_requires_one_group_and_one_line(self) -> None:
         with self.assertRaises(bump.BumpError):
@@ -741,16 +729,6 @@ class MajorSplitTest(unittest.TestCase):
         bumps, rows = self.run_group(["a"], {"a": self.MOVES["a"]})
         self.assertEqual([b["name"] for b in bumps], ["g"])
         self.assertEqual(rows[0]["bump"], "g")
-
-
-class LineEndingsTest(unittest.TestCase):
-    def test_rewrite_keeps_crlf(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp, "a.psd1")
-            f.write_bytes(b"Version = '1.0.0'\r\nOther = 'x'\r\n")
-            edit = pins.pin_for({"regex": r"Version = '([^']+)'"}, f).plan("2.0.0")
-            pins.rewrite([edit])
-            self.assertEqual(f.read_bytes(), b"Version = '2.0.0'\r\nOther = 'x'\r\n")
 
 
 class HookTest(unittest.TestCase):

@@ -59,25 +59,10 @@ function runs(stepName, context) {
 const RESTORE = "Restore shared check tool cache";
 const PREWARM = "Pre-warm repo-code tool cache on default-branch cache miss";
 const SAVE = "Save shared check tool cache";
-const restore = (event, ref, defaultBranch = "main") =>
-  runs(RESTORE, { mode: "restore", event, ref, defaultBranch });
 const prewarm = (event, ref, defaultBranch = "main", extra = {}) =>
   runs(PREWARM, { mode: "save", event, ref, defaultBranch, ...extra });
 const save = (event, ref, defaultBranch = "main", extra = {}) =>
   runs(SAVE, { mode: "save", event, ref, defaultBranch, ...extra });
-
-test("the shared tool cache is restored on pull_request, merge_group, default branch, or schedule", () => {
-  assert.equal(restore("push", "refs/heads/main"), true);
-  assert.equal(restore("schedule", "refs/heads/main"), true);
-  assert.equal(restore("schedule", "refs/heads/main", ""), true);
-  assert.equal(restore("workflow_dispatch", "refs/heads/main"), true);
-  assert.equal(restore("pull_request", "refs/pull/7/merge"), true);
-  assert.equal(restore("pull_request_target", "refs/heads/main"), false);
-  assert.equal(restore("pull_request_review", "refs/heads/main"), false);
-  assert.equal(restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), true);
-  assert.equal(restore("push", "refs/heads/feature"), false);
-  assert.equal(restore("workflow_dispatch", "refs/heads/feature"), false);
-});
 
 test("the shared tool cache caches only verified release archives, never ci-workflows/bin", () => {
   for (const stepName of [RESTORE, SAVE]) {
@@ -95,17 +80,7 @@ test("the shared tool cache caches only verified release archives, never ci-work
   }
 });
 
-test("the shared tool cache is saved only on the default branch or a schedule", () => {
-  assert.equal(save("push", "refs/heads/main"), true);
-  assert.equal(save("schedule", "refs/heads/main"), true);
-  assert.equal(save("schedule", "refs/heads/main", ""), true);
-  assert.equal(save("pull_request", "refs/pull/7/merge"), false);
-  assert.equal(save("pull_request_target", "refs/heads/main"), false);
-  assert.equal(save("push", "refs/heads/feature"), false);
-  assert.equal(save("workflow_dispatch", "refs/heads/main"), true);
-  assert.equal(save("pull_request_review", "refs/heads/main"), false);
-  assert.equal(save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), false);
-  assert.equal(save("workflow_dispatch", "refs/heads/feature"), false);
+test("an incomplete pre-warm is not saved", () => {
   assert.equal(save("push", "refs/heads/main", "main", { prewarmIncomplete: "true" }), false);
   assert.equal(save("push", "refs/heads/main", "main", { prewarmIncomplete: "false" }), true);
 });

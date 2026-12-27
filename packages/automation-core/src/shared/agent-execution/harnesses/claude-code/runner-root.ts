@@ -50,7 +50,7 @@ export const RUNNER_ROOT_SECRET_ENTRIES: readonly string[] = Object.freeze([
 const RUNNER_ROOT_SECRET_DIRS: readonly string[] = Object.freeze(["_diag"]);
 
 // First version with the read block: https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories
-export const READ_BLOCK_MIN_CLI: readonly number[] = Object.freeze([2, 1, 257]);
+const READ_BLOCK_MIN_CLI: readonly number[] = Object.freeze([2, 1, 257]);
 
 export function cliSupportsReadBlock(version: string): boolean {
   const parts = version.trim().split(".").map(Number);
@@ -126,7 +126,7 @@ export function missingRunnerRootProblem(
   return "found no Runner.Worker ancestor on a self-hosted Linux runner outside a container, so sandboxed commands could read the runner's registration files";
 }
 
-export function readDenyRules(paths: readonly string[]): string[] {
+function readDenyRules(paths: readonly string[]): string[] {
   return paths.flatMap((file) =>
     RUNNER_ROOT_SECRET_DIRS.includes(path.basename(file))
       ? [`Read(/${file})`, `Read(/${file}/**)`]

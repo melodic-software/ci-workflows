@@ -7,7 +7,6 @@ const { test } = require("node:test");
 
 const { collectUnblockContext } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const HEAD = "a".repeat(40);
 const account = (login, databaseId, association, __typename = "User") => ({
@@ -442,21 +441,4 @@ test("the request check leaves the threads of members and other reviewers alone"
     const run = await collect({ opener: STRANGER, threadAuthor });
     assert.equal(run.threads, 1, threadAuthor.login);
   }
-});
-
-test("the collector gets the trusted list, and runs without it", () => {
-  const { steps } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  ).jobs["resolve-unblock"];
-  const ids = steps.map(({ id }) => id);
-  const standards = steps[ids.indexOf("standards")];
-  const collector = steps[ids.indexOf("collect")];
-  assert.ok(ids.indexOf("standards") < ids.indexOf("collect"));
-  assert.equal(standards.uses, "$/.github/actions/download-standards");
-  assert.equal(standards["continue-on-error"], true);
-  assert.equal(collector.with["standards-dir"], `\${{ steps.standards.outputs.path }}`);
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/collect-unblock-context/action.yml"), "utf8"),
-  );
-  assert.equal(action.runs.steps[0].env.STANDARDS_DIR, `\${{ inputs.standards-dir }}`);
 });

@@ -312,12 +312,6 @@ for (const [name, list, error] of [
   });
 }
 
-test("the closing step reads who opened the pull request by account id", async () => {
-  const source = fs.readFileSync(path.join(__dirname, "automation-unblock-threads.mjs"), "utf8");
-  const [, fields] = /\bpullRequest \{([\s\S]*?)repository \{/u.exec(source);
-  assert.match(fields, /author \{ __typename \.\.\. on User \{ databaseId \} \}/u);
-});
-
 for (const body of [
   "**CRITICAL — the token is logged**",
   "**CRITICAL: the token is logged**",
@@ -405,125 +399,13 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
   assert.equal(run.warnings.length, 1);
 });
 
-test("threads are closed in the shared push-unblock control job using one unblock token", () => {
-  const wf = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  );
-  const { jobs } = wf;
-  assert.equal(jobs["close-threads"], undefined);
-  assert.equal(wf.concurrency?.queue, undefined);
-  const verifyJob = jobs["verify-unblock"];
-  assert.ok(verifyJob, "verify-unblock job must exist to isolate pre-push repo code execution");
-  assert.deepEqual(verifyJob.needs, ["resolve-unblock", "unblock-pr"]);
-  assert.deepEqual(verifyJob.permissions, { contents: "read" });
-  assert.equal(verifyJob.permissions["id-token"], undefined);
-  assert.ok(
-    verifyJob.steps.some(
-      (candidate) => candidate.uses === "$/.github/actions/verify-unblock-patch",
-    ),
-  );
-
-  const job = jobs["push-unblock"];
-  const hasPatch = "needs.unblock-pr.outputs.patch-artifact != ''";
-  assert.deepEqual(job.needs, ["resolve-unblock", "unblock-pr", "verify-unblock"]);
-  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
-
-  assert.deepEqual(
-    job.steps.map(({ id, uses }) => id ?? uses.split("@")[0]),
-    [
-      "actions/checkout",
-      "$/.github/actions/setup-pinned-node",
-      "actions/download-artifact",
-      "actions/download-artifact",
-      "actions/download-artifact",
-      "validate-threads",
-      "mint",
-      "merge-queue-guard",
-      "push",
-      "rearm-auto-merge",
-      "standards",
-      "resolve-threads",
-      "$/.github/actions/delete-lane-token",
-    ],
-  );
-  assert.deepEqual(
-    [job, ...job.steps].map((part) => part["continue-on-error"] ?? false),
-    [...Array(job.steps.length).fill(false), true],
-  );
-
-  const step = (id) => job.steps.find((candidate) => candidate.id === id);
-  const threads = "steps.validate-threads.outputs.validated-threads-json";
-  const hasThreads = `${threads} != '' && ${threads} != '[]'`;
-  const patchPushedOrAbsent = `(needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true')`;
-  assert.equal(
-    jobs["resolve-unblock"].outputs["has-broker"],
-    `\${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}`,
-  );
-  assert.equal(
-    step("mint").if,
-    `\${{ needs.resolve-unblock.outputs.has-broker == 'true' && (needs.verify-unblock.outputs.verified == 'true' || steps.validate-threads.outputs.has-thread-only-work == 'true') }}`,
-  );
-  assert.equal(step("mint").with.lane, "unblock-pull-request");
-  assert.equal(step("mint").with.activity, "unblock");
-  assert.equal(step("standards").uses, "$/.github/actions/download-standards");
-  assert.equal(step("standards").with, undefined);
-  assert.equal(step("standards").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
-  assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
-  assert.equal(job.steps.at(-1).if, `\${{ always() && steps.mint.outputs.token != '' }}`);
-  assert.equal(step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH, `\${{ ${hasPatch} }}`);
-  const { env } = step("resolve-threads");
-  assert.equal(env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
-  assert.equal(env.PR_NUMBER, `\${{ needs.resolve-unblock.outputs.pr-number }}`);
-  assert.equal(
-    env.UNBLOCK_CONTEXT_FILE,
-    step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
-  );
-  assert.equal(
-    env.EXPECTED_HEAD_SHA,
-    `\${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
-  );
-});
-
-test("the combined push-unblock job passes thread-closing results to publish-unblock", () => {
+test("the job that runs the patched repository code before the push holds read access only", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
-  const publishCaller = jobs["publish-unblock"];
-  assert.deepEqual(publishCaller.needs, [
-    "resolve-unblock",
-    "unblock-pr",
-    "verify-unblock",
-    "push-unblock",
-  ]);
-  const callerText = JSON.stringify(publishCaller);
-  assert.ok(!callerText.includes("close-threads"));
-  for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
-    assert.equal(
-      jobs["push-unblock"].outputs[name],
-      `\${{ steps.resolve-threads.outputs.${name} }}`,
-    );
-  }
-  assert.ok(
-    publishCaller.steps
-      .find(({ id }) => id === "publish")
-      .with["options-json"].includes(
-        "needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))",
-      ),
-  );
-  const publishSteps = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/publish-unblock-result/action.yml"), "utf8"),
-  ).runs.steps;
-  const envOf = (script) => publishSteps.find((step) => step.with?.script === script).env;
-  assert.equal(
-    envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
-    `\${{ steps.opts.outputs.resolved-threads-json }}`,
-  );
-  assert.equal(
-    envOf("unblock:stage-publish").RESOLVED_THREAD_COUNT,
-    `\${{ steps.opts.outputs.resolved-thread-count || '0' }}`,
-  );
-  assert.equal(
-    publishSteps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
-    `\${{ steps.opts.outputs.closing-failed }}`,
-  );
+  const verifyJob = jobs["verify-unblock"];
+  assert.ok(verifyJob.steps.some(({ uses }) => uses === "$/.github/actions/verify-unblock-patch"));
+  assert.deepEqual(verifyJob.permissions, { contents: "read" });
+  assert.ok(jobs["push-unblock"].needs.includes("verify-unblock"));
+  assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
 });

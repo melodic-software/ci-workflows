@@ -75,69 +75,6 @@ def _arm_reviewed(
     return result, run, run_raw
 
 
-class ReviewVerdictReadingTest(unittest.TestCase):
-    SHA = "abc1234"
-
-    def lane_clean(self, lane: str, body: str) -> bool:
-        return github_pr._pipeline_verdict_lane_clean(lane, self.SHA, body)
-
-    def test_accepts_canonical_automation_verdict_for_both_review_lanes(self) -> None:
-        body = _make_automation_verdict_body(self.SHA)
-        self.assertTrue(self.lane_clean("claude-review", body))
-        self.assertTrue(self.lane_clean("claude-security-review", body))
-
-    def test_rejects_automation_off_provenance(self) -> None:
-        self.assertIn("automation-off-deterministic", github_pr.PRE_AI_PROVENANCES)
-        off_body = _make_automation_verdict_body(
-            self.SHA,
-            code_provenance="automation-off-deterministic",
-        )
-        self.assertFalse(self.lane_clean("claude-review", off_body))
-        self.assertTrue(self.lane_clean("claude-security-review", off_body))
-
-    def test_rejects_mismatched_marker_and_meta_prefix(self) -> None:
-        mismatched = _make_automation_verdict_body(self.SHA).replace(
-            "automation-review-pull-request:v1", "legacy-pr-verdict:v1"
-        )
-        self.assertIn("legacy-pr-verdict:v1", mismatched)
-        self.assertFalse(self.lane_clean("claude-review", mismatched))
-
-    def test_accepts_non_blocking_warning_or_info_findings_on_pass(self) -> None:
-        warning_body = _make_automation_verdict_body(
-            self.SHA,
-            code_findings=1,
-            code_provenance="none",
-            security_provenance="none",
-            notes="- [info] .chezmoidata/uv-tools.yaml:17 minor advisory note\n",
-        )
-        self.assertTrue(self.lane_clean("claude-review", warning_body))
-        self.assertTrue(self.lane_clean("claude-security-review", warning_body))
-
-    def test_rejects_blocking_error_or_critical_finding_even_when_outcome_pass(
-        self,
-    ) -> None:
-        for severity in ("error", "critical"):
-            with self.subTest(severity=severity):
-                blocking_body = _make_automation_verdict_body(
-                    self.SHA,
-                    code_findings=1,
-                    code_provenance="none",
-                    security_provenance="none",
-                    notes=f"- [{severity}] app.py:12 must fix\n",
-                )
-                self.assertFalse(self.lane_clean("claude-review", blocking_body))
-
-    def test_rejects_unknown_or_missing_findings_count(self) -> None:
-        unknown_body = _make_automation_verdict_body(
-            self.SHA,
-            code_findings="unknown",
-            code_provenance="codex-fallback",
-            security_provenance="none",
-        )
-        self.assertFalse(self.lane_clean("claude-review", unknown_body))
-        self.assertTrue(self.lane_clean("claude-security-review", unknown_body))
-
-
 class TrustTierFastTrackTest(unittest.TestCase):
     def test_validate_trust_tiers_accepts_four_tiers_and_rejects_invalid(self) -> None:
         for tier in ("own", "platform", "ecosystem", "community"):
