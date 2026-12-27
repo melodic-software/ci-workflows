@@ -51,6 +51,7 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
       comments = await readAll(request, `/repos/${repository}/issues/${pr.number}/comments`);
       return comments;
     },
+    listFiles: () => readAll(request, `/repos/${repository}/pulls/${pr.number}/files`),
     proveReview: async () => "its review has not started",
     inputs,
   });

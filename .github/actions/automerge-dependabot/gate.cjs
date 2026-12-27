@@ -11,12 +11,14 @@ const {
   TRUST_TIER_ORDER,
   WEB_FLOW_ID,
   breaksBelowOne,
-  classifyUpdateKind: classifyCoreUpdateKind,
+  calculateUpdateType,
+  classifyUpdateKind,
   findMetadataMismatch,
   globToRegExp,
   isVerifiedDependabotCommit,
   matchesReviewOnlyEntry,
   normalizePolicyEcosystem,
+  normalizeRepoPath,
   parseDependabotCommitMetadata,
   resolveDependencyTier,
   validateTrustTiers,
@@ -30,16 +32,6 @@ const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
-
-function classifyUpdateKind(update) {
-  if (
-    update?.updateType !== "version-update:semver-major" &&
-    !UPDATE_TYPES.has(update?.updateType)
-  ) {
-    return "";
-  }
-  return classifyCoreUpdateKind(update);
-}
 
 function metadataMismatch(pr, updates) {
   const mismatch = findMetadataMismatch(pr, updates);
@@ -285,16 +277,52 @@ async function proveDependabotReview(target) {
   return proveReview(target);
 }
 
+function pathAtOrBelowDirectory(filePath, want) {
+  if (want === "") return true;
+  const normalized = normalizeRepoPath(filePath);
+  if (normalized === want || normalized.startsWith(`${want}/`)) return true;
+  if (!/[*?]/u.test(want)) return false;
+  const parts = normalized.split("/");
+  for (let i = 1; i < parts.length; i += 1) {
+    if (globToRegExp(want, "u").test(parts.slice(0, i).join("/"))) return true;
+  }
+  return false;
+}
+
+function matchesScopedReviewOnly(
+  entry,
+  { repository, ecosystem, dependency, directory, filePaths },
+) {
+  if (matchesReviewOnlyEntry(entry, { repository, ecosystem, dependency, filePaths })) {
+    return true;
+  }
+  if (!entry.directory || filePaths.length === 0) return false;
+  if (
+    !matchesReviewOnlyEntry(
+      { ...entry, directory: undefined },
+      { repository, ecosystem, dependency },
+    )
+  ) {
+    return false;
+  }
+  const want = String(entry.directory).replace(/^\/+|\/+$/gu, "");
+  if (typeof directory === "string" && directory.replace(/^\/+|\/+$/gu, "") === want) {
+    return true;
+  }
+  return filePaths.some((filePath) => pathAtOrBelowDirectory(filePath, want));
+}
+
 function isReviewOnlyUpdate(update, canonicalEco, reviewOnly, inputs) {
   const name = String(update?.dependencyName ?? "");
   if (reviewOnly.includes(name)) return true;
   const policyEntries = Array.isArray(inputs.policyReviewOnly) ? inputs.policyReviewOnly : [];
   const filePaths = Array.isArray(inputs.changedFilePaths) ? inputs.changedFilePaths : [];
   return policyEntries.some((entry) =>
-    matchesReviewOnlyEntry(entry, {
+    matchesScopedReviewOnly(entry, {
       repository: inputs.repository ?? entry.repository,
       ecosystem: canonicalEco,
       dependency: name,
+      directory: update?.directory,
       filePaths,
     }),
   );
@@ -429,7 +457,35 @@ async function aiReviewFailure({ reason, headSha, listComments, proveReview, ver
   return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
 }
 
-async function gateFailure({ pr, updates, listCommits, listComments, proveReview, inputs }) {
+function extractChangedFilePaths(files) {
+  if (!Array.isArray(files)) return [];
+  return files.flatMap((file) => {
+    if (typeof file === "string") return file.length > 0 ? [file] : [];
+    return [file?.filename, file?.previous_filename].filter(
+      (entry) => typeof entry === "string" && entry.length > 0,
+    );
+  });
+}
+
+async function resolveChangedFilePaths(inputs, listFiles) {
+  if (Array.isArray(inputs.changedFilePaths)) return inputs.changedFilePaths;
+  const needsFilePaths =
+    typeof listFiles === "function" &&
+    Array.isArray(inputs.policyReviewOnly) &&
+    inputs.policyReviewOnly.some((entry) => Boolean(entry.directory));
+  if (!needsFilePaths) return [];
+  return extractChangedFilePaths(await listFiles());
+}
+
+async function gateFailure({
+  pr,
+  updates,
+  listCommits,
+  listComments,
+  listFiles,
+  proveReview,
+  inputs,
+}) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
   if (!Array.isArray(updates) || updates.length === 0) return "no updated dependencies";
   const reviewOnly = parseJson(inputs.reviewOnly);
@@ -442,10 +498,12 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   if (verdictAuthorsFailure) return verdictAuthorsFailure;
   const { allowlist, failure: allowlistFailure } = readAllowlist(inputs);
   if (allowlistFailure) return allowlistFailure;
+  const changedFilePaths = await resolveChangedFilePaths(inputs, listFiles);
+  const effectiveInputs = changedFilePaths.length > 0 ? { ...inputs, changedFilePaths } : inputs;
   const aiReviewReasons = [];
   const contentFailure =
     updatesFailure(updates, {
-      inputs,
+      inputs: effectiveInputs,
       reviewOnly,
       allowlist,
       own: (inputs.ownGlobs ?? []).map((glob) => globToRegExp(glob, "u")),
@@ -465,8 +523,23 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   });
 }
 
+const BUILD_METADATA_RE = /\+[0-9A-Za-z.-]+$/u;
+
 function parseCommitMetadata(message, branch) {
-  return parseDependabotCommitMetadata(message, branch);
+  const parsed = parseDependabotCommitMetadata(message, branch);
+  if (parsed === null) return null;
+  return parsed.map((entry) => {
+    if (
+      entry.updateType ||
+      (!BUILD_METADATA_RE.test(entry.prevVersion) && !BUILD_METADATA_RE.test(entry.newVersion))
+    ) {
+      return entry;
+    }
+    const prev = entry.prevVersion.replace(BUILD_METADATA_RE, "");
+    const next = entry.newVersion.replace(BUILD_METADATA_RE, "");
+    const inferred = calculateUpdateType(prev, next);
+    return inferred ? { ...entry, updateType: inferred } : entry;
+  });
 }
 
 const ARM = `mutation($id: ID!, $head: GitObjectID!) {
@@ -573,13 +646,7 @@ async function listPrChangedFilePaths({ github, context, pullNumber }) {
     pull_number: pullNumber,
     per_page: 100,
   });
-  return Array.isArray(files)
-    ? files.flatMap((file) =>
-        [file?.filename, file?.previous_filename].filter(
-          (entry) => typeof entry === "string" && entry.length > 0,
-        ),
-      )
-    : [];
+  return extractChangedFilePaths(files);
 }
 
 const callerInputs = (env) => ({
@@ -603,19 +670,14 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     `${context.repo.owner}/${context.repo.repo}`,
   );
   if (resolved.failure) return resolved.failure;
-  const needsFilePaths = resolved.inputs.policyReviewOnly?.some((entry) =>
-    Boolean(entry.directory),
-  );
-  const changedFilePaths = needsFilePaths
-    ? await listPrChangedFilePaths({ github, context, pullNumber: pr.number })
-    : [];
   return gateFailure({
     pr,
     updates,
     listCommits,
     listComments: listPrComments({ github, context, pullNumber: pr.number }),
+    listFiles: () => listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
     proveReview: () => proveDependabotReview({ github, repo: context.repo, pr }),
-    inputs: { ...resolved.inputs, changedFilePaths },
+    inputs: resolved.inputs,
   });
 }
 
@@ -733,6 +795,7 @@ module.exports = {
   callerInputs,
   classifyUpdateKind,
   gateFailure,
+  listPrChangedFilePaths,
   listPrComments,
   listPrCommits,
   normalizePolicyEcosystem,

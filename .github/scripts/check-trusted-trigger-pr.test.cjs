@@ -417,3 +417,26 @@ test("createGitHub redacts active token and credential shapes from GitHubError.d
     },
   );
 });
+
+test("createGitHub shares the 60s cumulative 5xx retry budget across requests on one client", async () => {
+  const { createGitHub } = await import(moduleUrl("github-client.mjs"));
+  const { createRateLimitLatch } = await import("../actions/setup-api-budget/rate-guard.mjs");
+  let waitedMs = 0;
+  let clock = 0;
+  const github = createGitHub({
+    token: "test-token",
+    latch: createRateLimitLatch({ stopFile: null }),
+    random: () => 1,
+    now: () => clock,
+    log: () => {},
+    sleep: async (ms) => {
+      waitedMs += ms;
+      clock += ms;
+    },
+    fetchImpl: async () => new Response("error", { status: 502 }),
+  });
+  for (let i = 0; i < 15; i += 1) {
+    await assert.rejects(() => github("GET", `/repos/acme/repo/pulls/${i}`));
+  }
+  assert.equal(waitedMs, 60_000);
+});

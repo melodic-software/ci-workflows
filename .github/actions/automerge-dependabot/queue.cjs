@@ -9,6 +9,7 @@ const {
   callerInputs,
   gateFailure,
   hasAutomationStandardsRepository,
+  listPrChangedFilePaths,
   listPrComments,
   listPrCommits,
   parseCommitMetadata,
@@ -259,6 +260,7 @@ async function skipReason({
     updates,
     listCommits: async () => commits,
     listComments: listPrComments(prQuery),
+    listFiles: () => listPrChangedFilePaths(prQuery),
     proveReview,
     inputs,
   });

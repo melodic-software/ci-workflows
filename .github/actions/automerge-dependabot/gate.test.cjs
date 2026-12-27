@@ -269,7 +269,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     JSON.stringify({
       autoMerge: {
         publishers: { "actions/*": { tier: "auto" } },
-        ecosystems: ["github-actions", "npm"],
+        ecosystems: ["github-actions", "npm", "nuget"],
         reviewOnly,
       },
       fastTrack: { "github-actions": ["actions/*"], own: [] },
@@ -416,4 +416,104 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
   });
   assert.equal(rootOnlyAllowed.armed.length, 1);
   assert.deepEqual(rootOnlyAllowed.notices, []);
+
+  const nugetNestedHeld = await runWithFiles({
+    updates: [
+      {
+        dependencyName: "Example.Api",
+        packageEcosystem: "nuget",
+        updateType: "version-update:semver-patch",
+        prevVersion: "1.0.0",
+        newVersion: "1.0.1",
+        directory: "/",
+      },
+    ],
+    reviewOnly: [
+      {
+        repository: "melodic-software/demo",
+        ecosystem: "nuget",
+        directory: "/",
+        dependency: "Example.Api",
+      },
+    ],
+    files: [{ filename: "src/App/App.csproj" }],
+  });
+  assert.equal(nugetNestedHeld.armed.length, 0);
+  assert.match(nugetNestedHeld.notices[0], /Example\.Api is a review-only dependency/u);
+});
+
+test("parseCommitMetadata infers updateType for SemVer versions carrying build metadata", () => {
+  const message = [
+    "build: bump Example.Tool from 1.0.0+build.1 to 1.0.1+build.2",
+    "",
+    "Bumps Example.Tool from 1.0.0+build.1 to 1.0.1+build.2.",
+    "",
+    "---",
+    "updated-dependencies:",
+    "- dependency-name: Example.Tool",
+    "  dependency-version: 1.0.1+build.2",
+    "...",
+  ].join("\n");
+  const updates = parseCommitMetadata(message, "dependabot/nuget/example-tool-1.0.1");
+  assert.equal(updates?.[0]?.updateType, "version-update:semver-patch");
+});
+
+test("gateFailure lazily fetches listFiles so queue and reconcile match runEvent directory scoping", async () => {
+  let listed = 0;
+  const base = {
+    pr: {
+      user: { id: DEPENDABOT_ID },
+      title: "build: bump yaml from 2.0.0 to 2.0.1",
+      body: "Updates `yaml` from 2.0.0 to 2.0.1",
+      head: { sha: HEAD },
+    },
+    updates: [
+      {
+        dependencyName: "yaml",
+        packageEcosystem: "npm",
+        updateType: "version-update:semver-patch",
+        prevVersion: "2.0.0",
+        newVersion: "2.0.1",
+      },
+    ],
+    listCommits: async () => [
+      {
+        sha: HEAD,
+        author: { id: DEPENDABOT_ID },
+        committer: { id: WEB_FLOW_ID },
+        commit: { verification: { verified: true, reason: "valid" } },
+      },
+    ],
+    listComments: async () => [],
+    proveReview: async () => "no review",
+    inputs: {
+      publisherAllowlist: "[]",
+      packageAutoMerge: "true",
+      reviewOnly: "[]",
+      repository: "melodic-software/demo",
+      policyReviewOnly: [
+        {
+          repository: "melodic-software/demo",
+          ecosystem: "npm",
+          directory: "/services/api",
+          dependency: "yaml",
+        },
+      ],
+    },
+  };
+  const rootAllowed = await gateFailure({
+    ...base,
+    listFiles: async () => {
+      listed += 1;
+      return [{ filename: "package.json" }];
+    },
+  });
+  assert.equal(rootAllowed, "");
+  assert.equal(listed, 1);
+
+  const nestedHeld = await gateFailure({
+    ...base,
+    listFiles: async () => [{ filename: "services/api/sub/package.json" }],
+  });
+  assert.match(nestedHeld, /yaml is a review-only dependency/u);
 });
