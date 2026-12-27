@@ -543,6 +543,7 @@ const CORE_CHECK_ORDER = [
     "runner_roles",
     "workflow_policies",
     "policy_literals",
+    "glossary_policy",
   ],
   "osv_scanner",
   "managed_files_guard",

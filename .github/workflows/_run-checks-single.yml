@@ -245,6 +245,15 @@ jobs:
             with:
               mode: enforcing
               standards-root: ${{ steps.standards.outputs.path }}
+          - name: Check glossary policy
+            id: glossary_policy
+            if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
+            continue-on-error: true
+            timeout-minutes: 5
+            uses: $/.github/actions/check-glossary-policy
+            with:
+              mode: enforcing
+              standards-root: ${{ steps.standards.outputs.path }}
       - name: Scan dependencies for known vulnerabilities
         id: osv_scanner
         if: ${{ !cancelled() }}

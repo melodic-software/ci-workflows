@@ -38,6 +38,7 @@ const CHECKS = [
   "runner-roles",
   "workflow-policies",
   "policy-literals",
+  "glossary-policy",
   "biome",
   "ruff",
   "knip",
