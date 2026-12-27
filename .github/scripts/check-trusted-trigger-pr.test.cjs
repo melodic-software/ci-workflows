@@ -389,3 +389,31 @@ test("a repeated read sends the kept ETag and reuses the body of a 304", async (
   assert.equal((await read()).number, 42);
   assert.deepEqual(sentTags, [null, '"v1"']);
 });
+
+test("createGitHub redacts active token and credential shapes from GitHubError.detail", async () => {
+  const { createGitHub, GitHubError } = await import(moduleUrl("github-client.mjs"));
+  const { createRateLimitLatch } = await import("../actions/setup-api-budget/rate-guard.mjs");
+  const activeToken = "test-active-token-value-12345";
+  const leakedPat = `${"ghp"}_${"a".repeat(36)}`;
+  const leakedAnthropic = `${"sk-ant"}-${"b".repeat(24)}`;
+  const github = createGitHub({
+    token: activeToken,
+    latch: createRateLimitLatch({ stopFile: null }),
+    fetchImpl: async () =>
+      new Response(`rejected ${activeToken} ${leakedPat} ${leakedAnthropic}`, {
+        status: 401,
+      }),
+  });
+  await assert.rejects(
+    () => github("GET", "/repos/acme/repo/pulls/42"),
+    (error) => {
+      assert.ok(error instanceof GitHubError);
+      assert.equal(error.status, 401);
+      assert.equal(error.detail.includes(activeToken), false);
+      assert.equal(error.detail.includes(leakedPat), false);
+      assert.equal(error.detail.includes(leakedAnthropic), false);
+      assert.match(error.detail, /\[redacted\]/u);
+      return true;
+    },
+  );
+});

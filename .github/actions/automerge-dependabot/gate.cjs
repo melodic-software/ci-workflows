@@ -6,84 +6,51 @@ const path = require("node:path");
 
 const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting");
 
+const {
+  PACKAGE_ECOSYSTEMS,
+  TRUST_TIER_ORDER,
+  WEB_FLOW_ID,
+  breaksBelowOne,
+  classifyUpdateKind: classifyCoreUpdateKind,
+  findMetadataMismatch,
+  globToRegExp,
+  isVerifiedDependabotCommit,
+  matchesReviewOnlyEntry,
+  normalizePolicyEcosystem,
+  parseDependabotCommitMetadata,
+  resolveDependencyTier,
+  validateTrustTiers,
+} = require("../../scripts/standards-engines/dependabot-policy/dependabot-policy-core.mjs");
+
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = require("./constants.cjs");
 
-const WEB_FLOW_ID = 19864447;
-const ACTIONS_ECOSYSTEM = "github_actions";
-const PACKAGE_ECOSYSTEMS = new Set([
-  "npm_and_yarn",
-  "pip",
-  "uv",
-  "nuget",
-  "dotnet_sdk",
-  "dotnet-sdk",
-  "gomod",
-  "go_modules",
-  "docker",
-]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 const LANE_AUTHOR = "github-actions[bot]";
 const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
-const TRUST_TIER_ORDER = ["own", "platform", "ecosystem"];
-
-const globToRegExp = (glob) =>
-  new RegExp(
-    `^${glob
-      .split("*")
-      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-      .join(".*")}$`,
-    "u",
-  );
-
-const majorMinor = (version) => /^v?(\d+)\.(\d+)/u.exec(String(version ?? ""));
-function breaksBelowOne(update, own) {
-  const previous = majorMinor(update?.prevVersion);
-  if (previous?.[1] !== "0") return false;
-  const next = majorMinor(update?.newVersion);
-  return next === null || next[1] !== "0" || (!own && next[2] !== previous[2]);
-}
 
 function classifyUpdateKind(update) {
-  if (update?.updateType === "version-update:semver-major") return "major";
-  if (!UPDATE_TYPES.has(update?.updateType)) return "";
-  const previous = majorMinor(update?.prevVersion);
-  const next = majorMinor(update?.newVersion);
-  if (previous?.[1] === "0") {
-    if (next === null || next[1] !== "0") return "major";
-    if (next[2] !== previous[2]) return "zero-minor";
-    return "patch";
+  if (
+    update?.updateType !== "version-update:semver-major" &&
+    !UPDATE_TYPES.has(update?.updateType)
+  ) {
+    return "";
   }
-  if (update.updateType === "version-update:semver-minor") return "minor";
-  return "patch";
+  return classifyCoreUpdateKind(update);
 }
 
 function metadataMismatch(pr, updates) {
-  const body = String(pr.body ?? "");
-  const claims = [
-    /\bbump (\S+) from (\S+) to (\S+)/iu.exec(String(pr.title ?? "")),
-    ...body.matchAll(/^Updates `([^`]+)` from (\S+) to (\S+)\s*$/gmu),
-    ...body.matchAll(/^Updated \[([^\]]+)\]\([^)]*\) from (\S+) to (\S+)\.\s*$/gmu),
-    ...body.matchAll(/^\| \[([^\]]+)\]\([^)]*\) \| `([^`]+)` \| `([^`]+)` \|\s*$/gmu),
-  ].filter(Boolean);
-  const claimed = new Set(claims.map((m) => `${m[1]} from ${m[2]} to ${m[3]}`));
-  const actual = new Set();
-  for (const update of updates) {
-    if (!update?.prevVersion || !update?.newVersion) {
-      return `${update?.dependencyName} has no from or to version in the metadata`;
-    }
-    actual.add(`${update.dependencyName} from ${update.prevVersion} to ${update.newVersion}`);
+  const mismatch = findMetadataMismatch(pr, updates);
+  if (mismatch === null) return "";
+  if (mismatch.kind === "missing-versions") {
+    return `${mismatch.dependencyName} has no from or to version in the metadata`;
   }
-  for (const entry of actual) {
-    if (!claimed.has(entry)) return `the title, table and Updates lines do not name ${entry}`;
+  if (mismatch.kind === "unclaimed") {
+    return `the title, table and Updates lines do not name ${mismatch.entry}`;
   }
-  for (const entry of claimed) {
-    if (!actual.has(entry))
-      return `the metadata does not include ${entry}, which the title, a table row or an Updates line names`;
-  }
-  return "";
+  return `the metadata does not include ${mismatch.entry}, which the title, a table row or an Updates line names`;
 }
 
 function parseJson(text) {
@@ -146,48 +113,6 @@ const isGlobList = (value) =>
 const isStringList = (value) =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
-const POLICY_ECOSYSTEM_BY_METADATA = {
-  github_actions: "github-actions",
-  "github-actions": "github-actions",
-  npm_and_yarn: "npm",
-  npm: "npm",
-  pip: "pip",
-  uv: "uv",
-  nuget: "nuget",
-  dotnet_sdk: "dotnet-sdk",
-  "dotnet-sdk": "dotnet-sdk",
-  gomod: "gomod",
-  go_modules: "gomod",
-  docker: "docker",
-};
-
-function normalizePolicyEcosystem(ecosystem) {
-  return POLICY_ECOSYSTEM_BY_METADATA[String(ecosystem ?? "")] ?? String(ecosystem ?? "");
-}
-
-function isValidTrustTiers(trustTiers) {
-  if (!isObject(trustTiers)) return false;
-  for (const tierName of TRUST_TIER_ORDER) {
-    const tier = trustTiers[tierName];
-    if (
-      !isObject(tier) ||
-      !isStringList(tier.autoMergeUpdates) ||
-      typeof tier.majorGate !== "string" ||
-      !isObject(tier.ecosystems) ||
-      !Object.values(tier.ecosystems).every(isGlobList)
-    ) {
-      return false;
-    }
-  }
-  const community = trustTiers.community;
-  return (
-    isObject(community) &&
-    isStringList(community.autoMergeUpdates) &&
-    typeof community.majorGate === "string" &&
-    typeof community.nonMajorGate === "string"
-  );
-}
-
 function isEmptyOrLegacyDefaultAllowlist(raw) {
   const trimmed = String(raw ?? "").trim();
   if (trimmed === "") return true;
@@ -195,13 +120,20 @@ function isEmptyOrLegacyDefaultAllowlist(raw) {
   return JSON.stringify(parsed) === JSON.stringify(DEFAULT_PUBLISHER_ALLOWLIST);
 }
 
-function resolveReviewOnly(inputs, policyReviewOnly, repository) {
-  const callerReviewOnly = parseJson(inputs.reviewOnly);
-  if (!Array.isArray(callerReviewOnly)) return inputs.reviewOnly;
-  const scoped = policyReviewOnly
-    .filter((entry) => entry.repository.toLowerCase() === repository.toLowerCase())
-    .map((entry) => entry.dependency);
-  return JSON.stringify([...new Set([...callerReviewOnly, ...scoped])]);
+function scopePolicyReviewOnly(policyReviewOnly, repository) {
+  return policyReviewOnly.filter(
+    (entry) => entry.repository.toLowerCase() === repository.toLowerCase(),
+  );
+}
+
+function isValidReviewOnlyEntry(entry) {
+  return (
+    isObject(entry) &&
+    typeof entry.repository === "string" &&
+    typeof entry.dependency === "string" &&
+    (entry.ecosystem === undefined || typeof entry.ecosystem === "string") &&
+    (entry.directory === undefined || typeof entry.directory === "string")
+  );
 }
 
 function resolvePolicyInputs(inputs, policyText, repository) {
@@ -210,16 +142,10 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   const ecosystems = autoMerge?.ecosystems;
   const policyReviewOnly = autoMerge?.reviewOnly ?? [];
   const validReviewOnly =
-    Array.isArray(policyReviewOnly) &&
-    policyReviewOnly.every(
-      (entry) =>
-        isObject(entry) &&
-        typeof entry.repository === "string" &&
-        typeof entry.dependency === "string",
-    );
+    Array.isArray(policyReviewOnly) && policyReviewOnly.every(isValidReviewOnlyEntry);
 
   if (isObject(policy?.trustTiers)) {
-    if (!isValidTrustTiers(policy.trustTiers) || !isGlobList(ecosystems) || !validReviewOnly) {
+    if (!validateTrustTiers(policy.trustTiers) || !isGlobList(ecosystems) || !validReviewOnly) {
       return {
         failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (trustTiers, autoMerge.ecosystems, reviewOnly)`,
       };
@@ -233,10 +159,11 @@ function resolvePolicyInputs(inputs, policyText, repository) {
     const resolved = {
       ...inputs,
       policyVersion: 3,
+      repository,
       trustTiers,
       ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
       ownGlobs,
-      reviewOnly: resolveReviewOnly(inputs, policyReviewOnly, repository),
+      policyReviewOnly: scopePolicyReviewOnly(policyReviewOnly, repository),
       publisherAllowlistOverride: !usePolicySsot,
       publisherAllowlist: usePolicySsot
         ? JSON.stringify([...new Set(actionGlobs)])
@@ -262,9 +189,10 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   const resolved = {
     ...inputs,
     policyVersion: 2,
+    repository,
     ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
     ownGlobs: tracks[1],
-    reviewOnly: resolveReviewOnly(inputs, policyReviewOnly, repository),
+    policyReviewOnly: scopePolicyReviewOnly(policyReviewOnly, repository),
   };
   if (isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist)) {
     const auto = Object.keys(publishers).filter(
@@ -357,14 +285,23 @@ async function proveDependabotReview(target) {
   return proveReview(target);
 }
 
-function resolveDependencyTier(trustTiers, policyEcosystem, name) {
-  for (const tierName of TRUST_TIER_ORDER) {
-    const patterns = trustTiers[tierName]?.ecosystems?.[policyEcosystem] ?? [];
-    if (patterns.some((glob) => globToRegExp(glob).test(name))) {
-      return tierName;
-    }
-  }
-  return "community";
+function isReviewOnlyUpdate(update, canonicalEco, reviewOnly, inputs) {
+  const name = String(update?.dependencyName ?? "");
+  if (reviewOnly.includes(name)) return true;
+  const policyEntries = Array.isArray(inputs.policyReviewOnly) ? inputs.policyReviewOnly : [];
+  const filePaths = Array.isArray(inputs.changedFilePaths)
+    ? inputs.changedFilePaths
+    : typeof update?.directory === "string" && update.directory.trim() !== ""
+      ? [`${update.directory.replace(/^\/+|\/+$/gu, "")}/manifest`.replace(/^\/+/u, "")]
+      : [];
+  return policyEntries.some((entry) =>
+    matchesReviewOnlyEntry(entry, {
+      repository: inputs.repository ?? entry.repository,
+      ecosystem: canonicalEco,
+      dependency: name,
+      filePaths,
+    }),
+  );
 }
 
 function v3EcosystemFailure({ update, name, canonicalEco, inputs, allowlist, packageAutoMerge }) {
@@ -376,7 +313,7 @@ function v3EcosystemFailure({ update, name, canonicalEco, inputs, allowlist, pac
     if (allowlist && !allowlist.some((pattern) => pattern.test(name))) {
       return `${name} is not an allowlisted publisher`;
     }
-  } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
+  } else if (!PACKAGE_ECOSYSTEMS.has(canonicalEco)) {
     return `${name} is not a supported auto-merge ecosystem update`;
   } else if (!packageAutoMerge) {
     return `${name} is a package update and this repository turned package auto-merge off`;
@@ -411,7 +348,7 @@ function evaluateV3Update({
     return `${name} is not a patch, minor, or major semver update`;
   }
 
-  if (reviewOnly.includes(name)) {
+  if (isReviewOnlyUpdate(update, canonicalEco, reviewOnly, inputs)) {
     aiReviewReasons.push(`${name} is a review-only dependency`);
     return "";
   }
@@ -440,11 +377,13 @@ function evaluateV2Update({ update, inputs, reviewOnly, allowlist, own, packageA
   if (inputs.ecosystems && !inputs.ecosystems.includes(canonicalEco)) {
     return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
   }
-  if (reviewOnly.includes(name)) return `${name} is a review-only dependency`;
-  if (ecosystem === ACTIONS_ECOSYSTEM) {
+  if (isReviewOnlyUpdate(update, canonicalEco, reviewOnly, inputs)) {
+    return `${name} is a review-only dependency`;
+  }
+  if (canonicalEco === "github-actions") {
     if (!allowlist.some((pattern) => pattern.test(name)))
       return `${name} is not an allowlisted publisher`;
-  } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
+  } else if (!PACKAGE_ECOSYSTEMS.has(canonicalEco)) {
     return `${name} is not a GitHub Actions, npm, pip, uv, NuGet, dotnet-sdk, gomod or Docker update`;
   } else if (!packageAutoMerge) {
     return `${name} is a package update and this repository turned package auto-merge off`;
@@ -465,7 +404,7 @@ function readAllowlist(inputs) {
   if (isObject(inputs.trustTiers) && !inputs.publisherAllowlistOverride) return { allowlist: null };
   const publishers = parseJson(inputs.publisherAllowlist);
   return isGlobList(publishers)
-    ? { allowlist: publishers.map(globToRegExp) }
+    ? { allowlist: publishers.map((glob) => globToRegExp(glob, "u")) }
     : { failure: "the publisher-allowlist input is not a JSON array of non-empty globs" };
 }
 
@@ -476,17 +415,6 @@ function updatesFailure(updates, rules) {
     if (failure) return failure;
   }
   return "";
-}
-
-function isVerifiedDependabotCommit({ author, committer, commit }) {
-  const verification = commit?.verification;
-  return (
-    author?.id === DEPENDABOT_ID &&
-    committer?.id === WEB_FLOW_ID &&
-    typeof verification?.verified === "boolean" &&
-    verification.verified &&
-    verification.reason === "valid"
-  );
 }
 
 function commitsFailure(commits, headSha) {
@@ -524,7 +452,7 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
       inputs,
       reviewOnly,
       allowlist,
-      own: (inputs.ownGlobs ?? []).map(globToRegExp),
+      own: (inputs.ownGlobs ?? []).map((glob) => globToRegExp(glob, "u")),
       packageAutoMerge: inputs.packageAutoMerge === "true",
       aiReviewReasons,
     }) || metadataMismatch(pr, updates);
@@ -541,88 +469,8 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   });
 }
 
-function calculateUpdateType(previous, next) {
-  if (!previous || !next || previous === next) return "";
-  const from = previous.replace("v", "").split(".");
-  const to = next.replace("v", "").split(".");
-  if (from[0] !== to[0]) return "version-update:semver-major";
-  if (from.length < 2 || to.length < 2 || from[1] !== to[1]) return "version-update:semver-minor";
-  return "version-update:semver-patch";
-}
-
-const METADATA_KEYS = new Set([
-  "dependency-name",
-  "dependency-version",
-  "dependency-type",
-  "update-type",
-  "dependency-group",
-]);
-
-function readNugetSentences(text) {
-  const bumps = new Map();
-  for (const [, name, from, to] of text.matchAll(
-    /^(?:\S+: )?Bumps? (\S+) from (\S+) to (\S+)$/gmu,
-  )) {
-    const known = bumps.get(name);
-    const same = !known || (known.from === from && known.to === to);
-    bumps.set(name, same ? { from, to } : {});
-  }
-  return bumps;
-}
-
-function readMetadataEntries(block) {
-  const lines = block.split("\n");
-  if (lines.shift() !== "updated-dependencies:") return null;
-  const entries = [];
-  for (const line of lines) {
-    const field = /^(- | {2})([a-z-]+): (.+)$/u.exec(line);
-    if (!field || !METADATA_KEYS.has(field[2])) return null;
-    if (field[1] === "- ") entries.push({});
-    const entry = entries.at(-1);
-    if (!entry || field[2] in entry) return null;
-    entry[field[2]] = field[3].trim().replace(/^(['"])(.*)\1$/u, "$2");
-  }
-  const isComplete = entries.length > 0 && entries.every((entry) => entry["dependency-name"]);
-  return isComplete ? entries : null;
-}
-
-function readUpdatesLines(text) {
-  const versionsByName = new Map();
-  for (const line of text.matchAll(/^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu)) {
-    versionsByName.set(line[1], [
-      ...(versionsByName.get(line[1]) ?? []),
-      { prevVersion: line[2] ?? "", newVersion: line[3] },
-    ]);
-  }
-  return versionsByName;
-}
-
 function parseCommitMetadata(message, branch) {
-  const text = String(message ?? "");
-  const ref = String(branch ?? "");
-  if (!ref.startsWith("dependabot") || ref.length < 11) return null;
-  const ecosystem = ref.split(ref[10])[1];
-  const block = /^-{3}\n([\s\S]*?)\n^\.{3}$/mu.exec(text);
-  if (!block || !ecosystem) return null;
-  const entries = readMetadataEntries(block[1]);
-  if (entries === null) return null;
-  const versionsByName = readUpdatesLines(text);
-  const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(text);
-  const sentences = readNugetSentences(text.slice(0, block.index));
-  return entries.map((entry, index) => {
-    const name = entry["dependency-name"];
-    const link = versionsByName.get(name)?.shift();
-    const [, bumpedFrom = "", bumpedTo = ""] = (index === 0 && bump) || [];
-    const prevVersion = link?.prevVersion || sentences.get(name)?.from || bumpedFrom;
-    const newVersion = entry["dependency-version"] || link?.newVersion || bumpedTo;
-    return {
-      dependencyName: name,
-      updateType: entry["update-type"] || calculateUpdateType(prevVersion, newVersion),
-      packageEcosystem: ecosystem,
-      prevVersion,
-      newVersion,
-    };
-  });
+  return parseDependabotCommitMetadata(message, branch);
 }
 
 const ARM = `mutation($id: ID!, $head: GitObjectID!) {

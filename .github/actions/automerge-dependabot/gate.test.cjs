@@ -175,3 +175,90 @@ test("boundary-injected verdictAuthors scopes AI verdict comments to a synthetic
     /verdict-authors input is not a JSON array of strings/u,
   );
 });
+
+test("policyReviewOnly enforces repository, ecosystem, directory, and dependency scope", async () => {
+  const pkgUpdate = {
+    dependencyName: "yaml",
+    updateType: "version-update:semver-patch",
+    packageEcosystem: "pip",
+    prevVersion: "1.0.0",
+    newVersion: "1.0.1",
+  };
+  const baseParams = {
+    pr: {
+      user: { id: DEPENDABOT_ID },
+      title: "build: bump yaml from 1.0.0 to 1.0.1",
+      body: "Updates `yaml` from 1.0.0 to 1.0.1",
+      head: { sha: HEAD },
+    },
+    updates: [pkgUpdate],
+    listCommits: async () => [
+      {
+        sha: HEAD,
+        author: { id: DEPENDABOT_ID },
+        committer: { id: WEB_FLOW_ID },
+        commit: { verification: { verified: true, reason: "valid" } },
+      },
+    ],
+    listComments: async () => [],
+    proveReview: async () => "no review",
+  };
+  const ecoMismatch = await gateFailure({
+    ...baseParams,
+    inputs: {
+      publisherAllowlist: "[]",
+      packageAutoMerge: "true",
+      reviewOnly: "[]",
+      repository: "melodic-software/demo",
+      policyReviewOnly: [
+        {
+          repository: "melodic-software/demo",
+          ecosystem: "npm",
+          directory: "/",
+          dependency: "yaml",
+        },
+      ],
+    },
+  });
+  assert.equal(ecoMismatch, "", "npm reviewOnly entry must not match pip update");
+
+  const dirMismatch = await gateFailure({
+    ...baseParams,
+    inputs: {
+      publisherAllowlist: "[]",
+      packageAutoMerge: "true",
+      reviewOnly: "[]",
+      repository: "melodic-software/demo",
+      changedFilePaths: ["pyproject.toml"],
+      policyReviewOnly: [
+        {
+          repository: "melodic-software/demo",
+          ecosystem: "pip",
+          directory: "/services/api",
+          dependency: "yaml",
+        },
+      ],
+    },
+  });
+  assert.equal(dirMismatch, "", "directory-scoped reviewOnly entry must not match root update");
+
+  const exactMatch = await gateFailure({
+    ...baseParams,
+    inputs: {
+      publisherAllowlist: "[]",
+      packageAutoMerge: "true",
+      reviewOnly: "[]",
+      repository: "melodic-software/demo",
+      changedFilePaths: ["services/api/pyproject.toml"],
+      policyReviewOnly: [
+        {
+          repository: "melodic-software/demo",
+          ecosystem: "pip",
+          directory: "/services/api",
+          dependency: "yaml",
+        },
+      ],
+    },
+  });
+  assert.match(exactMatch, /yaml is a review-only dependency/u);
+});
