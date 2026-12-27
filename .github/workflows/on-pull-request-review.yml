@@ -66,6 +66,8 @@ jobs:
     if: ${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}
     cache-mode: none
     permissions:
+      actions: read
+      checks: read
       contents: read
       id-token: write
       issues: write
@@ -82,11 +84,7 @@ jobs:
   pr-automerge-version-bump:
     name: PR Automerge Version Bump
     needs: [resolve-review-trigger, review-pull-request]
-    if: >-
-      ${{ !cancelled()
-      && needs.review-pull-request.outputs.pipeline-outcome == 'pass'
-      && github.event.pull_request.user.login == 'melodic-release[bot]'
-      && startsWith(github.event.pull_request.head.ref, 'version-bump/') }}
+    if: ${{ !cancelled() && needs.review-pull-request.outputs.pipeline-outcome == 'pass' && github.event.pull_request.user.login == 'melodic-release[bot]' && startsWith(github.event.pull_request.head.ref, 'version-bump/') }}
     permissions:
       contents: write
       issues: read
