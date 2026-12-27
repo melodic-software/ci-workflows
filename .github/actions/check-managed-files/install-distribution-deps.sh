@@ -54,4 +54,11 @@ fi
 printf 'ok\n' >"$stage_dir/.ready"
 rm -rf -- "$cache_dir"
 mv -- "$stage_dir" "$cache_dir"
+for entry in "$cache_root"/distribution-*; do
+  [[ -e "$entry" ]] || continue
+  name="$(basename -- "$entry")"
+  if [[ "$name" != "distribution-$lock_hash" && "$name" != *.lock ]]; then
+    rm -rf -- "$entry"
+  fi
+done
 ln -s "$cache_dir/node_modules" "$dist_dir/node_modules" 2>/dev/null || true

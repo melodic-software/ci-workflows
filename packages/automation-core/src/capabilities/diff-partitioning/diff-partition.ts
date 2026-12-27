@@ -308,7 +308,7 @@ export function partitionPrDiff({
     reviewable.length <= TIER2_MAX_FILES
   ) {
     const packed = packPiecesIntoPartitions(expandPieces(reviewable));
-    if (packed.length <= effectiveMaxPartitions) {
+    if (packed.length <= MAX_PARTITIONS) {
       return buildPlanResponse({
         ...base,
         tier: 2,

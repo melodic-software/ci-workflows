@@ -32,6 +32,36 @@ function runInRepository(files, command, args, env) {
   }
 }
 
+function parseOutputs(filePath) {
+  return Object.fromEntries(
+    fs
+      .readFileSync(filePath, "utf8")
+      .split(/\r?\n/u)
+      .filter(Boolean)
+      .map((line) => {
+        const index = line.indexOf("=");
+        return [line.slice(0, index), line.slice(index + 1)];
+      }),
+  );
+}
+
+function runSchemas(files, env) {
+  const outFile = path.join(
+    os.tmpdir(),
+    `schema-out-${process.pid}-${Math.random().toString(16).slice(2)}`,
+  );
+  fs.writeFileSync(outFile, "", "utf8");
+  try {
+    const result = runInRepository(files, "bash", [path.join(ACTION_DIRECTORY, "run-schemas.sh")], {
+      GITHUB_OUTPUT: outFile,
+      ...env,
+    });
+    return { ...result, outputs: parseOutputs(outFile) };
+  } finally {
+    fs.rmSync(outFile, { force: true });
+  }
+}
+
 function validate(stepId, files, configPath = "") {
   const map = {
     automation_config: {
@@ -44,20 +74,10 @@ function validate(stepId, files, configPath = "") {
     workflows: { runEnv: "RUN_WORKFLOWS" },
   };
   const cfg = map[stepId];
-  const outFile = path.join(
-    os.tmpdir(),
-    `schema-out-${process.pid}-${Math.random().toString(16).slice(2)}`,
-  );
-  fs.writeFileSync(outFile, "", "utf8");
-  try {
-    return runInRepository(files, "bash", [path.join(ACTION_DIRECTORY, "run-schemas.sh")], {
-      GITHUB_OUTPUT: outFile,
-      [cfg.runEnv]: "true",
-      ...(cfg.extraEnv ? cfg.extraEnv(configPath) : {}),
-    });
-  } finally {
-    fs.rmSync(outFile, { force: true });
-  }
+  return runSchemas(files, {
+    [cfg.runEnv]: "true",
+    ...(cfg.extraEnv ? cfg.extraEnv(configPath) : {}),
+  });
 }
 
 function loadAsLanesDo(files, configPath = "automation.json") {
@@ -343,13 +363,45 @@ test("each file kind has its own outcome and none can stop the others", () => {
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
     [
-      `\${{ steps.automation_config_load.outcome == 'success' && steps.schemas.outputs.automation-config-outcome || steps.automation_config_load.outcome }}`,
-      `\${{ steps.schemas.outputs.dependabot-config-outcome || 'skipped' }}`,
-      `\${{ steps.schemas.outputs.workflows-outcome || 'skipped' }}`,
+      `\${{ steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}`,
+      `\${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}`,
+      `\${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}`,
       `\${{ steps.review_prompts.outcome }}`,
     ],
   );
   for (const step of checks) assert.equal(step["continue-on-error"], true);
+});
+
+test("run-schemas.sh records independent per-group outcomes and skips disabled groups", {
+  skip: uvIsMissing && "uv is not installed",
+}, () => {
+  const mixed = runSchemas(
+    {
+      "automation.json": automationConfig({}),
+      ".github/dependabot.yml": dependabotConfig("folder"),
+      ".github/workflows/example.yml": workflowFile("runs-on"),
+    },
+    {
+      RUN_AUTOMATION_CONFIG: "true",
+      AUTOMATION_FILES: "automation.json .github/automation.json",
+      RUN_DEPENDABOT_CONFIG: "true",
+      RUN_WORKFLOWS: "true",
+    },
+  );
+  assert.equal(mixed.passed, false);
+  assert.deepEqual(mixed.outputs, {
+    "automation-config-outcome": "success",
+    "dependabot-config-outcome": "failure",
+    "workflows-outcome": "success",
+  });
+
+  const disabled = runSchemas({}, {});
+  assert.equal(disabled.passed, true);
+  assert.deepEqual(disabled.outputs, {
+    "automation-config-outcome": "skipped",
+    "dependabot-config-outcome": "skipped",
+    "workflows-outcome": "skipped",
+  });
 });
 
 test("the report names only the failed kinds, says how to fix them, and fails", () => {

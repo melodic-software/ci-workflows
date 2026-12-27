@@ -4,8 +4,21 @@ shopt -s inherit_errexit
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 actions_root="$(cd -- "$action_dir/.." && pwd)"
+repo_root="$(cd -- "$actions_root/../.." && pwd)"
 cache_root="${RUNNER_TEMP:?}/ci-workflows-release-cache"
 mkdir -p -- "$cache_root"
+
+if [[ -f "$repo_root/package-lock.json" ]]; then
+  current_lock_hash="$(sha256sum "$repo_root/package-lock.json" | awk '{print $1}')"
+  if [[ -d "$cache_root/automation-core-deps" ]]; then
+    for entry in "$cache_root/automation-core-deps"/*; do
+      [[ -e "$entry" ]] || continue
+      if [[ "$(basename -- "$entry")" != "$current_lock_hash" ]]; then
+        rm -rf -- "$entry"
+      fi
+    done
+  fi
+fi
 
 bash "$actions_root/run-automation-core/ensure-runtime-deps.sh" >/dev/null || true
 
@@ -61,37 +74,6 @@ if [[ -f "$shfmt_yml" ]]; then
     "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_arm64" \
     "$shfmt_sha_arm" \
     "" "" "0" &
-fi
-
-(
-  ACTIONS_ROOT="$actions_root" node --input-type=module -e '
-    import path from "node:path";
-    import { pathToFileURL } from "node:url";
-    const toolsDir = path.join(process.env.ACTIONS_ROOT, "check-static-analysis", "tools");
-    const load = (name) => import(pathToFileURL(path.join(toolsDir, name)).href);
-    const [{ resolveTrustedNpmBinary }, { BIOME }, { AST_GREP }, { KNIP }] = await Promise.all([
-      load("npm-provisioner.mjs"),
-      load("biome.mjs"),
-      load("ast-grep.mjs"),
-      load("knip.mjs"),
-    ]);
-    for (const pin of [BIOME, AST_GREP, KNIP]) {
-      try { resolveTrustedNpmBinary(pin, process.env); } catch {}
-    }
-  ' 2>/dev/null || true
-) &
-
-if command -v uvx >/dev/null 2>&1; then
-  (
-    export UV_PYTHON_INSTALL_DIR="$cache_root/uv-python"
-    export UV_CACHE_DIR="$cache_root/uv-cache"
-    ruff_ver="$(read_default "$actions_root/ruff/action.yml" version)"
-    pyright_ver="$(read_default "$actions_root/pyright/action.yml" version)"
-    jsonschema_ver="$(read_default "$actions_root/check-jsonschema/action.yml" version)"
-    for spec in "check-jsonschema@${jsonschema_ver}" "ruff@${ruff_ver}" "pyright@${pyright_ver}"; do
-      uvx "$spec" --version >/dev/null 2>&1 || true
-    done
-  ) &
 fi
 
 wait || true

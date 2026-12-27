@@ -19,13 +19,13 @@ inputs:
 outputs:
   automation-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `automation.json`.
-    value: ${{ steps.automation_config_load.outcome == 'success' && steps.schemas.outputs.automation-config-outcome || steps.automation_config_load.outcome }}
+    value: ${{ steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}
   dependabot-config-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for `.github/dependabot.yml`.
-    value: ${{ steps.schemas.outputs.dependabot-config-outcome || 'skipped' }}
+    value: ${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}
   workflows-outcome:
     description: Outcome (`success`, `failure`, or `skipped`) for the workflow files.
-    value: ${{ steps.schemas.outputs.workflows-outcome || 'skipped' }}
+    value: ${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}
   review-prompts-outcome:
     description: Outcome (`success` or `failure`, or `skipped` when `automation.json` does not load) for the review prompt overrides in `docs/review`.
     value: ${{ steps.review_prompts.outcome }}

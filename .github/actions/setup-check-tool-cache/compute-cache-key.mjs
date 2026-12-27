@@ -76,44 +76,25 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   );
 
   const optionalPins = {};
-  const addOptional = (key, readFn) => {
-    try {
-      const value = readFn();
-      if (value) optionalPins[key] = value;
-    } catch {}
+  const addOptional = (key, filePath, readFn) => {
+    if (!fs.existsSync(filePath)) return;
+    const value = readFn();
+    if (value) optionalPins[key] = value;
   };
-  addOptional("automation-core.lock-sha256", () =>
-    crypto
-      .createHash("sha256")
-      .update(fs.readFileSync(path.join(repoRoot, "package-lock.json")))
-      .digest("hex")
-      .slice(0, 16),
+  const lockPath = path.join(repoRoot, "package-lock.json");
+  addOptional("automation-core.lock-sha256", lockPath, () =>
+    crypto.createHash("sha256").update(fs.readFileSync(lockPath)).digest("hex").slice(0, 16),
   );
-  addOptional("install-lychee.version", () =>
-    readActionInputDefault(path.join(actionsDir, "install-lychee", "action.yml"), "version"),
+  const lycheeAction = path.join(actionsDir, "install-lychee", "action.yml");
+  addOptional("install-lychee.version", lycheeAction, () =>
+    readActionInputDefault(lycheeAction, "version"),
   );
-  addOptional("install-lychee.sha256", () =>
-    readActionInputDefault(path.join(actionsDir, "install-lychee", "action.yml"), "sha256"),
+  addOptional("install-lychee.sha256", lycheeAction, () =>
+    readActionInputDefault(lycheeAction, "sha256"),
   );
-  addOptional("shfmt.version", () =>
-    readActionInputDefault(path.join(actionsDir, "shfmt", "action.yml"), "version"),
-  );
-  addOptional("shfmt.sha256", () =>
-    readActionInputDefault(path.join(actionsDir, "shfmt", "action.yml"), "sha256"),
-  );
-  addOptional("pyright.version", () =>
-    readActionInputDefault(path.join(actionsDir, "pyright", "action.yml"), "version"),
-  );
-  addOptional("ruff.version", () =>
-    readActionInputDefault(path.join(actionsDir, "ruff", "action.yml"), "version"),
-  );
-  addOptional("biome.version", () =>
-    readActionRegexField(
-      path.join(actionsDir, "check-static-analysis", "tools", "biome.mjs"),
-      /PINNED_BIOME_VERSION\s*=\s*"([^"]+)"/u,
-      "biome version",
-    ),
-  );
+  const shfmtAction = path.join(actionsDir, "shfmt", "action.yml");
+  addOptional("shfmt.version", shfmtAction, () => readActionInputDefault(shfmtAction, "version"));
+  addOptional("shfmt.sha256", shfmtAction, () => readActionInputDefault(shfmtAction, "sha256"));
 
   const raw = {
     ...arm64Digests,

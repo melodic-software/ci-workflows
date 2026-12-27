@@ -205,7 +205,6 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
     ".node-version",
     "package-lock.json",
     path.join(".github", "osv-scanner-pin.json"),
-    path.join(".github", "actions", "check-static-analysis", "tools", "biome.mjs"),
     ...[
       "actionlint",
       "check-comment-lint",
@@ -213,8 +212,6 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
       "editorconfig-checker",
       "gitleaks",
       "install-lychee",
-      "pyright",
-      "ruff",
       "setup-uv",
       "shellcheck",
       "shfmt",

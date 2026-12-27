@@ -100,6 +100,19 @@ function runNpmCi(
   };
 }
 
+function pruneStaleComponentEntries(
+  cacheRoot: string,
+  safeComponent: string,
+  currentName: string,
+): void {
+  const stalePrefix = `${safeComponent}-`;
+  for (const entry of fs.readdirSync(cacheRoot)) {
+    if (entry.startsWith(stalePrefix) && entry !== currentName && !entry.endsWith(".lock")) {
+      fs.rmSync(path.join(cacheRoot, entry), { recursive: true, force: true });
+    }
+  }
+}
+
 function installViaCache(
   directory: string,
   component: string,
@@ -144,6 +157,7 @@ function installViaCache(
       fs.writeFileSync(path.join(stagingDir, ".ready"), "ok\n", "utf8");
       fs.rmSync(cacheDir, { recursive: true, force: true });
       fs.renameSync(stagingDir, cacheDir);
+      pruneStaleComponentEntries(cacheRoot, safeComponent, path.basename(cacheDir));
     } catch (error) {
       fs.rmSync(stagingDir, { recursive: true, force: true });
       return {
