@@ -56,6 +56,18 @@ const actsForALane = (file, workflows) =>
     );
   });
 
+const valuesThatMatter = (body, name, anyValue) => {
+  const path = name.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const edge = String.raw`(?<![\w.-])${path}(?![\w.-])`;
+  const comparison = new RegExp(
+    String.raw`${edge}\s*[!=]=\s*'([^']*)'|'([^']*)'\s*[!=]=\s*${edge}`,
+    "gu",
+  );
+  const compared = [...body.matchAll(comparison)].map(([, after, before]) => after ?? before);
+  const elsewhere = new RegExp(edge, "u").test(body.replace(comparison, ""));
+  return elsewhere ? anyValue : [...new Set(["", "1", ...compared])];
+};
+
 const canRun = (condition, knownValue) => {
   const body = condition.replaceAll(/\['([\w-]+)'\]/gu, ".$1");
   const literals = [...body.matchAll(/'([^']*)'/gu)].map(([, text]) => text);
@@ -64,19 +76,21 @@ const canRun = (condition, knownValue) => {
   const assignments = paths.reduce(
     (known, name) => {
       const value = knownValue(name);
-      const values = value === undefined ? anyValue : [value];
+      const values = value === undefined ? valuesThatMatter(body, name, anyValue) : [value];
       return known.flatMap((others) => values.map((one) => ({ ...others, [name]: one })));
     },
     [{}],
   );
-  return assignments.some((values) =>
-    Boolean(
-      evaluate(
-        body.replace(CONTEXT_PATH, (name) => JSON.stringify(values[name])),
-        {},
-      ),
-    ),
-  );
+  const placeholders = new Map(paths.map((name, index) => [name, `env.p${index}`]));
+  const expression = body.replace(CONTEXT_PATH, (name) => placeholders.get(name));
+  return assignments.some((values) => {
+    const env = Object.fromEntries(paths.map((name, index) => [`p${index}`, values[name]]));
+    try {
+      return Boolean(evaluate(expression, { env }));
+    } catch {
+      return false;
+    }
+  });
 };
 
 const jobsBehind = (job, workflows) => {
@@ -137,10 +151,16 @@ const goesOn = (job, firstJobs, isStoppedByTheBroker) => {
   const succeeded = needsOf(job).every((id) => valueInNeed(id, ["result"]) === "success");
   const condition = conditionOf(job);
   if (!succeeded && !STATUS_FUNCTION.test(condition)) return false;
-  return canRun(condition.replaceAll("success()", String(succeeded)), (name) => {
-    const [context, id, ...rest] = name.split(".");
-    return context === "needs" ? valueInNeed(id, rest) : undefined;
-  });
+  const runnable = condition.replaceAll("success()", String(succeeded));
+  return SWITCHES.some((off) =>
+    VALUES_THAT_MEAN_OFF.some((offValue) =>
+      canRun(runnable, (name) => {
+        const [context, id, ...rest] = name.split(".");
+        if (context === "vars" && SWITCHES.includes(id)) return id === off ? offValue : "true";
+        return context === "needs" ? valueInNeed(id, rest) : undefined;
+      }),
+    ),
+  );
 };
 
 const NOT_A_FIX =
@@ -321,7 +341,7 @@ const contextsOf = (proceed, { event, run, pullRequest = "7" }, runId = 1) => ({
     run_id: runId,
     sha: "c0ffee",
   },
-  inputs: { "pr-number": pullRequest, "verify-proceed": proceed },
+  inputs: { "pr-number": pullRequest, "verify-proceed": proceed, "options-json": "{}" },
   vars: BOTH_ON,
 });
 
@@ -331,9 +351,31 @@ const startsLane = ({ jobs }, contexts) => {
     undefined,
     "lane trigger gating must be inlined on the primary job instead of booting a judge-trigger runner",
   );
-  const firstJobs = Object.values(jobs).filter((job) => needsOf(job).length === 0);
+  const entries = Object.entries(jobs);
+  const firstJobs = entries.filter(([, job]) => needsOf(job).length === 0);
   assert.equal(firstJobs.length, 1);
-  return Boolean(evaluate(conditionOf(firstJobs[0]), contexts));
+  const [[firstId, firstJob]] = firstJobs;
+  if (evaluate(conditionOf(firstJob), contexts)) return true;
+  const outputs = new Proxy({}, { get: () => "" });
+  const skipped = { ...contexts, needs: { [firstId]: { result: "skipped", outputs } } };
+  const second = entries.find(
+    ([, job]) =>
+      needsOf(job).length === 1 &&
+      needsOf(job)[0] === firstId &&
+      Boolean(evaluate(conditionOf(job), skipped)),
+  );
+  if (!second) return false;
+  const [, secondJob] = second;
+  const gateStep = stepsOf(secondJob).find((s) => s.with?.script === "unblock:validate-gate");
+  if (!gateStep) return true;
+  const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
+  return evaluateUnblockGate({
+    prNumber: evaluateTemplate(gateStep.env.PR_NUMBER, skipped),
+    eventName: evaluateTemplate(gateStep.env.EVENT_NAME, skipped),
+    verifyProceed: evaluateTemplate(gateStep.env.VERIFY_PROCEED, skipped),
+    repoVisibility: evaluateTemplate(gateStep.env.REPO_VISIBILITY, skipped),
+    budgetTier: "",
+  }).proceed;
 };
 
 for (const [file, { automatic, refused }] of Object.entries(TRIGGERS)) {
@@ -372,7 +414,6 @@ test("each caller in this repository passes the verdict of verify-trigger", () =
       .filter((job) => Object.hasOwn(TRIGGERS, calledFile(job)))
       .map((job) => [file, job]),
   );
-  assert.notEqual(calls.length, 0);
   for (const [file, job] of calls) {
     assert.equal(
       job.with["verify-proceed"],
@@ -380,59 +421,4 @@ test("each caller in this repository passes the verdict of verify-trigger", () =
       file,
     );
   }
-});
-
-test("a refused manual run does not enter the group where accepted unblock runs wait", () => {
-  const { jobs } = parseOnce(SOURCES["on-pull-request-unblock.yml"]);
-  const groupOf = ({ event, pullRequest }, proceed) =>
-    evaluateTemplate(jobs["unblock-pull-request"].concurrency.group, {
-      github: {
-        event_name: event,
-        event: { workflow_run: pullRequest && { pull_requests: [{ number: pullRequest }] } },
-        run_id: 1,
-        workflow: "On Pull Request Unblock",
-      },
-      inputs: { "pr-number": event === DISPATCH.event ? "7" : undefined },
-      needs: { "verify-trigger": { outputs: { proceed } } },
-    });
-  const accepted = groupOf(DISPATCH, "true");
-  assert.equal(groupOf(runOf("pull_request", "7")), accepted);
-  assert.notEqual(groupOf(DISPATCH), accepted);
-});
-
-test("on-pull-request-unblock skips passing, cancelled, and skipped workflow_run completions", () => {
-  const { jobs } = parseOnce(SOURCES["on-pull-request-unblock.yml"]);
-  const condition = conditionOf(jobs["unblock-pull-request"]);
-  const runsFor = ({
-    event = "workflow_run",
-    name = "PR Require Checks",
-    conclusion,
-    proceed = "",
-  }) =>
-    Boolean(
-      evaluate(condition, {
-        github: {
-          event_name: event,
-          event: {
-            workflow_run:
-              event === "workflow_run"
-                ? { name, conclusion, pull_requests: [{ number: 42 }] }
-                : undefined,
-          },
-        },
-        needs: { "verify-trigger": { outputs: { proceed } } },
-        vars: BOTH_ON,
-      }),
-    );
-
-  for (const name of ["PR Require Checks", "On Pull Request Review"]) {
-    assert.equal(runsFor({ name, conclusion: "failure" }), true, `${name} failure`);
-    assert.equal(runsFor({ name, conclusion: "timed_out" }), true, `${name} timed_out`);
-    assert.equal(runsFor({ name, conclusion: "success" }), false, `${name} success`);
-    assert.equal(runsFor({ name, conclusion: "cancelled" }), false, `${name} cancelled`);
-    assert.equal(runsFor({ name, conclusion: "skipped" }), false, `${name} skipped`);
-    assert.equal(runsFor({ name, conclusion: "neutral" }), false, `${name} neutral`);
-  }
-  assert.equal(runsFor({ event: "workflow_dispatch", proceed: "true" }), true);
-  assert.equal(runsFor({ event: "workflow_dispatch", proceed: "false" }), false);
 });

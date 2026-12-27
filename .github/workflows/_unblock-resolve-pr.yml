@@ -34,6 +34,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       pr-number: ${{ steps.resolve-pr.outputs.pr-number }}
       head-sha: ${{ steps.resolve-pr.outputs.head-sha }}
