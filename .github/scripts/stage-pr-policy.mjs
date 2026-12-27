@@ -38,6 +38,8 @@ import {
   stageSelected,
 } from "./stage-security-coverage.mjs";
 
+export const OWNER_THREAT_MODEL_FILE_NAME = "owner-threat-model.md";
+export const POLICY_CONTEXT_FILE_NAME = "policy-context.md";
 const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
 const OWNER_THREAT_MODEL_FALLBACK = "No owner threat model is defined on the base branch.\n";
 const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
@@ -207,8 +209,8 @@ export function handleOwnerThreatModel(env) {
   });
   const dirs = collectPolicyTargetDirs(env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR);
   for (const dir of dirs) {
-    fs.writeFileSync(path.join(dir, "owner-threat-model.md"), content);
-    fs.writeFileSync(path.join(dir, "policy-context.md"), mergedPolicy.markdown, "utf8");
+    fs.writeFileSync(path.join(dir, OWNER_THREAT_MODEL_FILE_NAME), content);
+    fs.writeFileSync(path.join(dir, POLICY_CONTEXT_FILE_NAME), mergedPolicy.markdown, "utf8");
   }
   stageClassifierContextFile(env, plan, breakGlass);
   stagePolicyInputFile(env, resolveTrustedPrBaseSha(env));

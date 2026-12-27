@@ -8,10 +8,13 @@ import {
   classifyReviewRunOrigin,
   extractShaFromDisplayTitle,
   filterWorkflowRunCandidates,
+  isBaseBranchReviewEvent,
   RESOLVE_CONTEXT_CHECK_NAME,
+  REVIEW_CALLER_FILE,
   REVIEW_CALLER_PATH,
   verifyPriorReviewRun,
 } from "./index.ts";
+import { parseActionsJobUrl } from "./review-run-attribution.ts";
 
 const BASE_SHA = "1".repeat(40);
 const PRIOR_HEAD_SHA = "b2c3d4e5f6a1".padEnd(40, "0");
@@ -51,7 +54,7 @@ test("classifyReviewRunOrigin classifies pr-head, base-branch-trusted, and inval
   assert.equal(classifyReviewRunOrigin({ ...baseRun, event: "push" }, "main"), "invalid");
 });
 
-test("filterWorkflowRunCandidates pre-filters workflow_run display_title SHAs before slicing and falls back cleanly", () => {
+test("filterWorkflowRunCandidates pre-filters workflow_run display_title SHAs before slicing and drops runs that name no commit of the pull request", () => {
   const shaA = "a".repeat(40);
   const shaB = "b".repeat(40);
   const shaOther = "9".repeat(40);
@@ -74,14 +77,9 @@ test("filterWorkflowRunCandidates pre-filters workflow_run display_title SHAs be
   );
   assert.deepEqual(
     filtered.map((r) => r.id),
-    [150, 180],
+    [150],
   );
-
-  const fallbackAll = filterWorkflowRunCandidates([...otherRuns, matchingRun], new Set(), 2);
-  assert.deepEqual(
-    fallbackAll.map((r) => r.id),
-    [209, 208],
-  );
+  assert.deepEqual(filterWorkflowRunCandidates([...otherRuns, matchingRun], new Set(), 2), []);
 });
 
 test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state artifacts with strict separation", () => {
@@ -115,6 +113,13 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     app: { slug: "github-actions" },
   });
 
+  const resolveJob = (runId: number) => ({
+    id: 1,
+    run_id: runId,
+    run_attempt: 1,
+    conclusion: "success",
+  });
+
   const passOk = verifyPriorReviewRun({
     repository: repo,
     prNumber: 42,
@@ -122,6 +127,7 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     workflowsRepository: workflowsRepo,
     run: baseWorkflowRun,
     checkRuns: [resolveCheck(9101)],
+    attemptJobs: [resolveJob(9101)],
     artifacts: [{ id: 10, name: passArtifact, expired: false }],
   });
   assert.equal(passOk.valid, true);
@@ -135,6 +141,7 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     workflowsRepository: workflowsRepo,
     run: baseWorkflowRun,
     checkRuns: [resolveCheck(9101, "Resolve Review Trigger / Resolve Workflow Run Review")],
+    attemptJobs: [resolveJob(9101)],
     artifacts: [{ id: 10, name: passArtifact, expired: false }],
   });
   assert.equal(wrongCheck.valid, false);
@@ -147,6 +154,7 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     workflowsRepository: workflowsRepo,
     run: failRun,
     checkRuns: [resolveCheck(9102)],
+    attemptJobs: [resolveJob(9102)],
     artifacts: [{ id: 11, name: nonPassArtifact, expired: false }],
   });
   assert.equal(nonPassOk.valid, true);
@@ -161,6 +169,7 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
       workflowsRepository: workflowsRepo,
       run: failRun,
       checkRuns: [resolveCheck(9102)],
+      attemptJobs: [resolveJob(9102)],
       artifacts: [{ id: 12, name: buildReviewStateArtifactName(42, 9102, 1), expired: false }],
     }).valid,
     false,
@@ -173,10 +182,103 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
       workflowsRepository: workflowsRepo,
       run: baseWorkflowRun,
       checkRuns: [resolveCheck(9101)],
+      attemptJobs: [resolveJob(9101)],
       artifacts: [
         { id: 13, name: buildReviewNonPassStateArtifactName(42, 9101, 1), expired: false },
       ],
     }).valid,
     false,
   );
+});
+
+test("verifyPriorReviewRun binds the check run to the run and the attempt, not to a URL that contains its number", () => {
+  const repo = "acme/standards";
+  const workflowsRepository = "acme/ci-workflows";
+  const jobUrl = (runId: number, owner = repo) =>
+    `https://github.com/${owner}/actions/runs/${runId}/job/1`;
+  const verify = ({
+    job = {},
+    check = {},
+    run = {},
+  }: {
+    job?: Record<string, unknown>;
+    check?: Record<string, unknown>;
+    run?: Record<string, unknown>;
+  } = {}) =>
+    verifyPriorReviewRun({
+      repository: repo,
+      prNumber: 42,
+      baseRef: "main",
+      workflowsRepository,
+      run: {
+        id: 9101,
+        run_attempt: 2,
+        path: REVIEW_CALLER_PATH,
+        event: "workflow_run",
+        head_branch: "main",
+        display_title: `PR review ${PRIOR_HEAD_SHA}`,
+        status: "completed",
+        conclusion: "success",
+        head_sha: BASE_SHA,
+        repository: { full_name: repo },
+        head_repository: { full_name: repo },
+        pull_requests: [],
+        referenced_workflows: [{ path: buildCanonicalReviewWorkflowRef(workflowsRepository) }],
+        ...run,
+      },
+      checkRuns: [
+        {
+          name: RESOLVE_CONTEXT_CHECK_NAME,
+          status: "completed",
+          conclusion: "success",
+          head_sha: BASE_SHA,
+          details_url: jobUrl(9101),
+          app: { slug: "github-actions" },
+          ...check,
+        },
+      ],
+      attemptJobs: [{ id: 1, run_id: 9101, run_attempt: 2, conclusion: "success", ...job }],
+      artifacts: [{ id: 10, name: buildReviewStateArtifactName(42, 9101, 2), expired: false }],
+    });
+
+  const verified = verify();
+  assert.equal(verified.valid, true);
+  assert.equal(verified.reviewedHeadSha, PRIOR_HEAD_SHA);
+  for (const [label, change] of [
+    ["a job of the first attempt", { job: { run_attempt: 1 } }],
+    ["a job without an attempt", { job: { run_attempt: undefined } }],
+    ["a job of another run", { job: { run_id: 910 } }],
+    ["a job with another id", { job: { id: 11 } }],
+    ["a job that failed", { job: { conclusion: "failure" } }],
+    ["a run id that starts with this one", { check: { details_url: jobUrl(91011) } }],
+    ["another repository", { check: { details_url: jobUrl(9101, "acme/other") } }],
+    ["a URL without a job", { check: { details_url: jobUrl(9101).replace("/job/1", "") } }],
+    ["a URL with a query", { check: { details_url: `${jobUrl(1)}?x=/actions/runs/9101/job/1` } }],
+    ["no URL", { check: { details_url: undefined } }],
+    ["a check run of another commit", { check: { head_sha: PRIOR_HEAD_SHA } }],
+    ["a title without the reviewed commit", { run: { display_title: "On Pull Request Review" } }],
+    ["no title", { run: { display_title: undefined } }],
+  ] as const) {
+    const refused = verify(change);
+    assert.equal(refused.valid, false, label);
+    assert.equal(refused.reviewedHeadSha, "", label);
+  }
+});
+
+test("parseActionsJobUrl reads the run and job only from a GitHub job URL", () => {
+  assert.deepEqual(
+    { ...parseActionsJobUrl("https://github.com/acme/app/actions/runs/12/job/34") },
+    { repository: "acme/app", runId: 12, jobId: 34 },
+  );
+  for (const url of [null, "", "http://github.com/acme/app/actions/runs/12/job/34", "12"]) {
+    assert.equal(parseActionsJobUrl(url), null);
+  }
+});
+
+test("the review caller path and the base-branch events have one definition", () => {
+  assert.equal(REVIEW_CALLER_PATH, `.github/workflows/${REVIEW_CALLER_FILE}`);
+  assert.equal(isBaseBranchReviewEvent("workflow_dispatch"), true);
+  assert.equal(isBaseBranchReviewEvent("workflow_run"), true);
+  assert.equal(isBaseBranchReviewEvent("pull_request"), false);
+  assert.equal(isBaseBranchReviewEvent(undefined), false);
 });

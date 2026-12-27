@@ -12,6 +12,7 @@ const simplify = () => import("../../scripts/automation-simplify-run.mjs");
 const telemetry = () => import("../../scripts/automation-telemetry-ops.mjs");
 const tidy = () => import("../../scripts/automation-tidy-ops.mjs");
 const unblock = () => import("../../scripts/automation-unblock-ops.mjs");
+const unblockResolvePr = () => import("../../scripts/automation-unblock-resolve-pr.mjs");
 const work = () => import("../../scripts/automation-work-ops.mjs");
 const wipBranch = () => import("../../scripts/automation-wip-branch.mjs");
 const workQueue = () => import("../../scripts/automation-work-queue.mjs");
@@ -67,11 +68,9 @@ export const OPERATIONS = Object.freeze({
   "unblock:rearm-automerge": async (runtime) => (await unblock()).rearmUnblockAutoMerge(runtime),
   "unblock:reply-threads": async (runtime) => (await unblock()).replyToResolvedThreads(runtime),
   "unblock:resolve-pr-number": async (runtime) =>
-    (await import("../../scripts/automation-unblock-resolve-pr.mjs")).resolveUnblockPrNumber(
-      runtime,
-    ),
+    (await unblockResolvePr()).resolveUnblockPrNumber(runtime),
   "unblock:validate-gate": async (runtime) =>
-    (await import("../../scripts/automation-unblock-resolve-pr.mjs")).validateUnblockGate(runtime),
+    (await unblockResolvePr()).validateUnblockGate(runtime),
   "unblock:resolve-threads": async (runtime) =>
     (await unblock()).resolveAllowlistedThreads(runtime),
   "unblock:snapshot-auto-merge": async (runtime) =>

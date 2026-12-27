@@ -11,6 +11,7 @@ import process from "node:process";
 import { inflateRawSync } from "node:zlib";
 
 import {
+  BASE_BRANCH_REVIEW_EVENTS,
   classifyReviewRunOrigin,
   combineDiffNumstat,
   evaluateSecurityCarryForward,
@@ -23,11 +24,15 @@ import {
   parseGitDiffRaw,
   planIncrementalCodeReview,
   RESOLVE_CONTEXT_CHECK_NAME,
+  REVIEW_CALLER_FILE,
   validatePriorReviewState,
   verifyPriorReviewRun,
 } from "#automation-core";
+import { GITHUB_MAX_PAGE_SIZE } from "#automation-core/code-hosting";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
+import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
+import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
 import { resolveWorkflowsRepository } from "./automation-pr-review-caller.mjs";
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
@@ -35,12 +40,14 @@ import {
   ensureCommitAndCheckAncestor,
   hasCleanBaseHistory,
   hasReviewWorkflowOfBase,
-  isBaseBranchEvent,
 } from "./review-base-trust.mjs";
 import {
   collectReviewContractPaths,
   computeReviewContractDigest,
 } from "./review-contract-digest.mjs";
+import { readStagedTruncationFlags } from "./stage-policy-input.mjs";
+import { OWNER_THREAT_MODEL_FILE_NAME, POLICY_CONTEXT_FILE_NAME } from "./stage-pr-policy.mjs";
+import { runsSecurityReview, stageSelected } from "./stage-security-coverage.mjs";
 
 export {
   collectReviewContractPaths,
@@ -51,7 +58,7 @@ export {
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
-const REVIEW_WORKFLOW_ID = "on-pull-request-review.yml";
+const CRITERIA_FILES_READ_FROM_HEAD = Object.freeze(["AGENTS.md", "automation.json"]);
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CEN_SIG = 0x02014b50;
 const ZIP_LOC_SIG = 0x04034b50;
@@ -97,6 +104,8 @@ export function computeReviewPolicyDigest(params) {
     ownerThreatModel: params.ownerThreatModel ?? "",
     policyContext: params.policyContext ?? "",
     reviewCriteria: params.reviewCriteria ?? "",
+    glossary: params.glossary ?? "",
+    headCriteria: params.headCriteria ?? "",
     reviewContractDigest: params.reviewContractDigest ?? "",
     mergeBase: params.mergeBase ?? "",
   });
@@ -284,26 +293,7 @@ function stageFollowUpPartitionArtifacts(params) {
   }
 }
 
-/**
- * Accept a prior state for reuse, or for its round and findings only when the
- * review policy changed since: a new policy must not reuse an old verdict.
- */
-function acceptPriorState(params) {
-  const checked = validatePriorReviewState(params);
-  if (checked.valid) return { state: checked.state, reusable: true };
-  if (checked.reason === POLICY_DIGEST_MISMATCH) {
-    const underPriorPolicy = validatePriorReviewState({
-      ...params,
-      currentPolicyDigest: params.state.policy_digest,
-    });
-    if (underPriorPolicy.valid) {
-      return { state: underPriorPolicy.state, reusable: false };
-    }
-  }
-  return { state: null, reusable: false, reason: checked.reason };
-}
-
-async function tryAcceptCandidateRun(run, params) {
+async function readCandidateRun(run, params) {
   const {
     github,
     repo,
@@ -336,17 +326,23 @@ async function tryAcceptCandidateRun(run, params) {
   }
   const origin = classifyReviewRunOrigin(run, baseRef);
   const needsResolveCheck = origin === "base-branch-trusted" || run.conclusion !== "success";
-  const [checksRes, artifactsRes] = await Promise.all([
+  const [checksRes, jobsRes, artifactsRes] = await Promise.all([
     github.rest.checks.listForRef({
       ...repo,
       ref: run.head_sha,
       ...(needsResolveCheck ? { check_name: RESOLVE_CONTEXT_CHECK_NAME, filter: "all" } : {}),
-      per_page: 100,
+      per_page: GITHUB_MAX_PAGE_SIZE,
+    }),
+    github.rest.actions.listJobsForWorkflowRunAttempt({
+      ...repo,
+      run_id: run.id,
+      attempt_number: run.run_attempt,
+      per_page: GITHUB_MAX_PAGE_SIZE,
     }),
     github.rest.actions.listWorkflowRunArtifacts({
       ...repo,
       run_id: run.id,
-      per_page: 100,
+      per_page: GITHUB_MAX_PAGE_SIZE,
     }),
   ]);
   const verified = verifyPriorReviewRun({
@@ -356,6 +352,7 @@ async function tryAcceptCandidateRun(run, params) {
     workflowsRepository,
     run,
     checkRuns: checksRes?.data?.check_runs || [],
+    attemptJobs: jobsRes?.data?.jobs || [],
     artifacts: artifactsRes?.data?.artifacts || [],
   });
   if (!verified.valid || !verified.artifactId) {
@@ -369,20 +366,20 @@ async function tryAcceptCandidateRun(run, params) {
     archive_format: "zip",
   });
   const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
-  const accepted = acceptPriorState({
+  const checked = validatePriorReviewState({
     state: parsedState,
     repository,
     prNumber,
     expectedRunId: run.id,
     expectedRunAttempt: run.run_attempt,
-    expectedHeadSha: isBaseBranchEvent(run) ? "" : run.head_sha,
+    expectedHeadSha: verified.reviewedHeadSha,
     baseRef,
     mergeBase,
     currentPolicyDigest: policyDigest,
   });
-  if (accepted.state) return accepted;
-  core.info?.(`Ignored prior review state from run ${run.id}: ${accepted.reason}`);
-  return null;
+  if (checked.valid) return { state: checked.state, policyChanged: false };
+  core.info?.(`Ignored prior review state from run ${run.id}: ${checked.reason}`);
+  return { state: null, policyChanged: checked.reason === POLICY_DIGEST_MISMATCH };
 }
 
 function listPrCommitShas(cwd, gitEnv, mergeBase, headSha) {
@@ -405,11 +402,11 @@ async function listWorkflowScopedRuns({ github, repo, baseRef, event }) {
     try {
       return await github.rest.actions.listWorkflowRuns({
         ...repo,
-        workflow_id: REVIEW_WORKFLOW_ID,
+        workflow_id: REVIEW_CALLER_FILE,
         branch: baseRef,
         event,
         status: "completed",
-        per_page: 100,
+        per_page: GITHUB_MAX_PAGE_SIZE,
       });
     } catch (err) {
       if (Number(err?.status ?? err?.response?.status ?? 0) === 404) {
@@ -422,7 +419,7 @@ async function listWorkflowScopedRuns({ github, repo, baseRef, event }) {
     return await github.rest.actions.listWorkflowRunsForRepo({
       ...repo,
       status: "completed",
-      per_page: 100,
+      per_page: GITHUB_MAX_PAGE_SIZE,
       branch: baseRef,
       event,
     });
@@ -460,39 +457,43 @@ async function listCandidateRuns({
       ? github.rest.actions.listWorkflowRunsForRepo({
           ...repo,
           status: "completed",
-          per_page: 100,
+          per_page: GITHUB_MAX_PAGE_SIZE,
           branch: headRef,
         })
       : Promise.resolve(null),
     baseRef && baseRef !== headRef
-      ? listWorkflowScopedRuns({ github, repo, baseRef, event: "workflow_dispatch" })
+      ? listWorkflowScopedRuns({ github, repo, baseRef, event: BASE_BRANCH_REVIEW_EVENTS.DISPATCH })
       : Promise.resolve(null),
     baseRef
-      ? listWorkflowScopedRuns({ github, repo, baseRef, event: "workflow_run" })
+      ? listWorkflowScopedRuns({
+          github,
+          repo,
+          baseRef,
+          event: BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN,
+        })
       : Promise.resolve(null),
   ]);
 
   const headCandidates = filterByOrigin(headRes, "pr-head")
     .sort((a, b) => Number(b.id) - Number(a.id))
     .slice(0, MAX_CANDIDATE_RUNS);
-  const dispatchCandidates = filterByOrigin(
-    dispatchRes ?? headRes,
-    "base-branch-trusted",
-    "workflow_dispatch",
-  )
-    .sort((a, b) => Number(b.id) - Number(a.id))
-    .slice(0, MAX_CANDIDATE_RUNS);
-  const rawWorkflowRuns = filterByOrigin(workflowRunRes, "base-branch-trusted", "workflow_run");
-  const prCommitShas =
-    rawWorkflowRuns.length > 0 ? listPrCommitShas(cwd, gitEnv, mergeBase, headSha) : new Set();
-  const workflowRunCandidates = filterWorkflowRunCandidates(
-    rawWorkflowRuns,
-    prCommitShas,
-    MAX_CANDIDATE_RUNS,
+  const baseBranchRuns = [
+    filterByOrigin(
+      dispatchRes ?? headRes,
+      "base-branch-trusted",
+      BASE_BRANCH_REVIEW_EVENTS.DISPATCH,
+    ),
+    filterByOrigin(workflowRunRes, "base-branch-trusted", BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN),
+  ];
+  const prCommitShas = baseBranchRuns.some((runs) => runs.length > 0)
+    ? listPrCommitShas(cwd, gitEnv, mergeBase, headSha)
+    : new Set();
+  const baseBranchCandidates = baseBranchRuns.flatMap((runs) =>
+    filterWorkflowRunCandidates(runs, prCommitShas, MAX_CANDIDATE_RUNS),
   );
 
   const byId = new Map();
-  for (const run of [...headCandidates, ...dispatchCandidates, ...workflowRunCandidates]) {
+  for (const run of [...headCandidates, ...baseBranchCandidates]) {
     if (!byId.has(Number(run.id))) byId.set(Number(run.id), run);
   }
   return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
@@ -546,8 +547,9 @@ async function loadVerifiedPriorState(params) {
   });
 
   for (const run of candidates) {
-    const accepted = await tryAcceptCandidateRun(run, params);
-    if (accepted) return accepted;
+    const candidate = await readCandidateRun(run, params);
+    if (candidate?.state) return candidate.state;
+    if (candidate?.policyChanged) return null;
   }
   return null;
 }
@@ -625,8 +627,7 @@ function isPermissionDeniedError(err) {
   return /resource not accessible by integration|forbidden|\b403\b/iu.test(msg);
 }
 
-async function tryLoadPriorState(enabled, params) {
-  if (!enabled) return null;
+async function tryLoadPriorState(params) {
   try {
     return await loadVerifiedPriorState(params);
   } catch (err) {
@@ -643,7 +644,17 @@ async function tryLoadPriorState(enabled, params) {
   }
 }
 
-function readIncrementalInputs(env, context) {
+function readHeadCriteria(cwd, gitEnv, headSha) {
+  if (!SHA_RE.test(headSha)) return null;
+  const tree = spawnSync("git", ["ls-tree", headSha, "--", ...CRITERIA_FILES_READ_FROM_HEAD], {
+    cwd,
+    env: gitEnv,
+    encoding: "utf8",
+  });
+  return tree.status === 0 ? tree.stdout : null;
+}
+
+function readIncrementalInputs({ env, context, cwd, gitEnv }) {
   const codeIncremental = {
     ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
     ...parseJsonObject(env.CODE_INCREMENTAL_CONFIG, {}),
@@ -659,6 +670,8 @@ function readIncrementalInputs(env, context) {
   const readStagedPrompt = (stage) =>
     fs.readFileSync(path.join(contextDir, path.basename(stagedPromptPath(stage))), "utf8");
   const mergeBase = String(env.MERGE_BASE || "").trim();
+  const headSha = String(env.HEAD_SHA || "").trim();
+  const headCriteria = readHeadCriteria(cwd, gitEnv, headSha);
   const policyDigest = computeReviewPolicyDigest({
     codeStageConfig,
     securityStageConfig,
@@ -666,9 +679,11 @@ function readIncrementalInputs(env, context) {
     securityPrompt: readStagedPrompt("security-review"),
     codeSchema: readFileOrEmpty(CODE_SCHEMA_PATH),
     securitySchema: readFileOrEmpty(SEC_SCHEMA_PATH),
-    ownerThreatModel: readStagedFile("owner-threat-model.md"),
-    policyContext: readStagedFile("policy-context.md"),
-    reviewCriteria: readStagedFile("org-review.md"),
+    ownerThreatModel: readStagedFile(OWNER_THREAT_MODEL_FILE_NAME),
+    policyContext: readStagedFile(POLICY_CONTEXT_FILE_NAME),
+    reviewCriteria: readStagedFile(REVIEW_CRITERIA_FILE_NAME),
+    glossary: readStagedFile(GLOSSARY_OUTPUT_NAME),
+    headCriteria,
     reviewContractDigest: computeReviewContractDigest(REPO_ROOT),
     mergeBase,
   });
@@ -685,11 +700,13 @@ function readIncrementalInputs(env, context) {
   return {
     repository: `${context.repo.owner}/${context.repo.repo}`,
     prNumber: Number(env.PR_NUMBER || "0"),
-    headSha: String(env.HEAD_SHA || "").trim(),
+    headSha,
+    headCriteriaRead: headCriteria !== null,
     baseSha: String(env.BASE_SHA || "").trim(),
     baseRef: String(env.BASE_REF || "").trim(),
     mergeBase,
     contextDir,
+    truncation: readStagedTruncationFlags(contextDir),
     codeIncremental,
     secIncremental,
     securityStageEnabled: !(
@@ -724,10 +741,13 @@ function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) 
 
 function prepareCodeReview(params) {
   const { codeReview, priorState, inputs, cwd, gitEnv, partitionsDir, core } = params;
-  const plan = planIncrementalCodeReview({ ...codeReview, priorState });
-  if (!plan.enabled) return plan;
   const { headSha, tier, contextDir, unseenFiles } = inputs;
-  ensureCommitAndCheckAncestor(cwd, gitEnv, plan.priorHeadSha, headSha);
+  const plan = planIncrementalCodeReview({
+    ...codeReview,
+    priorState,
+    priorHeadIsAncestor: priorState !== null,
+  });
+  if (!plan.enabled) return plan;
   const deltas = readPartitionDeltas({
     cwd,
     gitEnv,
@@ -749,80 +769,89 @@ function prepareCodeReview(params) {
   core.info?.(
     "The deltas cannot show everything since the last code review; falling back to full review",
   );
-  return planIncrementalCodeReview({ ...codeReview, priorState: null });
+  return planIncrementalCodeReview({
+    ...codeReview,
+    priorState: null,
+    priorHeadIsAncestor: false,
+  });
 }
 
-function willRunSecurityReview(env, securityStageEnabled) {
-  const selectedStage = String(env.STAGE || "all").trim();
-  const securityStageSelected = selectedStage === "all" || selectedStage === "security-review";
-  const securityReviewSkipped = String(env.SEC_REVIEW_SKIP_REASON || "").trim() !== "";
+function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core }) {
+  if (inputs.truncation.filesTruncated || inputs.truncation.commitsTruncated) {
+    core.info?.("The staged file or commit list is truncated or unreadable; running a full review");
+    return false;
+  }
   return (
-    securityStageSelected &&
-    securityStageEnabled &&
-    env.SEC_CLAUDE_DISABLED !== "true" &&
-    !securityReviewSkipped
+    eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
+    inputs.headCriteriaRead &&
+    !isDependabotCarryForwardDisallowed(dependabotTier) &&
+    (inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
   );
+}
+
+async function loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv }) {
+  const state = await tryLoadPriorState({
+    github,
+    repo: context.repo,
+    repository: inputs.repository,
+    prNumber: inputs.prNumber,
+    headRef: String(env.GITHUB_HEAD_REF || "").trim(),
+    headSha: inputs.headSha,
+    currentRunId: Number(env.GITHUB_RUN_ID || "0"),
+    baseRef: inputs.baseRef,
+    baseSha: inputs.baseSha,
+    mergeBase: inputs.mergeBase,
+    policyDigest: inputs.policyDigest,
+    workflowsRepository: resolveWorkflowsRepository(env),
+    cwd,
+    gitEnv,
+    core,
+  });
+  if (state === null || ensureCommitAndCheckAncestor(cwd, gitEnv, state.head_sha, inputs.headSha)) {
+    return state;
+  }
+  core.info?.("The earlier reviewed commit is not an ancestor of this head; running a full review");
+  return null;
 }
 
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
 export async function resolveIncrementalReviewState({ github, context, core, env = process.env }) {
-  const inputs = readIncrementalInputs(env, context);
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
   const gitEnv = buildGitEnv(env);
+  const inputs = readIncrementalInputs({ env, context, cwd, gitEnv });
   const eventName = String(env.EVENT_NAME || context.eventName || "");
-  const startedByHand = eventName === "workflow_dispatch";
   const dependabotTier = String(env.DEPENDABOT_TIER || "not-dependabot");
-  const dependabotDisallowed = isDependabotCarryForwardDisallowed(dependabotTier);
-  const prior = await tryLoadPriorState(
-    !startedByHand &&
-      !dependabotDisallowed &&
-      (inputs.codeIncremental.enabled || inputs.secIncremental.enabled),
-    {
-      github,
-      repo: context.repo,
-      repository: inputs.repository,
-      prNumber: inputs.prNumber,
-      headRef: String(env.GITHUB_HEAD_REF || "").trim(),
-      headSha: inputs.headSha,
-      currentRunId: Number(env.GITHUB_RUN_ID || "0"),
-      baseRef: inputs.baseRef,
-      baseSha: inputs.baseSha,
-      mergeBase: inputs.mergeBase,
-      policyDigest: inputs.policyDigest,
-      workflowsRepository: resolveWorkflowsRepository(env),
-      cwd,
-      gitEnv,
-      core,
-    },
-  );
-
-  const priorState = prior?.state ?? null;
-  const reusableState = prior?.reusable ? priorState : null;
+  const { filesTruncated, commitsTruncated } = inputs.truncation;
+  const priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core })
+    ? await loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv })
+    : null;
 
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
     cwd,
     gitEnv,
-    reusableState,
+    priorState,
     inputs.headSha,
   );
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
     eventName,
     dependabotTier,
-    priorState: reusableState,
+    priorState,
     originIsAncestor,
     currentMergeRiskTier: String(env.MERGE_RISK_TIER || "medium"),
     deltaFiles,
-    filesTruncated: env.FILES_TRUNCATED === "true",
-    commitsTruncated: env.COMMITS_TRUNCATED === "true",
+    filesTruncated,
+    commitsTruncated,
   });
   const codeReview = {
-    incremental: {
-      ...inputs.codeIncremental,
-      partitionCache: inputs.codeIncremental.partitionCache && reusableState !== null,
-    },
+    incremental: inputs.codeIncremental,
     dependabotTier,
-    securityReviewWillRun: willRunSecurityReview(env, inputs.securityStageEnabled),
+    securityReviewWillRun: runsSecurityReview({
+      selected: stageSelected(env, "security-review"),
+      enabled: inputs.securityStageEnabled,
+      skipped: String(env.SEC_REVIEW_SKIP_REASON || "").trim() !== "",
+      claudeDisabled: env.SEC_CLAUDE_DISABLED === "true",
+    }),
     partitions: inputs.summaryPartitions.map((p) => ({
       id: String(p.id || ""),
       partitionId: String(p.partitionId || ""),
@@ -844,7 +873,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
     contextDir: inputs.contextDir,
     codePlan,
     secDecision,
-    priorState: reusableState,
+    priorState,
     policyDigest: inputs.policyDigest,
     baseSha: inputs.baseSha,
     mergeBase: inputs.mergeBase,

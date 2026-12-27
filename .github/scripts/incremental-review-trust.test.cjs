@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { commitFiles, git } = require("./git-fixtures.cjs");
-const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
+const { listAttemptJobs, stageReviewContext } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
@@ -217,7 +217,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     runPullRequests = [{ number: 77 }],
   }) => {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
-    writeStagedPrompts(contextDir);
+    stageReviewContext(contextDir);
     fs.writeFileSync(
       path.join(contextDir, "partition-summary.json"),
       JSON.stringify({ tier: 1, partitions: [partition] }),
@@ -257,6 +257,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
                 },
               };
             },
+            listJobsForWorkflowRunAttempt: listAttemptJobs,
             listWorkflowRunArtifacts: async () => ({
               data: {
                 artifacts: [
@@ -368,6 +369,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     origin_security_reviewed_sha: priorHead,
     policy_digest: first["policy-digest"],
     unseen_files: [],
+    coverage_complete: true,
     round: 3,
     merge_risk_tier: "low",
     code_review: snapshot,
@@ -613,7 +615,7 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
 
   const runWithRuns = async (state) => {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
-    writeStagedPrompts(contextDir);
+    stageReviewContext(contextDir);
     fs.writeFileSync(
       path.join(contextDir, "partition-summary.json"),
       JSON.stringify({ tier: 1, partitions: [partition] }),
@@ -654,6 +656,7 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
                   : [],
               },
             }),
+            listJobsForWorkflowRunAttempt: listAttemptJobs,
             listWorkflowRunArtifacts: async ({ run_id }) => ({
               data: {
                 artifacts:
@@ -744,6 +747,7 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
     origin_security_reviewed_sha: priorHead,
     policy_digest: first["policy-digest"],
     unseen_files: [],
+    coverage_complete: true,
     round: 2,
     merge_risk_tier: "low",
     code_review: snapshot,

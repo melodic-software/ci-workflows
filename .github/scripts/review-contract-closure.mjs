@@ -1,0 +1,266 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+import { COMMAND_MODULE_SPECS } from "#actions/run-automation-core/command-modules.ts";
+import workflowYaml from "#scripts/workflow-yaml";
+
+const SCRIPTS_DIR = ".github/scripts";
+const CORE_ACTION = ".github/actions/run-automation-core";
+const SCRIPT_ACTION = ".github/actions/run-automation-script";
+const SCRIPT_DISPATCHER = `${SCRIPT_ACTION}/dispatch.mjs`;
+const ACTIONS_SHARED_BY_EVERY_LANE = new Set([CORE_ACTION, SCRIPT_ACTION]);
+const WORKFLOWS_AFTER_THE_VERDICT = new Set([".github/workflows/merge-pull-request.yml"]);
+const COMMANDS_OF_THE_ACTION_ITSELF = new Set(["ensure-provider-cli", "ensure-check-tools"]);
+const BATCH_COMMAND = "batch";
+const STAGE_PAYLOAD_PREFIX = "stage-workflow-payload:";
+const STAGE_PAYLOAD_SCRIPT = `${SCRIPTS_DIR}/stage-workflow-payload.mjs`;
+const REACHED_BY_THE_COMMAND_OF_EACH_STEP = [];
+const PINNED_BY_HASH_IN_THE_FILE = [];
+const PACKAGES_OF_THE_LOCK_FILE = [];
+const COMPUTED_LOADS = new Map([
+  [`${CORE_ACTION}/cli.ts`, REACHED_BY_THE_COMMAND_OF_EACH_STEP],
+  [`${SCRIPTS_DIR}/load-standards-module.cjs`, [`${SCRIPTS_DIR}/standards-engines`]],
+  [
+    ".github/actions/report-lane-outcome/classify.cjs",
+    ["packages/automation-core/src/shared/agent-execution/execution-classifier.mts"],
+  ],
+  [".github/actions/scan-upload/scan.cjs", PINNED_BY_HASH_IN_THE_FILE],
+  [
+    "packages/automation-core/src/shared/agent-execution/middleware/structured-output-validator.ts",
+    PACKAGES_OF_THE_LOCK_FILE,
+  ],
+]);
+
+const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
+const CODE_FILE_RE = /\.(?:cjs|js|mjs|mts|ts)$/u;
+const SHELL_FILE_RE = /\.sh$/u;
+const YAML_FILE_RE = /\.ya?ml$/u;
+const LINE_COMMENT_RE = /^\s*(?:\/\/|\*|\/\*).*$/gmu;
+const IMPORT_RE =
+  /(?:\bfrom\s*|\bimport\s+|\b(?:import|require)\(\s*)["']((?:\.\.?\/|#)[^"'\n]+)["']/gu;
+const COMPUTED_IMPORT_RE = /\b(?!createRequire\b)(?:import|require|\w+Require)\(\s*(?!["'\s)])/u;
+const MODULE_URL_RE = /new URL\(\s*["'](\.\.?\/[^"']+)["'],\s*import\.meta\.url\s*,?\s*\)/gu;
+const DIRNAME_PATH_RE =
+  /path\.(?:join|resolve)\(\s*(?:__dirname|import\.meta\.dirname)((?:\s*,\s*["'][^"']+["'])+)\s*,?\s*(\)?)/gu;
+const PARENT_PATH_RE = /[\w}"')]\/((?:\.\.\/)+[\w./-]*\w\.\w+)/gu;
+const VARIABLE_SCRIPT_RE = /\$\{?\w+\}?"?\/([\w-][\w./-]*\.(?:sh|cjs|mjs|js|ts|mts|py))\b/gu;
+const REPOSITORY_USE_RE = /^(?:\$|\.)\/(\.github\/(?:actions|workflows)\/[\w./-]+)$/u;
+const EMBEDDED_COMMAND_RE = /\\*"command\\*":\s*\\*"([^"\\]*)\\*"/gu;
+const DISPATCH_LOADER_RE = /^const (\w+) = \(\) => import\("([^"]+)"\);$/gmu;
+const DISPATCH_OPERATION_RE = /^ {2}"([^"]+)": async \(runtime\) =>\s*\(await (\w+)\(\)\)\./gmu;
+
+const isFile = (abs) => fs.existsSync(abs) && fs.statSync(abs).isFile();
+const isDirectory = (abs) => fs.existsSync(abs) && fs.statSync(abs).isDirectory();
+const toRepoPath = (rootDir, abs) => path.relative(rootDir, abs).split(path.sep).join("/");
+
+function unresolved(fromRel, reference) {
+  return new Error(`Unresolved review contract reference in ${fromRel}: ${reference}`);
+}
+
+/** Every file below a directory except tests; `recursive: false` stays at its top level. */
+export function listContractDirectory(rootDir, relDir, { recursive = true } = {}) {
+  const absDir = path.join(rootDir, relDir);
+  if (!isDirectory(absDir)) {
+    throw new Error(`Missing review capability contract directory: ${relDir}`);
+  }
+  return fs.readdirSync(absDir, { withFileTypes: true }).flatMap((entry) => {
+    const child = `${relDir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      return recursive && entry.name !== "node_modules"
+        ? listContractDirectory(rootDir, child)
+        : [];
+    }
+    return entry.isFile() && !TEST_FILE_RE.test(child) ? [child] : [];
+  });
+}
+
+function listActionFiles(rootDir, actionDir) {
+  return listContractDirectory(rootDir, actionDir, {
+    recursive: !ACTIONS_SHARED_BY_EVERY_LANE.has(actionDir),
+  });
+}
+
+/** Read which script module serves each `run-automation-script` operation. */
+export function readScriptOperationModules(rootDir) {
+  const source = fs.readFileSync(path.join(rootDir, SCRIPT_DISPATCHER), "utf8");
+  const loaders = new Map(
+    [...source.matchAll(DISPATCH_LOADER_RE)].map(([, name, specifier]) => [
+      name,
+      path.posix.join(SCRIPT_ACTION, specifier),
+    ]),
+  );
+  return new Map(
+    [...source.matchAll(DISPATCH_OPERATION_RE)].map(([, operation, loader]) => {
+      if (!loaders.has(loader)) throw unresolved(SCRIPT_DISPATCHER, loader);
+      return [operation, loaders.get(loader)];
+    }),
+  );
+}
+
+function resolveScriptReference(rootDir, fromRel, script) {
+  if (typeof script !== "string" || script.includes("${{")) {
+    throw unresolved(fromRel, `script ${script}`);
+  }
+  if (script.startsWith(STAGE_PAYLOAD_PREFIX)) return STAGE_PAYLOAD_SCRIPT;
+  if (!script.includes(":")) return `${SCRIPTS_DIR}/${script}`;
+  const module = readScriptOperationModules(rootDir).get(script);
+  if (module === undefined) throw unresolved(fromRel, `script ${script}`);
+  return module;
+}
+
+function resolveCommandModules(fromRel, step) {
+  const command = step.with?.command;
+  const names =
+    command === BATCH_COMMAND
+      ? [...JSON.stringify(step.with).matchAll(EMBEDDED_COMMAND_RE)]
+          .map((match) => match[1])
+          .filter((name) => name !== BATCH_COMMAND)
+      : [command];
+  if (names.length === 0) throw unresolved(fromRel, "batch without literal commands");
+  return names
+    .filter((name) => !COMMANDS_OF_THE_ACTION_ITSELF.has(name))
+    .map((name) => {
+      if (typeof name !== "string" || !Object.hasOwn(COMMAND_MODULE_SPECS, name)) {
+        throw unresolved(fromRel, `command ${name}`);
+      }
+      return path.posix.join(CORE_ACTION, COMMAND_MODULE_SPECS[name].specifier);
+    });
+}
+
+function resolveUses(rootDir, fromRel, step) {
+  const target = REPOSITORY_USE_RE.exec(step.uses)?.[1];
+  if (target === undefined) {
+    if (/^[$.]/u.test(step.uses)) throw unresolved(fromRel, step.uses);
+    return [];
+  }
+  if (YAML_FILE_RE.test(target)) return WORKFLOWS_AFTER_THE_VERDICT.has(target) ? [] : [target];
+  const files = listActionFiles(rootDir, target);
+  if (target === SCRIPT_ACTION) {
+    files.push(resolveScriptReference(rootDir, fromRel, step.with?.script));
+  } else if (target === CORE_ACTION) {
+    files.push(...resolveCommandModules(fromRel, step));
+  }
+  return files;
+}
+
+function resolveShellPaths(rootDir, fromRel, text) {
+  const ancestors = [];
+  for (let dir = path.posix.dirname(fromRel); dir !== "."; dir = path.posix.dirname(dir)) {
+    ancestors.push(dir);
+  }
+  const locate = (reference) =>
+    ancestors
+      .map((dir) => path.posix.join(dir, reference))
+      .find((candidate) => !candidate.startsWith("..") && isFile(path.join(rootDir, candidate)));
+  const parents = [...text.matchAll(PARENT_PATH_RE)].map(([, reference]) => {
+    const target = locate(reference);
+    if (target === undefined) throw unresolved(fromRel, reference);
+    return target;
+  });
+  const possiblyOutsideRepository = [...text.matchAll(VARIABLE_SCRIPT_RE)].map(([, reference]) =>
+    locate(reference),
+  );
+  return [...parents, ...possiblyOutsideRepository.filter((target) => target !== undefined)];
+}
+
+function resolveYamlReferences(rootDir, fromRel, source) {
+  const found = [];
+  const visit = (node) => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (node === null || typeof node !== "object") return;
+    if (typeof node.uses === "string") found.push(...resolveUses(rootDir, fromRel, node));
+    if (typeof node.run === "string") found.push(...resolveShellPaths(rootDir, fromRel, node.run));
+    Object.values(node).forEach(visit);
+  };
+  visit(workflowYaml.parseWorkflowDocument(source));
+  return found;
+}
+
+function resolveLocatedPath(rootDir, fromRel, abs, reference) {
+  const target = toRepoPath(rootDir, abs);
+  if (isFile(abs)) return [target];
+  if (!isDirectory(abs)) throw unresolved(fromRel, reference);
+  const holdsTheFileItself = target === "" || fromRel.startsWith(`${target}/`);
+  return holdsTheFileItself ? [] : listContractDirectory(rootDir, target);
+}
+
+function resolveComputedLoads(rootDir, fromRel, source) {
+  if (COMPUTED_LOADS.has(fromRel)) {
+    return COMPUTED_LOADS.get(fromRel).flatMap((target) =>
+      resolveLocatedPath(rootDir, fromRel, path.join(rootDir, target), target),
+    );
+  }
+  const computed = COMPUTED_IMPORT_RE.exec(source);
+  if (computed) {
+    throw unresolved(fromRel, source.slice(computed.index, computed.index + 60).split("\n")[0]);
+  }
+  return [];
+}
+
+function resolveImports(rootDir, fromRel, source) {
+  const operationOfEachStepPicksTheScript = fromRel === SCRIPT_DISPATCHER;
+  if (operationOfEachStepPicksTheScript) return [];
+  const { resolve } = createRequire(path.join(rootDir, fromRel));
+  return [...source.matchAll(IMPORT_RE)].map(([, specifier]) => {
+    try {
+      return toRepoPath(rootDir, resolve(specifier));
+    } catch {
+      throw unresolved(fromRel, specifier);
+    }
+  });
+}
+
+function resolveModuleRelativePaths(rootDir, fromRel, source) {
+  const moduleDir = path.dirname(path.join(rootDir, fromRel));
+  const urls = [...source.matchAll(MODULE_URL_RE)].flatMap(([, reference]) =>
+    resolveLocatedPath(rootDir, fromRel, path.resolve(moduleDir, reference), reference),
+  );
+  const joined = [...source.matchAll(DIRNAME_PATH_RE)].flatMap(([text, list, close]) => {
+    const segments = [...list.matchAll(/["']([^"']+)["']/gu)].map((match) => match[1]);
+    const target = path.resolve(moduleDir, ...segments);
+    const hasMoreSegments = close === "";
+    if (hasMoreSegments && !isDirectory(target)) throw unresolved(fromRel, text);
+    return resolveLocatedPath(rootDir, fromRel, target, text);
+  });
+  return [...urls, ...joined];
+}
+
+function resolveCodeReferences(rootDir, fromRel, rawSource) {
+  const source = rawSource.replaceAll(LINE_COMMENT_RE, "");
+  return [
+    ...resolveComputedLoads(rootDir, fromRel, source),
+    ...resolveImports(rootDir, fromRel, source),
+    ...resolveModuleRelativePaths(rootDir, fromRel, source),
+  ];
+}
+
+function resolveReferences(rootDir, rel) {
+  const read = () => fs.readFileSync(path.join(rootDir, rel), "utf8");
+  if (YAML_FILE_RE.test(rel)) return resolveYamlReferences(rootDir, rel, read());
+  if (SHELL_FILE_RE.test(rel)) return resolveShellPaths(rootDir, rel, read());
+  if (CODE_FILE_RE.test(rel) && !rel.startsWith("vendor/")) {
+    return resolveCodeReferences(rootDir, rel, read());
+  }
+  return [];
+}
+
+/** Every repository file that the seeds reach. A reference that cannot be followed throws. */
+export function collectReferencedFiles(rootDir, seeds) {
+  const root = fs.realpathSync(rootDir);
+  const collected = new Set();
+  const queue = [...seeds];
+  while (queue.length > 0) {
+    const rel = queue.pop();
+    if (collected.has(rel)) continue;
+    if (rel.startsWith("..") || TEST_FILE_RE.test(rel) || !isFile(path.join(root, rel))) {
+      throw new Error(`Missing review capability contract file: ${rel}`);
+    }
+    collected.add(rel);
+    queue.push(...resolveReferences(root, rel));
+  }
+  return collected;
+}

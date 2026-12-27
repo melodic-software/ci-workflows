@@ -9,7 +9,8 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
-export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
+export const REVIEW_CALLER_FILE = "on-pull-request-review.yml";
+export const REVIEW_CALLER_PATH = `.github/workflows/${REVIEW_CALLER_FILE}`;
 export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
 export const REVIEW_WORKFLOW_BRANCH = "main";
@@ -24,6 +25,12 @@ export function buildCanonicalReviewWorkflowRef(
 export interface PriorReviewRunWorkflowOptions {
   readonly workflowsRepository?: string | undefined;
 }
+
+/** Events whose run commit is the base branch, so the run commit is not the reviewed commit. */
+export const BASE_BRANCH_REVIEW_EVENTS = Object.freeze({
+  DISPATCH: "workflow_dispatch",
+  WORKFLOW_RUN: "workflow_run",
+});
 
 export type ReviewRunOrigin = "pr-head" | "base-branch-trusted" | "invalid";
 export type ReviewArtifactKind = "pass-state" | "non-pass-state";
@@ -60,6 +67,8 @@ export interface ReviewStatePayload {
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
   readonly security_reviewed_separately?: boolean | undefined;
+  /** `true` only when every changed file was shown in full to a reviewer. */
+  readonly coverage_complete?: boolean | undefined;
   readonly unseen_files?:
     | readonly {
         readonly filename: string;
@@ -99,8 +108,14 @@ export interface PriorCheckRunRecord {
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
   readonly details_url?: string | null | undefined;
-  readonly html_url?: string | null | undefined;
   readonly app?: { readonly slug?: string | undefined } | null | undefined;
+}
+
+export interface PriorWorkflowJobRecord {
+  readonly id?: number | undefined;
+  readonly run_id?: number | undefined;
+  readonly run_attempt?: number | undefined;
+  readonly conclusion?: string | null | undefined;
 }
 
 export interface PriorArtifactRecord {
@@ -116,6 +131,8 @@ export interface VerifyPriorRunParams {
   readonly workflowsRepository?: string | undefined;
   readonly run: PriorWorkflowRunRecord;
   readonly checkRuns: readonly PriorCheckRunRecord[];
+  /** Jobs of exactly `run.run_attempt`; a check run counts only through one of them. */
+  readonly attemptJobs: readonly PriorWorkflowJobRecord[];
   readonly artifacts: readonly PriorArtifactRecord[];
 }
 
@@ -125,6 +142,8 @@ export interface PriorRunVerificationResult {
   readonly artifactName: string;
   readonly artifactId: number | null;
   readonly artifactKind: ReviewArtifactKind | null;
+  /** Commit that GitHub's own run record says was reviewed; the state must name the same one. */
+  readonly reviewedHeadSha: string;
 }
 
 export interface ValidatePriorReviewStateParams {
@@ -187,6 +206,7 @@ export interface PlanIncrementalCodeReviewParams {
   readonly dependabotTier?: string | undefined;
   readonly securityReviewWillRun?: boolean | undefined;
   readonly priorState: ReviewStatePayload | null;
+  readonly priorHeadIsAncestor: boolean;
   readonly partitions: readonly CurrentCodePartitionInput[];
 }
 

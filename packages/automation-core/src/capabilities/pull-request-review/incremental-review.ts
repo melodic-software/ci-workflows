@@ -1,13 +1,14 @@
 import { compareCodeUnits } from "#shared/kernel/index.ts";
 
-import type {
-  EvaluateSecurityCarryForwardParams,
-  IncrementalCodePartitionPlan,
-  IncrementalCodeReviewPlan,
-  PlanIncrementalCodeReviewParams,
-  ReviewStatePartition,
-  ReviewStatePayload,
-  SecurityCarryForwardDecision,
+import {
+  BASE_BRANCH_REVIEW_EVENTS,
+  type EvaluateSecurityCarryForwardParams,
+  type IncrementalCodePartitionPlan,
+  type IncrementalCodeReviewPlan,
+  type PlanIncrementalCodeReviewParams,
+  type ReviewStatePartition,
+  type ReviewStatePayload,
+  type SecurityCarryForwardDecision,
 } from "./incremental-review-types.ts";
 import {
   buildReviewNonPassStateArtifactName,
@@ -16,6 +17,7 @@ import {
   extractShaFromDisplayTitle,
   filterWorkflowRunCandidates,
   formatCarriedForwardProvenance,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   POLICY_DIGEST_MISMATCH,
   RISK_TIER_RANK,
@@ -32,6 +34,7 @@ export {
   extractShaFromDisplayTitle,
   filterWorkflowRunCandidates,
   formatCarriedForwardProvenance,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   POLICY_DIGEST_MISMATCH,
   validatePriorReviewState,
@@ -42,6 +45,27 @@ const COMPLETED_CODE_VERDICTS = new Set(["pass", "changes-requested", "escalate"
 
 export function isDependabotCarryForwardDisallowed(dependabotTier: string): boolean {
   return dependabotTier !== "" && dependabotTier !== "not-dependabot";
+}
+
+/** Whether every changed file was shown in full; a missing or malformed list counts as a gap. */
+export function isReviewCoverageComplete(params: {
+  readonly coverageMode: unknown;
+  readonly unseenFiles: unknown;
+}): boolean {
+  return (
+    (params.coverageMode === "full" || params.coverageMode === "partitioned") &&
+    Array.isArray(params.unseenFiles) &&
+    params.unseenFiles.length === 0
+  );
+}
+
+function hasCompletePriorCoverage(state: ReviewStatePayload): boolean {
+  return (
+    typeof state.coverage_complete === "boolean" &&
+    state.coverage_complete &&
+    Array.isArray(state.unseen_files) &&
+    state.unseen_files.length === 0
+  );
 }
 
 function hasCleanPriorSecurityPass(state: ReviewStatePayload): boolean {
@@ -59,7 +83,7 @@ function checkSecurityCarryForwardPreconditions(
   if (!params.incremental.carryForwardSecurityOnNonSensitiveDelta) {
     return "security carry-forward disabled by configuration";
   }
-  if (params.eventName === "workflow_dispatch") {
+  if (params.eventName === BASE_BRANCH_REVIEW_EVENTS.DISPATCH) {
     return "security carry-forward disallowed on workflow_dispatch";
   }
   if (isDependabotCarryForwardDisallowed(params.dependabotTier)) {
@@ -68,6 +92,9 @@ function checkSecurityCarryForwardPreconditions(
   if (!params.priorState) return "no verified prior review state available";
   if (!params.originIsAncestor) {
     return "origin_security_reviewed_sha is not an ancestor of head_sha";
+  }
+  if (!hasCompletePriorCoverage(params.priorState)) {
+    return "prior review did not show every changed file in full";
   }
   if (!hasCleanPriorSecurityPass(params.priorState)) {
     return "prior security-review did not pass cleanly with 0 findings";
@@ -169,6 +196,7 @@ function buildPriorPassByHash(
 ): Map<string, ReviewStatePartition> {
   const map = new Map<string, ReviewStatePartition>();
   if (!active || !incremental.partitionCache || !priorState) return map;
+  if (!hasCompletePriorCoverage(priorState)) return map;
   for (const priorPart of priorState.code_review.partitions) {
     if (priorPart.verdict === "pass" && priorPart.findings.length === 0) {
       map.set(priorPart.content_hash, priorPart);
@@ -241,7 +269,10 @@ export function planIncrementalCodeReview(
   const { incremental, partitions } = params;
   const dependabotDisallowed = isDependabotCarryForwardDisallowed(params.dependabotTier ?? "");
   const candidateState =
-    !dependabotDisallowed && params.priorState && completedWholeCodeReview(params.priorState)
+    !dependabotDisallowed &&
+    params.priorHeadIsAncestor &&
+    params.priorState &&
+    completedWholeCodeReview(params.priorState)
       ? params.priorState
       : null;
   const priorCodeCoveredSecurity =

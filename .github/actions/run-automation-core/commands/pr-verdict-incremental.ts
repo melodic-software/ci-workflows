@@ -3,8 +3,10 @@ import path from "node:path";
 
 import {
   type CarriedForwardStageInput,
+  CODEX_FALLBACK_PROVENANCE,
   type CoverageMode,
   formatCarriedForwardProvenance,
+  isReviewCoverageComplete,
   type MergeRiskTier,
   type PartitionVerdictEntry,
   REVIEW_STATE_SCHEMA_VERSION,
@@ -102,7 +104,7 @@ function resolveSnapshotPartitionVerdict(params: {
     expectedCoverageMode: params.expectedCoverageMode,
   });
   const isMissingEntry = !params.entry?.data || typeof params.entry.data !== "object";
-  if (!validated.ok && isMissingEntry && params.stageProvenance === "codex-fallback") {
+  if (!validated.ok && isMissingEntry && params.stageProvenance === CODEX_FALLBACK_PROVENANCE) {
     return { verdict: params.stageVerdict, findings: [] };
   }
   return { verdict: validated.verdict, findings: validated.findings };
@@ -274,6 +276,10 @@ export function writeReviewStateIfRequested(params: {
     ...(securityReviewedSeparately === undefined
       ? {}
       : { security_reviewed_separately: securityReviewedSeparately }),
+    coverage_complete: isReviewCoverageComplete({
+      coverageMode: params.partitionSummary.coverage_mode,
+      unseenFiles: params.partitionSummary.unseen_files,
+    }),
     unseen_files: params.partitionSummary.unseen_files as ReviewStatePayload["unseen_files"],
     code_review: {
       verdict: params.reduced.codeVerdict,

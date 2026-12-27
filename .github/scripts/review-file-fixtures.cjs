@@ -73,10 +73,22 @@ async function reviewFileOf(
   return fs.readFileSync(file, "utf8");
 }
 
-function writeStagedPrompts(contextDir, text = "Review prompt v1\n") {
+/** Stage what `collect-pr-review-context` leaves for the incremental review step. */
+function stageReviewContext(contextDir, { filesTruncated = false, commitsTruncated = false } = {}) {
   for (const stage of ["code-review", "security-review"]) {
-    fs.writeFileSync(path.join(contextDir, `review-prompt-${stage}.md`), text);
+    fs.writeFileSync(path.join(contextDir, `review-prompt-${stage}.md`), "Review prompt v1\n");
   }
+  fs.writeFileSync(
+    path.join(contextDir, "policy-input.json"),
+    JSON.stringify({ filesTruncated, commitsTruncated }),
+  );
 }
 
-module.exports = { reviewFileOf, writeStagedPrompts };
+/** GitHub's jobs of one run attempt: the one job that `details_url` in these tests names. */
+async function listAttemptJobs({ run_id, attempt_number }) {
+  return {
+    data: { jobs: [{ id: 1, run_id, run_attempt: attempt_number, conclusion: "success" }] },
+  };
+}
+
+module.exports = { listAttemptJobs, reviewFileOf, stageReviewContext };

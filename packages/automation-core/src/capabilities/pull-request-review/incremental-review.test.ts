@@ -7,6 +7,7 @@ import {
   evaluateSecurityCarryForward,
   formatCarriedForwardProvenance,
   isPriorReviewRunCandidate,
+  isReviewCoverageComplete,
   planIncrementalCodeReview,
   REVIEW_CALLER_PATH,
   REVIEW_WORKFLOW_PATH,
@@ -41,6 +42,8 @@ function makeState(overrides: Partial<ReviewStatePayload> = {}): ReviewStatePayl
     origin_security_reviewed_sha: ORIGIN_SHA,
     merge_risk_tier: "medium",
     policy_digest: POLICY_DIGEST,
+    unseen_files: [],
+    coverage_complete: true,
     code_review: {
       verdict: "pass",
       provenance: "",
@@ -115,6 +118,7 @@ test("verifyPriorReviewRun authenticates passing runs against injected workflows
         app: { slug: "github-actions" },
       },
     ],
+    attemptJobs: [{ id: 123, run_id: 9001, run_attempt: 1, conclusion: "success" }],
     artifacts: [{ id: 555, name: artifactName, expired: false }],
   };
 
@@ -252,6 +256,34 @@ test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run m
   );
 });
 
+test("validatePriorReviewState needs the commit that the run reviewed", () => {
+  const params = {
+    state: makeState(),
+    repository: "melodic-software/claude-code-plugins",
+    prNumber: 42,
+    expectedRunId: 9001,
+    expectedRunAttempt: 1,
+    baseRef: "main",
+    mergeBase: MERGE_BASE,
+    currentPolicyDigest: POLICY_DIGEST,
+  };
+  const withHead = (expectedHeadSha: string) =>
+    validatePriorReviewState({ ...params, expectedHeadSha }).valid;
+  assert.equal(withHead(PRIOR_HEAD_SHA), true);
+  for (const expected of ["", "not-a-sha", BASE_SHA]) assert.equal(withHead(expected), false);
+});
+
+test("isReviewCoverageComplete accepts only an empty list under full or partitioned coverage", () => {
+  const complete = (coverageMode: unknown, unseenFiles: unknown) =>
+    isReviewCoverageComplete({ coverageMode, unseenFiles });
+  assert.equal(complete("full", []), true);
+  assert.equal(complete("partitioned", []), true);
+  assert.equal(complete("risk-prioritized", []), false);
+  assert.equal(complete(undefined, []), false);
+  assert.equal(complete("full", undefined), false);
+  assert.equal(complete("full", [{ filename: "src/a.ts" }]), false);
+});
+
 test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist and preconditions", () => {
   const incremental = {
     enabled: true,
@@ -335,6 +367,23 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
     false,
   );
 
+  assert.equal(
+    evaluateSecurityCarryForward({ ...baseParams, commitsTruncated: true }).carryForward,
+    false,
+  );
+  for (const incomplete of [
+    { unseen_files: [{ filename: "packages/huge.ts", reason: "cut" }] },
+    { unseen_files: undefined },
+    { coverage_complete: false },
+    { coverage_complete: undefined },
+  ]) {
+    const priorState = makeState(incomplete);
+    assert.equal(priorState.security_review.verdict, "pass");
+    const decision = evaluateSecurityCarryForward({ ...baseParams, priorState });
+    assert.equal(decision.carryForward, false, JSON.stringify(incomplete));
+    assert.match(decision.reason, /did not show every changed file/u);
+  }
+
   const testDelta = [
     {
       filename: "packages/core/src/calc.test.ts",
@@ -409,6 +458,7 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
   });
 
   const plan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental: {
       enabled: true,
       partitionCache: true,
@@ -443,6 +493,7 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
   assert.equal(plan.partitions[1]?.priorFindings.length, 1);
 
   const allCached = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental: {
       enabled: true,
       partitionCache: true,
@@ -466,6 +517,43 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
   assert.equal(allCached.carriedForwardProvenance, formatCarriedForwardProvenance(PRIOR_HEAD_SHA));
 });
 
+test("planIncrementalCodeReview needs an ancestor for a follow-up and whole coverage for cached passes", () => {
+  const plan = (priorHeadIsAncestor: boolean, state: Partial<ReviewStatePayload> = {}) =>
+    planIncrementalCodeReview({
+      priorHeadIsAncestor,
+      incremental: {
+        enabled: true,
+        partitionCache: true,
+        carryForwardSecurityOnNonSensitiveDelta: true,
+        allowTestOnlyDelta: false,
+        followUpMode: "delta-focused",
+        convergeAfterRound: 2,
+      },
+      priorState: makeState(state),
+      partitions: [
+        {
+          id: "01",
+          partitionId: "partition-01",
+          contentHash: HASH_P1,
+          files: ["packages/a.ts"],
+        },
+      ],
+    });
+  assert.deepEqual(plan(true).cachedPartitionIds, ["partition-01"]);
+  const diverged = plan(false);
+  assert.equal(diverged.enabled, false);
+  assert.equal(diverged.round, 1);
+  assert.equal(diverged.effectiveFollowUpMode, "full");
+  assert.deepEqual(diverged.activePartitionIds, ["partition-01"]);
+  const gaps: Partial<ReviewStatePayload>[] = [
+    { coverage_complete: false },
+    { unseen_files: [{ filename: "x", reason: "cut" }] },
+  ];
+  for (const incomplete of gaps) {
+    assert.deepEqual(plan(true, incomplete).cachedPartitionIds, []);
+  }
+});
+
 test("planIncrementalCodeReview starts over when the code review before it did not pass for every part", () => {
   const passed = makeState().code_review;
   for (const codeReview of [
@@ -479,6 +567,7 @@ test("planIncrementalCodeReview starts over when the code review before it did n
     },
   ]) {
     const plan = planIncrementalCodeReview({
+      priorHeadIsAncestor: true,
       incremental: {
         enabled: true,
         partitionCache: true,
@@ -589,6 +678,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     });
 
     const plan = planIncrementalCodeReview({
+      priorHeadIsAncestor: true,
       incremental,
       priorState: nonPassState,
       partitions: [
@@ -609,6 +699,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     assert.equal(plan.partitions[1]?.priorFindings.length, 1);
 
     const uneditedNonPass = planIncrementalCodeReview({
+      priorHeadIsAncestor: true,
       incremental,
       priorState: nonPassState,
       partitions: [
@@ -648,6 +739,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const resetAfterInvalid = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     priorState: invalidOutputState,
     partitions: [
@@ -678,6 +770,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const disabledSecPlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     securityReviewWillRun: false,
     priorState: codePassSecurityFail,
@@ -690,6 +783,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
   assert.deepEqual(disabledSecPlan.cachedPartitionIds, []);
 
   const enabledSecPlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     securityReviewWillRun: true,
     priorState: codePassSecurityFail,
@@ -711,6 +805,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const consecutiveDisabledPlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     securityReviewWillRun: false,
     priorState: consecutiveDisabledSecState,
@@ -726,6 +821,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     code_review: { ...makeState().code_review, verdict: "changes-requested" },
   });
   const neverAllCached = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     priorState: stageLevelFail,
     partitions: [
@@ -781,6 +877,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const unknownCodePlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     priorState: unknownCodeCountState,
     partitions: [
@@ -816,6 +913,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const escalateEmptyPlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     priorState: escalateEmptyFindingsState,
     partitions: [
@@ -860,6 +958,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     },
   });
   const unmatchedBlockerPlan = planIncrementalCodeReview({
+    priorHeadIsAncestor: true,
     incremental,
     priorState: outOfPartitionFindingState,
     partitions: [
@@ -879,6 +978,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
     "auto-merge-candidate",
   ]) {
     const depPlan = planIncrementalCodeReview({
+      priorHeadIsAncestor: true,
       incremental,
       dependabotTier: tier,
       priorState: makeState(),

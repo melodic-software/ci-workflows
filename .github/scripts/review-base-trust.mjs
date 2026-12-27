@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 
-import { REVIEW_CALLER_PATH } from "#automation-core";
+import { isBaseBranchReviewEvent, REVIEW_CALLER_PATH } from "#automation-core";
+import { GITHUB_MAX_PAGE_SIZE } from "#automation-core/code-hosting";
 
 import {
   classifyBaseCallers,
@@ -10,9 +11,6 @@ import {
 } from "./automation-pr-review-caller.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/u;
-
-export const isBaseBranchEvent = (run) =>
-  run?.event === "workflow_dispatch" || run?.event === "workflow_run";
 
 function ensureCommit(git, sha) {
   if (git("cat-file", "-e", `${sha}^{commit}`).status !== 0) {
@@ -39,7 +37,7 @@ const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!,
         nodes { __typename }
       }
     }
-    pullRequests(headRefName: $head, first: 100) {
+    pullRequests(headRefName: $head, first: ${GITHUB_MAX_PAGE_SIZE}) {
       pageInfo { hasNextPage }
       nodes {
         number
@@ -65,7 +63,7 @@ const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!
 }`;
 const SAME_BRANCH_PULLS = `query($owner: String!, $repo: String!, $head: String!) {
   repository(owner: $owner, name: $repo) {
-    pullRequests(headRefName: $head, first: 100) {
+    pullRequests(headRefName: $head, first: ${GITHUB_MAX_PAGE_SIZE}) {
       pageInfo { hasNextPage }
       nodes {
         number
@@ -200,7 +198,7 @@ export function hasReviewWorkflowOfBase({
 }) {
   if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
-  if (isBaseBranchEvent(run)) {
+  if (isBaseBranchReviewEvent(run.event)) {
     return isTrustedBaseBranchRun({
       cwd,
       gitEnv,
