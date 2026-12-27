@@ -89,3 +89,17 @@ test("only Tier 2 manifests carry line ranges", () => {
   ]);
   assert.deepEqual(manifestKeys(301), [3, "partition-01.diff", shared]);
 });
+
+test("partitionPrDiff honors custom maxPartitions cap on large Tier 2 diffs", () => {
+  const files: DiffFileInput[] = Array.from({ length: 40 }, (_, i) => ({
+    filename: `pkg-${i}/file-${i}.ts`,
+    additions: 200,
+    deletions: 10,
+  }));
+  const patchesByPath = new Map(files.map((f) => [f.filename, patchOf(f.filename, 10, 8_000)]));
+  const uncapped = partitionPrDiff({ files, patchesByPath });
+  assert.ok(uncapped.partitions.length > 4, "fixture should exceed 4 partitions by default");
+  const capped = partitionPrDiff({ files, patchesByPath, maxPartitions: 4 });
+  assert.equal(capped.partitions.length, 4);
+  assert.ok(capped.unseenFiles.length > 0, "excess partitions move to unseenFiles");
+});

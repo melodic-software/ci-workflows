@@ -6,11 +6,29 @@ const REVIEW_TITLE_SHA_RE = /^(?:PR|Dependabot) review ([0-9a-f]{40})$/u;
 const REVIEW_TITLE_PR_RE = /^(?:PR|Dependabot) review ([1-9][0-9]*)$/u;
 const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 
+const HOLD_LABELS = new Set([
+  "session-owned",
+  "needs-human",
+  "needs-owner-decision",
+  "do-not-merge",
+  "do-not-unblock",
+  "no-auto-unblock",
+]);
+
+function hasHoldLabel(pr) {
+  if (!Array.isArray(pr?.labels)) return false;
+  return pr.labels.some((label) => {
+    const name = typeof label === "string" ? label : label?.name;
+    return typeof name === "string" && HOLD_LABELS.has(name.trim().toLowerCase());
+  });
+}
+
 function isEligibleUnblockPullRequest(pr, { fullName, defaultBranch }) {
   return (
     pr?.state === "open" &&
     pr?.head?.repo?.full_name === fullName &&
     !pr?.draft &&
+    !hasHoldLabel(pr) &&
     (!defaultBranch || pr?.base?.ref === defaultBranch)
   );
 }

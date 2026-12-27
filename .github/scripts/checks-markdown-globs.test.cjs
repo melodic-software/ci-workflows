@@ -562,8 +562,15 @@ test("run-checks compares with the base branch after the read-only checks, then 
   };
   assert.deepEqual(orderedIds("run-checks"), CORE_CHECK_ORDER);
   assert.deepEqual(orderedIds("run-checks-single"), [
-    ["gitleaks", "typos", "editorconfig"],
-    ["comment_lint", "shellcheck", "actionlint", "estate_extras"],
+    [
+      "gitleaks",
+      "typos",
+      "editorconfig",
+      "comment_lint",
+      "shellcheck",
+      "actionlint",
+      "estate_extras",
+    ],
     ["exec_bit", "machine_specific_paths", "eol_renormalize", "comment_hygiene"],
     ...CORE_CHECK_ORDER.slice(1),
     REPO_CODE_PARALLEL_CHECKS,

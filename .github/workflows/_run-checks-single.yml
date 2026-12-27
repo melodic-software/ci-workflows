@@ -106,7 +106,6 @@ jobs:
             uses: $/.github/actions/editorconfig-checker
             with:
               exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
-      - parallel:
           - name: Lint comments
             id: comment_lint
             if: ${{ steps.opts.outputs.comment-lint == 'true' }}
@@ -284,6 +283,7 @@ jobs:
         uses: $/.github/actions/check-managed-files
         with:
           standards-ref: ${{ steps.opts.outputs.managed-files-guard-standards-ref }}
+          standards-root: ${{ steps.opts.outputs.managed-files-guard-standards-ref == 'main' && steps.standards.outputs.path || '' }}
       - name: Warn that the advisory policies did not finish
         if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
         shell: bash

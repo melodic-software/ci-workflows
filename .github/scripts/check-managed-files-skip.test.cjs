@@ -188,12 +188,14 @@ test("verification steps run only in sync mode and no step skips it", () => {
     gate("Verify the queued sync PR content against standards"),
     "steps.group.outputs.mode == 'sync'",
   );
-  for (const name of ["Check out standards manifest source", "Detect the engine flavor"]) {
-    assert.equal(
-      gate(name),
-      "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'",
-    );
-  }
+  assert.equal(
+    gate("Check out standards manifest source"),
+    "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && (inputs.standards-root == '' || (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync')",
+  );
+  assert.equal(
+    gate("Detect the engine flavor"),
+    "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'",
+  );
 });
 
 test("the action checks out the repository under check, in full, before the merge-group diff and the standards source", () => {
@@ -232,7 +234,7 @@ test("the action checks out the repository under check, in full, before the merg
       ],
       [
         "Check out standards manifest source",
-        "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'",
+        "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && (inputs.standards-root == '' || (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync')",
         {
           repository: "melodic-software/standards",
           ref: `\${{ (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync' && 'main' || inputs.standards-ref }}`,

@@ -336,11 +336,24 @@ jobs:
         with:
           runner: bash
           script: automation-pr-switch-matrix.sh
-      - name: Download standards
-        id: standards
-        if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        continue-on-error: true
-        uses: $/.github/actions/download-standards
+      - parallel:
+          - name: Download standards
+            id: standards
+            if: ${{ steps.trigger.outputs.proceed != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/download-standards
+          - name: Compute local git diff raw and numstat metadata
+            id: git-diff
+            if: ${{ steps.trigger.outputs.proceed != 'false' }}
+            uses: $/.github/actions/run-automation-script
+            env:
+              GH_TOKEN: ${{ github.token }}
+              DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+              HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+              CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
+            with:
+              runner: bash
+              script: automation-pr-diff-stage.sh
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
@@ -361,18 +374,6 @@ jobs:
           command: triage-bot-threads
           payload-file: ${{ runner.temp }}/pr-threads-input.json
           write-summary: 'false'
-      - name: Compute local git diff raw and numstat metadata
-        id: git-diff
-        if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
-          CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
-        with:
-          runner: bash
-          script: automation-pr-diff-stage.sh
       - name: Select diff paths needing patch content
         id: select-paths
         if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}
@@ -421,6 +422,8 @@ jobs:
         id: partition
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         uses: $/.github/actions/collect-pr-review-context
+        env:
+          AUTOMATION_MAX_PARTITIONS: ${{ steps.opts.outputs.max-partitions || (github.event.repository.visibility == 'private' && '4' || '') }}
         with:
           config-path: ${{ steps.opts.outputs.config-path }}
           head-sha: ${{ steps.validate.outputs.head-sha }}

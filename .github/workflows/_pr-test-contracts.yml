@@ -185,12 +185,6 @@ jobs:
             env:
               ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
             run: node --test .github/actions/detect-dead-suppressions/run.test.mjs
-          - name: Test shell scripts
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: npm run test:shell
-          - name: Test review outcome evals
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: node --test 'evals/**/*.test.mjs'
           - name: Test automation-core unit, schema, and architecture suites
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core test
@@ -230,6 +224,37 @@ jobs:
           echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
           exit 1
 
+  test-shell-and-evals:
+    name: Test Shell & Evals
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - parallel:
+          - name: Set up Node
+            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            with:
+              node-version-file: .node-version
+              package-manager-cache: false
+          - name: Install bubblewrap for the agent sandbox tests
+            timeout-minutes: 5
+            uses: $/.github/actions/install-subprocess-isolation
+            with:
+              budget-seconds: '240'
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - parallel:
+          - name: Test shell scripts
+            run: npm run test:shell
+          - name: Test review outcome evals
+            run: node --test 'evals/**/*.test.mjs'
+
   test-actions:
     name: Test Composite Actions (${{ matrix.partition }})
     if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
@@ -238,9 +263,11 @@ jobs:
       matrix:
         include:
           - partition: part-1
-            test-shard: '1/2'
+            test-shard: '1/3'
           - partition: part-2
-            test-shard: '2/2'
+            test-shard: '2/3'
+          - partition: part-3
+            test-shard: '3/3'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     cache-mode: none

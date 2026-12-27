@@ -24,6 +24,12 @@ inputs:
       SHA to freeze the managed-file list. Sync mode ignores it and always
       verifies against a commit on standards main.
     default: main
+  standards-root:
+    description: >-
+      Optional pre-warmed checkout path of melodic-software/standards to reuse
+      for non-sync runs instead of running a duplicate checkout. Sync mode
+      always checks out standards with full history.
+    default: ''
   repository:
     description: Target repository identity OWNER/REPO (defaults to this repo).
     default: ${{ github.repository }}
@@ -156,7 +162,7 @@ runs:
           await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runMergeGroupStep({ github, context, core, env: process.env });
 
     - name: Check out standards manifest source
-      if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'
+      if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && (inputs.standards-root == '' || (steps.group.outputs.mode || steps.mode.outputs.mode) == 'sync')
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: melodic-software/standards
@@ -184,24 +190,24 @@ runs:
       if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'
       shell: bash
       env:
-        STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        STANDARDS_ROOT: ${{ (inputs.standards-root != '' && (steps.group.outputs.mode || steps.mode.outputs.mode) != 'sync') && inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}
       run: bash "$GITHUB_ACTION_PATH/detect-engine.sh"
 
     - name: Set up Node
       if: steps.engine.outputs.node == 'true'
       shell: bash
       env:
-        VERSION_FILE: ${{ github.workspace }}/.managed-files-guard-standards/.node-version
-      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/install-node.sh" "$VERSION_FILE"
+        VERSION_FILE: ${{ (inputs.standards-root != '' && (steps.group.outputs.mode || steps.mode.outputs.mode) != 'sync') && inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}/.node-version
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh" "$VERSION_FILE"
 
     - name: Install engine dependencies
       if: steps.engine.outputs.node == 'true'
       shell: bash
       env:
-        STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        STANDARDS_ROOT: ${{ (inputs.standards-root != '' && (steps.group.outputs.mode || steps.mode.outputs.mode) != 'sync') && inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}
       run: |
         set -euo pipefail
-        npm ci --prefix "$STANDARDS_ROOT/distribution" --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
+        bash "$GITHUB_ACTION_PATH/install-distribution-deps.sh" || npm ci --prefix "$STANDARDS_ROOT/distribution" --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
 
     - name: Reject hand-edits of managed files
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit'
@@ -210,7 +216,7 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
-        STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        STANDARDS_ROOT: ${{ inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}
         CHANGED_PATHS_FILE: ${{ steps.files.outputs.paths-file }}
         HEAD_TREE: ${{ github.workspace }}${{ steps.link.outputs.touched == 'true' && '/.managed-files-guard-head' || '' }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
@@ -233,7 +239,7 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         BASE_REF: ${{ github.event.merge_group.base_sha }}
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
-        STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        STANDARDS_ROOT: ${{ inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}
         PATHS_DIR: ${{ steps.group.outputs.paths-dir }}
       run: bash "$GITHUB_ACTION_PATH/run-merge-group.sh"
 

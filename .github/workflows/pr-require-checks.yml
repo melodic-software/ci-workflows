@@ -45,6 +45,7 @@ jobs:
           skippable-jobs: |
             Test Contracts
             Test Contracts / Run
+            Test Contracts / Test Shell & Evals
             Test Contracts / Test Composite Actions
             Test Contracts / Test Scripts & Callers
             Test Contracts / Install Claude Code
@@ -53,11 +54,6 @@ jobs:
             PR Run Checks Go / Check Linux
             PR Run Checks Go / Check Windows
             PR Run Checks Go / Govulncheck
-      - name: Check out
-        if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Detect relevant jobs
         id: detect
         if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}

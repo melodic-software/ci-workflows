@@ -203,15 +203,21 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
   const actionFile = (name) => path.join(".github", "actions", name, "action.yml");
   for (const file of [
     ".node-version",
+    "package-lock.json",
     path.join(".github", "osv-scanner-pin.json"),
+    path.join(".github", "actions", "check-static-analysis", "tools", "biome.mjs"),
     ...[
       "actionlint",
       "check-comment-lint",
       "check-jsonschema",
       "editorconfig-checker",
       "gitleaks",
+      "install-lychee",
+      "pyright",
+      "ruff",
       "setup-uv",
       "shellcheck",
+      "shfmt",
       "typos",
       "zizmor",
     ].map(actionFile),

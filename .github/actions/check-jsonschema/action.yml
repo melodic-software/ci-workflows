@@ -38,6 +38,9 @@ inputs:
       Optional JSON object carrying kebab-case action options (files,
       builtin-schema, schemafile, no-cache, output-format, default-filetype).
     default: '{}'
+  setup-uv-only:
+    description: "`true` sets up uv with the pinned Python version and skips running check-jsonschema (used by callers running multiple schema groups in parallel)."
+    default: 'false'
 
 outputs:
   judged:
@@ -59,6 +62,7 @@ runs:
 
     - name: Validate
       id: validate
+      if: ${{ inputs.setup-uv-only != 'true' }}
       shell: bash
       env:
         FILES: ${{ inputs.files }}

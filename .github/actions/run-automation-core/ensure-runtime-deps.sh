@@ -6,7 +6,7 @@ action_root="${AUTOMATION_CORE_ACTION_ROOT:-$(cd "${action_dir}/../../.." && pwd
 
 lock_file="${action_root}/package-lock.json"
 root_pkg="${action_root}/package.json"
-cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automation-core-deps}"
+cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/ci-workflows-release-cache/automation-core-deps}"
 cache_dir=""
 
 if [[ -f "$lock_file" ]]; then
