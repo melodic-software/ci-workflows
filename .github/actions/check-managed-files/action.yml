@@ -205,9 +205,8 @@ runs:
       shell: bash
       env:
         STANDARDS_ROOT: ${{ (inputs.standards-root != '' && (steps.group.outputs.mode || steps.mode.outputs.mode) != 'sync') && inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}
-      run: |
-        set -euo pipefail
-        bash "$GITHUB_ACTION_PATH/install-distribution-deps.sh" || npm ci --prefix "$STANDARDS_ROOT/distribution" --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
+        npm_config_cache: ${{ runner.temp }}/ci-workflows-release-cache/npm-cache
+      run: npm ci --prefix "$STANDARDS_ROOT/distribution" --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
 
     - name: Reject hand-edits of managed files
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit'

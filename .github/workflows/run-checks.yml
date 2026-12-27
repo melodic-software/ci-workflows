@@ -55,7 +55,7 @@ jobs:
       && (inputs.execution-mode != 'auto'
       || inputs.runner-role != 'LIGHT'
       || !contains(',pull_request,merge_group,', format(',{0},', github.event_name))) }}
-    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
+    runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     timeout-minutes: 15
     permissions:
       contents: read

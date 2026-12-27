@@ -1,5 +1,7 @@
 import process from "node:process";
 
+import { MERGE_HOLD_LABELS } from "#automation-core/types";
+
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const REVIEW_TITLE_SHA_RE = /^(?:PR|Dependabot) review ([0-9a-f]{40})$/u;
@@ -7,10 +9,7 @@ const REVIEW_TITLE_PR_RE = /^(?:PR|Dependabot) review ([1-9][0-9]*)$/u;
 const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 
 const HOLD_LABELS = new Set([
-  "session-owned",
-  "needs-human",
-  "needs-owner-decision",
-  "do-not-merge",
+  ...MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
   "do-not-unblock",
   "no-auto-unblock",
 ]);

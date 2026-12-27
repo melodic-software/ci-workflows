@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 
 const NPM_CI_ARGS =
-  "ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000".split(
+  "ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000".split(
     " ",
   );
 const TIMED_OUT = 124;
@@ -29,9 +29,7 @@ function resolveCacheRoot(): string {
   const explicit = process.env.STANDARDS_COMPONENT_CACHE_DIR?.trim();
   if (explicit) return explicit;
   const runnerTemp = process.env.RUNNER_TEMP?.trim();
-  return runnerTemp
-    ? path.join(runnerTemp, "ci-workflows-release-cache", "standards-components")
-    : "";
+  return runnerTemp ? path.join(runnerTemp, "standards-components") : "";
 }
 
 function tryAcquireLock(lockDir: string): boolean {
@@ -87,10 +85,16 @@ function runNpmCi(
   timeoutSeconds: number,
 ): { readonly problem?: string } {
   const limit = String(timeoutSeconds);
+  const runnerTemp = process.env.RUNNER_TEMP?.trim();
+  const env = { ...process.env };
+  if (runnerTemp && !env.npm_config_cache) {
+    env.npm_config_cache = path.join(runnerTemp, "ci-workflows-release-cache", "npm-cache");
+    fs.mkdirSync(env.npm_config_cache, { recursive: true });
+  }
   const { status, stderr, error } = spawnSync(
     "timeout",
     ["--kill-after=10", limit, "npm", ...NPM_CI_ARGS, "--prefix", prefixDir],
-    { encoding: "utf8" },
+    { encoding: "utf8", env },
   );
   if (status === 0) return {};
   const cause =

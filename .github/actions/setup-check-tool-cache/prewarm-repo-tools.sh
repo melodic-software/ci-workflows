@@ -4,23 +4,8 @@ shopt -s inherit_errexit
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 actions_root="$(cd -- "$action_dir/.." && pwd)"
-repo_root="$(cd -- "$actions_root/../.." && pwd)"
 cache_root="${RUNNER_TEMP:?}/ci-workflows-release-cache"
 mkdir -p -- "$cache_root"
-
-if [[ -f "$repo_root/package-lock.json" ]]; then
-  current_lock_hash="$(sha256sum "$repo_root/package-lock.json" | awk '{print $1}')"
-  if [[ -d "$cache_root/automation-core-deps" ]]; then
-    for entry in "$cache_root/automation-core-deps"/*; do
-      [[ -e "$entry" ]] || continue
-      if [[ "$(basename -- "$entry")" != "$current_lock_hash" ]]; then
-        rm -rf -- "$entry"
-      fi
-    done
-  fi
-fi
-
-bash "$actions_root/run-automation-core/ensure-runtime-deps.sh" >/dev/null || true
 
 read_default() {
   local file="$1" input="$2"
@@ -31,6 +16,29 @@ read_env_field() {
   local file="$1" key="$2"
   awk -v k="$key:" '$1 == k { print $2; exit }' "$file"
 }
+
+if [[ "${PREWARM_PRINT_PINS:-}" == "true" ]]; then
+  lychee_yml="$actions_root/install-lychee/action.yml"
+  printf 'lychee.version=%s\n' "$(read_default "$lychee_yml" version)"
+  printf 'lychee.sha256=%s\n' "$(read_default "$lychee_yml" sha256)"
+  printf 'lychee.sha256_arm64=%s\n' "$(read_env_field "$lychee_yml" SHA256_ARM64)"
+  shfmt_yml="$actions_root/shfmt/action.yml"
+  printf 'shfmt.version=%s\n' "$(read_default "$shfmt_yml" version)"
+  printf 'shfmt.sha256=%s\n' "$(read_default "$shfmt_yml" sha256)"
+  printf 'shfmt.sha256_arm64=%s\n' "$(read_env_field "$shfmt_yml" SHA256_ARM64)"
+  exit 0
+fi
+
+complete="true"
+record_failure() {
+  local tool="$1"
+  echo "::warning::setup-check-tool-cache: pre-warm failed for ${tool}; skipping exact-key cache save so a subsequent run retries." >&2
+  complete="false"
+}
+
+if ! bash "$actions_root/run-automation-core/ensure-runtime-deps.sh" >/dev/null; then
+  record_failure "automation-core-npm-cache"
+fi
 
 prewarm_archive() {
   local name="$1" url="$2" sha="$3" url_arm64="$4" sha_arm64="$5" member="$6" member_arm64="$7" strip="$8"
@@ -45,7 +53,7 @@ prewarm_archive() {
   URL="$url" SHA256="$sha" URL_ARM64="$url_arm64" SHA256_ARM64="$sha_arm64" \
     BIN="$name" ARCHIVE_MEMBER="$member" ARCHIVE_MEMBER_ARM64="$member_arm64" \
     STRIP_COMPONENTS="$strip" ASSET_CACHE_DIR="$target_dir" \
-    bash "$actions_root/_shared/install-release.sh" >/dev/null 2>&1 || true
+    bash "$actions_root/_shared/install-release.sh" >/dev/null
 }
 
 lychee_yml="$actions_root/install-lychee/action.yml"
@@ -61,7 +69,9 @@ prewarm_archive \
   "lychee-x86_64-unknown-linux-gnu/lychee" \
   "lychee-aarch64-unknown-linux-gnu/lychee" \
   "1" &
+lychee_pid=$!
 
+shfmt_pid=""
 shfmt_yml="$actions_root/shfmt/action.yml"
 if [[ -f "$shfmt_yml" ]]; then
   shfmt_ver="$(read_default "$shfmt_yml" version)"
@@ -74,6 +84,16 @@ if [[ -f "$shfmt_yml" ]]; then
     "https://github.com/mvdan/sh/releases/download/v${shfmt_ver}/shfmt_v${shfmt_ver}_linux_arm64" \
     "$shfmt_sha_arm" \
     "" "" "0" &
+  shfmt_pid=$!
 fi
 
-wait || true
+if ! wait "$lychee_pid"; then
+  record_failure "lychee"
+fi
+if [[ -n "$shfmt_pid" ]] && ! wait "$shfmt_pid"; then
+  record_failure "shfmt"
+fi
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  printf 'complete=%s\n' "$complete" >>"$GITHUB_OUTPUT"
+fi

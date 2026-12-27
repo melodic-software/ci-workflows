@@ -311,7 +311,8 @@ test("resolveUnblockPrNumber resolves PR number from display_title when pull_req
 
 test("resolveUnblockPrNumber returns none for held or session-owned PRs on workflow_run", async () => {
   const { resolveUnblockPrNumber } = await loadOps();
-  for (const label of ["session-owned", "needs-human", "needs-owner-decision", "do-not-merge"]) {
+  const { MERGE_HOLD_LABELS } = await import("#automation-core/types");
+  for (const label of [...MERGE_HOLD_LABELS, "do-not-unblock", "no-auto-unblock"]) {
     const core = makeCore();
     const res = await resolveUnblockPrNumber({
       github: {

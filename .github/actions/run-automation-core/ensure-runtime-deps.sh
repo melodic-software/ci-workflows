@@ -6,7 +6,7 @@ action_root="${AUTOMATION_CORE_ACTION_ROOT:-$(cd "${action_dir}/../../.." && pwd
 
 lock_file="${action_root}/package-lock.json"
 root_pkg="${action_root}/package.json"
-cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/ci-workflows-release-cache/automation-core-deps}"
+cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automation-core-deps}"
 cache_dir=""
 
 if [[ -f "$lock_file" ]]; then
@@ -121,7 +121,11 @@ chmod 600 "$empty_npmrc"
   export npm_config_userconfig="$empty_npmrc"
   export NPM_CONFIG_IGNORE_SCRIPTS="true"
   export npm_config_ignore_scripts="true"
-  npm ci --prefix "$staging_dir" --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null
+  if [[ -n "${RUNNER_TEMP:-}" ]]; then
+    export npm_config_cache="${RUNNER_TEMP%/}/ci-workflows-release-cache/npm-cache"
+    mkdir -p -- "$npm_config_cache"
+  fi
+  npm ci --prefix "$staging_dir" --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund >/dev/null
 )
 
 if ! node -e 'import("node:module").then((m) => m.createRequire(process.argv[1]).resolve("ajv/dist/2020.js"))' \

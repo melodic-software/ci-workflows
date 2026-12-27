@@ -39,7 +39,7 @@ test("npm installs the component without running its scripts, and retries a fail
     const directory = path.join(standardsRoot, "components", "some-policy");
     assert.equal(
       fs.readFileSync(callsFile, "utf8"),
-      `ci --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
+      `ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000 --prefix ${directory}\n`,
     );
   });
 });

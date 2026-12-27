@@ -168,7 +168,10 @@ test("a step that cannot start, cannot fail or runs no test reaches nothing", ()
   fs.writeFileSync(path.join(rootDir, file), "");
   const isReachedBy = (step) => unreachedTests([file], { rootDir, steps: [step] }).length === 0;
   const run = `node --test ${file}`;
-  const laneCondition = workflowSteps.find((step) => step.run === "npm run test:shell").if;
+  const laneCondition = workflowSteps.find(
+    (step) => step.run === "bash .github/actions/_shared/shell-files.test.sh",
+  )?.if;
+  assert.ok(laneCondition, "expected selector-contract lane condition on contract step");
 
   for (const step of [
     { run },

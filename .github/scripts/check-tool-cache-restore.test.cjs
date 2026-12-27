@@ -35,6 +35,7 @@ function runs(stepName, context) {
     )
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
     .replace(/inputs\.cache-hit/gu, JSON.stringify(context.cacheHit ?? "false"))
+    .replace(/steps\.prewarm\.outputs\.complete/gu, JSON.stringify(context.prewarmComplete ?? ""))
     .replace(
       "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))",
       String(["pull_request", "merge_group", "schedule"].includes(context.event)),
@@ -53,11 +54,14 @@ function runs(stepName, context) {
 }
 
 const RESTORE = "Restore shared check tool cache";
+const PREWARM = "Pre-warm repo-code tool cache on default-branch cache miss";
 const SAVE = "Save shared check tool cache";
 const restore = (event, ref, defaultBranch = "main") =>
   runs(RESTORE, { mode: "restore", event, ref, defaultBranch });
-const save = (event, ref, defaultBranch = "main") =>
-  runs(SAVE, { mode: "save", event, ref, defaultBranch });
+const prewarm = (event, ref, defaultBranch = "main", extra = {}) =>
+  runs(PREWARM, { mode: "save", event, ref, defaultBranch, ...extra });
+const save = (event, ref, defaultBranch = "main", extra = {}) =>
+  runs(SAVE, { mode: "save", event, ref, defaultBranch, ...extra });
 
 test("the shared tool cache is restored on pull_request, merge_group, default branch, or schedule", () => {
   assert.equal(restore("push", "refs/heads/main"), true);
@@ -99,6 +103,61 @@ test("the shared tool cache is saved only on the default branch or a schedule", 
   assert.equal(save("pull_request_review", "refs/heads/main"), false);
   assert.equal(save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), false);
   assert.equal(save("workflow_dispatch", "refs/heads/feature"), false);
+  assert.equal(save("push", "refs/heads/main", "main", { prewarmComplete: "false" }), false);
+  assert.equal(save("push", "refs/heads/main", "main", { prewarmComplete: "true" }), true);
+});
+
+test("pre-warm runs only in save mode on default-branch or schedule cache miss and parses exact action pins", () => {
+  assert.equal(prewarm("push", "refs/heads/main"), true);
+  assert.equal(prewarm("schedule", "refs/heads/main"), true);
+  assert.equal(prewarm("pull_request", "refs/pull/7/merge"), false);
+  assert.equal(prewarm("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"), false);
+  assert.equal(prewarm("push", "refs/heads/main", "main", { cacheHit: "true" }), false);
+  assert.equal(
+    runs(PREWARM, {
+      mode: "restore",
+      event: "push",
+      ref: "refs/heads/main",
+      defaultBranch: "main",
+    }),
+    false,
+  );
+
+  const prewarmSh = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "setup-check-tool-cache",
+    "prewarm-repo-tools.sh",
+  );
+  const res = spawnSync("bash", [prewarmSh], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      RUNNER_TEMP: makeTemporaryDirectory("prewarm-pins-"),
+      PREWARM_PRINT_PINS: "true",
+    },
+  });
+  assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+  const parsed = Object.fromEntries(
+    res.stdout
+      .trim()
+      .split("\n")
+      .map((line) => line.split("=")),
+  );
+  const lychee = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "actions", "install-lychee", "action.yml"),
+      "utf8",
+    ),
+  );
+  const shfmt = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"), "utf8"),
+  );
+  assert.equal(parsed["lychee.version"], String(lychee.inputs.version.default));
+  assert.equal(parsed["lychee.sha256"], String(lychee.inputs.sha256.default));
+  assert.equal(parsed["shfmt.version"], String(shfmt.inputs.version.default));
+  assert.equal(parsed["shfmt.sha256"], String(shfmt.inputs.sha256.default));
 });
 
 test("an exact cache hit is not saved again", () => {
