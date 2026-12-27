@@ -250,6 +250,51 @@ test("a line break in the config cannot start a log line", () => {
   assert.doesNotMatch(log, /^::error::/mu);
 });
 
+const LOADER = "packages/automation-core/src/shared/configuration/index.ts";
+const rulesThatKnow = (...keys) => `
+  const known = ${JSON.stringify(["schemaVersion", ...keys])};
+  export function parseAutomationConfig({ jsonText }) {
+    const rejections = Object.keys(JSON.parse(jsonText))
+      .filter((key) => !known.includes(key))
+      .map((path) => ({ path, message: "Unknown top-level key" }));
+    return { ok: rejections.length === 0, rejections };
+  }`;
+
+test("a setting that the lanes know and the running token broker does not fails by name", () => {
+  const settings = {
+    "automation.json": JSON.stringify({ schemaVersion: 1, setup: { installPlaywright: true } }),
+  };
+  const { passed: lanesLoadIt, log: lanesLog } = loadAsLanesDo(settings);
+  assert.ok(lanesLoadIt, lanesLog);
+
+  const loadAsBrokerDoes = (rules) =>
+    runInRepository(
+      { ...settings, [LOADER]: rules },
+      process.execPath,
+      [path.join(ACTION_DIRECTORY, "load-config-as-token-broker.mjs")],
+      { RULES_DIRECTORY: "." },
+    );
+  const older = loadAsBrokerDoes(rulesThatKnow());
+  assert.equal(older.passed, false);
+  assert.equal(older.log, "automation.json: setup: Unknown top-level key\n");
+  const updated = loadAsBrokerDoes(rulesThatKnow("setup"));
+  assert.ok(updated.passed, updated.log);
+});
+
+test("the report says to wait for the token broker when only it refuses the config", () => {
+  const { status, stdout } = spawnSync("bash", [path.join(ACTION_DIRECTORY, "report.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      AUTOMATION_CONFIG: "success",
+      AUTOMATION_CONFIG_LOAD: "success",
+      AUTOMATION_CONFIG_BROKER: "failure",
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(stdout, /^::error [^\n]*token broker[^\n]* Fix: merge the setting after [^\n]*\n$/u);
+});
+
 test("the validator, which prints refused values, starts only after the loader accepts the file", () => {
   const ids = action.runs.steps.map(({ id }) => id);
   assert.ok(ids.indexOf("automation_config_load") < ids.indexOf("schemas"));
@@ -363,7 +408,7 @@ test("each file kind has its own outcome and none can stop the others", () => {
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
     [
-      `\${{ steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}`,
+      `\${{ steps.automation_config_broker.outcome == 'failure' && 'failure' || steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}`,
       `\${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}`,
       `\${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}`,
       `\${{ steps.review_prompts.outcome }}`,
