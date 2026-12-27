@@ -5,7 +5,11 @@ export {
   DEFAULT_TRUST_ROOT_PATHS,
   evaluateBlastRadius,
 } from "./blast-radius.ts";
-export { evaluateChangeDirection, isPolicyControlOrIacPath } from "./change-direction.ts";
+export {
+  evaluateChangeDirection,
+  isPolicyControlOrIacPath,
+  isWorkflowOrActionPath,
+} from "./change-direction.ts";
 export { parseUnifiedDiffHunks, parseUnifiedDiffHunksStrict } from "./diff-hunks.ts";
 export {
   type BuildRiskDigestInput,
@@ -42,6 +46,8 @@ export type {
   OwnerReleaseReviewInput,
   OwnerReleaseVerification,
   OwnerReleaseVerificationInput,
+  RepositoryTrustFacts,
   RiskDigestPayload,
   RiskPolicyTier,
+  WorkflowDocuments,
 } from "./types.ts";

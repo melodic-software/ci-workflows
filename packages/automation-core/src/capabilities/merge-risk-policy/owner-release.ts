@@ -11,6 +11,7 @@ export const MIN_OWNER_RELEASE_SHA_PREFIX_LEN = 7;
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 const OWNER_RELEASE_MARKER_RE = /^<!--\s*owner-risk-release\s+sha=([0-9a-f]{40})\s*-->$/iu;
+const LEADING_BLANK_LINES_RE = /^\s*\n/u;
 
 function normalizeLogin(raw: string | undefined): string {
   return (raw ?? "").trim().toLowerCase();
@@ -62,7 +63,7 @@ export function parseOwnerReleaseCommand(
   readonly source: "owner-release-command" | "owner-release-marker";
   readonly shaToken: string;
 } | null {
-  const trimmedBody = body.trim();
+  const trimmedBody = body.trimEnd().replace(LEADING_BLANK_LINES_RE, "");
   if (trimmedBody === "") return null;
 
   const trimmedCommand = commandPrefix.trim();
@@ -71,7 +72,8 @@ export function parseOwnerReleaseCommand(
       `^${escapeRegExp(trimmedCommand)}\\s+([0-9a-f]{${MIN_OWNER_RELEASE_SHA_PREFIX_LEN},40})$`,
       "iu",
     );
-    const cmdMatch = commandRe.exec(trimmedBody);
+    const [firstLine = ""] = trimmedBody.split(/\r?\n/u, 1);
+    const cmdMatch = commandRe.exec(firstLine.trimEnd());
     if (cmdMatch?.[1]) {
       return Object.freeze({
         source: "owner-release-command",

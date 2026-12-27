@@ -3,6 +3,8 @@ import type { DiffHunkSample } from "./types.ts";
 interface MutableHunkEntry {
   readonly addedLines: string[];
   readonly removedLines: string[];
+  readonly addedLineNumbers: number[];
+  readonly removedLineNumbers: number[];
   readonly removedIfBlockLines: string[];
   readonly addedIfBlockLines: string[];
 }
@@ -83,6 +85,8 @@ function resolveEntryForFile(
   const created: MutableHunkEntry = {
     addedLines: [],
     removedLines: [],
+    addedLineNumbers: [],
+    removedLineNumbers: [],
     removedIfBlockLines: [],
     addedIfBlockLines: [],
   };
@@ -96,6 +100,8 @@ interface ParserState {
   currentEntry: MutableHunkEntry | undefined;
   remainingOld: number;
   remainingNew: number;
+  oldLine: number;
+  newLine: number;
   activeIfIndent: number | null;
 }
 
@@ -129,12 +135,12 @@ function trackMultilineIfLine(
   }
 }
 
-function parseHunkCounts(line: string): { oldCount: number; newCount: number } | null {
+function parseHunkHeader(line: string) {
   const match = HUNK_HEADER_RE.exec(line);
   if (!match) return null;
   const oldCount = match[2] === undefined ? 1 : Number.parseInt(match[2], 10);
   const newCount = match[4] === undefined ? 1 : Number.parseInt(match[4], 10);
-  return { oldCount, newCount };
+  return { oldCount, newCount, oldLine: Number(match[1]), newLine: Number(match[3]) };
 }
 
 function consumeHunkLine(state: ParserState, line: string): string | null {
@@ -142,17 +148,23 @@ function consumeHunkLine(state: ParserState, line: string): string | null {
   if (line.startsWith("+")) {
     const content = line.slice(1);
     state.currentEntry?.addedLines.push(content);
+    state.currentEntry?.addedLineNumbers.push(state.newLine);
     trackMultilineIfLine(state, "add", content);
     state.remainingNew -= 1;
+    state.newLine += 1;
   } else if (line.startsWith("-")) {
     const content = line.slice(1);
     state.currentEntry?.removedLines.push(content);
+    state.currentEntry?.removedLineNumbers.push(state.oldLine);
     trackMultilineIfLine(state, "remove", content);
     state.remainingOld -= 1;
+    state.oldLine += 1;
   } else if (line.startsWith(" ")) {
     trackMultilineIfLine(state, "context", line.slice(1));
     state.remainingOld -= 1;
+    state.oldLine += 1;
     state.remainingNew -= 1;
+    state.newLine += 1;
   } else {
     return "unexpected line inside unified diff hunk";
   }
@@ -204,12 +216,14 @@ function processDiffLine(
     return null;
   }
   if (line.startsWith("@@ ")) {
-    const counts = parseHunkCounts(line);
+    const counts = parseHunkHeader(line);
     if (!counts || !state.currentEntry) {
       return "malformed or unassociated unified diff hunk header";
     }
     state.remainingOld = counts.oldCount;
     state.remainingNew = counts.newCount;
+    state.oldLine = counts.oldLine;
+    state.newLine = counts.newLine;
     state.activeIfIndent = null;
     state.phase = counts.oldCount === 0 && counts.newCount === 0 ? "preamble" : "in-hunk";
     return null;
@@ -228,6 +242,8 @@ export function parseUnifiedDiffHunksStrict(diffText: string): ParseUnifiedDiffH
     currentEntry: undefined,
     remainingOld: 0,
     remainingNew: 0,
+    oldLine: 0,
+    newLine: 0,
     activeIfIndent: null,
   };
   const lines = diffText.split(/\r?\n/u);
@@ -252,6 +268,8 @@ export function parseUnifiedDiffHunksStrict(diffText: string): ParseUnifiedDiffH
           filename,
           addedLines: Object.freeze(data.addedLines),
           removedLines: Object.freeze(data.removedLines),
+          addedLineNumbers: Object.freeze(data.addedLineNumbers),
+          removedLineNumbers: Object.freeze(data.removedLineNumbers),
           ...(data.removedIfBlockLines.length > 0
             ? { removedIfBlockLines: Object.freeze(data.removedIfBlockLines) }
             : {}),

@@ -161,6 +161,10 @@ test("evaluateChangeDirection distinguishes weakening/widening from hardening, c
         filename: ".github/workflows/maintenance-run-review-evals.yml",
         removedLines: ["    - cron: '0 6 * * 1'"],
         addedLines: ["    - cron: '0 6 1 * *'"],
+        documents: {
+          base: { on: { schedule: [{ cron: "0 6 * * 1" }] } },
+          head: { on: { schedule: [{ cron: "0 6 1 * *" }] } },
+        },
       },
     ],
   });
@@ -785,4 +789,27 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
     files: [{ filename: "src/lanes-token-broker/package.json" }],
   });
   assert.equal(dependabotTrustRoot.tier, "hold-critical");
+});
+
+test("the release command counts on the first line, with an explanation only below it", () => {
+  const command = `/release-hold ${HEAD_SHA}`;
+  const accepted = [
+    command,
+    `${command}\n\nAll checks passed.`,
+    `${command} \r\nAll checks passed.`,
+    `\r\n  \n${command}`,
+  ];
+  for (const body of accepted) {
+    assert.equal(parseOwnerReleaseCommand(body)?.shaToken, HEAD_SHA, body);
+  }
+  const refused = [
+    `Do not post this:\n${command}`,
+    `> ${command}`,
+    `${command} is wrong`,
+    `    ${command}`,
+    `\n    ${command}\n\nThis is how a release looks.`,
+  ];
+  for (const body of refused) {
+    assert.equal(parseOwnerReleaseCommand(body), null, body);
+  }
 });

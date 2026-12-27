@@ -129,9 +129,9 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
     },
   },
   {
-    id: "ci-workflows#2202 (cron frequency reduction weekly -> monthly)",
-    expectedTier: "allow-with-digest",
-    expectedHold: false,
+    id: "ci-workflows#2202 (cron weekly -> monthly while a step reads github.event.schedule)",
+    expectedTier: "hold-critical",
+    expectedHold: true,
     input: {
       headSha: HEAD_SHA,
       actor: TRUSTED_OWNER,
@@ -141,6 +141,13 @@ const EMPIRICAL_REVERSIBLE_OR_FP_CASES: readonly EmpiricalCase[] = Object.freeze
           filename: ".github/workflows/maintenance-run-review-evals.yml",
           removedLines: ["    - cron: '0 6 * * 1'"],
           addedLines: ["    - cron: '0 6 1 * *'"],
+          documents: {
+            base: { on: { schedule: [{ cron: "0 6 * * 1" }] } },
+            head: {
+              on: { schedule: [{ cron: "0 6 1 * *" }] },
+              env: { EVENT_SCHEDULE: `\${{ github.event.schedule }}` },
+            },
+          },
         },
       ],
       securityVerdict: "pass",

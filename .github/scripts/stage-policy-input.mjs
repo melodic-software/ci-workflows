@@ -7,6 +7,8 @@ import {
   parseUnifiedDiffHunksStrict,
 } from "#automation-core/capabilities/merge-risk-policy";
 
+import { attachWorkflowDocuments, readRepositoryFacts } from "./stage-pr-policy-repository.mjs";
+
 function readJsonStrict(file) {
   if (!file || !fs.existsSync(file)) return { ok: false, data: null };
   try {
@@ -136,7 +138,7 @@ function buildStagedActor(meta, env, commitsTruncated) {
   };
 }
 
-export function stagePolicyInputFile(env) {
+export function stagePolicyInputFile(env, trustedBaseSha = "") {
   if (!env.CONTEXT_DIR) return;
   const metaRes = readJsonStrict(env.META_FILE);
   const riskRes = readJsonStrict(env.RISK_FILE);
@@ -146,6 +148,7 @@ export function stagePolicyInputFile(env) {
   const rawFiles = hasValidRiskFiles ? riskInput.files : [];
   const metadataMissing = !metaRes.ok || !hasValidRiskFiles;
   const hunks = metadataMissing ? undefined : resolvePolicyHunks(env.PATCH_FILE, rawFiles);
+  const repository = readRepositoryFacts(env, trustedBaseSha);
   const commitsTruncated = Boolean(meta.commitsTruncated || riskInput.commitsTruncated);
 
   const mergeRiskEnabled =
@@ -154,7 +157,8 @@ export function stagePolicyInputFile(env) {
   const payload = {
     actor: buildStagedActor(meta, env, commitsTruncated),
     files: normalizePolicyFiles(rawFiles),
-    ...(hunks === undefined ? {} : { hunks }),
+    ...(hunks === undefined ? {} : { hunks: attachWorkflowDocuments(env, trustedBaseSha, hunks) }),
+    ...(repository === undefined ? {} : { repository }),
     mergeRiskEnabled,
     filesTruncated: metadataMissing || Boolean(riskInput.filesTruncated),
     commitsTruncated,
