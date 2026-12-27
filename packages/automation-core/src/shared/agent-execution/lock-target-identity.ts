@@ -157,32 +157,48 @@ export function isPathUnderTampered(entry: string, tamperedPaths: readonly strin
   return real !== undefined && matchesTamperedPath(real, tamperedPaths);
 }
 
+function makeRealTreeWritableNoFollow(root: string): void {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(root);
+  } catch {
+    return;
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return;
+  if ((stat.mode & 0o700) !== 0o700) {
+    fs.chmodSync(root, stat.mode | 0o700);
+  }
+  for (const name of fs.readdirSync(root)) {
+    makeRealTreeWritableNoFollow(path.join(root, name));
+  }
+}
+
+function ensureDirWritable(dir: string): void {
+  const stat = fs.lstatSync(dir);
+  if (!stat.isSymbolicLink() && stat.isDirectory() && (stat.mode & 0o700) !== 0o700) {
+    fs.chmodSync(dir, stat.mode | 0o700);
+  }
+}
+
 function unlinkOrRemoveNoFollow(resolved: string, tamperedPaths: readonly string[]): boolean {
   let stat: fs.Stats;
   try {
     stat = fs.lstatSync(resolved);
   } catch (error) {
-    return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+  const parent = path.dirname(resolved);
+  if (isPathUnderTampered(parent, tamperedPaths)) {
+    ensureDirWritable(parent);
   }
   if (stat.isDirectory()) {
+    makeRealTreeWritableNoFollow(resolved);
     fs.rmSync(resolved, { recursive: true, force: true });
     return true;
   }
-  try {
-    fs.unlinkSync(resolved);
-    return true;
-  } catch (error) {
-    const parent = path.dirname(resolved);
-    if (
-      (error as NodeJS.ErrnoException | undefined)?.code === "EACCES" &&
-      isPathUnderTampered(parent, tamperedPaths)
-    ) {
-      fs.chmodSync(parent, 0o700);
-      fs.unlinkSync(resolved);
-      return true;
-    }
-    return false;
-  }
+  fs.unlinkSync(resolved);
+  return true;
 }
 
 function writeSnapshotNoFollow(resolved: string, content: Buffer): void {
@@ -196,44 +212,129 @@ function writeSnapshotNoFollow(resolved: string, content: Buffer): void {
   }
 }
 
+function unlinkTamperedSymlink(ancestor: string, tamperedPaths: readonly string[]): void {
+  const parent = path.dirname(ancestor);
+  if (isPathUnderTampered(parent, tamperedPaths)) {
+    ensureDirWritable(parent);
+  }
+  fs.unlinkSync(ancestor);
+}
+
+function inspectTamperedAncestor(
+  ancestor: string,
+  tamperedPaths: readonly string[],
+): "continue" | "unlinked-symlink" | "missing" {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(ancestor);
+  } catch {
+    return "missing";
+  }
+  if (stat.isSymbolicLink()) {
+    if (!isPathUnderTampered(ancestor, tamperedPaths)) return "continue";
+    unlinkTamperedSymlink(ancestor, tamperedPaths);
+    return "unlinked-symlink";
+  }
+  if (!stat.isDirectory()) return "missing";
+  if (isPathUnderTampered(ancestor, tamperedPaths) && (stat.mode & 0o700) !== 0o700) {
+    fs.chmodSync(ancestor, stat.mode | 0o700);
+  }
+  return "continue";
+}
+
 function neutralizeTamperedAncestor(
   ancestorsTopDown: readonly string[],
   tamperedPaths: readonly string[],
 ): "unlinked-symlink" | "missing" | "safe-dirs" {
   for (const ancestor of ancestorsTopDown) {
-    let stat: fs.Stats;
-    try {
-      stat = fs.lstatSync(ancestor);
-    } catch {
-      return "missing";
-    }
-    if (stat.isSymbolicLink()) {
-      if (isPathUnderTampered(ancestor, tamperedPaths)) {
-        fs.unlinkSync(ancestor);
-        return "unlinked-symlink";
-      }
-      continue;
-    }
-    if (!stat.isDirectory()) {
-      return "missing";
-    }
+    const step = inspectTamperedAncestor(ancestor, tamperedPaths);
+    if (step !== "continue") return step;
   }
   return "safe-dirs";
 }
 
-export function neutralizeTamperedFileCommands(
-  snapshots: readonly { readonly file: string; readonly content: Buffer }[],
+function removeTopmostTamperedAncestor(resolved: string, tamperedPaths: readonly string[]): void {
+  const topDown = collectPathAndAncestors(resolved).slice().reverse();
+  const topmost = topDown.find((entry) => isPathUnderTampered(entry, tamperedPaths));
+  if (topmost === undefined || topmost === path.sep) return;
+  unlinkOrRemoveNoFollow(topmost, tamperedPaths);
+}
+
+function isFileCommandNeutralized(resolved: string, content: Buffer): boolean {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(resolved);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+  if (!stat.isFile() || content.length === 0) return false;
+  return fs.readFileSync(resolved).equals(content);
+}
+
+function isEntryAbsent(resolved: string): boolean {
+  try {
+    fs.lstatSync(resolved);
+    return false;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+}
+
+function neutralizeSingleFileCommand(
+  resolved: string,
+  content: Buffer,
   tamperedPaths: readonly string[],
-): void {
-  for (const { file, content } of snapshots) {
-    if (!isPathUnderTampered(file, tamperedPaths)) continue;
-    try {
-      const resolved = path.resolve(file);
-      const ancestorsTopDown = collectPathAndAncestors(path.dirname(resolved)).slice().reverse();
-      if (neutralizeTamperedAncestor(ancestorsTopDown, tamperedPaths) !== "safe-dirs") continue;
+): boolean {
+  try {
+    const ancestorsTopDown = collectPathAndAncestors(path.dirname(resolved)).slice().reverse();
+    if (neutralizeTamperedAncestor(ancestorsTopDown, tamperedPaths) === "safe-dirs") {
       if (unlinkOrRemoveNoFollow(resolved, tamperedPaths) && content.length > 0) {
         writeSnapshotNoFollow(resolved, content);
       }
-    } catch {}
+    }
+  } catch {}
+  if (isFileCommandNeutralized(resolved, content)) return true;
+  try {
+    removeTopmostTamperedAncestor(resolved, tamperedPaths);
+  } catch {}
+  return isFileCommandNeutralized(resolved, content);
+}
+
+function neutralizeSingleDirectory(resolved: string, tamperedPaths: readonly string[]): boolean {
+  try {
+    const ancestorsTopDown = collectPathAndAncestors(path.dirname(resolved)).slice().reverse();
+    if (neutralizeTamperedAncestor(ancestorsTopDown, tamperedPaths) === "safe-dirs") {
+      unlinkOrRemoveNoFollow(resolved, tamperedPaths);
+    }
+  } catch {}
+  if (isEntryAbsent(resolved)) return true;
+  try {
+    removeTopmostTamperedAncestor(resolved, tamperedPaths);
+  } catch {}
+  return isEntryAbsent(resolved);
+}
+
+export function neutralizeTamperedArtifacts(params: {
+  readonly snapshots: readonly { readonly file: string; readonly content: Buffer }[];
+  readonly actionsDir?: string | undefined;
+  readonly tamperedPaths: readonly string[];
+}): readonly string[] {
+  const unneutralized: string[] = [];
+  for (const { file, content } of params.snapshots) {
+    if (!isPathUnderTampered(file, params.tamperedPaths)) continue;
+    if (!neutralizeSingleFileCommand(path.resolve(file), content, params.tamperedPaths)) {
+      unneutralized.push(file);
+    }
   }
+  if (
+    params.actionsDir !== undefined &&
+    isPathUnderTampered(params.actionsDir, params.tamperedPaths)
+  ) {
+    if (!neutralizeSingleDirectory(path.resolve(params.actionsDir), params.tamperedPaths)) {
+      unneutralized.push(params.actionsDir);
+    }
+  }
+  return unneutralized;
 }

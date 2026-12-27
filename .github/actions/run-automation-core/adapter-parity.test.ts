@@ -10,6 +10,7 @@ import { SecurityGuardError } from "#automation-core/types";
 import { executeCommandAsync } from "./cli.ts";
 import {
   parseAllowedEffects,
+  parseExtraEnv,
   parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
@@ -509,6 +510,39 @@ test("parsePositiveInteger validates digits strictly and throws SecurityGuardErr
   const tmp = makeTemporaryDirectory("adapter-posint-env-");
   const promptPath = path.join(tmp, "prompt.md");
   fs.writeFileSync(promptPath, "Check numeric guard.\n", "utf8");
+
+  await withEnv(
+    {
+      AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+      AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+      AUTOMATION_INVOKE_MAX_TURNS: "invalid",
+      AUTOMATION_INVOKE_TIMEOUT_MINUTES: "not-a-number",
+      AUTOMATION_INVOKE_MAX_OUTPUT_BYTES: undefined,
+    },
+    async () => {
+      const parsed = readInvokePayload({
+        command: "invoke-agent-adapter",
+        workspaceDir: tmp,
+        bundledRoot: tmp,
+        configPath: "automation.json",
+        stage: "exploration",
+        promptFile: "",
+        jsonSchemaFile: "",
+        allowWorkspaceOverride: true,
+        payloadFile: "",
+      });
+      assert.equal(parsed.maxTurns, 25);
+      assert.equal(parsed.timeoutMs, 45 * 60_000);
+    },
+  );
+
+  for (const invalidExtra of ["{not-json", "[]", "123", '{"A":1}', 42]) {
+    assert.throws(
+      () => parseExtraEnv(invalidExtra),
+      (error: unknown) => error instanceof SecurityGuardError && error.code === "INVALID_EXTRA_ENV",
+      JSON.stringify(invalidExtra),
+    );
+  }
 
   for (const badValue of ["256MB", "16e6"]) {
     await withEnv(

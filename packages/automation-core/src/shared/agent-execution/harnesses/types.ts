@@ -1,6 +1,7 @@
 import type {
   AgentInvocation,
   AllowedEffect,
+  AuthMode,
   DiscloseLimitsConfig,
   HarnessId,
   McpServerConfig,
@@ -41,6 +42,7 @@ export interface PreparedHarnessInvocation {
 
 export interface HarnessManagedSettingsCheckInput {
   readonly managedSettingsPath?: string | undefined;
+  readonly authMode?: AuthMode | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly io?: Readonly<Record<string, unknown>> | undefined;
 }

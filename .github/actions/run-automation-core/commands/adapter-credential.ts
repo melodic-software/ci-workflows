@@ -35,13 +35,11 @@ const withActiveKeys = (env: Env): Env =>
 function deriveRoleSecretName(params: {
   readonly providerId: string;
   readonly role?: unknown;
-  readonly kind: string;
   readonly authMode: AuthMode | undefined;
 }): string | undefined {
   if (params.providerId !== "anthropic") return undefined;
   const role = readTrimmedString(params.role);
   if (role === "" || !ROLE_NAME_PATTERN.test(role)) return undefined;
-  if (params.kind === "fallback") return "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
   const prefix = role.toUpperCase().replaceAll("-", "_");
   return params.authMode === "metered-api-key"
     ? `${prefix}_CLAUDE_API_KEY`
@@ -118,12 +116,6 @@ function resolveAdapterCredentialSelection(params: {
   });
   const explicitEnv = readTrimmedString(params.explicitEnvVar);
   const explicitSecret = readTrimmedString(params.explicitSecretName);
-  const roleSecret = deriveRoleSecretName({
-    providerId: meta.id,
-    role: params.role,
-    kind,
-    authMode,
-  });
 
   if (kind === "fallback") {
     const sourceEnv = explicitEnv || "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
@@ -137,6 +129,12 @@ function resolveAdapterCredentialSelection(params: {
       envMapping: { [binding.envVar]: secretName },
     };
   }
+
+  const roleSecret = deriveRoleSecretName({
+    providerId: meta.id,
+    role: params.role,
+    authMode,
+  });
 
   const targetEnv = explicitEnv || binding.envVar;
   const { directValue, resolvedValue, secretName } = resolvePrimaryCredentialValue({
@@ -177,13 +175,11 @@ function lacksOnlyItsApiKey(params: {
   const roleApiKey = deriveRoleSecretName({
     providerId: params.providerId,
     role: params.role,
-    kind: "api-key",
     authMode: "metered-api-key",
   });
   const roleSubToken = deriveRoleSecretName({
     providerId: params.providerId,
     role: params.role,
-    kind: "subscription",
     authMode: "oauth-secret",
   });
   const hasSubToken =

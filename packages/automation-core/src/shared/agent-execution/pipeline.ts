@@ -324,6 +324,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
         verifyDriverHostIsolation({
           driver,
           sandboxMode: input.invocation.sandbox.mode,
+          authMode: input.invocation.credential.authMode,
           baseEnv: input.baseEnv,
           managedSettingsPath: input.managedSettingsPath,
           probes: input.isolationProbes,

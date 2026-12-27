@@ -1,6 +1,6 @@
 import fs from "node:fs";
 
-import { SecurityGuardError } from "#shared/kernel/index.ts";
+import { type AuthMode, SecurityGuardError } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH = "/etc/claude-code/managed-settings.json";
 export const PINNED_ANTHROPIC_BASE_URL = "https://api.anthropic.com";
@@ -13,6 +13,7 @@ export interface ManagedSettingsIo {
     | undefined;
   readonly read?: ((fd: number, encoding: BufferEncoding) => string) | undefined;
   readonly close?: ((fd: number) => void) | undefined;
+  readonly authMode?: AuthMode | undefined;
   readonly loopbackBaseUrl?: string | undefined;
 }
 
@@ -126,6 +127,12 @@ export function verifyClaudeManagedSettings(
   const { baseUrl, problem } = resolveExpectedAnthropicBaseUrl(io.loopbackBaseUrl);
   if (problem !== undefined || baseUrl === undefined) {
     throw new SecurityGuardError("MANAGED_SETTINGS_INVALID", problem ?? "invalid base URL");
+  }
+  if (baseUrl !== PINNED_ANTHROPIC_BASE_URL && io.authMode !== "metered-api-key") {
+    throw new SecurityGuardError(
+      "LOOPBACK_BASE_URL_FORBIDDEN_FOR_AUTH_MODE",
+      `loopback-base-url is allowed only with metered-api-key credentials, not ${io.authMode ?? "unspecified"}: an OAuth token may not be routed through a caller-run proxy`,
+    );
   }
   const open = io.open ?? ((file, flags) => fs.openSync(file, flags));
   const fstat = io.fstat ?? ((fd) => fs.fstatSync(fd));

@@ -27,6 +27,7 @@ import {
 } from "./managed-settings.ts";
 import {
   buildClaudeSettingsDocument,
+  containsPath,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
@@ -71,11 +72,6 @@ function assertRunnerTempReadBlocked(): void {
   );
 }
 
-function isInsideOrSamePath(parent: string, child: string): boolean {
-  const rel = path.relative(parent, child);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-}
-
 function resolveExternalPluginCandidates(
   workingDir: string,
   realWorkingDir: string,
@@ -85,13 +81,13 @@ function resolveExternalPluginCandidates(
   for (const dir of pluginDirs ?? []) {
     const candidate = path.resolve(workingDir, dir);
     const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
-    if (realCandidate !== realWorkingDir && isInsideOrSamePath(realCandidate, realWorkingDir)) {
+    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
       throw new SecurityGuardError(
         "PLUGIN_DIR_CONTAINS_WORKING_DIR",
         `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
       );
     }
-    if (!isInsideOrSamePath(realWorkingDir, realCandidate)) {
+    if (!containsPath(realWorkingDir, realCandidate)) {
       external.push(candidate);
     }
   }
@@ -223,6 +219,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
       ...io,
+      authMode: io.authMode ?? input.authMode,
       loopbackBaseUrl: io.loopbackBaseUrl ?? input.env?.LANE_LOOPBACK_BASE_URL ?? "",
     });
   },

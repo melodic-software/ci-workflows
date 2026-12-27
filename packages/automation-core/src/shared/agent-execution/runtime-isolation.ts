@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 
-import { SecurityGuardError } from "#shared/kernel/index.ts";
+import { type AuthMode, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { SyncCommandProbe } from "./file-command-lock.ts";
 import type { HarnessDriver } from "./harnesses/types.ts";
@@ -152,6 +152,7 @@ export interface IsolationProbeOverrides {
 export function verifyDriverHostIsolation(params: {
   readonly driver: HarnessDriver;
   readonly sandboxMode: "bwrap" | "external" | undefined;
+  readonly authMode?: AuthMode | undefined;
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly managedSettingsPath?: string | undefined;
   readonly probes?: IsolationProbeOverrides | undefined;
@@ -167,6 +168,7 @@ export function verifyDriverHostIsolation(params: {
       ? () =>
           params.driver.verifyManagedSettings?.({
             managedSettingsPath: params.managedSettingsPath,
+            authMode: params.authMode,
             env: probeEnv,
             io: params.probes?.managedSettingsIo,
           })

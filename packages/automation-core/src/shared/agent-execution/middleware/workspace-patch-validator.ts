@@ -172,9 +172,6 @@ async function readPatch(git: GitRunner): Promise<string> {
 }
 
 async function exportValidatedPatch(ctx: ExecutionContext, withGit: WithGit): Promise<void> {
-  if (ctx.exportPatchOnSuccess !== undefined && !ctx.exportPatchOnSuccess) {
-    return;
-  }
   const patch = await withGit("head", readPatch);
   if (patch.trim() === "") {
     return;

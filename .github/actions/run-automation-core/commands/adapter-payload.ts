@@ -119,19 +119,36 @@ export function parseExtraEnv(raw: unknown): Readonly<Record<string, string>> | 
   if (typeof raw === "string") {
     const trimmed = raw.trim();
     if (trimmed === "") return undefined;
-    candidate = JSON.parse(trimmed) as unknown;
+    try {
+      candidate = JSON.parse(trimmed) as unknown;
+    } catch {
+      throw new SecurityGuardError("INVALID_EXTRA_ENV", "extraEnv must be valid JSON");
+    }
   }
   if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
-    throw new Error("extraEnv must be a JSON object mapping string keys to string values");
+    throw new SecurityGuardError(
+      "INVALID_EXTRA_ENV",
+      "extraEnv must be a JSON object mapping string keys to string values",
+    );
   }
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(candidate as Record<string, unknown>)) {
     if (typeof value !== "string") {
-      throw new Error(`extraEnv value for "${key}" must be a string`);
+      throw new SecurityGuardError(
+        "INVALID_EXTRA_ENV",
+        `extraEnv value for "${key}" must be a string`,
+      );
     }
     result[key] = value;
   }
   return Object.keys(result).length > 0 ? Object.freeze(result) : undefined;
+}
+
+function parsePositiveIntOrDefault(raw: string | undefined, fallback: number): number {
+  const trimmed = (raw ?? "").trim();
+  if (!/^\d+$/u.test(trimmed)) return fallback;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback;
 }
 
 export function parsePositiveInteger(raw: unknown, name = "value"): number | undefined {
@@ -214,14 +231,11 @@ function envString(env: NodeJS.ProcessEnv, key: string, fallback = ""): string {
 }
 
 function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknown> {
-  const maxTurns =
-    parsePositiveInteger(e.AUTOMATION_INVOKE_MAX_TURNS, "AUTOMATION_INVOKE_MAX_TURNS") ??
-    DEFAULT_MAX_TURNS;
-  const timeoutMin =
-    parsePositiveInteger(
-      e.AUTOMATION_INVOKE_TIMEOUT_MINUTES,
-      "AUTOMATION_INVOKE_TIMEOUT_MINUTES",
-    ) ?? DEFAULT_TIMEOUT_MINUTES;
+  const maxTurns = parsePositiveIntOrDefault(e.AUTOMATION_INVOKE_MAX_TURNS, DEFAULT_MAX_TURNS);
+  const timeoutMin = parsePositiveIntOrDefault(
+    e.AUTOMATION_INVOKE_TIMEOUT_MINUTES,
+    DEFAULT_TIMEOUT_MINUTES,
+  );
   const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
   const rawMode = (e.AUTOMATION_INVOKE_SANDBOX_MODE ?? "").trim();
   const sandboxMode =

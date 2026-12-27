@@ -676,7 +676,7 @@ test("runtime-isolation verifies ambient env, managed settings, sudo/docker/bwra
 });
 
 test("bwrap --ro-bind blocks a child process from chmod u+w and writing a locked file-command target", {
-  skip: !bwrapWorks && "bwrap unavailable on this host",
+  skip: !bwrapWorks && !process.env.CI && "bwrap unavailable on this host",
 }, async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-ro-bind-"));
   try {

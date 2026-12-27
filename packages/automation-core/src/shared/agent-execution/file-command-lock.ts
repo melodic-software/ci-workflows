@@ -9,7 +9,7 @@ import {
   findTamperedIdentities,
   isPathUnderTampered,
   type LockedPathIdentity,
-  neutralizeTamperedFileCommands,
+  neutralizeTamperedArtifacts,
   snapshotLockTargetIdentities,
   verifyLockTargetIdentities,
 } from "./lock-target-identity.ts";
@@ -225,6 +225,15 @@ export function wrapCommandWithBwrapRoBind(
   });
 }
 
+function resolveActionsDir(
+  baseEnv?: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const runnerWorkspace = ((baseEnv ?? process.env).RUNNER_WORKSPACE ?? "").trim();
+  if (runnerWorkspace === "") return undefined;
+  const actionsDir = path.join(path.dirname(runnerWorkspace), "_actions");
+  return fs.existsSync(actionsDir) ? actionsDir : undefined;
+}
+
 export async function withFileCommandLock<T>(
   params: {
     readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
@@ -234,6 +243,7 @@ export async function withFileCommandLock<T>(
   fn: (lockedTargets: readonly string[]) => Promise<T>,
 ): Promise<T> {
   const snapshots = snapshotFileCommands(params.baseEnv);
+  const actionsDir = resolveActionsDir(params.baseEnv);
   const targets = collectLockTargets({
     baseEnv: params.baseEnv,
     snapshots,
@@ -272,7 +282,17 @@ export async function withFileCommandLock<T>(
     }
   } finally {
     if (tamperError !== undefined) {
-      neutralizeTamperedFileCommands(snapshots, tamperedPaths);
+      const unneutralized = neutralizeTamperedArtifacts({
+        snapshots,
+        actionsDir,
+        tamperedPaths,
+      });
+      if (unneutralized.length > 0) {
+        tamperError = new SecurityGuardError(
+          "LOCK_TARGET_TAMPERED",
+          `${tamperError.message}; failed to neutralize tampered path(s): ${unneutralized.join(", ")}`,
+        );
+      }
     }
     const safeModes = savedModes.filter((item) => !isPathUnderTampered(item.entry, tamperedPaths));
     const safeSnapshots = snapshots.filter(
