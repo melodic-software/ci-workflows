@@ -33,6 +33,7 @@ import type {
 } from "./middleware/types.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
+import { assertAllowedEffectsMatched } from "./tool-permissions.ts";
 import { createProcessTransport, type ExecutionTransport } from "./transport.ts";
 
 export interface RunAgentPipelineInput {
@@ -181,6 +182,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
   return {
     async run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport> {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
+      assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = loadPromptText(input);
       const jsonSchema = loadJsonSchema(input);
 

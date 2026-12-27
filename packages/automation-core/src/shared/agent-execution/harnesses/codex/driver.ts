@@ -4,8 +4,8 @@ import path from "node:path";
 import { type AllowedEffect, isPlainObject, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
-import { parseAgentStream } from "../../stream-parser.ts";
-import { assertAllowedEffectsMatched } from "../../tool-permissions.ts";
+import { parseJsonLinesStream } from "../../stream-state.ts";
+import { assertAllowedEffectsMatchedForTools, resolveToolsWithMap } from "../../tool-policy.ts";
 import { findRunnerInstallRoot } from "../claude-code/runner-root.ts";
 import { buildStageLimits } from "../driver-common.ts";
 import {
@@ -215,8 +215,12 @@ export const codexDriver: HarnessDriver = Object.freeze({
   defaultEnvVar: "CODEX_AUTH_JSON",
   ownedConfigKeys: Object.freeze(["model", "sandbox", "json", "output-schema"]),
   failureClassificationPolicy: CODEX_FAILURE_POLICY,
+  mutatingTools: Object.freeze([]),
+  resolveTools(requestedTools: readonly string[]): readonly string[] {
+    return resolveToolsWithMap(requestedTools);
+  },
   parseStream(stdout: string, stdoutCut = false) {
-    return parseAgentStream(stdout, stdoutCut, {
+    return parseJsonLinesStream(stdout, stdoutCut, {
       harness: "codex",
       handleEvent: handleCodexEvent,
     });
@@ -228,7 +232,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     const stage = invocation.stage ?? "ad-hoc";
-    assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertAllowedEffectsMatchedForTools(invocation, allowedEffects);
     assertCodexHostReadBoundary(input);
     assertCodexModelCompatible(invocation.model);
     assertCodexSupportedRestrictions(input);

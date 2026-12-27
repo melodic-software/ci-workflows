@@ -96,10 +96,10 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (ctx, ne
 
   const stdout = ctx.transportResponse?.stdout ?? "";
   const stdoutCut = ctx.transportResponse?.outputCut === "stdout";
-  const parsed =
-    ctx.driver?.parseStream === undefined
-      ? parseAgentStream(stdout, stdoutCut, { harness: ctx.harness })
-      : ctx.driver.parseStream(stdout, stdoutCut);
+  const parsed = parseAgentStream(stdout, stdoutCut, {
+    driver: ctx.driver,
+    harness: ctx.harness,
+  });
   ctx.parsedStream = parsed;
 
   if (ctx.jsonSchema === undefined) {

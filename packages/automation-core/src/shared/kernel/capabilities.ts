@@ -244,7 +244,7 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
       workType: "coding",
       defaultCapabilityTier: "balanced",
       defaultAutonomyTier: 1,
-      allowedEffects: ["read-only", "comment", "branch-push", "pull-request-write"],
+      allowedEffects: ["read-only", "comment", "label", "branch-push", "pull-request-write"],
       usesAgentInference: true,
       requiresSplitRunners: true,
     }),

@@ -4,13 +4,8 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
-import { handleClaudeEvent } from "../../stream-claude.ts";
-import { parseAgentStream } from "../../stream-parser.ts";
-import {
-  assertAllowedEffectsMatched,
-  resolveToolsForHarness,
-  toolBaseName,
-} from "../../tool-permissions.ts";
+import { parseJsonLinesStream } from "../../stream-state.ts";
+import { assertAllowedEffectsMatchedForTools, toolBaseName } from "../../tool-policy.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
@@ -28,6 +23,8 @@ import {
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { handleClaudeEvent } from "./stream-claude.ts";
+import { CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
@@ -35,10 +32,10 @@ const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"
 
 function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   const { invocation } = input;
-  const loaded = new Set(resolveToolsForHarness(invocation.tools ?? []));
+  const loaded = new Set(resolveClaudeTools(invocation.tools ?? []));
   const missing = [
     ...new Set(
-      resolveToolsForHarness(invocation.allowedTools)
+      resolveClaudeTools(invocation.allowedTools)
         .map(toolBaseName)
         .filter((tool) => RESTRICTED_REMOVED_TOOLS.includes(tool) && !loaded.has(tool)),
     ),
@@ -214,17 +211,17 @@ function pushOptionalClaudeFlags(
     args.push("--json-schema", schemaJsonText);
   }
   if (invocation.tools !== undefined && invocation.tools.length > 0) {
-    const tools = resolveToolsForHarness(invocation.tools);
+    const tools = resolveClaudeTools(invocation.tools);
     if (tools.length > 0) {
       args.push("--tools", tools.join(","));
     }
   }
-  const allowedTools = resolveToolsForHarness(invocation.allowedTools);
+  const allowedTools = resolveClaudeTools(invocation.allowedTools);
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
   if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
-    const disallowed = resolveToolsForHarness(invocation.disallowedTools);
+    const disallowed = resolveClaudeTools(invocation.disallowedTools);
     args.push("--disallowedTools", disallowed.join(","));
   }
   if (invocation.pluginDirs !== undefined) {
@@ -245,8 +242,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
   ownedConfigKeys: Object.freeze(["permissionMode", "strictMcpConfig", "hooks", "restricted"]),
   failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
+  mutatingTools: CLAUDE_MUTATING_TOOLS,
+  resolveTools: resolveClaudeTools,
   parseStream(stdout: string, stdoutCut = false) {
-    return parseAgentStream(stdout, stdoutCut, {
+    return parseJsonLinesStream(stdout, stdoutCut, {
       harness: "claude-code",
       handleEvent: handleClaudeEvent,
     });
@@ -255,7 +254,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
-    assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
     assertRestrictedToolsLoaded(input);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
@@ -279,7 +278,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         stage,
         model: invocation.model,
         maxTurns: invocation.maxTurns,
-        allowedTools: resolveToolsForHarness(invocation.allowedTools),
+        allowedTools: resolveClaudeTools(invocation.allowedTools),
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined || invocation.jsonSchemaPath !== undefined,
         pluginDirs: invocation.pluginDirs,

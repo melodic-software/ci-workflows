@@ -55,6 +55,13 @@ test("CAPABILITY_METADATA covers all 17 capabilities without any fast-tier stage
   assert.ok(STAGE_IDS.includes("merge-risk-classifier"));
   assert.equal(CAPABILITY_METADATA["merge-risk-classifier"].workType, "review");
   assert.deepEqual(CAPABILITY_METADATA["merge-risk-classifier"].allowedEffects, ["read-only"]);
+  assert.deepEqual(CAPABILITY_METADATA["ad-hoc"].allowedEffects, [
+    "read-only",
+    "comment",
+    "label",
+    "branch-push",
+    "pull-request-write",
+  ]);
   assert.equal(DEFAULT_CAPABILITY_TIER, "balanced");
   assert.deepEqual(AUTONOMY_TIERS, [1, 2, 3]);
   assert.deepEqual(CANONICAL_TOOL_PERMISSIONS, ["read", "search", "edit", "write", "shell", "web"]);

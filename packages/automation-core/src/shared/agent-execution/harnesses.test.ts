@@ -20,12 +20,14 @@ import {
   getHarnessDriver,
   HARNESS_DRIVERS,
   type HarnessDriver,
+  parseJsonLinesStream,
   providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
   resolveStageAdapterConfig,
   resolveToolsForHarness,
   withCanonicalOutcomeWriter,
 } from "./index.ts";
+import { resolveToolsWithMap } from "./tool-policy.ts";
 
 function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
   return {
@@ -684,6 +686,13 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     supportsNativeOutputSchema: false,
     defaultEnvVar: "AGENT_CREDENTIAL",
     ownedConfigKeys: [],
+    mutatingTools: Object.freeze([]),
+    resolveTools: (requested) => resolveToolsWithMap(requested),
+    parseStream: (stdout, stdoutCut = false) =>
+      parseJsonLinesStream(stdout, stdoutCut, {
+        harness: "claude-code",
+        handleEvent: () => {},
+      }),
     prepareInvocation(input) {
       preparedCount += 1;
       return {
