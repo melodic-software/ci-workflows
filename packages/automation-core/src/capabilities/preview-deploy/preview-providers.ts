@@ -8,6 +8,13 @@ const DEFAULT_PREVIEW_POOL_PREFIX = "melodic-previews-";
 export const DEFAULT_PUBLIC_PREVIEW_PROJECT = `${DEFAULT_PREVIEW_POOL_PREFIX}public`;
 export const DEFAULT_SHARED_PREVIEW_PROJECT = `${DEFAULT_PREVIEW_POOL_PREFIX}shared`;
 export const DEFAULT_PRIVATE_PREVIEW_PROJECT = `${DEFAULT_PREVIEW_POOL_PREFIX}private`;
+export const DEFAULT_INTAKE_SERVICE_BINDING_NAME = "INTAKE";
+export const DEFAULT_INTAKE_SERVICE_NAME = "melodic-intake";
+export const DEFAULT_INTAKE_RELAY_ASSETS_BINDING = "ASSETS";
+export const DEFAULT_INTAKE_RELAY_MODULE_NAME = "preview-relay-worker.mjs";
+export const DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE = "2026-12-01";
+export const DEFAULT_INTAKE_RELAY_PATHS: readonly string[] = Object.freeze(["/v1/*"] as const);
+const INTAKE_SERVICE_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 export const SHARED_EPHEMERAL_PREVIEW_PROJECTS: readonly string[] = Object.freeze(
   PREVIEW_ACCESS_TIERS.map((tier) => `${DEFAULT_PREVIEW_POOL_PREFIX}${tier}`),
@@ -72,6 +79,73 @@ export interface PreviewProviderReadiness {
   readonly ready: boolean;
   readonly outcome: "ready" | "skipped-unconfigured";
   readonly missingCredentials: readonly string[];
+}
+
+export interface PreviewIntakeRelayConfig {
+  readonly bindingName: string;
+  readonly serviceName: string;
+  readonly assetsBindingName: string;
+  readonly moduleName: string;
+  readonly compatibilityDate: string;
+  readonly runWorkerFirstPaths: readonly string[];
+}
+
+export interface PreviewIntakeRelayResolution {
+  readonly ok: boolean;
+  readonly config: PreviewIntakeRelayConfig | null;
+  readonly error: string | null;
+}
+
+export function resolvePreviewIntakeRelayConfig(options: {
+  readonly projectName: string;
+  readonly enabled?: boolean | undefined;
+  readonly serviceName?: string | undefined;
+}): PreviewIntakeRelayResolution {
+  const normalizedProject = options.projectName.trim().toLowerCase();
+  const explicitService = (options.serviceName ?? "").trim().toLowerCase();
+  const explicitlyEnabled = typeof options.enabled === "boolean" && options.enabled;
+  const explicitlyDisabled = typeof options.enabled === "boolean" && !options.enabled;
+  const wantsRelay =
+    explicitlyEnabled ||
+    explicitService !== "" ||
+    (!explicitlyDisabled && normalizedProject === DEFAULT_SHARED_PREVIEW_PROJECT);
+
+  if (normalizedProject === DEFAULT_PUBLIC_PREVIEW_PROJECT) {
+    if (explicitlyEnabled || explicitService !== "") {
+      return {
+        ok: false,
+        config: null,
+        error: `Intake relay is not permitted on public preview pool "${DEFAULT_PUBLIC_PREVIEW_PROJECT}"`,
+      };
+    }
+    return { ok: true, config: null, error: null };
+  }
+
+  if (!wantsRelay) {
+    return { ok: true, config: null, error: null };
+  }
+
+  const resolvedService = explicitService || DEFAULT_INTAKE_SERVICE_NAME;
+  if (!INTAKE_SERVICE_NAME_RE.test(resolvedService)) {
+    return {
+      ok: false,
+      config: null,
+      error: `Invalid intake-service "${resolvedService}": must match ${INTAKE_SERVICE_NAME_RE.source}`,
+    };
+  }
+
+  return {
+    ok: true,
+    config: Object.freeze({
+      bindingName: DEFAULT_INTAKE_SERVICE_BINDING_NAME,
+      serviceName: resolvedService,
+      assetsBindingName: DEFAULT_INTAKE_RELAY_ASSETS_BINDING,
+      moduleName: DEFAULT_INTAKE_RELAY_MODULE_NAME,
+      compatibilityDate: DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE,
+      runWorkerFirstPaths: DEFAULT_INTAKE_RELAY_PATHS,
+    }),
+    error: null,
+  };
 }
 
 export const PREVIEW_PROVIDER_REGISTRY: Readonly<Record<string, PreviewProviderDescriptor>> =

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -13,6 +13,7 @@ import {
   formatPreviewMarker,
   PREVIEW_RESULT_SCHEMA_VERSION,
   renderUnconfiguredSummary,
+  resolvePreviewIntakeRelayConfig,
   resolvePreviewProvider,
   validatePreviewInput,
 } from "#automation-core/capabilities/preview-deploy";
@@ -25,9 +26,28 @@ import { publishPreviewComment } from "./publish.mjs";
 const { escapeData } = workflowCommands;
 
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
+const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
+const RELAY_WORKER_RELATIVE_PATH = path.join("templates", "intake", "preview-relay-worker.mjs");
+
+function resolveRelayWorkerTemplatePath(startDir = ACTION_DIR) {
+  let cursor = path.resolve(startDir);
+  while (true) {
+    const candidate = path.join(cursor, RELAY_WORKER_RELATIVE_PATH);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      throw new Error(`Unable to locate ${RELAY_WORKER_RELATIVE_PATH} from ${startDir}`);
+    }
+    cursor = parent;
+  }
+}
+
+const RELAY_WORKER_TEMPLATE_PATH = resolveRelayWorkerTemplatePath();
 
 const ADAPTER_REGISTRY = Object.freeze({
-  "cloudflare-workers-assets": ({ plan, descriptor, env, fetchImpl }) => {
+  "cloudflare-workers-assets": ({ plan, descriptor, intakeRelay, env, fetchImpl }) => {
     const extractDir = envStr(env, "PREVIEW_ARTIFACT_EXTRACT_DIR");
     const workspaceDir = extractDir
       ? envStr(env, "RUNNER_TEMP") || path.dirname(extractDir)
@@ -35,6 +55,7 @@ const ADAPTER_REGISTRY = Object.freeze({
     const buildDir = extractDir
       ? path.resolve(extractDir)
       : path.resolve(workspaceDir, plan.buildDir);
+    const relayModuleSource = intakeRelay ? readFileSync(RELAY_WORKER_TEMPLATE_PATH, "utf8") : "";
     return deployCloudflareWorkersAssets({
       projectName: plan.projectName,
       previewAlias: plan.previewAlias,
@@ -49,6 +70,8 @@ const ADAPTER_REGISTRY = Object.freeze({
       allowedHostSuffixes: descriptor.allowedHostSuffixes,
       minHostnameLabels: descriptor.minHostnameLabels,
       apiBaseUrl: envStr(env, "PREVIEW_DEPLOY_API_BASE_URL") || undefined,
+      intakeRelay,
+      relayModuleSource,
       fetchImpl,
     });
   },
@@ -118,7 +141,26 @@ function resolveValidatedPlan(env) {
       `Invalid options-json artifact-name "${downloadArtifactName}": must match ${ARTIFACT_NAME_RE.source}`,
     );
   }
-  return { plan: validation.plan, descriptor, downloadArtifactName };
+  if (opts["intake-relay"] !== undefined && typeof opts["intake-relay"] !== "boolean") {
+    throw new Error("Invalid options-json intake-relay: must be a boolean");
+  }
+  if (opts["intake-service"] !== undefined && typeof opts["intake-service"] !== "string") {
+    throw new Error("Invalid options-json intake-service: must be a string");
+  }
+  const relayResolution = resolvePreviewIntakeRelayConfig({
+    projectName: validation.plan.projectName,
+    enabled: opts["intake-relay"],
+    serviceName: opts["intake-service"],
+  });
+  if (!relayResolution.ok) {
+    throw new Error(`Invalid preview-deploy intake relay config: ${relayResolution.error}`);
+  }
+  return {
+    plan: validation.plan,
+    descriptor,
+    downloadArtifactName,
+    intakeRelay: relayResolution.config,
+  };
 }
 
 async function runPrepare(env) {
@@ -175,12 +217,12 @@ async function runPrepare(env) {
 }
 
 async function runDeploy(env, fetchImpl) {
-  const { plan, descriptor } = resolveValidatedPlan(env);
+  const { plan, descriptor, intakeRelay } = resolveValidatedPlan(env);
   const adapter = ADAPTER_REGISTRY[descriptor.id];
   if (!adapter) {
     throw new Error(`No deploy adapter registered for provider "${descriptor.id}"`);
   }
-  const deployed = await adapter({ plan, descriptor, env, fetchImpl });
+  const deployed = await adapter({ plan, descriptor, intakeRelay, env, fetchImpl });
   const marker = formatPreviewMarker({
     provider: plan.provider,
     url: deployed.previewUrl,

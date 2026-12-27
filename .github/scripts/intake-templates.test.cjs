@@ -526,3 +526,129 @@ test("templates/intake/intake-overlay.js is zero-dependency, Shadow-DOM isolated
     );
   }
 });
+
+test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via INTAKE binding, strips cookies, blocks unknown /v1/* paths, and falls through to ASSETS", async () => {
+  const relayMod = await import(
+    pathToFileURL(path.join(TEMPLATE_DIR, "preview-relay-worker.mjs")).href
+  );
+  const worker = relayMod.default;
+  const forwardedRequests = [];
+  const assetRequests = [];
+  const env = {
+    INTAKE: {
+      async fetch(req) {
+        forwardedRequests.push({
+          url: req.url,
+          method: req.method,
+          headers: Object.fromEntries(req.headers.entries()),
+          body: req.method === "POST" ? await req.text() : null,
+        });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    },
+    ASSETS: {
+      async fetch(req) {
+        assetRequests.push(req.url);
+        return new Response("<html>ok</html>", { status: 200 });
+      },
+    },
+  };
+
+  const submitRes = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/intake", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://demo-melodic-previews-shared.melodic-software.workers.dev",
+        "cf-access-jwt-assertion": "jwt-token-abc",
+        cookie: "CF_Authorization=secret-cookie; other=1",
+        "x-unexpected-header": "drop-me",
+      },
+      body: JSON.stringify({ repository: "melodic-software/games", message: "hi" }),
+    }),
+    env,
+  );
+  assert.equal(submitRes.status, 200);
+  assert.equal(forwardedRequests.length, 1);
+  assert.equal(
+    forwardedRequests[0].url,
+    "https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/intake",
+  );
+  assert.equal(forwardedRequests[0].headers["cf-access-jwt-assertion"], "jwt-token-abc");
+  assert.equal(
+    forwardedRequests[0].headers.origin,
+    "https://demo-melodic-previews-shared.melodic-software.workers.dev",
+  );
+  assert.equal(Object.hasOwn(forwardedRequests[0].headers, "cookie"), false);
+  assert.equal(Object.hasOwn(forwardedRequests[0].headers, "x-unexpected-header"), false);
+
+  const attachRes = await worker.fetch(
+    new Request(
+      "https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/attachments/feedback/a.png",
+      {
+        method: "GET",
+        headers: { "cf-access-jwt-assertion": "jwt-token-abc" },
+      },
+    ),
+    env,
+  );
+  assert.equal(attachRes.status, 200);
+  assert.equal(
+    forwardedRequests[1].url,
+    "https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/attachments/feedback/a.png",
+  );
+
+  const healthRes = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/health", {
+      method: "GET",
+    }),
+    env,
+  );
+  assert.equal(healthRes.status, 200);
+  assert.equal(
+    forwardedRequests[2].url,
+    "https://demo-melodic-previews-shared.melodic-software.workers.dev/health",
+  );
+
+  const wrongMethod = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/intake", {
+      method: "GET",
+    }),
+    env,
+  );
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get("allow"), "POST, OPTIONS");
+  assert.equal(wrongMethod.headers.get("cache-control"), "no-store");
+
+  for (const unknownPath of ["/v1/unknown", "/v1/attachments/", "/v1/"]) {
+    const res = await worker.fetch(
+      new Request(
+        `https://demo-melodic-previews-shared.melodic-software.workers.dev${unknownPath}`,
+      ),
+      env,
+    );
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  }
+  assert.equal(assetRequests.length, 0);
+
+  const staticRes = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/index.html"),
+    env,
+  );
+  assert.equal(staticRes.status, 200);
+  assert.deepEqual(assetRequests, [
+    "https://demo-melodic-previews-shared.melodic-software.workers.dev/index.html",
+  ]);
+
+  const unconfigured = await worker.fetch(
+    new Request("https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/intake", {
+      method: "POST",
+    }),
+    {},
+  );
+  assert.equal(unconfigured.status, 503);
+});

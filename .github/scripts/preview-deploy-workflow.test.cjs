@@ -603,3 +603,130 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
     /Invalid preview commit SHA/u,
   );
 });
+
+test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports private opt-in, and rejects relay on public pool", async () => {
+  const { runPreviewDeployOperation } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
+  );
+  const sha = "e".repeat(40);
+  const workspaceDir = makeTemporaryDirectory("preview-relay-");
+  const distDir = path.join(workspaceDir, "dist");
+  fs.mkdirSync(distDir, { recursive: true });
+  fs.writeFileSync(path.join(distDir, "index.html"), "<h1>Shared Preview</h1>");
+
+  const expectedRelay = {
+    bindingName: "INTAKE",
+    serviceName: "melodic-intake",
+    assetsBindingName: "ASSETS",
+    moduleName: "preview-relay-worker.mjs",
+    compatibilityDate: "2026-12-01",
+    runWorkerFirstPaths: ["/v1/*"],
+  };
+
+  const sharedPrep = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_PROJECT_NAME: "melodic-previews-shared",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_TARGET_NUMBER: "7",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/studio",
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+
+  const sharedCalls = [];
+  const sharedRes = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "deploy",
+      PREVIEW_PROJECT_NAME: "melodic-previews-shared",
+      PREVIEW_ALIAS: sharedPrep.outputs["preview-alias"],
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_TARGET_NUMBER: "7",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/studio",
+      WORKSPACE_DIR: workspaceDir,
+      PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "shared-out"),
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+    fetchImpl: buildMockWorkersFetch({
+      calls: sharedCalls,
+      projectName: "melodic-previews-shared",
+      expectedAlias: sharedPrep.outputs["preview-alias"],
+      expectedSha: sha,
+      bucketsMode: "empty",
+      expectedIntakeRelay: expectedRelay,
+    }),
+  });
+  assert.equal(sharedRes.outputs.outcome, "deployed");
+  assert.equal(sharedCalls.length, 3);
+
+  const privateCalls = [];
+  const privatePrep = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "prepare",
+      PREVIEW_PROJECT_NAME: "melodic-previews-private",
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/studio",
+      OPTIONS_JSON: JSON.stringify({ "intake-service": "melodic-intake" }),
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+  });
+  const privateRes = await runPreviewDeployOperation({
+    env: {
+      PREVIEW_OPERATION: "deploy",
+      PREVIEW_PROJECT_NAME: "melodic-previews-private",
+      PREVIEW_ALIAS: privatePrep.outputs["preview-alias"],
+      PREVIEW_BUILD_DIR: "dist",
+      PREVIEW_COMMIT_SHA: sha,
+      PREVIEW_REPO_VISIBILITY: "private",
+      GITHUB_REPOSITORY: "acme/studio",
+      OPTIONS_JSON: JSON.stringify({ "intake-service": "melodic-intake" }),
+      WORKSPACE_DIR: workspaceDir,
+      PREVIEW_ARTIFACT_DIR: path.join(workspaceDir, "private-out"),
+      PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+      PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+    },
+    fetchImpl: buildMockWorkersFetch({
+      calls: privateCalls,
+      projectName: "melodic-previews-private",
+      expectedAlias: privatePrep.outputs["preview-alias"],
+      expectedSha: sha,
+      bucketsMode: "empty",
+      expectedIntakeRelay: expectedRelay,
+    }),
+  });
+  assert.equal(privateRes.outputs.outcome, "deployed");
+
+  let publicApiCalled = false;
+  await assert.rejects(
+    () =>
+      runPreviewDeployOperation({
+        env: {
+          PREVIEW_OPERATION: "deploy",
+          PREVIEW_PROJECT_NAME: "melodic-previews-public",
+          PREVIEW_BUILD_DIR: "dist",
+          PREVIEW_COMMIT_SHA: sha,
+          PREVIEW_REPO_VISIBILITY: "public",
+          GITHUB_REPOSITORY: "acme/demo-app",
+          OPTIONS_JSON: JSON.stringify({ "intake-relay": true }),
+          WORKSPACE_DIR: workspaceDir,
+          PREVIEW_DEPLOY_TOKEN: "preview-test-token",
+          PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
+        },
+        fetchImpl: async () => {
+          publicApiCalled = true;
+          return new Response("unexpected", { status: 500 });
+        },
+      }),
+    /not permitted on public preview pool/u,
+  );
+  assert.equal(publicApiCalled, false);
+});

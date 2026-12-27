@@ -22,6 +22,12 @@ export {
 } from "./preview-presentation.ts";
 export {
   ALLOWED_PERSISTENT_EVENTS,
+  DEFAULT_INTAKE_RELAY_ASSETS_BINDING,
+  DEFAULT_INTAKE_RELAY_COMPATIBILITY_DATE,
+  DEFAULT_INTAKE_RELAY_MODULE_NAME,
+  DEFAULT_INTAKE_RELAY_PATHS,
+  DEFAULT_INTAKE_SERVICE_BINDING_NAME,
+  DEFAULT_INTAKE_SERVICE_NAME,
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
@@ -35,10 +41,13 @@ export {
   PREVIEW_LIFECYCLES,
   PREVIEW_PROVIDER_REGISTRY,
   type PreviewAccessTier,
+  type PreviewIntakeRelayConfig,
+  type PreviewIntakeRelayResolution,
   type PreviewLifecycle,
   type PreviewProviderDescriptor,
   type PreviewProviderReadiness,
   parsePreviewLifecycle,
+  resolvePreviewIntakeRelayConfig,
   resolvePreviewProvider,
   SHARED_EPHEMERAL_PREVIEW_PROJECTS,
 } from "./preview-providers.ts";
