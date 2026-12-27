@@ -1,12 +1,12 @@
 export { parseAdmissionConfig } from "./admission-parsers.ts";
 export {
-  CAPABILITY_TIER_RANK,
-  CAPABILITY_TIERS,
-  DEFAULT_CAPABILITY_TIER,
+  DEFAULT_MODEL_LEVEL,
   EFFORT_ESCALATION,
   HARNESS_PROVIDER_MAP,
+  MODEL_LEVEL_RANK,
+  MODEL_LEVELS,
   PROVIDER_CREDENTIAL_ENV,
-  resolveTierForAdapter,
+  resolveModelLevelForAdapter,
 } from "./catalog.ts";
 export {
   parseCodeqlChecksConfig,
@@ -80,7 +80,6 @@ export type {
   ArchitectureScanningConfig,
   AuthMode,
   CapabilityGrantPolicy,
-  CapabilityTier,
   CodeqlChecksConfig,
   CodeqlLanguage,
   CommentPolicyConventionsConfig,
@@ -94,6 +93,7 @@ export type {
   HarnessId,
   IncrementalFollowUpMode,
   McpServerConfig,
+  ModelLevel,
   MutationPartitionRule,
   MutationTestingConfig,
   PipelineExecutionMode,

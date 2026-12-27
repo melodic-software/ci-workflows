@@ -1,4 +1,4 @@
-import type { CapabilityTier } from "#shared/configuration/index.ts";
+import type { ModelLevel } from "#shared/configuration/index.ts";
 import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   extractMarkdownSectionByHeadings,
@@ -21,7 +21,7 @@ export interface WorkTriageAdmissionDecision {
 
 export interface WorkTriagePreclassification {
   readonly workType: TriageWorkType;
-  readonly recommendedTier: CapabilityTier;
+  readonly recommendedLevel: ModelLevel;
   readonly needsExploration: boolean;
   readonly needsResearch: boolean;
   readonly keywords: readonly string[];
@@ -166,11 +166,11 @@ export function preclassifyWorkTriage(workItem: WorkItemSnapshot): WorkTriagePre
     corpus.includes("architecture") ||
     corpus.includes("schema") ||
     corpus.includes("migration");
-  const recommendedTier: CapabilityTier = complexArchitecture ? "frontier" : "balanced";
+  const recommendedLevel: ModelLevel = complexArchitecture ? "frontier" : "balanced";
 
   return {
     workType,
-    recommendedTier,
+    recommendedLevel,
     needsExploration: workType !== "docs",
     needsResearch: complexArchitecture || workType === "feature",
     keywords: [...new Set(matchedKeywords)],

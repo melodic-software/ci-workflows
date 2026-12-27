@@ -115,8 +115,8 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
 
   const pre = preclassifyWorkTriage(issue);
   assert.equal(pre.workType, "security");
-  assert.equal(pre.recommendedTier, "frontier");
-  assert.notEqual(pre.recommendedTier, "fast");
+  assert.equal(pre.recommendedLevel, "frontier");
+  assert.notEqual(pre.recommendedLevel, "fast");
 
   const step1 = evaluateTriageInvestigationChain({
     workItemId: asWorkItemId("GH-99"),

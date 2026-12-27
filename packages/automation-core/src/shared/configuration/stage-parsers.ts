@@ -1,6 +1,6 @@
 import { WORK_TYPES } from "#shared/kernel/index.ts";
 
-import { CAPABILITY_TIERS, EFFORT_ESCALATION, HARNESS_SET, higherEffort } from "./catalog.ts";
+import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, MODEL_LEVELS } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import {
   parseArchitectureStageConfig,
@@ -55,9 +55,9 @@ const PROFILE_KEYS: ReadonlySet<string> = new Set([
   "workload",
 ] satisfies (keyof StageProfileConfig)[]);
 
-const CAPABILITY_TIER_SPEC = {
-  allowed: CAPABILITY_TIERS,
-  label: "capability tier",
+const MODEL_LEVEL_SPEC = {
+  allowed: MODEL_LEVELS,
+  label: "model level",
   notAFix: DEFAULT_THEN_APPLIES,
 };
 
@@ -92,7 +92,7 @@ function parseStageProfile(
   const capabilityTier = readOptionalEnumValue(
     obj.capabilityTier,
     `${path}.capabilityTier`,
-    CAPABILITY_TIER_SPEC,
+    MODEL_LEVEL_SPEC,
     rejections,
   );
   const workType = readOptionalEnumValue(

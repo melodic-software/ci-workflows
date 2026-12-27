@@ -1,15 +1,10 @@
-import type { CapabilityTier, EffortLevel, HarnessId, ProviderId } from "./types.ts";
+import { DEFAULT_MODEL_LEVEL, MODEL_LEVELS } from "#shared/kernel/index.ts";
 
-export const CAPABILITY_TIERS: readonly CapabilityTier[] = [
-  "frontier",
-  "strong",
-  "balanced",
-  "fast",
-];
+import type { EffortLevel, HarnessId, ModelLevel, ProviderId } from "./types.ts";
 
-export const DEFAULT_CAPABILITY_TIER: CapabilityTier = "balanced";
+export { DEFAULT_MODEL_LEVEL, MODEL_LEVELS };
 
-export const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>> = {
+export const MODEL_LEVEL_RANK: Readonly<Record<ModelLevel, number>> = {
   fast: 1,
   balanced: 2,
   strong: 3,
@@ -42,11 +37,11 @@ export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(
   Object.keys(HARNESS_PROVIDER_MAP) as HarnessId[],
 );
 
-export function resolveTierForAdapter(
-  requestedTier: CapabilityTier,
-  minimumTier: CapabilityTier = DEFAULT_CAPABILITY_TIER,
-): CapabilityTier {
-  const requestedRank = CAPABILITY_TIER_RANK[requestedTier];
-  const minRank = CAPABILITY_TIER_RANK[minimumTier];
-  return requestedRank >= minRank ? requestedTier : minimumTier;
+export function resolveModelLevelForAdapter(
+  requestedLevel: ModelLevel,
+  minimumLevel: ModelLevel = DEFAULT_MODEL_LEVEL,
+): ModelLevel {
+  const requestedRank = MODEL_LEVEL_RANK[requestedLevel];
+  const minRank = MODEL_LEVEL_RANK[minimumLevel];
+  return requestedRank >= minRank ? requestedLevel : minimumLevel;
 }

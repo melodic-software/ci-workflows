@@ -4,9 +4,9 @@ export type HarnessId = (typeof HARNESS_IDS)[number];
 export const PROVIDER_IDS = Object.freeze(["anthropic", "openai"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
-export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"] as const);
-export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
-export const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast"> = "balanced";
+export const MODEL_LEVELS = Object.freeze(["frontier", "strong", "balanced", "fast"] as const);
+export type ModelLevel = (typeof MODEL_LEVELS)[number];
+export const DEFAULT_MODEL_LEVEL: Exclude<ModelLevel, "fast"> = "balanced";
 
 export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"] as const);
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
