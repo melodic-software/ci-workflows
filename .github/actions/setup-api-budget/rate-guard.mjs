@@ -52,6 +52,10 @@ export {
 
 export const WAIT_BUDGET_SECONDS = Object.freeze({
   step: 60,
+  ciStatusReads: 765,
+  rerunCiStatus: 600,
+  rerunCiStatusRate: 720,
+  mergeGroup: 600,
   workResolveIssue: 1200,
 });
 
@@ -104,7 +108,7 @@ export function recordFailure({ method, url, status, dir = process.env.RUNNER_TE
   } catch {}
 }
 
-export function createScriptCalls() {
+export function createScriptCalls({ format = process.env.API_BUDGET_FORMAT ?? "plain" } = {}) {
   const tokens = { "github-token": 0, "lanes-app": 0 };
   let notModified = 0;
   let graphql = 0;
@@ -119,6 +123,12 @@ export function createScriptCalls() {
       graphql += fields[5] === "graphql" ? 1 : 0;
     },
     line(name) {
+      if (format === "notice") {
+        const allTokens = Object.entries(tokens)
+          .map(([token, n]) => `${token}=${n}`)
+          .join(" ");
+        return `::notice title=api-calls::script=${name} ${allTokens} not-modified=${notModified} graphql=${graphql}\n`;
+      }
       const tokenParts = Object.entries(tokens)
         .filter(([, n]) => n > 0)
         .map(([token, n]) => `${token}=${n}`);
@@ -552,13 +562,15 @@ export function createRateLimitLatch(options = {}) {
     );
   }
 
-  async function observe(url, response, observeOptions = {}) {
+  async function observe(url, response, observeOptions = {}, extraOptions = {}) {
     const {
       method = "GET",
       token = undefined,
       resend = false,
       floorGraceMs = 0,
-    } = typeof observeOptions === "string" ? { method: observeOptions } : observeOptions;
+    } = typeof observeOptions === "object" && observeOptions !== null
+      ? observeOptions
+      : { ...extraOptions, method: observeOptions ?? "GET" };
     const { status, headers } = response;
     const pool = poolOf(url);
     const stopFloor = margin(pool, "stop-floor", token);
