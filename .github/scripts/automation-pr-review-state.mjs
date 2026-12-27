@@ -173,15 +173,26 @@ function ensureCommit(git, sha) {
 }
 
 const isHandStarted = (run) => run.event === "workflow_dispatch";
+const LOCAL_WORKFLOW_USES_PATTERN = /^\s*(?:-\s+)?uses:\s*['"]?(?:\.\/|\$\/)\.github\//mu;
 
-function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
+export function hasReviewWorkflowOfBase(cwd, gitEnv, run, mergeBase) {
   if (isHandStarted(run)) return true;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
   ensureCommit(git, run.head_sha);
   const [own, base] = [run.head_sha, mergeBase].map((commit) =>
     git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
   );
-  return own.status === 0 && base.status === 0 && own.stdout === base.stdout;
+  if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout) {
+    return false;
+  }
+  if (!base.stdout.trim()) return true;
+  const baseCaller = git("show", `${mergeBase}:${REVIEW_CALLER_PATH}`);
+  if (baseCaller.status !== 0) return false;
+  if (!LOCAL_WORKFLOW_USES_PATTERN.test(baseCaller.stdout)) return true;
+  const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
+    git("ls-tree", commit, "--", ".github"),
+  );
+  return ownTree.status === 0 && baseTree.status === 0 && ownTree.stdout === baseTree.stdout;
 }
 
 function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {

@@ -881,3 +881,54 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   });
   assert.equal(rebased.outputs["review-round"], "1");
 });
+
+test("hasReviewWorkflowOfBase checks full .github tree when review caller invokes local .github reusables", async () => {
+  const { hasReviewWorkflowOfBase } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const { REVIEW_CALLER_PATH } = await loadEsm("packages/automation-core/src/index.ts");
+  const check = (callerUses, mutate) => {
+    const repoDir = makeTemporaryDirectory("inc-base-caller-");
+    git(repoDir, "init", "--quiet", "--initial-branch=main");
+    const baseSha = commitFiles(repoDir, {
+      [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${callerUses}\n`,
+      ".github/workflows/helper.yml": "name: base\n",
+      "docs/guide.md": "base\n",
+    });
+    const headSha = commitFiles(repoDir, mutate);
+    return hasReviewWorkflowOfBase(
+      repoDir,
+      process.env,
+      { event: "pull_request", head_sha: headSha },
+      baseSha,
+    );
+  };
+  assert.equal(
+    check("./.github/workflows/review-pull-request.yml", {
+      ".github/workflows/helper.yml": "name: pr\n",
+    }),
+    false,
+  );
+  assert.equal(
+    check("$/.github/workflows/review-pull-request.yml", {
+      ".github/workflows/helper.yml": "name: pr\n",
+    }),
+    false,
+  );
+  assert.equal(
+    check("./.github/workflows/review-pull-request.yml", { "docs/guide.md": "ok\n" }),
+    true,
+  );
+  assert.equal(
+    check("melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main", {
+      ".github/workflows/helper.yml": "name: pr\n",
+    }),
+    true,
+  );
+  assert.equal(
+    check("melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main", {
+      [REVIEW_CALLER_PATH]: "jobs:\n  review:\n    uses: evil/repo/.github/workflows/x.yml@main\n",
+    }),
+    false,
+  );
+});
