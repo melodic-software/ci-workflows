@@ -105,12 +105,60 @@ async function readBoundedResponseText(response, url) {
 }
 
 function resolveCommitFromSourceDir(sourceDir, explicitCommit) {
-  if (explicitCommit) return validateCommitSha(explicitCommit, "--commit");
+  if (explicitCommit) {
+    const validated = validateCommitSha(explicitCommit, "--commit");
+    const resolved = execFileSync(
+      "git",
+      ["-C", sourceDir, "rev-parse", "--verify", `${validated}^{commit}`],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    ).trim();
+    if (resolved !== validated) {
+      throw new Error(`Commit ${validated} did not resolve cleanly in ${sourceDir}`);
+    }
+    return validated;
+  }
   const sha = execFileSync("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   return validateCommitSha(sha, "git rev-parse HEAD");
+}
+
+function readCommittedPromptFromGit(sourceDir, sourceCommit, sourcePath) {
+  const treeLine = execFileSync(
+    "git",
+    ["-C", sourceDir, "ls-tree", sourceCommit, "--", sourcePath],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  ).trim();
+  if (!treeLine) {
+    throw new Error(
+      `Missing canonical upstream prompt "${sourcePath}" at commit ${sourceCommit} in ${sourceDir}`,
+    );
+  }
+  const [mode = "", objectType = ""] = treeLine.split(/\s+/u);
+  if (mode === "120000") {
+    throw new Error(`Refusing symlink for source prompt "${sourcePath}" at commit ${sourceCommit}`);
+  }
+  if (objectType !== "blob" || (mode !== "100644" && mode !== "100755")) {
+    throw new Error(
+      `Canonical upstream prompt "${sourcePath}" at commit ${sourceCommit} is not a regular blob (got ${mode} ${objectType})`,
+    );
+  }
+  const rawBuffer = execFileSync(
+    "git",
+    ["-C", sourceDir, "show", `${sourceCommit}:${sourcePath}`],
+    {
+      maxBuffer: MAX_UPSTREAM_PROMPT_BYTES * 2,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  return normalizePromptText(rawBuffer.toString("utf8"));
 }
 
 function buildLockPayload(sourceCommit, snapshotRecords) {
@@ -190,15 +238,7 @@ export function syncUpstreamPromptsFromDir({
   }
   const sourceCommit = resolveCommitFromSourceDir(resolvedSourceDir, commit);
   const records = UPSTREAM_PROMPT_CATALOG.map((entry) => {
-    const sourceFile = join(resolvedSourceDir, entry.sourcePath);
-    if (!existsSync(sourceFile)) {
-      throw new Error(`Missing canonical upstream prompt: ${sourceFile}`);
-    }
-    const stat = assertNotSymlink(sourceFile, `source prompt "${entry.sourcePath}"`);
-    if (!stat.isFile()) {
-      throw new Error(`Canonical upstream prompt is not a regular file: ${sourceFile}`);
-    }
-    const content = normalizePromptText(readFileSync(sourceFile, "utf8"));
+    const content = readCommittedPromptFromGit(resolvedSourceDir, sourceCommit, entry.sourcePath);
     const buf = Buffer.from(content, "utf8");
     if (buf.byteLength > MAX_UPSTREAM_PROMPT_BYTES) {
       throw new Error(

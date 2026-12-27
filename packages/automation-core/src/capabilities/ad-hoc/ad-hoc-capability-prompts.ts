@@ -68,7 +68,7 @@ function buildCapabilityParameterBindings(
       "- `HARNESS_OVERLAY`: `none`",
     ];
   }
-  if (capability === "retro-audit") {
+  if (capability === "doc-ablation") {
     return [
       `- \`OUTPUT_MODE\`: \`${isReadonly ? "read-only" : "apply"}\``,
       "- `HARNESS_OVERLAY`: `none`",
@@ -149,6 +149,11 @@ export function renderCapabilityInstructions(
     `- Source repository: \`${input.lock.sourceRepository}\``,
     `- Source commit: \`${input.lock.sourceCommit}\``,
     `- Source prompt(s): ${sourcePaths.join(", ")}`,
+    "",
+    "## Parameter Bindings",
+    "",
+    "These bound values replace the defaults in every `## Parameters` section below.",
+    "",
     ...buildCapabilityParameterBindings(input.capability, input.mode),
     "",
     "## Envelope Precedence",

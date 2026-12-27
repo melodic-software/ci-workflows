@@ -366,7 +366,13 @@ test("renderCapabilityInstructions binds per-capability modes, cloud execution r
   assert.match(docAblation, /Source repository: `melodic-software\/agent-prompts`/u);
   assert.match(docAblation, new RegExp(`Source commit: \`${TEST_COMMIT_SHA}\``, "u"));
   assert.match(docAblation, /`tasks\/ablate-agent-text\/prompt\.md`/u);
+  assert.match(docAblation, /## Parameter Bindings/u);
+  assert.match(
+    docAblation,
+    /These bound values replace the defaults in every `## Parameters` section below\./u,
+  );
   assert.match(docAblation, /`OUTPUT_MODE`: `read-only`/u);
+  assert.match(docAblation, /`HARNESS_OVERLAY`: `none`/u);
   assert.match(docAblation, /`\.lefthook\.yml`/u);
   assert.match(docAblation, /`ad-hoc\.md` rules .* ALWAYS supersede/u);
   assert.match(docAblation, /Steps 1 and 2/u);
@@ -407,8 +413,9 @@ test("renderCapabilityInstructions binds per-capability modes, cloud execution r
     snapshots,
   });
   assert.ok(retroReadonly !== null);
+  assert.match(retroReadonly, /## Parameter Bindings/u);
   assert.match(retroReadonly, /`OUTPUT_MODE`: `read-only`/u);
-  assert.match(retroReadonly, /`HARNESS_OVERLAY`: `none`/u);
+  assert.doesNotMatch(retroReadonly, /`HARNESS_OVERLAY`/u);
   assert.match(retroReadonly, /fetch-depth: 1/u);
   assert.match(retroReadonly, /# Encode Recurring Mistakes/u);
 

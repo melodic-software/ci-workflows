@@ -17,7 +17,10 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  AD_HOC_CAPABILITY_UPSTREAM_PROMPTS,
   MAX_UPSTREAM_PROMPT_BYTES,
+  parseUpstreamPromptLock,
+  renderCapabilityInstructions,
   UPSTREAM_PROMPT_CATALOG,
   UPSTREAM_PROMPT_LOCK_FILENAME,
   UPSTREAM_PROMPTS_REPOSITORY,
@@ -69,7 +72,65 @@ test("committed upstream prompts pass offline checkUpstreamPrompts and CLI --che
   assert.equal(exitCode, 0);
 });
 
-test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, rejects source symlinks, and replaces target symlinks safely", (t) => {
+function extractDeclaredParameterNames(files, snapshotByName) {
+  const declared = new Set();
+  for (const fileName of files ?? []) {
+    const content = snapshotByName.get(fileName)?.content ?? "";
+    const paramsSection = content.match(/## Parameters\n([\s\S]*?)(?:\n## |\n---|$)/u)?.[1] ?? "";
+    for (const m of paramsSection.matchAll(/^-\s+`([A-Z][A-Z0-9_]+)`/gmu)) {
+      declared.add(m[1]);
+    }
+  }
+  return declared;
+}
+
+test("committed snapshots declare every bound parameter and bind HARNESS_OVERLAY iff declared", () => {
+  const lock = parseUpstreamPromptLock(
+    readFileSync(join(DEFAULT_UPSTREAM_PROMPTS_DIR, UPSTREAM_PROMPT_LOCK_FILENAME), "utf8"),
+  );
+  const snapshots = Object.keys(lock.files).map((fileName) => {
+    const raw = readFileSync(join(DEFAULT_UPSTREAM_PROMPTS_DIR, fileName));
+    return {
+      fileName,
+      content: raw.toString("utf8"),
+      sha256: createHash("sha256").update(raw).digest("hex"),
+      bytes: raw.byteLength,
+    };
+  });
+  const snapshotByName = new Map(snapshots.map((item) => [item.fileName, item]));
+
+  for (const [capability, files] of Object.entries(AD_HOC_CAPABILITY_UPSTREAM_PROMPTS)) {
+    const declaredParams = extractDeclaredParameterNames(files, snapshotByName);
+    const rendered = renderCapabilityInstructions({
+      capability,
+      mode: "readonly",
+      lock,
+      snapshots,
+    });
+    assert.ok(rendered !== null);
+    const bindingsSection =
+      rendered.match(/## Parameter Bindings\n([\s\S]*?)\n## Envelope Precedence/u)?.[1] ?? "";
+    assert.match(
+      bindingsSection,
+      /These bound values replace the defaults in every `## Parameters` section below\./u,
+    );
+    const boundParams = new Set();
+    for (const m of bindingsSection.matchAll(/^-\s+`([A-Z][A-Z0-9_]+)`/gmu)) {
+      boundParams.add(m[1]);
+      assert.ok(
+        declaredParams.has(m[1]),
+        `${capability} binds undeclared parameter ${m[1]} (declared: ${[...declaredParams].join(", ")})`,
+      );
+    }
+    assert.equal(
+      boundParams.has("HARNESS_OVERLAY"),
+      declaredParams.has("HARNESS_OVERLAY"),
+      `${capability} HARNESS_OVERLAY binding mismatch`,
+    );
+  }
+});
+
+test("syncUpstreamPromptsFromDir reads committed git blobs, ignores dirty edits, verifies --commit, rejects committed symlinks, and replaces target symlinks safely", (t) => {
   const workDir = mkdtempSync(join(tmpdir(), "sync-upstream-dir-"));
   t.after(() => rmSync(workDir, { recursive: true, force: true }));
 
@@ -82,11 +143,18 @@ test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, rejects sou
   writeFileSync(sentinelFile, "DO_NOT_OVERWRITE", "utf8");
   symlinkSync(sentinelFile, join(targetDir, "ablate-agent-text.md"));
 
+  const dirtySourcePath = join(sourceDir, UPSTREAM_PROMPT_CATALOG[0].sourcePath);
+  writeFileSync(dirtySourcePath, "# UNCOMMITTED DIRTY EDIT\n", "utf8");
+
   const synced = syncUpstreamPromptsFromDir({ sourceDir, targetDir });
   assert.equal(synced.count, UPSTREAM_PROMPT_CATALOG.length);
   assert.equal(synced.lock.sourceCommit, gitSha);
   assert.equal(readFileSync(sentinelFile, "utf8"), "DO_NOT_OVERWRITE");
   assert.equal(lstatSync(join(targetDir, "ablate-agent-text.md")).isSymbolicLink(), false);
+  assert.doesNotMatch(
+    readFileSync(join(targetDir, "ablate-agent-text.md"), "utf8"),
+    /UNCOMMITTED DIRTY EDIT/u,
+  );
 
   const verified = checkUpstreamPrompts({ targetDir });
   assert.equal(verified.ok, true, verified.errors.join("\n"));
@@ -95,16 +163,19 @@ test("syncUpstreamPromptsFromDir normalizes CRLF, resolves git HEAD, rejects sou
     false,
   );
 
-  const overrideSynced = syncUpstreamPromptsFromDir({ sourceDir, commit: TEST_SHA, targetDir });
-  assert.equal(overrideSynced.lock.sourceCommit, TEST_SHA);
+  const exactCommitSynced = syncUpstreamPromptsFromDir({ sourceDir, commit: gitSha, targetDir });
+  assert.equal(exactCommitSynced.lock.sourceCommit, gitSha);
 
-  const symSourcePath = join(sourceDir, UPSTREAM_PROMPT_CATALOG[0].sourcePath);
-  unlinkSync(symSourcePath);
-  symlinkSync(sentinelFile, symSourcePath);
   assert.throws(
     () => syncUpstreamPromptsFromDir({ sourceDir, commit: TEST_SHA, targetDir }),
-    /Refusing symlink/u,
+    /Command failed|did not resolve/u,
   );
+
+  unlinkSync(dirtySourcePath);
+  symlinkSync(sentinelFile, dirtySourcePath);
+  execFileSync("git", ["add", "."], { cwd: sourceDir });
+  execFileSync("git", ["commit", "-q", "-m", "commit symlink"], { cwd: sourceDir });
+  assert.throws(() => syncUpstreamPromptsFromDir({ sourceDir, targetDir }), /Refusing symlink/u);
 });
 
 test("syncUpstreamPromptsFromRemote validates Content-Type, enforces streaming byte cap, and fails closed on HTTP error", async (t) => {
