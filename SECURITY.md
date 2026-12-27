@@ -2,14 +2,10 @@
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities privately via GitHub's **Report a
-vulnerability** flow (repo **Security** tab → **Report a
-vulnerability**) — opens private advisory, maintainers-only.
-No public issue or PR for security report.
-
-Include affected action/workflow, commit SHA referenced, description or
-proof of concept. Expect an initial acknowledgment within a few
-business days.
+Follow the organization [security policy](https://github.com/melodic-software/.github/blob/main/SECURITY.md)
+for private vulnerability reporting and fallback contact details. Include the
+affected action or workflow, the referenced commit SHA, and reproduction steps
+or proof of concept.
 
 ## Supported versions
 
