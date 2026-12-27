@@ -97,18 +97,21 @@ function resolveRealPath(targetPath) {
   }
 }
 
-export function isStandardsInsideRoot(rootDir, standardsDir) {
-  const trimmed = String(standardsDir || "").trim();
+export function isPathInsideRoot(rootDir, targetDir) {
+  const trimmed = String(targetDir || "").trim();
   if (!trimmed || !rootDir) return false;
   const realRoot = resolveRealPath(rootDir);
-  const realStandards = resolveRealPath(trimmed);
-  return realStandards === realRoot || realStandards.startsWith(`${realRoot}${path.sep}`);
+  const realTarget = resolveRealPath(trimmed);
+  return realTarget === realRoot || realTarget.startsWith(`${realRoot}${path.sep}`);
 }
 
 export function getToolConcurrencyPolicy(tool, snapshot = null, options = {}) {
   const policy = TOOL_CONCURRENCY_POLICIES[tool] ?? EXCLUSIVE_WORKSPACE_POLICY;
   if (policy.exclusive) return policy;
-  if (isStandardsInsideRoot(options.rootDir, options.standardsDir)) {
+  if (
+    isPathInsideRoot(options.rootDir, options.standardsDir) ||
+    isPathInsideRoot(options.rootDir, options.actionDir)
+  ) {
     return EXCLUSIVE_WORKSPACE_POLICY;
   }
   if (!snapshot) return policy;

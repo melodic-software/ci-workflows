@@ -380,7 +380,11 @@ export async function runStaticAnalysisBatchConcurrent(opts) {
   const context = prepareBatchContext(opts);
   const { enabledTools, shared } = context;
   const concurrency = opts.concurrency ?? resolveStaticAnalysisConcurrency(shared.env);
-  const policyOptions = { rootDir: shared.rootDir, standardsDir: shared.standardsDir };
+  const policyOptions = {
+    rootDir: shared.rootDir,
+    standardsDir: shared.standardsDir,
+    actionDir: ACTION_DIR,
+  };
   const policyForTool = (tool) => getToolConcurrencyPolicy(tool, shared.snapshot, policyOptions);
   if (
     enabledTools.length <= 1 ||

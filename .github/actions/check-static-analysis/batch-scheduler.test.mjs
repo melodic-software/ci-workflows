@@ -14,7 +14,7 @@ import {
   DEFAULT_STATIC_ANALYSIS_CONCURRENCY,
   getToolConcurrencyPolicy,
   hasAnyConcurrentPair,
-  isStandardsInsideRoot,
+  isPathInsideRoot,
   resolveStaticAnalysisConcurrency,
   runBoundedToolBatch,
 } from "./tools/batch-scheduler.mjs";
@@ -525,24 +525,27 @@ if (tombiConfig.includes("exclude = []") && dataToml.includes("key =\\n")) {
   assert.equal(fs.readFileSync(path.join(dir, "config.yaml"), "utf8"), "bad:   yaml\n");
 });
 
-test("standardsDir equal to or inside rootDir fails closed to exclusive policy", (t) => {
+test("standardsDir or actionDir equal to or inside rootDir fails closed to exclusive policy", (t) => {
   const rootDir = makeTemporaryDirectory("sa-root-std-");
   const nestedStandards = path.join(rootDir, "standards-nested");
-  const externalStandards = makeTemporaryDirectory("sa-ext-std-");
+  const nestedActionDir = path.join(rootDir, ".github", "actions", "check-static-analysis");
+  const externalDir = makeTemporaryDirectory("sa-ext-std-");
   const linkDir = makeTemporaryDirectory("sa-link-std-");
   const linkedToRoot = path.join(linkDir, "linked-standards");
   fs.mkdirSync(nestedStandards, { recursive: true });
+  fs.mkdirSync(nestedActionDir, { recursive: true });
   fs.symlinkSync(rootDir, linkedToRoot);
   t.after(() => {
     fs.rmSync(rootDir, { recursive: true, force: true });
-    fs.rmSync(externalStandards, { recursive: true, force: true });
+    fs.rmSync(externalDir, { recursive: true, force: true });
     fs.rmSync(linkDir, { recursive: true, force: true });
   });
 
-  assert.equal(isStandardsInsideRoot(rootDir, rootDir), true);
-  assert.equal(isStandardsInsideRoot(rootDir, nestedStandards), true);
-  assert.equal(isStandardsInsideRoot(rootDir, linkedToRoot), true);
-  assert.equal(isStandardsInsideRoot(rootDir, externalStandards), false);
+  assert.equal(isPathInsideRoot(rootDir, rootDir), true);
+  assert.equal(isPathInsideRoot(rootDir, nestedStandards), true);
+  assert.equal(isPathInsideRoot(rootDir, nestedActionDir), true);
+  assert.equal(isPathInsideRoot(rootDir, linkedToRoot), true);
+  assert.equal(isPathInsideRoot(rootDir, externalDir), false);
 
   assert.equal(
     getToolConcurrencyPolicy("hadolint", null, { rootDir, standardsDir: rootDir }).exclusive,
@@ -554,8 +557,19 @@ test("standardsDir equal to or inside rootDir fails closed to exclusive policy",
     true,
   );
   assert.equal(
-    getToolConcurrencyPolicy("hadolint", null, { rootDir, standardsDir: externalStandards })
-      .exclusive,
+    getToolConcurrencyPolicy("yamllint", null, {
+      rootDir,
+      standardsDir: externalDir,
+      actionDir: nestedActionDir,
+    }).exclusive,
+    true,
+  );
+  assert.equal(
+    getToolConcurrencyPolicy("hadolint", null, {
+      rootDir,
+      standardsDir: externalDir,
+      actionDir: externalDir,
+    }).exclusive,
     false,
   );
 });
