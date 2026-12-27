@@ -178,9 +178,10 @@ function buildPriorPassByHash(
 }
 
 function completedWholeCodeReview(state: ReviewStatePayload): boolean {
-  const { verdict, partitions } = state.code_review;
+  const { verdict, findings_count, partitions } = state.code_review;
   return (
     COMPLETED_CODE_VERDICTS.has(verdict) &&
+    typeof findings_count === "number" &&
     partitions.length > 0 &&
     partitions.every((part) => COMPLETED_CODE_VERDICTS.has(part.verdict))
   );

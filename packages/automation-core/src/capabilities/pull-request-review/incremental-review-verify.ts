@@ -267,14 +267,16 @@ function isValidPartitionEntry(entry: unknown): entry is ReviewStatePartition {
   );
 }
 
+function isValidFindingsCount(value: unknown): boolean {
+  return value === null || (typeof value === "number" && Number.isInteger(value) && value >= 0);
+}
+
 function isValidStageSnapshot(raw: unknown): boolean {
   if (!isPlainObject(raw)) return false;
   return (
     typeof raw.verdict === "string" &&
     typeof raw.provenance === "string" &&
-    typeof raw.findings_count === "number" &&
-    Number.isInteger(raw.findings_count) &&
-    raw.findings_count >= 0 &&
+    isValidFindingsCount(raw.findings_count) &&
     Array.isArray(raw.partitions) &&
     raw.partitions.every(isValidPartitionEntry)
   );

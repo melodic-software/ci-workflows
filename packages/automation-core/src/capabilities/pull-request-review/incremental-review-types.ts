@@ -41,7 +41,7 @@ export interface ReviewStateStageSnapshot {
   readonly verdict: string;
   readonly provenance: string;
   readonly skip_reason?: string | undefined;
-  readonly findings_count: number;
+  readonly findings_count: number | null;
   readonly partitions: readonly ReviewStatePartition[];
 }
 

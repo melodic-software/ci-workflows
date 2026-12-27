@@ -906,6 +906,60 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
   assert.deepEqual(neverAllCached.cachedPartitionIds, []);
   assert.deepEqual(neverAllCached.activePartitionIds, ["partition-01"]);
 
+  const unknownSecCountState = makeState({
+    security_review: {
+      ...makeState().security_review,
+      verdict: "pass",
+      provenance: "codex-fallback",
+      findings_count: null,
+    },
+  });
+  assert.equal(
+    validatePriorReviewState({
+      state: unknownSecCountState,
+      repository: "melodic-software/claude-code-plugins",
+      prNumber: 42,
+      baseRef: "main",
+      mergeBase: MERGE_BASE,
+      expectedRunId: 9001,
+      expectedRunAttempt: 1,
+      expectedHeadSha: PRIOR_HEAD_SHA,
+      currentPolicyDigest: POLICY_DIGEST,
+    }).valid,
+    true,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      incremental,
+      eventName: "pull_request",
+      dependabotTier: "not-dependabot",
+      currentMergeRiskTier: "low",
+      priorState: unknownSecCountState,
+      originIsAncestor: true,
+      deltaFiles: [{ filename: "README.md", status: "modified" }],
+      filesTruncated: false,
+      commitsTruncated: false,
+    }).carryForward,
+    false,
+  );
+  const unknownCodeCountState = makeState({
+    code_review: {
+      ...makeState().code_review,
+      verdict: "pass",
+      provenance: "codex-fallback",
+      findings_count: null,
+    },
+  });
+  const unknownCodePlan = planIncrementalCodeReview({
+    incremental,
+    priorState: unknownCodeCountState,
+    partitions: [
+      { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
+    ],
+  });
+  assert.equal(unknownCodePlan.enabled, false);
+  assert.equal(unknownCodePlan.round, 1);
+
   for (const tier of [
     "review",
     "review-required",

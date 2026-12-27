@@ -214,6 +214,8 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   const {
     buildCanonicalReviewWorkflowRef,
     buildReviewNonPassStateArtifactName,
+    CODEX_BOT_USER_ID,
+    CODEX_BOT_USER_LOGIN,
     RESOLVE_CONTEXT_CHECK_NAME,
     REVIEW_CALLER_PATH,
   } = await loadEsm("packages/automation-core/src/index.ts");
@@ -244,6 +246,11 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   const round2Head = commitFiles(repoDir, {
     "src/b.ts": "export const b = 3;\n",
   });
+  git(repoDir, "checkout", "--quiet", "-b", "feat/docs-followup", round1Head);
+  const round2DocsHead = commitFiles(repoDir, {
+    "README.md": "# docs update\n",
+  });
+  git(repoDir, "checkout", "--quiet", "feat/multi");
 
   const hashA = "1".repeat(64);
   const hashB1 = "2".repeat(64);
@@ -347,7 +354,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     p1FilesReviewed,
     p2Verdict,
     p2Findings,
-    { securityClaudeDisabled = false, includeSecurityOutputs = true } = {},
+    { securityClaudeDisabled = false, includeSecurityOutputs = true, extraPayload = {} } = {},
   ) => {
     const outDir = fs.mkdtempSync(path.join(tmp, "out-"));
     const stateFile = path.join(outDir, "review-state.json");
@@ -416,6 +423,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
             incrementalPlanFile: path.join(r1Ctx.dir, "incremental-plan.json"),
             reviewStateOutFile: stateFile,
             structuredOutputsDir: outDir,
+            ...extraPayload,
           },
         })
       ).outputs["result-json"],
@@ -466,11 +474,11 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     referenced_workflows: [{ path: canonicalReviewRef }],
   };
 
-  const runRound2WithState = async (priorState, extraEnv = {}) => {
+  const runRound2WithState = async (priorState, extraEnv = {}, targetHeadSha = round2Head) => {
     const scopedQueries = [];
     const artifactLookups = [];
     const checkQueries = [];
-    const r2Ctx = makeContextDir(hashB2, round2Head);
+    const r2Ctx = makeContextDir(hashB2, targetHeadSha);
     const r2Out = {};
     await resolveIncrementalReviewState({
       github: {
@@ -531,7 +539,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
       env: {
         GITHUB_WORKSPACE: repoDir,
         PR_NUMBER: "77",
-        HEAD_SHA: round2Head,
+        HEAD_SHA: targetHeadSha,
         BASE_SHA: baseSha,
         BASE_REF: "main",
         MERGE_BASE: baseSha,
@@ -652,6 +660,61 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     ),
     ["partition-02"],
   );
+
+  const codexResolvedWithFindingsComment = {
+    id: 1,
+    user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
+    updated_at: "2026-12-27T00:00:00Z",
+    body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify({
+      code_review: null,
+      security_review: {
+        commit_sha: round1Head,
+        status: "completed",
+        has_any_findings: true,
+        has_unresolved_findings: false,
+      },
+    })} -->`,
+  };
+  const { reduced: codexSecReduced, state: codexSecHeldState } = await buildRealNonPassState(
+    ["src/a.ts"],
+    "pass",
+    [],
+    {
+      includeSecurityOutputs: false,
+      extraPayload: {
+        securitySensitive: false,
+        codexFallback: {
+          comments: [codexResolvedWithFindingsComment],
+          securityLegOutcomes: [
+            {
+              leg: "primary",
+              result: "failure",
+              failureClass: "rate-limit",
+              laneClass: "rate-limit",
+              handoff: true,
+            },
+            {
+              leg: "fallback",
+              result: "failure",
+              failureClass: "rate-limit",
+              laneClass: "rate-limit",
+            },
+          ],
+          securityPartitionFailureClasses: {
+            "partition-01": "rate-limit",
+            "partition-02": "rate-limit",
+          },
+          securityFindingOnHead: false,
+          sameRepo: true,
+        },
+      },
+    },
+  );
+  assert.equal(codexSecReduced.securityVerdict, "pass");
+  assert.equal(codexSecReduced.securityFindingsCount, null);
+  assert.equal(codexSecHeldState.security_review.findings_count, null);
+  const r2DocsAfterCodexUnknown = await runRound2WithState(codexSecHeldState, {}, round2DocsHead);
+  assert.equal(r2DocsAfterCodexUnknown.r2Out["security-carried-forward"], "false");
 
   let depCalled = false;
   const depCtx = makeContextDir(hashB2, round2Head);

@@ -172,7 +172,7 @@ function resolveOriginSecuritySha(
   if (plan?.securityCarriedForward?.originSha) {
     return plan.securityCarriedForward.originSha;
   }
-  if (reduced.securityVerdict === "pass") {
+  if (reduced.securityVerdict === "pass" && reduced.securityFindingsCount === 0) {
     return headSha;
   }
   return plan?.originSecurityReviewedSha || headSha;
@@ -278,7 +278,7 @@ export function writeReviewStateIfRequested(params: {
     code_review: {
       verdict: params.reduced.codeVerdict,
       provenance: params.reduced.codeProvenance,
-      findings_count: params.reduced.codeFindingsCount ?? 0,
+      findings_count: params.reduced.codeFindingsCount,
       partitions: buildStagePartitionSnapshots({
         stage: "code-review",
         headSha: binding.headSha,
@@ -298,7 +298,7 @@ export function writeReviewStateIfRequested(params: {
       verdict: params.reduced.securityVerdict,
       provenance: params.reduced.securityProvenance,
       skip_reason: params.reduced.securitySkipReason,
-      findings_count: params.reduced.securityFindingsCount ?? 0,
+      findings_count: params.reduced.securityFindingsCount,
       partitions: buildStagePartitionSnapshots({
         stage: "security-review",
         headSha: binding.headSha,
