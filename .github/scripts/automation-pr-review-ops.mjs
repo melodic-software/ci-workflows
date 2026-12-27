@@ -16,8 +16,9 @@ import {
   readTrustedList,
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
-  applyNeedsHumanHoldLabel,
-  clearStaleNeedsSessionLabel,
+  applyReviewHold,
+  clearStaleHoldLabels,
+  withReviewHoldRecord,
 } from "./automation-pr-review-holds.mjs";
 
 const PR_REVIEW_THREADS_QUERY =
@@ -519,8 +520,14 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   }
 
   const prNum = Number(env.PR_NUMBER || "0");
+  const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
+  const target = { github, repo: context.repo, core, prNum, livePr };
+  const hold =
+    hasPullRequest && reduced.mergeRiskHold
+      ? await applyReviewHold({ ...target, headSha: env.HEAD_SHA })
+      : null;
   let loadedComments = null;
-  if (Number.isInteger(prNum) && prNum > 0 && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
+  if (hasPullRequest && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
     try {
       const comments =
         env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
@@ -548,7 +555,11 @@ export async function publishPrVerdict({ github, context, core, env = process.en
         reduced.hasUnseenFileLines ||
         (Array.isArray(reduced.advisoryReasons) && reduced.advisoryReasons.length > 0)
       ) {
-        const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
+        const body = withReviewHoldRecord({
+          body: fs.readFileSync(env.COMMENT_OUT, "utf8"),
+          previousBody: existing?.body,
+          hold,
+        });
         await upsertIssueComment({
           github,
           repo: context.repo,
@@ -564,15 +575,6 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     }
   }
 
-  if (Number.isInteger(prNum) && prNum > 0 && reduced.mergeRiskHold) {
-    await applyNeedsHumanHoldLabel({
-      github,
-      repo: context.repo,
-      core,
-      prNum,
-    });
-  }
-
   if (reduced.shouldSetFailed || outcome !== "pass") {
     const stopReasons = reasons.length > 0 ? reasons : holdReasons;
     core.setFailed(
@@ -581,15 +583,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     return;
   }
 
-  if (Number.isInteger(prNum) && prNum > 0) {
-    await clearStaleNeedsSessionLabel({
-      github,
-      context,
-      core,
-      env,
-      prNum,
-      livePr,
-      loadedComments,
-    });
+  if (hasPullRequest) {
+    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
   }
 }

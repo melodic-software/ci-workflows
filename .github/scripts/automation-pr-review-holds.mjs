@@ -1,10 +1,23 @@
 import fs from "node:fs";
 
-import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
-import { listStickyMarkers } from "#automation-core/presentation";
+import {
+  findLatestTrustedStickyComment,
+  isTrustedAutomationBotComment,
+  listIssueComments,
+} from "#automation-core/code-hosting";
+import {
+  formatStickyMarker,
+  formatStickyMarkerMeta,
+  listStickyMarkers,
+  parseStickyCardMeta,
+} from "#automation-core/presentation";
+
+import { DEFAULT_LABEL as OUTSIDE_ACTOR_LABEL } from "../actions/label-outside-actor/flag.mjs";
 
 const NEEDS_HUMAN_LABEL = "needs-human";
 const NEEDS_SESSION_LABEL = "needs-session";
+const REVIEW_HOLD_RECORD = "review-hold";
+const PASS_VERDICT = "pass";
 const UNBLOCK_NEEDS_SESSION_STATUSES = new Set(["needs-session", "escalate-max-rounds"]);
 const ISSUE_EVENTS_PER_PAGE = 100;
 const MAX_ISSUE_EVENT_PAGES = 10;
@@ -16,11 +29,11 @@ const MERGE_QUEUE_ESCALATION_MARKER_RE =
 const MERGE_QUEUE_FINGERPRINT_RE =
   /<!--\s*merge-queue-escalation-fingerprint[ \t]+([^\s>\r\n][^>\r\n]*?)-->/giu;
 
-function findNeedsSessionLabel(pr) {
+function findLabel(pr, labelName) {
   if (!Array.isArray(pr?.labels)) return null;
   for (const label of pr.labels) {
     const name = typeof label === "string" ? label : label?.name;
-    if (typeof name === "string" && name.trim().toLowerCase() === NEEDS_SESSION_LABEL) {
+    if (typeof name === "string" && name.trim().toLowerCase() === labelName) {
       return name;
     }
   }
@@ -81,8 +94,9 @@ function commentTimestampMs(comment) {
   return parseTimestampMs(comment?.updated_at || comment?.created_at);
 }
 
-function hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAtMs) {
-  if (!Array.isArray(comments) || !Number.isFinite(labeledAtMs)) {
+function hasOnlyStaleAutomatedEscalations({ comments, headSha, labelEvent }) {
+  const labeledAtMs = parseTimestampMs(labelEvent.created_at);
+  if (!Number.isFinite(labeledAtMs)) {
     return false;
   }
   let staleCount = 0;
@@ -90,7 +104,7 @@ function hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAt
   for (const comment of comments) {
     const tokens = extractEscalationTokensFromComment(comment);
     if (tokens === null) continue;
-    if (tokens.length === 0 || tokens.some((token) => shaMatchesHead(token, normalizedHeadSha))) {
+    if (tokens.length === 0 || tokens.some((token) => shaMatchesHead(token, headSha))) {
       return false;
     }
     staleCount += 1;
@@ -104,6 +118,42 @@ function hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAt
     Number.isFinite(newestStaleCommentAtMs) &&
     labeledAtMs <= newestStaleCommentAtMs + LABEL_EVENT_GRACE_MS
   );
+}
+
+function readReviewHold(body) {
+  return parseStickyCardMeta(body ?? "", REVIEW_HOLD_RECORD);
+}
+
+function namesHumanHold(comment) {
+  return (
+    isTrustedAutomationBotComment(comment) && String(comment.body ?? "").includes(NEEDS_HUMAN_LABEL)
+  );
+}
+
+function isOwnSupersededHold({ pr, comments, headSha, labelEvent }) {
+  const recordComment = findLatestTrustedStickyComment({
+    comments,
+    markers: [formatStickyMarker(REVIEW_HOLD_RECORD)],
+  });
+  const { sha = "", label_event: labelEventId } = readReviewHold(recordComment?.body);
+  return (
+    SHA_HEX_RE.test(sha) &&
+    !shaMatchesHead(sha, headSha) &&
+    labelEventId === String(labelEvent.id) &&
+    findLabel(pr, OUTSIDE_ACTOR_LABEL) === null &&
+    !comments.some((comment) => comment !== recordComment && namesHumanHold(comment))
+  );
+}
+
+export function withReviewHoldRecord({ body, previousBody, hold }) {
+  const previous = readReviewHold(previousBody);
+  const record = {
+    sha: hold ? hold.sha : previous.sha,
+    label_event: hold?.labelEventId || previous.label_event,
+  };
+  return record.label_event
+    ? `${body}\n\n${formatStickyMarker(REVIEW_HOLD_RECORD)}\n${formatStickyMarkerMeta(REVIEW_HOLD_RECORD, record)}`
+    : body;
 }
 
 function isHttp404(error) {
@@ -137,7 +187,7 @@ async function listIssueEvents({ github, repo, issueNumber }) {
   return null;
 }
 
-function findLatestNeedsSessionLabelEvent(events) {
+function findLatestLabelEvent(events, labelName) {
   if (!Array.isArray(events)) return null;
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const ev = events[i];
@@ -145,7 +195,7 @@ function findLatestNeedsSessionLabelEvent(events) {
       ev?.event === "labeled" &&
       String(ev?.label?.name || "")
         .trim()
-        .toLowerCase() === NEEDS_SESSION_LABEL
+        .toLowerCase() === labelName
     ) {
       return ev;
     }
@@ -153,21 +203,20 @@ function findLatestNeedsSessionLabelEvent(events) {
   return null;
 }
 
-async function resolveTrustedLabelEventTimestamp({ github, repo, core, prNum, labelName }) {
+async function findLatestAutomationLabelEvent({ github, repo, core, prNum, labelName }) {
   let events;
   try {
     events = await listIssueEvents({ github, repo, issueNumber: prNum });
   } catch (err) {
     core.warning?.(
-      `Could not read issue events for #${prNum} before checking stale '${labelName}' label: ${err?.message || String(err)}`,
+      `Could not read issue events for #${prNum} to see who added the '${labelName}' label: ${err?.message || String(err)}`,
     );
-    return Number.NaN;
+    return null;
   }
-  const latestEvent = findLatestNeedsSessionLabelEvent(events);
-  if (!latestEvent?.actor || !isTrustedAutomationBotComment({ user: latestEvent.actor })) {
-    return Number.NaN;
-  }
-  return parseTimestampMs(latestEvent.created_at);
+  const latestEvent = findLatestLabelEvent(events, labelName);
+  return latestEvent?.actor && isTrustedAutomationBotComment({ user: latestEvent.actor })
+    ? latestEvent
+    : null;
 }
 
 async function loadCommentsForLabelCheck({ github, repo, prNum, env, loadedComments }) {
@@ -228,20 +277,20 @@ async function removeLabelBestEffort({ github, repo, core, prNum, labelName, sho
   }
 }
 
-async function resolveLivePrForLabelCheck({ github, context, core, prNum, livePr }) {
+async function resolveLivePrForLabelCheck({ github, repo, core, prNum, livePr }) {
   if (livePr || typeof github?.rest?.pulls?.get !== "function") {
     return livePr;
   }
   try {
     return (
       await github.rest.pulls.get({
-        ...context.repo,
+        ...repo,
         pull_number: prNum,
       })
     )?.data;
   } catch (err) {
     core.warning?.(
-      `Could not read PR #${prNum} before checking stale '${NEEDS_SESSION_LABEL}' label: ${err?.message || String(err)}`,
+      `Could not read PR #${prNum} before checking its stale hold labels: ${err?.message || String(err)}`,
     );
     return null;
   }
@@ -259,63 +308,62 @@ function isFreshOpenHead(pr, normalizedHeadSha) {
   );
 }
 
-export async function clearStaleNeedsSessionLabel({
-  github,
-  context,
-  core,
+async function clearStaleHoldLabel({
+  holdLabel,
+  isStale,
   env,
-  prNum,
-  livePr,
+  pr,
+  headSha,
   loadedComments,
+  ...target
 }) {
-  const pr = await resolveLivePrForLabelCheck({
-    github,
-    context,
-    core,
-    prNum,
-    livePr,
-  });
-  const needsSessionLabel = findNeedsSessionLabel(pr);
-  if (!needsSessionLabel) return;
-
-  const normalizedHeadSha = String(env.HEAD_SHA || "")
-    .trim()
-    .toLowerCase();
-  if (!isFreshOpenHead(pr, normalizedHeadSha)) return;
-
-  const labeledAtMs = await resolveTrustedLabelEventTimestamp({
-    github,
-    repo: context.repo,
-    core,
-    prNum,
-    labelName: needsSessionLabel,
-  });
-  if (!Number.isFinite(labeledAtMs)) return;
-
+  const labelName = findLabel(pr, holdLabel);
+  if (!labelName) return;
+  const labelEvent = await findLatestAutomationLabelEvent({ ...target, labelName: holdLabel });
+  if (!labelEvent) return;
   const comments = await resolveCommentsForLabelCheck({
-    github,
-    repo: context.repo,
-    core,
-    prNum,
+    ...target,
     env,
     loadedComments,
-    labelName: needsSessionLabel,
+    labelName,
   });
-  if (!hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha, labeledAtMs)) {
-    return;
-  }
-  await removeLabelBestEffort({
-    github,
-    repo: context.repo,
-    core,
-    prNum,
-    labelName: needsSessionLabel,
-    shortSha: normalizedHeadSha.slice(0, 7),
+  if (!Array.isArray(comments) || !isStale({ pr, comments, headSha, labelEvent })) return;
+  await removeLabelBestEffort({ ...target, labelName, shortSha: headSha.slice(0, 7) });
+}
+
+function passedReviewsAndRiskCheck({ codeVerdict, securityVerdict, mergeRiskHold }) {
+  return (
+    codeVerdict === PASS_VERDICT &&
+    securityVerdict === PASS_VERDICT &&
+    typeof mergeRiskHold === "boolean" &&
+    !mergeRiskHold
+  );
+}
+
+export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduced, ...target }) {
+  const pr = await resolveLivePrForLabelCheck({ ...target, livePr });
+  const headSha = String(env.HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+  if (!isFreshOpenHead(pr, headSha)) return;
+  const check = { ...target, env, pr, headSha, loadedComments };
+  await clearStaleHoldLabel({
+    ...check,
+    holdLabel: NEEDS_SESSION_LABEL,
+    isStale: hasOnlyStaleAutomatedEscalations,
+  });
+  if (!passedReviewsAndRiskCheck(reduced)) return;
+  await clearStaleHoldLabel({
+    ...check,
+    holdLabel: NEEDS_HUMAN_LABEL,
+    isStale: isOwnSupersededHold,
   });
 }
 
-export async function applyNeedsHumanHoldLabel({ github, repo, core, prNum }) {
-  if (typeof github?.rest?.issues?.addLabels !== "function") return;
+export async function applyReviewHold({ headSha, livePr, ...target }) {
+  const { github, repo, core, prNum } = target;
+  const hold = { sha: headSha, labelEventId: "" };
+  if (typeof github?.rest?.issues?.addLabels !== "function") return hold;
   try {
     await github.rest.issues.addLabels({
       ...repo,
@@ -327,5 +375,12 @@ export async function applyNeedsHumanHoldLabel({ github, repo, core, prNum }) {
     core.warning?.(
       `Could not apply '${NEEDS_HUMAN_LABEL}' label on #${prNum}: ${err?.message || String(err)}`,
     );
+    return hold;
   }
+  if (!livePr || findLabel(livePr, NEEDS_HUMAN_LABEL)) return hold;
+  const labelEvent = await findLatestAutomationLabelEvent({
+    ...target,
+    labelName: NEEDS_HUMAN_LABEL,
+  });
+  return { ...hold, labelEventId: String(labelEvent?.id ?? "") };
 }
