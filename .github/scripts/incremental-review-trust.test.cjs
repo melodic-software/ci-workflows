@@ -385,6 +385,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
       }),
     ],
     ["truncated same-branch PR page", makeHistory({ hasNextPage: true })],
+    ["null same-branch PR node", makeHistory({ sameBranch: [null] })],
     ["GraphQL lookup failure", new Error("network failure")],
   ]) {
     const { outputs: blocked } = await runResolve({ state, baseHistory });
@@ -459,13 +460,18 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",
   );
   const tmp = makeTemporaryDirectory("inc-dispatch-trust-");
+  const originDir = path.join(tmp, "origin.git");
+  fs.mkdirSync(originDir);
+  git(originDir, "init", "--bare", "--quiet");
   const repoDir = path.join(tmp, "repo");
   fs.mkdirSync(repoDir);
   git(repoDir, "init", "--quiet", "--initial-branch=main");
+  git(repoDir, "remote", "add", "origin", originDir);
   const baseSha = commitFiles(repoDir, {
     [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${CANONICAL_REVIEW_WORKFLOW_REF}\n`,
     "docs/guide.md": "base\n",
   });
+  git(repoDir, "push", "--quiet", "origin", "main");
   git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
   const priorHead = commitFiles(repoDir, { "docs/guide.md": "round 1\n" });
   const headSha = commitFiles(repoDir, { "docs/guide.md": "round 2\n" });
@@ -499,7 +505,7 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
     "dispatch on commit not on baseSha is rejected",
   );
 
-  git(repoDir, "tag", "main", forgedSha);
+  git(originDir, "update-ref", "refs/tags/main", baseSha);
   assert.equal(
     hasReviewWorkflowOfBase({
       cwd: repoDir,
@@ -510,9 +516,30 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
       baseRef: "main",
     }),
     false,
-    "dispatch is rejected when a tag collides with baseRef",
+    "dispatch is rejected when a remote-only tag collides with baseRef",
   );
-  git(repoDir, "tag", "-d", "main");
+  git(originDir, "update-ref", "-d", "refs/tags/main");
+
+  git(repoDir, "checkout", "--quiet", "main");
+  const newerBaseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${CANONICAL_REVIEW_WORKFLOW_REF}\n    with: {}\n`,
+  });
+  const alteredBaseSha = commitFiles(repoDir, {
+    [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${CANONICAL_REVIEW_WORKFLOW_REF}\n`,
+  });
+  git(repoDir, "checkout", "--quiet", "feat/demo");
+  assert.equal(
+    hasReviewWorkflowOfBase({
+      cwd: repoDir,
+      gitEnv: process.env,
+      run: { event: "workflow_dispatch", head_sha: newerBaseSha },
+      mergeBase: baseSha,
+      baseSha: alteredBaseSha,
+      baseRef: "main",
+    }),
+    false,
+    "dispatch on ancestor commit with different caller blob is rejected",
+  );
 
   const contentHash = "a".repeat(64);
   const partition = {

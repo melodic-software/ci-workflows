@@ -26,7 +26,12 @@ const ORIGINAL = {
 };
 
 function createHistory(pushes) {
-  const cwd = makeTemporaryDirectory("carried-pass-");
+  const root = makeTemporaryDirectory("carried-pass-");
+  const origin = path.join(root, "origin.git");
+  const cwd = path.join(root, "work");
+  fs.mkdirSync(origin);
+  fs.mkdirSync(cwd);
+  git(origin, "init", "--bare", "--quiet");
   const commit = ({ submodule, ...contents }) => {
     writeFiles(cwd, contents);
     git(cwd, "add", "-A");
@@ -37,7 +42,10 @@ function createHistory(pushes) {
     return git(cwd, "rev-parse", "HEAD");
   };
   git(cwd, "init", "--quiet", "--initial-branch=main");
-  return { cwd, base: commit(ORIGINAL), heads: pushes.map(commit) };
+  git(cwd, "remote", "add", "origin", origin);
+  const base = commit(ORIGINAL);
+  git(cwd, "push", "--quiet", "origin", "main");
+  return { cwd, base, heads: pushes.map(commit) };
 }
 
 const addAndTakeOut = (files) => [

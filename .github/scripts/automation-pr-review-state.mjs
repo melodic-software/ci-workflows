@@ -328,10 +328,11 @@ export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, bas
   if (!Array.isArray(sameBranch?.nodes) || sameBranch.pageInfo?.hasNextPage) {
     return skip("same-branch pull request history could not be read completely");
   }
-  const other = sameBranch.nodes.find((entry) => hasOtherBasePr(entry, baseRef));
-  if (other) {
+  const badIndex = sameBranch.nodes.findIndex((entry) => hasOtherBasePr(entry, baseRef));
+  if (badIndex !== -1) {
+    const other = sameBranch.nodes[badIndex];
     return skip(
-      `#${other.number} from branch ${resolvedHeadRef} targeted or changed another base branch`,
+      `#${other?.number ?? "unknown"} from branch ${resolvedHeadRef} targeted or changed another base branch`,
     );
   }
   return { ok: true, headRef: resolvedHeadRef };
@@ -343,13 +344,29 @@ function readReviewCallerAt(git, commit) {
   return caller.status === 0 ? caller.stdout : null;
 }
 
-function isTrustedDispatchRun({ cwd, gitEnv, git, run, baseSha, baseRef }) {
-  if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
+function hasNoRemoteBaseTag(git, baseRef) {
   if (git("show-ref", "--verify", "--quiet", `refs/tags/${baseRef}`).status === 0) {
     return false;
   }
+  const remote = git("ls-remote", "--exit-code", "origin", `refs/tags/${baseRef}`);
+  return remote.status === 2;
+}
+
+function isTrustedDispatchRun({ cwd, gitEnv, git, run, mergeBase, baseSha, baseRef }) {
+  if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
+  if (!hasNoRemoteBaseTag(git, baseRef)) return false;
   ensureCommit(git, baseSha);
-  return ensureCommitAndCheckAncestor(cwd, gitEnv, run.head_sha, baseSha);
+  if (!ensureCommitAndCheckAncestor(cwd, gitEnv, run.head_sha, baseSha)) return false;
+  const [dispatchTree, mergeBaseTree, baseTipTree] = [run.head_sha, mergeBase, baseSha].map(
+    (commit) => git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
+  );
+  if (dispatchTree.status !== 0 || !dispatchTree.stdout.trim()) return false;
+  const matchesBaseCaller =
+    (mergeBaseTree.status === 0 && dispatchTree.stdout === mergeBaseTree.stdout) ||
+    (baseTipTree.status === 0 && dispatchTree.stdout === baseTipTree.stdout);
+  if (!matchesBaseCaller) return false;
+  const caller = readReviewCallerAt(git, run.head_sha);
+  return caller !== null && classifyCallerWorkflow(caller) !== "unsafe";
 }
 
 function classifyBaseCallers(git, mergeBase, baseSha) {
@@ -369,7 +386,7 @@ export function hasReviewWorkflowOfBase({ cwd, gitEnv, run, mergeBase, baseSha, 
   if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
   if (isHandStarted(run)) {
-    return isTrustedDispatchRun({ cwd, gitEnv, git, run, baseSha, baseRef });
+    return isTrustedDispatchRun({ cwd, gitEnv, git, run, mergeBase, baseSha, baseRef });
   }
   ensureCommit(git, run.head_sha);
   ensureCommit(git, mergeBase);
