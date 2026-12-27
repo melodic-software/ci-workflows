@@ -336,8 +336,10 @@ export function computeUnblockResolution({
   const shouldEscalate =
     !mintSkipped &&
     (verdict === "escalate-conflict" || normalizeResolutionField(unblockShouldEscalate) === "true");
+  const shouldPublish =
+    !mintSkipped && (eligible || shouldEscalate || staleBaseFailed || verdict === "exit-synced");
 
-  return { eligible, evalStatus, shouldEscalate };
+  return { eligible, evalStatus, shouldEscalate, shouldPublish };
 }
 
 export async function finalizeUnblockResolution({ core, env = process.env }) {
@@ -356,6 +358,7 @@ export async function finalizeUnblockResolution({ core, env = process.env }) {
   core.setOutput("eligible", String(resolution.eligible));
   core.setOutput("eval-status", resolution.evalStatus);
   core.setOutput("should-escalate", String(resolution.shouldEscalate));
+  core.setOutput("should-publish", String(resolution.shouldPublish));
 }
 
 function latestRoundMarker(body, roundMarker, { parseLatestUnblockMarker, ...core }) {

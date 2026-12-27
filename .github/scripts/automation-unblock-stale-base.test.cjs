@@ -214,8 +214,8 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     "../actions/run-automation-script/dispatch.mjs",
   );
 
-  for (const [label, overrides, [eligible, evalStatus, shouldEscalate]] of [
-    ["stale-base step skipped", { staleBaseOutcome: "skipped" }, [true, "pending", false]],
+  for (const [label, overrides, [eligible, evalStatus, shouldEscalate, shouldPublish]] of [
+    ["stale-base step skipped", { staleBaseOutcome: "skipped" }, [true, "pending", false, true]],
     [
       "kill switch wins over a failed merge",
       {
@@ -224,13 +224,29 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         staleBaseOutcome: "failure",
         staleBaseVerdict: "escalate-conflict",
       },
-      [false, "skipped", false],
+      [false, "skipped", false, false],
     ],
-    ["stale-base step failed", { staleBaseOutcome: "failure" }, [false, "push-failed", false]],
-    ["branch synced", { staleBaseVerdict: "exit-synced" }, [false, "unblocked", false]],
-    ["synced with no work left", { staleBaseVerdict: "exit-no-work" }, [false, "skipped", false]],
-    ["merge conflict", { staleBaseVerdict: "escalate-conflict" }, [false, "needs-session", true]],
-    ["base already current", { staleBaseVerdict: "proceed-to-agent" }, [true, "pending", false]],
+    [
+      "stale-base step failed",
+      { staleBaseOutcome: "failure" },
+      [false, "push-failed", false, true],
+    ],
+    ["branch synced", { staleBaseVerdict: "exit-synced" }, [false, "unblocked", false, true]],
+    [
+      "synced with no work left",
+      { staleBaseVerdict: "exit-no-work" },
+      [false, "skipped", false, false],
+    ],
+    [
+      "merge conflict",
+      { staleBaseVerdict: "escalate-conflict" },
+      [false, "needs-session", true, true],
+    ],
+    [
+      "base already current",
+      { staleBaseVerdict: "proceed-to-agent" },
+      [true, "pending", false, true],
+    ],
     [
       "round cap reached",
       {
@@ -239,7 +255,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         unblockShouldEscalate: "true",
         staleBaseOutcome: "skipped",
       },
-      [false, "escalate-max-rounds", true],
+      [false, "escalate-max-rounds", true, true],
     ],
     [
       "padded ineligible input",
@@ -249,7 +265,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         unblockShouldEscalate: " false ",
         staleBaseOutcome: "skipped",
       },
-      [false, "skipped", false],
+      [false, "skipped", false, false],
     ],
     [
       "padded kill switch",
@@ -259,9 +275,9 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         mintSkipStatus: " skipped-kill-switch ",
         staleBaseOutcome: " failure ",
       },
-      [false, "skipped", false],
+      [false, "skipped", false, false],
     ],
-    ["unknown verdict", { staleBaseVerdict: "constructor" }, [true, "pending", false]],
+    ["unknown verdict", { staleBaseVerdict: "constructor" }, [true, "pending", false, true]],
   ]) {
     assert.deepEqual(
       computeUnblockResolution({
@@ -273,7 +289,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         staleBaseVerdict: "",
         ...overrides,
       }),
-      { eligible, evalStatus, shouldEscalate },
+      { eligible, evalStatus, shouldEscalate, shouldPublish },
       label,
     );
   }
@@ -300,6 +316,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     eligible: "false",
     "eval-status": "needs-session",
     "should-escalate": "true",
+    "should-publish": "true",
   });
 
   const envOutputs = {};
@@ -319,6 +336,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     eligible: "false",
     "eval-status": "push-failed",
     "should-escalate": "false",
+    "should-publish": "true",
   });
 
   for (const badJson of ["null", "[]", '"string"', "42"]) {

@@ -527,7 +527,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
   const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
 
-  if (!Number.isInteger(prNumber) || prNumber <= 0) {
+  if (!Number.isInteger(prNumber) || prNumber <= 0 || effectiveEnv.UNBLOCK_ENABLED === "false") {
     fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
     core.setOutput("head-sha", "");
     core.setOutput("head-ref", "");

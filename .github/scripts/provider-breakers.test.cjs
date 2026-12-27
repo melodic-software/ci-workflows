@@ -355,7 +355,7 @@ test("a spec review that did not run counts as skipped only while it is switched
   }
 });
 
-test("the unblock publish job starts unless the stage is switched off, and its absence reads as skipped", () => {
+test("the unblock publish job skips disabled and no-op runs, runs on work or failure, and its absence reads as skipped", () => {
   const { on, jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS, "unblock-pull-request.yml"), "utf8"),
   );
@@ -367,11 +367,29 @@ test("the unblock publish job starts unless the stage is switched off, and its a
     evaluate(jobs[RUNS_UNLESS_STAGE_IS_OFF].if, {
       needs: { "resolve-unblock": { result, outputs } },
     });
-  assert.equal(publishes("success", { "stage-enabled": "false" }), false);
-  assert.equal(publishes("success", { "stage-enabled": "true" }), true);
-  assert.equal(publishes("failure", { "stage-enabled": "" }), true);
-  assert.equal(publishes("failure", {}), true);
+  assert.equal(publishes("success", { "pr-number": "7", "stage-enabled": "false" }), false);
+  assert.equal(
+    publishes("success", { "pr-number": "7", "stage-enabled": "true", "should-publish": "false" }),
+    false,
+  );
+  assert.equal(
+    publishes("success", { "pr-number": "7", "stage-enabled": "true", "should-publish": "true" }),
+    true,
+  );
+  assert.equal(publishes("failure", { "pr-number": "7", "stage-enabled": "" }), true);
+  assert.equal(publishes("failure", { "pr-number": "7" }), true);
   assert.equal(publishes("skipped", {}), false);
+
+  const { computeUnblockResolution } = require("./automation-unblock-ops.mjs");
+  assert.equal(computeUnblockResolution({ unblockEligible: "false" }).shouldPublish, false);
+  assert.equal(computeUnblockResolution({ unblockEligible: "true" }).shouldPublish, true);
+  assert.equal(computeUnblockResolution({ unblockShouldEscalate: "true" }).shouldPublish, true);
+  assert.equal(computeUnblockResolution({ staleBaseVerdict: "exit-synced" }).shouldPublish, true);
+  assert.equal(
+    computeUnblockResolution({ staleBaseVerdict: "escalate-conflict" }).shouldPublish,
+    true,
+  );
+  assert.equal(computeUnblockResolution({ staleBaseVerdict: "exit-no-work" }).shouldPublish, false);
 
   const statusOf = (publishJob) =>
     evaluate(on.workflow_call.outputs["unblock-status"].value, {

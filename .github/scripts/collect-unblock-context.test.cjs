@@ -757,3 +757,38 @@ test("collectUnblockContext extracts head commit timestamp/author and forwards a
   assert.equal(botPayload.headCommitAuthorIsBot, true);
   assert.equal(botPayload.activeAuthorCooldownMinutes, 0);
 });
+
+test("collectUnblockContext skips GitHub API calls when unblock-enabled is false", async () => {
+  const os = require("node:os");
+  const { collectUnblockContext } = require("../actions/collect-unblock-context/collect.cjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "collect-unblock-disabled-"));
+  const payloadFile = path.join(tmpDir, "eval.json");
+  const outputs = {};
+  let graphqlCalls = 0;
+  try {
+    await collectUnblockContext({
+      github: {
+        graphql: async () => {
+          graphqlCalls += 1;
+          throw new Error("should not call graphql when disabled");
+        },
+      },
+      context: { repo: { owner: "o", repo: "r" } },
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+      },
+      env: {
+        PR_NUMBER: "42",
+        EVAL_PAYLOAD_FILE: payloadFile,
+        OPTIONS_JSON: JSON.stringify({ "unblock-enabled": "false" }),
+      },
+    });
+    assert.equal(graphqlCalls, 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), { unblockEnabled: false });
+    assert.equal(outputs["head-sha"], "");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

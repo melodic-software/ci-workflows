@@ -96,6 +96,7 @@ jobs:
       eligible: ${{ steps.finalize.outputs.eligible }}
       eval-status: ${{ steps.finalize.outputs.eval-status }}
       should-escalate: ${{ steps.finalize.outputs.should-escalate }}
+      should-publish: ${{ steps.finalize.outputs.should-publish }}
       stale-base-verdict: ${{ steps.deterministic-fix.outputs.deterministic-fix-verdict == 'exit-synced' && 'exit-synced' || steps.stale-base-sync.outputs.stale-base-verdict }}
       stale-base-commit-sha: ${{ steps.deterministic-fix.outputs.deterministic-fix-commit-sha || steps.stale-base-sync.outputs.stale-base-commit-sha }}
       stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
@@ -455,7 +456,7 @@ jobs:
   publish-unblock:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' && (needs.resolve-unblock.result == 'failure' || needs.resolve-unblock.outputs.should-publish == 'true') }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
       cancel-in-progress: false

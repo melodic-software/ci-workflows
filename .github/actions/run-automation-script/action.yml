@@ -312,6 +312,9 @@ outputs:
   should-escalate:
     description: "`true` when resolved unblock state requires human escalation."
     value: ${{ steps.js.outputs.should-escalate }}
+  should-publish:
+    description: "`true` when unblock resolution produced work, escalation, or base sync requiring publication."
+    value: ${{ steps.js.outputs.should-publish }}
   stale-base-outcome:
     description: Outcome of stale-base branch merge (`merged`, `already-current`, `conflict`, or `skipped`).
     value: ${{ steps.js.outputs.stale-base-outcome }}
