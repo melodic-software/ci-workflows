@@ -181,10 +181,7 @@ on:
       entity-id:
         value: ${{ jobs.resolve-pr-context.outputs.entity-id }}
 
-permissions:
-  contents: read
-  issues: read
-  pull-requests: read
+permissions: { actions: read, checks: read, contents: read, issues: read, pull-requests: read }
 
 jobs:
   resolve-pr-context:
@@ -192,10 +189,7 @@ jobs:
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
+    permissions: { actions: read, checks: read, contents: read, issues: read, pull-requests: read }
     outputs:
       trigger-proceed: ${{ steps.trigger.outcome == 'skipped' && 'true' || steps.trigger.outputs.proceed || 'false' }}
       trigger-reason: ${{ steps.trigger.outputs.reason || 'caller-resolved' }}

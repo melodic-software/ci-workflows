@@ -113,7 +113,7 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
   assert.deepEqual(mixed.warnings, []);
 });
 
-test("review-pull-request.yml and _resolve-pr-context.yml grant issues: read for closingIssuesReferences", () => {
+test("review-pull-request.yml and _resolve-pr-context.yml grant actions, checks, and issues read perms", () => {
   const workflowsDir = path.join(__dirname, "..", "workflows");
   const review = parseWorkflow(
     fs.readFileSync(path.join(workflowsDir, "review-pull-request.yml"), "utf8"),
@@ -121,9 +121,19 @@ test("review-pull-request.yml and _resolve-pr-context.yml grant issues: read for
   const resolve = parseWorkflow(
     fs.readFileSync(path.join(workflowsDir, "_resolve-pr-context.yml"), "utf8"),
   );
-  assert.equal(review.jobs?.["resolve-pr-context"]?.permissions?.issues, "read");
-  assert.equal(resolve.permissions?.issues, "read");
-  assert.equal(resolve.jobs?.["resolve-pr-context"]?.permissions?.issues, "read");
+  for (const scope of ["actions", "checks", "issues"]) {
+    assert.equal(
+      review.jobs?.["resolve-pr-context"]?.permissions?.[scope],
+      "read",
+      `review:${scope}`,
+    );
+    assert.equal(resolve.permissions?.[scope], "read", `resolve-top:${scope}`);
+    assert.equal(
+      resolve.jobs?.["resolve-pr-context"]?.permissions?.[scope],
+      "read",
+      `resolve:${scope}`,
+    );
+  }
 });
 
 test("publishPrVerdict falls back to createComment on HTTP 403 when updating another bot's sticky verdict", async () => {
