@@ -20,7 +20,7 @@ const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
-const PROD_SCAN_DIRS = Object.freeze(["packages", ".github", "evals", "scripts"]);
+const PROD_SCAN_DIRS = Object.freeze(["packages", ".github", "evals", "scripts", "templates"]);
 const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", "fixtures"]);
 
 const TEST_ONLY_MODULE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
