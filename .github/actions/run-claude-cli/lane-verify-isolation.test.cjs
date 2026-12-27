@@ -93,13 +93,17 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
 });
 
 function applyVerdict(settings, loopbackBaseUrl = "") {
-  return spawnSync(process.execPath, [path.join(__dirname, "managed-settings.cjs")], {
-    env: {
-      SETTINGS: JSON.stringify(settings),
-      LOOPBACK_BASE_URL: loopbackBaseUrl,
+  return spawnSync(
+    process.execPath,
+    [path.join(__dirname, "..", "apply-claude-managed-settings", "managed-settings.cjs")],
+    {
+      env: {
+        SETTINGS: JSON.stringify(settings),
+        LOOPBACK_BASE_URL: loopbackBaseUrl,
+      },
+      encoding: "utf8",
     },
-    encoding: "utf8",
-  });
+  );
 }
 
 test("apply-claude-managed-settings writes settings verifyManagedSettings accepts by default", async () => {
@@ -107,10 +111,7 @@ test("apply-claude-managed-settings writes settings verifyManagedSettings accept
   const file = path.join(root, "default-managed-settings.json");
   fs.writeFileSync(file, action.inputs.settings.default);
   assert.doesNotThrow(() => verifyManagedSettings(file, { stat: rootOwned }));
-  assert.match(
-    action.runs.steps[0].run,
-    /^node "\$GITHUB_ACTION_PATH\/\.\.\/run-claude-cli\/managed-settings\.cjs"$/mu,
-  );
+  assert.match(action.runs.steps[0].run, /^node "\$GITHUB_ACTION_PATH\/managed-settings\.cjs"$/mu);
   assert.equal(applyVerdict(PINNED).status, 0);
   assert.notEqual(applyVerdict({ ...PINNED, allowManagedHooksOnly: undefined }).status, 0);
 });

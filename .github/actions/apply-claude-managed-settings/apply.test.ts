@@ -34,7 +34,7 @@ test("applyManagedSettings validates settings then installs root-owned 644 manag
   assert.deepEqual(
     calls.map((c) => [c.command, ...c.args]),
     [
-      ["node", "/actions/run-claude-cli/managed-settings.cjs"],
+      ["node", "/actions/apply-claude-managed-settings/managed-settings.cjs"],
       ["sudo", "-n", "true"],
       ["sudo", "install", "-d", "-o", "root", "-g", "root", "-m", "755", "/etc/claude-code"],
       ["sudo", "tee", "/etc/claude-code/managed-settings.json"],

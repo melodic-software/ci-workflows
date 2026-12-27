@@ -2,6 +2,11 @@
 
 const fs = require("node:fs");
 
+const {
+  FALLBACK_SECRET,
+  secretName,
+} = require("../select-model-credential/credential-secrets.cjs");
+
 const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -14,7 +19,6 @@ const CREDENTIAL_VARIABLES = [
   "LANE_SUBSCRIPTION_TOKEN",
   "LANE_FALLBACK_TOKEN",
 ];
-const FALLBACK_SECRET = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 const KEY_SHAPE = /sk-ant-[A-Za-z0-9_-]{8,}/u;
 const FILE_COMMAND_VARIABLES = [
   "GITHUB_ENV",
@@ -23,12 +27,6 @@ const FILE_COMMAND_VARIABLES = [
   "GITHUB_STATE",
   "GITHUB_STEP_SUMMARY",
 ];
-
-function secretName(role, leg) {
-  if (leg === "fallback") return FALLBACK_SECRET;
-  const prefix = role.toUpperCase().replaceAll("-", "_");
-  return `${prefix}_${leg === "key" ? "CLAUDE_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"}`;
-}
 
 class LaneError extends Error {
   constructor(message) {
