@@ -558,6 +558,28 @@ for (const [label, options, expected] of [
     /did not pass/u,
   ],
   [
+    "a passing review before a cancelled run with a skipped verdict and structured-output artifact",
+    {
+      run: reviewRun({ id: RUN_ID, run_started_at: "2026-12-22T10:00:00Z" }),
+      olderRun: reviewRun({
+        id: OLDER_ID,
+        run_attempt: 1,
+        conclusion: "cancelled",
+        run_started_at: "2026-12-22T12:00:00Z",
+        jobs: [{ ...passingJob(VERDICT, 26, OLDER_ID), conclusion: "skipped", steps: [] }],
+        artifacts: [
+          {
+            id: 30,
+            name: `automation-structured-output-security-review-${NUMBER}-${OLDER_ID}-1`,
+            expired: true,
+            workflow_run: { id: OLDER_ID },
+          },
+        ],
+      }),
+    },
+    /did not pass/u,
+  ],
+  [
     "a passing review while an older run runs again",
     olderRanAgain({ status: "in_progress", conclusion: null }),
     /did not pass/u,

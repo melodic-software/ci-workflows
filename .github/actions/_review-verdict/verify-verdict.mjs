@@ -582,16 +582,24 @@ function stepNeverRan(step) {
   return step.status === "queued" || step.conclusion === "skipped";
 }
 
-function hasVerdictArtifact(artifacts) {
+function hasReviewOrVerdictArtifact(artifacts) {
   return artifacts.some((a) => {
     const name = String(a.name ?? "");
     return (
-      name.startsWith("automation-review-state-") || name.startsWith("automation-otel-review-")
+      name.startsWith("automation-review-state-") ||
+      name.startsWith("automation-otel-review-") ||
+      name.startsWith("automation-structured-output-")
     );
   });
 }
 
 function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
+  if (hasReviewOrVerdictArtifact(listRunArtifacts(gh, options, run.id))) {
+    return true;
+  }
+  if (verdictCheck?.conclusion !== "cancelled") {
+    return false;
+  }
   const job = options.passFileOnly
     ? verdictCheck
     : listOwnJobs(gh, options.repository, run).find(
@@ -603,7 +611,7 @@ function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
     const publishStep = job.steps.find((step) => step.name === PUBLISH_VERDICT_STEP);
     if (!publishStep || !stepNeverRan(publishStep)) return true;
   }
-  return hasVerdictArtifact(listRunArtifacts(gh, options, run.id));
+  return false;
 }
 
 function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha, exemption }) {

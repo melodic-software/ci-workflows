@@ -3,17 +3,14 @@ import { isPositiveInt } from "./merge-queue.mjs";
 const MAX_WALKBACK_RUNS = 20;
 
 function isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome }) {
-  if ((run.run_attempt ?? 1) !== 1 || verdictCheck.status !== "completed") {
+  if ((run.run_attempt ?? 1) !== 1 || typeof hasPublishedOutcome !== "function") {
     return false;
   }
-  if (verdictCheck.conclusion === "skipped") {
-    return true;
-  }
-  return (
-    verdictCheck.conclusion === "cancelled" &&
-    typeof hasPublishedOutcome === "function" &&
-    !hasPublishedOutcome(run, verdictCheck)
-  );
+  const checkAllowsWalkback =
+    !verdictCheck ||
+    (verdictCheck.status === "completed" &&
+      (verdictCheck.conclusion === "skipped" || verdictCheck.conclusion === "cancelled"));
+  return checkAllowsWalkback && !hasPublishedOutcome(run, verdictCheck);
 }
 
 function inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run }) {
@@ -27,13 +24,13 @@ function inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run }) {
     return { kind: "invalid_suite", run, verdictCheck: null };
   }
   const verdictCheck = latestCheckRun(run);
-  if (!verdictCheck) {
-    return { kind: "verdictless", run, verdictCheck: null };
-  }
   if (run.conclusion === "cancelled") {
     return isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome })
       ? { kind: "verdictless", run, verdictCheck: null }
       : { kind: "blocked", run, verdictCheck };
+  }
+  if (!verdictCheck) {
+    return { kind: "verdictless", run, verdictCheck: null };
   }
   return { kind: "verdict", run, verdictCheck };
 }

@@ -838,9 +838,10 @@ describe("require-review-verdict", () => {
     const skipStep = { name: "Publish PR verdict", status: "completed", conclusion: "skipped" };
     const pubStep = { name: "Publish PR verdict", status: "completed", conclusion: "cancelled" };
 
+    const noArtifacts = { artifactsByRun: { 101: [] } };
     for (const [checks, extra] of [
-      [[], {}],
-      [[makeVerdictCheck(301, { conclusion: "skipped" })], {}],
+      [[], noArtifacts],
+      [[makeVerdictCheck(301, { conclusion: "skipped" })], noArtifacts],
       [[canChk], noPub],
       [[canChk], { jobsByRun: { 101: [job([skipStep])] }, artifactsByRun: { 101: [] } }],
     ]) {
@@ -849,9 +850,21 @@ describe("require-review-verdict", () => {
       assert.equal(res.runUrl, "https://example.test/runs/100");
     }
 
+    const structuredOutput = {
+      id: 401,
+      name: "automation-structured-output-security-review-9-101-1",
+      expired: true,
+      workflow_run: { id: 101 },
+    };
     const blockedCases = [
       [[cancelled], { 201: [canChk] }, noPub, {}],
       [[cancelled], { 201: [canChk] }, noPub, { exempt: true, "exempt-label": "test-exempt" }],
+      [
+        [pass, cancelled],
+        { 200: [passChk], 201: [makeVerdictCheck(301, { conclusion: "skipped" })] },
+        { artifactsByRun: { 101: [structuredOutput] } },
+        {},
+      ],
       [
         [pass, cancelled],
         { 200: [passChk], 201: [canChk] },

@@ -35,8 +35,8 @@ describe("resolveVerdictCandidate cancelled verdict walkback", () => {
     const passCheck = makeCheck(300);
 
     for (const [verdict, hasPublishedOutcome] of [
-      [null, () => true],
-      [makeCheck(301, { conclusion: "skipped" }), () => true],
+      [null, () => false],
+      [makeCheck(301, { conclusion: "skipped" }), () => false],
       [makeCheck(301, { conclusion: "cancelled" }), () => false],
     ]) {
       const checks = new Map([
@@ -65,6 +65,18 @@ describe("resolveVerdictCandidate cancelled verdict walkback", () => {
         "published outcome on cancelled check",
         makeRun(101, { conclusion: "cancelled" }),
         makeCheck(301, { conclusion: "cancelled" }),
+        () => true,
+      ],
+      [
+        "published outcome on skipped check",
+        makeRun(101, { conclusion: "cancelled" }),
+        makeCheck(301, { conclusion: "skipped" }),
+        () => true,
+      ],
+      [
+        "published outcome on verdictless cancelled run",
+        makeRun(101, { conclusion: "cancelled" }),
+        null,
         () => true,
       ],
       [
