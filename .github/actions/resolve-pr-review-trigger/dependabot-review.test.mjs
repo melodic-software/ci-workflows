@@ -24,6 +24,7 @@ const VERDICT = `<!-- automation-review-pull-request -->
 const tier = (autoMergeUpdates, ecosystems = {}) => ({
   autoMergeUpdates,
   majorGate: "ai-review",
+  skipAiReview: autoMergeUpdates.length > 0,
   ecosystems,
 });
 const POLICY = JSON.stringify({

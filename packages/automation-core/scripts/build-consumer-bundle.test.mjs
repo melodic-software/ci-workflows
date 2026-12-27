@@ -12,8 +12,8 @@ import {
   syncConsumerTargets,
   verifyManifestOnDisk,
 } from "./build-consumer-bundle.mjs";
+import { assertPureVendorModule } from "./bundle-compiler.mjs";
 import { parseSyncStepOptions, renderSyncPrBody, runSyncStep } from "./run-contract-sync-step.mjs";
-import { assertPureVendorModule } from "./vendor-module-purity.mjs";
 
 const FAKE_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -37,7 +37,7 @@ test("assertPureVendorModule permits relative imports and comments/strings menti
 test("assertPureVendorModule rejects dynamic import, node builtins, fetch, bare specifiers, and parent escapes", () => {
   assert.throws(
     () => assertPureVendorModule("a.js", 'const m = import("./b.js");'),
-    /dynamic import\(\) is forbidden/,
+    /forbidden dynamic import\/require\/eval/,
   );
   assert.throws(
     () => assertPureVendorModule("a.js", 'import fs from "node:fs";'),
@@ -45,11 +45,15 @@ test("assertPureVendorModule rejects dynamic import, node builtins, fetch, bare 
   );
   assert.throws(
     () => assertPureVendorModule("a.js", 'export const f = () => fetch("https://example.com");'),
-    /network fetch\(\) is forbidden/,
+    /forbidden host global reference/,
+  );
+  assert.throws(
+    () => assertPureVendorModule("a.js", "export const p = () => process.env.SECRET;"),
+    /forbidden host global reference/,
   );
   assert.throws(
     () => assertPureVendorModule("a.js", 'import ajv from "ajv";'),
-    /non-relative import ajv is forbidden/,
+    /non-relative import "ajv" is forbidden/,
   );
   assert.throws(
     () => assertPureVendorModule("configuration/a.js", 'import x from "../../outside.js";'),

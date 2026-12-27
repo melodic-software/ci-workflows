@@ -8,10 +8,28 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { assertPureVendorModule } from "./vendor-module-purity.mjs";
+const PURITY_MODULE_REL =
+  ".github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs";
+
+function findRepoFile(relPath) {
+  let current = dirname(fileURLToPath(import.meta.url));
+  for (let depth = 0; depth < 8; depth += 1) {
+    const candidate = join(current, relPath);
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  throw new Error(`Unable to locate ${relPath} above ${import.meta.url}`);
+}
+
+const require = createRequire(import.meta.url);
+export const { assertPureVendorModule } = require(findRepoFile(PURITY_MODULE_REL));
 
 export const SOURCE_REPO = "melodic-software/ci-workflows";
 export const SOURCE_PACKAGE = "@melodic-software/automation-core";
