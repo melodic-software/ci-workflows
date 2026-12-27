@@ -1,6 +1,9 @@
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
-import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
+import {
+  DEFAULT_POLICY_CASCADE_CONFIG,
+  DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
+} from "./policy-cascade-parsers.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
@@ -27,7 +30,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   },
   workTracking: {
     provider: "github-issues",
-    statusField: "Status",
+    statusField: "Work status",
   },
   compute: {
     agentRunner: "ubuntu-24.04",
@@ -61,6 +64,12 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       mode: "enforcing",
       incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
+    "merge-risk": {
+      enabled: true,
+      mode: "tiered",
+      escalateOn: ["security-path", "billing"],
+      semanticClassifier: DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
+    },
     "spec-verify": {
       enabled: false,
       mode: "advisory",
@@ -78,7 +87,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     enabled: true,
     lowWater: 1,
     highWater: 3,
-    bypassTags: ["urgent-fix"],
+    bypassTags: [],
     scopeMemoryPaths: [],
   },
   investigation: {
@@ -106,7 +115,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   telemetry: {
     otel: true,
     stepSummary: true,
-    sink: "step-summary",
+    sink: "jsonl-artifact",
   },
   dependabot: {
     autoTierEnabled: true,

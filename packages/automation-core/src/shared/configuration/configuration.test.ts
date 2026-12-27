@@ -56,6 +56,46 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.agentRunner, "ubuntu-24.04");
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.controlRunner, "ubuntu-slim");
   assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner, "ubuntu-slim");
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.workTracking.statusField, "Work status");
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.telemetry.sink, "jsonl-artifact");
+  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.workAdmission.bypassTags, []);
+  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.capabilities, {});
+  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.stages["merge-risk"], {
+    enabled: true,
+    mode: "tiered",
+    escalateOn: ["security-path", "billing"],
+    semanticClassifier: {
+      enabled: true,
+      mode: "advisory",
+      confidenceThreshold: 0.7,
+      allowScopeDeltaCarryForward: true,
+    },
+  });
+
+  const minimal = loadConfigStrict({ schemaVersion: 1 });
+  assert.equal(minimal.workTracking.statusField, "Work status");
+  assert.equal(minimal.telemetry.sink, "jsonl-artifact");
+  assert.deepEqual(minimal.workAdmission.bypassTags, []);
+  assert.deepEqual(minimal.stages["merge-risk"], DEFAULT_AUTOMATION_CONFIG.stages["merge-risk"]);
+
+  const overridden = loadConfigStrict({
+    schemaVersion: 1,
+    workTracking: { statusField: "Status" },
+    telemetry: { sink: "step-summary" },
+    workAdmission: { bypassTags: ["hotfix"] },
+    stages: {
+      "merge-risk": {
+        enabled: false,
+        semanticClassifier: { enabled: false },
+      },
+    },
+  });
+  assert.equal(overridden.workTracking.statusField, "Status");
+  assert.equal(overridden.telemetry.sink, "step-summary");
+  assert.deepEqual(overridden.workAdmission.bypassTags, ["hotfix"]);
+  assert.equal(overridden.stages["merge-risk"]?.enabled, false);
+  assert.equal(overridden.stages["merge-risk"]?.semanticClassifier?.enabled, false);
+  assert.equal(overridden.stages["merge-risk"]?.semanticClassifier?.mode, "off");
 });
 
 test("switches share one canonical 9-switch catalog without SwitchKind shadowing or legacy aliases", () => {
