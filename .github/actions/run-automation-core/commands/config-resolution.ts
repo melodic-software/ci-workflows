@@ -238,6 +238,9 @@ export function buildResolvedConfigOutputs(params: {
     "investigation-branch-prefix": params.config.investigation.branchPrefix,
     "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),
     "discovery-strict-clean-room": String(params.config.discovery.strictCleanRoom),
+    "ad-hoc-allowed-prefetch-hosts": JSON.stringify(
+      params.config.capabilities["ad-hoc-agent"]?.allowedPrefetchHosts ?? [],
+    ),
     "simplify-trigger": params.config.simplification.trigger,
     "simplify-every-merges": String(params.config.simplification.everyMerges),
     "simplify-interval-hours": String(params.config.simplification.intervalHours),

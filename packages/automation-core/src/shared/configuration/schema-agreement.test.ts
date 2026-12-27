@@ -142,6 +142,23 @@ const ACCEPTED: Readonly<Record<string, object>> = {
   }),
   "every effect": capability({ allowedEffects: [...ALLOWED_EFFECTS] }),
   "an activity without a switch": activity({ effect: "comment" }),
+  "ad-hoc-agent allowedPrefetchHosts": {
+    ...VERSION_1,
+    capabilities: {
+      "ad-hoc-agent": {
+        enabled: true,
+        allowedPrefetchHosts: ["threejs.org", "pixijs.com"],
+      },
+    },
+  },
+  "empty ad-hoc-agent allowedPrefetchHosts": {
+    ...VERSION_1,
+    capabilities: {
+      "ad-hoc-agent": {
+        allowedPrefetchHosts: [],
+      },
+    },
+  },
   "every setting of spec-verify in the execution stages": {
     ...VERSION_1,
     execution: {
@@ -310,6 +327,88 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "an invalid conventions commentPolicy posture",
     { ...VERSION_1, conventions: { commentPolicy: { posture: "loud" } } },
     "conventions.commentPolicy.posture",
+  ],
+  [
+    "allowedPrefetchHosts on a capability other than ad-hoc-agent",
+    capability({ allowedPrefetchHosts: ["threejs.org"] }),
+    "capabilities.explore.allowedPrefetchHosts",
+  ],
+  [
+    "an uppercase host in allowedPrefetchHosts",
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["ThreeJS.org"] } } },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "a wildcard host in allowedPrefetchHosts",
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["*.example.com"] } } },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "an IPv4 literal in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["169.254.169.254"] } },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "an IPv6 literal in allowedPrefetchHosts",
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["[::1]"] } } },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "a scheme, port, or path in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["https://threejs.org:443/docs"] } },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "localhost in allowedPrefetchHosts",
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["localhost"] } } },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "an internal suffix in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["metadata.google.internal"] } },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "a home.arpa host in allowedPrefetchHosts",
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["box.home.arpa"] } } },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "raw.githubusercontent.com in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["raw.githubusercontent.com"] } },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[0]",
+  ],
+  [
+    "duplicate hosts in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowedPrefetchHosts: ["threejs.org", "threejs.org"] } },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts[1]",
+  ],
+  [
+    "more than 20 hosts in allowedPrefetchHosts",
+    {
+      ...VERSION_1,
+      capabilities: {
+        "ad-hoc-agent": {
+          allowedPrefetchHosts: Array.from({ length: 21 }, (_, i) => `host${i}.example.com`),
+        },
+      },
+    },
+    "capabilities.ad-hoc-agent.allowedPrefetchHosts",
   ],
 ];
 

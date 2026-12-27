@@ -56,6 +56,7 @@ export interface AdHocPrepareInput {
   readonly excludePaths?: string | readonly string[] | undefined;
   readonly contextRepos?: string | readonly string[] | undefined;
   readonly prefetchUrls?: string | readonly string[] | undefined;
+  readonly allowedPrefetchHosts?: string | readonly string[] | undefined;
   readonly baseBranch?: string | undefined;
   readonly headSha: string;
   readonly repository: string;
@@ -272,7 +273,7 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
   const excludeParsed = parseExcludePaths(input.excludePaths);
   const refParsed = parseIssueArtifactRef(input.issueArtifactRef, input.repository);
   const contextReposParsed = parseContextRepos(input.contextRepos, input.repository);
-  const prefetchUrlsParsed = parsePrefetchUrls(input.prefetchUrls);
+  const prefetchUrlsParsed = parsePrefetchUrls(input.prefetchUrls, input.allowedPrefetchHosts);
   const instructions = sanitizeTaskInstructions(input.taskInstructions);
   const errors = collectPrepareValidationErrors({
     eventName: input.eventName,

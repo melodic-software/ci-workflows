@@ -12,6 +12,7 @@ import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 
 import {
   ALLOWED_EFFECTS,
+  ALLOWED_PREFETCH_HOST_PATTERN_SOURCE,
   AUTH_MODES,
   AUTONOMY_TIERS,
   asWorkItemId,
@@ -26,8 +27,12 @@ import {
   FAILURE_CLASSES,
   HARNESS_IDS,
   inferAgentEffectsForStage,
+  inferWorkTypeForStage,
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_TYPES,
+  MAX_ALLOWED_PREFETCH_HOSTS,
+  MAX_PREFETCH_HOST_LENGTH,
+  MIN_PREFETCH_HOST_LENGTH,
   REMEDIATION_KINDS,
   ROUTING_ENFORCEMENTS,
   SECRET_PROVIDERS,
@@ -99,6 +104,15 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);
   assert.deepEqual((automationDefs.secretProvider as JsonObject).enum, SECRET_PROVIDERS);
   assert.deepEqual((automationDefs.allowedEffects as JsonObject).enum, ALLOWED_EFFECTS);
+  const adHocCapSchema = readJson(path.join(schemasDir, "ad-hoc-capability.schema.json"));
+  const adHocCapDefs = adHocCapSchema.$defs as JsonObject;
+  assert.deepEqual((adHocCapDefs.allowedEffects as JsonObject).enum, ALLOWED_EFFECTS);
+  const hostDef = adHocCapDefs.allowedPrefetchHost as JsonObject;
+  const hostsDef = adHocCapDefs.allowedPrefetchHosts as JsonObject;
+  assert.equal(hostDef.pattern, ALLOWED_PREFETCH_HOST_PATTERN_SOURCE);
+  assert.equal(hostDef.minLength, MIN_PREFETCH_HOST_LENGTH);
+  assert.equal(hostDef.maxLength, MAX_PREFETCH_HOST_LENGTH);
+  assert.equal(hostsDef.maxItems, MAX_ALLOWED_PREFETCH_HOSTS);
 
   assert.deepEqual((runDefs.harnessId as JsonObject).enum, HARNESS_IDS);
   assert.deepEqual((runDefs.effort as JsonObject).enum, EFFORT_LEVELS);
@@ -287,6 +301,8 @@ test("inferAgentEffectsForStage enables write effects for coding stages and keep
   assert.ok(inferAgentEffectsForStage("pull-request-unblocking").includes("branch-push"));
   assert.ok(inferAgentEffectsForStage("unblock").includes("pull-request-write"));
   assert.ok(inferAgentEffectsForStage("code-simplification").includes("branch-push"));
+  assert.deepEqual(inferAgentEffectsForStage("ad-hoc-agent"), ["read-only"]);
+  assert.equal(inferWorkTypeForStage("ad-hoc-agent"), "coding");
 });
 
 test("asWorkItemId trims whitespace and rejects blank input with RangeError", () => {

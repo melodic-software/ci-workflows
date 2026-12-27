@@ -32,6 +32,12 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   assert.equal(plan["runs-on"], "$" + "{{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}");
   const checkoutStep = plan.steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
   assert.equal(checkoutStep.with.ref, "$" + "{{ github.event.repository.default_branch }}");
+  const prepareStep = plan.steps.find((s) => s.id === "prepare");
+  assert.equal(
+    prepareStep.env.ALLOWED_PREFETCH_HOSTS,
+    "$" + "{{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}",
+    "ALLOWED_PREFETCH_HOSTS must come strictly from trusted default-branch automation.json config",
+  );
   assert.equal(
     plan.permissions["id-token"],
     undefined,

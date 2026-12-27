@@ -250,6 +250,9 @@
     },
     "capabilities": {
       "type": "object",
+      "properties": {
+        "ad-hoc-agent": { "$ref": "./ad-hoc-capability.schema.json" }
+      },
       "additionalProperties": { "$ref": "#/$defs/capabilityPolicy" }
     },
     "workAdmission": {

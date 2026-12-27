@@ -4,7 +4,7 @@
   "capability": "ad-hoc",
   "stage": "ad-hoc",
   "workType": "coding",
-  "allowedEffects": ["read-only", "branch-push", "pull-request-write"],
+  "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"],
   "outputSchema": "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json",
   "maxBytes": 2560,
   "requireRunProvenEvidence": true

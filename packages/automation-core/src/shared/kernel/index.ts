@@ -4,6 +4,7 @@ export * from "./domain-values.ts";
 export * from "./hard-billing-paths.ts";
 export * from "./plain-object.ts";
 export type * from "./pr-types.ts";
+export * from "./prefetch-hosts.ts";
 export * from "./result.ts";
 export * from "./routine-paths.ts";
 export * from "./string-order.ts";

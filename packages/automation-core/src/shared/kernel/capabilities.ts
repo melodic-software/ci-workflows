@@ -277,6 +277,7 @@ const STAGE_WORK_TYPE_ALIASES: Readonly<Record<string, WorkType>> = Object.freez
   "telemetry-analysis": "telemetry",
   telemetry: "telemetry",
   unblock: "coding",
+  "ad-hoc-agent": "coding",
 });
 
 export function inferWorkTypeForStage(
@@ -347,6 +348,7 @@ const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = 
   "tidy-code": CAPABILITY_METADATA["code-tidying"].allowedEffects,
   tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
   "ad-hoc": READ_ONLY_EFFECTS,
+  "ad-hoc-agent": READ_ONLY_EFFECTS,
   "ad-hoc-draft": AD_HOC_DRAFT_EFFECTS,
   "ad-hoc-pr": AD_HOC_DRAFT_EFFECTS,
 });

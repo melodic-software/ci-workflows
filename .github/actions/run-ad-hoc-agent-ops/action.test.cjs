@@ -705,3 +705,82 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
   assert.match(bodies[0], /^Refs: #42$/mu);
   assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
 });
+
+test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores OPTIONS_JSON override attempts", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const contextDir = makeTemporaryDirectory("adhoc-prefetch-hosts-");
+  const fetchedCalls = [];
+  const prepared = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/games",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "scan-architecture",
+      MODE: "readonly",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "420",
+      GITHUB_RUN_ATTEMPT: "1",
+      ALLOWED_PREFETCH_HOSTS: '["threejs.org"]',
+      OPTIONS_JSON: JSON.stringify({
+        "prefetch-urls": ["https://threejs.org/docs/index.html"],
+      }),
+      CONTEXT_DIR: contextDir,
+    },
+    fetchUrl: async (url, options) => {
+      fetchedCalls.push({ url, options });
+      return "# Three.js Docs";
+    },
+  });
+  assert.equal(prepared.outputs["should-run"], "true");
+  assert.deepEqual(fetchedCalls, [
+    {
+      url: "https://threejs.org/docs/index.html",
+      options: { allowedPrefetchHosts: '["threejs.org"]' },
+    },
+  ]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(contextDir, "MANIFEST.json"), "utf8"));
+  assert.equal(manifest.prefetched_urls.length, 1);
+
+  await assert.rejects(
+    runPrepare({
+      env: {
+        GITHUB_REPOSITORY: "melodic-software/games",
+        EVENT_NAME: "workflow_dispatch",
+        CAPABILITY: "scan-architecture",
+        MODE: "readonly",
+        BASE_BRANCH: "main",
+        DEFAULT_BRANCH: "main",
+        HEAD_SHA: "a".repeat(40),
+        GITHUB_RUN_ID: "421",
+        GITHUB_RUN_ATTEMPT: "1",
+        OPTIONS_JSON: JSON.stringify({
+          "allowed-prefetch-hosts": ["evil.example.com"],
+          allowedPrefetchHosts: ["evil.example.com"],
+          "prefetch-urls": ["https://evil.example.com/secret"],
+        }),
+        CONTEXT_DIR: makeTemporaryDirectory("adhoc-prefetch-escalate-"),
+      },
+    }),
+    /not in the documentation allowlist/u,
+  );
+
+  await assert.rejects(
+    runPrepare({
+      env: {
+        GITHUB_REPOSITORY: "melodic-software/games",
+        EVENT_NAME: "workflow_dispatch",
+        CAPABILITY: "scan-architecture",
+        MODE: "readonly",
+        BASE_BRANCH: "main",
+        DEFAULT_BRANCH: "main",
+        HEAD_SHA: "a".repeat(40),
+        GITHUB_RUN_ID: "422",
+        GITHUB_RUN_ATTEMPT: "1",
+        ALLOWED_PREFETCH_HOSTS: '["169.254.169.254"]',
+        CONTEXT_DIR: makeTemporaryDirectory("adhoc-prefetch-ssrf-"),
+      },
+    }),
+    /allowedPrefetchHosts/u,
+  );
+});
