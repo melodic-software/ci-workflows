@@ -44,15 +44,30 @@ export function sanitizeAttachmentFilename(rawName) {
   return cleaned || "attachment.png";
 }
 
+function isSafeParsedTokenUrl(parsed) {
+  if (parsed.protocol === "https:") return true;
+  return (
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "[::1]")
+  );
+}
+
 function isSafeTokenEndpoint(targetUrl) {
-  if (targetUrl.startsWith("/")) return true;
+  if (targetUrl.startsWith("/")) {
+    if (targetUrl.startsWith("//") || targetUrl.startsWith("/\\")) return false;
+    if (typeof globalThis.location?.href === "string") {
+      try {
+        return isSafeParsedTokenUrl(new URL(targetUrl, globalThis.location.href));
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
   try {
-    const parsed = new URL(targetUrl);
-    return (
-      parsed.protocol === "https:" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost"
-    );
+    return isSafeParsedTokenUrl(new URL(targetUrl));
   } catch {
     return false;
   }

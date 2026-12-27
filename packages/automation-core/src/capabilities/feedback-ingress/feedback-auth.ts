@@ -264,9 +264,6 @@ function validateHmacClaims(
   if (config.expectedScope && claims.scope !== config.expectedScope) {
     return { ok: false, identity: null, error: "HMAC invite token scope mismatch" };
   }
-  if (!claims.sub || claims.sub.trim() === "" || claims.sub.includes("@")) {
-    throw new Error("HMAC invite sub claim must be a non-empty opaque identifier");
-  }
   if (claims.targetNumber !== undefined && parsePositiveTarget(claims.targetNumber) === undefined) {
     return { ok: false, identity: null, error: "HMAC invite token has invalid targetNumber claim" };
   }
