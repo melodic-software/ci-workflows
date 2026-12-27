@@ -14,7 +14,7 @@ function readYaml(git, commit, filePath) {
   if (problem) return undefined;
   if (!buffer) return null;
   try {
-    return workflowYaml.parseWorkflow(buffer.toString("utf8"));
+    return workflowYaml.parseWorkflowDocument(buffer.toString("utf8"));
   } catch {
     return undefined;
   }

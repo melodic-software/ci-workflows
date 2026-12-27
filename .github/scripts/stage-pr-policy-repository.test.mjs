@@ -192,6 +192,8 @@ test("only first-party actions that the base lock pins count as pinned", (t) => 
   held(SETUP_NODE, withLock(SETUP_NODE, "actions/setup-node@v8"));
   held(SETUP_NODE, withLock(lockEntry(SETUP_NODE, "b"), lockEntry(SETUP_NODE, "e")));
   held("actions/setup-node/../../evil/x@v7");
+  held("actions/setup-node/./sub@v7");
+  held("melodic-software/ci-workflows/.github/workflows/pr-review.yml@main");
 });
 
 test("gates that a change removes, widens, or disables stay held", async (t) => {
@@ -265,6 +267,50 @@ test("a line that moves to another step or job is not merely re-indented", (t) =
   assertHeld(judge(t, jobs), WRITE);
 });
 
+test("a line that moves to a similar group, copy, or matrix entry stays held", async (t) => {
+  const soft = "continue-on-error: true";
+  const group = (command, ...lines) =>
+    `      - parallel:\n          - run: ${command}\n${lines.map((line) => `        ${line}\n`).join("")}`;
+  const plain = "      - run: ./test.sh\n";
+  const plainSoft = `${plain}        ${soft}\n`;
+  const entry = (name, value) => `          - name: ${name}\n            ${value}\n`;
+  const steps = (body) => `on: push\njobs:\n  a:\n    steps:\n${body}`;
+  const matrix = (body) =>
+    `on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        include:\n${body}`;
+  const cases = {
+    "an unnamed parallel group": [
+      steps(`${group("./lint.sh", soft)}${group("./scan.sh")}`),
+      steps(`${group("./lint.sh")}${group("./scan.sh", soft)}`),
+      SOFT_FAIL,
+    ],
+    "a second copy of the same step": [
+      steps(`${plain}${plainSoft}`),
+      steps(`${plainSoft}${plainSoft}`),
+      SOFT_FAIL,
+    ],
+    "a matrix entry": [
+      matrix(`${entry("lint", soft)}${entry("scan", "continue-on-error: false")}`),
+      matrix(`${entry("lint", "continue-on-error: false")}${entry("scan", soft)}`),
+      SOFT_FAIL,
+    ],
+    "a permission level in a matrix entry": [
+      matrix(`${entry("lint", "contents: write")}${entry("scan", "contents: read")}`),
+      matrix(`${entry("lint", "contents: read")}${entry("scan", "contents: write")}`),
+      WRITE,
+    ],
+  };
+  for (const [name, [base, head, rule]] of Object.entries(cases)) {
+    await t.test(name, (t) => {
+      assertHeld(judge(t, { path: dotfiles2769.path, base, edits: [[base, head]] }), rule);
+    });
+  }
+});
+
+test("a document start marker does not hide the parsed workflow", (t) => {
+  const { path: file, base, edits } = dotfiles2769;
+  assertAllowed(judge(t, { path: file, base: `---\n${base}`, edits }));
+});
+
 test("a privileged trigger that widens on a re-indented line stays held", async (t) => {
   const widened = {
     pull_request_target: ["types: [labeled]", "types: [labeled, opened]"],
@@ -306,6 +352,7 @@ test("a schedule change that can stop a job stays held", async (t) => {
   const conditions = {
     "a property": `github.event.schedule == '${DAILY}'`,
     "an index": `github['event']['schedule'] == '${DAILY}'`,
+    "an expression on two lines": `|\n      github.event\n      .schedule == '${DAILY}'`,
     "an expression with spaces": `github['event'] . schedule == '${DAILY}'`,
   };
   for (const [name, condition] of Object.entries(conditions)) {

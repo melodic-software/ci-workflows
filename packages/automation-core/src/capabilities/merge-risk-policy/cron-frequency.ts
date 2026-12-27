@@ -1,7 +1,7 @@
 import { CRON_LINE_RE } from "./direction-rules.ts";
 import type { DiffHunkSample, WorkflowDocuments } from "./types.ts";
 import { findMatch, type HunkLineMatch } from "./workflow-hunk-checks.ts";
-import { asList, asMapping } from "./workflow-structure.ts";
+import { asList, asMapping, listLeaves } from "./workflow-structure.ts";
 import { normalizeYamlQuotes, stripYamlInlineComment } from "./yaml-lines.ts";
 
 interface ScheduleChange {
@@ -140,7 +140,7 @@ function compareSchedules({ base, head }: WorkflowDocuments): ScheduleChange["ef
   const runsAfter = sumScheduledRuns(after);
   const canStopJob =
     after.some((expression) => countScheduledRuns(expression) === 0) ||
-    SCHEDULE_CONDITION_RE.test(JSON.stringify(head));
+    listLeaves(head).some(({ text }) => SCHEDULE_CONDITION_RE.test(text));
   if (canStopJob || runsBefore === null || runsAfter === null || runsAfter > runsBefore) {
     return "increased";
   }

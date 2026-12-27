@@ -2,6 +2,11 @@ import type { WorkflowDocuments } from "./types.ts";
 
 type YamlMapping = Readonly<Record<string, unknown>>;
 
+interface FlatStep {
+  readonly entry: YamlMapping;
+  readonly step: YamlMapping;
+}
+
 interface KeyedStep {
   readonly key: string;
   readonly step: YamlMapping;
@@ -26,26 +31,28 @@ export function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function flattenSteps(steps: unknown): readonly YamlMapping[] {
-  return asList(steps).flatMap((entry) => {
-    const { [PARALLEL_KEY]: grouped, ...step } = asMapping(entry);
-    const own = grouped === undefined || Object.keys(step).length > 0 ? [step] : [];
+function flattenSteps(steps: unknown): readonly FlatStep[] {
+  return asList(steps).flatMap((item) => {
+    const entry = asMapping(item);
+    const { [PARALLEL_KEY]: grouped, ...step } = entry;
+    const own = grouped === undefined || Object.keys(step).length > 0 ? [{ entry, step }] : [];
     return [...own, ...flattenSteps(grouped)];
   });
 }
 
-function identifyStep(step: YamlMapping): string {
-  const action = String(step.uses ?? "").split("@")[0];
-  return JSON.stringify([step.id, step.name, action, step.run]);
+function identifyStep(entry: YamlMapping): string {
+  const action = String(entry.uses ?? "").split("@")[0];
+  const members = asList(entry[PARALLEL_KEY]).map((member) => identifyStep(asMapping(member)));
+  return JSON.stringify([entry.id, entry.name, action, entry.run, members]);
 }
 
 function keySteps(steps: unknown): readonly KeyedStep[] {
   const flattened = flattenSteps(steps);
-  const identities = flattened.map(identifyStep);
-  return flattened.map((step, index) => {
+  const identities = flattened.map(({ entry }) => identifyStep(entry));
+  return flattened.map(({ entry, step }, index) => {
     const identity = identities[index] ?? "";
     const isUnique = identities.indexOf(identity) === identities.lastIndexOf(identity);
-    return { key: isUnique ? identity : JSON.stringify(step), step };
+    return { key: isUnique ? identity : JSON.stringify(entry), step };
   });
 }
 
@@ -61,7 +68,7 @@ function collectNested(path: string, key: string, value: unknown, leaves: Leaf[]
 
 function collectLeaves(path: string, node: unknown, leaves: Leaf[]): void {
   const entries: readonly (readonly [string, string, unknown])[] = Array.isArray(node)
-    ? node.map((item) => ["[]", "- ", item])
+    ? node.map((item) => [`[${JSON.stringify(item)}]`, "- ", item])
     : Object.entries(asMapping(node)).map(([key, value]) => [key, `${key}: `, value]);
   for (const [key, prefix, value] of entries) {
     const child = `${path}/${key}`;
@@ -70,7 +77,7 @@ function collectLeaves(path: string, node: unknown, leaves: Leaf[]): void {
   }
 }
 
-function listLeaves(document: unknown): readonly Leaf[] {
+export function listLeaves(document: unknown): readonly Leaf[] {
   const leaves: Leaf[] = [];
   collectLeaves("", document, leaves);
   return leaves;
@@ -82,8 +89,14 @@ export function hasNewMatchingLine(
   { base, head }: WorkflowDocuments,
   matches: (line: string) => boolean,
 ): boolean {
-  const known = new Set(listLeaves(base).map(identifyLeaf));
-  return listLeaves(head).some(
-    (leaf) => !known.has(identifyLeaf(leaf)) && leaf.text.split("\n").some(matches),
-  );
+  const unmatched = listLeaves(base).map(identifyLeaf);
+  const isMatching = ({ text }: Leaf) => text.split("\n").some(matches);
+  return listLeaves(head)
+    .filter(isMatching)
+    .map(identifyLeaf)
+    .some((leaf) => {
+      const index = unmatched.indexOf(leaf);
+      if (index >= 0) unmatched.splice(index, 1);
+      return index < 0;
+    });
 }

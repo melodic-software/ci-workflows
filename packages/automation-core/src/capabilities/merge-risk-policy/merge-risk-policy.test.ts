@@ -797,11 +797,18 @@ test("the release command counts on the first line, with an explanation only bel
     command,
     `${command}\n\nAll checks passed.`,
     `${command} \r\nAll checks passed.`,
+    `\r\n  \n${command}`,
   ];
   for (const body of accepted) {
     assert.equal(parseOwnerReleaseCommand(body)?.shaToken, HEAD_SHA, body);
   }
-  const refused = [`Do not post this:\n${command}`, `> ${command}`, `${command} is wrong`];
+  const refused = [
+    `Do not post this:\n${command}`,
+    `> ${command}`,
+    `${command} is wrong`,
+    `    ${command}`,
+    `\n    ${command}\n\nThis is how a release looks.`,
+  ];
   for (const body of refused) {
     assert.equal(parseOwnerReleaseCommand(body), null, body);
   }

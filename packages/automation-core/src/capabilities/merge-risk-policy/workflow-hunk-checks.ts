@@ -2,6 +2,7 @@ import {
   SECURITY_GATE_ACTION_RE,
   UNPINNED_THIRD_PARTY_ACTION_RE,
   VERSION_TAG_REF_RE,
+  WORKFLOW_PATH_RE,
   WORKFLOW_USES_GATE_ACTION_RE,
 } from "./direction-rules.ts";
 import type { DiffHunkSample } from "./types.ts";
@@ -30,7 +31,7 @@ interface IndexedText {
   readonly text: string;
 }
 
-const PARENT_FOLDER = "..";
+const RELATIVE_FOLDER_RE = /^\.{0,2}$/u;
 const PERMISSIONS_LINE_RE = /^\s*(?:-\s*)?permissions\s*:/iu;
 const IF_CONDITION_VALUE_RE = /^\s*(?:-\s*)?if\s*:\s*(.*)$/iu;
 const YAML_BLOCK_SCALAR_RE = /^[>|][+-]?$/u;
@@ -70,7 +71,10 @@ const removedAt = (found: IndexedText | undefined): HunkLineMatch | null =>
 
 function readPinKey(action: string, ref: string): string | null {
   const [owner, name, ...folders] = action.split("/");
-  return folders.includes(PARENT_FOLDER) ? null : `${owner}/${name}@${ref}`;
+  const isUnpinned =
+    folders.some((folder) => RELATIVE_FOLDER_RE.test(folder)) ||
+    WORKFLOW_PATH_RE.test(folders.join("/"));
+  return isUnpinned ? null : `${owner}/${name}@${ref}`;
 }
 
 export function findNewUnpinnedAction(
