@@ -686,6 +686,7 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     supportsNativeOutputSchema: false,
     defaultEnvVar: "AGENT_CREDENTIAL",
     ownedConfigKeys: [],
+    mutatingTools: Object.freeze([]),
     resolveTools: (requested) => resolveToolsWithMap(requested),
     parseStream: (stdout, stdoutCut = false) =>
       parseJsonLinesStream(stdout, stdoutCut, {

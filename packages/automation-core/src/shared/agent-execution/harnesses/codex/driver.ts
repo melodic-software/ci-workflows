@@ -215,6 +215,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
   defaultEnvVar: "CODEX_AUTH_JSON",
   ownedConfigKeys: Object.freeze(["model", "sandbox", "json", "output-schema"]),
   failureClassificationPolicy: CODEX_FAILURE_POLICY,
+  mutatingTools: Object.freeze([]),
   resolveTools(requestedTools: readonly string[]): readonly string[] {
     return resolveToolsWithMap(requestedTools);
   },

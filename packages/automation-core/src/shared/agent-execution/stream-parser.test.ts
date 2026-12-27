@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import { type AgentInvocation, type HarnessId, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
   assertAllowedEffectsMatched,
+  createExecutionPipeline,
   createHarnessRegistry,
   getProviderMetadata,
   type HarnessDriver,
@@ -155,5 +159,84 @@ test("custom stub HarnessDriver resolves its own tools, mutating policy, and str
       parsed.canonicalEvents.map((ev) => ev.kind),
       ["turn.assistant", "session.result"],
     );
+  }
+});
+
+test("assertAllowedEffectsMatched fails closed via default harness mutatingTools when 3rd arg is omitted", () => {
+  for (const tool of ["MultiEdit", "NotebookEdit", "Edit(src/**)"]) {
+    assert.throws(
+      () => assertAllowedEffectsMatched(makeInvocation({ allowedTools: [tool] }), ["read-only"]),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "READ_ONLY_CAPABILITY_VIOLATION",
+      tool,
+    );
+  }
+});
+
+test("createExecutionPipeline enforces driver.mutatingTools before calling prepareInvocation", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-mutating-guard-"));
+  let prepareCalls = 0;
+  const guardStubDriver: HarnessDriver = Object.freeze<HarnessDriver>({
+    id: "claude-code",
+    supportsNativeOutputSchema: false,
+    defaultEnvVar: "STUB_AGENT_TOKEN",
+    ownedConfigKeys: Object.freeze([]),
+    mutatingTools: Object.freeze(["CustomMutate"]),
+    resolveTools: (requested) => resolveToolsWithMap(requested),
+    parseStream: (stdout, stdoutCut = false) =>
+      parseJsonLinesStream(stdout, stdoutCut, {
+        harness: "claude-code",
+        handleEvent: () => {},
+      }),
+    prepareInvocation(input) {
+      prepareCalls += 1;
+      return Object.freeze({
+        harness: "claude-code",
+        command: "stub-agent",
+        args: Object.freeze([]),
+        stdinText: input.promptText,
+        cwd: input.invocation.workingDir,
+        env: Object.freeze({}),
+        isolatedHomeDir: tmpDir,
+        settingsFiles: Object.freeze([]),
+        supportsNativeOutputSchema: false,
+        cleanup: () => {},
+      });
+    },
+  });
+
+  try {
+    const pipeline = createExecutionPipeline({
+      harnessRegistry: createHarnessRegistry({ "claude-code": guardStubDriver }),
+      transport: {
+        async execute() {
+          throw new Error("transport must not run when read-only guard fails");
+        },
+      },
+    });
+
+    await assert.rejects(
+      () =>
+        pipeline.run({
+          runId: "guard-test-1",
+          stage: "code-review",
+          harness: "claude-code",
+          provider: "anthropic",
+          allowedEffects: ["read-only"],
+          routing: {
+            workType: "review",
+            capabilityTier: "balanced",
+            enforcement: "catalog-enforced",
+          },
+          invocation: makeInvocation({ allowedTools: ["Read", "CustomMutate"] }),
+          outputDir: tmpDir,
+          promptText: "Review only.",
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "READ_ONLY_CAPABILITY_VIOLATION",
+    );
+    assert.equal(prepareCalls, 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

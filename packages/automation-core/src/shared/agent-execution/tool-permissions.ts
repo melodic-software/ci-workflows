@@ -30,9 +30,9 @@ export function assertAllowedEffectsMatched(
 ): void {
   const extraMutatingTools =
     driverOrMutatingTools === undefined
-      ? []
+      ? DEFAULT_HARNESS_REGISTRY.getDriver(DEFAULT_HARNESS_REGISTRY.defaultHarnessId).mutatingTools
       : "id" in driverOrMutatingTools
-        ? (driverOrMutatingTools.mutatingTools ?? [])
+        ? driverOrMutatingTools.mutatingTools
         : driverOrMutatingTools;
   assertAllowedEffectsMatchedForTools(invocation, allowedEffects, extraMutatingTools);
 }
