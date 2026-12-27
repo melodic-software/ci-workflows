@@ -1,11 +1,19 @@
 export const ACTIONS = {
+  key: "actions",
   url: "https://www.githubstatus.com/api/v2/components.json",
   name: "Actions",
 };
 export const NPM_INSTALL = {
+  key: "npm-install",
   url: "https://status.npmjs.org/api/v2/components.json",
   name: "Package installation",
 };
+export const CLAUDE_CODE = {
+  key: "claude-code",
+  url: "https://status.claude.com/api/v2/components.json",
+  name: "Claude Code",
+};
+export const COMPONENTS = [ACTIONS, NPM_INSTALL, CLAUDE_CODE];
 
 async function fetchStatus(url) {
   const response = await fetch(url, {
@@ -20,7 +28,7 @@ async function fetchStatus(url) {
 
 const componentStatus = (page, name) =>
   Array.isArray(page?.components)
-    ? page.components.find((c) => c?.name === name && !c.group)?.status
+    ? page.components.find((c) => c?.name === name && !Object.is(c.group, true))?.status
     : undefined;
 
 const verdictOf = (status) => {
@@ -30,11 +38,15 @@ const verdictOf = (status) => {
   return status === "operational" ? "operational" : "degraded";
 };
 
-export async function readComponents({ fetchStatus: read = fetchStatus, components }) {
+export async function readComponents({
+  fetchStatus: read = fetchStatus,
+  components = COMPONENTS,
+} = {}) {
   return Promise.all(
-    components.map(async ({ url, name }) => {
+    components.map(async ({ key, url, name }) => {
       const host = new URL(url).host;
       const unknown = (reason) => ({
+        key,
         host,
         component: name,
         status: null,
@@ -52,7 +64,7 @@ export async function readComponents({ fetchStatus: read = fetchStatus, componen
       if (verdict === "unknown") {
         return unknown(`${host} lists no ${name} component with a status`);
       }
-      return { host, component: name, status, verdict, reason: "" };
+      return { key, host, component: name, status, verdict, reason: "" };
     }),
   );
 }
