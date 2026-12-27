@@ -166,14 +166,15 @@ function scrubProblemEntry(
   if (typeof entry === "string") {
     return scrubCredentials(entry, secretsToScrub);
   }
-  const runId = trustedMeta?.runId ?? entry.runId;
-  const stage = trustedMeta?.stage ?? entry.stage;
+  const scrubField = (value: unknown) =>
+    typeof value === "string" ? scrubCredentials(value, secretsToScrub) : undefined;
   return Object.freeze({
     ...entry,
-    ...(entry.tool === undefined ? {} : { tool: scrubCredentials(entry.tool, secretsToScrub) }),
     summary: scrubCredentials(entry.summary, secretsToScrub),
-    ...(runId === undefined ? {} : { runId: scrubCredentials(runId, secretsToScrub) }),
-    ...(stage === undefined ? {} : { stage: scrubCredentials(stage, secretsToScrub) }),
+    tool: scrubField(entry.tool),
+    runId: scrubField(trustedMeta?.runId ?? entry.runId),
+    stage: scrubField(trustedMeta?.stage ?? entry.stage),
+    recordedAt: scrubField(entry.recordedAt),
   });
 }
 

@@ -24,16 +24,15 @@ export function partitionFindings(partitions) {
 }
 
 function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutput }) {
-  const required = manifest.required_files_reviewed;
   const check = (data) =>
     validatePartitionReviewOutput({
       stage: lane,
-      partition: { partitionId, requiredFilesReviewed: required },
+      partition: { partitionId },
       entry: { data: { ...structuredOutput, ...data } },
       headSha,
       expectedCoverageMode: manifest.coverage_mode,
     });
-  const coverageAlone = check({ verdict: "pass", findings: [] });
+  const bindingAlone = check({ verdict: "pass", findings: [] });
   const verdictAlone = check({
     head_sha: headSha,
     partition_id: partitionId,
@@ -41,7 +40,7 @@ function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutpu
   });
   return {
     blocked: verdictAlone.verdict !== "pass",
-    coverageMiss: coverageAlone.ok ? [] : [coverageAlone.reason],
+    coverageMiss: bindingAlone.ok ? [] : [bindingAlone.reason],
   };
 }
 

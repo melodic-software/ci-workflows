@@ -67,6 +67,22 @@ function durationBetweenMs(startIso, endIso) {
   return end - start;
 }
 
+function collectMergedPulls(prs, windowStartMs, mergedPulls) {
+  let reachedOlder = false;
+  for (const pr of prs) {
+    const updatedMs = Date.parse(pr?.updated_at || "");
+    if (Number.isFinite(updatedMs) && updatedMs < windowStartMs) {
+      reachedOlder = true;
+      continue;
+    }
+    if (!pr?.merged_at) continue;
+    const mergedMs = Date.parse(pr.merged_at);
+    if (!Number.isFinite(mergedMs) || mergedMs < windowStartMs) continue;
+    mergedPulls.push({ pr, mergedMs });
+  }
+  return reachedOlder;
+}
+
 async function fetchClosedPullsInWindow({ github, context, windowStartMs }) {
   if (typeof github?.rest?.pulls?.list !== "function") return [];
   const mergedPulls = [];
@@ -82,21 +98,24 @@ async function fetchClosedPullsInWindow({ github, context, windowStartMs }) {
       }),
     );
     const prs = res?.data || [];
-    let reachedOlder = false;
-    for (const pr of prs) {
-      const updatedMs = Date.parse(pr?.updated_at || "");
-      if (Number.isFinite(updatedMs) && updatedMs < windowStartMs) {
-        reachedOlder = true;
-        continue;
-      }
-      if (!pr?.merged_at) continue;
-      const mergedMs = Date.parse(pr.merged_at);
-      if (!Number.isFinite(mergedMs) || mergedMs < windowStartMs) continue;
-      mergedPulls.push({ pr, mergedMs });
-    }
+    const reachedOlder = collectMergedPulls(prs, windowStartMs, mergedPulls);
     if (reachedOlder || prs.length < PAGE_SIZE) break;
   }
   return mergedPulls.sort((a, b) => a.mergedMs - b.mergedMs);
+}
+
+function collectCompletedRuns(runs, windowStartMs, completed) {
+  for (const run of runs) {
+    if (!run || String(run.status || "").toLowerCase() !== "completed") {
+      continue;
+    }
+    const updatedMs = Date.parse(run.updated_at || run.created_at || "");
+    if (Number.isFinite(updatedMs) && updatedMs < windowStartMs) continue;
+    completed.push({
+      run,
+      sortMs: Number.isFinite(updatedMs) ? updatedMs : 0,
+    });
+  }
 }
 
 async function fetchCompletedRunsInWindow({ github, context, windowStartMs, windowStartIso }) {
@@ -114,22 +133,76 @@ async function fetchCompletedRunsInWindow({ github, context, windowStartMs, wind
       }),
     );
     const runs = res?.data?.workflow_runs || [];
-    for (const run of runs) {
-      if (!run || String(run.status || "").toLowerCase() !== "completed") {
-        continue;
-      }
-      const updatedMs = Date.parse(run.updated_at || run.created_at || "");
-      if (Number.isFinite(updatedMs) && updatedMs < windowStartMs) continue;
-      completed.push({
-        run,
-        sortMs: Number.isFinite(updatedMs) ? updatedMs : 0,
-      });
-    }
+    collectCompletedRuns(runs, windowStartMs, completed);
     if (runs.length < PAGE_SIZE) break;
   }
   return completed.sort(
     (a, b) => a.sortMs - b.sortMs || Number(a.run.id || 0) - Number(b.run.id || 0),
   );
+}
+
+function recoveryTime({
+  isDefaultBranch,
+  sortMs,
+  stageId,
+  headBranch,
+  run,
+  status,
+  openFailureStartByKey,
+}) {
+  let recoveryTimeMs;
+  if (isDefaultBranch && sortMs > 0) {
+    const recoveryKey = `${stageId}::${headBranch || run.event || "default"}`;
+    if (status === "fail" && !openFailureStartByKey.has(recoveryKey)) {
+      openFailureStartByKey.set(recoveryKey, sortMs);
+    } else if (status === "pass" && openFailureStartByKey.has(recoveryKey)) {
+      recoveryTimeMs = Math.max(0, sortMs - openFailureStartByKey.get(recoveryKey));
+      openFailureStartByKey.delete(recoveryKey);
+    }
+  }
+
+  return recoveryTimeMs;
+}
+
+function countFixups({
+  isUnblockStage,
+  runAttempt,
+  isDefaultBranch,
+  headBranch,
+  headSha,
+  stageId,
+  lastFailedShaByBranchStage,
+  status,
+}) {
+  let fixupCommitCount = !isUnblockStage && runAttempt > 1 ? runAttempt - 1 : 0;
+  if (!isDefaultBranch && headBranch !== "" && headSha !== "") {
+    const branchKey = `${stageId}::${headBranch}`;
+    const priorFailedSha = lastFailedShaByBranchStage.get(branchKey);
+    if (priorFailedSha && priorFailedSha !== headSha) {
+      fixupCommitCount += 1;
+      lastFailedShaByBranchStage.delete(branchKey);
+    }
+    if (status === "fail") {
+      lastFailedShaByBranchStage.set(branchKey, headSha);
+    }
+  }
+
+  return fixupCommitCount;
+}
+
+function runUsage(otelMetrics) {
+  return {
+    costUsd: otelMetrics?.costUsd ?? 0,
+    inputTokens: otelMetrics?.inputTokens ?? 0,
+    outputTokens: otelMetrics?.outputTokens ?? 0,
+    cacheReadTokens: otelMetrics?.cacheReadTokens ?? 0,
+    ...(otelMetrics?.harnessProblems?.length
+      ? { harnessProblems: otelMetrics.harnessProblems }
+      : {}),
+    ...(otelMetrics?.harnessProblemsCount
+      ? { harnessProblemsCount: otelMetrics.harnessProblemsCount }
+      : {}),
+  };
 }
 
 function buildSingleRunSample({
@@ -151,29 +224,15 @@ function buildSingleRunSample({
   const unblockAttempt = isUnblockStage && status !== "skip";
   const runAttempt = Number.isInteger(run.run_attempt) && run.run_attempt > 0 ? run.run_attempt : 1;
 
-  let recoveryTimeMs;
-  if (isDefaultBranch && sortMs > 0) {
-    const recoveryKey = `${stageId}::${headBranch || run.event || "default"}`;
-    if (status === "fail" && !openFailureStartByKey.has(recoveryKey)) {
-      openFailureStartByKey.set(recoveryKey, sortMs);
-    } else if (status === "pass" && openFailureStartByKey.has(recoveryKey)) {
-      recoveryTimeMs = Math.max(0, sortMs - openFailureStartByKey.get(recoveryKey));
-      openFailureStartByKey.delete(recoveryKey);
-    }
-  }
-
-  let fixupCommitCount = !isUnblockStage && runAttempt > 1 ? runAttempt - 1 : 0;
-  if (!isDefaultBranch && headBranch !== "" && headSha !== "") {
-    const branchKey = `${stageId}::${headBranch}`;
-    const priorFailedSha = lastFailedShaByBranchStage.get(branchKey);
-    if (priorFailedSha && priorFailedSha !== headSha) {
-      fixupCommitCount += 1;
-      lastFailedShaByBranchStage.delete(branchKey);
-    }
-    if (status === "fail") {
-      lastFailedShaByBranchStage.set(branchKey, headSha);
-    }
-  }
+  const runState = { isDefaultBranch, stageId, headBranch, status };
+  const recoveryTimeMs = recoveryTime({ ...runState, sortMs, run, openFailureStartByKey });
+  const fixupCommitCount = countFixups({
+    ...runState,
+    isUnblockStage,
+    runAttempt,
+    headSha,
+    lastFailedShaByBranchStage,
+  });
 
   const durationMs = durationBetweenMs(run.run_started_at || run.created_at, run.updated_at);
   const failureClass =
@@ -184,16 +243,7 @@ function buildSingleRunSample({
     stageId,
     status,
     durationMs,
-    costUsd: otelMetrics?.costUsd ?? 0,
-    inputTokens: otelMetrics?.inputTokens ?? 0,
-    outputTokens: otelMetrics?.outputTokens ?? 0,
-    cacheReadTokens: otelMetrics?.cacheReadTokens ?? 0,
-    ...(otelMetrics?.harnessProblems?.length
-      ? { harnessProblems: otelMetrics.harnessProblems }
-      : {}),
-    ...(otelMetrics?.harnessProblemsCount
-      ? { harnessProblemsCount: otelMetrics.harnessProblemsCount }
-      : {}),
+    ...runUsage(otelMetrics),
     ...(unblockAttempt ? { unblockAttempt: true } : {}),
     ...(fixupCommitCount > 0 ? { fixupCommitCount } : {}),
     ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),

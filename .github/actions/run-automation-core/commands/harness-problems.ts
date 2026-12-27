@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
+import { dropSecurityDisclosures } from "#automation-core";
 import {
   formatHarnessProblemText,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
@@ -32,11 +33,14 @@ function collectRawProblemStrings(output: Readonly<Record<string, unknown>>): st
   return result;
 }
 
-export function readHarnessProblems(output: Readonly<Record<string, unknown>>): string[] {
+export function readHarnessProblems(
+  output: Readonly<Record<string, unknown>>,
+  maxChars?: number,
+): string[] {
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const raw of collectRawProblemStrings(output)) {
-    const cleaned = sanitizeHarnessProblemLine(raw);
+    const cleaned = sanitizeHarnessProblemLine(raw, maxChars);
     if (cleaned !== "" && !seen.has(cleaned)) {
       seen.add(cleaned);
       problems.push(cleaned);
@@ -48,8 +52,10 @@ export function readHarnessProblems(output: Readonly<Record<string, unknown>>): 
   return problems;
 }
 
-function readSupplementaryRunResultProblems(primaryFile: string): readonly string[] {
-  const runResultFile = (process.env.AUTOMATION_RUN_RESULT_FILE ?? "").trim();
+function readSupplementaryRunResultProblems(
+  primaryFile: string,
+  runResultFile: string,
+): readonly string[] {
   if (runResultFile === "" || runResultFile === primaryFile || !existsSync(runResultFile)) {
     return [];
   }
@@ -58,7 +64,7 @@ function readSupplementaryRunResultProblems(primaryFile: string): readonly strin
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       return [];
     }
-    return readHarnessProblems(parsed as Readonly<Record<string, unknown>>);
+    return collectRawProblemStrings(parsed as Readonly<Record<string, unknown>>);
   } catch {
     return [];
   }
@@ -86,13 +92,25 @@ function escapeMarkdown(text: string): string {
 }
 
 function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResult {
-  const primary = readHarnessProblems(readOptionalPayload(ctx.payloadFile, ctx.payload));
-  const supplemental = readSupplementaryRunResultProblems(ctx.payloadFile);
-  const midRunSink = readMidRunSinkProblems(ctx.workspaceDir);
-  const problems = readHarnessProblems({
-    harnessProblems: [...primary, ...supplemental, ...midRunSink],
-  });
+  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
+  const primary = collectRawProblemStrings(payload);
+  const runResultFile = (process.env.AUTOMATION_RUN_RESULT_FILE ?? "").trim();
+  const supplemental = readSupplementaryRunResultProblems(ctx.payloadFile, runResultFile);
+  const hasRunResult = runResultFile !== "" || Array.isArray(payload.harnessProblems);
+  const midRunSink = readMidRunSinkProblems(hasRunResult ? "" : ctx.workspaceDir);
   const stage = ctx.stage || "stage";
+  const isScan = stage === "architecture-scanning";
+  const collected = readHarnessProblems(
+    {
+      harnessProblems: [...primary, ...supplemental, ...midRunSink],
+    },
+    isScan ? Number.MAX_SAFE_INTEGER : undefined,
+  );
+  const problems = isScan
+    ? readHarnessProblems({
+        harnessProblems: dropSecurityDisclosures({ proposals: [], gaps: collected }).publicGaps,
+      })
+    : collected;
   const summaryLines = [
     `### Harness problems reported by \`${stage}\``,
     "",
@@ -103,9 +121,8 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   return {
     outputs: {
       "result-json": JSON.stringify({ harnessProblems: problems }),
-      "harness-problems": String(problems.length),
-      "harness-problems-json":
-        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
+      "harness-problems": String(collected.length),
+      "harness-problems-json": JSON.stringify(telemetryProblems),
     },
     summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),
   };

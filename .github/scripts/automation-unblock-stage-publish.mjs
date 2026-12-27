@@ -3,6 +3,7 @@ import process from "node:process";
 
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
+import { mergeHarnessProblems, parseProblemList } from "./automation-harness-problems.mjs";
 import { describeOutsideCause } from "./automation-unblock-outside-cause.mjs";
 import {
   evaluatePushFailureEscalation,
@@ -160,6 +161,11 @@ function writePublishPayloads({
 }
 
 export async function stageUnblockPublish({ github, context, core, env = process.env }) {
+  const merged = mergeHarnessProblems(env, parseProblemList(env.VERIFY_HARNESS_PROBLEMS_JSON), {
+    verifier: true,
+  });
+  core.setOutput("harness-problems", String(merged.count));
+  core.setOutput("harness-problems-json", merged.json);
   const flags = parseStagePublishFlags(env);
   const outcome = resolveUnblockOutcome(env, flags);
   const isStaleBaseSilentExit =

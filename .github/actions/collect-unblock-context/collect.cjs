@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const { decodeLogPayload, enrichFailingChecks } = require("./failing-checks.cjs");
 const {
   baseBotLogin,
   createCodexRequestCheck,
@@ -11,17 +12,12 @@ const {
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
-const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const BREAK_GLASS_LABELS = new Set(["break-glass"]);
 const REVIEW_CHECK_NAME_RE =
   /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;
 const MAX_CHECK_PAGES = 10;
-const MAX_ENRICHED_CHECKS = 5;
-const MAX_LOG_BYTES = 65536;
-const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
-
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     defaultBranchRef { name }
@@ -162,13 +158,6 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots, peo
     });
 }
 
-function decodeLogPayload(data) {
-  if (typeof data === "string") return data;
-  if (Buffer.isBuffer(data)) return data.toString("utf8");
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
-  return "";
-}
-
 async function listPaged({ readPage, onCapped }) {
   const items = new Map();
   for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
@@ -221,82 +210,6 @@ function summarizeFailedJobSteps(job) {
   return failedSteps.length > 0 ? `Failed steps: ${failedSteps.join(", ")}` : "";
 }
 
-async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
-  let enrichedCount = 0;
-  const failingChecks = [];
-
-  for (const check of rawFailed) {
-    const outputSummary = String(check.output?.summary || "").trim();
-    const outputTitle = String(check.output?.title || "").trim();
-    let excerpt = outputSummary || outputTitle;
-    let annotations = [];
-    let rawLog = "";
-
-    const needsLogEnrichment = outputSummary === "";
-    if (needsLogEnrichment && enrichedCount < MAX_ENRICHED_CHECKS) {
-      const urlMatch = JOB_URL_RE.exec(String(check.details_url || ""));
-      const numericId =
-        Number.isSafeInteger(Number(check.id)) && Number(check.id) > 0 ? Number(check.id) : null;
-      const jobId = urlMatch ? Number.parseInt(urlMatch[1], 10) : numericId;
-      const isActionsCheck = String(check.app?.slug || "").toLowerCase() === "github-actions";
-
-      if (numericId || (isActionsCheck && jobId)) {
-        enrichedCount += 1;
-        if (numericId && github.rest.checks?.listAnnotations) {
-          try {
-            const annRes = await github.rest.checks.listAnnotations({
-              ...repo,
-              check_run_id: numericId,
-              per_page: 25,
-            });
-            annotations = (Array.isArray(annRes.data) ? annRes.data : []).filter(
-              (ann) => !isActionsCheck || ann?.annotation_level !== "notice",
-            );
-          } catch (err) {
-            core.info(`Check annotations fetch skipped for ${check.name}: ${err.message || err}`);
-          }
-        }
-        const failureChars = annotations
-          .filter((ann) => ann?.annotation_level === "failure")
-          .reduce((sum, ann) => sum + String(ann.message || "").length, 0);
-        if (
-          isActionsCheck &&
-          failureChars < MIN_ANNOTATION_CHARS_TO_SKIP_LOG &&
-          jobId &&
-          github.rest.actions?.downloadJobLogsForWorkflowRun
-        ) {
-          try {
-            const logRes = await github.rest.actions.downloadJobLogsForWorkflowRun({
-              ...repo,
-              job_id: jobId,
-            });
-            rawLog = decodeLogPayload(logRes.data).slice(-MAX_LOG_BYTES);
-          } catch (err) {
-            core.info(
-              `Job log fetch skipped for ${check.name} (job ${jobId}): ${err.message || err}`,
-            );
-          }
-        }
-      }
-    }
-
-    if (!excerpt && !rawLog && check._fallbackExcerpt) {
-      excerpt = check._fallbackExcerpt;
-    }
-
-    failingChecks.push({
-      name: check.name || "check",
-      conclusion: check.conclusion || "failure",
-      excerpt,
-      ...(source ? { source } : {}),
-      ...(annotations.length > 0 ? { annotations } : {}),
-      ...(rawLog ? { rawLog } : {}),
-    });
-  }
-
-  return failingChecks;
-}
-
 async function collectFailingChecks({ github, repo, core, headSha, source }) {
   const rawFailed = selectFailing(await listCheckRuns({ github, repo, core, headSha }));
   return await enrichFailingChecks({ rawFailed, github, repo, core, source });
@@ -332,6 +245,10 @@ async function collectMergeGroupFailingChecks({
     }
   }
 
+  return collectFailedRunJobs({ github, repo, core, failedRunId });
+}
+
+async function collectFailedRunJobs({ github, repo, core, failedRunId }) {
   const cleanRunId = String(failedRunId || "").trim();
   const parsedRunId = /^\d+$/u.test(cleanRunId) ? Number(cleanRunId) : Number.NaN;
   if (
@@ -524,44 +441,22 @@ async function keepRequestedCodexReviews({ threads, reviews, authorLogin, ...sou
   };
 }
 
-async function collectUnblockContext({ github, context, core, env }) {
-  const effectiveEnv = resolveCollectEnv(env);
-  const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
-  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
-  const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
+function pullRequestState(pr) {
+  const labels = (pr?.labels?.nodes || []).map((label) => label?.name || "").filter(Boolean);
+  return {
+    mergeable: pr?.mergeable || "UNKNOWN",
+    mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
+    prState: pr?.state || "",
+    isDraft: Boolean(pr?.isDraft),
+    isCrossRepository: Boolean(pr?.isCrossRepository),
+    headRepoFullName: pr?.headRepository?.nameWithOwner || "",
+    baseRepoFullName: pr?.baseRepository?.nameWithOwner || "",
+    labels,
+    labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
+  };
+}
 
-  if (!Number.isInteger(prNumber) || prNumber <= 0) {
-    fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
-    core.setOutput("head-sha", "");
-    core.setOutput("head-ref", "");
-    core.setOutput("base-ref", "");
-    return;
-  }
-
-  if (effectiveEnv.UNBLOCK_ENABLED === "false") {
-    fs.writeFileSync(
-      payloadFile,
-      JSON.stringify({
-        unblockEnabled: false,
-        failingChecks: [],
-        comments: [],
-        reviewFindings: [],
-        unresolvedThreads: [],
-      }),
-      "utf8",
-    );
-    core.setOutput("head-sha", "");
-    core.setOutput("head-ref", "");
-    core.setOutput("base-ref", "");
-    return;
-  }
-
-  const gql = await github.graphql(PR_UNBLOCK_CONTEXT_QUERY, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    number: prNumber,
-  });
-  const pr = gql.repository?.pullRequest;
+function pullRequestMetadata(pr) {
   const prNodeId = String(pr?.id || "").trim();
   const isInMergeQueue = Boolean(pr?.isInMergeQueue);
   const rawAutoMergeMethod = String(pr?.autoMergeRequest?.mergeMethod || "")
@@ -587,19 +482,28 @@ async function collectUnblockContext({ github, context, core, env }) {
     authorIsBot && rawAuthorLogin && !/\[bot\]$/iu.test(rawAuthorLogin)
       ? `${rawAuthorLogin}[bot]`
       : rawAuthorLogin;
-  core.setOutput("head-sha", headSha);
-  core.setOutput("head-ref", headRef);
-  core.setOutput("base-ref", baseRef);
+  return {
+    prNodeId,
+    isInMergeQueue,
+    autoMergeRequest,
+    headSha,
+    headRef,
+    baseRef,
+    authorLogin,
+    authorIsBot,
+  };
+}
 
-  const defaultBranch = gql.repository?.defaultBranchRef?.name || baseRef;
-  if (baseRef !== defaultBranch) {
-    core.info(
-      `Left pull request ${prNumber} alone: it targets ${baseRef} and not ${defaultBranch}, so it gets no review yet.`,
-    );
-    fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
-    return;
-  }
-
+async function collectFeedback({
+  github,
+  context,
+  core,
+  effectiveEnv,
+  pr,
+  prNumber,
+  headSha,
+  authorLogin,
+}) {
   const configuredBots = parseConfiguredBots(effectiveEnv.REVIEWERS_TRUSTED_BOTS);
   const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
   const trustedList = readTrustedList(effectiveEnv, (message) => core.warning(message));
@@ -639,44 +543,116 @@ async function collectUnblockContext({ github, context, core, env }) {
     people,
   });
 
+  const reviewFindings = selectLatestChangesRequestedReviews(
+    requested.reviews,
+    feedbackBots,
+    people,
+  );
+  return { configuredBots, comments, reviewFindings, unresolvedThreads };
+}
+
+function triggerDetails(effectiveEnv) {
   const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
   const failedRunId = String(effectiveEnv.FAILED_RUN_ID || "").trim();
   const mergeGroupBaseSha = String(effectiveEnv.MERGE_GROUP_BASE_SHA || "").trim();
   const staleBaseSync = String(effectiveEnv.STALE_BASE_SYNC || "").trim();
   const conflictAction = String(effectiveEnv.CONFLICT_ACTION || "").trim();
 
-  let failingChecks = [];
-  const reviewFindings = selectLatestChangesRequestedReviews(
-    requested.reviews,
-    feedbackBots,
-    people,
-  );
-  if (headSha) {
-    failingChecks = await collectFailingChecks({
-      github,
-      repo: context.repo,
-      core,
-      headSha,
-    });
-    if (failingChecks.length === 0 && (failedHeadSha || failedRunId)) {
-      failingChecks = await collectMergeGroupFailingChecks({
-        github,
-        repo: context.repo,
-        core,
-        headSha,
-        failedHeadSha,
-        failedRunId,
-      });
-    }
+  return { failedHeadSha, failedRunId, mergeGroupBaseSha, staleBaseSync, conflictAction };
+}
+
+async function collectTriggeredChecks({ github, repo, core, headSha, failedHeadSha, failedRunId }) {
+  if (!headSha) return [];
+  const checks = await collectFailingChecks({ github, repo, core, headSha });
+  if (checks.length || !(failedHeadSha || failedRunId)) return checks;
+  return collectMergeGroupFailingChecks({
+    github,
+    repo,
+    core,
+    headSha,
+    failedHeadSha,
+    failedRunId,
+  });
+}
+
+async function collectUnblockContext({ github, context, core, env }) {
+  const effectiveEnv = resolveCollectEnv(env);
+  const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
+  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
+  const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
+
+  if (!Number.isInteger(prNumber) || prNumber <= 0) {
+    fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
+    core.setOutput("head-sha", "");
+    core.setOutput("head-ref", "");
+    core.setOutput("base-ref", "");
+    return;
   }
 
+  if (effectiveEnv.UNBLOCK_ENABLED === "false") {
+    fs.writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        unblockEnabled: false,
+        failingChecks: [],
+        comments: [],
+        reviewFindings: [],
+        unresolvedThreads: [],
+      }),
+      "utf8",
+    );
+    core.setOutput("head-sha", "");
+    core.setOutput("head-ref", "");
+    core.setOutput("base-ref", "");
+    return;
+  }
+
+  const gql = await github.graphql(PR_UNBLOCK_CONTEXT_QUERY, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    number: prNumber,
+  });
+  const pr = gql.repository?.pullRequest;
+  const metadata = pullRequestMetadata(pr);
+  const { headSha, headRef, baseRef, authorLogin } = metadata;
+  core.setOutput("head-sha", headSha);
+  core.setOutput("head-ref", headRef);
+  core.setOutput("base-ref", baseRef);
+
+  const defaultBranch = gql.repository?.defaultBranchRef?.name || baseRef;
+  if (baseRef !== defaultBranch) {
+    core.info(
+      `Left pull request ${prNumber} alone: it targets ${baseRef} and not ${defaultBranch}, so it gets no review yet.`,
+    );
+    fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), "utf8");
+    return;
+  }
+
+  const { configuredBots, comments, reviewFindings, unresolvedThreads } = await collectFeedback({
+    github,
+    context,
+    core,
+    effectiveEnv,
+    pr,
+    prNumber,
+    headSha,
+    authorLogin,
+  });
+  const trigger = triggerDetails(effectiveEnv);
+  const failingChecks = await collectTriggeredChecks({
+    github,
+    repo: context.repo,
+    core,
+    headSha,
+    ...trigger,
+  });
   const pipelineOutcome = inferPipelineOutcome({
     inputPipelineOutcome: effectiveEnv.INPUT_PIPELINE_OUTCOME,
     failingChecks,
     reviewFindings,
   });
 
-  const labels = (pr?.labels?.nodes || []).map((label) => label?.name || "").filter(Boolean);
+  const { labels, ...state } = pullRequestState(pr);
   const headCommitMeta = extractHeadCommitMetadata(pr?.commits?.nodes, headSha, configuredBots);
   const activeAuthorCooldownMinutes = parseOptionalCooldownMinutes(
     effectiveEnv.ACTIVE_AUTHOR_COOLDOWN_MINUTES,
@@ -696,35 +672,17 @@ async function collectUnblockContext({ github, context, core, env }) {
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
       pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
-      prNodeId,
-      headSha,
-      headRef,
-      baseRef,
+      ...metadata,
+      ...state,
+      labels,
       baseBranchHealth,
       isBreakGlassPr,
-      mergeable: pr?.mergeable || "UNKNOWN",
-      mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
-      isInMergeQueue,
-      autoMergeRequest,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
-      failedRunId,
-      failedHeadSha,
-      mergeGroupBaseSha,
-      staleBaseSync,
-      conflictAction,
-      prState: pr?.state || "",
-      authorLogin,
-      authorIsBot,
+      ...trigger,
       headCommitTimestamp: headCommitMeta.headCommitTimestamp,
       headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
       headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,
       ...(activeAuthorCooldownMinutes === undefined ? {} : { activeAuthorCooldownMinutes }),
-      isDraft: Boolean(pr?.isDraft),
-      isCrossRepository: Boolean(pr?.isCrossRepository),
-      headRepoFullName: pr?.headRepository?.nameWithOwner || "",
-      baseRepoFullName: pr?.baseRepository?.nameWithOwner || "",
-      labels,
-      labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
       ciStatusFailed: failingChecks.length > 0,
       pipelineOutcome,
       unresolvedThreadCount: unresolvedThreads.length,

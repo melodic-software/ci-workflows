@@ -89,7 +89,7 @@ outputs:
     description: Resolved positive integer wall-clock timeout in minutes (1–75), or empty when using workflow default.
     value: ${{ steps.run.outputs.timeout-minutes }}
   model-level:
-    description: Resolved routing model level (`fast`, `balanced`, `frontier`), or empty.
+    description: Resolved routing model level (`fast`, `balanced`, `strong`, `frontier`), or empty.
     value: ${{ steps.run.outputs.model-level }}
   prompt:
     description: Resolved repository-relative prompt path for the stage.

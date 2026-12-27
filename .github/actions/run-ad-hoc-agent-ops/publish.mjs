@@ -27,34 +27,21 @@ import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
-function findFirstJsonFile(dirOrFile) {
+function findArtifact(dirOrFile, accepts) {
   if (!dirOrFile || !existsSync(dirOrFile)) return "";
-  if (statSync(dirOrFile).isFile()) return dirOrFile;
+  if (statSync(dirOrFile).isFile()) return accepts(dirOrFile, true) ? dirOrFile : "";
   const entries = readdirSync(dirOrFile, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   );
   for (const entry of entries) {
     const candidate = path.join(dirOrFile, entry.name);
-    if (entry.isFile() && entry.name.endsWith(".json")) return candidate;
-  }
-  return "";
-}
-
-function findNonEmptyPatchFile(dirOrFile) {
-  if (!dirOrFile || !existsSync(dirOrFile)) return "";
-  if (statSync(dirOrFile).isFile()) return statSync(dirOrFile).size > 0 ? dirOrFile : "";
-  const entries = readdirSync(dirOrFile, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
-  for (const entry of entries) {
-    const candidate = path.join(dirOrFile, entry.name);
-    if (entry.isFile() && statSync(candidate).size > 0) return candidate;
+    if (entry.isFile() && accepts(candidate, false)) return candidate;
   }
   return "";
 }
 
 function readStructuredOutput(outputPath) {
-  const file = findFirstJsonFile(outputPath);
+  const file = findArtifact(outputPath, (file, explicit) => explicit || file.endsWith(".json"));
   if (!file) return null;
   try {
     return JSON.parse(readFileSync(file, "utf8"));
@@ -421,9 +408,9 @@ function buildBaseOutputs(evaluation, reportDir) {
     "task-result": taskResult,
     "should-publish": String(evaluation.shouldPublishPr),
     "publish-blocked-reason": evaluation.publishBlockedReason,
-    "harness-problems-count": String(sanitizedProblems.length),
+    "harness-problems-count": String(evaluation.harnessProblems.length),
     "harness-problems-json":
-      sanitizedProblems.length === 0 ? "" : JSON.stringify(sanitizedProblems.slice(0, 5)),
+      sanitizedProblems.length === 0 ? "" : JSON.stringify(sanitizedProblems),
     "report-dir": reportDir,
   };
 }
@@ -465,7 +452,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
-  const patchFile = findNonEmptyPatchFile(env.PATCH_PATH ?? "");
+  const patchFile = findArtifact(env.PATCH_PATH, (file) => statSync(file).size > 0);
   const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
   const reportDir = (
     env.REPORT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-report")

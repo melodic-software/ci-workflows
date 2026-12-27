@@ -402,7 +402,7 @@ jobs:
           set -euo pipefail
           : >"$PATCH_FILE"
           [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
-      - name: Stage diff partition payload
+      - name: Stage partition and overlap payloads
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         uses: $/.github/actions/run-automation-script
         env:
@@ -411,20 +411,11 @@ jobs:
           MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
           CONTEXT_ARTIFACT: ${{ steps.fetch.outputs.context-artifact }}
           PARTITIONS_ARTIFACT: ${{ steps.fetch.outputs.partitions-artifact }}
-        with:
-          runner: bash
-          script: stage-workflow-payload:pr-partition-payload
-      - name: Stage open PR overlap payload
-        if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          META_FILE: ${{ runner.temp }}/pr-meta.json
-          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
         with:
           runner: bash
-          script: stage-workflow-payload:pr-overlap-payload
+          script: stage-workflow-payload:pr-partition-payload
       - name: Partition PR diff
         id: partition
         if: ${{ steps.trigger.outputs.proceed != 'false' }}

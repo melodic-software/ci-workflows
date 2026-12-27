@@ -10,8 +10,6 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
-const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
-const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
@@ -34,36 +32,7 @@ export function normalizeWorkStatus(raw) {
   return ALLOWED_WORK_STATUSES.has(value) ? value : "needs-human";
 }
 
-export function normalizeFailureClass(raw) {
-  const cleaned = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
-  return cleaned || "other";
-}
-
-export function parseFailureMarkers(commentBodies) {
-  const markers = [];
-  for (const body of commentBodies || []) {
-    const text = String(body || "");
-    FAILURE_MARKER_PATTERN.lastIndex = 0;
-    for (const match of text.matchAll(FAILURE_MARKER_PATTERN)) {
-      const attrs = {};
-      const attrText = match[1] || "";
-      for (const token of attrText.matchAll(FAILURE_TOKEN_PATTERN)) {
-        attrs[token[1].toLowerCase()] = token[2];
-      }
-      const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
-      markers.push({
-        failureClass: attrs.class ? normalizeFailureClass(attrs.class) : "",
-        attempt: Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
-        nextAfter: attrs["next-after"] || "",
-      });
-    }
-  }
-  return markers;
-}
+export { normalizeFailureClass, parseFailureMarkers } from "../../scripts/work-failure-markers.mjs";
 
 export function formatFailureMarker({ failureClass, attempt, nextAfter }) {
   const parts = ["automation-work-failure"];
@@ -232,18 +201,7 @@ export function buildFailureComment({
     detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}) with cooldown until \`${nextAfter}\`.`;
   }
 
-  let transitionLine = "";
-  if (targetWorkStatus) {
-    if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
-      transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
-    } else if (workStatusTransition?.reason === "transition-error") {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` due to an API error; the failure marker prevents automatic re-queuing.`;
-    } else if (workStatusTransition && !workStatusTransition.updated) {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
-    } else {
-      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
-    }
-  }
+  const transitionLine = describeFailureTransition(targetWorkStatus, workStatusTransition);
 
   const lines = [
     marker,
@@ -313,6 +271,28 @@ export async function transitionWorkStatus({
     );
     return { updated: false, reason: "field-or-option-missing", value: "" };
   }
+  return writeWorkStatus({
+    github,
+    context,
+    core,
+    issueNumber,
+    issueNode,
+    workStatusField,
+    targetOption,
+    existingWorkStatusNode,
+  });
+}
+
+async function writeWorkStatus({
+  github,
+  context,
+  core,
+  issueNumber,
+  issueNode,
+  workStatusField,
+  targetOption,
+  existingWorkStatusNode,
+}) {
   const numericFieldId = Number(workStatusField.fullDatabaseId);
   const canRest =
     Number.isSafeInteger(numericFieldId) &&
@@ -374,4 +354,21 @@ export async function safeTransitionWorkStatus({
     );
     return { updated: false, reason: "transition-error", value: "" };
   }
+}
+
+function describeFailureTransition(targetWorkStatus, workStatusTransition) {
+  let transitionLine = "";
+  if (targetWorkStatus) {
+    if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
+      transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
+    } else if (workStatusTransition?.reason === "transition-error") {
+      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` due to an API error; the failure marker prevents automatic re-queuing.`;
+    } else if (workStatusTransition && !workStatusTransition.updated) {
+      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
+    } else {
+      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
+    }
+  }
+
+  return transitionLine;
 }

@@ -269,8 +269,7 @@ jobs:
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
       cancel-in-progress: false
-    permissions:
-      contents: read
+    permissions: { contents: read }
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
       stage: pull-request-unblocking
@@ -286,12 +285,11 @@ jobs:
   verify-unblock:
     name: Verify Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && needs.unblock-pr.outputs.has-structured-patch == 'true' }}
+    if: ${{ always() && !cancelled() && needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
-    permissions:
-      contents: read
+    permissions: { contents: read }
     outputs:
       verified: ${{ steps.verify.outputs.verified || 'false' }}
       patch-sha256: ${{ steps.verify.outputs.patch-sha256 }}
@@ -299,7 +297,6 @@ jobs:
       harness-problems-json: ${{ steps.verify.outputs.harness-problems-json }}
     steps:
       - name: Check out PR head
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve-unblock.outputs.head-sha }}
@@ -309,19 +306,16 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with: { allow-preinstalled: "true" }
       - name: Download exported unblock patch
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
           path: ${{ runner.temp }}/unblock-patch
       - name: Download standards
         id: standards
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
         continue-on-error: true
         uses: $/.github/actions/download-standards
       - name: Run credential-free pre-push verification gate
         id: verify
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: $/.github/actions/verify-unblock-patch
         with:
           patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
@@ -493,7 +487,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON((needs.unblock-pr.outputs.harness-problems != '' && needs.unblock-pr.outputs.harness-problems != '0') && needs.unblock-pr.outputs.harness-problems || (needs.verify-unblock.outputs.harness-problems-json != '' && '1' || '0')), toJSON(needs.unblock-pr.outputs.harness-problems-json || needs.verify-unblock.outputs.harness-problems-json)) }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15},"verify-harness-problems-json":{16}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json), toJSON(needs.verify-unblock.outputs.harness-problems-json)) }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

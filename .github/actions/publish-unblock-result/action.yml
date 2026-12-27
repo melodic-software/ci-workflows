@@ -91,6 +91,9 @@ runs:
         PATCH_NAME: ${{ steps.opts.outputs.patch-name }}
         FAILURE_CLASS: ${{ steps.opts.outputs.failure-class }}
         HARNESS: ${{ steps.opts.outputs.harness }}
+        HARNESS_PROBLEMS: ${{ steps.opts.outputs.harness-problems }}
+        HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.harness-problems-json }}
+        VERIFY_HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.verify-harness-problems-json }}
         AGENT_OUTCOME: ${{ steps.opts.outputs.agent-outcome }}
         OUTPUT_DIR: ${{ runner.temp }}/unblock-out
         MINT_OUTCOME: ${{ steps.opts.outputs.mint-outcome }}
@@ -173,4 +176,4 @@ runs:
       uses: $/.github/actions/publish-stage-telemetry
       with:
         task-result: ${{ contains(',,skipped,already-attempted-head,', format(',{0},', steps.publish.outputs.unblock-status)) && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"unblock-pull-request","task-name":"unblock-fix","stage":"unblock","capability":"pull-request-unblocking","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"harness-problems":{4},"harness-problems-json":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number || github.run_id), toJSON(inputs.traceparent), toJSON(format('automation-otel-unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.opts.outputs.harness-problems || '0'), toJSON(steps.opts.outputs.harness-problems-json)) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"unblock-pull-request","task-name":"unblock-fix","stage":"unblock","capability":"pull-request-unblocking","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"harness-problems":{4},"harness-problems-json":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number || github.run_id), toJSON(inputs.traceparent), toJSON(format('automation-otel-unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.stage-publish.outputs.harness-problems || '0'), toJSON(steps.stage-publish.outputs.harness-problems-json)) }}

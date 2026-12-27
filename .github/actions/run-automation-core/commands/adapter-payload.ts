@@ -265,6 +265,12 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
   };
 }
 
+function parseInvokeTools(value: string | undefined): string[] | undefined {
+  const tools = value?.trim();
+  if (!tools) return undefined;
+  return tools === "[]" ? [] : splitNonEmptyLines(tools);
+}
+
 export function readInvokePayload(ctx: CommandExecutionContext): Record<string, unknown> {
   if (ctx.payload !== undefined || ctx.payloadFile !== "") {
     return readPayload(ctx.payloadFile, ctx.payload);
@@ -291,10 +297,7 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
     effort: envString(e, "AUTOMATION_INVOKE_EFFORT"),
     permissionMode: envString(e, "AUTOMATION_INVOKE_PERMISSION_MODE", "dontAsk"),
     toolProfile: envString(e, "AUTOMATION_INVOKE_TOOL_PROFILE"),
-    tools:
-      (e.AUTOMATION_INVOKE_TOOLS ?? "").trim() === "[]"
-        ? []
-        : splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
+    tools: parseInvokeTools(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
     pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),

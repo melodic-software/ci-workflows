@@ -65,16 +65,9 @@ function selectWinningPartitionFiles(files: readonly string[]): string[] {
   ];
 }
 
-function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
-  readonly proposals: readonly ArchitectureProposalCandidate[];
-  readonly gaps: readonly string[];
-  readonly harnessProblems: readonly string[];
-} {
-  const proposals: ArchitectureProposalCandidate[] = [];
-  const gaps: string[] = [];
-  const harnessProblems: string[] = [];
-  const inputs: { readonly data: unknown; readonly partition?: string }[] = [];
-
+type PartitionInput = { readonly data: unknown; readonly partition?: string };
+function readPartitionFiles(payload: Readonly<Record<string, unknown>>): PartitionInput[] {
+  const inputs: PartitionInput[] = [];
   const outputsDir = nonBlankString(payload.structuredOutputsDir)?.trim();
   if (outputsDir !== undefined) {
     const winningFiles = selectWinningPartitionFiles(collectJsonFiles(outputsDir));
@@ -103,6 +96,11 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
       }
     }
   }
+  return inputs;
+}
+
+function readInlinePartitions(payload: Readonly<Record<string, unknown>>): PartitionInput[] {
+  const inputs: PartitionInput[] = [];
   if (payload.scanOutput !== undefined) {
     inputs.push({ data: payload.scanOutput });
   }
@@ -118,6 +116,18 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
     }
   }
 
+  return inputs;
+}
+
+function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
+  readonly proposals: readonly ArchitectureProposalCandidate[];
+  readonly gaps: readonly string[];
+  readonly harnessProblems: readonly string[];
+} {
+  const proposals: ArchitectureProposalCandidate[] = [];
+  const gaps: string[] = [];
+  const harnessProblems: string[] = [];
+  const inputs = [...readPartitionFiles(payload), ...readInlinePartitions(payload)];
   for (const entry of inputs) {
     const normalized = normalizeArchitectureScanOutput(entry.data, entry.partition);
     proposals.push(...normalized.proposals);
@@ -127,15 +137,24 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
   return { proposals, gaps, harnessProblems };
 }
 
+function issueLabelName(item: unknown): string {
+  if (typeof item === "string") return item;
+  const name = asRecord(item)?.name;
+  return typeof name === "string" ? name : "";
+}
+
+function readIssueList(payload: Readonly<Record<string, unknown>>): unknown {
+  return typeof payload.existingIssuesFile === "string" &&
+    payload.existingIssuesFile.trim() !== "" &&
+    existsSync(payload.existingIssuesFile)
+    ? (JSON.parse(readFileSync(payload.existingIssuesFile, "utf8")) as unknown)
+    : payload.existingIssues;
+}
+
 function readExistingIssues(
   payload: Readonly<Record<string, unknown>>,
 ): readonly ExistingArchitectureIssue[] {
-  const rawList =
-    typeof payload.existingIssuesFile === "string" &&
-    payload.existingIssuesFile.trim() !== "" &&
-    existsSync(payload.existingIssuesFile)
-      ? (JSON.parse(readFileSync(payload.existingIssuesFile, "utf8")) as unknown)
-      : payload.existingIssues;
+  const rawList = readIssueList(payload);
 
   if (!Array.isArray(rawList)) return [];
   const issues: ExistingArchitectureIssue[] = [];
@@ -145,17 +164,7 @@ function readExistingIssues(
       continue;
     }
     const labels = Array.isArray(rec.labels)
-      ? rec.labels
-          .map((item) =>
-            typeof item === "string"
-              ? item
-              : typeof item === "object" &&
-                  item !== null &&
-                  typeof (item as { readonly name?: unknown }).name === "string"
-                ? (item as { readonly name: string }).name
-                : "",
-          )
-          .filter((name) => name !== "")
+      ? rec.labels.map(issueLabelName).filter((name) => name !== "")
       : undefined;
     issues.push({
       number: rec.number,
@@ -295,8 +304,7 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
       "sealed-envelope-written": String(sealed.written),
       "comment-body": cardMarkdown,
       "harness-problems": String(collected.harnessProblems.length),
-      "harness-problems-json":
-        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
+      "harness-problems-json": JSON.stringify(telemetryProblems),
       "result-json": JSON.stringify(publicResult),
     },
     summaryMarkdown: stepSummaryMarkdown,

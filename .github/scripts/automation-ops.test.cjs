@@ -420,7 +420,8 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     "utf8",
   );
 
-  runPrPayloadAction("pr-overlap-payload", {
+  runPrPayloadAction("pr-partition-payload", {
+    RUNNER_TEMP: tmpDir,
     STANDARDS_DIR,
     META_FILE: metaFile,
     RAW_FILE: rawFile,

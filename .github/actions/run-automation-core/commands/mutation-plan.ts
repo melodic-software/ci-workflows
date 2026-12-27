@@ -161,6 +161,24 @@ function readGeneratedMutantsInput(
   return normalizeRawMutantCandidates(rawGenerated);
 }
 
+function readMutationWorkspace(
+  payload: Readonly<Record<string, unknown>>,
+  workspaceDir: string,
+  mutants: readonly MutantCandidate[],
+) {
+  const trackedFiles = Array.isArray(payload.trackedFiles)
+    ? new Set(payload.trackedFiles.filter((f): f is string => typeof f === "string"))
+    : new Set(listGitPaths(workspaceDir, ["ls-files", "-z"]));
+  const fileContents =
+    payload.fileContents &&
+    typeof payload.fileContents === "object" &&
+    !Array.isArray(payload.fileContents)
+      ? (payload.fileContents as Readonly<Record<string, string>>)
+      : loadCandidateFileContents(workspaceDir, mutants, trackedFiles);
+
+  return { trackedFiles, fileContents };
+}
+
 function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
@@ -169,16 +187,11 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
   const headSha = typeof payload.headSha === "string" ? payload.headSha : "";
 
   const normalized = readGeneratedMutantsInput(payload);
-  const trackedFiles = Array.isArray(payload.trackedFiles)
-    ? new Set(payload.trackedFiles.filter((f): f is string => typeof f === "string"))
-    : new Set(listGitPaths(ctx.workspaceDir, ["ls-files", "-z"]));
-  const fileContents =
-    payload.fileContents &&
-    typeof payload.fileContents === "object" &&
-    !Array.isArray(payload.fileContents)
-      ? (payload.fileContents as Readonly<Record<string, string>>)
-      : loadCandidateFileContents(ctx.workspaceDir, normalized.mutants, trackedFiles);
-
+  const { trackedFiles, fileContents } = readMutationWorkspace(
+    payload,
+    ctx.workspaceDir,
+    normalized.mutants,
+  );
   const validMutants: MutantCandidate[] = [];
   const seenValidIds = new Set<string>();
   const rejectedMutants: { readonly id: string; readonly reason: string }[] = [];

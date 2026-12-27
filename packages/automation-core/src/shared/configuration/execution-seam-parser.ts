@@ -20,6 +20,7 @@ import type {
 } from "./types.ts";
 import {
   acceptsObject,
+  definedOptions,
   isAddress,
   KEBAB_CASE,
   readEnumValue,
@@ -127,11 +128,7 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
     result.push({
       name,
       transport,
-      ...(command === undefined ? {} : { command }),
-      ...(args === undefined ? {} : { args }),
-      ...(url === undefined ? {} : { url }),
-      ...(envSecretRefs === undefined ? {} : { envSecretRefs }),
-      ...(allowedStages === undefined ? {} : { allowedStages }),
+      ...definedOptions({ command, args, url, envSecretRefs, allowedStages }),
     });
   }
   return result;

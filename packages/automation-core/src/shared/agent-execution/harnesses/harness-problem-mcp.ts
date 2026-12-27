@@ -10,8 +10,8 @@ import type { ResolvedMcpServerEntry } from "./mcp-config.ts";
 
 const PROTOCOL_VERSION = "2024-11-05";
 const MAX_ENTRIES = 10;
-const MAX_SUMMARY_LEN = 300;
-const MAX_META_LEN = 80;
+const MAX_TRANSPORT_SUMMARY = 2048;
+const MAX_TRANSPORT_META = 256;
 const VALID_CATEGORIES: ReadonlySet<string> = new Set(HARNESS_PROBLEM_CATEGORIES);
 
 const HARNESS_PROBLEM_MCP_SERVER_NAME = "harness-problems";
@@ -79,7 +79,7 @@ const TOOL_DEFINITION = Object.freeze({
       tool: {
         type: "string",
         minLength: 1,
-        maxLength: MAX_META_LEN,
+        maxLength: MAX_TRANSPORT_META,
         description: "Optional tool or step name involved.",
       },
       silentFailure: {
@@ -89,7 +89,7 @@ const TOOL_DEFINITION = Object.freeze({
       summary: {
         type: "string",
         minLength: 1,
-        maxLength: MAX_SUMMARY_LEN,
+        maxLength: MAX_TRANSPORT_SUMMARY,
         description: "Concise description of the harness or environment problem.",
       },
     },
@@ -115,20 +115,22 @@ function buildMcpProblemEntry(
   stage: string,
 ): Record<string, unknown> | null {
   const rec = asRecord(args);
-  const summary = stripControl(rec.summary).slice(0, MAX_SUMMARY_LEN);
-  if (summary === "") {
+  const { summary, tool } = rec;
+  if (typeof summary !== "string" || summary.length > MAX_TRANSPORT_SUMMARY || !summary.trim()) {
+    return null;
+  }
+  if (tool !== undefined && (typeof tool !== "string" || tool.length > MAX_TRANSPORT_META)) {
     return null;
   }
   const rawCategory = stripControl(rec.category).toLowerCase();
   const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "other";
-  const tool = stripControl(rec.tool).slice(0, MAX_META_LEN);
   return {
     category,
     ...(tool ? { tool } : {}),
     ...(typeof rec.silentFailure === "boolean" ? { silentFailure: rec.silentFailure } : {}),
     summary,
-    ...(runId ? { runId } : {}),
-    ...(stage ? { stage } : {}),
+    ...(runId && runId.length <= MAX_TRANSPORT_META ? { runId } : {}),
+    ...(stage && stage.length <= MAX_TRANSPORT_META ? { stage } : {}),
     recordedAt: new Date().toISOString(),
   };
 }
@@ -188,8 +190,8 @@ export function createHarnessProblemMcpHandler(config: {
 }): (msg: unknown) => Record<string, unknown> | null {
   let writtenCount = 0;
   const sinkFile = config.sinkFile.trim();
-  const runId = (config.runId ?? "").trim().slice(0, MAX_META_LEN);
-  const stage = (config.stage ?? "").trim().slice(0, MAX_META_LEN);
+  const runId = config.runId ?? "";
+  const stage = config.stage ?? "";
 
   function appendEntry(args: unknown): { readonly ok: boolean; readonly message: string } {
     if (sinkFile === "") {
@@ -200,7 +202,11 @@ export function createHarnessProblemMcpHandler(config: {
     }
     const entry = buildMcpProblemEntry(args, runId, stage);
     if (entry === null) {
-      return { ok: false, message: "summary must be a non-empty string" };
+      return {
+        ok: false,
+        message:
+          "Expected a non-empty summary and optional tool within the advertised length limits",
+      };
     }
     const writeErr = appendJsonlLineSafely(sinkFile, entry);
     if (writeErr !== null) {

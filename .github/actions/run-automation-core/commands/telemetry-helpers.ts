@@ -77,16 +77,21 @@ export interface NormalizedTelemetryMetrics {
   readonly harnessProblems?: readonly string[] | undefined;
 }
 
-export function normalizeTelemetryMetrics(
-  payload: Readonly<Record<string, unknown>>,
-  credentialSecretName: string,
-): NormalizedTelemetryMetrics {
+function telemetryModels(payload: Readonly<Record<string, unknown>>) {
   const modelsList = Array.isArray(payload.models)
     ? payload.models.filter((m): m is string => typeof m === "string" && m.trim() !== "")
     : [];
   const explicitModel = stringField(payload.model).trim();
   const primaryModel = explicitModel || modelsList[0] || "unknown";
   const effectiveModels = modelsList.length > 0 ? modelsList : explicitModel ? [explicitModel] : [];
+  return { primaryModel, effectiveModels };
+}
+
+export function normalizeTelemetryMetrics(
+  payload: Readonly<Record<string, unknown>>,
+  credentialSecretName: string,
+): NormalizedTelemetryMetrics {
+  const { primaryModel, effectiveModels } = telemetryModels(payload);
   const rawInputTokens = optionalNonNegInt(payload.inputTokens);
   const rawOutputTokens = optionalNonNegInt(payload.outputTokens);
   const cacheReadTokens = optionalNonNegInt(payload.cacheReadTokens);
@@ -161,14 +166,10 @@ export function normalizeExtraKpiSample(
   }
   const rec = raw as Record<string, unknown>;
   const statusRaw = stringField(rec.status || rec.outcome, "pass");
-  const status: KpiRunSample["status"] =
-    statusRaw === "pass" || statusRaw === "success"
-      ? "pass"
-      : statusRaw === "skip" || statusRaw === "skipped"
-        ? "skip"
-        : statusRaw === "hold"
-          ? "hold"
-          : "fail";
+  const status =
+    statusRaw === "pass" || statusRaw === "skip" || statusRaw === "hold"
+      ? statusRaw
+      : toKpiStatus(statusRaw);
   const semanticClassifier = parseSemanticClassifierCalibrationSample(rec.semanticClassifier);
   return {
     runId: stringField(rec.runId, fallbackRunId),
@@ -245,6 +246,10 @@ export function resolveTelemetryProviderAndHarness(params: {
   };
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
 export function normalizeExtendedTelemetrySample(
   raw: unknown,
   fallbackRunId: string,
@@ -265,21 +270,11 @@ export function normalizeExtendedTelemetrySample(
     ...(recoveryTimeMs === undefined ? {} : { recoveryTimeMs }),
     ...(typeof rec.unblockAttempt === "boolean" ? { unblockAttempt: rec.unblockAttempt } : {}),
     ...(fixupCommitCount === undefined ? {} : { fixupCommitCount }),
-    ...(typeof rec.failureClass === "string" && rec.failureClass !== ""
-      ? { failureClass: rec.failureClass }
-      : {}),
-    ...(typeof rec.stopReason === "string" && rec.stopReason !== ""
-      ? { stopReason: rec.stopReason }
-      : {}),
-    ...(typeof rec.handoffReason === "string" && rec.handoffReason !== ""
-      ? { handoffReason: rec.handoffReason }
-      : {}),
-    ...(typeof rec.fallbackReason === "string" && rec.fallbackReason !== ""
-      ? { fallbackReason: rec.fallbackReason }
-      : {}),
-    ...(typeof rec.timestampIso === "string" && rec.timestampIso !== ""
-      ? { timestampIso: rec.timestampIso }
-      : {}),
+    ...(isNonEmptyString(rec.failureClass) ? { failureClass: rec.failureClass } : {}),
+    ...(isNonEmptyString(rec.stopReason) ? { stopReason: rec.stopReason } : {}),
+    ...(isNonEmptyString(rec.handoffReason) ? { handoffReason: rec.handoffReason } : {}),
+    ...(isNonEmptyString(rec.fallbackReason) ? { fallbackReason: rec.fallbackReason } : {}),
+    ...(isNonEmptyString(rec.timestampIso) ? { timestampIso: rec.timestampIso } : {}),
     ...extractHarnessProblems(rec),
   };
 }

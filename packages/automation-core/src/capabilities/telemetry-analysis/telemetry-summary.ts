@@ -305,6 +305,24 @@ export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): Tele
   };
 }
 
+function validateRemediations(remediations: unknown, errors: string[]): void {
+  if (Array.isArray(remediations)) {
+    const validKinds = new Set<string>(REMEDIATION_KINDS);
+    for (const rec of remediations) {
+      if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+        errors.push("remediation item must be an object");
+        continue;
+      }
+      const kind = (rec as Record<string, unknown>).remediationKind;
+      if (typeof kind !== "string" || !validKinds.has(kind)) {
+        errors.push(`invalid remediationKind: ${String(kind)}`);
+      }
+    }
+  } else {
+    errors.push("remediations must be an array");
+  }
+}
+
 export function validateTelemetrySummaryV1(value: unknown): {
   readonly ok: boolean;
   readonly errors: readonly string[];
@@ -330,20 +348,6 @@ export function validateTelemetrySummaryV1(value: unknown): {
       errors.push("semanticClassifierCalibration must be an object with a byAxis array");
     }
   }
-  if (Array.isArray(doc.remediations)) {
-    const validKinds = new Set<string>(REMEDIATION_KINDS);
-    for (const rec of doc.remediations) {
-      if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
-        errors.push("remediation item must be an object");
-        continue;
-      }
-      const kind = (rec as Record<string, unknown>).remediationKind;
-      if (typeof kind !== "string" || !validKinds.has(kind)) {
-        errors.push(`invalid remediationKind: ${String(kind)}`);
-      }
-    }
-  } else {
-    errors.push("remediations must be an array");
-  }
+  validateRemediations(doc.remediations, errors);
   return { ok: errors.length === 0, errors };
 }

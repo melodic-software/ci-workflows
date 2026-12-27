@@ -67,8 +67,9 @@ function legAttemptKey(leg: string, attempt: number): string {
 
 function judgeProvenanceFor(
   records: CollectedOtelRecords,
-  picked: { readonly leg: string; readonly attempt: number },
+  picked: { readonly leg: string; readonly attempt: number } | null,
 ): StickyJudgeProvenance | undefined {
+  if (!picked?.leg || picked.attempt <= 0) return undefined;
   return records.byLegAttempt.get(legAttemptKey(picked.leg, picked.attempt))?.judgeProvenance;
 }
 
@@ -136,11 +137,14 @@ function resolvePartitionFailureClass(
   primary: LegRecord | undefined,
   latestFallback: LegRecord | undefined,
   runAttempt: number,
+  partitionCount: number,
 ): string | null {
-  const fallback = latestFallback?.attempt === runAttempt ? latestFallback : undefined;
+  const partitioned = partitionCount >= 2;
+  const fallback =
+    !partitioned || latestFallback?.attempt === runAttempt ? latestFallback : undefined;
   const classes = [primary, fallback].flatMap((leg) => (leg ? [leg.failureClass] : []));
   const blocking = findBlockingClass(classes);
-  if (blocking !== undefined) return blocking;
+  if (!partitioned || blocking !== undefined) return blocking ?? null;
   const complete =
     fallback !== undefined &&
     (primary !== undefined || fallback.fallbackReason === "no-key") &&
@@ -235,14 +239,9 @@ export function loadPrVerdictArtifacts(params: {
         ),
       );
       const { primary, fallback } = otel.latestByLeg;
-      const fc =
-        partitions.length < 2
-          ? (findBlockingClass(
-              [primary, fallback].flatMap((leg) => (leg ? [leg.failureClass] : [])),
-            ) ?? null)
-          : resolvePartitionFailureClass(primary, fallback, maxAttempt);
+      const fc = resolvePartitionFailureClass(primary, fallback, maxAttempt, partitions.length);
       if (fc !== null) failureClasses[part.partitionId] = fc;
-      if (picked?.leg && picked.attempt > 0 && judgeProvenanceByStage[stage] === undefined) {
+      if (judgeProvenanceByStage[stage] === undefined) {
         const jp = judgeProvenanceFor(otel, picked);
         if (jp !== undefined) judgeProvenanceByStage[stage] = jp;
       }

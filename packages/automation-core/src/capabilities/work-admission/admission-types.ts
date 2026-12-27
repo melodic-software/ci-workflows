@@ -48,6 +48,7 @@ export interface WorkItemFailureMarker {
   readonly failureClass?: string | undefined;
   readonly attempt?: number | undefined;
   readonly nextAfter?: string | undefined;
+  readonly maxTurnsNextAfter?: string | undefined;
   readonly unreadComments?: boolean | undefined;
 }
 
@@ -141,6 +142,15 @@ export interface WorkAdmissionFsmResult {
 const SLOT_BRANCH_PATTERN = /^automation\/(slot-\d+)\b/iu;
 const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
 
+function claimText(pr: AdmissionOpenPrInput, headRef: string): string {
+  return isDependencyBotPullRequest({
+    headRefName: headRef,
+    authorLogin: pr.authorLogin,
+  })
+    ? ""
+    : `${pr.title ?? ""}\n${pr.body ?? ""}`;
+}
+
 function extractPrClaimedIds(
   openPullRequests: readonly AdmissionOpenPrInput[],
   repository: string | undefined,
@@ -163,13 +173,7 @@ function extractPrClaimedIds(
     if (issueMatch?.[1]) {
       prWorkIds.add(asWorkItemId(issueMatch[1]));
     }
-    const prose = isDependencyBotPullRequest({
-      headRefName: headRef,
-      authorLogin: pr.authorLogin,
-    })
-      ? ""
-      : `${pr.title ?? ""}\n${pr.body ?? ""}`;
-    for (const id of extractClosedIssueIds(prose, repository)) {
+    for (const id of extractClosedIssueIds(claimText(pr, headRef), repository)) {
       prWorkIds.add(asWorkItemId(id));
     }
     for (const id of pr.workItemIds ?? []) {
@@ -177,6 +181,27 @@ function extractPrClaimedIds(
     }
   }
   return { prWorkIds, occupiedSlots };
+}
+
+function activeWorkItemId(entry: AdmissionActiveWorkInput): WorkItemId | undefined {
+  return (
+    entry.workItemId ??
+    (entry.issueNumber !== undefined && entry.issueNumber > 0
+      ? asWorkItemId(String(entry.issueNumber))
+      : undefined)
+  );
+}
+
+function reserveUnnamedSlots(
+  slotPool: readonly string[],
+  occupiedSlots: Set<string>,
+  unnamedActive: number,
+): void {
+  for (let idx = 0; idx < unnamedActive; idx += 1) {
+    const free = slotPool.find((slot) => !occupiedSlots.has(slot));
+    if (!free) break;
+    occupiedSlots.add(free);
+  }
 }
 
 export function resolveOccupiedState(
@@ -192,17 +217,11 @@ export function resolveOccupiedState(
   readonly occupiedCount: number;
 } {
   const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests, repository);
-  const claimedIds = new Set<WorkItemId>(prWorkIds);
-  for (const id of claimedWorkItemIds) {
-    claimedIds.add(id);
-  }
+  const claimedIds = new Set<WorkItemId>([...prWorkIds, ...claimedWorkItemIds]);
+
   let unnamedActive = Math.max(0, openPullRequests.length - occupiedSlots.size);
   for (const entry of activeWork) {
-    const resolvedId =
-      entry.workItemId ??
-      (entry.issueNumber !== undefined && entry.issueNumber > 0
-        ? asWorkItemId(String(entry.issueNumber))
-        : undefined);
+    const resolvedId = activeWorkItemId(entry);
     const alreadyInPrs = resolvedId !== undefined && prWorkIds.has(resolvedId);
     if (resolvedId !== undefined) {
       claimedIds.add(resolvedId);
@@ -214,11 +233,7 @@ export function resolveOccupiedState(
       unnamedActive += 1;
     }
   }
-  for (let idx = 0; idx < unnamedActive; idx += 1) {
-    const free = slotPool.find((slot) => !occupiedSlots.has(slot));
-    if (!free) break;
-    occupiedSlots.add(free);
-  }
+  reserveUnnamedSlots(slotPool, occupiedSlots, unnamedActive);
   const occupiedCount = Math.max(openPullRequests.length, occupiedSlots.size, activeWork.length);
   return { prWorkIds, claimedIds, occupiedSlots, occupiedCount };
 }

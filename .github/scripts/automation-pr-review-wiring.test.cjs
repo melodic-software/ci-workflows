@@ -41,11 +41,9 @@ test("review-pull-request.yml and commit-investigation action wire required payl
   const resolveWf = readWorkflow("_resolve-pr-context.yml");
   const verdictAction = readAction("publish-pr-verdict");
   const overlapStep = resolveWf.jobs["resolve-pr-context"].steps.find(
-    (s) => s.name === "Stage open PR overlap payload",
+    (s) => s.with?.script === "stage-workflow-payload:pr-partition-payload",
   );
   assert.ok(overlapStep?.env, "expected overlap staging step env");
-  assert.equal(overlapStep.env.META_FILE, `\${{ runner.temp }}/pr-meta.json`);
-  assert.equal(overlapStep.env.RAW_FILE, `\${{ runner.temp }}/pr-raw.tsv`);
   assert.equal(overlapStep.env.OVERLAP_OPEN_PRS_FILE, `\${{ runner.temp }}/pr-open-files.json`);
   assert.equal(overlapStep.env.OVERLAP_PAYLOAD, `\${{ runner.temp }}/pr-overlap-payload.json`);
 
@@ -116,7 +114,12 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
-test("review-pull-request.yml gives each review stage its own turn cap", () => {
+function reviewOptions(expression, outputs) {
+  const json = evaluate(expression, { needs: { "resolve-pr-context": { outputs } } });
+  return JSON.parse(json.replaceAll("\n", "\\n"));
+}
+
+test("review-pull-request.yml binds each review stage to its own budgets", () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const { outputs, steps } = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"];
   const stageConfigsWith = steps.find(({ id }) => id === "stage-configs").with;
@@ -131,11 +134,15 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
   ]) {
     assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
     const optsJson = String(jobs[jobId].with["options-json"] ?? "");
-    assert.match(optsJson, /"max-turns":\{\d+\}/u, jobId);
-    assert.ok(
-      optsJson.includes(`toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`),
-      jobId,
-    );
+    const maxTurns = "37";
+    const settings = { timeoutMinutes: "21", modelLevel: "strong" };
+    const bound = reviewOptions(optsJson, {
+      [`${prefix}-max-turns`]: maxTurns,
+      "stage-budgets-json": JSON.stringify({ [prefix]: settings }),
+    });
+    assert.equal(bound["max-turns"], maxTurns, jobId);
+    assert.equal(bound["timeout-minutes"], settings.timeoutMinutes, jobId);
+    assert.equal(bound["model-level"], settings.modelLevel, jobId);
     assert.equal(
       outputs[`${prefix}-max-turns`],
       `\${{ steps.stage-configs.outputs.${prefix}-max-turns }}`,
@@ -727,13 +734,13 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
 test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
-  assert.match(verifyOpts, /"soft-fail":\{\d+\}/u);
-  assert.ok(
-    verifyOpts.includes(
-      "toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'false')",
-    ),
-    "verify-spec must enable soft-fail strictly when spec-verify-mode == 'advisory'",
-  );
+  for (const mode of ["advisory", "enforcing"]) {
+    const bound = reviewOptions(verifyOpts, {
+      "spec-verify-mode": mode,
+      "stage-budgets-json": '{"spec":{}}',
+    });
+    assert.equal(bound["soft-fail"], String(mode === "advisory"));
+  }
   for (const enforcingJob of ["review-code", "review-security"]) {
     assert.doesNotMatch(
       String(jobs[enforcingJob]?.with?.["options-json"] ?? ""),
@@ -977,9 +984,6 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
 
 test("review-pull-request wires timeout-minutes, model-level, classifier-provider and _execute-agent forwards them", () => {
   const reviewWf = readWorkflow("review-pull-request.yml");
-  const codeOpts = reviewWf.jobs["review-code"].with["options-json"];
-  assert.match(codeOpts, /"timeout-minutes":/u);
-  assert.match(codeOpts, /"model-level":/u);
   assert.match(
     reviewWf.jobs["assess-merge-risk"].with["stage-flags"],
     /classifier-provider/u,

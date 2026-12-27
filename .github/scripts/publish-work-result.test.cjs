@@ -285,16 +285,19 @@ test("publishWork merges upstream and artifact harness problems without under-co
     info: () => {},
     warning: () => {},
   };
+  const summaryFile = path.join(makeTemporaryDirectory("work-summary-"), "summary.json");
   await publishWork({
     github: issueClient({ options: ["ready"], comments: [], posted: [] }),
     context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
     core,
     env: {
       SELECTED_ISSUE: "8",
+      SUMMARY_PAYLOAD: summaryFile,
       HARNESS_PROBLEMS: "8",
       HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2", "p3", "p4", "p5"]),
     },
   });
+  assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, 8);
   assert.equal(outputs["harness-problems"], "8");
   assert.equal(JSON.parse(outputs["harness-problems-json"]).length, 5);
 });

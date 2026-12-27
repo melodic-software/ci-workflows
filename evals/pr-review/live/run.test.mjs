@@ -87,7 +87,13 @@ function fakeStage(item, workRoot, partitionIds = ["01"]) {
     };
     return { partitionId, workingDir, coverage: null, manifest };
   });
-  return { caseId: item.id, headSha: HEAD, partitions, coverageMode: "full" };
+  return {
+    caseId: item.id,
+    headSha: HEAD,
+    partitions,
+    coverageMode: "full",
+    settings: laneSettings("code-review", item.repo),
+  };
 }
 
 function setUp(t, plan, setup = {}) {
@@ -115,7 +121,10 @@ function setUp(t, plan, setup = {}) {
   async function stageCase(item, { workRoot, overridesDir }) {
     assert.ok(overridesDir);
     staged.push(item);
-    return fakeStage(item, workRoot, partitionsOf?.(item));
+    return {
+      ...fakeStage(item, workRoot, partitionsOf?.(item)),
+      settings: laneSettings(lane, item.repo),
+    };
   }
 
   const run = (options = {}, deps = {}) =>
@@ -191,6 +200,23 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "clean-r1",
     "clean-r2",
   ]);
+});
+
+test("live partitions invoke the adapter with the staged case budget", async (t) => {
+  const lane = setUp(t, plan([PASS]));
+  await lane.run(
+    {},
+    {
+      stageCase: async (item, { workRoot }) => ({
+        ...fakeStage(item, workRoot),
+        settings: { ...laneSettings("code-review", item.repo), maxTurns: 37 },
+      }),
+    },
+  );
+  assert.deepEqual(
+    lane.payloads().map(({ maxTurns }) => maxTurns),
+    [37, 37],
+  );
 });
 
 test("the lane reads the prompt that production stages and records the base prompt", async (t) => {
