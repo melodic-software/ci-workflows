@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CACHE_SCHEMA_VERSION = "v1";
+const CACHE_SCHEMA_VERSION = "v2";
 
 export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.meta.url))) {
   let dir = path.resolve(startDir);

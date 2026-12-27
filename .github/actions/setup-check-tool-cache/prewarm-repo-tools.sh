@@ -94,6 +94,10 @@ if [[ -n "$shfmt_pid" ]] && ! wait "$shfmt_pid"; then
   record_failure "shfmt"
 fi
 
+if ! EVENT_NAME="schedule" bash "$actions_root/setup-uv/uv-cache.sh" save >/dev/null; then
+  record_failure "uv"
+fi
+
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   printf 'incomplete=%s\n' "$incomplete" >>"$GITHUB_OUTPUT"
 fi

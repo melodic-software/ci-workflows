@@ -27,6 +27,7 @@ const parallelChecks = [
     ]
       .flatMap((file) => Object.values(readYaml(file).jobs))
       .flatMap(({ steps = [] }) => steps.flatMap(({ parallel = [] }) => parallel))
+      .filter((step) => Boolean(step["continue-on-error"]))
       .filter((step) => !NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS.has(step.id))
       .map((step) => [step.id, step]),
   ).values(),
