@@ -255,7 +255,11 @@ const RULES_BEFORE_SETUP = "9ea97171aa829d8d59f076eb5d26a0f9313ab005";
 const answering = (body) => async () => new Response(JSON.stringify(body), { status: 403 });
 
 test("a setting that the lanes know and the running token broker does not fails by name", async () => {
-  const text = JSON.stringify({ schemaVersion: 1, setup: { preSandboxCommand: "sh prepare" } });
+  const text = JSON.stringify({
+    schemaVersion: 1,
+    checks: { runChecks: {} },
+    setup: { preSandboxCommand: "sh prepare" },
+  });
   const { passed, log } = loadAsLanesDo({ "automation.json": text });
   assert.ok(passed, log);
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
@@ -264,17 +268,24 @@ test("a setting that the lanes know and the running token broker does not fails 
     const pathsRefused = (ignored) =>
       rejectionsOf(parse, "automation.json", text, ignored).map((rejection) => rejection.path);
     assert.deepEqual(pathsRefused(["checks"]), ["setup"]);
-    assert.deepEqual(pathsRefused(["setup"]), []);
+    assert.deepEqual(pathsRefused(["checks", "setup"]), []);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
 test("the rules of the broker come from its refusal of a request without a token", async () => {
-  const configContract = { sourceCommit: RULES_BEFORE_SETUP, ignoredSections: ["checks"] };
+  const contract = { source_commit: RULES_BEFORE_SETUP, ignored_sections: ["checks"] };
   const address = "https://broker.example/token";
-  const refusal = answering({ error: "denied", reason: "invalid-token", configContract });
-  assert.deepEqual(await readContract(address, refusal), configContract);
+  const refusal = answering({
+    error: "denied",
+    reason: "invalid-token",
+    config_contract: contract,
+  });
+  assert.deepEqual(await readContract(address, refusal), {
+    sourceCommit: RULES_BEFORE_SETUP,
+    ignoredSections: ["checks"],
+  });
   await assert.rejects(readContract(address, answering({ error: "denied" })), /names no rules/u);
   await assert.rejects(readContract("", refusal), /not an https address/u);
 });

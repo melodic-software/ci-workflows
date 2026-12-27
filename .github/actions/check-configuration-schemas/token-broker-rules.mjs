@@ -17,8 +17,8 @@ export async function readContract(brokerUrl, request = fetch) {
     redirect: "error",
     signal: AbortSignal.timeout(ANSWER_LIMIT_MS),
   });
-  const { configContract } = await response.json();
-  const { sourceCommit, ignoredSections } = configContract ?? {};
+  const { config_contract: contract } = await response.json();
+  const { source_commit: sourceCommit, ignored_sections: ignoredSections } = contract ?? {};
   if (!COMMIT.test(sourceCommit) || !Array.isArray(ignoredSections)) {
     throw new Error(`its answer (HTTP ${response.status}) names no rules`);
   }
