@@ -655,9 +655,9 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
     const doc = parseWorkflow(
       fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", workflowFile), "utf8"),
     );
-    const inlineVerify = doc.jobs[jobId].steps.find(
-      (step) => step?.uses === "$/.github/actions/verify-actions-lock",
-    );
+    const inlineVerify = doc.jobs[jobId].steps
+      .flatMap((step) => step?.parallel ?? [step])
+      .find((step) => step?.uses === "$/.github/actions/verify-actions-lock");
     assert.ok(
       inlineVerify,
       `${workflowFile} must invoke $/.github/actions/verify-actions-lock with the workflow audit`,
