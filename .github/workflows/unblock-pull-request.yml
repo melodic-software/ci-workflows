@@ -262,7 +262,7 @@ jobs:
   unblock-pr:
     name: Unblock PR
     needs: resolve-unblock
-    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' }}
+    if: ${{ !cancelled() && needs.resolve-unblock.result == 'success' && needs.resolve-unblock.outputs.eligible == 'true' }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
       cancel-in-progress: false

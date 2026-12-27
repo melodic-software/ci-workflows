@@ -746,6 +746,19 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
     assert.match(step.if, /steps\.gate\.outputs\.enabled == 'true'/u, `${stepId} gated on gate`);
   }
 
+  for (const [jobId, downstream] of Object.entries(wf.jobs)) {
+    if (jobId === "resolve-pr") continue;
+    assert.match(
+      String(downstream.if ?? ""),
+      /\b(?:always|cancelled)\(\)/u,
+      `${jobId} depends transitively on skippable resolve-pr and must override implicit success()`,
+    );
+  }
+  assert.equal(
+    wf.jobs["unblock-pr"].if,
+    `\${{ !cancelled() && needs.resolve-unblock.result == 'success' && needs.resolve-unblock.outputs.eligible == 'true' }}`,
+  );
+
   for (const [file, jobId] of [
     ["unblock-pull-request.yml", "resolve-pr"],
     ["unblock-pull-request.yml", "resolve-unblock"],
