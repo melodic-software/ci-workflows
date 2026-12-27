@@ -15,11 +15,7 @@ const workflow = readYaml("workflows/bump-pinned-versions.yml");
 const selfCaller = readYaml("workflows/maintenance-bump-pinned-versions.yml");
 const optionsAction = readYaml("actions/resolve-bump-options/action.yml");
 const { bump, report } = workflow.jobs;
-const BUMP_ONLY_OPTION_OUTPUTS = new Set([
-  "prepare-options",
-  "app-client-id",
-  "permission-workflows",
-]);
+const BUMP_ONLY_OPTION_OUTPUTS = new Set(["prepare-options", "permission-workflows"]);
 const step = (job, id) =>
   job.steps.find((candidate) => candidate.id === id || candidate.name === id);
 
@@ -103,9 +99,9 @@ test("the App token reaches only the calling repository, resolves per-App creden
     ],
   );
 
-  const resolveToken = (appClientId, secrets) => {
+  const resolveToken = (secrets, vars = {}) => {
     const ctx = {
-      steps: { options: { outputs: { "app-client-id": appClientId } } },
+      vars: { PLUGIN_RELEASE_APP_CLIENT_ID: "", ...vars },
       secrets: {
         MELODIC_PRIVATE_KEY: "",
         PLUGIN_RELEASE_APP_PRIVATE_KEY: "",
@@ -120,23 +116,32 @@ test("the App token reaches only the calling repository, resolves per-App creden
     };
   };
 
-  assert.deepEqual(resolveToken("", { MELODIC_PRIVATE_KEY: "melodic-key" }), {
-    clientId: "Iv23liB36cN0ipXYShXh",
-    privateKey: "melodic-key",
-  });
   assert.deepEqual(
-    resolveToken("release-client-id", { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" }),
+    resolveToken(
+      { MELODIC_PRIVATE_KEY: "melodic-key" },
+      { PLUGIN_RELEASE_APP_CLIENT_ID: "unrelated-release-id" },
+    ),
+    {
+      clientId: "Iv23liB36cN0ipXYShXh",
+      privateKey: "melodic-key",
+    },
+  );
+  assert.deepEqual(
+    resolveToken(
+      { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" },
+      { PLUGIN_RELEASE_APP_CLIENT_ID: "release-client-id" },
+    ),
     {
       clientId: "release-client-id",
       privateKey: "release-key",
     },
   );
-  assert.deepEqual(resolveToken("", { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" }), {
+  assert.deepEqual(resolveToken({ PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" }), {
     clientId: "",
     privateKey: "release-key",
   });
   assert.deepEqual(
-    resolveToken("", {
+    resolveToken({
       STANDARDS_SYNC_APP_CLIENT_ID: "sync-client-id",
       STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key",
     }),
@@ -145,6 +150,10 @@ test("the App token reaches only the calling repository, resolves per-App creden
       privateKey: "sync-key",
     },
   );
+  assert.deepEqual(resolveToken({ STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key" }), {
+    clientId: "",
+    privateKey: "sync-key",
+  });
 });
 
 test("ci-workflows maintenance-bump-pinned-versions is a thin caller of $/.github/workflows/bump-pinned-versions.yml", () => {
@@ -163,13 +172,11 @@ test("ci-workflows maintenance-bump-pinned-versions is a thin caller of $/.githu
   const parsedOptions = JSON.parse(
     evaluate(caller.with["options-json"], {
       inputs: { tools: "jq", "dry-run": true },
-      vars: { PLUGIN_RELEASE_APP_CLIENT_ID: "Iv23liTestReleaseId" },
     }),
   );
   assert.deepEqual(parsedOptions, {
     tools: "jq",
     "dry-run": true,
-    "app-client-id": "Iv23liTestReleaseId",
     "permission-workflows": true,
   });
 });
@@ -194,7 +201,6 @@ test("omitted and null options leave every default to bump-versions", () => {
   const { "prepare-options": prepare, ...rest } = omitted.outputs;
   assert.deepEqual(new Set(Object.values(JSON.parse(prepare))), new Set([null]));
   assert.deepEqual(rest, {
-    "app-client-id": "",
     "permission-workflows": "",
     "issue-labels": "recurring",
     "output-mode": "digest",
@@ -206,7 +212,6 @@ test("omitted and null options leave every default to bump-versions", () => {
       tools: null,
       "dry-run": null,
       "output-mode": null,
-      "app-client-id": null,
       "permission-workflows": null,
     }).outputs,
     omitted.outputs,
@@ -221,7 +226,6 @@ test("the options reach bump-versions under its own names", () => {
     policy: "tools/policy.yaml",
     "issue-labels": "dependencies, recurring",
     "output-mode": "issue",
-    "app-client-id": "Iv23liReleaseApp",
     "permission-workflows": true,
   });
   assert.deepEqual(JSON.parse(outputs["prepare-options"]), {
@@ -230,7 +234,6 @@ test("the options reach bump-versions under its own names", () => {
     osslsigncode: true,
     policy: "tools/policy.yaml",
   });
-  assert.equal(outputs["app-client-id"], "Iv23liReleaseApp");
   assert.equal(outputs["permission-workflows"], "write");
   assert.equal(outputs["issue-labels"], "dependencies, recurring");
   assert.equal(outputs["output-mode"], "issue");
@@ -299,12 +302,6 @@ for (const [name, options, problem] of [
     "a wrong permission-workflows type",
     { "permission-workflows": "write" },
     /permission-workflows must be a boolean/u,
-  ],
-  ["a wrong app-client-id type", { "app-client-id": 123 }, /app-client-id must be a string/u],
-  [
-    "a multiline app-client-id value",
-    { "app-client-id": "Iv23li\ninjected=1" },
-    /app-client-id must be a single line/u,
   ],
   ["a wrong output-mode type", { "output-mode": true }, /output-mode must be a string/u],
   [

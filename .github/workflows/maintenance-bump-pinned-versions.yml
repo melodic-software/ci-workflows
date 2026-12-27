@@ -31,6 +31,6 @@ jobs:
     uses: $/.github/workflows/bump-pinned-versions.yml
     with:
       environment: plugin-release
-      options-json: ${{ format('{{"tools":{0},"dry-run":{1},"app-client-id":{2},"permission-workflows":true}}', toJSON(inputs.tools), toJSON(inputs.dry-run), toJSON(vars.PLUGIN_RELEASE_APP_CLIENT_ID)) }}
+      options-json: ${{ format('{{"tools":{0},"dry-run":{1},"permission-workflows":true}}', toJSON(inputs.tools), toJSON(inputs.dry-run)) }}
     secrets:
       PLUGIN_RELEASE_APP_PRIVATE_KEY: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}

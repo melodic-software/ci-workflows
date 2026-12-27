@@ -18,11 +18,8 @@ on:
           when switching to `"digest"`, or set `output-mode` to `"issue"` to
           keep managing those issues. Broken-run
           failures always stay issues. `report-failure`: open, update and close
-          those issues (default true). `app-client-id`: GitHub App client ID
-          override when minting a non-default App token (default:
-          `STANDARDS_SYNC_APP_CLIENT_ID` when set, else the melodic-ai client ID
-          when neither environment App key is supplied). `permission-workflows`:
-          request `workflows: write` on the minted App token (default false).
+          those issues (default true). `permission-workflows`: request
+          `workflows: write` on the minted App token (default false).
         type: string
         default: '{}'
       environment:
@@ -101,8 +98,8 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: >-
-            ${{ steps.options.outputs.app-client-id
-            || secrets.STANDARDS_SYNC_APP_CLIENT_ID
+            ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY != '' && vars.PLUGIN_RELEASE_APP_CLIENT_ID
+            || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY != '' && secrets.STANDARDS_SYNC_APP_CLIENT_ID
             || (secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY == '' && secrets.STANDARDS_SYNC_APP_PRIVATE_KEY == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
           private-key: >-
             ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY
