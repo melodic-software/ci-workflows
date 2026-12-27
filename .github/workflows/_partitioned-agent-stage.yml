@@ -149,6 +149,7 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
+          EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}

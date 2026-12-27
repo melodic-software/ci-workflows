@@ -15,7 +15,7 @@ case "$provider" in
       node "${action_dir}/../install-claude-code/install.cjs"
     ;;
   codex | openai)
-    if [[ "${HAS_CODEX_CREDENTIAL:-}" != true && "${HAS_AGENT_CREDENTIAL:-}" != true ]]; then
+    if [[ "${HAS_CODEX_CREDENTIAL:-}" != true ]]; then
       echo "Codex credential secret is unset; skipping CLI check so invoke-agent-adapter reports auth failure." >&2
       exit 0
     fi
@@ -25,12 +25,17 @@ case "$provider" in
     fi
     ;;
   gemini | google)
-    if [[ "${HAS_GEMINI_CREDENTIAL:-}" != true && "${HAS_AGENT_CREDENTIAL:-}" != true ]]; then
+    if [[ "${HAS_GEMINI_CREDENTIAL:-}" != true ]]; then
       echo "Gemini credential secret is unset; skipping CLI check so invoke-agent-adapter reports auth failure." >&2
       exit 0
     fi
     if ! command -v gemini >/dev/null 2>&1; then
       echo "::error title=install-provider-cli::gemini CLI not found on PATH; pre-install @google/gemini-cli on the runner image." >&2
+      exit 1
+    fi
+    gemini_version="$(gemini --version 2>/dev/null || true)"
+    if [[ ! "$gemini_version" =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
+      echo "::error title=install-provider-cli::gemini CLI returned an unrecognizable version string; pre-install a supported @google/gemini-cli release." >&2
       exit 1
     fi
     ;;

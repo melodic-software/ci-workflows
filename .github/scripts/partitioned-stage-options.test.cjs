@@ -180,4 +180,13 @@ test("a selected fallback always carries a matrix and a reason", async () => {
     }),
     expected,
   );
+  assert.deepEqual(
+    await selectPending({
+      STAGE_FLAGS: "primary=true;metered=false;partitions=1;provider=openai",
+      EFFECTIVE_PROVIDER: "anthropic",
+      PRIOR_RESULT: "success",
+      PRIOR_HANDOFF: "true",
+    }),
+    expected,
+  );
 });

@@ -41,8 +41,9 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
+  enforcesAdHocReadBoundary,
   loadCredentialWithProviderFallback,
-  parseToolProfile,
+  resolveToolConstraints,
 } from "./provider-fallback.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import { assertTrustedRunBinary, pluginDirsForRun } from "./trusted-inputs.ts";
@@ -154,29 +155,21 @@ function readInvocation(
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
-    readonly fallbackApplied?: boolean | undefined;
+    readonly harness: string;
   },
 ): AgentInvocation {
-  const toolProfile = parseToolProfile(payload.toolProfile);
-  const isAdHocFallback =
-    (Boolean(resolved.fallbackApplied) || isTrueFlag(payload.providerFallbackApplied)) &&
-    (resolved.stage === "ad-hoc" || resolved.stage === "ad-hoc-draft");
   return {
     ...resolved,
     promptPath: String(payload.promptPath ?? ""),
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
-    tools: toolProfile === undefined ? nonEmptyList(toStringArray(payload.tools)) : undefined,
-    allowedTools: toolProfile === undefined ? toStringArray(payload.allowedTools) : [],
-    disallowedTools:
-      toolProfile === undefined ? nonEmptyList(toStringArray(payload.disallowedTools)) : undefined,
-    toolProfile,
+    ...resolveToolConstraints(payload),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
     blockOutsideReads:
       (parseStrictBoolean(payload.blockOutsideReads, "blockOutsideReads") ?? false) ||
-      isAdHocFallback,
+      enforcesAdHocReadBoundary(resolved.harness, resolved.stage),
     extraEnv: parseExtraEnv(payload.extraEnv),
     strictIsolation:
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
@@ -321,9 +314,11 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   assertTrustedRunBinary(ctx, payload, workingDir);
 
+  const { config } = loadWorkspaceConfig(ctx);
   const resolvedAuth = await loadCredentialWithProviderFallback({
     provider: requestedProvider,
     driver: requestedDriver,
+    allowedHarnesses: config.execution.harnesses,
     payload,
     model: readTrimmedString(payload.model),
     env: process.env,
@@ -331,7 +326,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   if (!resolvedAuth.ok) {
     return resolvedAuth.failureResult;
   }
-  const { provider, driver, credential, secretName, model, fallbackApplied } = resolvedAuth;
+  const { provider, driver, credential, secretName, model } = resolvedAuth;
 
   const stage = readStageName(ctx, payload);
   const report = await createExecutionPipeline().run(
@@ -342,9 +337,9 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
       invocation: readInvocation(ctx, payload, {
         workingDir,
         stage,
+        harness: driver.id,
         model,
         credential,
-        fallbackApplied,
       }),
     }),
   );

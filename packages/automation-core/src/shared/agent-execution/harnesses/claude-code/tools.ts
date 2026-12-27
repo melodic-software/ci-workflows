@@ -1,6 +1,6 @@
 import type { AgentInvocation, CanonicalToolPermission } from "#shared/kernel/index.ts";
 
-import { resolveToolsWithMap, TOOL_PROFILE_CAPABILITIES } from "../../tool-policy.ts";
+import { resolveToolsWithMap, TOOL_PROFILE_PERMISSIONS } from "../../tool-policy.ts";
 
 const CLAUDE_TOOL_MAP: Readonly<Record<CanonicalToolPermission, readonly string[]>> = Object.freeze(
   {
@@ -34,7 +34,7 @@ export function applyClaudeToolProfile(invocation: AgentInvocation): AgentInvoca
   if (hasExplicitTools) {
     return invocation;
   }
-  const profile = TOOL_PROFILE_CAPABILITIES[invocation.toolProfile];
+  const profile = TOOL_PROFILE_PERMISSIONS[invocation.toolProfile];
   const allowed = resolveClaudeTools(profile.allow);
   const disallowed = resolveClaudeTools(profile.deny);
   return {

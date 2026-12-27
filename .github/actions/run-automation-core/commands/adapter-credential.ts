@@ -213,7 +213,28 @@ export async function loadAdapterCredential(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
+  const meta = getProviderMetadata(params.providerId);
   const env = withActiveKeys(params.env);
+  if (
+    meta.defaultAuthMode === "metered-api-key" &&
+    params.env.METERED_API_KEYS_ENABLED !== "true"
+  ) {
+    return {
+      ok: false,
+      failureResult: formatAdapterResult({
+        resultJson: {
+          ok: false,
+          providerId: params.providerId,
+          code: "auth",
+          message: `metered provider ${params.providerId} requires METERED_API_KEYS_ENABLED=true`,
+        },
+        outcome: "failure",
+        failureClass: "auth",
+        modelsUsed: params.model,
+        credential: meta.meteredEnvVar,
+      }),
+    };
+  }
   const usesSubscription = lacksOnlyItsApiKey({ ...params, env });
   const selection = resolveAdapterCredentialSelection({
     provider: params.providerId,

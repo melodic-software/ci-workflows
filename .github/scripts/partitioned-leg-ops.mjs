@@ -338,9 +338,15 @@ function shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureCl
   );
 }
 
+function hasFallbackCredentialSupport(effectiveProvider, flags) {
+  const resolvedProvider = String(effectiveProvider || flags.provider || "").trim();
+  return !resolvedProvider || providerSupportsFallbackCredential(resolvedProvider);
+}
+
 export function selectPendingPartitionsPlan({
   stage,
   stageFlags = "",
+  effectiveProvider = "",
   priorLeg,
   priorResult,
   priorHandoff = "",
@@ -358,7 +364,7 @@ export function selectPendingPartitionsPlan({
   const priorReason = resolvePriorFallbackReason(priorHandoffReason);
   const flags = parseStageFlags(stageFlags);
 
-  if (flags.provider && !providerSupportsFallbackCredential(flags.provider)) {
+  if (!hasFallbackCredentialSupport(effectiveProvider, flags)) {
     return buildPartitionPlan(candidatePartitions, []);
   }
 
@@ -403,6 +409,7 @@ export function selectPendingPartitions({ core, env = process.env }) {
   const plan = selectPendingPartitionsPlan({
     stage: env.STAGE || env.LANE || "",
     stageFlags: env.STAGE_FLAGS || "",
+    effectiveProvider: env.EFFECTIVE_PROVIDER || "",
     priorLeg: env.PRIOR_LEG || "",
     priorResult: env.PRIOR_RESULT || "",
     priorHandoff: env.PRIOR_HANDOFF || "",

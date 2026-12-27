@@ -7,6 +7,7 @@ import {
   type HarnessDriver,
   type ProviderMetadata,
 } from "#automation-core/agent-execution";
+import { activeBreaker, resolveEffectiveSwitches } from "#automation-core/config";
 import {
   DEFAULT_MODEL_LEVEL,
   SecurityGuardError,
@@ -15,7 +16,7 @@ import {
 } from "#automation-core/types";
 
 import { loadAdapterCredential } from "./adapter-credential.ts";
-import { parseModelLevel } from "./adapter-payload.ts";
+import { parseModelLevel, toStringArray } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
 import { readTrimmedString } from "./payload.ts";
 import { MODEL_BY_LEVEL } from "./shared.ts";
@@ -25,8 +26,52 @@ const PROVIDER_AVAILABILITY_ENV: Readonly<Partial<Record<ProviderId, string>>> =
   google: "HAS_GEMINI_CREDENTIAL",
 });
 
+const NON_CLAUDE_MODEL_PATTERN = /^(?:gpt-|o[134]-|codex-|gemini-)/iu;
+
 function formatProviderFallbackNotice(fromProvider: ProviderId, fromHarness: HarnessId): string {
   return `::notice::Configured provider "${fromProvider}" (harness "${fromHarness}") has no active credential available; falling back to "anthropic" (harness "claude-code") for $0 spend safety.\n`;
+}
+
+function isClaudeFallbackPermitted(
+  allowedHarnesses: readonly HarnessId[],
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  if (!allowedHarnesses.includes("claude-code")) {
+    return false;
+  }
+  return activeBreaker("anthropic", resolveEffectiveSwitches(env)) === undefined;
+}
+
+function normalizeClaudeModel(model: string, rawModelLevel: unknown): string {
+  const trimmed = model.trim();
+  if (trimmed !== "" && !NON_CLAUDE_MODEL_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+  return MODEL_BY_LEVEL[parseModelLevel(rawModelLevel)];
+}
+
+export function resolveToolConstraints(payload: Readonly<Record<string, unknown>>): {
+  readonly tools: readonly string[] | undefined;
+  readonly allowedTools: readonly string[];
+  readonly disallowedTools: readonly string[] | undefined;
+  readonly toolProfile: ToolProfile | undefined;
+} {
+  const toolProfile = parseToolProfile(payload.toolProfile);
+  if (toolProfile !== undefined) {
+    return { tools: undefined, allowedTools: [], disallowedTools: undefined, toolProfile };
+  }
+  const tools = toStringArray(payload.tools);
+  const disallowedTools = toStringArray(payload.disallowedTools);
+  return {
+    tools: tools.length > 0 ? tools : undefined,
+    allowedTools: toStringArray(payload.allowedTools),
+    disallowedTools: disallowedTools.length > 0 ? disallowedTools : undefined,
+    toolProfile: undefined,
+  };
+}
+
+export function enforcesAdHocReadBoundary(harness: string, stage: string): boolean {
+  return harness === "claude-code" && (stage === "ad-hoc" || stage === "ad-hoc-draft");
 }
 
 export function parseToolProfile(rawProfile: unknown): ToolProfile | undefined {
@@ -65,10 +110,10 @@ function resolveProviderFallbackFromAvailability(params: {
   if (availabilityVar === undefined || params.env[availabilityVar] !== "false") {
     return undefined;
   }
-  if (
-    params.env.HAS_CLAUDE_FALLBACK_CREDENTIAL !== "true" ||
-    !params.allowedHarnesses.includes("claude-code")
-  ) {
+  if (params.env.HAS_CLAUDE_FALLBACK_CREDENTIAL !== "true") {
+    return undefined;
+  }
+  if (!isClaudeFallbackPermitted(params.allowedHarnesses, params.env)) {
     return undefined;
   }
   process.stderr.write(formatProviderFallbackNotice(params.providerId, params.harness));
@@ -128,6 +173,7 @@ export function buildResolvedAdapterResult(params: {
 export async function loadCredentialWithProviderFallback(params: {
   readonly provider: ProviderMetadata;
   readonly driver: HarnessDriver;
+  readonly allowedHarnesses: readonly HarnessId[];
   readonly payload: Readonly<Record<string, unknown>>;
   readonly model: string;
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -153,13 +199,21 @@ export async function loadCredentialWithProviderFallback(params: {
     env: params.env,
   });
   if (loaded.ok) {
+    const effectiveModel =
+      params.driver.id === "claude-code" &&
+      readTrimmedString(params.payload.credentialKind).toLowerCase() === "fallback"
+        ? normalizeClaudeModel(
+            params.model,
+            params.payload.modelLevel ?? params.payload.capabilityTier,
+          )
+        : params.model;
     return {
       ok: true,
       provider: params.provider,
       driver: params.driver,
       credential: loaded.credential,
       secretName: loaded.secretName,
-      model: params.model,
+      model: effectiveModel,
       fallbackApplied: false,
     };
   }
@@ -167,16 +221,18 @@ export async function loadCredentialWithProviderFallback(params: {
     params.provider.id !== "anthropic" &&
     readTrimmedString(params.payload.credentialEnvVar) === "" &&
     readTrimmedString(params.payload.secretName) === "" &&
-    readTrimmedString(params.payload.credentialKind).toLowerCase() !== "fallback";
+    readTrimmedString(params.payload.credentialKind).toLowerCase() !== "fallback" &&
+    isClaudeFallbackPermitted(params.allowedHarnesses, params.env);
   if (!canFallback) {
     return loaded;
   }
+  const { AGENT_CREDENTIAL: _stripByoForOtherProvider, ...claudeFallbackEnv } = params.env;
   const fallbackLoaded = await loadAdapterCredential({
     providerId: "anthropic",
     credentialKind: "subscription",
     role: params.payload.role,
     model: "",
-    env: params.env,
+    env: claudeFallbackEnv,
   });
   if (!fallbackLoaded.ok) {
     return loaded;

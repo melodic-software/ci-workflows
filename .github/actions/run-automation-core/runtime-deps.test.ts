@@ -213,11 +213,12 @@ test("install-provider-cli.sh handles missing credentials, preinstalled codex/ge
 
     const preinstalledDir = path.join(tmp, "preinstalled-bin");
     mkdirSync(preinstalledDir, { recursive: true });
-    for (const bin of ["codex", "gemini"]) {
-      writeFileSync(path.join(preinstalledDir, bin), "#!/usr/bin/env bash\nexit 0\n", {
-        mode: 0o755,
-      });
-    }
+    writeFileSync(path.join(preinstalledDir, "codex"), "#!/usr/bin/env bash\nexit 0\n", {
+      mode: 0o755,
+    });
+    writeFileSync(path.join(preinstalledDir, "gemini"), "#!/usr/bin/env bash\necho '0.74.1'\n", {
+      mode: 0o755,
+    });
     const basePath = `${preinstalledDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`;
     for (const [provider, credEnv] of [
       ["codex", { HAS_CODEX_CREDENTIAL: "true" }],

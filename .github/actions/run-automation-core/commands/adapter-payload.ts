@@ -308,7 +308,6 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
     pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),
-    providerFallbackApplied: e.AUTOMATION_INVOKE_PROVIDER_FALLBACK_APPLIED === "true",
     traceparent: envString(e, "AUTOMATION_INVOKE_TRACEPARENT"),
     ...readInvokeTimingAndSandbox(e),
   };

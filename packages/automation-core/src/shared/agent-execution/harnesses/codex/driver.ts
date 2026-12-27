@@ -8,7 +8,7 @@ import { parseJsonLinesStream } from "../../stream-state.ts";
 import {
   assertAllowedEffectsMatchedForTools,
   resolveToolsWithMap,
-  TOOL_PROFILE_CAPABILITIES,
+  TOOL_PROFILE_PERMISSIONS,
 } from "../../tool-policy.ts";
 import {
   assertHostedRunnerOnly,
@@ -226,7 +226,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     try {
       const manifestAllowedTools =
         invocation.toolProfile !== undefined && invocation.allowedTools.length === 0
-          ? TOOL_PROFILE_CAPABILITIES[invocation.toolProfile].allow
+          ? TOOL_PROFILE_PERMISSIONS[invocation.toolProfile].allow
           : invocation.allowedTools;
       const manifestSubset = buildHarnessManifestSubset({
         harness: "codex",

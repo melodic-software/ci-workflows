@@ -275,5 +275,158 @@ for (const [providerId, harness, model, availabilityVar] of [
     assert.equal(noCreds.outputs.outcome, "failure");
     assert.equal(noCreds.outputs["failure-class"], "auth");
     assert.equal(noCreds.runs.length, 0);
+
+    const breakerDisabled = await signIn({
+      credentialKind: "api-key",
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, ANTHROPIC_PROVIDER_DISABLED: "true" },
+      payload: { providerId, harness, model },
+    });
+    assert.equal(breakerDisabled.outputs.outcome, "failure");
+    assert.equal(breakerDisabled.outputs["failure-class"], "auth");
+    assert.equal(breakerDisabled.runs.length, 0);
   });
 }
+
+test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPIC_PROVIDER_DISABLED, never leaks AGENT_CREDENTIAL to Anthropic, and gates metered-only google", async () => {
+  const codexOnlyDir = makeTemporaryDirectory("provider-fallback-codex-only-");
+  writeFileSync(
+    path.join(codexOnlyDir, "automation.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      execution: {
+        defaultHarness: "codex",
+        harnesses: ["codex"],
+        stages: { "ad-hoc": { harness: "codex", model: "gpt-5.4" } },
+      },
+    }),
+    "utf8",
+  );
+  const promptPath = path.join(codexOnlyDir, "prompt.md");
+  writeFileSync(promptPath, "Inspect.");
+  const disallowedInvoke = await withEnv(
+    {
+      CLAUDE_CODE_OAUTH_TOKEN: TOKEN,
+      OPENAI_API_KEY: undefined,
+      CODEX_AUTH_JSON: undefined,
+      AGENT_CREDENTIAL: undefined,
+      METERED_API_KEYS_ENABLED: undefined,
+    },
+    () =>
+      executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: codexOnlyDir,
+        stage: "ad-hoc",
+        runProcess: async () => {
+          throw new Error("must not launch disallowed claude-code");
+        },
+        payload: {
+          providerId: "openai",
+          harness: "codex",
+          model: "gpt-5.4",
+          credentialKind: "api-key",
+          promptPath,
+          outputDir: path.join(codexOnlyDir, "out"),
+          workingDir: codexOnlyDir,
+        },
+      }),
+  );
+  assert.equal(disallowedInvoke.outputs.outcome, "failure");
+  assert.equal(disallowedInvoke.outputs["failure-class"], "auth");
+
+  const googleOnlyDir = makeTemporaryDirectory("provider-fallback-google-only-");
+  writeFileSync(
+    path.join(googleOnlyDir, "automation.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      execution: {
+        defaultHarness: "gemini",
+        harnesses: ["gemini"],
+      },
+    }),
+    "utf8",
+  );
+  const googlePrompt = path.join(googleOnlyDir, "prompt.md");
+  writeFileSync(googlePrompt, "Inspect.");
+  const googleByoGateOff = await withEnv(
+    {
+      AGENT_CREDENTIAL: "AIzaSyByoKeyShouldBeBlockedWhenMeteredOff",
+      GEMINI_API_KEY: undefined,
+      CLAUDE_CODE_OAUTH_TOKEN: undefined,
+      METERED_API_KEYS_ENABLED: "false",
+    },
+    () =>
+      executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: googleOnlyDir,
+        stage: "ad-hoc",
+        runProcess: async () => {
+          throw new Error(
+            "must not bill google AGENT_CREDENTIAL when METERED_API_KEYS_ENABLED != true",
+          );
+        },
+        payload: {
+          providerId: "google",
+          harness: "gemini",
+          model: "gemini-2.5-pro",
+          credentialKind: "subscription",
+          promptPath: googlePrompt,
+          outputDir: path.join(googleOnlyDir, "out"),
+          workingDir: googleOnlyDir,
+        },
+      }),
+  );
+  assert.equal(googleByoGateOff.outputs.outcome, "failure");
+  assert.equal(googleByoGateOff.outputs["failure-class"], "auth");
+
+  const byoNotSentToClaude = await signIn({
+    credentialKind: "subscription",
+    env: { AGENT_CREDENTIAL: "AIzaSyOtherVendorSecret", METERED_API_KEYS_ENABLED: "false" },
+    payload: { providerId: "google", harness: "gemini", model: "gemini-2.5-pro" },
+  });
+  assert.equal(byoNotSentToClaude.outputs.outcome, "failure");
+  assert.equal(byoNotSentToClaude.outputs["failure-class"], "auth");
+  assert.equal(byoNotSentToClaude.runs.length, 0);
+
+  const fallbackLegDir = makeTemporaryDirectory("ad-hoc-fallback-leg-");
+  const fallbackPrompt = path.join(fallbackLegDir, "prompt.md");
+  writeFileSync(fallbackPrompt, "Inspect.");
+  let seenSettings: Record<string, unknown> = {};
+  let seenArgs: readonly string[] = [];
+  const fallbackLeg = await withEnv(
+    { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: undefined },
+    () =>
+      executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: fallbackLegDir,
+        stage: "ad-hoc",
+        runProcess: async (_cmd, args) => {
+          seenArgs = args;
+          const idx = args.indexOf("--settings");
+          if (idx >= 0) {
+            const { readFileSync } = await import("node:fs");
+            seenSettings = JSON.parse(readFileSync(args[idx + 1] ?? "", "utf8")) as Record<
+              string,
+              unknown
+            >;
+          }
+          return { exitCode: 0, stdout: `${JSON.stringify(DONE)}\n`, stderr: "", timedOut: false };
+        },
+        payload: {
+          providerId: "claude",
+          credentialKind: "fallback",
+          model: "gpt-5.4",
+          blockOutsideReads: false,
+          promptPath: fallbackPrompt,
+          outputDir: path.join(fallbackLegDir, "out"),
+          workingDir: fallbackLegDir,
+        },
+      }),
+  );
+  assert.equal(fallbackLeg.outputs.outcome, "success");
+  assert.equal(
+    (seenSettings.permissions as { blockReadsOutsideWorkingDirectories?: boolean } | undefined)
+      ?.blockReadsOutsideWorkingDirectories,
+    true,
+  );
+  assert.equal(seenArgs[seenArgs.indexOf("--model") + 1], "sonnet");
+});

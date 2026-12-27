@@ -112,42 +112,71 @@ test("the agent step scopes each provider secret to its own provider and gates m
     .find(({ id }) => id === "adapter");
   assert.doesNotMatch(JSON.stringify(env), /CUSTOM_AGENT_TOKEN/u);
   const secrets = {
+    CLAUDE_CODE_OAUTH_TOKEN: "claude-sub-val",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "claude-fb-val",
     CODEX_AUTH_JSON: "codex-auth-val",
     OPENAI_API_KEY: "openai-key-val",
     GEMINI_API_KEY: "gemini-key-val",
   };
-  const evalEnv = (provider, metered) =>
+  const evalEnv = (provider, metered, stage = "ad-hoc", credentialKind = "subscription") =>
     Object.fromEntries(
-      ["CODEX_AUTH_JSON", "OPENAI_API_KEY", "GEMINI_API_KEY"].map((key) => [
+      [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_AUTH_JSON",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+      ].map((key) => [
         key,
         evaluate(env[key], {
           secrets,
+          inputs: { stage },
           vars: { METERED_API_KEYS_ENABLED: metered },
-          steps: { prepare: { outputs: { provider } } },
+          steps: {
+            prepare: { outputs: { provider } },
+            opts: { outputs: { "credential-kind": credentialKind } },
+          },
         }),
       ]),
     );
   assert.deepEqual(evalEnv("anthropic", "true"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "claude-sub-val",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "claude-fb-val",
     CODEX_AUTH_JSON: "",
     OPENAI_API_KEY: "",
     GEMINI_API_KEY: "",
   });
-  assert.deepEqual(evalEnv("openai", "false"), {
+  assert.deepEqual(evalEnv("openai", "false", "work-implementation", "subscription"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
     CODEX_AUTH_JSON: "codex-auth-val",
     OPENAI_API_KEY: "",
     GEMINI_API_KEY: "",
   });
-  assert.deepEqual(evalEnv("openai", "true"), {
-    CODEX_AUTH_JSON: "codex-auth-val",
+  assert.deepEqual(evalEnv("openai", "false", "ad-hoc", "subscription"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
+    OPENAI_API_KEY: "",
+    GEMINI_API_KEY: "",
+  });
+  assert.deepEqual(evalEnv("openai", "true", "ad-hoc", "api-key"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
+    CODEX_AUTH_JSON: "",
     OPENAI_API_KEY: "openai-key-val",
     GEMINI_API_KEY: "",
   });
   assert.deepEqual(evalEnv("google", "false"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
     CODEX_AUTH_JSON: "",
     OPENAI_API_KEY: "",
     GEMINI_API_KEY: "",
   });
   assert.deepEqual(evalEnv("google", "true"), {
+    CLAUDE_CODE_OAUTH_TOKEN: "",
+    FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "",
     CODEX_AUTH_JSON: "",
     OPENAI_API_KEY: "",
     GEMINI_API_KEY: "gemini-key-val",

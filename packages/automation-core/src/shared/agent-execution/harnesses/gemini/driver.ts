@@ -19,7 +19,7 @@ import {
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
-import { handleGeminiEvent } from "./stream-gemini.ts";
+import { flushGeminiAssistantDeltas, handleGeminiEvent } from "./stream-gemini.ts";
 import {
   GEMINI_MUTATING_TOOLS,
   type GeminiToolPolicy,
@@ -34,6 +34,18 @@ const GEMINI_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze(
 
 const INCOMPATIBLE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-|gpt-|o[134]-|codex-)/iu;
 
+const REDACTED_SUBPROCESS_ENV_KEYS: readonly string[] = Object.freeze([
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "CODEX_AUTH_JSON",
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+]);
+
 function assertGeminiModelCompatible(model: string): void {
   const trimmed = model.trim();
   if (trimmed === "" || INCOMPATIBLE_MODEL_PATTERN.test(trimmed)) {
@@ -44,7 +56,10 @@ function assertGeminiModelCompatible(model: string): void {
   }
 }
 
-function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly string[] {
+function collectUnsupportedRestrictions(
+  input: PrepareHarnessInput,
+  includesShell: boolean,
+): readonly string[] {
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
@@ -53,12 +68,16 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
+    [includesShell && invocation.sandbox.mode !== "external", "sandbox.mode=bwrap with shell"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);
 }
 
-function assertGeminiSupportedRestrictions(input: PrepareHarnessInput): void {
-  const unsupported = collectUnsupportedRestrictions(input);
+function assertGeminiSupportedRestrictions(
+  input: PrepareHarnessInput,
+  includesShell: boolean,
+): void {
+  const unsupported = collectUnsupportedRestrictions(input, includesShell);
   if (unsupported.length > 0) {
     throw new SecurityGuardError(
       "HARNESS_CAPABILITY_UNSUPPORTED",
@@ -97,6 +116,28 @@ function buildGeminiSettingsJson(
       general: {
         defaultApprovalMode: approvalMode,
         enableAutoUpdate: false,
+      },
+      security: {
+        folderTrust: { enabled: true },
+        disableYoloMode: true,
+        environmentVariableRedaction: {
+          enabled: true,
+          blocked: REDACTED_SUBPROCESS_ENV_KEYS,
+        },
+      },
+      hooksConfig: {
+        enabled: false,
+      },
+      mcp: {
+        allowed: [],
+        excluded: ["*"],
+      },
+      mcpServers: {},
+      extensions: {
+        disabled: ["*"],
+      },
+      context: {
+        fileName: [],
       },
       tools: {
         core: toolPolicy.coreTools,
@@ -143,6 +184,7 @@ export const geminiDriver: HarnessDriver = Object.freeze({
     return parseJsonLinesStream(stdout, stdoutCut, {
       harness: "gemini",
       handleEvent: handleGeminiEvent,
+      onEnd: flushGeminiAssistantDeltas,
     });
   },
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
@@ -152,10 +194,10 @@ export const geminiDriver: HarnessDriver = Object.freeze({
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, GEMINI_MUTATING_TOOLS);
     assertHostedRunnerOnly("gemini", input);
     assertGeminiModelCompatible(invocation.model);
-    assertGeminiSupportedRestrictions(input);
 
     const { approvalMode, isReadOnly } = resolveGeminiApprovalMode(invocation, allowedEffects);
     const toolPolicy = resolveGeminiToolPolicy(invocation, isReadOnly);
+    assertGeminiSupportedRestrictions(input, toolPolicy.includesShell);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
 
     try {

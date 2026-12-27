@@ -4,6 +4,11 @@ import { asRecord, type MutableParseState, pushEvent } from "../../stream-state.
 const pendingDeltaByState = new WeakMap<MutableParseState, string[]>();
 const transientErrorsByState = new WeakMap<MutableParseState, string[]>();
 
+const INVALID_KEY_PATTERN = /\b(?:api key not valid|api_key_invalid|invalid api key)\b/iu;
+const BILLING_STOP_PATTERN = /\b(?:billing|payment|credit balance|out of credits|spend limit)\b/iu;
+const RATE_LIMIT_PATTERN =
+  /\b(?:resource_exhausted|rate[_ ]limit|too many requests|429|exceeded your current quota)\b/iu;
+
 function asNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
@@ -12,7 +17,7 @@ function asNonNegativeNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-function flushAssistantDeltas(state: MutableParseState): void {
+export function flushGeminiAssistantDeltas(state: MutableParseState): void {
   const buffered = pendingDeltaByState.get(state);
   if (buffered === undefined || buffered.length === 0) {
     return;
@@ -89,30 +94,67 @@ function clearRecoveredTransientErrors(state: MutableParseState): void {
   transientErrorsByState.set(state, []);
 }
 
+function normalizeGeminiError(
+  rawMessage: string,
+  rawStatus: unknown,
+): {
+  readonly message: string;
+  readonly apiErrorStatus?: number | undefined;
+  readonly limitRejected: boolean;
+} {
+  const numericStatus =
+    typeof rawStatus === "number" && Number.isInteger(rawStatus) && rawStatus >= 400
+      ? rawStatus
+      : undefined;
+  if (INVALID_KEY_PATTERN.test(rawMessage)) {
+    return {
+      message: `401 unauthorized: invalid api key (${rawMessage})`,
+      apiErrorStatus: 401,
+      limitRejected: false,
+    };
+  }
+  const isRateLimit = numericStatus === 429 || RATE_LIMIT_PATTERN.test(rawMessage);
+  if (isRateLimit && !BILLING_STOP_PATTERN.test(rawMessage)) {
+    return {
+      message: "429 too many requests: Gemini rate limit / RESOURCE_EXHAUSTED",
+      apiErrorStatus: 429,
+      limitRejected: true,
+    };
+  }
+  return {
+    message: rawMessage,
+    apiErrorStatus: numericStatus,
+    limitRejected: false,
+  };
+}
+
 function recordGeminiError(
   state: MutableParseState,
   obj: Record<string, unknown>,
   options: { readonly terminal: boolean },
 ): void {
   const errorRec = asRecord(obj.error);
-  const message =
+  const rawMessage =
     asNonEmptyString(errorRec?.message) ??
     asNonEmptyString(obj.message) ??
     "gemini execution error";
-  state.problems.push(message);
+  const normalized = normalizeGeminiError(
+    rawMessage,
+    errorRec?.status ?? errorRec?.code ?? obj.status ?? obj.code,
+  );
+  state.problems.push(normalized.message);
   if (!options.terminal) {
     const existing = transientErrorsByState.get(state) ?? [];
-    existing.push(message);
+    existing.push(normalized.message);
     transientErrorsByState.set(state, existing);
   }
-  const rawStatus = errorRec?.status ?? errorRec?.code ?? obj.status ?? obj.code;
-  if (typeof rawStatus === "number" && Number.isInteger(rawStatus) && rawStatus >= 400) {
-    state.apiErrorStatus = rawStatus;
+  if (normalized.apiErrorStatus !== undefined) {
+    state.apiErrorStatus = normalized.apiErrorStatus;
   }
-  if (rawStatus === 429 || /resource_exhausted|rate[_ ]limit|429/iu.test(message)) {
+  if (normalized.limitRejected) {
     state.limitRejected = true;
   }
-  pushEvent(state, { kind: "error", isError: true, text: message });
+  pushEvent(state, { kind: "error", isError: true, text: normalized.message });
 }
 
 function handleGeminiMessage(state: MutableParseState, obj: Record<string, unknown>): void {
@@ -130,7 +172,7 @@ function handleGeminiMessage(state: MutableParseState, obj: Record<string, unkno
     pendingDeltaByState.set(state, buffered);
     return;
   }
-  flushAssistantDeltas(state);
+  flushGeminiAssistantDeltas(state);
   const trimmed = text.trim();
   if (trimmed !== "") {
     state.textChunks.push(trimmed);
@@ -140,7 +182,7 @@ function handleGeminiMessage(state: MutableParseState, obj: Record<string, unkno
 }
 
 function handleGeminiToolUse(state: MutableParseState, obj: Record<string, unknown>): void {
-  flushAssistantDeltas(state);
+  flushGeminiAssistantDeltas(state);
   const toolName = asNonEmptyString(obj.tool_name) ?? asNonEmptyString(obj.name) ?? "tool";
   const toolUseId = asNonEmptyString(obj.tool_id) ?? asNonEmptyString(obj.id);
   pushEvent(state, {
@@ -165,7 +207,7 @@ function handleGeminiToolResult(state: MutableParseState, obj: Record<string, un
 }
 
 function handleGeminiResult(state: MutableParseState, obj: Record<string, unknown>): void {
-  flushAssistantDeltas(state);
+  flushGeminiAssistantDeltas(state);
   recordGeminiUsage(state, obj.stats);
   const response = asNonEmptyString(obj.response) ?? asNonEmptyString(obj.text);
   if (response !== undefined && state.textChunks.at(-1) !== response) {
@@ -209,7 +251,7 @@ export function handleGeminiEvent(state: MutableParseState, obj: Record<string, 
       handleGeminiToolResult(state, obj);
       return;
     case "error":
-      flushAssistantDeltas(state);
+      flushGeminiAssistantDeltas(state);
       recordGeminiError(state, obj, { terminal: false });
       return;
     case "result":

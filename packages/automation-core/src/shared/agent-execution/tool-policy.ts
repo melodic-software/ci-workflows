@@ -11,12 +11,12 @@ export { CANONICAL_TOOL_PERMISSIONS };
 
 export type HarnessToolMap = Readonly<Partial<Record<CanonicalToolPermission, readonly string[]>>>;
 
-export interface ToolProfileCapabilities {
+export interface ToolProfilePermissions {
   readonly allow: readonly CanonicalToolPermission[];
   readonly deny: readonly CanonicalToolPermission[];
 }
 
-export const TOOL_PROFILE_CAPABILITIES: Readonly<Record<ToolProfile, ToolProfileCapabilities>> =
+export const TOOL_PROFILE_PERMISSIONS: Readonly<Record<ToolProfile, ToolProfilePermissions>> =
   Object.freeze({
     "readonly-inspect": Object.freeze({
       allow: Object.freeze(["read", "search"] as const),
