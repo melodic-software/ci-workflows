@@ -11,22 +11,28 @@ import {
   PERF_HILL_CLIMB_MIN_SIGMA,
 } from "./ad-hoc-result.ts";
 import {
+  UPSTREAM_PROMPTS,
   type UpstreamPromptLock,
   type UpstreamPromptSnapshot,
   verifyUpstreamPromptSnapshots,
 } from "./ad-hoc-upstream-lock.ts";
 
+const PERF_HILL_CLIMB_MIN_ITERATIONS = 3;
+const NO_HARNESS_OVERLAY = "- `HARNESS_OVERLAY`: `none`";
+
 export const CAPABILITY_INSTRUCTIONS_FILENAME = "capability-instructions.md";
-export const CAPABILITY_INSTRUCTIONS_CONTEXT_PATH =
-  ".automation-context/capability-instructions.md";
+export const CAPABILITY_INSTRUCTIONS_CONTEXT_PATH = `.automation-context/${CAPABILITY_INSTRUCTIONS_FILENAME}`;
 
 export const AD_HOC_CAPABILITY_UPSTREAM_PROMPTS: Readonly<
   Partial<Record<AdHocCapability, readonly string[]>>
 > = Object.freeze({
-  "doc-ablation": Object.freeze(["ablate-agent-text.md"]),
-  "perf-hill-climb": Object.freeze(["hillclimb-metric.md", "vet-benchmark-claim.md"]),
-  "retro-audit": Object.freeze(["encode-recurring-mistakes.md"]),
-  "simplify-code": Object.freeze(["simplify-repository.md"]),
+  "doc-ablation": Object.freeze([UPSTREAM_PROMPTS.ablateAgentText.fileName]),
+  "perf-hill-climb": Object.freeze([
+    UPSTREAM_PROMPTS.hillclimbMetric.fileName,
+    UPSTREAM_PROMPTS.vetBenchmarkClaim.fileName,
+  ]),
+  "retro-audit": Object.freeze([UPSTREAM_PROMPTS.encodeRecurringMistakes.fileName]),
+  "simplify-code": Object.freeze([UPSTREAM_PROMPTS.simplifyRepository.fileName]),
 });
 
 export interface RenderCapabilityInstructionsInput {
@@ -59,25 +65,22 @@ function buildCapabilityParameterBindings(
   if (capability === "simplify-code") {
     return [
       `- \`DELIVERY_MODE\`: \`${isReadonly ? "read-only" : "ask-before-commit"}\``,
-      "- `HARNESS_OVERLAY`: `none`",
+      NO_HARNESS_OVERLAY,
     ];
   }
   if (capability === "perf-hill-climb") {
     return [
       `- \`OUTPUT_MODE\`: \`${isReadonly ? "plan-only" : "apply"}\``,
-      "- `HARNESS_OVERLAY`: `none`",
+      NO_HARNESS_OVERLAY,
       "- `METRIC`: from `task_instructions`, else benchmark median latency (`ms`)",
-      `- \`TARGET\`: from \`task_instructions\`, else \`>= ${PERF_HILL_CLIMB_MIN_IMPROVEMENT_PCT}%\` median speedup and \`>= ${PERF_HILL_CLIMB_MIN_SIGMA}\` sigma across \`>= ${PERF_HILL_CLIMB_MIN_SAMPLES}\` samples`,
+      `- \`TARGET\`: from \`task_instructions\`, else \`>= ${PERF_HILL_CLIMB_MIN_IMPROVEMENT_PCT}%\` median speedup and \`>= ${PERF_HILL_CLIMB_MIN_SIGMA}\` sigma across \`>= ${PERF_HILL_CLIMB_MIN_SAMPLES}\` samples and at least ${PERF_HILL_CLIMB_MIN_ITERATIONS} measured iterations`,
       '- `WORKLOAD`: from `task_instructions`, else the repository benchmark command (if none exists, leave the tree clean and emit `status: "clean"`)',
       "- `REGRESSION_GATE`: from `task_instructions`, else the repository verification/test command",
       "- `CLAIM`: measured baseline-vs-candidate delta (`baseline_median_ms`, `candidate_median_ms`, `improvement_pct`, `sigma_separation`)",
     ];
   }
   if (capability === "doc-ablation") {
-    return [
-      `- \`OUTPUT_MODE\`: \`${isReadonly ? "read-only" : "apply"}\``,
-      "- `HARNESS_OVERLAY`: `none`",
-    ];
+    return [`- \`OUTPUT_MODE\`: \`${isReadonly ? "read-only" : "apply"}\``, NO_HARNESS_OVERLAY];
   }
   return [`- \`OUTPUT_MODE\`: \`${isReadonly ? "read-only" : "apply"}\``];
 }

@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -15,45 +13,23 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { compareCodeUnits } from "#shared/kernel/index.ts";
+import { sha256Hex } from "#shared/runtime/index.ts";
+
 import {
   listRequiredUpstreamPromptFiles,
   MAX_UPSTREAM_PROMPT_BYTES,
   parseUpstreamPromptLock,
-  UPSTREAM_PROMPT_CATALOG,
   UPSTREAM_PROMPT_LOCK_FILENAME,
   UPSTREAM_PROMPT_LOCK_SCHEMA_VERSION,
   UPSTREAM_PROMPTS_REPOSITORY,
   verifyUpstreamPromptSnapshots,
 } from "../src/capabilities/ad-hoc/index.ts";
+import { readGitPrompts, readRemotePrompts } from "./upstream-prompt-source.mjs";
 
+const SHORT_COMMIT_LENGTH = 12;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_UPSTREAM_PROMPTS_DIR = resolve(HERE, "..", "prompts", "upstream");
-
-const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
-const RAW_GITHUB_BASE_URL = "https://raw.githubusercontent.com";
-const ALLOWED_REMOTE_CONTENT_TYPES = new Set(["text/plain", "text/markdown"]);
-
-function compareCodeUnits(left, right) {
-  if (left === right) return 0;
-  return left < right ? -1 : 1;
-}
-
-function sha256Hex(buffer) {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-
-function normalizePromptText(rawText) {
-  return rawText.replace(/\r\n/gu, "\n");
-}
-
-function validateCommitSha(commit, flagName) {
-  if (!COMMIT_SHA_RE.test(commit)) {
-    throw new Error(
-      `${flagName} must be a 40-character lowercase hex SHA (got ${JSON.stringify(commit)})`,
-    );
-  }
-  return commit;
-}
 
 function assertNotSymlink(filePath, label) {
   const stat = lstatSync(filePath);
@@ -63,101 +39,13 @@ function assertNotSymlink(filePath, label) {
   return stat;
 }
 
-function assertAllowedRemoteContentType(response, url) {
-  const rawType = (response?.headers?.get?.("content-type") ?? "").trim();
-  if (rawType === "") return;
-  const mimeType = rawType.split(";")[0].trim().toLowerCase();
-  if (!ALLOWED_REMOTE_CONTENT_TYPES.has(mimeType)) {
-    throw new Error(`Upstream prompt ${url} returned disallowed Content-Type "${rawType}"`);
-  }
-}
-
-async function readBoundedResponseText(response, url) {
-  if (!response.body) {
-    const text = await response.text();
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > MAX_UPSTREAM_PROMPT_BYTES) {
-      throw new Error(
-        `Upstream prompt ${url} exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit (${bytes} bytes)`,
-      );
-    }
-    return text;
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done || !value) break;
-      total += value.byteLength;
-      if (total > MAX_UPSTREAM_PROMPT_BYTES) {
-        await reader.cancel().catch(() => {});
-        throw new Error(`Upstream prompt ${url} exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`);
-      }
-      chunks.push(Buffer.from(value));
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-function resolveCommitFromSourceDir(sourceDir, explicitCommit) {
-  if (explicitCommit) {
-    const validated = validateCommitSha(explicitCommit, "--commit");
-    const resolved = execFileSync(
-      "git",
-      ["-C", sourceDir, "rev-parse", "--verify", `${validated}^{commit}`],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    ).trim();
-    if (resolved !== validated) {
-      throw new Error(`Commit ${validated} did not resolve cleanly in ${sourceDir}`);
-    }
-    return validated;
-  }
-  const sha = execFileSync("git", ["-C", sourceDir, "rev-parse", "HEAD"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
-  return validateCommitSha(sha, "git rev-parse HEAD");
-}
-
-function readCommittedPromptFromGit(sourceDir, sourceCommit, sourcePath) {
-  const treeLine = execFileSync(
-    "git",
-    ["-C", sourceDir, "ls-tree", sourceCommit, "--", sourcePath],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  ).trim();
-  if (!treeLine) {
-    throw new Error(
-      `Missing canonical upstream prompt "${sourcePath}" at commit ${sourceCommit} in ${sourceDir}`,
-    );
-  }
-  const [mode = "", objectType = ""] = treeLine.split(/\s+/u);
-  if (mode === "120000") {
-    throw new Error(`Refusing symlink for source prompt "${sourcePath}" at commit ${sourceCommit}`);
-  }
-  if (objectType !== "blob" || (mode !== "100644" && mode !== "100755")) {
-    throw new Error(
-      `Canonical upstream prompt "${sourcePath}" at commit ${sourceCommit} is not a regular blob (got ${mode} ${objectType})`,
-    );
-  }
-  const rawBuffer = execFileSync(
-    "git",
-    ["-C", sourceDir, "show", `${sourceCommit}:${sourcePath}`],
-    {
-      maxBuffer: MAX_UPSTREAM_PROMPT_BYTES * 2,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  return normalizePromptText(rawBuffer.toString("utf8"));
+function makeSnapshot(fileName, buffer) {
+  return {
+    fileName,
+    content: buffer.toString("utf8"),
+    sha256: sha256Hex(buffer),
+    bytes: buffer.byteLength,
+  };
 }
 
 function buildLockPayload(sourceCommit, snapshotRecords) {
@@ -240,35 +128,27 @@ function writeSyncedDirectory(targetDir, lockPayload, snapshotRecords) {
   return parsedLock;
 }
 
+function syncPromptSnapshots(targetDir, { sourceCommit, prompts }) {
+  const records = prompts.map(({ fileName, sourcePath, content }) => {
+    const buffer = Buffer.from(content.replace(/\r\n/gu, "\n"), "utf8");
+    if (buffer.byteLength > MAX_UPSTREAM_PROMPT_BYTES) {
+      throw new Error(
+        `Canonical upstream prompt "${sourcePath}" exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`,
+      );
+    }
+    return { ...makeSnapshot(fileName, buffer), sourcePath };
+  });
+  const lockPayload = buildLockPayload(sourceCommit, records);
+  const lock = writeSyncedDirectory(resolve(targetDir), lockPayload, records);
+  return { lock, count: records.length };
+}
+
 export function syncUpstreamPromptsFromDir({
   sourceDir,
   commit = "",
   targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR,
 }) {
-  const resolvedSourceDir = resolve(sourceDir);
-  if (!existsSync(resolvedSourceDir)) {
-    throw new Error(`Source directory does not exist: ${resolvedSourceDir}`);
-  }
-  const sourceCommit = resolveCommitFromSourceDir(resolvedSourceDir, commit);
-  const records = UPSTREAM_PROMPT_CATALOG.map((entry) => {
-    const content = readCommittedPromptFromGit(resolvedSourceDir, sourceCommit, entry.sourcePath);
-    const buf = Buffer.from(content, "utf8");
-    if (buf.byteLength > MAX_UPSTREAM_PROMPT_BYTES) {
-      throw new Error(
-        `Canonical upstream prompt "${entry.sourcePath}" exceeds ${MAX_UPSTREAM_PROMPT_BYTES}-byte limit`,
-      );
-    }
-    return {
-      fileName: entry.fileName,
-      sourcePath: entry.sourcePath,
-      content,
-      sha256: sha256Hex(buf),
-      bytes: buf.byteLength,
-    };
-  });
-  const lockPayload = buildLockPayload(sourceCommit, records);
-  const lock = writeSyncedDirectory(resolve(targetDir), lockPayload, records);
-  return { lock, count: records.length };
+  return syncPromptSnapshots(targetDir, readGitPrompts(sourceDir, commit));
 }
 
 export async function syncUpstreamPromptsFromRemote({
@@ -276,35 +156,7 @@ export async function syncUpstreamPromptsFromRemote({
   targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR,
   fetchImpl = fetch,
 }) {
-  const sourceCommit = validateCommitSha(commit, "--commit");
-  const records = [];
-  for (const entry of UPSTREAM_PROMPT_CATALOG) {
-    const url = `${RAW_GITHUB_BASE_URL}/${UPSTREAM_PROMPTS_REPOSITORY}/${sourceCommit}/${entry.sourcePath}`;
-    const response = await fetchImpl(url, {
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-      headers: {
-        accept: "text/plain, text/markdown",
-        "user-agent": "melodic-ci-workflows-sync-upstream-prompts",
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch ${url} (HTTP ${response.status})`);
-    }
-    assertAllowedRemoteContentType(response, url);
-    const content = normalizePromptText(await readBoundedResponseText(response, url));
-    const buf = Buffer.from(content, "utf8");
-    records.push({
-      fileName: entry.fileName,
-      sourcePath: entry.sourcePath,
-      content,
-      sha256: sha256Hex(buf),
-      bytes: buf.byteLength,
-    });
-  }
-  const lockPayload = buildLockPayload(sourceCommit, records);
-  const lock = writeSyncedDirectory(resolve(targetDir), lockPayload, records);
-  return { lock, count: records.length };
+  return syncPromptSnapshots(targetDir, await readRemotePrompts(commit, fetchImpl));
 }
 
 export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR } = {}) {
@@ -350,13 +202,7 @@ export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR 
       continue;
     }
     const rawBuffer = readFileSync(join(resolvedTargetDir, entry.name));
-    const content = rawBuffer.toString("utf8");
-    snapshots.push({
-      fileName: entry.name,
-      content,
-      sha256: sha256Hex(rawBuffer),
-      bytes: rawBuffer.byteLength,
-    });
+    snapshots.push(makeSnapshot(entry.name, rawBuffer));
   }
 
   const verification = verifyUpstreamPromptSnapshots(lock, snapshots, {
@@ -400,7 +246,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     }
     const fileCount = Object.keys(result.lock.files).length;
     process.stdout.write(
-      `upstream-prompts: ${fileCount} snapshot(s) match local ${UPSTREAM_PROMPT_LOCK_FILENAME} (pinned to ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, 12)}; upstream provenance not fetched offline).\n`,
+      `upstream-prompts: ${fileCount} snapshot(s) match local ${UPSTREAM_PROMPT_LOCK_FILENAME} (pinned to ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, SHORT_COMMIT_LENGTH)}; upstream provenance not fetched offline).\n`,
     );
     return 0;
   }
@@ -412,7 +258,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       targetDir: opts.targetDir,
     });
     process.stdout.write(
-      `upstream-prompts: synced ${result.count} snapshot(s) from ${opts.sourceDir} at ${result.lock.sourceCommit.slice(0, 12)}.\n`,
+      `upstream-prompts: synced ${result.count} snapshot(s) from ${opts.sourceDir} at ${result.lock.sourceCommit.slice(0, SHORT_COMMIT_LENGTH)}.\n`,
     );
     return 0;
   }
@@ -424,7 +270,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
       fetchImpl: deps.fetchImpl,
     });
     process.stdout.write(
-      `upstream-prompts: synced ${result.count} snapshot(s) from ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, 12)}.\n`,
+      `upstream-prompts: synced ${result.count} snapshot(s) from ${result.lock.sourceRepository}@${result.lock.sourceCommit.slice(0, SHORT_COMMIT_LENGTH)}.\n`,
     );
     return 0;
   }

@@ -21,6 +21,7 @@ import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
+const PR_PAGE_SIZE = 100;
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 function splitRepo(repository) {
@@ -51,7 +52,7 @@ export async function countOpenCapabilityPrs({
   const base = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   let count = 0;
   for (let page = 1; page <= MAX_PR_PAGES; page += 1) {
-    const response = await fetchImpl(`${base}?state=open&per_page=100&page=${page}`, {
+    const response = await fetchImpl(`${base}?state=open&per_page=${PR_PAGE_SIZE}&page=${page}`, {
       headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     });
     if (!response.ok) {
@@ -60,7 +61,7 @@ export async function countOpenCapabilityPrs({
     const pulls = await response.json();
     if (!Array.isArray(pulls) || pulls.length === 0) break;
     count += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
-    if (count >= limit || pulls.length < 100) break;
+    if (count >= limit || pulls.length < PR_PAGE_SIZE) break;
   }
   return count;
 }

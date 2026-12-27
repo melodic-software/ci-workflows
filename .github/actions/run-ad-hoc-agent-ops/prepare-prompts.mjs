@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +10,7 @@ import {
   renderCapabilityInstructions,
   UPSTREAM_PROMPT_LOCK_FILENAME,
 } from "#automation-core/capabilities/ad-hoc";
+import { sha256Hex } from "#automation-core/runtime";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_UPSTREAM_PROMPTS_DIR = path.resolve(
@@ -23,10 +23,6 @@ export const DEFAULT_UPSTREAM_PROMPTS_DIR = path.resolve(
   "prompts",
   "upstream",
 );
-
-function sha256Hex(buffer) {
-  return createHash("sha256").update(buffer).digest("hex");
-}
 
 function assertRegularFile(filePath, label) {
   const stat = lstatSync(filePath);

@@ -1,0 +1,254 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+
+test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", async () => {
+  const { countOpenCapabilityPrs } = await import("./prepare.mjs");
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    head: {
+      ref: i === 0 ? "automation/ad-hoc-perf-hill-climb-1" : `feat/other-${i}`,
+      repo: {
+        full_name: i === 0 ? "evil-fork/ci-workflows" : "melodic-software/ci-workflows",
+      },
+    },
+  }));
+  const page2 = [
+    {
+      head: {
+        ref: "automation/ad-hoc-perf-hill-climb-2",
+        repo: { full_name: "melodic-software/ci-workflows" },
+      },
+    },
+  ];
+  const pages = [];
+  const count = await countOpenCapabilityPrs({
+    apiUrl: "https://api.github.com",
+    token: "tok",
+    repository: "melodic-software/ci-workflows",
+    capability: "perf-hill-climb",
+    limit: 1,
+    fetchImpl: async (url) => {
+      pages.push(url);
+      return {
+        ok: true,
+        json: async () => (url.endsWith("page=1") ? page1 : page2),
+      };
+    },
+  });
+  assert.equal(pages.length, 2);
+  assert.equal(count, 1);
+});
+
+test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap check without broker", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const root = makeTemporaryDirectory("ad-hoc-cap-");
+  const outputFile = path.join(root, "github-output");
+  fs.writeFileSync(outputFile, "");
+
+  let called = 0;
+  const skipped = await runPrepare({
+    env: {
+      EVENT_NAME: "schedule",
+      CAPABILITY: "perf-hill-climb",
+      MODE: "draft-pr",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "b".repeat(40),
+      BROKER_URL: "https://broker.example",
+      BROKER_AUDIENCE: "lanes",
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      GITHUB_RUN_ID: "888",
+      GITHUB_RUN_ATTEMPT: "1",
+      MAX_OPEN_PRS: "5",
+      CONTEXT_DIR: path.join(root, "ctx"),
+      GITHUB_OUTPUT: outputFile,
+    },
+    countOpenPrs: async () => {
+      called += 1;
+      return 1;
+    },
+  });
+  assert.equal(called, 1);
+  assert.equal(skipped.outputs["should-run"], "false");
+
+  const noBrokerCtx = path.join(root, "ctx2");
+  const noBroker = await runPrepare({
+    env: {
+      EVENT_NAME: "schedule",
+      CAPABILITY: "perf-hill-climb",
+      MODE: "draft-pr",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "b".repeat(40),
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      GITHUB_RUN_ID: "889",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: noBrokerCtx,
+      GITHUB_OUTPUT: outputFile,
+    },
+    countOpenPrs: async () => {
+      called += 1;
+      return 1;
+    },
+  });
+  assert.equal(called, 1, "must not query pulls API when no broker is configured");
+  assert.equal(noBroker.outputs["should-run"], "false");
+  assert.equal(noBroker.outputs["can-publish"], "false");
+  assert.match(noBroker.outputs["skip-reason"], /broker-not-configured/u);
+  assert.equal(fs.existsSync(noBrokerCtx), false, "fail-fast must not stage context files");
+
+  const prNoBroker = await runPrepare({
+    env: {
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "simplify-code",
+      MODE: "pr",
+      HOLD: "true",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "b".repeat(40),
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      GITHUB_RUN_ID: "890",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: path.join(root, "ctx3"),
+      GITHUB_OUTPUT: outputFile,
+    },
+  });
+  assert.equal(prNoBroker.outputs["should-run"], "false");
+  assert.equal(prNoBroker.outputs["can-publish"], "false");
+  assert.equal(prNoBroker.outputs.mode, "pr");
+  assert.equal(prNoBroker.outputs.hold, "true");
+  assert.match(prNoBroker.outputs["skip-reason"], /broker-not-configured/u);
+});
+
+test("prepare.mjs strictly validates hold option values and rejects malformed truthy/non-boolean values", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const baseEnv = {
+    GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+    EVENT_NAME: "workflow_dispatch",
+    CAPABILITY: "simplify-code",
+    MODE: "pr",
+    BASE_BRANCH: "main",
+    DEFAULT_BRANCH: "main",
+    HEAD_SHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    GITHUB_RUN_ID: "55",
+    GITHUB_RUN_ATTEMPT: "1",
+    BROKER_URL: "https://broker.example.test",
+    BROKER_AUDIENCE: "melodic-lanes-broker",
+    GH_TOKEN: "test-token",
+  };
+  for (const [optionsJson, expectedHold] of [
+    ['{"hold":true}', "true"],
+    ['{"hold":"true"}', "true"],
+    ['{"hold":false}', "false"],
+    ['{"hold":"false"}', "false"],
+    ['{"hold":""}', "false"],
+    ["{}", "false"],
+  ]) {
+    const contextDir = makeTemporaryDirectory("adhoc-hold-ok-");
+    const result = await runPrepare({
+      env: { ...baseEnv, OPTIONS_JSON: optionsJson, CONTEXT_DIR: contextDir },
+      countOpenPrs: async () => 0,
+      resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+    });
+    assert.equal(result.outputs.hold, expectedHold, optionsJson);
+  }
+  for (const invalid of ['{"hold":"True"}', '{"hold":1}', '{"hold":"yes"}']) {
+    const contextDir = makeTemporaryDirectory("adhoc-hold-bad-");
+    await assert.rejects(
+      runPrepare({
+        env: { ...baseEnv, OPTIONS_JSON: invalid, CONTEXT_DIR: contextDir },
+        countOpenPrs: async () => 0,
+        resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
+      }),
+      /Invalid hold option/u,
+      invalid,
+    );
+  }
+});
+
+test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores OPTIONS_JSON override attempts", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const contextDir = makeTemporaryDirectory("adhoc-prefetch-hosts-");
+  const fetchedCalls = [];
+  const prepared = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/games",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "scan-architecture",
+      MODE: "readonly",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "420",
+      GITHUB_RUN_ATTEMPT: "1",
+      ALLOWED_PREFETCH_HOSTS: '["threejs.org"]',
+      OPTIONS_JSON: JSON.stringify({
+        "prefetch-urls": ["https://threejs.org/docs/index.html"],
+      }),
+      CONTEXT_DIR: contextDir,
+    },
+    fetchUrl: async (url, options) => {
+      fetchedCalls.push({ url, options });
+      return "# Three.js Docs";
+    },
+  });
+  assert.equal(prepared.outputs["should-run"], "true");
+  assert.deepEqual(fetchedCalls, [
+    {
+      url: "https://threejs.org/docs/index.html",
+      options: {
+        allowedPrefetchHosts: '["threejs.org"]',
+        repository: "melodic-software/games",
+      },
+    },
+  ]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(contextDir, "MANIFEST.json"), "utf8"));
+  assert.equal(manifest.prefetched_urls.length, 1);
+
+  await assert.rejects(
+    runPrepare({
+      env: {
+        GITHUB_REPOSITORY: "melodic-software/games",
+        EVENT_NAME: "workflow_dispatch",
+        CAPABILITY: "scan-architecture",
+        MODE: "readonly",
+        BASE_BRANCH: "main",
+        DEFAULT_BRANCH: "main",
+        HEAD_SHA: "a".repeat(40),
+        GITHUB_RUN_ID: "421",
+        GITHUB_RUN_ATTEMPT: "1",
+        OPTIONS_JSON: JSON.stringify({
+          "allowed-prefetch-hosts": ["evil.example.com"],
+          allowedPrefetchHosts: ["evil.example.com"],
+          "prefetch-urls": ["https://evil.example.com/secret"],
+        }),
+        CONTEXT_DIR: makeTemporaryDirectory("adhoc-prefetch-escalate-"),
+      },
+    }),
+    /not in the documentation allowlist/u,
+  );
+
+  await assert.rejects(
+    runPrepare({
+      env: {
+        GITHUB_REPOSITORY: "melodic-software/games",
+        EVENT_NAME: "workflow_dispatch",
+        CAPABILITY: "scan-architecture",
+        MODE: "readonly",
+        BASE_BRANCH: "main",
+        DEFAULT_BRANCH: "main",
+        HEAD_SHA: "a".repeat(40),
+        GITHUB_RUN_ID: "422",
+        GITHUB_RUN_ATTEMPT: "1",
+        ALLOWED_PREFETCH_HOSTS: '["169.254.169.254"]',
+        CONTEXT_DIR: makeTemporaryDirectory("adhoc-prefetch-ssrf-"),
+      },
+    }),
+    /allowedPrefetchHosts/u,
+  );
+});

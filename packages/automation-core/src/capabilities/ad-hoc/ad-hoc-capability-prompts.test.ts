@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   AD_HOC_CAPABILITY_UPSTREAM_PROMPTS,
+  AD_HOC_MODES,
   CAPABILITY_INSTRUCTIONS_CONTEXT_PATH,
   getCapabilityUpstreamPromptFiles,
   listRequiredUpstreamPromptFiles,
@@ -12,81 +13,40 @@ import {
   renderCapabilityInstructions,
   UPSTREAM_PROMPT_CATALOG,
   UPSTREAM_PROMPT_LOCK_FILENAME,
-  UPSTREAM_PROMPT_LOCK_SCHEMA_VERSION,
-  UPSTREAM_PROMPTS_REPOSITORY,
+  type UpstreamPromptLockFileEntry,
   type UpstreamPromptSnapshot,
   verifyUpstreamPromptSnapshots,
 } from "./index.ts";
 
-const TEST_COMMIT_SHA = "f7a6ae5e81802fec5fdbf3697634dbf362eeb69d";
+const TEST_COMMIT_SHA = "a".repeat(40);
 const makeTestDigest = (hexChar: string) => hexChar.repeat(64);
 
 function makeSampleLockAndSnapshots(): {
   readonly rawLock: string;
   readonly snapshots: readonly UpstreamPromptSnapshot[];
 } {
-  const entries = [
-    {
-      fileName: "ablate-agent-text.md",
-      sourcePath: "tasks/ablate-agent-text/prompt.md",
-      content:
-        "# Ablate Agent Text\nStep 1: inventory.\nStep 2: prune.\nStep 3: blinded ablation.\n",
-      sha256: makeTestDigest("1"),
-    },
-    {
-      fileName: "encode-recurring-mistakes.md",
-      sourcePath: "tasks/encode-recurring-mistakes/prompt.md",
-      content: "# Encode Recurring Mistakes\nInspect commit history.\n",
-      sha256: makeTestDigest("2"),
-    },
-    {
-      fileName: "hillclimb-metric.md",
-      sourcePath: "tasks/hillclimb-metric/prompt.md",
-      content: "# Hillclimb Metric\nMeasure baseline then iterate.\n",
-      sha256: makeTestDigest("3"),
-    },
-    {
-      fileName: "simplify-repository.md",
-      sourcePath: "tasks/simplify-repository/prompt.md",
-      content: "# Simplify Repository\nRemove needless complexity.\n",
-      sha256: makeTestDigest("4"),
-    },
-    {
-      fileName: "vet-benchmark-claim.md",
-      sourcePath: "tasks/vet-benchmark-claim/prompt.md",
-      content: "# Vet Benchmark Claim\nRun interleaved A/B timings.\n",
-      sha256: makeTestDigest("5"),
-    },
-  ];
-  const files: Record<
-    string,
-    { readonly sourcePath: string; readonly sha256: string; readonly bytes: number }
-  > = {};
-  const snapshots: UpstreamPromptSnapshot[] = [];
-  for (const item of entries) {
-    const bytes = Buffer.byteLength(item.content, "utf8");
-    files[item.fileName] = {
-      sourcePath: item.sourcePath,
-      sha256: item.sha256,
-      bytes,
-    };
-    snapshots.push({
-      fileName: item.fileName,
-      content: item.content,
-      sha256: item.sha256,
-      bytes,
-    });
-  }
-  const rawLock = JSON.stringify(
-    {
-      schemaVersion: UPSTREAM_PROMPT_LOCK_SCHEMA_VERSION,
-      sourceRepository: UPSTREAM_PROMPTS_REPOSITORY,
-      sourceCommit: TEST_COMMIT_SHA,
-      files,
-    },
-    null,
-    2,
-  );
+  const prompts = {
+    "ablate-agent-text":
+      "# Ablate Agent Text\nStep 1: inventory.\nStep 2: prune.\nStep 3: blinded ablation.\n",
+    "encode-recurring-mistakes": "# Encode Recurring Mistakes\nInspect commit history.\n",
+    "hillclimb-metric": "# Hillclimb Metric\nMeasure baseline then iterate.\n",
+    "simplify-repository": "# Simplify Repository\nRemove needless complexity.\n",
+    "vet-benchmark-claim": "# Vet Benchmark Claim\nRun interleaved A/B timings.\n",
+  };
+  const files: Record<string, UpstreamPromptLockFileEntry> = {};
+  const snapshots = Object.entries(prompts).map(([slug, content], index) => {
+    const fileName = `${slug}.md`;
+    const sha256 = makeTestDigest(String(index + 1));
+    const bytes = new TextEncoder().encode(content).byteLength;
+    files[fileName] = { sourcePath: `tasks/${slug}/prompt.md`, sha256, bytes };
+    return { fileName, content, sha256, bytes };
+  });
+  const rawLock = JSON.stringify({
+    schemaVersion: 1,
+    sourceRepository: "melodic-software/agent-prompts",
+    sourceCommit: TEST_COMMIT_SHA,
+    files,
+  });
   return { rawLock, snapshots };
 }
 
@@ -107,108 +67,27 @@ test("parseUpstreamPromptLock validates schema, sorting, digests, and rejects tr
   assert.throws(() => parseUpstreamPromptLock("{bad"), /invalid JSON/u);
   assert.throws(() => parseUpstreamPromptLock(`\u202E${rawLock}`), /BiDi/u);
 
-  const base = JSON.parse(rawLock) as Record<string, unknown>;
-  assert.throws(
-    () => parseUpstreamPromptLock(JSON.stringify({ ...base, schemaVersion: 2 })),
-    /schemaVersion must be 1/u,
-  );
-  assert.throws(
-    () => parseUpstreamPromptLock(JSON.stringify({ ...base, extra: true })),
-    /unexpected key/u,
-  );
-  assert.throws(
-    () => parseUpstreamPromptLock(JSON.stringify({ ...base, sourceRepository: "../evil" })),
-    /sourceRepository/u,
-  );
-  assert.throws(
-    () => parseUpstreamPromptLock(JSON.stringify({ ...base, sourceCommit: "ABCD".repeat(10) })),
-    /40-character lowercase hex SHA/u,
-  );
-  assert.throws(
-    () =>
-      parseUpstreamPromptLock(
-        JSON.stringify({
-          ...base,
-          files: {
-            "z-file.md": {
-              sourcePath: "tasks/z/prompt.md",
-              sha256: makeTestDigest("a"),
-              bytes: 10,
-            },
-            "a-file.md": {
-              sourcePath: "tasks/a/prompt.md",
-              sha256: makeTestDigest("b"),
-              bytes: 10,
-            },
-          },
-        }),
-      ),
-    /sorted lexicographically/u,
-  );
-  assert.throws(
-    () =>
-      parseUpstreamPromptLock(
-        JSON.stringify({
-          ...base,
-          files: {
-            "../escape.md": {
-              sourcePath: "tasks/a/prompt.md",
-              sha256: makeTestDigest("a"),
-              bytes: 10,
-            },
-          },
-        }),
-      ),
-    /Invalid upstream prompt lock filename/u,
-  );
-  assert.throws(
-    () =>
-      parseUpstreamPromptLock(
-        JSON.stringify({
-          ...base,
-          files: {
-            "a.md": {
-              sourcePath: "tasks/../secret/prompt.md",
-              sha256: makeTestDigest("a"),
-              bytes: 10,
-            },
-          },
-        }),
-      ),
-    /invalid sourcePath/u,
-  );
-  assert.throws(
-    () =>
-      parseUpstreamPromptLock(
-        JSON.stringify({
-          ...base,
-          files: {
-            "a.md": {
-              sourcePath: "tasks/a/prompt.md",
-              sha256: "not-hex",
-              bytes: 10,
-            },
-          },
-        }),
-      ),
-    /64-character lowercase hex digest/u,
-  );
-  assert.throws(
-    () =>
-      parseUpstreamPromptLock(
-        JSON.stringify({
-          ...base,
-          files: {
-            "a.md": {
-              sourcePath: "tasks/a/prompt.md",
-              sha256: makeTestDigest("a"),
-              bytes: 0,
-            },
-          },
-        }),
-      ),
-    /positive integer/u,
-  );
+  const entry = { sourcePath: "tasks/a/prompt.md", sha256: makeTestDigest("a"), bytes: 10 };
+  const invalidLocks = [
+    [{ schemaVersion: 2 }, /schemaVersion must be 1/u],
+    [{ extra: true }, /unexpected key/u],
+    [{ sourceRepository: "../evil" }, /sourceRepository/u],
+    [{ sourceCommit: "ABCD".repeat(10) }, /40-character lowercase hex SHA/u],
+    [{ files: { "z-file.md": entry, "a-file.md": entry } }, /sorted lexicographically/u],
+    [{ files: { "../escape.md": entry } }, /Invalid upstream prompt lock filename/u],
+    [
+      { files: { "a.md": { ...entry, sourcePath: "tasks/../secret/prompt.md" } } },
+      /invalid sourcePath/u,
+    ],
+    [{ files: { "a.md": { ...entry, sha256: "not-hex" } } }, /64-character lowercase hex digest/u],
+    [{ files: { "a.md": { ...entry, bytes: 0 } } }, /positive integer/u],
+  ] as const;
+  for (const [invalid, expectedError] of invalidLocks) {
+    assert.throws(
+      () => parseUpstreamPromptLock(JSON.stringify({ ...lock, ...invalid })),
+      expectedError,
+    );
+  }
 });
 
 test("verifyUpstreamPromptSnapshots enforces repository/catalog parity and fails closed on tampering, extras, and BiDi", () => {
@@ -330,6 +209,25 @@ test("verifyUpstreamPromptSnapshots enforces repository/catalog parity and fails
     }).errors.join("; "),
     /Duplicate prompt snapshot/u,
   );
+});
+
+test("perf-hill-climb defaults to at least three measured iterations in every mode", () => {
+  const { rawLock, snapshots } = makeSampleLockAndSnapshots();
+  const lock = parseUpstreamPromptLock(rawLock);
+  for (const mode of AD_HOC_MODES) {
+    const instructions = renderCapabilityInstructions({
+      capability: "perf-hill-climb",
+      mode,
+      lock,
+      snapshots,
+    });
+    const target = instructions?.split("\n").find((line) => line.startsWith("- `TARGET`:"));
+    assert.equal(
+      target,
+      "- `TARGET`: from `task_instructions`, else `>= 10%` median speedup and `>= 3` sigma across `>= 5` samples and at least 3 measured iterations",
+      mode,
+    );
+  }
 });
 
 test("renderCapabilityInstructions binds per-capability modes, cloud execution rules, and fails closed", () => {

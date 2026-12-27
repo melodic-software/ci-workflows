@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceRepository": "melodic-software/agent-prompts",
-  "sourceCommit": "f7a6ae5e81802fec5fdbf3697634dbf362eeb69d",
+  "sourceCommit": "a4fc301a44953d1d57993ff686fb7e7418cd7a29",
   "files": {
     "ablate-agent-text.md": {
       "sourcePath": "tasks/ablate-agent-text/prompt.md",
@@ -15,8 +15,8 @@
     },
     "hillclimb-metric.md": {
       "sourcePath": "tasks/hillclimb-metric/prompt.md",
-      "sha256": "2b2092a8f0a90ee9f9bbdbe0802b9be468af26bb5197d05ab383d288b73ca79c",
-      "bytes": 8695
+      "sha256": "a5c8d846117c51dbb4ce07d23059febd41f1da79246c356a95300e59291d0c79",
+      "bytes": 9363
     },
     "simplify-repository.md": {
       "sourcePath": "tasks/simplify-repository/prompt.md",

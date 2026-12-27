@@ -85,6 +85,7 @@ export {
   type PerfBenchmarkMetrics,
 } from "./ad-hoc-result.ts";
 export {
+  isUpstreamPromptCommit,
   MAX_UPSTREAM_PROMPT_BYTES,
   parseUpstreamPromptLock,
   UPSTREAM_PROMPT_CATALOG,

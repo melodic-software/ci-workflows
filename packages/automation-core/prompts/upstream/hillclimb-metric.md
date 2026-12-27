@@ -5,6 +5,7 @@
 - `WORKLOAD`: `<representative workload or fixture>` (realistic case reproducing the symptom)
 - `REGRESSION_GATE`: `<required test command>` (tests that remain green on every kept commit)
 - `OUTPUT_MODE`: `apply` (`apply` | `plan-only`)
+- `TIME_BUDGET`: `none` (optional wall-clock limit, e.g., `60m`, reserving the final 10-15% to serialize accepted winners, clean temporary worktrees, and report cleanly)
 - `HARNESS_OVERLAY`: `auto` (`auto` | `none` | explicit overlay path or URL — if this prompt was loaded from a local checkout or remote starter alongside `harnesses/<slug>.md`, apply the matching runtime overlay; on raw copy-paste into an unrelated repository, do not search the target repository for `harnesses/` and instead use your runtime's native isolated worktree and subagent delegation capabilities directly)
 
 ## Prompt
@@ -52,8 +53,9 @@ Under `plan-only`, complete Steps 1–4 as a concrete design, harness and baseli
 
 ### 7. Stop Honestly and Report
 
-- Under `apply`, stop when `TARGET` (both numeric goal and minimum iteration floor) is satisfied, or when remaining ideas are marginal and not worth their cost. Do not relax `TARGET` to declare victory, do not quit while cheap untried hypotheses remain, and surface blockers clearly instead of spinning. Keep accepted commits cleanly stacked in the order they landed (ready for PR creation) and remove temporary experiment worktrees before closeout.
+- Under `apply`, stop when `TARGET` (both numeric goal and minimum iteration floor) is satisfied, when `TIME_BUDGET` enters its final 10-15% wrap-up reserve (finish or cleanly revert any in-flight hypothesis, serialize accepted winners, and clean up worktrees before stopping), or when remaining ideas are marginal and not worth their cost. Do not relax `TARGET` to declare victory, do not quit while cheap untried hypotheses remain (within `TIME_BUDGET`), and surface blockers clearly instead of spinning. Keep accepted commits cleanly stacked in the order they landed (ready for PR creation) and remove temporary experiment worktrees before closeout.
 - Report:
   - `METRIC` and `TARGET` (met, stop rationale, or `plan-only` readiness)
   - Under `apply`: baseline-to-final numbers and percent delta, iterations run (`kept` vs. `reverted` counts), one-line summary per accepted fix, path to `decisions.tsv`, and strongest untried idea to try next if pushed further
   - Under `plan-only`: grounded workload and architecture summary, proposed measurement harness and baseline procedure, planned gitignored `decisions.tsv` path, and prioritized hypothesis backlog
+  - Any task or environment problems hit during the run (missing files, credentials that fail, tools that fail silently without an error) using the runtime's structured problem-reporting tool when available and in an explicit `Environment / Task Problems` ledger with the exact symptom and cost

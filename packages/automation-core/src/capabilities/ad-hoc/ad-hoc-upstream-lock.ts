@@ -11,16 +11,18 @@ export interface UpstreamPromptCatalogEntry {
   readonly sourcePath: string;
 }
 
-const catalogEntry = (fileName: string, sourcePath: string): UpstreamPromptCatalogEntry =>
-  Object.freeze({ fileName, sourcePath });
+const catalogEntry = (task: string): UpstreamPromptCatalogEntry =>
+  Object.freeze({ fileName: `${task}.md`, sourcePath: `tasks/${task}/prompt.md` });
 
-export const UPSTREAM_PROMPT_CATALOG: readonly UpstreamPromptCatalogEntry[] = Object.freeze([
-  catalogEntry("ablate-agent-text.md", "tasks/ablate-agent-text/prompt.md"),
-  catalogEntry("encode-recurring-mistakes.md", "tasks/encode-recurring-mistakes/prompt.md"),
-  catalogEntry("hillclimb-metric.md", "tasks/hillclimb-metric/prompt.md"),
-  catalogEntry("simplify-repository.md", "tasks/simplify-repository/prompt.md"),
-  catalogEntry("vet-benchmark-claim.md", "tasks/vet-benchmark-claim/prompt.md"),
-]);
+export const UPSTREAM_PROMPTS = Object.freeze({
+  ablateAgentText: catalogEntry("ablate-agent-text"),
+  encodeRecurringMistakes: catalogEntry("encode-recurring-mistakes"),
+  hillclimbMetric: catalogEntry("hillclimb-metric"),
+  simplifyRepository: catalogEntry("simplify-repository"),
+  vetBenchmarkClaim: catalogEntry("vet-benchmark-claim"),
+});
+
+export const UPSTREAM_PROMPT_CATALOG = Object.freeze(Object.values(UPSTREAM_PROMPTS));
 
 const CATALOG_BY_FILE: ReadonlyMap<string, UpstreamPromptCatalogEntry> = new Map(
   UPSTREAM_PROMPT_CATALOG.map((entry) => [entry.fileName, entry]),
@@ -63,6 +65,10 @@ const SAFE_SNAPSHOT_FILENAME_RE = /^[a-z0-9][a-z0-9-]*\.md$/u;
 const SAFE_SOURCE_PATH_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.md$/u;
 const ALLOWED_LOCK_KEYS = new Set(["schemaVersion", "sourceRepository", "sourceCommit", "files"]);
 const ALLOWED_ENTRY_KEYS = new Set(["sourcePath", "sha256", "bytes"]);
+
+export function isUpstreamPromptCommit(value: unknown): value is string {
+  return typeof value === "string" && COMMIT_SHA_RE.test(value);
+}
 
 function hasForbiddenBiDi(text: string): boolean {
   return stripBiDiControlChars(text) !== text;
@@ -162,7 +168,7 @@ export function parseUpstreamPromptLock(rawJson: string): UpstreamPromptLock {
   ) {
     throw new Error(`${UPSTREAM_PROMPT_LOCK_FILENAME} sourceRepository must be a valid owner/repo`);
   }
-  if (typeof parsed.sourceCommit !== "string" || !COMMIT_SHA_RE.test(parsed.sourceCommit)) {
+  if (!isUpstreamPromptCommit(parsed.sourceCommit)) {
     throw new Error(
       `${UPSTREAM_PROMPT_LOCK_FILENAME} sourceCommit must be a 40-character lowercase hex SHA`,
     );
