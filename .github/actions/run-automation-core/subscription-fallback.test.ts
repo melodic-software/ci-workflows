@@ -32,7 +32,7 @@ interface Setup {
   readonly credentialKind: string;
   readonly env: Readonly<Record<string, string>>;
   readonly payload?: Readonly<Record<string, string | boolean>>;
-  readonly result?: object;
+  readonly result?: object | readonly object[];
 }
 
 async function signIn(setup: Setup) {
@@ -54,9 +54,10 @@ async function invoke(setup: Setup) {
     stage: "code-review",
     runProcess: async (_command, _args, options) => {
       runs.push(options.env);
+      const events = Array.isArray(setup.result) ? setup.result : [setup.result ?? DONE];
       return {
-        exitCode: (setup.result ?? DONE) === DONE ? 0 : 1,
-        stdout: JSON.stringify(setup.result ?? DONE),
+        exitCode: setup.result === undefined || setup.result === DONE ? 0 : 1,
+        stdout: events.map((event) => JSON.stringify(event)).join("\n"),
         stderr: "",
         timedOut: false,
       };
@@ -131,7 +132,13 @@ test("an api-key run on the subscription token hands off at a limit", async () =
     credentialKind: "api-key",
     env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
     payload: { fallbackReady: true, harness: "claude-code" },
-    result: stopped(429, "429 too many requests"),
+    result: [
+      {
+        type: "rate_limit_event",
+        rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1767225600 },
+      },
+      stopped(429, "429 too many requests"),
+    ],
   });
   assert.equal(runs.length, 1);
   assert.equal(outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");

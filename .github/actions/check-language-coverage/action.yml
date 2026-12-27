@@ -1,0 +1,52 @@
+name: Check Language Coverage
+description: >-
+  Enforce the canonical language-coverage registry of melodic-software/standards
+  (`components/check-defaults/check-language-coverage.mjs` and
+  `language-coverage.json`) so newly introduced source file extensions cannot
+  bypass organization static-analysis and formatting checks without explicit
+  registry coverage.
+
+inputs:
+  mode:
+    description: >-
+      `advisory` (default) reports findings as warnings and exits 0;
+      `enforcing` reports findings as errors and fails the step.
+    required: false
+    default: advisory
+  root:
+    description: Repository root directory to scan.
+    required: false
+    default: "."
+  standards-root:
+    description: >-
+      Optional path to an already checked-out `melodic-software/standards`
+      directory. When empty, this action downloads `standards` automatically.
+    required: false
+    default: ""
+
+outputs:
+  judged:
+    description: "`true` when the language coverage check started. `false` after a failure means setup failed before checking."
+    value: ${{ steps.check.outcome != 'skipped' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards policy sources
+      id: standards
+      if: ${{ inputs.standards-root == '' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Check language coverage
+      id: check
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        TARGET_ROOT: ${{ inputs.root }}
+        STANDARDS_ROOT: ${{ inputs.standards-root || steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

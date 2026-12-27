@@ -2,7 +2,11 @@ import { spawn } from "node:child_process";
 
 import type { ProcessExecutor } from "#shared/kernel/index.ts";
 
-import { DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_OUTPUT_MAX_BYTES } from "./constants.ts";
+import {
+  DEFAULT_COMMAND_TIMEOUT_MS,
+  DEFAULT_OUTPUT_MAX_BYTES,
+  MAX_OUTPUT_MAX_BYTES,
+} from "./constants.ts";
 
 export interface TransportRequest {
   readonly command?: string | undefined;
@@ -12,6 +16,8 @@ export interface TransportRequest {
   readonly stdinText: string;
   readonly timeoutMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
+  readonly maxOutputBytes?: number | undefined;
+  readonly onStdoutLine?: ((line: string) => void) | undefined;
 }
 
 export interface TransportResponse {
@@ -26,6 +32,51 @@ export interface ExecutionTransport {
   execute(request: TransportRequest): Promise<TransportResponse>;
 }
 
+function resolveMaxOutputBytes(raw: number | undefined): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 1) {
+    return DEFAULT_OUTPUT_MAX_BYTES;
+  }
+  return Math.min(Math.trunc(raw), MAX_OUTPUT_MAX_BYTES);
+}
+
+function createLineSplitter(onLine: ((line: string) => void) | undefined): {
+  push(chunk: Buffer): void;
+  flush(): void;
+} {
+  let partial: Buffer[] = [];
+  let disabled = onLine === undefined;
+  const emit = (chunks: readonly Buffer[]) => {
+    if (disabled || chunks.length === 0 || onLine === undefined) return;
+    try {
+      onLine(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      disabled = true;
+      partial = [];
+    }
+  };
+  return {
+    push(chunk: Buffer): void {
+      if (disabled || chunk.length === 0) return;
+      let start = 0;
+      for (
+        let end = chunk.indexOf(10, start);
+        end !== -1 && !disabled;
+        start = end + 1, end = chunk.indexOf(10, start)
+      ) {
+        emit([...partial, chunk.subarray(start, end)]);
+        partial = [];
+      }
+      if (!disabled && start < chunk.length) {
+        partial.push(chunk.subarray(start));
+      }
+    },
+    flush(): void {
+      emit(partial);
+      partial = [];
+    },
+  };
+}
+
 function defaultSpawnExecutor(
   command: string,
   args: readonly string[],
@@ -35,6 +86,8 @@ function defaultSpawnExecutor(
     readonly stdinText: string;
     readonly timeoutMs?: number | undefined;
     readonly signal?: AbortSignal | undefined;
+    readonly maxOutputBytes?: number | undefined;
+    readonly onStdoutLine?: ((line: string) => void) | undefined;
   },
 ): Promise<{
   readonly exitCode: number;
@@ -52,12 +105,14 @@ function defaultSpawnExecutor(
       signal: options.signal,
     });
 
+    const maxBytes = resolveMaxOutputBytes(options.maxOutputBytes);
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let timedOut = false;
     let outputCut: "stdout" | "stderr" | undefined;
+    const lineSplitter = createLineSplitter(options.onStdoutLine);
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -67,23 +122,31 @@ function defaultSpawnExecutor(
     timer.unref?.();
 
     child.stdout.on("data", (chunk: Buffer) => {
-      if (stdoutBytes < DEFAULT_OUTPUT_MAX_BYTES) {
-        stdoutChunks.push(chunk);
-        stdoutBytes += chunk.length;
-      } else {
+      const remaining = Math.max(0, maxBytes - stdoutBytes);
+      const kept = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+      if (kept.length > 0) {
+        stdoutChunks.push(kept);
+        stdoutBytes += kept.length;
+        lineSplitter.push(kept);
+      }
+      if (kept.length < chunk.length) {
         outputCut = "stdout";
       }
     });
     child.stderr.on("data", (chunk: Buffer) => {
-      if (stderrBytes < DEFAULT_OUTPUT_MAX_BYTES) {
-        stderrChunks.push(chunk);
-        stderrBytes += chunk.length;
-      } else {
+      const remaining = Math.max(0, maxBytes - stderrBytes);
+      const kept = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+      if (kept.length > 0) {
+        stderrChunks.push(kept);
+        stderrBytes += kept.length;
+      }
+      if (kept.length < chunk.length) {
         outputCut ??= "stderr";
       }
     });
     child.on("error", (err: Error) => {
       clearTimeout(timer);
+      lineSplitter.flush();
       resolve({
         exitCode: 127,
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
@@ -94,6 +157,7 @@ function defaultSpawnExecutor(
     });
     child.on("close", (code: number | null) => {
       clearTimeout(timer);
+      lineSplitter.flush();
       resolve({
         exitCode: code ?? (timedOut ? 124 : 1),
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
@@ -131,6 +195,8 @@ export function createProcessTransport(executor?: ProcessExecutor): ExecutionTra
         stdinText: request.stdinText,
         timeoutMs: request.timeoutMs,
         signal: request.signal,
+        ...(request.maxOutputBytes === undefined ? {} : { maxOutputBytes: request.maxOutputBytes }),
+        ...(request.onStdoutLine === undefined ? {} : { onStdoutLine: request.onStdoutLine }),
       });
       return Object.freeze({
         exitCode: raw.exitCode,

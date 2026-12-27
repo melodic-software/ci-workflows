@@ -19,24 +19,88 @@ const PAID_PROVIDER_KEYS: ReadonlySet<string> = new Set([
   "GOOGLE_API_KEY",
 ]);
 
+const PAID_PROVIDER_KEY_PATTERN = /^[A-Z][A-Z0-9_]*_CLAUDE_API_KEY$/u;
+const ROLE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/iu;
+
 type Env = Readonly<Record<string, string | undefined>>;
+
+const isPaidProviderKey = (name: string): boolean =>
+  PAID_PROVIDER_KEYS.has(name) || PAID_PROVIDER_KEY_PATTERN.test(name);
 
 const withActiveKeys = (env: Env): Env =>
   env.METERED_API_KEYS_ENABLED === "true"
     ? env
-    : Object.fromEntries(Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)));
+    : Object.fromEntries(Object.entries(env).filter(([name]) => !isPaidProviderKey(name)));
+
+function deriveRoleSecretName(params: {
+  readonly providerId: string;
+  readonly role?: unknown;
+  readonly authMode: AuthMode | undefined;
+}): string | undefined {
+  if (params.providerId !== "anthropic") return undefined;
+  const role = readTrimmedString(params.role);
+  if (role === "" || !ROLE_NAME_PATTERN.test(role)) return undefined;
+  const prefix = role.toUpperCase().replaceAll("-", "_");
+  return params.authMode === "metered-api-key"
+    ? `${prefix}_CLAUDE_API_KEY`
+    : `${prefix}_CLAUDE_CODE_OAUTH_TOKEN`;
+}
 
 interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
   readonly envVar: string;
   readonly secretName: string;
+  readonly roleAlternativeSecret?: string | undefined;
   readonly envOverlay: Readonly<Record<string, string | undefined>>;
   readonly envMapping: Readonly<Record<string, string>>;
+}
+
+function resolvePrimaryCredentialValue(params: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly targetEnv: string;
+  readonly explicitEnv: string;
+  readonly explicitSecret: string;
+  readonly roleSecret: string | undefined;
+  readonly defaultSecretName: string;
+}): { readonly directValue: string; readonly resolvedValue: string; readonly secretName: string } {
+  const directValue = String(params.env[params.targetEnv] ?? "");
+  if (directValue.trim() !== "") {
+    return {
+      directValue,
+      resolvedValue: directValue,
+      secretName: params.explicitSecret || params.explicitEnv || params.defaultSecretName,
+    };
+  }
+  const roleEnvValue =
+    params.explicitEnv === "" && params.roleSecret !== undefined
+      ? String(params.env[params.roleSecret] ?? "")
+      : "";
+  if (roleEnvValue.trim() !== "") {
+    return {
+      directValue,
+      resolvedValue: roleEnvValue,
+      secretName: params.explicitSecret || params.roleSecret || params.defaultSecretName,
+    };
+  }
+  const byoValue = String(params.env.AGENT_CREDENTIAL ?? "");
+  if (byoValue.trim() !== "") {
+    return {
+      directValue,
+      resolvedValue: byoValue,
+      secretName: params.explicitSecret || "AGENT_CREDENTIAL",
+    };
+  }
+  return {
+    directValue,
+    resolvedValue: directValue,
+    secretName: params.explicitSecret || params.explicitEnv || params.defaultSecretName,
+  };
 }
 
 function resolveAdapterCredentialSelection(params: {
   readonly provider: string;
   readonly credentialKind?: unknown;
+  readonly role?: unknown;
   readonly explicitEnvVar?: unknown;
   readonly explicitSecretName?: unknown;
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -45,7 +109,6 @@ function resolveAdapterCredentialSelection(params: {
   const kind = String(params.credentialKind ?? "")
     .trim()
     .toLowerCase();
-  const isFallback = kind === "fallback";
   const authMode = mapCredentialKindToAuthMode(params.credentialKind);
   const binding = resolveProviderCredentialBinding({
     provider: meta.id,
@@ -54,7 +117,7 @@ function resolveAdapterCredentialSelection(params: {
   const explicitEnv = readTrimmedString(params.explicitEnvVar);
   const explicitSecret = readTrimmedString(params.explicitSecretName);
 
-  if (isFallback) {
+  if (kind === "fallback") {
     const sourceEnv = explicitEnv || "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
     const secretName = explicitSecret || sourceEnv;
     const rawValue = params.env[sourceEnv] ?? "";
@@ -67,22 +130,31 @@ function resolveAdapterCredentialSelection(params: {
     };
   }
 
+  const roleSecret = deriveRoleSecretName({
+    providerId: meta.id,
+    role: params.role,
+    authMode,
+  });
+
   const targetEnv = explicitEnv || binding.envVar;
-  const directValue = String(params.env[targetEnv] ?? "");
-  const byoValue = String(params.env.AGENT_CREDENTIAL ?? "");
-
-  let resolvedValue = directValue;
-  let secretName = explicitSecret || binding.secretName;
-  if (resolvedValue.trim() === "" && byoValue.trim() !== "") {
-    resolvedValue = byoValue;
-    secretName = explicitSecret || "AGENT_CREDENTIAL";
-  }
-
+  const { directValue, resolvedValue, secretName } = resolvePrimaryCredentialValue({
+    env: params.env,
+    targetEnv,
+    explicitEnv,
+    explicitSecret,
+    roleSecret,
+    defaultSecretName: binding.secretName,
+  });
+  const roleAlternativeSecret =
+    explicitSecret === "" && explicitEnv === "" && roleSecret !== secretName
+      ? roleSecret
+      : undefined;
   const needsOverlay = targetEnv !== binding.envVar || resolvedValue !== directValue;
   return {
     authMode,
     envVar: binding.envVar,
     secretName,
+    ...(roleAlternativeSecret === undefined ? {} : { roleAlternativeSecret }),
     envOverlay: needsOverlay ? { ...params.env, [binding.envVar]: resolvedValue } : params.env,
     envMapping: { [binding.envVar]: secretName },
   };
@@ -93,24 +165,41 @@ function isBlank(value: unknown): boolean {
 }
 
 function lacksOnlyItsApiKey(params: {
+  readonly providerId: string;
   readonly credentialKind?: unknown;
+  readonly role?: unknown;
   readonly explicitEnvVar?: unknown;
   readonly explicitSecretName?: unknown;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): boolean {
+  const roleApiKey = deriveRoleSecretName({
+    providerId: params.providerId,
+    role: params.role,
+    authMode: "metered-api-key",
+  });
+  const roleSubToken = deriveRoleSecretName({
+    providerId: params.providerId,
+    role: params.role,
+    authMode: "oauth-secret",
+  });
+  const hasSubToken =
+    !isBlank(params.env.CLAUDE_CODE_OAUTH_TOKEN) ||
+    (roleSubToken !== undefined && !isBlank(params.env[roleSubToken]));
   return (
     mapCredentialKindToAuthMode(params.credentialKind) === "metered-api-key" &&
     isBlank(params.explicitEnvVar) &&
     isBlank(params.explicitSecretName) &&
     isBlank(params.env.ANTHROPIC_API_KEY) &&
+    (roleApiKey === undefined || isBlank(params.env[roleApiKey])) &&
     isBlank(params.env.AGENT_CREDENTIAL) &&
-    !isBlank(params.env.CLAUDE_CODE_OAUTH_TOKEN)
+    hasSubToken
   );
 }
 
 export async function loadAdapterCredential(params: {
   readonly providerId: string;
   readonly credentialKind?: unknown;
+  readonly role?: unknown;
   readonly explicitEnvVar?: unknown;
   readonly explicitSecretName?: unknown;
   readonly model: string;
@@ -125,18 +214,19 @@ export async function loadAdapterCredential(params: {
 > {
   const env = withActiveKeys(params.env);
   const usesSubscription = lacksOnlyItsApiKey({ ...params, env });
-  if (usesSubscription) {
-    process.stderr.write(
-      "::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
-    );
-  }
   const selection = resolveAdapterCredentialSelection({
     provider: params.providerId,
     credentialKind: usesSubscription ? "subscription" : params.credentialKind,
+    role: params.role,
     explicitEnvVar: params.explicitEnvVar,
     explicitSecretName: params.explicitSecretName,
     env,
   });
+  if (usesSubscription) {
+    process.stderr.write(
+      `::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token ${selection.secretName}\n`,
+    );
+  }
   let credential: AgentCredential | undefined;
   try {
     credential = await resolveRunnerCredentialValue({
@@ -158,6 +248,10 @@ export async function loadAdapterCredential(params: {
   }
 
   if (credential === undefined || credential.value.trim() === "") {
+    const expected =
+      selection.roleAlternativeSecret === undefined
+        ? selection.secretName
+        : `${selection.secretName} (or ${selection.roleAlternativeSecret})`;
     return {
       ok: false,
       failureResult: formatAdapterResult({
@@ -165,7 +259,7 @@ export async function loadAdapterCredential(params: {
           ok: false,
           providerId: params.providerId,
           code: "auth",
-          message: `missing required credential ${selection.secretName} for ${params.providerId} adapter`,
+          message: `missing required credential ${expected} for ${params.providerId} adapter`,
         },
         outcome: "failure",
         failureClass: "auth",

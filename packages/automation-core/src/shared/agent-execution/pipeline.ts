@@ -33,8 +33,17 @@ import type {
 } from "./middleware/types.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
+import {
+  assertBwrapRoBindAvailable,
+  type IsolationProbeOverrides,
+  verifyDriverHostIsolation,
+  withFileCommandLock,
+  wrapCommandWithBwrapRoBind,
+} from "./runtime-isolation.ts";
 import { assertAllowedEffectsMatched } from "./tool-permissions.ts";
 import { createProcessTransport, type ExecutionTransport } from "./transport.ts";
+
+export type { IsolationProbeOverrides };
 
 export interface RunAgentPipelineInput {
   readonly runId: string;
@@ -69,6 +78,17 @@ export interface RunAgentPipelineInput {
   readonly validateSchema?: SchemaValidateFn | undefined;
   readonly exportPatchOnSuccess?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly maxOutputBytes?: number | undefined;
+  readonly liveLog?: boolean | undefined;
+  readonly liveLogWriter?: ((text: string) => void) | undefined;
+  readonly writeLogFile?: boolean | undefined;
+  readonly writeTranscriptJson?: boolean | undefined;
+  readonly verifyIsolation?: boolean | undefined;
+  readonly lockFileCommands?: boolean | undefined;
+  readonly managedSettingsPath?: string | undefined;
+  readonly cliDir?: string | undefined;
+  readonly isolationLockDirs?: readonly string[] | undefined;
+  readonly isolationProbes?: IsolationProbeOverrides | undefined;
   readonly gitExecutor?: ExecutionContext["gitExecutor"];
   readonly preserveIsolatedHome?: boolean | undefined;
   readonly middlewares?: readonly ExecutionMiddleware[] | undefined;
@@ -79,6 +99,8 @@ export interface PipelineExecutionReport {
   readonly runResult: AgentExecutionResult;
   readonly isolatedHomeDir: string;
   readonly prepared: PreparedHarnessInvocation;
+  readonly apiErrorStatus?: number | undefined;
+  readonly limitRejected?: boolean | undefined;
 }
 
 export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Object.freeze([
@@ -176,6 +198,115 @@ function resolvePipelineTransport(
   );
 }
 
+function buildExecutionContext(params: {
+  readonly input: RunAgentPipelineInput;
+  readonly defaults?: ExecutionPipelineDefaults | undefined;
+  readonly driver: HarnessDriver;
+  readonly provider: string;
+  readonly prepared: PreparedHarnessInvocation;
+  readonly jsonSchema: Readonly<Record<string, unknown>> | undefined;
+  readonly effectiveTimeoutMs: number;
+}): ExecutionContext {
+  const { input, defaults, driver, provider, prepared, jsonSchema, effectiveTimeoutMs } = params;
+  return {
+    runId: input.runId,
+    runAttempt: input.runAttempt ?? 1,
+    capability: input.capability,
+    stage: input.stage,
+    provider,
+    harness: driver.id,
+    driver,
+    routing: input.routing,
+    allowedEffects: input.allowedEffects ?? ["read-only"],
+    invocation: input.invocation,
+    prepared,
+    outputDir: input.outputDir,
+    jsonSchema,
+    mcpSecrets: input.mcpSecrets,
+    sealPublicKey: input.sealPublicKey,
+    otlpEndpoint: input.otlpEndpoint,
+    allowInsecureLocalHttp: input.allowInsecureLocalHttp,
+    workItemRef: input.workItemRef,
+    changeRef: input.changeRef,
+    judgeProvenance: input.judgeProvenance,
+    delivery: input.delivery,
+    recovery: input.recovery,
+    rework: input.rework,
+    validateSchema: input.validateSchema ?? defaults?.validateSchema,
+    exportPatchOnSuccess: input.exportPatchOnSuccess,
+    liveLog: input.liveLog,
+    liveLogWriter: input.liveLogWriter,
+    writeLogFile: input.writeLogFile,
+    writeTranscriptJson: input.writeTranscriptJson,
+    gitExecutor: input.gitExecutor,
+    secretsToScrub: Object.freeze([]),
+    transportRequest: Object.freeze({
+      command: prepared.command,
+      args: prepared.args,
+      cwd: prepared.cwd,
+      env: prepared.env,
+      stdinText: prepared.stdinText,
+      timeoutMs: effectiveTimeoutMs,
+      ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
+    }),
+    workspaceViolations: [],
+    extraProblems: [],
+  };
+}
+
+function buildPipelineReport(
+  ctx: ExecutionContext,
+  prepared: PreparedHarnessInvocation,
+): PipelineExecutionReport {
+  if (ctx.outcome === undefined || ctx.runResult === undefined) {
+    throw new Error("Execution pipeline completed without outcome/runResult");
+  }
+  return Object.freeze({
+    outcome: ctx.outcome,
+    runResult: ctx.runResult,
+    isolatedHomeDir: prepared.isolatedHomeDir,
+    prepared,
+    ...(ctx.parsedStream?.apiErrorStatus === undefined
+      ? {}
+      : { apiErrorStatus: ctx.parsedStream.apiErrorStatus }),
+    ...(ctx.parsedStream?.limitRejected === undefined
+      ? {}
+      : { limitRejected: ctx.parsedStream.limitRejected }),
+  });
+}
+
+function createTerminalExecutor(
+  input: RunAgentPipelineInput,
+  transport: ExecutionTransport,
+): (execCtx: ExecutionContext) => Promise<void> {
+  const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
+  return async (execCtx) => {
+    if (!shouldLock) {
+      execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
+      return;
+    }
+    execCtx.transportResponse = await withFileCommandLock(
+      {
+        baseEnv: input.baseEnv,
+        cliDir: input.cliDir,
+        extraDirs: input.isolationLockDirs,
+      },
+      async (lockedTargets) => {
+        if (lockedTargets.length === 0) {
+          return transport.execute(execCtx.transportRequest);
+        }
+        assertBwrapRoBindAvailable(input.isolationProbes?.spawn);
+        const wrapped = wrapCommandWithBwrapRoBind(
+          execCtx.transportRequest.command ?? "",
+          execCtx.transportRequest.args ?? [],
+          lockedTargets,
+        );
+        return transport.execute(Object.freeze({ ...execCtx.transportRequest, ...wrapped }));
+      },
+    );
+  };
+}
+
 export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
   run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport>;
 } {
@@ -185,14 +316,26 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = loadPromptText(input);
       const jsonSchema = loadJsonSchema(input);
-
       const effectiveTimeoutMs = input.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
-      const startedAtMs = Date.now();
+      const strictIsolation =
+        Boolean(input.invocation.strictIsolation) || Boolean(input.verifyIsolation);
+
+      if (input.verifyIsolation) {
+        verifyDriverHostIsolation({
+          driver,
+          sandboxMode: input.invocation.sandbox.mode,
+          authMode: input.invocation.credential.authMode,
+          baseEnv: input.baseEnv,
+          managedSettingsPath: input.managedSettingsPath,
+          probes: input.isolationProbes,
+        });
+      }
 
       const prepared = driver.prepareInvocation({
         invocation: {
           ...input.invocation,
           stage: input.invocation.stage ?? input.stage,
+          ...(strictIsolation ? { strictIsolation: true } : {}),
         },
         promptText,
         jsonSchema,
@@ -203,76 +346,33 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
         tempRootDir: input.tempRootDir,
         allowInsecureLocalHttp: input.allowInsecureLocalHttp,
         timeoutMs: effectiveTimeoutMs,
-        startedAtMs,
+        startedAtMs: Date.now(),
       });
 
       const transport = resolvePipelineTransport(input, defaults);
-
-      const ctx: ExecutionContext = {
-        runId: input.runId,
-        runAttempt: input.runAttempt ?? 1,
-        capability: input.capability,
-        stage: input.stage,
-        provider,
-        harness: driver.id,
+      const ctx = buildExecutionContext({
+        input,
+        defaults,
         driver,
-        routing: input.routing,
-        allowedEffects: input.allowedEffects ?? ["read-only"],
-        invocation: input.invocation,
+        provider,
         prepared,
-        outputDir: input.outputDir,
         jsonSchema,
-        mcpSecrets: input.mcpSecrets,
-        sealPublicKey: input.sealPublicKey,
-        otlpEndpoint: input.otlpEndpoint,
-        allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-        workItemRef: input.workItemRef,
-        changeRef: input.changeRef,
-        judgeProvenance: input.judgeProvenance,
-        delivery: input.delivery,
-        recovery: input.recovery,
-        rework: input.rework,
-        validateSchema: input.validateSchema ?? defaults?.validateSchema,
-        exportPatchOnSuccess: input.exportPatchOnSuccess,
-        gitExecutor: input.gitExecutor,
-        secretsToScrub: Object.freeze([]),
-        transportRequest: Object.freeze({
-          command: prepared.command,
-          args: prepared.args,
-          cwd: prepared.cwd,
-          env: prepared.env,
-          stdinText: prepared.stdinText,
-          timeoutMs: effectiveTimeoutMs,
-        }),
-        workspaceViolations: [],
-        extraProblems: [],
-      };
-
+        effectiveTimeoutMs,
+      });
       const chain = composeMiddlewares(
         input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
-        async (execCtx) => {
-          execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
-        },
+        createTerminalExecutor(input, transport),
       );
 
       try {
         await chain(ctx);
       } finally {
-        if (input.preserveIsolatedHome !== true) {
+        if (!input.preserveIsolatedHome) {
           prepared.cleanup();
         }
       }
 
-      if (ctx.outcome === undefined || ctx.runResult === undefined) {
-        throw new Error("Execution pipeline completed without outcome/runResult");
-      }
-
-      return Object.freeze({
-        outcome: ctx.outcome,
-        runResult: ctx.runResult,
-        isolatedHomeDir: prepared.isolatedHomeDir,
-        prepared,
-      });
+      return buildPipelineReport(ctx, prepared);
     },
   };
 }

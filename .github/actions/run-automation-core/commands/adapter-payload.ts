@@ -14,6 +14,7 @@ import {
   type EffortLevel,
   isJudgedStageId,
   type JudgeProvenance,
+  SecurityGuardError,
 } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -54,17 +55,145 @@ export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
 
 const ALLOWED_EFFECT_SET = new Set<string>(ALLOWED_EFFECTS);
 
+function parseJsonEffectsArray(trimmed: string): readonly unknown[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects must be a JSON array or delimited list of valid effects (got invalid JSON)`,
+    );
+  }
+  if (!Array.isArray(parsed)) {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects JSON must be an array of valid effects`,
+    );
+  }
+  return parsed;
+}
+
+function rawEffectsToList(rawEffects: unknown): readonly unknown[] | undefined {
+  if (rawEffects === undefined || rawEffects === null) return undefined;
+  if (Array.isArray(rawEffects)) return rawEffects.length > 0 ? rawEffects : undefined;
+  if (typeof rawEffects !== "string") {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_EFFECTS",
+      `allowedEffects must be an array or string of valid effects`,
+    );
+  }
+  const trimmed = rawEffects.trim();
+  if (trimmed === "") return undefined;
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    return parseJsonEffectsArray(trimmed);
+  }
+  return trimmed
+    .split(/[\r\n,]+/u)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 export function parseAllowedEffects(rawEffects: unknown): readonly AllowedEffect[] | undefined {
-  if (!Array.isArray(rawEffects) || rawEffects.length === 0) {
+  const items = rawEffectsToList(rawEffects);
+  if (items === undefined) return undefined;
+  if (items.length === 0) return undefined;
+  const validated: AllowedEffect[] = [];
+  for (const item of items) {
+    if (typeof item !== "string" || !ALLOWED_EFFECT_SET.has(item.trim())) {
+      throw new SecurityGuardError(
+        "INVALID_ALLOWED_EFFECTS",
+        `unknown allowedEffects entry ${JSON.stringify(item)}; allowed: ${ALLOWED_EFFECTS.join(", ")}`,
+      );
+    }
+    validated.push(item.trim() as AllowedEffect);
+  }
+  return validated;
+}
+
+export function parseExtraEnv(raw: unknown): Readonly<Record<string, string>> | undefined {
+  if (raw === undefined || raw === null || raw === "") {
     return undefined;
   }
-  const filtered: AllowedEffect[] = [];
-  for (const item of rawEffects) {
-    if (typeof item === "string" && ALLOWED_EFFECT_SET.has(item.trim())) {
-      filtered.push(item.trim() as AllowedEffect);
+  let candidate: unknown = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    try {
+      candidate = JSON.parse(trimmed) as unknown;
+    } catch {
+      throw new SecurityGuardError("INVALID_EXTRA_ENV", "extraEnv must be valid JSON");
     }
   }
-  return filtered.length > 0 ? filtered : undefined;
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+    throw new SecurityGuardError(
+      "INVALID_EXTRA_ENV",
+      "extraEnv must be a JSON object mapping string keys to string values",
+    );
+  }
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(candidate as Record<string, unknown>)) {
+    if (typeof value !== "string") {
+      throw new SecurityGuardError(
+        "INVALID_EXTRA_ENV",
+        `extraEnv value for "${key}" must be a string`,
+      );
+    }
+    result[key] = value;
+  }
+  return Object.keys(result).length > 0 ? Object.freeze(result) : undefined;
+}
+
+function parsePositiveIntOrDefault(raw: string | undefined, fallback: number): number {
+  const trimmed = (raw ?? "").trim();
+  if (!/^\d+$/u.test(trimmed)) return fallback;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback;
+}
+
+export function parsePositiveInteger(raw: unknown, name = "value"): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  let parsed: number;
+  if (typeof raw === "number") {
+    parsed = raw;
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    if (!/^\d+$/u.test(trimmed)) {
+      throw new SecurityGuardError(
+        "INVALID_POSITIVE_INTEGER",
+        `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
+      );
+    }
+    parsed = Number(trimmed);
+  } else {
+    throw new SecurityGuardError(
+      "INVALID_POSITIVE_INTEGER",
+      `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
+    );
+  }
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new SecurityGuardError(
+      "INVALID_POSITIVE_INTEGER",
+      `${name} must be a positive integer >= 1 (got ${JSON.stringify(raw)})`,
+    );
+  }
+  return parsed;
+}
+
+export function parseStrictBoolean(raw: unknown, name: string): boolean | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+  }
+  throw new SecurityGuardError(
+    "INVALID_SECURITY_SWITCH",
+    `${name} must be boolean true/false or "true"/"false" (got ${JSON.stringify(raw)})`,
+  );
 }
 
 function splitNonEmptyLines(text: string | undefined): string[] {
@@ -97,6 +226,59 @@ export function parsePluginDirs(raw: unknown): readonly string[] {
   return splitNonEmptyLines(trimmed);
 }
 
+function envString(env: NodeJS.ProcessEnv, key: string, fallback = ""): string {
+  return env[key] || fallback;
+}
+
+function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknown> {
+  const maxTurns = parsePositiveIntOrDefault(e.AUTOMATION_INVOKE_MAX_TURNS, DEFAULT_MAX_TURNS);
+  const timeoutMin = parsePositiveIntOrDefault(
+    e.AUTOMATION_INVOKE_TIMEOUT_MINUTES,
+    DEFAULT_TIMEOUT_MINUTES,
+  );
+  const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
+  const rawMode = (e.AUTOMATION_INVOKE_SANDBOX_MODE ?? "").trim();
+  const sandboxMode =
+    rawMode === "bwrap" || rawMode === "external" ? rawMode : sandbox ? "bwrap" : "external";
+  const fallbackRaw = (e.AUTOMATION_INVOKE_FALLBACK_READY ?? "").trim();
+  return {
+    maxTurns,
+    timeoutMs: timeoutMin * MS_PER_MINUTE,
+    maxOutputBytes: parsePositiveInteger(
+      e.AUTOMATION_INVOKE_MAX_OUTPUT_BYTES,
+      "AUTOMATION_INVOKE_MAX_OUTPUT_BYTES",
+    ),
+    sandbox,
+    sandboxMode,
+    blockOutsideReads: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
+      "AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS",
+    ),
+    strictIsolation: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_STRICT_ISOLATION,
+      "AUTOMATION_INVOKE_STRICT_ISOLATION",
+    ),
+    verifyIsolation: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_VERIFY_ISOLATION,
+      "AUTOMATION_INVOKE_VERIFY_ISOLATION",
+    ),
+    lockFileCommands: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_LOCK_FILE_COMMANDS,
+      "AUTOMATION_INVOKE_LOCK_FILE_COMMANDS",
+    ),
+    managedSettingsPath: envString(e, "AUTOMATION_INVOKE_MANAGED_SETTINGS_PATH"),
+    cliDir: envString(e, "AUTOMATION_INVOKE_CLI_DIR"),
+    trustedPromptsOnly: e.AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY === "true",
+    exportPatchOnSuccess: e.AUTOMATION_INVOKE_EXPORT_PATCH === "true",
+    liveLog: e.AUTOMATION_INVOKE_LIVE_LOG === "true",
+    writeLogFile: e.AUTOMATION_INVOKE_WRITE_LOG_FILE === "true",
+    writeTranscriptJson: e.AUTOMATION_INVOKE_WRITE_TRANSCRIPT_JSON === "true",
+    otelReceiver: e.AUTOMATION_INVOKE_OTEL_RECEIVER === "true",
+    fallbackReady:
+      fallbackRaw === "next-credential" || fallbackRaw === "true" || fallbackRaw === "handoff-only",
+  };
+}
+
 export function readInvokePayload(ctx: CommandExecutionContext): Record<string, unknown> {
   if (ctx.payload !== undefined || ctx.payloadFile !== "") {
     return readPayload(ctx.payloadFile, ctx.payload);
@@ -105,54 +287,28 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
   if (!e.AUTOMATION_INVOKE_PROVIDER_ID && !e.AUTOMATION_INVOKE_PROMPT_PATH) {
     return readPayload("", undefined);
   }
-  const maxTurns = Number.parseInt(e.AUTOMATION_INVOKE_MAX_TURNS || String(DEFAULT_MAX_TURNS), 10);
-  const timeoutMin = Number.parseInt(
-    e.AUTOMATION_INVOKE_TIMEOUT_MINUTES || String(DEFAULT_TIMEOUT_MINUTES),
-    10,
-  );
-  const fallbackReadyRaw = (e.AUTOMATION_INVOKE_FALLBACK_READY || "").trim();
-  const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
-  const sandboxModeRaw = (e.AUTOMATION_INVOKE_SANDBOX_MODE || "").trim();
-  const sandboxMode =
-    sandboxModeRaw === "bwrap" || sandboxModeRaw === "external"
-      ? sandboxModeRaw
-      : sandbox
-        ? "bwrap"
-        : "external";
-  const blockOutsideReads = e.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS === "true";
   return {
-    providerId: e.AUTOMATION_INVOKE_PROVIDER_ID || "claude",
-    harness: e.AUTOMATION_INVOKE_HARNESS || "",
-    credentialKind: e.AUTOMATION_INVOKE_CREDENTIAL_KIND || "",
-    credentialEnvVar: e.AUTOMATION_INVOKE_CREDENTIAL_ENV || "",
-    promptPath: e.AUTOMATION_INVOKE_PROMPT_PATH || "",
-    jsonSchemaPath: e.AUTOMATION_INVOKE_SCHEMA_PATH || "",
-    workingDir: e.AUTOMATION_INVOKE_WORKING_DIR || ctx.workspaceDir,
-    stage: e.AUTOMATION_INVOKE_STAGE || ctx.stage || "",
-    role: e.AUTOMATION_INVOKE_ROLE || "",
-    model: e.AUTOMATION_INVOKE_MODEL || "",
-    effort: e.AUTOMATION_INVOKE_EFFORT || "",
-    maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
-    timeoutMs:
-      Number.isFinite(timeoutMin) && timeoutMin >= 1
-        ? timeoutMin * MS_PER_MINUTE
-        : DEFAULT_TIMEOUT_MINUTES * MS_PER_MINUTE,
-    permissionMode: e.AUTOMATION_INVOKE_PERMISSION_MODE || "dontAsk",
+    providerId: envString(e, "AUTOMATION_INVOKE_PROVIDER_ID", "claude"),
+    harness: envString(e, "AUTOMATION_INVOKE_HARNESS"),
+    credentialKind: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_KIND"),
+    credentialEnvVar: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_ENV"),
+    promptPath: envString(e, "AUTOMATION_INVOKE_PROMPT_PATH"),
+    jsonSchemaPath: envString(e, "AUTOMATION_INVOKE_SCHEMA_PATH"),
+    workingDir: envString(e, "AUTOMATION_INVOKE_WORKING_DIR", ctx.workspaceDir),
+    stage: envString(e, "AUTOMATION_INVOKE_STAGE", ctx.stage),
+    role: envString(e, "AUTOMATION_INVOKE_ROLE"),
+    secretName: envString(e, "AUTOMATION_INVOKE_SECRET_NAME"),
+    allowedEffects: parseAllowedEffects(e.AUTOMATION_INVOKE_ALLOWED_EFFECTS),
+    extraEnv: parseExtraEnv(e.AUTOMATION_INVOKE_EXTRA_ENV),
+    model: envString(e, "AUTOMATION_INVOKE_MODEL"),
+    effort: envString(e, "AUTOMATION_INVOKE_EFFORT"),
+    permissionMode: envString(e, "AUTOMATION_INVOKE_PERMISSION_MODE", "dontAsk"),
     tools: splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
     pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),
-    sandbox,
-    sandboxMode,
-    blockOutsideReads,
-    trustedPromptsOnly: e.AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY === "true",
-    exportPatchOnSuccess: e.AUTOMATION_INVOKE_EXPORT_PATCH === "true",
-    traceparent: e.AUTOMATION_INVOKE_TRACEPARENT || "",
-    otelReceiver: e.AUTOMATION_INVOKE_OTEL_RECEIVER === "true",
-    fallbackReady:
-      fallbackReadyRaw === "next-credential" ||
-      fallbackReadyRaw === "true" ||
-      fallbackReadyRaw === "handoff-only",
+    traceparent: envString(e, "AUTOMATION_INVOKE_TRACEPARENT"),
+    ...readInvokeTimingAndSandbox(e),
   };
 }
 
@@ -169,6 +325,7 @@ export interface AdapterResultFields {
   readonly executionFile?: string | undefined;
   readonly executionFileClean?: boolean | undefined;
   readonly transcriptFile?: string | undefined;
+  readonly transcriptJsonFile?: string | undefined;
   readonly otelFile?: string | undefined;
   readonly logFile?: string | undefined;
   readonly structuredOutputFile?: string | undefined;
@@ -190,6 +347,7 @@ export function formatAdapterResult(fields: AdapterResultFields): CommandResult 
       "execution-file": fields.executionFile ?? "",
       "execution-file-clean": String(Boolean(fields.executionFileClean)),
       "transcript-file": fields.transcriptFile ?? "",
+      "transcript-json-file": fields.transcriptJsonFile ?? "",
       "otel-file": fields.otelFile ?? "",
       "log-file": fields.logFile ?? "",
       "structured-output-file": fields.structuredOutputFile ?? "",
