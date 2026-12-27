@@ -6,6 +6,7 @@ import {
   type CombinedDiffFile,
   combineDiffNumstat,
   extractMarkdownSectionByHeadings,
+  hasCompleteBugReproSections,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
   parseGitDiffRaw,
@@ -124,8 +125,11 @@ function resolveHasLinkedIssueCriteria(
     return payload.linkedIssueCriteriaCount > 0;
   }
   return (
-    linkedIssues.some((issue) => hasStructuredAcceptanceCriteriaInBody(issue.body)) ||
-    hasStructuredAcceptanceCriteriaInBody(body)
+    linkedIssues.some(
+      (issue) =>
+        hasStructuredAcceptanceCriteriaInBody(issue.body) ||
+        hasCompleteBugReproSections(issue.body),
+    ) || hasStructuredAcceptanceCriteriaInBody(body)
   );
 }
 

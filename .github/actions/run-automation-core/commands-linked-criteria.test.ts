@@ -93,6 +93,47 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
     ]);
     assert.equal(malformed.risk.hasLinkedIssueCriteria, false);
     assert.deepEqual(malformed.context.linked_issues, []);
+
+    const bugReport = [
+      {
+        number: 250,
+        body: [
+          "## Steps to reproduce",
+          "1. Ingest a telemetry ZIP with both JSONL files.",
+          "",
+          "## Expected behavior",
+          "Each unique lane-outcome record is ingested once.",
+          "",
+          "## Actual behavior",
+          "Records are duplicated 2x.",
+        ].join("\n"),
+      },
+    ];
+    const bugLinked = await partition(tmp, "bug-linked", "## Summary\nFix dupes.", bugReport);
+    assert.equal(bugLinked.risk.hasLinkedIssueCriteria, true);
+
+    const incompleteBug = [
+      {
+        number: 252,
+        body: [
+          "## Steps to reproduce",
+          "1. Run CLI.",
+          "",
+          "## Expected behavior",
+          "_No response_",
+          "",
+          "## Actual behavior",
+          "Crashes.",
+        ].join("\n"),
+      },
+    ];
+    const bugIncomplete = await partition(
+      tmp,
+      "bug-incomplete",
+      "## Summary\nPartial.",
+      incompleteBug,
+    );
+    assert.equal(bugIncomplete.risk.hasLinkedIssueCriteria, false);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

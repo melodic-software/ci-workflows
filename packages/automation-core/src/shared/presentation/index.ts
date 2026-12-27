@@ -8,7 +8,9 @@ export {
 } from "./issue-body.ts";
 export {
   ACCEPTANCE_CRITERIA_HEADINGS,
+  BUG_REPRO_HEADING_GROUPS,
   extractMarkdownSectionByHeadings,
+  hasCompleteBugReproSections,
 } from "./markdown-sections.ts";
 export {
   MAX_PR_BRIEFING_LINES,

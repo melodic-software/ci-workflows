@@ -34,6 +34,23 @@ export const ACCEPTANCE_CRITERIA_HEADINGS: readonly string[] = Object.freeze([
   "Done when",
 ]);
 
+export const BUG_REPRO_HEADING_GROUPS: readonly (readonly string[])[] = Object.freeze([
+  ["Steps to reproduce"],
+  ["Expected behavior"],
+  ["Actual behavior"],
+]);
+
+function isNonEmptySectionText(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
+}
+
+export function hasCompleteBugReproSections(markdown: string): boolean {
+  return BUG_REPRO_HEADING_GROUPS.every((headings) =>
+    isNonEmptySectionText(extractMarkdownSectionByHeadings(markdown, headings)),
+  );
+}
+
 function normalizeSectionHeading(heading: string): string {
   return heading.trim().replaceAll(/\s+/gu, " ").toLowerCase();
 }
