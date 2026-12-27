@@ -206,58 +206,76 @@ export const routeOk = (route) =>
 const ROUTE_TAIL = /^(contents|ref|refs|matching-refs|readme|compare|trees)$/;
 const ROUTE_NAME =
   /^(labels|branches|tags|users|orgs|teams|members|collaborators|assignees|environments|secrets|variables|workflows|commits|blobs|statuses|releases)$/;
-export function routeOf(url) {
+const IGNORED_REST_WORDS = new Set(["api", "v3", "graphql"]);
+
+function normalizeGitHubApiPath(url) {
   const text = String(url?.url ?? url ?? "");
   const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/i.exec(text);
   if (host && !/^(api|uploads)\.github\.com$/i.test(host[1]) && !/^\/api\//.test(host[2])) {
-    return "other";
+    return null;
   }
-  const path = text
+  return text
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "")
     .replace(/[?#][\s\S]*$/, "")
     .replace(/^\/+/, "")
     .replace(/^api\/(v3\/)?/, "")
     .replace(/\/+$/, "");
+}
+
+function segmentPlaceholder(seg) {
+  if (/^[0-9]+$/.test(seg)) {
+    return TAG_NUMBER;
+  }
+  return /^[0-9a-f]{7,}$/i.test(seg) ? TAG_SHA : null;
+}
+
+function appendRouteSegment(state, segments, index) {
+  const seg = segments[index];
+  const placeholder = segmentPlaceholder(seg);
+  if (state.name && !state.tail && segments[index - 1] === "workflows" && WORKFLOW_FILE.test(seg)) {
+    state.file = state.out.push(seg) - 1;
+    state.name = false;
+    return index;
+  }
+  if (state.tail || state.name) {
+    state.out.push(placeholder ?? TAG_OTHER);
+    state.name = false;
+    return index;
+  }
+  if (index === 1 && segments[0] === "repos" && segments.length >= 3) {
+    state.out.push(TAG_REPO);
+    return index + 1;
+  }
+  if (placeholder) {
+    state.out.push(placeholder);
+    return index;
+  }
+  if (REST_PATH_WORDS.has(seg) && !IGNORED_REST_WORDS.has(seg)) {
+    state.out.push(seg);
+    state.tail = ROUTE_TAIL.test(seg);
+    state.name = ROUTE_NAME.test(seg);
+    return index;
+  }
+  state.out.push(TAG_OTHER);
+  return index;
+}
+
+export function routeOf(url) {
+  const path = normalizeGitHubApiPath(url);
+  if (path === null || path === "") {
+    return "other";
+  }
   if (path === "graphql") {
     return "graphql";
   }
-  if (path === "") {
-    return "other";
-  }
   const segments = path.split("/");
-  const out = [];
-  let tail = false;
-  let name = false;
-  let file = -1;
+  const state = { out: [], tail: false, name: false, file: -1 };
   for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    const placeholder = /^[0-9]+$/.test(seg)
-      ? TAG_NUMBER
-      : /^[0-9a-f]{7,}$/i.test(seg)
-        ? TAG_SHA
-        : null;
-    if (name && !tail && segments[i - 1] === "workflows" && WORKFLOW_FILE.test(seg)) {
-      file = out.push(seg) - 1;
-      name = false;
-    } else if (tail || name) {
-      out.push(placeholder ?? TAG_OTHER);
-      name = false;
-    } else if (i === 1 && segments[0] === "repos" && segments.length >= 3) {
-      out.push(TAG_REPO);
-      i++;
-    } else if (placeholder) {
-      out.push(placeholder);
-    } else if (REST_PATH_WORDS.has(seg) && seg !== "api" && seg !== "v3" && seg !== "graphql") {
-      out.push(seg);
-      tail = ROUTE_TAIL.test(seg);
-      name = ROUTE_NAME.test(seg);
-    } else {
-      out.push(TAG_OTHER);
-    }
+    i = appendRouteSegment(state, segments, i);
   }
-  if (file >= 0 && out.join("/").length > 80) {
-    out[file] = TAG_OTHER;
+  if (state.file >= 0 && state.out.join("/").length > 80) {
+    state.out[state.file] = TAG_OTHER;
   }
-  const route = out.join("/");
+  const route = state.out.join("/");
   return route.length > 80 ? "other" : route;
 }
