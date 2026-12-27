@@ -6,7 +6,7 @@ import {
   visibleProse,
 } from "#shared/presentation/index.ts";
 
-export interface OpenWorkPullRequestInfo {
+export interface OpenWorkPullRequest {
   readonly number: number;
   readonly headRefName: string;
   readonly body?: string;
@@ -47,7 +47,7 @@ function extractSlotIdFromBranch(headRefName: string): string | undefined {
   return match?.[1]?.toLowerCase();
 }
 
-function isAutonomousWorkPullRequest(pr: OpenWorkPullRequestInfo): boolean {
+function isAutonomousWorkPullRequest(pr: OpenWorkPullRequest): boolean {
   if (isPullRequestFromBot(pr, NON_AUTOMATION_BOT_LOGINS, NON_AUTOMATION_BOT_BRANCH_PREFIXES)) {
     return false;
   }
@@ -90,7 +90,7 @@ function extractWorkItemIdsFromBody(
 }
 
 function extractWorkItemIdsFromPullRequest(
-  pr: OpenWorkPullRequestInfo,
+  pr: OpenWorkPullRequest,
   repository: string | undefined,
 ): readonly WorkItemId[] {
   const ids = new Set<string>();
@@ -120,7 +120,7 @@ function addAll(target: Set<string>, values: readonly string[]): void {
 }
 
 export function classifyOpenPullRequestsForWip(
-  openPrs: readonly OpenWorkPullRequestInfo[],
+  openPrs: readonly OpenWorkPullRequest[],
   repository?: string,
 ): WipClassificationResult {
   const occupiedSlotIds = new Set<string>();

@@ -1,6 +1,7 @@
-import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { ACTIONS, NPM_INSTALL, readComponents } from "./component-status.mjs";
 
@@ -11,12 +12,6 @@ const clean = (text) =>
   String(text)
     .replace(/[\r\n]+/gu, " ")
     .replaceAll("::", ": :");
-
-function writeOutputs(values, outputFile = process.env.GITHUB_OUTPUT) {
-  if (!outputFile) return;
-  const lines = Object.entries(values).map(([key, value]) => `${key}=${clean(value)}`);
-  appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
-}
 
 export async function checkUpstreamStatus({ fetchStatus } = {}) {
   const verdicts = await readComponents({ fetchStatus, components: GATED });
@@ -46,7 +41,7 @@ export async function checkUpstreamStatus({ fetchStatus } = {}) {
 
 async function main() {
   const result = await checkUpstreamStatus();
-  writeOutputs({ degraded: result.degraded, reason: result.reason });
+  writeGithubOutputs({ degraded: clean(result.degraded), reason: clean(result.reason) });
   for (const note of result.notes) {
     process.stdout.write(`::notice::upstream status: ${note}\n`);
   }

@@ -72,7 +72,7 @@ function isoFromEpoch(value: unknown): string | null {
   return isoSeconds(new Date(value < 1e12 ? value * 1000 : value));
 }
 
-function extractLimitInfo(message: Record<string, unknown> | undefined): {
+function extractRateLimitDetails(message: Record<string, unknown> | undefined): {
   readonly status: unknown;
   readonly resetsAt: unknown;
   readonly rateLimitType: unknown;
@@ -94,7 +94,7 @@ function limitStopFromMessages(messages: readonly Record<string, unknown>[]): {
   readonly resetsWindow: string | null;
 } {
   const info = messages
-    .map(extractLimitInfo)
+    .map(extractRateLimitDetails)
     .findLast((event) => event?.status === "rejected" && isoFromEpoch(event.resetsAt) !== null);
   if (info === undefined || info === null) {
     return { resetsAt: null, resetsWindow: null };
@@ -109,7 +109,7 @@ function limitStopFromMessages(messages: readonly Record<string, unknown>[]): {
 function rejectionInForce(messages: readonly Record<string, unknown>[]): boolean {
   const at = messages.findLastIndex((message) => message?.type === "rate_limit_event");
   if (at === -1) return false;
-  const info = extractLimitInfo(messages[at]);
+  const info = extractRateLimitDetails(messages[at]);
   if (info?.status !== "rejected") return false;
   return !messages
     .slice(at + 1)

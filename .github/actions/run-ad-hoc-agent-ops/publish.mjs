@@ -21,7 +21,10 @@ import {
   parseIssueArtifactRef,
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
+import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
+
+const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 function findFirstJsonFile(dirOrFile) {
   if (!dirOrFile || !existsSync(dirOrFile)) return "";
@@ -101,19 +104,12 @@ function resolveRelatedIssueRef(env) {
   return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
-function githubHeaders(token) {
-  return {
-    accept: "application/vnd.github+json",
-    authorization: `Bearer ${token}`,
-    "content-type": "application/json",
-    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-  };
-}
-
 async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl = fetch }) {
   const headQuery = encodeURIComponent(`${owner}:${headBranch}`);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&head=${headQuery}&per_page=1`;
-  const response = await fetchImpl(url, { headers: githubHeaders(token) });
+  const response = await fetchImpl(url, {
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+  });
   if (!response.ok) return null;
   const pulls = await response.json();
   if (!Array.isArray(pulls) || pulls.length === 0) return null;
@@ -141,7 +137,7 @@ async function markPullRequestReadyForReview({
   const url = `${apiUrl.replace(/\/$/u, "")}/graphql`;
   const response = await fetchImpl(url, {
     method: "POST",
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
     body: JSON.stringify({
       query: MARK_READY_FOR_REVIEW_MUTATION,
       variables: { pullRequestId: nodeId },
@@ -177,7 +173,7 @@ async function closePullRequestFailClosed({
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(String(prNumber))}`;
   const response = await fetchImpl(url, {
     method: "PATCH",
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
     body: JSON.stringify({ state: "closed" }),
   });
   if (!response.ok) {
@@ -279,7 +275,7 @@ async function applyPullRequestLabels({
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(String(prNumber))}/labels`;
   const response = await fetchImpl(url, {
     method: "POST",
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
     body: JSON.stringify({ labels }),
   });
   if (!response.ok) {
@@ -331,7 +327,7 @@ export async function ensureDraftPullRequest({
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   const response = await fetchImpl(url, {
     method: "POST",
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
     body: JSON.stringify({
       title,
       body,

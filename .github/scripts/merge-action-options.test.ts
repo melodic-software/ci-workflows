@@ -616,12 +616,12 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   const checkSchema = runAction(
     "check-jsonschema/run.sh",
     { VERSION: "0.40.0" },
-    { files: "nonexistent-wave2d2.json", "builtin-schema": "vendor.dependabot" },
+    { files: "nonexistent-options.json", "builtin-schema": "vendor.dependabot" },
   );
   assert.equal(checkSchema.status, 1);
   assert.match(
     checkSchema.stdout,
-    /files expanded to no existing paths: nonexistent-wave2d2\.json/u,
+    /files expanded to no existing paths: nonexistent-options\.json/u,
   );
 
   const shimDir = path.join(dir, "shims");

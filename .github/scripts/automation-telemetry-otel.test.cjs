@@ -5,13 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { now, repoContext, silentCore } = require("./automation-wave1b-fixtures.cjs");
+const { now, repoContext, silentCore } = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
 test("telemetry:collect-runs excludes skipped unblock runs from rework and enriches AI runs via per-run OTel artifacts", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-otel-enrich-");
+  const tmpDir = makeTemporaryDirectory("telemetry-otel-enrich-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
 
   const lifecycleEventA = JSON.stringify({
@@ -250,7 +250,7 @@ test("telemetry:collect-runs excludes skipped unblock runs from rework and enric
 
 test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run without truncating and counts expired runs", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-otel-partitioned-");
+  const tmpDir = makeTemporaryDirectory("telemetry-otel-partitioned-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   const legZip = zipOf(
     "lifecycle-event.v1.jsonl",
@@ -354,7 +354,7 @@ test("telemetry:collect-runs sums >20 OTel artifacts for a partitioned run witho
 
 test("telemetry:collect-runs skips paginated >100-artifact runs and listing errors cleanly without partial totals", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-otel-capped-");
+  const tmpDir = makeTemporaryDirectory("telemetry-otel-capped-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   const legZip = zipOf(
     "lifecycle-event.v1.jsonl",
@@ -472,7 +472,7 @@ test("telemetry:collect-runs skips paginated >100-artifact runs and listing erro
 
 test("telemetry:collect-runs rejects partial expired, oversized, and corrupt OTel archives as partialOrFailedRuns", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("wave1b-otel-partial-");
+  const tmpDir = makeTemporaryDirectory("telemetry-otel-partial-");
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   const legZip = zipOf(
     "lifecycle-event.v1.jsonl",

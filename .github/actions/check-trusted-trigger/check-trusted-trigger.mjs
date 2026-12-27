@@ -3,12 +3,14 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { writeGithubOutputs } from "#automation-core/runtime";
+
 import {
   loadOptionsOverlay,
   mergeActionOptions,
   stringifyOptionValue,
 } from "../../scripts/merge-action-options.mts";
-import { evaluateActors, isListed, parseDeniedIds, stopped, writeOutputs } from "./actor-gate.mjs";
+import { evaluateActors, isListed, parseDeniedIds, stopped } from "./actor-gate.mjs";
 import { createGitHub, isFault } from "./github-client.mjs";
 import { printLine } from "./print-line.mjs";
 import {
@@ -25,7 +27,7 @@ import {
 } from "./pull-checks.mjs";
 import { loadTrustedList, trustedListPath } from "./trusted-actors.mjs";
 
-export { loadTrustedList, parseDeniedIds, REPOSITORY, Stop, writeOutputs };
+export { loadTrustedList, parseDeniedIds, REPOSITORY, Stop };
 
 const ENV_ID = /^[1-9][0-9]{0,14}$/;
 export const FAULT_REASON = "read-fault";
@@ -450,7 +452,10 @@ export async function main({
     traceparent: (env.VERIFY_TRIGGER_TRACEPARENT ?? "").trim(),
   };
   try {
-    writeOutputs(outputs, env.GITHUB_OUTPUT);
+    writeGithubOutputs(outputs, env.GITHUB_OUTPUT, {
+      alwaysHeredoc: true,
+      requireOutputPath: true,
+    });
   } catch {
     printLine("check-trusted-trigger: could not write outputs; the lane stays stopped");
   }

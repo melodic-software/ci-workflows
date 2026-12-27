@@ -2,36 +2,36 @@
 
 const path = require("node:path");
 
-const { loadStandardsEngine, loadStandardsEngineFromRoot } = require("./load-standards-engine.cjs");
+const { loadStandardsModule, loadStandardsModuleFromRoot } = require("./load-standards-module.cjs");
 
-const STANDARDS_ENGINES_ROOT = path.join(__dirname, "standards-engines");
-const ACTIONS_LOCK_ENGINE_REL_PATH = path.join(
+const STANDARDS_MODULES_ROOT = path.join(__dirname, "standards-engines");
+const ACTIONS_LOCK_MODULE_REL_PATH = path.join(
   "components",
   "actions-lock",
   "verify-actions-lock.mjs",
 );
 const ACTIONS_LOCK_SYNCED_REL_PATH = path.join("actions-lock", "verify-actions-lock.mjs");
 
-const loadedSynced = loadStandardsEngineFromRoot(
-  STANDARDS_ENGINES_ROOT,
+const loadedSynced = loadStandardsModuleFromRoot(
+  STANDARDS_MODULES_ROOT,
   ACTIONS_LOCK_SYNCED_REL_PATH,
 );
 if (loadedSynced === null) {
   throw new Error(
-    `Unable to load verify-actions-lock engine from ${path.join(STANDARDS_ENGINES_ROOT, ACTIONS_LOCK_SYNCED_REL_PATH)}`,
+    `Unable to load verify-actions-lock module from ${path.join(STANDARDS_MODULES_ROOT, ACTIONS_LOCK_SYNCED_REL_PATH)}`,
   );
 }
-const syncedEngine = loadedSynced.engine;
+const syncedModule = loadedSynced.module;
 
 function verifyActionsLock(options) {
   const { standardsRoot = "", ...localOptions } = options;
-  const delegated = loadStandardsEngineFromRoot(standardsRoot, ACTIONS_LOCK_ENGINE_REL_PATH);
-  return (delegated?.engine ?? syncedEngine).verifyActionsLock(localOptions);
+  const delegated = loadStandardsModuleFromRoot(standardsRoot, ACTIONS_LOCK_MODULE_REL_PATH);
+  return (delegated?.module ?? syncedModule).verifyActionsLock(localOptions);
 }
 
 function main(argv = process.argv.slice(2), env = process.env) {
-  const delegated = loadStandardsEngine(env, ACTIONS_LOCK_ENGINE_REL_PATH);
-  return (delegated?.engine ?? syncedEngine).main(argv, env);
+  const delegated = loadStandardsModule(env, ACTIONS_LOCK_MODULE_REL_PATH);
+  return (delegated?.module ?? syncedModule).main(argv, env);
 }
 
 if (require.main === module) {
@@ -39,16 +39,16 @@ if (require.main === module) {
 }
 
 module.exports = Object.freeze({
-  DEFAULT_LOCKFILE_PATH: syncedEngine.DEFAULT_LOCKFILE_PATH,
-  LOCKFILE_VERSION: syncedEngine.LOCKFILE_VERSION,
-  SHA_REF: syncedEngine.SHA_REF,
-  collectExternalActions: syncedEngine.collectExternalActions,
-  flattenSteps: syncedEngine.flattenSteps,
-  formatErrorAnnotation: syncedEngine.formatErrorAnnotation,
-  listEligibleWorkflows: syncedEngine.listEligibleWorkflows,
-  listWorkflowFiles: syncedEngine.listWorkflowFiles,
+  DEFAULT_LOCKFILE_PATH: syncedModule.DEFAULT_LOCKFILE_PATH,
+  LOCKFILE_VERSION: syncedModule.LOCKFILE_VERSION,
+  SHA_REF: syncedModule.SHA_REF,
+  collectExternalActions: syncedModule.collectExternalActions,
+  flattenSteps: syncedModule.flattenSteps,
+  formatErrorAnnotation: syncedModule.formatErrorAnnotation,
+  listEligibleWorkflows: syncedModule.listEligibleWorkflows,
+  listWorkflowFiles: syncedModule.listWorkflowFiles,
   main,
-  normalizeActionKey: syncedEngine.normalizeActionKey,
-  parseCliOptions: syncedEngine.parseCliOptions,
+  normalizeActionKey: syncedModule.normalizeActionKey,
+  parseCliOptions: syncedModule.parseCliOptions,
   verifyActionsLock,
 });

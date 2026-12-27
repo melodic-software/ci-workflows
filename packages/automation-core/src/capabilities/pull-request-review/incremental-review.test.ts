@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildCanonicalReviewWorkflowRef,
   buildReviewStateArtifactName,
-  CANONICAL_REVIEW_WORKFLOW_REF,
   evaluateSecurityCarryForward,
   formatCarriedForwardProvenance,
+  isPriorReviewRunCandidate,
   planIncrementalCodeReview,
   REVIEW_CALLER_PATH,
+  REVIEW_WORKFLOW_PATH,
   type ReviewStatePayload,
   reducePrPipelineVerdicts,
   validatePriorReviewState,
@@ -81,13 +83,16 @@ function makeState(overrides: Partial<ReviewStatePayload> = {}): ReviewStatePayl
   };
 }
 
-test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run app, and artifact", () => {
-  const repo = "melodic-software/claude-code-plugins";
+test("verifyPriorReviewRun authenticates passing runs against injected workflowsRepository for synthetic orgs and self-repo", () => {
+  const workflowsRepo = "acme/ci-workflows";
+  const canonicalRef = buildCanonicalReviewWorkflowRef(workflowsRepo);
+  const repo = "acme/demo-service";
   const artifactName = buildReviewStateArtifactName(42, 9001, 1);
   const validParams = {
     repository: repo,
     prNumber: 42,
     baseRef: "main",
+    workflowsRepository: workflowsRepo,
     run: {
       id: 9001,
       run_attempt: 1,
@@ -99,7 +104,7 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
       repository: { full_name: repo },
       head_repository: { full_name: repo },
       pull_requests: [{ number: 42 }],
-      referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+      referenced_workflows: [{ path: canonicalRef }],
     },
     checkRuns: [
       {
@@ -117,15 +122,50 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
   assert.equal(ok.valid, true);
   assert.equal(ok.artifactName, artifactName);
   assert.equal(ok.artifactId, 555);
+  assert.equal(
+    isPriorReviewRunCandidate(validParams.run, repo, 42, "main", {
+      workflowsRepository: workflowsRepo,
+    }),
+    true,
+  );
+
+  assert.equal(
+    verifyPriorReviewRun({ ...validParams, workflowsRepository: undefined }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({ ...validParams, workflowsRepository: "other-org/ci-workflows" }).valid,
+    false,
+  );
 
   const verifyWithRef = (path: string) =>
     verifyPriorReviewRun({
       ...validParams,
       run: { ...validParams.run, referenced_workflows: [{ path }] },
     });
-  const reviewWorkflow = "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml";
+  const reviewWorkflow = `${workflowsRepo}/${REVIEW_WORKFLOW_PATH}`;
   assert.equal(verifyWithRef(`${reviewWorkflow}@refs/heads/main`).valid, true);
   assert.equal(verifyWithRef(`${reviewWorkflow}@refs/tags/v1`).valid, false);
+  assert.equal(verifyWithRef(`${REVIEW_WORKFLOW_PATH}@main`).valid, false);
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      repository: workflowsRepo,
+      run: {
+        ...validParams.run,
+        repository: { full_name: workflowsRepo },
+        head_repository: { full_name: workflowsRepo },
+        referenced_workflows: [{ path: `${REVIEW_WORKFLOW_PATH}@main` }],
+      },
+      checkRuns: [
+        {
+          ...validParams.checkRuns[0],
+          details_url: `https://github.com/${workflowsRepo}/actions/runs/9001/job/123`,
+        },
+      ],
+    }).valid,
+    true,
+  );
 
   assert.equal(
     verifyPriorReviewRun({

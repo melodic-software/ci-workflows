@@ -57,6 +57,7 @@ export interface AdHocPrepareInput {
   readonly contextRepos?: string | readonly string[] | undefined;
   readonly prefetchUrls?: string | readonly string[] | undefined;
   readonly allowedPrefetchHosts?: string | readonly string[] | undefined;
+  readonly allowedRawOwners?: readonly string[] | undefined;
   readonly baseBranch?: string | undefined;
   readonly headSha: string;
   readonly repository: string;
@@ -273,7 +274,10 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
   const excludeParsed = parseExcludePaths(input.excludePaths);
   const refParsed = parseIssueArtifactRef(input.issueArtifactRef, input.repository);
   const contextReposParsed = parseContextRepos(input.contextRepos, input.repository);
-  const prefetchUrlsParsed = parsePrefetchUrls(input.prefetchUrls, input.allowedPrefetchHosts);
+  const prefetchUrlsParsed = parsePrefetchUrls(input.prefetchUrls, input.allowedPrefetchHosts, {
+    currentRepository: input.repository,
+    allowedRawOwners: input.allowedRawOwners,
+  });
   const instructions = sanitizeTaskInstructions(input.taskInstructions);
   const errors = collectPrepareValidationErrors({
     eventName: input.eventName,

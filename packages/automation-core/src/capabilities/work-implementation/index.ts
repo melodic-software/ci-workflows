@@ -1,6 +1,6 @@
 export {
   classifyOpenPullRequestsForWip,
-  type OpenWorkPullRequestInfo,
+  type OpenWorkPullRequest,
   type WipClassificationResult,
 } from "./open-pr-classifier.ts";
 export {

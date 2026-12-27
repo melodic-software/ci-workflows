@@ -736,7 +736,10 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
   assert.deepEqual(fetchedCalls, [
     {
       url: "https://threejs.org/docs/index.html",
-      options: { allowedPrefetchHosts: '["threejs.org"]' },
+      options: {
+        allowedPrefetchHosts: '["threejs.org"]',
+        repository: "melodic-software/games",
+      },
     },
   ]);
   const manifest = JSON.parse(fs.readFileSync(path.join(contextDir, "MANIFEST.json"), "utf8"));

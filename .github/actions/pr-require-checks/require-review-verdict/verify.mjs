@@ -1,19 +1,12 @@
-import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { createGhClient } from "../../_review-verdict/gh-client.mjs";
 import { parseOptions, verifyReviewVerdict } from "../../_review-verdict/verify-verdict.mjs";
 
 export * from "../../_review-verdict/verify-verdict.mjs";
-
-function writeOutputs(result, outputPath) {
-  if (!outputPath) return;
-  appendFileSync(
-    outputPath,
-    `verdict=${result.verdict}\nprovenance=${result.provenance}\nrun-url=${result.runUrl}\n`,
-  );
-}
 
 export function main(env = process.env, gh = createGhClient()) {
   try {
@@ -25,7 +18,14 @@ export function main(env = process.env, gh = createGhClient()) {
       headSha: env.HEAD_SHA ?? "",
       options,
     });
-    writeOutputs(result, env.GITHUB_OUTPUT ?? "");
+    writeGithubOutputs(
+      {
+        verdict: result.verdict,
+        provenance: result.provenance,
+        "run-url": result.runUrl,
+      },
+      env.GITHUB_OUTPUT ?? "",
+    );
     process.stdout.write(
       result.notice
         ? `::notice::${result.notice}\n`

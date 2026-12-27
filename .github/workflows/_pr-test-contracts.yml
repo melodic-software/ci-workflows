@@ -170,11 +170,11 @@ jobs:
               GH_TOKEN: ${{ github.token }}
               SKIP_REPOSITORY: ${{ github.repository }}
             run: bash .github/actions/zizmor/fleet-check.sh
-          - name: Test standards engine delegation against real standards
+          - name: Test standards module delegation against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-            run: node --test .github/scripts/load-standards-engine.test.cjs
+            run: node --test .github/scripts/load-standards-module.test.cjs
           - name: Test language coverage against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:

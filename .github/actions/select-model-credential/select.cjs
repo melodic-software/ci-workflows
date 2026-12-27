@@ -1,6 +1,6 @@
 "use strict";
 
-const fs = require("node:fs");
+const { writeGithubOutputs } = require("#automation-core/runtime");
 const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
 const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
@@ -110,16 +110,6 @@ async function readCredit(env, lines, fetchImpl, now) {
   }
 }
 
-function writeOutputs(env, outputs) {
-  if (!env.GITHUB_OUTPUT) return;
-  fs.appendFileSync(
-    env.GITHUB_OUTPUT,
-    Object.entries(outputs)
-      .map(([key, value]) => `${key}=${value}\n`)
-      .join(""),
-  );
-}
-
 const SELECT_OPTION_SPECS = [
   { key: "leg", envVar: "INPUT_LEG", defaultValue: "" },
   { key: "role", envVar: "INPUT_ROLE", defaultValue: "" },
@@ -199,7 +189,7 @@ async function main(rawEnv = process.env, fetchImpl = globalThis.fetch, now = ()
   } else {
     throw new Error(`leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`);
   }
-  writeOutputs(env, outputs);
+  writeGithubOutputs(outputs, env.GITHUB_OUTPUT);
   return { outputs, lines };
 }
 

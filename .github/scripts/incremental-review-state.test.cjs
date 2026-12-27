@@ -80,8 +80,11 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     ".github/scripts/automation-pr-review-state.mjs",
   );
   const { executeCommandAsync } = await loadEsm(".github/actions/run-automation-core/cli.ts");
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const tmp = makeTemporaryDirectory("inc-review-e2e-");
   const repoDir = path.join(tmp, "repo");
@@ -768,8 +771,11 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const tmp = makeTemporaryDirectory("inc-review-lookup-");
   const repoDir = path.join(tmp, "repo");

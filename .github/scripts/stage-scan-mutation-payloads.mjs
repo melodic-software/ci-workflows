@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export function runWave1cPayloadAction(kind, env) {
+export function runScanMutationPayloadAction(kind, env) {
   const runnerTemp = env.RUNNER_TEMP || process.cwd();
   const runSuffix = `${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}`;
   const workflowRunUrl =

@@ -154,12 +154,36 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   );
 });
 
+test("resolveWorkflowsRepository ignores GITHUB_ACTION_REPOSITORY=actions/github-script and validates WORKFLOWS_REPOSITORY", async () => {
+  const { DEFAULT_WORKFLOWS_REPOSITORY, resolveWorkflowsRepository } = await loadEsm(
+    ".github/scripts/automation-pr-review-caller.mjs",
+  );
+  assert.equal(
+    resolveWorkflowsRepository({ GITHUB_ACTION_REPOSITORY: "actions/github-script" }),
+    DEFAULT_WORKFLOWS_REPOSITORY,
+  );
+  assert.equal(
+    resolveWorkflowsRepository({
+      GITHUB_ACTION_REPOSITORY: "actions/github-script",
+      WORKFLOWS_REPOSITORY: "acme/ci-workflows",
+    }),
+    "acme/ci-workflows",
+  );
+  assert.throws(
+    () => resolveWorkflowsRepository({ WORKFLOWS_REPOSITORY: "not a repo slug" }),
+    /owner\/repo/u,
+  );
+});
+
 test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch history even when artifact names main", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",
@@ -453,8 +477,11 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
   const { hasReviewWorkflowOfBase, resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { CANONICAL_REVIEW_WORKFLOW_REF, REVIEW_CALLER_PATH } = await loadEsm(
+  const { buildCanonicalReviewWorkflowRef, REVIEW_CALLER_PATH } = await loadEsm(
     "packages/automation-core/src/index.ts",
+  );
+  const CANONICAL_REVIEW_WORKFLOW_REF = buildCanonicalReviewWorkflowRef(
+    "melodic-software/ci-workflows",
   );
   const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",

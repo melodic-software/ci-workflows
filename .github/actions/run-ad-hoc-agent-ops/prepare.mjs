@@ -16,24 +16,18 @@ import {
   prefetchFilenameForUrl,
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
+import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
+const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 function splitRepo(repository) {
   const [owner = "", repo = ""] = String(repository || "").split("/");
   return { owner, repo };
-}
-
-function githubHeaders(token) {
-  return {
-    accept: "application/vnd.github+json",
-    authorization: `Bearer ${token}`,
-    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-  };
 }
 
 function isSameRepoMatchingPr(pr, repository, prefix) {
@@ -60,7 +54,7 @@ export async function countOpenCapabilityPrs({
   let count = 0;
   for (let page = 1; page <= MAX_PR_PAGES; page += 1) {
     const response = await fetchImpl(`${base}?state=open&per_page=100&page=${page}`, {
-      headers: githubHeaders(token),
+      headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     });
     if (!response.ok) {
       throw new Error(`Failed to list open PRs for cap check (HTTP ${response.status})`);
@@ -89,7 +83,9 @@ async function resolveBranchHeadSha({
   if (!owner || !repo) return fallbackSha;
   const refPath = baseBranch.split("/").map(encodeURIComponent).join("/");
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/ref/heads/${refPath}`;
-  const response = await fetchImpl(url, { headers: githubHeaders(token) });
+  const response = await fetchImpl(url, {
+    headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
+  });
   if (!response.ok) {
     throw new Error(`Failed to resolve base-branch "${baseBranch}" (HTTP ${response.status})`);
   }
@@ -299,6 +295,7 @@ async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUr
       const url = decision.context.prefetch_urls[i];
       const rawText = await fetchUrl(url, {
         allowedPrefetchHosts: params.allowedPrefetchHosts,
+        repository: params.repository,
       });
       const doc = formatUntrustedPrefetchedDocument(url, rawText);
       const fileName = prefetchFilenameForUrl(url, i);

@@ -3,7 +3,13 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const { DEPENDABOT_ID, WEB_FLOW_ID, gateFailure, parseCommitMetadata } = require("./gate.cjs");
+const {
+  DEPENDABOT_ID,
+  WEB_FLOW_ID,
+  gateFailure,
+  parseCommitMetadata,
+  readAiVerdicts,
+} = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
 const metadata = (type, ...updates) => `
@@ -69,6 +75,7 @@ const gate = (body, review) =>
       packageAutoMerge: "true",
       reviewOnly: "[]",
       ...(review && { trustTiers: REVIEW_TIERS }),
+      ...(review?.verdictAuthors !== undefined && { verdictAuthors: review.verdictAuthors }),
     },
   });
 
@@ -126,4 +133,45 @@ test("a proven review needs no comment, and a verdict that is not clean stops it
   }
   const comments = [comment("someone", FAILED)];
   assert.equal(await gate(GROUP_BODY, { comments, proof: "" }), "");
+});
+
+test("boundary-injected verdictAuthors scopes AI verdict comments to a synthetic org bot", async () => {
+  const syntheticAuthors = '["acme-lanes[bot]"]';
+  assert.equal(
+    readAiVerdicts([comment("acme-lanes[bot]", VERDICT)], HEAD, syntheticAuthors).length,
+    1,
+  );
+  assert.equal(
+    readAiVerdicts([comment("melodic-automation-lanes[bot]", VERDICT)], HEAD, syntheticAuthors)
+      .length,
+    0,
+  );
+  assert.match(
+    await gate(GROUP_BODY, {
+      comments: [comment("acme-lanes[bot]", FAILED)],
+      proof: "",
+      verdictAuthors: syntheticAuthors,
+    }),
+    /comment .* is not clean$/u,
+  );
+  assert.equal(
+    await gate(GROUP_BODY, {
+      comments: [comment("melodic-automation-lanes[bot]", FAILED)],
+      proof: "",
+      verdictAuthors: syntheticAuthors,
+    }),
+    "",
+  );
+  assert.match(
+    await gate(GROUP_BODY, {
+      comments: [comment("acme-lanes[bot]", VERDICT)],
+      proof: "",
+      verdictAuthors: '["acme-lanes[bot]"',
+    }),
+    /verdict-authors input is not a JSON array of strings/u,
+  );
+  assert.throws(
+    () => readAiVerdicts([comment("acme-lanes[bot]", VERDICT)], HEAD, '["acme-lanes[bot]"'),
+    /verdict-authors input is not a JSON array of strings/u,
+  );
 });

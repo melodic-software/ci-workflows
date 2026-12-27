@@ -5,6 +5,9 @@ import {
   MAX_PREFETCH_BYTES,
   parseAllowedPrefetchHosts,
 } from "#automation-core/capabilities/ad-hoc";
+import { buildGithubApiHeaders } from "#automation-core/code-hosting";
+
+const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 const PREFETCH_REQUEST_HEADERS = Object.freeze({
   accept: "text/plain, text/markdown, text/html;q=0.8",
@@ -50,15 +53,6 @@ function splitRepo(repository) {
   return { owner, repo };
 }
 
-function githubHeaders(token) {
-  const headers = {
-    accept: "application/vnd.github+json",
-    "user-agent": "melodic-ci-workflows-ad-hoc-agent",
-  };
-  if (token) headers.authorization = `Bearer ${token}`;
-  return headers;
-}
-
 async function readBoundedResponseText(response, maxBytes) {
   if (!response.body) {
     return (await response.text()).slice(0, maxBytes);
@@ -83,13 +77,17 @@ async function readBoundedResponseText(response, maxBytes) {
 
 export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch, options = {}) {
   const extraHosts = resolveExtraAllowedHostSet(options?.allowedPrefetchHosts);
+  const rawOwnerOptions = {
+    currentRepository: options?.repository,
+    allowedRawOwners: options?.allowedRawOwners,
+  };
   let initialTarget;
   try {
     initialTarget = new URL(url);
   } catch {
     throw new Error(`Prefetch URL "${url}" is not a valid URL`);
   }
-  if (!isAllowlistedPrefetchUrl(initialTarget, extraHosts)) {
+  if (!isAllowlistedPrefetchUrl(initialTarget, extraHosts, rawOwnerOptions)) {
     throw new Error(
       `Prefetch URL "${url}" targets disallowed host "${initialTarget.hostname}${initialTarget.pathname}"`,
     );
@@ -105,7 +103,7 @@ export async function fetchAllowlistedDocUrl(url, fetchImpl = fetch, options = {
       throw new Error(`Prefetch URL "${url}" redirected without a Location header`);
     }
     const target = new URL(location, url);
-    if (!isAllowlistedPrefetchUrl(target, extraHosts)) {
+    if (!isAllowlistedPrefetchUrl(target, extraHosts, rawOwnerOptions)) {
       throw new Error(
         `Prefetch URL "${url}" redirected to disallowed target "${target.hostname}${target.pathname}"`,
       );
@@ -151,7 +149,7 @@ async function fetchSingleContextRepoId({ apiUrl, token, slug, callerVisibility,
   const { owner, repo } = splitRepo(slug);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const response = await fetchImpl(url, {
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {

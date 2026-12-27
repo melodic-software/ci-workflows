@@ -130,7 +130,7 @@ test("Draft-07 capability schemas compile cleanly with Ajv and validate structur
 });
 
 test("scan-architecture commands ingest optional telemetry hotspots, strip/seal security disclosures into X25519 envelope, and dedupe Tier 2 proposals", async () => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-arch-e2e-"));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "arch-scan-e2e-"));
   try {
     writeFileSync(
       path.join(tmpDir, "automation.json"),
@@ -292,7 +292,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
 });
 
 test("mutation-testing commands run consumer suite, enforce per-partition git diff --quiet HEAD, verify SHA-256 chain, and reject tampering", async () => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-e2e-"));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-e2e-"));
   try {
     mkdirSync(path.join(tmpDir, "src"), { recursive: true });
     writeFileSync(
@@ -514,7 +514,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
 });
 
 test("build-mutation-partitions seals only budget-retained mutants so capped runs verify cleanly end-to-end", async () => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-budget-"));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-budget-"));
   try {
     writeFileSync(
       path.join(tmpDir, "automation.json"),
@@ -634,7 +634,7 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
 });
 
 test("execute-mutation-partition surfaces redacted stdout and stderr when setupCommand fails", async () => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-setup-err-"));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-setup-err-"));
   try {
     writeFileSync(path.join(tmpDir, "README.md"), "hello\n");
     const { commitAll } = createRepo(tmpDir);
@@ -680,7 +680,7 @@ test("execute-mutation-partition surfaces redacted stdout and stderr when setupC
 });
 
 test("mutation planning keeps changed files whose diff is large or whose name is not ASCII", async (t) => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-diff-"));
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-diff-"));
   t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
   const { commitAll } = createRepo(tmpDir, ".empty-gitconfig");
   mkdirSync(path.join(tmpDir, "src"));

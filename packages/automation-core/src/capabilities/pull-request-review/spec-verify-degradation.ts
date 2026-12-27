@@ -4,11 +4,11 @@ import {
   resolveStageDegradation,
 } from "./degradation.ts";
 import { assertSoundSpecVerifyArtifact } from "./soundness-guards.ts";
-import type { DegradationContextInput, SpecArtifactData } from "./verdict-types.ts";
+import type { DegradationContextInput, SpecArtifactPayload } from "./verdict-types.ts";
 
 function reduceCompletedSpecArtifact(
   headSha: string,
-  specArtifactData: SpecArtifactData,
+  specArtifactData: SpecArtifactPayload,
   failureReasons: string[],
 ) {
   const criteria = Array.isArray(specArtifactData.criteria_checked)
@@ -37,7 +37,7 @@ export function reduceSpecVerifyStage(params: {
   readonly specSkip: boolean;
   readonly runSpecVerify: boolean;
   readonly specResult: string;
-  readonly specArtifactData: SpecArtifactData | null;
+  readonly specArtifactData: SpecArtifactPayload | null;
   readonly isSameRepo: boolean;
   readonly degradation?: DegradationContextInput | undefined;
   readonly failureReasons: string[];

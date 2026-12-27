@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -8,6 +7,7 @@ import {
   DEFAULT_AI_REVIEW_STATUS_CONTEXT,
   publishAiReviewStatus,
 } from "#automation-core/capabilities/ai-review-status";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { createGitHubCommitStatusPublisher } from "./github-publisher.mjs";
 
@@ -35,21 +35,6 @@ function loadRawPayload(env) {
     return parseJsonObject(fs.readFileSync(payloadFile, "utf8"), "payload-file");
   }
   return parseJsonObject(env.INPUT_PAYLOAD_JSON ?? "{}", "payload-json");
-}
-
-function writeOutputsFile(outputPath, outputs) {
-  if (!outputPath) return;
-  const lines = [];
-  for (const [key, value] of Object.entries(outputs)) {
-    const str = String(value ?? "");
-    const delimiter = `EOF_AI_REVIEW_STATUS_${crypto.randomUUID().replace(/-/gu, "")}`;
-    if (str.includes("\n") || str.includes("\r")) {
-      lines.push(`${key}<<${delimiter}`, str, delimiter);
-    } else {
-      lines.push(`${key}=${str}`);
-    }
-  }
-  fs.appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
 }
 
 const VALID_POLICY_TIERS = new Set(["allow", "allow-with-digest", "hold-critical"]);
@@ -237,7 +222,7 @@ export async function runPublishAiReviewStatus({
     "decision-json": JSON.stringify(decision),
   };
 
-  writeOutputsFile(env.GITHUB_OUTPUT, outputs);
+  writeGithubOutputs(outputs, env.GITHUB_OUTPUT);
   return { ...result, outputs };
 }
 

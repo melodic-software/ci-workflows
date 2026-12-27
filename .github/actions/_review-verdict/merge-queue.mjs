@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 
-const MERGE_GROUP_REF_RE = /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-([0-9]+)-[0-9a-f]{40}$/u;
+import { isPlainObject } from "#automation-core/types";
 
-export function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+export { isPlainObject };
+
+const MERGE_GROUP_REF_RE = /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-([0-9]+)-[0-9a-f]{40}$/u;
 
 export function isPositiveInt(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0;

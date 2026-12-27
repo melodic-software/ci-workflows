@@ -253,13 +253,13 @@ export function buildPrEvaluationContext(
     extraBlockingReasons.push("Pull request originates from a fork repository");
     hasStructuralBlock = true;
   }
-  const labelInfo = extractLabels(prRec, payload);
-  if (labelInfo.truncated) {
+  const labelSummary = extractLabels(prRec, payload);
+  if (labelSummary.truncated) {
     extraBlockingReasons.push("Pull request labels response was truncated");
     hasStructuralBlock = true;
   }
-  const threadInfo = extractThreads(prRec, payload);
-  if (threadInfo.truncated) {
+  const threadSummary = extractThreads(prRec, payload);
+  if (threadSummary.truncated) {
     extraBlockingReasons.push("Pull request reviewThreads response was truncated");
     hasStructuralBlock = true;
   }
@@ -279,11 +279,11 @@ export function buildPrEvaluationContext(
       mergeable: deriveMergeable(prRec.mergeable ?? payload.mergeable, mergeStateStatus),
       reviewDecision: toReviewDecision(prRec.reviewDecision ?? payload.reviewDecision),
       checks: extractCheckRuns(prRec, payload),
-      unresolvedThreads: threadInfo.unresolvedThreads,
+      unresolvedThreads: threadSummary.unresolvedThreads,
       hadPreviousPassingCi: Boolean(prRec.hadPreviousPassingCi ?? payload.hadPreviousPassingCi),
       ownerGatePending: Boolean(prRec.ownerGatePending ?? payload.ownerGatePending),
     },
-    labels: labelInfo.labels,
+    labels: labelSummary.labels,
     pullRequestId: String(prRec.nodeId ?? prRec.id ?? payload.pullRequestId ?? "").trim(),
     normalizedHeadSha,
     mergeStateStatus,

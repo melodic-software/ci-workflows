@@ -1,7 +1,7 @@
 import {
   type ActiveWipWorkEntry,
   asWorkItemId,
-  type OpenWorkPullRequestInfo,
+  type OpenWorkPullRequest,
   type WipCandidateWorkItem,
   type WorkItemId,
 } from "#automation-core";
@@ -71,9 +71,9 @@ export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkI
   return list;
 }
 
-export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequestInfo[] {
+export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest[] {
   if (!Array.isArray(raw)) return [];
-  const list: OpenWorkPullRequestInfo[] = [];
+  const list: OpenWorkPullRequest[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;

@@ -4,6 +4,8 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting");
+
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = require("./constants.cjs");
 
 const WEB_FLOW_ID = 19864447;
@@ -21,7 +23,7 @@ const PACKAGE_ECOSYSTEMS = new Set([
 ]);
 const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 const LANE_AUTHOR = "github-actions[bot]";
-const VERDICT_AUTHORS = new Set([LANE_AUTHOR, "melodic-automation-lanes[bot]"]);
+const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
 const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
@@ -300,10 +302,52 @@ function isCleanVerdictMeta(meta) {
   return true;
 }
 
-function readAiVerdicts(comments, headSha) {
+function parseVerdictAuthorsString(raw) {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { list: [] };
+  if (!trimmed.startsWith("[")) return { list: trimmed.split(/[\s,]+/u) };
+  const parsed = parseJson(trimmed);
+  if (!isStringList(parsed)) {
+    return { failure: "the verdict-authors input is not a JSON array of strings" };
+  }
+  return { list: parsed };
+}
+
+function parseVerdictAuthorsInput(configured) {
+  if (configured === undefined || configured === null) {
+    return { authors: DEFAULT_VERDICT_AUTHORS };
+  }
+  let list;
+  if (configured instanceof Set || Array.isArray(configured)) {
+    list = [...configured];
+    if (!isStringList(list)) {
+      return { failure: "the verdict-authors input must contain only strings" };
+    }
+  } else if (typeof configured === "string") {
+    const parsed = parseVerdictAuthorsString(configured);
+    if (parsed.failure) return parsed;
+    list = parsed.list;
+  } else {
+    return { failure: "the verdict-authors input must be a string or array of strings" };
+  }
+  const normalized = list.map((entry) => entry.trim()).filter(Boolean);
+  return {
+    authors:
+      normalized.length === 0 ? DEFAULT_VERDICT_AUTHORS : new Set([LANE_AUTHOR, ...normalized]),
+  };
+}
+
+function resolveVerdictAuthors(configured) {
+  const parsed = parseVerdictAuthorsInput(configured);
+  if (parsed.failure) throw new Error(parsed.failure);
+  return parsed.authors;
+}
+
+function readAiVerdicts(comments, headSha, verdictAuthors) {
   if (!Array.isArray(comments) || !headSha) return [];
+  const allowedAuthors = resolveVerdictAuthors(verdictAuthors);
   return comments
-    .filter((comment) => VERDICT_AUTHORS.has(comment?.user?.login))
+    .filter((comment) => allowedAuthors.has(comment?.user?.login))
     .map((comment) => parseAutomationVerdictMeta(headSha, comment.body))
     .filter(Boolean);
 }
@@ -453,9 +497,9 @@ function commitsFailure(commits, headSha) {
   return unverified ? `commit ${unverified.sha} is not a verified Dependabot commit` : "";
 }
 
-async function aiReviewFailure({ reason, headSha, listComments, proveReview }) {
+async function aiReviewFailure({ reason, headSha, listComments, proveReview, verdictAuthors }) {
   const comments = listComments ? await listComments() : [];
-  const unproven = readAiVerdicts(comments, headSha).every(isCleanVerdictMeta)
+  const unproven = readAiVerdicts(comments, headSha, verdictAuthors).every(isCleanVerdictMeta)
     ? await proveReview()
     : "a verdict comment on this commit is not clean";
   return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
@@ -468,6 +512,10 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
+  const { authors: verdictAuthors, failure: verdictAuthorsFailure } = parseVerdictAuthorsInput(
+    inputs.verdictAuthors,
+  );
+  if (verdictAuthorsFailure) return verdictAuthorsFailure;
   const { allowlist, failure: allowlistFailure } = readAllowlist(inputs);
   if (allowlistFailure) return allowlistFailure;
   const aiReviewReasons = [];
@@ -484,7 +532,13 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   const headSha = pr.head?.sha;
   const unverified = commitsFailure(await listCommits(), headSha);
   if (unverified || aiReviewReasons.length === 0) return unverified;
-  return aiReviewFailure({ reason: aiReviewReasons[0], headSha, listComments, proveReview });
+  return aiReviewFailure({
+    reason: aiReviewReasons[0],
+    headSha,
+    listComments,
+    proveReview,
+    verdictAuthors,
+  });
 }
 
 function calculateUpdateType(previous, next) {
@@ -819,6 +873,7 @@ module.exports = {
   parseCommitMetadata,
   proveDependabotReview,
   readAiVerdicts,
+  resolveVerdictAuthors,
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,

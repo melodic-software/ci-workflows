@@ -1,7 +1,3 @@
-import process from "node:process";
-
-import { writeGithubOutputs } from "#automation-core/runtime";
-
 import {
   appTrigger,
   parseAppLabels,
@@ -13,13 +9,6 @@ import { checkRerunner, PR_NUMBER, Stop, splitTokens, stopped } from "./pull-che
 import { checkScheduleTrigger, checkTrustedWorkflowRun } from "./trusted-workflow-run.mjs";
 
 export { stopped };
-
-export function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
-  if (!outputPath) {
-    throw new Error("GITHUB_OUTPUT is not set");
-  }
-  writeGithubOutputs(outputs, outputPath, { alwaysHeredoc: true });
-}
 
 export function parseDeniedIds(value = "") {
   const tokens = splitTokens(value);

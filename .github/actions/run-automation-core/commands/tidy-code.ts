@@ -142,7 +142,7 @@ function planTidyExecution(
   const clones = detectAdvisoryClones(sourceFiles);
   const contextFile = nonBlankString(payload.contextFile);
   if (contextFile !== undefined) {
-    const contextData = {
+    const tidyContext = {
       kind: "code-tidying",
       base_branch: String(payload.baseBranch ?? "main"),
       base_sha: String(payload.baseSha ?? ""),
@@ -162,7 +162,7 @@ function planTidyExecution(
         summary: c.summary,
       })),
     };
-    writePrettyJsonFile(contextFile, contextData);
+    writePrettyJsonFile(contextFile, tidyContext);
   }
   return {
     outputs: {

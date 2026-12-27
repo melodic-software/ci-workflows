@@ -83,7 +83,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
 });
 
 test("automation-architecture-ops and automation-mutation-ops publish issues and upsert sticky comments", async () => {
-  const tmpDir = makeTemporaryDirectory("wave1c-ops-test-");
+  const tmpDir = makeTemporaryDirectory("scan-mutation-ops-test-");
   const { fetchOpenArchitectureIssues, publishArchitectureProposals } = await import(
     "./automation-architecture-ops.mjs"
   );

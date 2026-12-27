@@ -2,49 +2,49 @@
 
 const path = require("node:path");
 
-const { loadStandardsEngine, loadStandardsEngineFromRoot } = require("./load-standards-engine.cjs");
+const { loadStandardsModule, loadStandardsModuleFromRoot } = require("./load-standards-module.cjs");
 
-const STANDARDS_ENGINES_ROOT = path.join(__dirname, "standards-engines");
-const RUNNER_ROLES_ENGINE_REL_PATH = path.join(
+const STANDARDS_MODULES_ROOT = path.join(__dirname, "standards-engines");
+const RUNNER_ROLES_MODULE_REL_PATH = path.join(
   "components",
   "runner-roles",
   "check-runner-roles.mjs",
 );
 const RUNNER_ROLES_SYNCED_REL_PATH = path.join("runner-roles", "check-runner-roles.mjs");
 
-const loadedSynced = loadStandardsEngineFromRoot(
-  STANDARDS_ENGINES_ROOT,
+const loadedSynced = loadStandardsModuleFromRoot(
+  STANDARDS_MODULES_ROOT,
   RUNNER_ROLES_SYNCED_REL_PATH,
 );
 if (loadedSynced === null) {
   throw new Error(
-    `Unable to load check-runner-roles engine from ${path.join(STANDARDS_ENGINES_ROOT, RUNNER_ROLES_SYNCED_REL_PATH)}`,
+    `Unable to load check-runner-roles module from ${path.join(STANDARDS_MODULES_ROOT, RUNNER_ROLES_SYNCED_REL_PATH)}`,
   );
 }
-const syncedEngine = loadedSynced.engine;
-const ROLES = syncedEngine.loadRunnerRolesCatalog().roles;
+const syncedModule = loadedSynced.module;
+const ROLES = syncedModule.loadRunnerRolesCatalog().roles;
 
 function loadRunnerRolesCatalog(options = {}) {
   const { standardsRoot = "" } = options;
-  const delegated = loadStandardsEngineFromRoot(standardsRoot, RUNNER_ROLES_ENGINE_REL_PATH);
-  return (delegated?.engine ?? syncedEngine).loadRunnerRolesCatalog(options);
+  const delegated = loadStandardsModuleFromRoot(standardsRoot, RUNNER_ROLES_MODULE_REL_PATH);
+  return (delegated?.module ?? syncedModule).loadRunnerRolesCatalog(options);
 }
 
 function checkRunnerRoles(options) {
   const { standardsRoot = "" } = options;
-  const delegated = loadStandardsEngineFromRoot(standardsRoot, RUNNER_ROLES_ENGINE_REL_PATH);
-  return (delegated?.engine ?? syncedEngine).checkRunnerRoles(options);
+  const delegated = loadStandardsModuleFromRoot(standardsRoot, RUNNER_ROLES_MODULE_REL_PATH);
+  return (delegated?.module ?? syncedModule).checkRunnerRoles(options);
 }
 
 function main(env = process.env, log = (line) => process.stdout.write(`${line}\n`), argv = []) {
-  const delegated = loadStandardsEngine(env, RUNNER_ROLES_ENGINE_REL_PATH);
-  const engine = delegated?.engine ?? syncedEngine;
+  const delegated = loadStandardsModule(env, RUNNER_ROLES_MODULE_REL_PATH);
+  const runnerRoles = delegated?.module ?? syncedModule;
   const delegatedEnv = {
     ...env,
     ...(delegated?.fromAmbient ? { INPUT_STANDARDS_ROOT: delegated.standardsRoot } : {}),
     ...(env.INPUT_VARIABLES === undefined ? { INPUT_VARIABLES: "" } : {}),
   };
-  return engine.main(argv, delegatedEnv, log);
+  return runnerRoles.main(argv, delegatedEnv, log);
 }
 
 if (require.main === module) {

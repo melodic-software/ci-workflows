@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core/capabilities/work-triage";
+import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { parseTraceparent } from "#automation-core/telemetry";
 
@@ -103,21 +104,12 @@ export function extractFileFromZipBuffer(zipBuffer, targetFilename) {
   return null;
 }
 
-function githubHeaders(token) {
-  return {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": USER_AGENT,
-  };
-}
-
 async function downloadArtifactZip({ apiUrl, repository, artifactId, token, fetchImpl }) {
   const zipUrl = `${apiUrl}/repos/${repository}/actions/artifacts/${artifactId}/zip`;
   const firstRes = await fetchImpl(zipUrl, {
     method: "GET",
     redirect: "manual",
-    headers: githubHeaders(token),
+    headers: buildGithubApiHeaders({ token, userAgent: USER_AGENT }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
@@ -176,7 +168,7 @@ export async function resolveHandoffFromRun({
   const listUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/runs/${cleanRunId}/artifacts?name=${encodeURIComponent(artifactName)}&per_page=10`;
   const listRes = await fetchImpl(listUrl, {
     method: "GET",
-    headers: githubHeaders(cleanToken),
+    headers: buildGithubApiHeaders({ token: cleanToken, userAgent: USER_AGENT }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (listRes.status === 404) {

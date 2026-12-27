@@ -3,7 +3,7 @@ import { hasIssueHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts
 
 import {
   classifyOpenPullRequestsForWip,
-  type OpenWorkPullRequestInfo,
+  type OpenWorkPullRequest,
   type WipClassificationResult,
 } from "./open-pr-classifier.ts";
 
@@ -214,7 +214,7 @@ export function getWipCandidateSkipReason(
 
 export function allocateWipSlots(input: {
   readonly candidates: readonly WipCandidateWorkItem[];
-  readonly openPullRequests: readonly OpenWorkPullRequestInfo[];
+  readonly openPullRequests: readonly OpenWorkPullRequest[];
   readonly activeWork?: readonly ActiveWipWorkEntry[];
   readonly claimedWorkItemIds?: readonly WorkItemId[];
   readonly maxOpenWorkPullRequests: number;

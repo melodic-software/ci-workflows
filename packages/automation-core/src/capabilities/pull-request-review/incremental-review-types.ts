@@ -10,8 +10,19 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
 export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
-export const CANONICAL_REVIEW_WORKFLOW_REF =
-  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
+export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
+export const REVIEW_WORKFLOW_BRANCH = "main";
+
+export function buildCanonicalReviewWorkflowRef(
+  workflowsRepository: string,
+  branch = REVIEW_WORKFLOW_BRANCH,
+): string {
+  return `${workflowsRepository}/${REVIEW_WORKFLOW_PATH}@${branch}`;
+}
+
+export interface PriorReviewRunWorkflowOptions {
+  readonly workflowsRepository?: string | undefined;
+}
 
 export interface ReviewStatePartition {
   readonly partition_id: string;
@@ -95,6 +106,7 @@ export interface VerifyPriorRunParams {
   readonly repository: string;
   readonly prNumber: number;
   readonly baseRef: string;
+  readonly workflowsRepository?: string | undefined;
   readonly run: PriorWorkflowRunRecord;
   readonly checkRuns: readonly PriorCheckRunRecord[];
   readonly artifacts: readonly PriorArtifactRecord[];
