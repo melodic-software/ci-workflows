@@ -37,11 +37,10 @@ function makeGitRepo(files) {
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 function resolveRealStandardsRoot() {
-  const candidates = [
-    process.env.STANDARDS_ROOT,
-    path.join(path.dirname(REPO_ROOT), "standards"),
-  ].filter(Boolean);
-  return candidates.find((dir) => fs.existsSync(path.join(dir, CHECKER))) ?? "";
+  const fromEnv = String(process.env.REAL_STANDARDS_ROOT ?? "").trim();
+  if (fromEnv !== "") return fromEnv;
+  const sibling = path.join(path.dirname(REPO_ROOT), "standards");
+  return fs.existsSync(path.join(sibling, CHECKER)) ? sibling : "";
 }
 
 const reporting = (findings) =>
@@ -126,7 +125,7 @@ test("enforcing mode passes with zero findings and blocks uncovered extensions",
 const REAL_STANDARDS = resolveRealStandardsRoot();
 
 test("real standards engine blocks uncovered .cpp and passes covered files and fixtures", {
-  skip: REAL_STANDARDS === "",
+  skip: REAL_STANDARDS === "" ? "REAL_STANDARDS_ROOT is not set" : false,
 }, () => {
   const cleanRepo = makeGitRepo({
     "src/app.ts": "export const ok = true;\n",
