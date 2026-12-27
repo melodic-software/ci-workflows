@@ -19,6 +19,10 @@ on:
         description: Forwarded opt-in toggle for `resolve-run-checks-options`.
         type: boolean
         default: false
+      repository:
+        description: Repository whose default branch the checks read, as `owner/name`. Empty reads the calling repository at the commit of the run.
+        type: string
+        default: ''
     outputs:
       outcome:
         description: '`success` when no enabled repository-code check failed, `failure` otherwise.'
@@ -42,6 +46,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          repository: ${{ inputs.repository || github.repository }}
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node

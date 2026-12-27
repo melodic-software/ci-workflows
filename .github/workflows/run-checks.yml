@@ -31,6 +31,10 @@ on:
         description: Opt-in toggle to run `check-managed-files` inline on `pull_request` and `merge_group` events.
         type: boolean
         default: false
+      repository:
+        description: Repository whose default branch the checks read, as `owner/name`. Empty reads the calling repository at the commit of the run.
+        type: string
+        default: ''
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -69,6 +73,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          repository: ${{ inputs.repository || github.repository }}
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
@@ -205,7 +210,7 @@ jobs:
             uses: $/.github/actions/resolve-zizmor-config
             with:
               base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-              repository: ${{ github.repository }}
+              repository: ${{ inputs.repository || github.repository }}
               token: ${{ github.token }}
               standards-checkout: ${{ steps.standards.outputs.path }}
       - parallel:
@@ -371,6 +376,7 @@ jobs:
       filters: ${{ inputs.filters }}
       options-json: ${{ inputs.options-json }}
       run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+      repository: ${{ inputs.repository }}
 
   run-checks-single:
     name: Run Checks Single
@@ -388,3 +394,4 @@ jobs:
       filters: ${{ inputs.filters }}
       options-json: ${{ inputs.options-json }}
       run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+      repository: ${{ inputs.repository }}

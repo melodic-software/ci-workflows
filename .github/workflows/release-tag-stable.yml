@@ -1,0 +1,86 @@
+name: Release Tag Stable
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check-sandbox:
+    name: Check Sandbox
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        execution-mode: [single, split]
+    cache-mode: read
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/run-checks.yml
+    with:
+      repository: melodic-software/pr-pipeline-sandbox
+      execution-mode: ${{ matrix.execution-mode }}
+
+  verify-trigger:
+    name: Verify Trigger
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    uses: $/.github/workflows/verify-trigger.yml
+
+  promote-stable-tag:
+    name: Promote Stable Tag
+    needs: [check-sandbox, verify-trigger]
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    environment: plugin-release
+    permissions:
+      contents: read
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
+    steps:
+      - name: Mint the release App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Move the stable tag to this commit
+        id: promote
+        uses: $/.github/actions/promote-stable-tag
+        with:
+          command: promote
+          needs: ${{ toJSON(needs) }}
+          github-token: ${{ steps.app-token.outputs.token }}
+
+  report-canary:
+    name: Report Canary
+    needs: [check-sandbox, verify-trigger, promote-stable-tag]
+    if: ${{ !cancelled() && needs.check-sandbox.result != 'skipped' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open, update or close the tracking issue
+        uses: $/.github/actions/promote-stable-tag
+        with:
+          command: report
+          needs: ${{ toJSON(needs) }}
