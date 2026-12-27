@@ -2,7 +2,8 @@ name: Check Pulumi Deployed Commit
 description: >-
   Locate the last successful deploy commit from workflow run history, compare
   deployable repository paths against HEAD, optionally archive a path from the
-  live commit, and report undeployed or overdue commits.
+  live commit, and report undeployed or overdue commits. Requires a full git
+  checkout (`fetch-depth: 0`).
 
 inputs:
   workflow:

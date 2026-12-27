@@ -34,24 +34,32 @@ cat >"${fake_bin}/gh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 shopt -s inherit_errexit
-endpoint="$2"
-shift 2
-jq_expr=""
-while (($#)); do
-  case "$1" in
-    --jq) jq_expr="$2"; shift 2 ;;
-    *) shift ;;
+  shift 1
+  local_args=("$@")
+  endpoint=""
+  jq_expr=""
+  i=0
+  while ((i < ${#local_args[@]})); do
+    case "${local_args[i]}" in
+      --jq) jq_expr="${local_args[i+1]}"; i=$((i + 2)) ;;
+      --paginate) i=$((i + 1)) ;;
+      --*) i=$((i + 1)) ;;
+      *) endpoint="${local_args[i]}"; i=$((i + 1)) ;;
+    esac
+  done
+  case "${endpoint}" in
+    *actions/workflows/*/runs*) payload="${FAKE_RUNS_JSON}" ;;
+    *actions/runs/*/jobs*)
+      run_id="$(sed -E 's#.*actions/runs/([0-9]+)/jobs.*#\1#' <<<"${endpoint}")"
+      if [[ "${FAIL_JOB_ID:-}" == "${run_id}" ]]; then
+        echo "gh: HTTP 503 Service Unavailable" >&2
+        exit 1
+      fi
+      file="${FAKE_JOBS_DIR}/${run_id}.json"
+      payload="$(cat "${file}")"
+      ;;
+    *) echo "unexpected gh api call: ${endpoint}" >&2; exit 1 ;;
   esac
-done
-case "${endpoint}" in
-  *actions/workflows/*/runs*) payload="${FAKE_RUNS_JSON}" ;;
-  *actions/runs/*/jobs*)
-    run_id="$(sed -E 's#.*actions/runs/([0-9]+)/jobs.*#\1#' <<<"${endpoint}")"
-    file="${FAKE_JOBS_DIR}/${run_id}.json"
-    payload="$(cat "${file}")"
-    ;;
-  *) echo "unexpected gh api call: ${endpoint}" >&2; exit 1 ;;
-esac
 if [[ -n "${jq_expr}" ]]; then
   jq -r "${jq_expr}" <<<"${payload}"
 else
@@ -218,6 +226,30 @@ rc6=0
 ) || rc6=$?
 [[ "${rc6}" -ne 0 ]] || {
   echo "FAIL (case6): expected unknown options-json key to fail" >&2
+  exit 1
+}
+
+echo "case: fails closed when jobs API returns an error instead of falling back"
+out7="${tmp}/out7"
+sum7="${tmp}/sum7"
+rc7=0
+(
+  cd "${repo}"
+  env \
+    "PATH=${fake_bin}:${PATH}" \
+    "GITHUB_REPOSITORY=example/infra" \
+    "GITHUB_OUTPUT=${out7}" \
+    "GITHUB_STEP_SUMMARY=${sum7}" \
+    "RUNNER_TEMP=${tmp}/runner-temp" \
+    "FAKE_JOBS_DIR=${jobs_dir}" \
+    "FAIL_JOB_ID=102" \
+    "FAKE_RUNS_JSON=${runs_json}" \
+    "DEPLOY_STEP_NAME=Publish stack" \
+    "DEPLOYABLE_PATHS=src" \
+    bash "${script}" >/dev/null 2>&1
+) || rc7=$?
+[[ "${rc7}" -ne 0 ]] || {
+  echo "FAIL (case7): expected jobs API error to fail closed" >&2
   exit 1
 }
 

@@ -97,6 +97,10 @@ out6="${tmp}/out6"
 sum6="${tmp}/sum6"
 expect_block "case6" "${tmp}/corrupt.json" "${out6}" "${sum6}" MODE=up ALLOW_DESTRUCTIVE=true
 assert_contains "$(cat "${sum6}")" "maybeCorrupt" "case6 summary"
+if [[ "$(cat "${sum6}")" == *"allow_destructive=true"* ]]; then
+  echo "FAIL (case6): maybeCorrupt should not suggest allow_destructive=true" >&2
+  exit 1
+fi
 
 echo "case: changeSummary-only destructive op blocks even with empty steps"
 cat >"${tmp}/summary-only.json" <<'EOF'
@@ -123,5 +127,13 @@ EOF
 out9="${tmp}/out9"
 sum9="${tmp}/sum9"
 expect_block "case9" "${tmp}/unknown-op.json" "${out9}" "${sum9}" MODE=up ALLOW_DESTRUCTIVE=true
+
+echo "case: malformed array op is rejected instead of matching jq subarray index"
+cat >"${tmp}/array-op.json" <<'EOF'
+{"steps":[{"op":["same"],"urn":"u1"}],"changeSummary":{}}
+EOF
+out10="${tmp}/out10"
+sum10="${tmp}/sum10"
+expect_block "case10" "${tmp}/array-op.json" "${out10}" "${sum10}" MODE=no-changes
 
 echo "check-pulumi-preview-gate: all tests passed"

@@ -108,6 +108,11 @@ append_remedy() {
   fi
 }
 
+if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+  echo "::error::check-pulumi-deployed-commit requires full git history; check out the repository with fetch-depth: 0."
+  exit 1
+fi
+
 head_sha="$(git rev-parse HEAD)"
 runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=${branch}&event=${event}&status=${run_status}&per_page=${per_page}" \
   --jq '.workflow_runs | sort_by(.run_started_at) | reverse[] | "\(.id) \(.head_sha)"')"
@@ -116,10 +121,9 @@ live=""
 while read -r id sha; do
   [[ -n "${id}" ]] || continue
   git merge-base --is-ancestor "${sha}" HEAD || continue
-  matched="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs" \
-    --jq ".jobs[].steps[]? | select(.conclusion == \"success\") | .name" |
-    grep -Fx -- "${DEPLOY_STEP_NAME}" || true)"
-  if [[ -n "${matched}" ]]; then
+  step_names="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/jobs?per_page=100" \
+    --jq '.jobs[].steps[]? | select(.conclusion == "success") | .name')"
+  if grep -Fxq -- "${DEPLOY_STEP_NAME}" <<<"${step_names}"; then
     live="${sha}"
     break
   fi
@@ -164,13 +168,19 @@ overdue="false"
 waited=""
 if ((overdue_hours > 0)); then
   oldest="$(git log --format='%ct' "${live}..${head_sha}" -- "${deployable[@]}" | sort -n | sed -n 1p)"
-  now_epoch="${NOW_EPOCH:-$(date +%s)}"
-  waited=$(((now_epoch - oldest) / 3600))
-  if ((waited >= overdue_hours)); then
-    overdue="true"
+  if [[ -n "${oldest}" ]]; then
+    now_epoch="${NOW_EPOCH:-$(date +%s)}"
+    waited=$(((now_epoch - oldest) / 3600))
+    if ((waited >= overdue_hours)); then
+      overdue="true"
+    fi
   fi
   commits="$(git log -n 50 --format='%h %cI %s' "${live}..${head_sha}" -- "${deployable[@]}")"
-  header="Not deployed yet: the last deploy was ${live} (${branch} is at ${head_sha}), and these merged commits wait for a deploy, the oldest for ${waited} hours:"
+  if [[ -n "${waited}" ]]; then
+    header="Not deployed yet: the last deploy was ${live} (${branch} is at ${head_sha}), and these merged commits wait for a deploy, the oldest for ${waited} hours:"
+  else
+    header="Not deployed yet: the last deploy was ${live} (${branch} is at ${head_sha}), and merged commits wait for a deploy:"
+  fi
 else
   commits="$(git log -n 50 --format='%h %s' "${live}..${head_sha}" -- "${deployable[@]}")"
   header="The last successful deploy published ${live}. \`${branch}\` is at ${head_sha}, and these merged commits change deployable code that is not live:"
