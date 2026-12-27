@@ -129,7 +129,7 @@
     },
     "usage": {
       "type": "object",
-      "description": "The leg's token counts, from run-claude-cli's credential-scanned log.",
+      "description": "The leg's token counts, from the lane runner's credential-scanned log.",
       "additionalProperties": true,
       "properties": {
         "input": { "$ref": "#/$defs/tokens" },
@@ -140,7 +140,7 @@
     },
     "windows": {
       "type": "object",
-      "description": "Each subscription rate-limit window the leg's rate_limit_event messages named, from run-claude-cli's credential-scanned log.",
+      "description": "Each subscription rate-limit window the leg's rate_limit_event messages named, from the lane runner's credential-scanned log.",
       "additionalProperties": true,
       "properties": {
         "five_hour": { "$ref": "#/$defs/window" },

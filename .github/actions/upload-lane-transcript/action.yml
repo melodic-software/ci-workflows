@@ -1,6 +1,6 @@
 name: Upload Lane Transcript
 description: >
-  Keep one lane leg's transcript (run-claude-cli's execution-file) for 7 days
+  Keep one lane leg's transcript (the lane runner's execution-file) for 7 days
   as an encrypted artifact, so a puller outside CI can copy it to a private
   sink. CI holds only the public key: it can seal a transcript but never open
   one. The plaintext is scanned first (../scan-upload); a credential in it
@@ -25,7 +25,7 @@ description: >
 
 inputs:
   execution-file:
-    description: The leg's execution file, run-claude-cli's execution-file output; empty when no leg ran.
+    description: The leg's execution file, the lane runner's execution-file output; empty when no leg ran.
     required: true
   public-key:
     description: "The caller's LANE_TRANSCRIPT_PUBLIC_KEY variable: one line, `x25519 <key id> <base64 raw key>`."

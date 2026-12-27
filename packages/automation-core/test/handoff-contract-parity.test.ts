@@ -5,6 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import {
+  HANDOFF_REASONS,
+  handoffReason,
+  isCreditStop,
+  judgeLeg,
+  linesToMessages,
+} from "#shared/agent-execution/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 
 const require = createRequire(import.meta.url);
@@ -12,16 +19,22 @@ const repoRoot = findRepoRoot();
 const modernContract = require(
   path.join(repoRoot, ".github", "actions", "run-automation-core", "handoff-contract.cjs"),
 );
-const legacyContract = require(
-  path.join(repoRoot, ".github", "actions", "run-claude-cli", "contract.cjs"),
-);
 
-test("run-automation-core/handoff-contract.cjs has 100% API and behavioral parity with legacy contract.cjs", () => {
+test("run-automation-core/handoff-contract.cjs preserves exported surface and behavioral contract", () => {
   assert.deepEqual(
     Object.keys(modernContract).sort((a, b) => a.localeCompare(b)),
-    Object.keys(legacyContract).sort((a, b) => a.localeCompare(b)),
+    [
+      "HANDOFF_REASONS",
+      "handoffReason",
+      "isCreditStop",
+      "judgeLeg",
+      "leg",
+      "linesToMessages",
+      "next",
+      "start",
+    ],
   );
-  assert.deepEqual(modernContract.HANDOFF_REASONS, legacyContract.HANDOFF_REASONS);
+  assert.deepEqual(modernContract.HANDOFF_REASONS, HANDOFF_REASONS);
 
   const legs = [{ leg: "api-key" }, { leg: "subscription" }, { leg: "fallback" }] as const;
   const classes = ["", "credit-stop", "auth", "rate-limit", "overloaded", "max-turns", "timeout"];
@@ -39,13 +52,40 @@ test("run-automation-core/handoff-contract.cjs has 100% API and behavioral parit
         for (const flags of flagSets) {
           assert.equal(
             modernContract.handoffReason(leg, failureClass, status, flags),
-            legacyContract.handoffReason(leg, failureClass, status, flags),
+            handoffReason(leg, failureClass, status, flags),
             JSON.stringify({ leg, failureClass, status, flags }),
           );
         }
       }
     }
   }
+
+  assert.equal(
+    modernContract.handoffReason({ leg: "api-key" }, "credit-stop", 400, {}),
+    "credit-stop",
+  );
+  assert.equal(modernContract.handoffReason({ leg: "api-key" }, "auth", 401, {}), "auth");
+  assert.equal(
+    modernContract.handoffReason({ leg: "subscription" }, "rate-limit", 429, {
+      fallbackReady: true,
+      limitStop: true,
+    }),
+    "limit-stop",
+  );
+  assert.equal(
+    modernContract.handoffReason({ leg: "subscription" }, "rate-limit", 429, {
+      fallbackReady: false,
+      limitStop: true,
+    }),
+    "",
+  );
+  assert.equal(
+    modernContract.handoffReason({ leg: "fallback" }, "rate-limit", 429, {
+      fallbackReady: true,
+      limitStop: true,
+    }),
+    "",
+  );
 
   const sampleJsonl = [
     JSON.stringify({ type: "system", subtype: "init" }),
@@ -62,16 +102,16 @@ test("run-automation-core/handoff-contract.cjs has 100% API and behavioral parit
   ].join("\n");
 
   const modernMessages = modernContract.linesToMessages(sampleJsonl);
-  const legacyMessages = legacyContract.linesToMessages(sampleJsonl);
-  assert.deepEqual(modernMessages, legacyMessages);
+  assert.deepEqual(modernMessages, linesToMessages(sampleJsonl));
+  assert.equal(modernMessages.length, 3);
   assert.equal(
     modernContract.isCreditStop(modernMessages, { exitCode: 1 }),
-    legacyContract.isCreditStop(legacyMessages, { exitCode: 1 }),
+    isCreditStop(modernMessages, { exitCode: 1 }),
   );
   assert.equal(modernContract.isCreditStop(modernMessages, { exitCode: 1 }), true);
 });
 
-test("run-automation-core/handoff-contract.cjs judgeLeg matches legacy contract.cjs across rate-limit, credit-stop, success, and limitResets transcripts", () => {
+test("run-automation-core/handoff-contract.cjs judgeLeg matches agent-execution across rate-limit, credit-stop, success, and limitResets transcripts", () => {
   const sampleJsonl = [
     JSON.stringify({ type: "system", subtype: "init" }),
     JSON.stringify({ type: "assistant", error: "billing_error", message: { content: [] } }),
@@ -238,8 +278,8 @@ test("run-automation-core/handoff-contract.cjs judgeLeg matches legacy contract.
         ...(scenario.limitResets === undefined ? {} : { limitResets: scenario.limitResets }),
       };
       const modern = modernContract.judgeLeg(input);
-      const legacy = legacyContract.judgeLeg(input);
-      assert.deepEqual(modern, legacy, scenario.name);
+      const coreResult = judgeLeg(input);
+      assert.deepEqual(modern, coreResult, scenario.name);
       assert.equal(modern.failureClass, scenario.expectedClass, `${scenario.name} class`);
       assert.equal(modern.resets, scenario.expectedResets, `${scenario.name} resets`);
     }

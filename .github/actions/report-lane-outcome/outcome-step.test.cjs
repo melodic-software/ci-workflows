@@ -1390,7 +1390,7 @@ test("with log-file the record carries the leg's token usage and windows from th
     }),
     successResult({ num_turns: 4, usage: { input_tokens: 999 } }),
   ]);
-  const logFile = path.join(temporaryDirectory, "run-claude-cli-log.jsonl");
+  const logFile = path.join(temporaryDirectory, "lane-runner-log.jsonl");
   fs.writeFileSync(
     logFile,
     `${JSON.stringify({
@@ -1481,7 +1481,7 @@ test("the schema accepts a record with every run-context field and rejects value
   }
 });
 
-test("every class the classifier, run-claude-cli and the review lanes produce is in the closed enum", () => {
+test("every class the classifier, the lane runner, and the review lanes produce is in the closed enum", () => {
   for (const known of [
     "auth",
     "credit-stop",
