@@ -544,6 +544,7 @@ const CORE_CHECK_ORDER = [
     "workflow_policies",
     "policy_literals",
     "glossary_policy",
+    "language_coverage",
   ],
   "osv_scanner",
   "managed_files_guard",
