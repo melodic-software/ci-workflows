@@ -71,11 +71,6 @@ jobs:
             with:
               paths: fixtures/python/good
               config: fixtures/python/good/ruff.toml
-          - name: Type-check Python
-            if: ${{ !contains(inputs.skipped, ',python,') }}
-            uses: $/.github/actions/pyright
-            with:
-              config: fixtures/python/good/pyrightconfig.json
           - name: Lint and format-check JS/TS fixture
             if: ${{ !contains(inputs.skipped, ',typescript,') }}
             uses: $/.github/actions/biome
@@ -93,12 +88,6 @@ jobs:
           - name: Reject action.yaml metadata (action.yml is enforced exclusively)
             if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
             uses: $/.github/actions/check-action-filename
-          - name: Validate composite actions
-            if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
-            uses: $/.github/actions/check-jsonschema
-            with:
-              builtin-schema: vendor.github-actions
-              files: .github/actions/*/action.yml .github/actions/*/*/action.yml
           - name: Check workflow and action naming
             if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
             uses: $/.github/actions/check-workflow-naming
@@ -110,6 +99,11 @@ jobs:
               caller-config: .github/zizmor.yaml
               standards-checkout: ${{ steps.standards.outputs.path }}
       - parallel:
+          - name: Type-check Python
+            if: ${{ !contains(inputs.skipped, ',python,') }}
+            uses: $/.github/actions/pyright
+            with:
+              config: fixtures/python/good/pyrightconfig.json
           - name: Verify .NET whitespace
             if: ${{ !contains(inputs.skipped, ',dotnet,') }}
             uses: $/.github/actions/dotnet-format
@@ -214,6 +208,12 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+      - name: Validate composite actions
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          builtin-schema: vendor.github-actions
+          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         id: bad-enforcing
