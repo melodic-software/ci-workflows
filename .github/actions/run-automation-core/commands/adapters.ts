@@ -232,7 +232,7 @@ function readPipelineInput(
       explicitRubricHash: payload.rubricHash,
     }),
     timeoutMs: readTimeoutMs(payload.timeoutMs),
-    maxOutputBytes: parsePositiveInteger(payload.maxOutputBytes),
+    maxOutputBytes: parsePositiveInteger(payload.maxOutputBytes, "maxOutputBytes"),
     liveLog: isTrueFlag(payload.liveLog),
     writeLogFile: isTrueFlag(payload.writeLogFile),
     writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),

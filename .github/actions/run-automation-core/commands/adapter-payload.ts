@@ -134,10 +134,34 @@ export function parseExtraEnv(raw: unknown): Readonly<Record<string, string>> | 
   return Object.keys(result).length > 0 ? Object.freeze(result) : undefined;
 }
 
-export function parsePositiveInteger(raw: unknown): number | undefined {
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  const parsed = typeof raw === "number" ? raw : Number.parseInt(String(raw).trim(), 10);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+export function parsePositiveInteger(raw: unknown, name = "value"): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  let parsed: number;
+  if (typeof raw === "number") {
+    parsed = raw;
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    if (!/^\d+$/u.test(trimmed)) {
+      throw new SecurityGuardError(
+        "INVALID_POSITIVE_INTEGER",
+        `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
+      );
+    }
+    parsed = Number(trimmed);
+  } else {
+    throw new SecurityGuardError(
+      "INVALID_POSITIVE_INTEGER",
+      `${name} must be a positive integer (got ${JSON.stringify(raw)})`,
+    );
+  }
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new SecurityGuardError(
+      "INVALID_POSITIVE_INTEGER",
+      `${name} must be a positive integer >= 1 (got ${JSON.stringify(raw)})`,
+    );
+  }
+  return parsed;
 }
 
 export function parseStrictBoolean(raw: unknown, name: string): boolean | undefined {
@@ -190,9 +214,14 @@ function envString(env: NodeJS.ProcessEnv, key: string, fallback = ""): string {
 }
 
 function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknown> {
-  const maxTurns = parsePositiveInteger(e.AUTOMATION_INVOKE_MAX_TURNS) ?? DEFAULT_MAX_TURNS;
+  const maxTurns =
+    parsePositiveInteger(e.AUTOMATION_INVOKE_MAX_TURNS, "AUTOMATION_INVOKE_MAX_TURNS") ??
+    DEFAULT_MAX_TURNS;
   const timeoutMin =
-    parsePositiveInteger(e.AUTOMATION_INVOKE_TIMEOUT_MINUTES) ?? DEFAULT_TIMEOUT_MINUTES;
+    parsePositiveInteger(
+      e.AUTOMATION_INVOKE_TIMEOUT_MINUTES,
+      "AUTOMATION_INVOKE_TIMEOUT_MINUTES",
+    ) ?? DEFAULT_TIMEOUT_MINUTES;
   const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
   const rawMode = (e.AUTOMATION_INVOKE_SANDBOX_MODE ?? "").trim();
   const sandboxMode =
@@ -201,7 +230,10 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
   return {
     maxTurns,
     timeoutMs: timeoutMin * MS_PER_MINUTE,
-    maxOutputBytes: parsePositiveInteger(e.AUTOMATION_INVOKE_MAX_OUTPUT_BYTES),
+    maxOutputBytes: parsePositiveInteger(
+      e.AUTOMATION_INVOKE_MAX_OUTPUT_BYTES,
+      "AUTOMATION_INVOKE_MAX_OUTPUT_BYTES",
+    ),
     sandbox,
     sandboxMode,
     blockOutsideReads: parseStrictBoolean(

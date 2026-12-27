@@ -10,6 +10,7 @@ import { SecurityGuardError } from "#automation-core/types";
 import { executeCommandAsync } from "./cli.ts";
 import {
   parseAllowedEffects,
+  parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
 } from "./commands/adapter-payload.ts";
@@ -452,6 +453,85 @@ test("parseAllowedEffects fails closed on unknown effects or non-array JSON", ()
       (error: unknown) =>
         error instanceof SecurityGuardError && error.code === "INVALID_ALLOWED_EFFECTS",
       JSON.stringify(invalid),
+    );
+  }
+});
+
+test("parsePositiveInteger validates digits strictly and throws SecurityGuardError on invalid values like 256MB or 16e6", async () => {
+  assert.equal(parsePositiveInteger(undefined), undefined);
+  assert.equal(parsePositiveInteger(null), undefined);
+  assert.equal(parsePositiveInteger(""), undefined);
+  assert.equal(parsePositiveInteger("   "), undefined);
+  assert.equal(parsePositiveInteger(1), 1);
+  assert.equal(parsePositiveInteger(256), 256);
+  assert.equal(parsePositiveInteger("1"), 1);
+  assert.equal(parsePositiveInteger(" 65536 "), 65536);
+
+  for (const invalid of [
+    "256MB",
+    "16e6",
+    "0",
+    "-5",
+    "1.5",
+    "0x10",
+    "99999999999999999999999",
+    0,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    true,
+    {},
+  ]) {
+    assert.throws(
+      () => parsePositiveInteger(invalid, "maxOutputBytes"),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "INVALID_POSITIVE_INTEGER",
+      JSON.stringify(invalid),
+    );
+  }
+
+  const tmp = makeTemporaryDirectory("adapter-posint-env-");
+  const promptPath = path.join(tmp, "prompt.md");
+  fs.writeFileSync(promptPath, "Check numeric guard.\n", "utf8");
+
+  for (const badValue of ["256MB", "16e6"]) {
+    await withEnv(
+      {
+        AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+        AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+        AUTOMATION_INVOKE_MAX_OUTPUT_BYTES: badValue,
+      },
+      async () => {
+        assert.throws(
+          () =>
+            readInvokePayload({
+              command: "invoke-agent-adapter",
+              workspaceDir: tmp,
+              bundledRoot: tmp,
+              configPath: "automation.json",
+              stage: "exploration",
+              promptFile: "",
+              jsonSchemaFile: "",
+              allowWorkspaceOverride: true,
+              payloadFile: "",
+            }),
+          (error: unknown) =>
+            error instanceof SecurityGuardError && error.code === "INVALID_POSITIVE_INTEGER",
+          badValue,
+        );
+      },
+    );
+
+    await assert.rejects(
+      invokeCase({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
+        payload: { maxOutputBytes: badValue },
+        events: [],
+      }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "INVALID_POSITIVE_INTEGER",
+      badValue,
     );
   }
 });

@@ -44,23 +44,29 @@ function createLineSplitter(onLine: ((line: string) => void) | undefined): {
   flush(): void;
 } {
   let partial: Buffer[] = [];
+  let disabled = onLine === undefined;
   const emit = (chunks: readonly Buffer[]) => {
-    if (chunks.length === 0 || onLine === undefined) return;
-    onLine(Buffer.concat(chunks).toString("utf8"));
+    if (disabled || chunks.length === 0 || onLine === undefined) return;
+    try {
+      onLine(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+      disabled = true;
+      partial = [];
+    }
   };
   return {
     push(chunk: Buffer): void {
-      if (onLine === undefined || chunk.length === 0) return;
+      if (disabled || chunk.length === 0) return;
       let start = 0;
       for (
         let end = chunk.indexOf(10, start);
-        end !== -1;
+        end !== -1 && !disabled;
         start = end + 1, end = chunk.indexOf(10, start)
       ) {
         emit([...partial, chunk.subarray(start, end)]);
         partial = [];
       }
-      if (start < chunk.length) {
+      if (!disabled && start < chunk.length) {
         partial.push(chunk.subarray(start));
       }
     },
