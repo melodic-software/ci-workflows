@@ -959,7 +959,7 @@
         "holdLabel": {
           "type": "string",
           "pattern": "\\S",
-          "description": "The label that blocks a merge until a person removes it. The default is `needs-human`."
+          "description": "The label that blocks a merge while a pull request carries it. The default is `needs-human`."
         },
         "titleMode": {
           "enum": ["enforce", "off"],

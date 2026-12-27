@@ -526,6 +526,29 @@ test("unlabeling needs-human triggers review re-evaluation while unsupported iss
   assert.equal(unsupportedCommentEvent.reason, "unsupported-event");
 });
 
+test("needs-human that the review lifts itself starts no second review of the same commit", () => {
+  const lanesApp = { ...LANES, login: "melodic-automation-lanes[bot]", type: "Bot" };
+  const reviewAfterRelease = (sender, labelName) =>
+    evaluateReviewTrigger({
+      eventName: "pull_request",
+      repository: REPO,
+      repositoryId: REPO_ID,
+      payload: {
+        action: "unlabeled",
+        label: { name: labelName },
+        sender,
+        pull_request: openPr({ user: MEMBER, author_association: "MEMBER" }),
+      },
+      trustedIds: new Set([MEMBER.id, LANES.id]),
+    });
+  assert.deepEqual(reviewAfterRelease(lanesApp, "needs-human"), {
+    proceed: false,
+    reason: "unrelated-unlabel",
+  });
+  assert.equal(reviewAfterRelease({ ...lanesApp, type: "User" }, "needs-human").proceed, true);
+  assert.equal(reviewAfterRelease(lanesApp, "do-not-merge").proceed, true);
+});
+
 test("allowWorkflowRun: false fails closed on workflow_run without calling the API", async () => {
   let called = false;
   await assert.rejects(

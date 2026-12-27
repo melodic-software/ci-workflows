@@ -58,7 +58,7 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs": 469,
   ".github/actions/setup-api-budget/rate-guard.mjs": 654,
   ".github/scripts/automation-admission-ops.mjs": 522,
-  ".github/scripts/automation-pr-review-ops.mjs": 918,
+  ".github/scripts/automation-pr-review-ops.mjs": 589,
   ".github/scripts/automation-pr-review-state.mjs": 975,
   ".github/scripts/automation-red-main-ops.mjs": 752,
   ".github/scripts/automation-work-ops.mjs": 489,

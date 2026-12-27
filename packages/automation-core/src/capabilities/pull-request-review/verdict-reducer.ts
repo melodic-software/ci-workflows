@@ -2,7 +2,7 @@ import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fall
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
-import { evaluateMergeRiskHold } from "./merge-risk-hold.ts";
+import { evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
 import {
   normalizeReviewedPath,
   reducePartitionLane,
@@ -369,6 +369,7 @@ export function reducePrPipelineVerdicts(
     specProvenance,
     verifyHold,
     mergeRiskHold,
+    ownerReleased: isReleasedByOwner(params),
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),

@@ -492,6 +492,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
     },
   });
   assert.equal(ownerReleasedHoldFloor.mergeRiskHold, false);
+  assert.equal(ownerReleasedHoldFloor.ownerReleased, true);
   assert.equal(ownerReleasedHoldFloor.verifyHold, false);
   assert.equal(ownerReleasedHoldFloor.pipelineOutcome, "pass");
   assert.equal(ownerReleasedHoldFloor.shouldSetFailed, false);
@@ -506,6 +507,7 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
     },
   });
   assert.equal(wrongShaReleaseStillHolds.mergeRiskHold, true);
+  assert.equal(wrongShaReleaseStillHolds.ownerReleased, false);
   assert.equal(wrongShaReleaseStillHolds.pipelineOutcome, "hold");
 
   const mismatchedMatchedShaStillHolds = reducePrPipelineVerdicts({
