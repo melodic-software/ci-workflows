@@ -89,48 +89,6 @@ test("run-preview-deploy supports persistent 100% production deployments on dedi
   assert.equal(resultJson.lifecycle, "persistent");
   assert.equal(resultJson.preview_alias, "");
   assert.equal(resultJson.deployment_id, "dep-uuid-999");
-
-  const createdComments = [];
-  await runPreviewDeployOperation({
-    env: {
-      PREVIEW_OPERATION: "publish",
-      GITHUB_REPOSITORY: "acme/docs-site",
-      GITHUB_RUN_ID: "777",
-      GH_TOKEN: "ghs_test",
-      PREVIEW_PROVIDER: "cloudflare-workers-assets",
-      PREVIEW_LIFECYCLE: "persistent",
-      PREVIEW_PROJECT_NAME: "my-docs-worker",
-      PREVIEW_ALIAS: "",
-      PREVIEW_COMMIT_SHA: sha,
-      PREVIEW_TARGET_NUMBER: "77",
-      PREVIEW_URL: expectedUrl,
-      PREVIEW_DEPLOYMENT_ID: "dep-uuid-999",
-    },
-    fetchImpl: async (url, init = {}) => {
-      if (init.method === "GET" && url.includes("/issues/77/comments")) {
-        return new Response(JSON.stringify([]), { status: 200 });
-      }
-      if (init.method === "POST" && url.endsWith("/issues/77/comments")) {
-        createdComments.push(JSON.parse(String(init.body)));
-        return new Response(JSON.stringify({ id: 1001 }), { status: 201 });
-      }
-      return new Response("unexpected", { status: 500 });
-    },
-  });
-  assert.equal(createdComments.length, 1);
-  assert.match(
-    createdComments[0].body,
-    new RegExp(
-      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://my-docs-worker\\.melodicacct\\.workers\\.dev/ sha=${sha} lifecycle=persistent -->`,
-      "u",
-    ),
-  );
-  assert.match(
-    createdComments[0].body,
-    /<!-- automation-preview-key:cloudflare-workers-assets\/my-docs-worker -->/u,
-  );
-  assert.match(createdComments[0].body, /permanent 100% production deployment/u);
-  assert.match(createdComments[0].body, /\*\*Deployment ID:\*\* `dep-uuid-999`/u);
 });
 
 test("run-preview-deploy persistent mode fails closed on shared pools, PR events, leaks, disabled routes, and subdomain failures", async () => {
@@ -270,25 +228,6 @@ test("run-preview-deploy persistent mode fails closed on shared pools, PR events
     );
   }
 
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "publish",
-          GITHUB_REPOSITORY: "acme/docs-site",
-          GH_TOKEN: "ghs_test",
-          PREVIEW_PROVIDER: "cloudflare-workers-assets",
-          PREVIEW_LIFECYCLE: "persistent",
-          PREVIEW_PROJECT_NAME: "melodic-previews-shared",
-          PREVIEW_ALIAS: "",
-          PREVIEW_COMMIT_SHA: sha,
-          PREVIEW_TARGET_NUMBER: "77",
-          PREVIEW_URL: "https://melodic-previews-shared.melodicacct.workers.dev/",
-        },
-        fetchImpl: neverFetch,
-      }),
-    /shared ephemeral pools cannot be persistent/u,
-  );
   assert.equal(guardedApiCalled, false);
 
   const disabledRouteCalls = [];

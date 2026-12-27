@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { buildMockWorkersFetch } = require("./preview-deploy-test-helpers.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -31,13 +32,6 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
   assert.deepEqual(wf.jobs["deploy-preview"].permissions, { contents: "read" });
   assert.match(wf.jobs["deploy-preview"].concurrency.group, /preview-deploy-persistent-/u);
   assert.equal(wf.jobs["deploy-preview"].concurrency["cancel-in-progress"], false);
-  assert.deepEqual(wf.jobs["publish-preview-comment"].permissions, {
-    contents: "read",
-    issues: "write",
-    "pull-requests": "write",
-  });
-  assert.match(wf.jobs["publish-preview-comment"].if, /outputs\.outcome == 'deployed'/u);
-  assert.match(wf.jobs["publish-preview-comment"].if, /outputs\.target-number != ''/u);
   const deployStep = wf.jobs["deploy-preview"].steps.find((s) => s.id === "deploy");
   assert.match(deployStep.if, /steps\.prepare\.outputs\.should-deploy == 'true'/u);
   assert.match(
@@ -52,6 +46,34 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
     String(s.uses ?? "").startsWith("actions/download-artifact@"),
   );
   assert.match(downloadStep.with.path, /runner\.temp/u);
+});
+
+test("two projects in one run upload separate result archives and return their exact names", () => {
+  const read = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+  const job = read(".github/workflows/release-deploy-preview.yml").jobs["deploy-preview"];
+  const action = read(".github/actions/run-preview-deploy/action.yml");
+  const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const namesFor = (project) => {
+    const github = { run_id: "555", run_attempt: "1" };
+    const outputs = {
+      provider: "cloudflare-workers-assets",
+      outcome: "deployed",
+      "document-name": `preview-${project}.demo-n42`,
+    };
+    const resultName = evaluate(action.outputs["result-artifact-name"].value, {
+      github,
+      steps: { run: { outputs } },
+    });
+    const contexts = {
+      github,
+      steps: { deploy: { outputs: { ...outputs, "result-artifact-name": resultName } } },
+    };
+    const name = evaluate(upload.with.name, contexts);
+    assert.ok(name);
+    assert.equal(evaluate(job.outputs["artifact-name"], contexts), name);
+    return name;
+  };
+  assert.notEqual(namesFor("docs"), namesFor("site"));
 });
 
 test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secrets are absent", async () => {
@@ -85,13 +107,14 @@ test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secr
   assert.match(fs.readFileSync(sumFile, "utf8"), /skipped-unconfigured/u);
 });
 
-test("run-preview-deploy deploys static assets via Workers Static Assets Direct Upload, skips symlinks/dotfiles, passes _redirects in config, writes preview-result.json, and upserts sticky marker comment", async () => {
+test("run-preview-deploy deploys static assets via Workers Static Assets Direct Upload, skips symlinks/dotfiles, passes _redirects in config, writes preview-result.json, and puts the preview document in the step summary", async () => {
   const { runPreviewDeployOperation } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
   );
   const workspaceDir = makeTemporaryDirectory("preview-site-");
   const distDir = path.join(workspaceDir, "dist");
   const artifactDir = path.join(workspaceDir, "out");
+  const summaryFile = path.join(workspaceDir, "summary.md");
   fs.mkdirSync(distDir, { recursive: true });
   fs.mkdirSync(path.join(distDir, ".git"), { recursive: true });
   fs.writeFileSync(path.join(distDir, ".git", "config"), "[core]\n");
@@ -140,6 +163,7 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
       GITHUB_REPOSITORY: "acme/demo-app",
       WORKSPACE_DIR: workspaceDir,
       PREVIEW_ARTIFACT_DIR: artifactDir,
+      GITHUB_STEP_SUMMARY: summaryFile,
       PREVIEW_DEPLOY_TOKEN: "preview-test-token",
       PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
     },
@@ -150,6 +174,10 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.equal(deployed.outputs.outcome, "deployed");
   assert.equal(deployed.outputs.lifecycle, "ephemeral");
   assert.equal(deployed.outputs["preview-url"], expectedUrl);
+  assert.equal(
+    deployed.outputs["document-name"],
+    `preview-melodic-previews-public.${expectedAlias}`,
+  );
   assert.equal(
     deployed.outputs.marker,
     `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=ephemeral -->`,
@@ -163,58 +191,9 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.equal(resultJson.target_number, 42);
   assert.equal(calls.length, 4);
 
-  const updatedComments = [];
-  const ghFetch = async (url, init = {}) => {
-    if (init.method === "GET" && url.includes("/issues/42/comments")) {
-      return new Response(
-        JSON.stringify([
-          {
-            id: 908,
-            body: "<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://other-melodic-previews-public.melodicacct.workers.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/other-n42 -->\nother",
-            user: { login: "github-actions[bot]", type: "Bot" },
-          },
-          {
-            id: 909,
-            body: `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://old-melodic-previews-public.melodicacct.workers.dev/ sha=0000000 -->\n<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/${expectedAlias} -->\nold`,
-            user: { login: "github-actions[bot]", type: "Bot" },
-          },
-        ]),
-        { status: 200 },
-      );
-    }
-    if (init.method === "PATCH" && url.endsWith("/issues/comments/909")) {
-      updatedComments.push(JSON.parse(String(init.body)));
-      return new Response(JSON.stringify({ id: 909 }), { status: 200 });
-    }
-    return new Response("unexpected", { status: 500 });
-  };
-
-  await runPreviewDeployOperation({
-    env: {
-      PREVIEW_OPERATION: "publish",
-      GITHUB_REPOSITORY: "acme/demo-app",
-      GITHUB_RUN_ID: "555",
-      GH_TOKEN: "ghs_test",
-      PREVIEW_PROVIDER: "cloudflare-workers-assets",
-      PREVIEW_PROJECT_NAME: "melodic-previews-public",
-      PREVIEW_ALIAS: expectedAlias,
-      PREVIEW_COMMIT_SHA: sha,
-      PREVIEW_TARGET_NUMBER: "42",
-      PREVIEW_URL: expectedUrl,
-      PREVIEW_DEPLOYMENT_ID: "ver-uuid-777",
-    },
-    fetchImpl: ghFetch,
-  });
-
-  assert.equal(updatedComments.length, 1);
-  assert.match(
-    updatedComments[0].body,
-    new RegExp(
-      `^<!-- automation-preview:v1 provider=cloudflare-workers-assets url=https://${expectedAlias}-melodic-previews-public\\.melodicacct\\.workers\\.dev/ sha=${sha} lifecycle=ephemeral -->`,
-      "u",
-    ),
-  );
-  assert.match(updatedComments[0].body, /30-day \/ 100-version sliding retention/u);
+  const summary = fs.readFileSync(summaryFile, "utf8");
+  assert.ok(summary.includes(deployed.outputs.marker));
+  assert.ok(summary.includes(`[${expectedUrl}](${expectedUrl})`));
 });
 
 test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and machine/private-domain leaks before any upload", async () => {
@@ -447,7 +426,7 @@ test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and ma
   assert.equal(oddRes.outputs.outcome, "deployed");
 });
 
-test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_ARTIFACT_EXTRACT_DIR, and rejects symlinks/bad publish URLs", async () => {
+test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_ARTIFACT_EXTRACT_DIR, and rejects symlinks", async () => {
   const { runPreviewDeployOperation } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
   );
@@ -529,78 +508,6 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
         },
       }),
     /must not traverse symlinks/u,
-  );
-
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "publish",
-          GITHUB_REPOSITORY: "acme/demo-app",
-          GH_TOKEN: "ghs_test",
-          PREVIEW_PROVIDER: "cloudflare-workers-assets",
-          PREVIEW_PROJECT_NAME: "melodic-previews-public",
-          PREVIEW_ALIAS: "demo-app-n42",
-          PREVIEW_COMMIT_SHA: sha,
-          PREVIEW_TARGET_NUMBER: "42",
-          PREVIEW_URL: "https://melodicacct.workers.dev/",
-        },
-      }),
-    /at least 4 DNS labels/u,
-  );
-
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "publish",
-          GITHUB_REPOSITORY: "acme/demo-app",
-          GH_TOKEN: "ghs_test",
-          PREVIEW_PROVIDER: "cloudflare-workers-assets",
-          PREVIEW_PROJECT_NAME: "melodic-previews-public",
-          PREVIEW_ALIAS: "demo-app-n42",
-          PREVIEW_COMMIT_SHA: sha,
-          PREVIEW_TARGET_NUMBER: "42",
-          PREVIEW_URL: "https://a.b.evil.example.com/",
-        },
-      }),
-    /outside allowed host suffixes/u,
-  );
-
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "publish",
-          GITHUB_REPOSITORY: "acme/demo-app",
-          GH_TOKEN: "ghs_test",
-          PREVIEW_PROVIDER: "cloudflare-workers-assets",
-          PREVIEW_PROJECT_NAME: "melodic-previews-public",
-          PREVIEW_ALIAS: "Bad_Alias!",
-          PREVIEW_COMMIT_SHA: sha,
-          PREVIEW_TARGET_NUMBER: "42",
-          PREVIEW_URL: "https://demo-app-n42-melodic-previews-public.melodicacct.workers.dev/",
-        },
-      }),
-    /Invalid preview-alias/u,
-  );
-
-  await assert.rejects(
-    () =>
-      runPreviewDeployOperation({
-        env: {
-          PREVIEW_OPERATION: "publish",
-          GITHUB_REPOSITORY: "acme/demo-app",
-          GH_TOKEN: "ghs_test",
-          PREVIEW_PROVIDER: "cloudflare-workers-assets",
-          PREVIEW_PROJECT_NAME: "melodic-previews-public",
-          PREVIEW_ALIAS: "demo-app-n42",
-          PREVIEW_COMMIT_SHA: "not-a-sha",
-          PREVIEW_TARGET_NUMBER: "42",
-          PREVIEW_URL: "https://demo-app-n42-melodic-previews-public.melodicacct.workers.dev/",
-        },
-      }),
-    /Invalid preview commit SHA/u,
   );
 });
 

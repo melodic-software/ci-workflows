@@ -11,6 +11,12 @@ import {
   type PreviewLifecycle,
   parsePreviewLifecycle,
 } from "./preview-providers.ts";
+import {
+  PREVIEW_TARGET_KINDS,
+  type PreviewTargetKind,
+  parseOptionalTargetKind,
+  parseOptionalTargetNumber,
+} from "./preview-target.ts";
 
 export const PREVIEW_MARKER_PREFIX = "<!-- automation-preview:v1";
 export const PREVIEW_RESULT_SCHEMA_VERSION = 1 as const;
@@ -20,6 +26,15 @@ const PROJECT_NAME_RE = /^[a-z0-9][a-z0-9-]{0,53}$/u;
 const COMMIT_SHA_RE = /^[0-9a-f]{40}$/u;
 const RAW_ALIAS_RE = /^[a-z0-9][a-z0-9-]{0,127}$/u;
 const DNS_LABEL_MAX = 63;
+const HYPHEN_CHAR_CODE = "-".charCodeAt(0);
+
+export function trimEdgeHyphens(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) === HYPHEN_CHAR_CODE) start += 1;
+  while (end > start && value.charCodeAt(end - 1) === HYPHEN_CHAR_CODE) end -= 1;
+  return value.slice(start, end);
+}
 
 export type PreviewDeployOutcome = "deployed" | "skipped-unconfigured" | "failed";
 export type PreviewRepoVisibility = "public" | "private" | "internal" | "unknown";
@@ -30,6 +45,7 @@ export interface PreviewDeployRawInput {
   readonly projectName?: string | undefined;
   readonly buildDir?: string | undefined;
   readonly targetNumber?: string | number | undefined;
+  readonly targetKind?: string | undefined;
   readonly commitSha?: string | undefined;
   readonly previewAlias?: string | undefined;
   readonly repository?: string | undefined;
@@ -43,6 +59,8 @@ export interface PreviewDeployPlan {
   readonly projectName: string;
   readonly buildDir: string;
   readonly targetNumber: number | null;
+  /** `null` when the caller left the kind to be resolved from the event or the code host. */
+  readonly targetKind: PreviewTargetKind | null;
   readonly commitSha: string;
   readonly previewAlias: string;
   readonly repositoryVisibility: PreviewRepoVisibility;
@@ -120,20 +138,6 @@ function normalizeRelativeDir(raw: string): { readonly ok: boolean; readonly val
   return { ok: true, value: cleaned };
 }
 
-function parseOptionalTargetNumber(raw: string | number | undefined): {
-  readonly ok: boolean;
-  readonly value: number | null;
-} {
-  if (raw === undefined || raw === "") return { ok: true, value: null };
-  const text = String(raw).trim();
-  if (text === "") return { ok: true, value: null };
-  if (!/^[1-9][0-9]{0,9}$/u.test(text)) return { ok: false, value: null };
-  const parsed = Number.parseInt(text, 10);
-  return Number.isSafeInteger(parsed) && parsed > 0
-    ? { ok: true, value: parsed }
-    : { ok: false, value: null };
-}
-
 function normalizeSlugField(raw: string | undefined, fallback = ""): string {
   return stripBiDiControlChars(raw ?? fallback)
     .trim()
@@ -145,17 +149,11 @@ function extractRepoSlug(repository: string | undefined): string {
     .trim()
     .toLowerCase();
   const repoPart = raw.includes("/") ? (raw.split("/").pop() ?? "") : raw;
-  return repoPart
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/-+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
+  return trimEdgeHyphens(repoPart.replace(/[^a-z0-9-]+/gu, "-").replace(/-+/gu, "-"));
 }
 
 function fitDnsAliasWithRepoTag(candidate: string, repoTag: string, maxAliasLen: number): string {
-  const cleanBase = candidate
-    .replace(/[^a-z0-9-]+/gu, "-")
-    .replace(/-+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
+  const cleanBase = trimEdgeHyphens(candidate.replace(/[^a-z0-9-]+/gu, "-").replace(/-+/gu, "-"));
   const letterPrefixed = /^[a-z]/u.test(cleanBase) ? cleanBase : `p-${cleanBase}`;
   const tagSuffix = repoTag ? `-${repoTag}` : "";
   const full = `${letterPrefixed}${tagSuffix}`;
@@ -165,7 +163,7 @@ function fitDnsAliasWithRepoTag(candidate: string, repoTag: string, maxAliasLen:
   const extraHash = repoTag ? fnv1a32Hex(letterPrefixed).slice(0, 4) : fnv1a32Hex(letterPrefixed);
   const tail = `-${extraHash}${tagSuffix}`;
   const headBudget = Math.max(1, maxAliasLen - tail.length);
-  const head = letterPrefixed.slice(0, headBudget).replace(/-+$/gu, "") || "p";
+  const head = trimEdgeHyphens(letterPrefixed.slice(0, headBudget)) || "p";
   return `${head}${tail}`;
 }
 
@@ -307,6 +305,13 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
     errors.push(`target-number "${String(input.targetNumber ?? "")}" must be a positive integer`);
   }
 
+  const kindCheck = parseOptionalTargetKind(input.targetKind);
+  if (!kindCheck.ok) {
+    errors.push(
+      `target-kind "${normalizeSlugField(input.targetKind)}" must be one of: ${Object.values(PREVIEW_TARGET_KINDS).join(", ")}`,
+    );
+  }
+
   const commitSha = normalizeSlugField(input.commitSha);
   if (!COMMIT_SHA_RE.test(commitSha)) {
     errors.push("commit-sha must be a 40-character hexadecimal git commit SHA");
@@ -336,6 +341,7 @@ export function validatePreviewInput(input: PreviewDeployRawInput): PreviewDeplo
       projectName: targetResolution.projectName,
       buildDir: dirCheck.value,
       targetNumber: targetCheck.value,
+      targetKind: kindCheck.value,
       commitSha,
       previewAlias: targetResolution.previewAlias,
       repositoryVisibility,

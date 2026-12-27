@@ -10,22 +10,26 @@ import {
   DEFAULT_PREVIEW_LIFECYCLE,
   DEFAULT_PREVIEW_PROVIDER,
   evaluateProviderReadiness,
+  formatPreviewArtifactName,
   formatPreviewMarker,
   PREVIEW_RESULT_SCHEMA_VERSION,
+  renderPreviewDocument,
   renderUnconfiguredSummary,
   resolvePreviewIntakeRelayConfig,
   resolvePreviewProvider,
   validatePreviewInput,
+  validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { deployCloudflareWorkersAssets } from "./adapters/cloudflare-workers-assets.mjs";
-import { publishPreviewComment } from "./publish.mjs";
+import { resolveTargetKind } from "./resolve-target-kind.mjs";
 
 const { escapeData } = workflowCommands;
 
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
+const PREVIEW_DOCUMENT_FILE_NAME = "preview-document.md";
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 function resolveRelayWorkerTemplatePath() {
@@ -95,14 +99,17 @@ async function writeSummaryIfConfigured(markdown, env) {
   }
 }
 
-function resolveValidatedPlan(env) {
-  const opts = parseOptionsJson(env.OPTIONS_JSON);
+function parsePlan(env, opts) {
+  if (opts["target-kind"] !== undefined && typeof opts["target-kind"] !== "string") {
+    throw new Error("Invalid options-json target-kind: must be a string");
+  }
   const validation = validatePreviewInput({
     provider: envStr(env, "PREVIEW_PROVIDER", DEFAULT_PREVIEW_PROVIDER),
     lifecycle: envStr(env, "PREVIEW_LIFECYCLE", DEFAULT_PREVIEW_LIFECYCLE),
     projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
     buildDir: envStr(env, "PREVIEW_BUILD_DIR", "dist"),
     targetNumber: envStr(env, "PREVIEW_TARGET_NUMBER"),
+    targetKind: envStr(env, "PREVIEW_TARGET_KIND") || opts["target-kind"],
     commitSha: envStr(env, "PREVIEW_COMMIT_SHA") || envStr(env, "GITHUB_SHA"),
     previewAlias: envStr(env, "PREVIEW_ALIAS") || String(opts["preview-alias"] ?? ""),
     repository: envStr(env, "GITHUB_REPOSITORY"),
@@ -112,9 +119,15 @@ function resolveValidatedPlan(env) {
   if (!validation.ok || !validation.plan) {
     throw new Error(`Invalid preview-deploy input: ${validation.errors.join("; ")}`);
   }
-  const descriptor = resolvePreviewProvider(validation.plan.provider);
+  return validation.plan;
+}
+
+function resolveValidatedPlan(env) {
+  const opts = parseOptionsJson(env.OPTIONS_JSON);
+  const plan = parsePlan(env, opts);
+  const descriptor = resolvePreviewProvider(plan.provider);
   if (!descriptor) {
-    throw new Error(`Unsupported preview provider "${validation.plan.provider}"`);
+    throw new Error(`Unsupported preview provider "${plan.provider}"`);
   }
   const downloadArtifactName =
     typeof opts["artifact-name"] === "string" ? opts["artifact-name"].trim() : "";
@@ -130,7 +143,7 @@ function resolveValidatedPlan(env) {
     throw new Error("Invalid options-json intake-service: must be a string");
   }
   const relayResolution = resolvePreviewIntakeRelayConfig({
-    projectName: validation.plan.projectName,
+    projectName: plan.projectName,
     enabled: opts["intake-relay"],
     serviceName: opts["intake-service"],
   });
@@ -138,11 +151,45 @@ function resolveValidatedPlan(env) {
     throw new Error(`Invalid preview-deploy intake relay config: ${relayResolution.error}`);
   }
   return {
-    plan: validation.plan,
+    plan,
     descriptor,
     downloadArtifactName,
     intakeRelay: relayResolution.config,
   };
+}
+
+function describePlan(plan) {
+  return {
+    provider: plan.provider,
+    lifecycle: plan.lifecycle,
+    "project-name": plan.projectName,
+    "build-dir": plan.buildDir,
+    "preview-alias": plan.previewAlias,
+    "commit-sha": plan.commitSha,
+    "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
+    "target-kind": plan.targetKind ?? "",
+    "document-name": formatPreviewArtifactName(plan),
+  };
+}
+
+function resolveRunUrl(env) {
+  const repository = envStr(env, "GITHUB_REPOSITORY");
+  const runId = envStr(env, "GITHUB_RUN_ID");
+  if (!repository || !runId) return "";
+  return `${envStr(env, "GITHUB_SERVER_URL", "https://github.com")}/${repository}/actions/runs/${runId}`;
+}
+
+function renderPlanDocument({ plan, previewUrl, deploymentId, env }) {
+  return renderPreviewDocument({
+    provider: plan.provider,
+    lifecycle: plan.lifecycle,
+    url: previewUrl,
+    sha: plan.commitSha,
+    projectName: plan.projectName,
+    previewAlias: plan.previewAlias,
+    deploymentId,
+    runUrl: resolveRunUrl(env),
+  });
 }
 
 async function runPrepare(env) {
@@ -156,43 +203,18 @@ async function runPrepare(env) {
       missingCredentials: readiness.missingCredentials,
     });
     await writeSummaryIfConfigured(summary, env);
-    const outputs = {
-      "should-deploy": "false",
-      outcome: readiness.outcome,
-      provider: plan.provider,
-      lifecycle: plan.lifecycle,
-      "project-name": plan.projectName,
-      "build-dir": plan.buildDir,
-      "preview-alias": plan.previewAlias,
-      "commit-sha": plan.commitSha,
-      "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
-      "preview-url": "",
-      "deployment-id": "",
-      marker: "",
-      "artifact-dir": "",
-      "download-artifact-name": downloadArtifactName,
-      reason: `missing secrets: ${readiness.missingCredentials.join(", ")}`,
-    };
-    writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
-    return { outputs };
   }
 
   const outputs = {
-    "should-deploy": "true",
-    outcome: "ready",
-    provider: plan.provider,
-    lifecycle: plan.lifecycle,
-    "project-name": plan.projectName,
-    "build-dir": plan.buildDir,
-    "preview-alias": plan.previewAlias,
-    "commit-sha": plan.commitSha,
-    "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
+    "should-deploy": String(readiness.ready),
+    outcome: readiness.outcome,
+    ...describePlan(plan),
     "preview-url": "",
     "deployment-id": "",
     marker: "",
     "artifact-dir": "",
     "download-artifact-name": downloadArtifactName,
-    reason: "",
+    reason: readiness.ready ? "" : `missing secrets: ${readiness.missingCredentials.join(", ")}`,
   };
   writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
   return { outputs };
@@ -232,17 +254,18 @@ async function runDeploy(env, fetchImpl) {
     path.join(artifactDir, "preview-result.json"),
     `${JSON.stringify(record, null, 2)}\n`,
   );
+  const document = renderPlanDocument({
+    plan,
+    previewUrl: deployed.previewUrl,
+    deploymentId: deployed.deploymentId,
+    env,
+  });
+  await writeSummaryIfConfigured(document, env);
 
   const outputs = {
     "should-deploy": "true",
     outcome: "deployed",
-    provider: plan.provider,
-    lifecycle: plan.lifecycle,
-    "project-name": plan.projectName,
-    "build-dir": plan.buildDir,
-    "preview-alias": plan.previewAlias,
-    "commit-sha": plan.commitSha,
-    "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
+    ...describePlan(plan),
     "preview-url": deployed.previewUrl,
     "deployment-id": deployed.deploymentId,
     marker,
@@ -253,40 +276,52 @@ async function runDeploy(env, fetchImpl) {
   return { outputs, record };
 }
 
-async function runPublish(env, fetchImpl) {
-  const targetRaw = envStr(env, "PREVIEW_TARGET_NUMBER");
-  const targetNumber = Number.parseInt(targetRaw, 10);
-  if (!/^[1-9][0-9]*$/u.test(targetRaw) || !Number.isSafeInteger(targetNumber)) {
-    throw new Error(`Invalid PREVIEW_TARGET_NUMBER "${targetRaw}" for preview comment publication`);
+async function runRender(env, fetchImpl) {
+  const { plan, descriptor } = resolveValidatedPlan(env);
+  if (plan.targetNumber === null) {
+    throw new Error("PREVIEW_TARGET_NUMBER is required to render a preview document");
   }
-  const serverUrl = envStr(env, "GITHUB_SERVER_URL", "https://github.com");
-  const repository = envStr(env, "GITHUB_REPOSITORY");
-  const runId = envStr(env, "GITHUB_RUN_ID");
-  const runUrl = repository && runId ? `${serverUrl}/${repository}/actions/runs/${runId}` : "";
-
-  const result = await publishPreviewComment({
-    apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
-    token: envStr(env, "GH_TOKEN"),
-    repository,
-    targetNumber,
-    provider: envStr(env, "PREVIEW_PROVIDER"),
-    lifecycle: envStr(env, "PREVIEW_LIFECYCLE", DEFAULT_PREVIEW_LIFECYCLE),
-    previewUrl: envStr(env, "PREVIEW_URL"),
-    commitSha: envStr(env, "PREVIEW_COMMIT_SHA"),
-    projectName: envStr(env, "PREVIEW_PROJECT_NAME"),
-    previewAlias: envStr(env, "PREVIEW_ALIAS"),
-    deploymentId: envStr(env, "PREVIEW_DEPLOYMENT_ID"),
-    runUrl,
+  const urlCheck = validatePreviewUrl(
+    envStr(env, "PREVIEW_URL"),
+    descriptor.allowedHostSuffixes,
+    descriptor.minHostnameLabels,
+  );
+  if (!urlCheck.ok) {
+    throw new Error(`Invalid preview URL: ${urlCheck.error}`);
+  }
+  const targetKind = await resolveTargetKind({
+    requestedKind: plan.targetKind,
+    targetNumber: plan.targetNumber,
+    eventPullRequestNumber: envStr(env, "PREVIEW_EVENT_PULL_REQUEST_NUMBER"),
+    repository: envStr(env, "GITHUB_REPOSITORY"),
+    env,
     fetchImpl,
   });
-  return { comment: result };
+  const documentFile = path.join(env.RUNNER_TEMP ?? tmpdir(), PREVIEW_DOCUMENT_FILE_NAME);
+  writeFileSync(
+    documentFile,
+    renderPlanDocument({
+      plan,
+      previewUrl: urlCheck.url,
+      deploymentId: envStr(env, "PREVIEW_DEPLOYMENT_ID"),
+      env,
+    }),
+  );
+
+  const outputs = {
+    ...describePlan(plan),
+    "target-kind": targetKind,
+    "document-file": documentFile,
+  };
+  writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+  return { outputs };
 }
 
 export async function runPreviewDeployOperation({ env = process.env, fetchImpl = fetch } = {}) {
   const operation = envStr(env, "PREVIEW_OPERATION");
   if (operation === "prepare") return await runPrepare(env);
   if (operation === "deploy") return await runDeploy(env, fetchImpl);
-  if (operation === "publish") return await runPublish(env, fetchImpl);
+  if (operation === "render") return await runRender(env, fetchImpl);
   throw new Error(`Unsupported PREVIEW_OPERATION: "${operation}"`);
 }
 

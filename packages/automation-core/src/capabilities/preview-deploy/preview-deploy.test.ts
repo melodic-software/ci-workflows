@@ -15,8 +15,8 @@ import {
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
   DEFAULT_SHARED_PREVIEW_PROJECT,
   evaluateProviderReadiness,
+  formatPreviewArtifactName,
   formatPreviewMarker,
-  formatPreviewProjectKeyMarker,
   isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   listPreviewProviders,
@@ -25,7 +25,7 @@ import {
   PREVIEW_LIFECYCLES,
   parsePreviewLifecycle,
   parsePreviewMarker,
-  renderPreviewComment,
+  renderPreviewDocument,
   renderUnconfiguredSummary,
   resolveDefaultProjectName,
   resolvePreviewAlias,
@@ -295,17 +295,10 @@ describe("preview-deploy capability seam", () => {
       marker,
       `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${validUrl.url} sha=${sampleSha} lifecycle=ephemeral -->`,
     );
-    assert.equal(
-      formatPreviewProjectKeyMarker(
-        "cloudflare-workers-assets",
-        "melodic-previews-public",
-        "demo-n42",
-      ),
-      "<!-- automation-preview-key:cloudflare-workers-assets/melodic-previews-public/demo-n42 -->",
-    );
 
-    const comment = renderPreviewComment({
+    const document = renderPreviewDocument({
       provider: "cloudflare-workers-assets",
+      lifecycle: "ephemeral",
       url: validUrl.url,
       sha: sampleSha,
       projectName: "melodic-previews-public",
@@ -313,10 +306,28 @@ describe("preview-deploy capability seam", () => {
       deploymentId: "ver-123",
       runUrl: "https://github.com/acme/demo/actions/runs/99",
     });
-    assert.ok(comment.startsWith(marker));
-    assert.match(comment, new RegExp(PREVIEW_LIFECYCLE_RETENTION_NOTES.ephemeral, "u"));
-    assert.match(comment, /\*\*Version ID:\*\* `ver-123`/u);
-    assert.deepEqual(parsePreviewMarker(comment, [".workers.dev"], 4), {
+    assert.equal(
+      document,
+      [
+        marker,
+        "",
+        "### Interactive Preview Ready",
+        "",
+        `**Preview URL:** [${validUrl.url}](${validUrl.url})`,
+        "",
+        "| Field | Value |",
+        "| --- | --- |",
+        "| Provider | `cloudflare-workers-assets` |",
+        `| Lifecycle | \`ephemeral\` (${PREVIEW_LIFECYCLE_RETENTION_NOTES.ephemeral}) |`,
+        "| Project | `melodic-previews-public` |",
+        "| Alias | `demo-n42` |",
+        "| Deployed commit | `aaaaaaa` |",
+        "| Version ID | `ver-123` |",
+        "| Workflow run | [View run](https://github.com/acme/demo/actions/runs/99) |",
+        "",
+      ].join("\n"),
+    );
+    assert.deepEqual(parsePreviewMarker(document, [".workers.dev"], 4), {
       provider: "cloudflare-workers-assets",
       url: validUrl.url,
       sha: sampleSha,
@@ -340,28 +351,106 @@ describe("preview-deploy capability seam", () => {
     );
 
     const persistentUrl = "https://my-docs-site.acctsub.workers.dev/";
-    const persistentComment = renderPreviewComment({
+    const persistentDocument = renderPreviewDocument({
       provider: "cloudflare-workers-assets",
       lifecycle: "persistent",
       url: persistentUrl,
       sha: sampleSha,
       projectName: "my-docs-site",
+      previewAlias: "",
       deploymentId: "dep-999",
+      runUrl: "",
     });
     assert.ok(
-      persistentComment.startsWith(
+      persistentDocument.startsWith(
         `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${persistentUrl} sha=${sampleSha} lifecycle=persistent -->`,
       ),
     );
-    assert.match(persistentComment, new RegExp(PREVIEW_LIFECYCLE_RETENTION_NOTES.persistent, "u"));
-    assert.match(persistentComment, /\*\*Deployment ID:\*\* `dep-999`/u);
-    assert.equal(persistentComment.includes("**Alias:**"), false);
-    assert.deepEqual(parsePreviewMarker(persistentComment, [".workers.dev"], 4), {
+    assert.match(persistentDocument, new RegExp(PREVIEW_LIFECYCLE_RETENTION_NOTES.persistent, "u"));
+    assert.match(persistentDocument, /^\| Deployment ID \| `dep-999` \|$/mu);
+    assert.equal(persistentDocument.includes("| Alias |"), false);
+    assert.equal(persistentDocument.includes("| Workflow run |"), false);
+    assert.deepEqual(parsePreviewMarker(persistentDocument, [".workers.dev"], 4), {
       provider: "cloudflare-workers-assets",
       url: persistentUrl,
       sha: sampleSha,
       lifecycle: "persistent",
     });
+  });
+
+  it("keeps document cells inside their table row and refuses a URL it cannot link", () => {
+    const fields = {
+      provider: "cloudflare-workers-assets",
+      lifecycle: "ephemeral",
+      url: "https://demo-n42.acctsub.workers.dev/",
+      sha: sampleSha,
+      projectName: "demo",
+      previewAlias: "demo-n42",
+      deploymentId: "ver|1`\n--> @team",
+      runUrl: "javascript:alert(1)",
+    } as const;
+    const document = renderPreviewDocument(fields);
+    const idRow = document.split("\n").find((line) => line.startsWith("| Version ID |"));
+    assert.equal(idRow, "| Version ID | `ver\\|1' --&gt; @\u200Bteam` |");
+    assert.equal(document.includes("javascript:"), false);
+    assert.throws(
+      () => renderPreviewDocument({ ...fields, url: "https://demo.workers.dev/) [x](https://e" }),
+      /Cannot link preview URL/u,
+    );
+  });
+
+  it("keeps distinct projects separate even when their names both prefix the alias", () => {
+    const input = { repository: "acme/demo-app", targetNumber: 42, commitSha: sampleSha };
+    const first = validatePreviewInput({ ...input, projectName: "demo" }).plan;
+    const second = validatePreviewInput({ ...input, projectName: "demo-app" }).plan;
+    assert.ok(first && second);
+    assert.equal(first.previewAlias, second.previewAlias);
+    assert.notEqual(formatPreviewArtifactName(first), formatPreviewArtifactName(second));
+    const next = validatePreviewInput({
+      ...input,
+      projectName: "demo",
+      commitSha: "b".repeat(40),
+    }).plan;
+    assert.ok(next);
+    assert.equal(formatPreviewArtifactName(first), formatPreviewArtifactName(next));
+  });
+
+  it("names the artifact with safe project and alias components", () => {
+    const target = { projectName: "my-docs-site", previewAlias: "demo-n42-0a1b2c3d" } as const;
+    assert.equal(
+      formatPreviewArtifactName({ ...target, lifecycle: "ephemeral" }),
+      "preview-my-docs-site.demo-n42-0a1b2c3d",
+    );
+    assert.equal(
+      formatPreviewArtifactName({ ...target, lifecycle: "persistent" }),
+      "preview-my-docs-site",
+    );
+    for (const [previewAlias, expected] of [
+      ["Demo (PR 42)", "preview-my-docs-site.demo-pr-42"],
+      ["feat/new\\ui:v2", "preview-my-docs-site.feat-new-ui-v2"],
+      ["../a\r\nb\u202E", "preview-my-docs-site.a-b"],
+    ] as const) {
+      assert.equal(
+        formatPreviewArtifactName({ ...target, lifecycle: "ephemeral", previewAlias }),
+        expected,
+      );
+    }
+    for (const previewAlias of ["", "()/"]) {
+      assert.throws(
+        () => formatPreviewArtifactName({ ...target, lifecycle: "ephemeral", previewAlias }),
+        /Cannot name the ephemeral preview artifact/u,
+      );
+    }
+  });
+
+  it("accepts an optional pr or issue target kind and rejects anything else", () => {
+    const input = { commitSha: sampleSha, targetNumber: "42" };
+    assert.equal(validatePreviewInput(input).plan?.targetKind, null);
+    assert.equal(validatePreviewInput({ ...input, targetKind: " PR " }).plan?.targetKind, "pr");
+    assert.equal(validatePreviewInput({ ...input, targetKind: "issue" }).plan?.targetKind, "issue");
+    const rejected = validatePreviewInput({ ...input, targetKind: "discussion" });
+    assert.equal(rejected.ok, false);
+    assert.deepEqual(rejected.errors, ['target-kind "discussion" must be one of: pr, issue']);
   });
 
   it("resolves same-origin intake relay defaults for shared pool, supports private opt-in, and fails closed on public pool", () => {

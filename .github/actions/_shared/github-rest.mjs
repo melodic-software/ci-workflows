@@ -2,7 +2,11 @@ export class BudgetSpent extends Error {}
 
 export function budgetedClient(
   env,
-  { budget = Number.POSITIVE_INFINITY, pace = async () => {} } = {},
+  {
+    budget = Number.POSITIVE_INFINITY,
+    pace = async () => {},
+    fetchImpl = (url, init) => fetch(url, init),
+  } = {},
 ) {
   let used = 0;
   const call = async (method, apiPath, body) => {
@@ -10,16 +14,19 @@ export function budgetedClient(
     used += 1;
     await pace();
     const hasBody = body !== undefined;
-    const response = await fetch(`${env.GITHUB_API_URL ?? "https://api.github.com"}${apiPath}`, {
-      method,
-      headers: {
-        accept: "application/vnd.github+json",
-        authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        "x-github-api-version": "2022-11-28",
-        ...(hasBody && { "content-type": "application/json" }),
+    const response = await fetchImpl(
+      `${env.GITHUB_API_URL ?? "https://api.github.com"}${apiPath}`,
+      {
+        method,
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          "x-github-api-version": "2022-11-28",
+          ...(hasBody && { "content-type": "application/json" }),
+        },
+        ...(hasBody && { body: JSON.stringify(body) }),
       },
-      ...(hasBody && { body: JSON.stringify(body) }),
-    });
+    );
     if (response.status === 404 && method === "GET") return null;
     if (!response.ok) {
       throw Object.assign(
