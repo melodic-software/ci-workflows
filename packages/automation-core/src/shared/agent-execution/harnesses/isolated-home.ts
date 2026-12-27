@@ -5,8 +5,7 @@ import path from "node:path";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
-  FORBIDDEN_EXTRA_ENV_KEYS,
-  FORBIDDEN_EXTRA_ENV_SUFFIX_PATTERN,
+  ALLOWED_EXTRA_ENV_KEYS,
   MAX_EXTRA_ENV_ENTRIES,
   MAX_EXTRA_ENV_VALUE_BYTES,
   SAFE_BASE_ENV_KEYS,
@@ -40,21 +39,10 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
     );
   }
   for (const [rawKey, value] of entries) {
-    if (!SAFE_EXTRA_ENV_KEY_PATTERN.test(rawKey)) {
+    if (!SAFE_EXTRA_ENV_KEY_PATTERN.test(rawKey) || !ALLOWED_EXTRA_ENV_KEYS.has(rawKey)) {
       throw new SecurityGuardError(
         "FORBIDDEN_EXTRA_ENV_KEY",
-        `extraEnv key ${JSON.stringify(rawKey)} is not a valid environment variable name`,
-      );
-    }
-    const upper = rawKey.toUpperCase();
-    if (
-      FORBIDDEN_EXTRA_ENV_KEYS.has(upper) ||
-      (upper.endsWith("_PROXY") && upper !== "NO_PROXY") ||
-      FORBIDDEN_EXTRA_ENV_SUFFIX_PATTERN.test(upper)
-    ) {
-      throw new SecurityGuardError(
-        "FORBIDDEN_EXTRA_ENV_KEY",
-        `extraEnv key "${rawKey}" is forbidden in isolated agent execution`,
+        `extraEnv key ${JSON.stringify(rawKey)} is not in the isolated execution allowlist`,
       );
     }
     if (typeof value !== "string" || value.includes("\0")) {

@@ -34,20 +34,16 @@ import type {
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
 import {
-  type SyncCommandProbe,
-  verifyHostIsolation,
+  assertBwrapRoBindAvailable,
+  type IsolationProbeOverrides,
+  verifyDriverHostIsolation,
   withFileCommandLock,
+  wrapCommandWithBwrapRoBind,
 } from "./runtime-isolation.ts";
 import { assertAllowedEffectsMatched } from "./tool-permissions.ts";
 import { createProcessTransport, type ExecutionTransport } from "./transport.ts";
 
-export interface IsolationProbeOverrides {
-  readonly spawn?: SyncCommandProbe | undefined;
-  readonly dockerSocket?: string | undefined;
-  readonly checkBwrap?: boolean | undefined;
-  readonly checkSocat?: boolean | undefined;
-  readonly managedSettingsIo?: Readonly<Record<string, unknown>> | undefined;
-}
+export type { IsolationProbeOverrides };
 
 export interface RunAgentPipelineInput {
   readonly runId: string;
@@ -202,27 +198,6 @@ function resolvePipelineTransport(
   );
 }
 
-function verifyPipelineIsolation(input: RunAgentPipelineInput, driver: HarnessDriver): void {
-  if (!input.verifyIsolation) return;
-  const probeEnv = input.baseEnv ?? process.env;
-  const probes = input.isolationProbes;
-  verifyHostIsolation({
-    env: probeEnv,
-    spawn: probes?.spawn,
-    dockerSocket: probes?.dockerSocket,
-    checkBwrap: probes?.checkBwrap ?? true,
-    checkSocat: probes?.checkSocat ?? input.invocation.sandbox.mode !== "external",
-    managedSettingsValidator: driver.verifyManagedSettings
-      ? () =>
-          driver.verifyManagedSettings?.({
-            managedSettingsPath: input.managedSettingsPath,
-            env: probeEnv,
-            io: probes?.managedSettingsIo,
-          })
-      : undefined,
-  });
-}
-
 function buildExecutionContext(params: {
   readonly input: RunAgentPipelineInput;
   readonly defaults?: ExecutionPipelineDefaults | undefined;
@@ -306,17 +281,29 @@ function createTerminalExecutor(
 ): (execCtx: ExecutionContext) => Promise<void> {
   const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
   return async (execCtx) => {
-    const runTransport = () => transport.execute(execCtx.transportRequest);
-    execCtx.transportResponse = shouldLock
-      ? await withFileCommandLock(
-          {
-            baseEnv: input.baseEnv,
-            cliDir: input.cliDir,
-            extraDirs: input.isolationLockDirs,
-          },
-          runTransport,
-        )
-      : await runTransport();
+    if (!shouldLock) {
+      execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
+      return;
+    }
+    execCtx.transportResponse = await withFileCommandLock(
+      {
+        baseEnv: input.baseEnv,
+        cliDir: input.cliDir,
+        extraDirs: input.isolationLockDirs,
+      },
+      async (lockedTargets) => {
+        if (lockedTargets.length === 0) {
+          return transport.execute(execCtx.transportRequest);
+        }
+        assertBwrapRoBindAvailable(input.isolationProbes?.spawn);
+        const wrapped = wrapCommandWithBwrapRoBind(
+          execCtx.transportRequest.command ?? "",
+          execCtx.transportRequest.args ?? [],
+          lockedTargets,
+        );
+        return transport.execute(Object.freeze({ ...execCtx.transportRequest, ...wrapped }));
+      },
+    );
   };
 }
 
@@ -333,7 +320,15 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       const strictIsolation =
         Boolean(input.invocation.strictIsolation) || Boolean(input.verifyIsolation);
 
-      verifyPipelineIsolation(input, driver);
+      if (input.verifyIsolation) {
+        verifyDriverHostIsolation({
+          driver,
+          sandboxMode: input.invocation.sandbox.mode,
+          baseEnv: input.baseEnv,
+          managedSettingsPath: input.managedSettingsPath,
+          probes: input.isolationProbes,
+        });
+      }
 
       const prepared = driver.prepareInvocation({
         invocation: {

@@ -59,9 +59,14 @@ function finalizeScrubbedResponse(
 export const withSecretScrub: ExecutionMiddleware = async (ctx, next) => {
   ctx.secretsToScrub = collectAllSecrets(ctx);
   const collector = attachLiveLogCollector(ctx);
+  collector?.start();
   try {
     await next();
   } finally {
-    finalizeScrubbedResponse(ctx, collector);
+    try {
+      finalizeScrubbedResponse(ctx, collector);
+    } finally {
+      collector?.stop();
+    }
   }
 };

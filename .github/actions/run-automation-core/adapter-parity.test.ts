@@ -5,7 +5,10 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
+import { SecurityGuardError } from "#automation-core/types";
+
 import { executeCommandAsync } from "./cli.ts";
+import { parseStrictBoolean, readInvokePayload } from "./commands/adapter-payload.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
 const require = createRequire(import.meta.url);
@@ -21,6 +24,7 @@ const CLEAR_ENV: Record<string, undefined> = {
   AGENT_CREDENTIAL: undefined,
   ANTHROPIC_API_KEY: undefined,
   CLAUDE_CODE_OAUTH_TOKEN: undefined,
+  CODEX_AUTH_JSON: undefined,
   FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: undefined,
   METERED_API_KEYS_ENABLED: undefined,
   UPSTREAM_APPLY_CLAUDE_API_KEY: undefined,
@@ -49,12 +53,14 @@ async function invokeCase(params: {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly events: readonly object[];
+  readonly stderr?: string;
   readonly exitCode?: number;
   readonly stage?: string;
 }) {
   const tmp = makeTemporaryDirectory("adapter-parity-");
   const promptPath = path.join(tmp, "prompt.md");
   fs.writeFileSync(promptPath, "Apply upstream changelog.\n", "utf8");
+  let seenCommand = "";
   let seenEnv: Readonly<Record<string, string>> = {};
   let seenMaxBytes: number | undefined;
   let seenArgs: readonly string[] = [];
@@ -63,14 +69,15 @@ async function invokeCase(params: {
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
       stage: params.stage ?? "code-review",
-      runProcess: async (_cmd, args, options) => {
+      runProcess: async (cmd, args, options) => {
+        seenCommand = cmd;
         seenArgs = args;
         seenEnv = options.env;
         seenMaxBytes = options.maxOutputBytes;
         return {
           exitCode: params.exitCode ?? 1,
           stdout: params.events.map((e) => JSON.stringify(e)).join("\n"),
-          stderr: "",
+          stderr: params.stderr ?? "",
           timedOut: false,
         };
       },
@@ -83,10 +90,10 @@ async function invokeCase(params: {
       },
     }),
   );
-  return { outputs: res.outputs, seenEnv, seenMaxBytes, seenArgs, tmp };
+  return { outputs: res.outputs, seenCommand, seenEnv, seenMaxBytes, seenArgs, tmp };
 }
 
-test("per-credential-kind handoff matrix matches api-key, subscription, and fallback semantics", async () => {
+test("per-credential-kind handoff matrix gates handoff on fallbackReady across all auth modes and preserves Codex usage-limit handoff", async () => {
   const apiKeyEnv = {
     ANTHROPIC_API_KEY: API_KEY,
     METERED_API_KEYS_ENABLED: "true",
@@ -94,7 +101,7 @@ test("per-credential-kind handoff matrix matches api-key, subscription, and fall
   const subEnv = { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN };
   const fbEnv = { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: FALLBACK_TOKEN };
 
-  const apiKeyCases: readonly [string, readonly object[], string, string, string][] = [
+  const apiKeyReadyCases: readonly [string, readonly object[], string, string, string][] = [
     [
       "workspace spend limit",
       [apiResult(400, "You have reached your specified workspace API usage limits")],
@@ -122,16 +129,25 @@ test("per-credential-kind handoff matrix matches api-key, subscription, and fall
     ["HTTP 529 overloaded", [apiResult(529, "Overloaded")], "overloaded", "false", ""],
   ];
 
-  for (const [label, events, expectedClass, expectedHandoff, expectedReason] of apiKeyCases) {
+  for (const [label, events, expectedClass, expectedHandoff, expectedReason] of apiKeyReadyCases) {
     const { outputs } = await invokeCase({
       env: apiKeyEnv,
-      payload: { credentialKind: "api-key", fallbackReady: false },
+      payload: { credentialKind: "api-key", fallbackReady: true },
       events,
     });
-    assert.equal(outputs["failure-class"], expectedClass, `api-key ${label} class`);
-    assert.equal(outputs.handoff, expectedHandoff, `api-key ${label} handoff`);
-    assert.equal(outputs["handoff-reason"], expectedReason, `api-key ${label} reason`);
+    assert.equal(outputs["failure-class"], expectedClass, `api-key ready ${label} class`);
+    assert.equal(outputs.handoff, expectedHandoff, `api-key ready ${label} handoff`);
+    assert.equal(outputs["handoff-reason"], expectedReason, `api-key ready ${label} reason`);
   }
+
+  const apiKeyNoFallback = await invokeCase({
+    env: apiKeyEnv,
+    payload: { credentialKind: "api-key", fallbackReady: false },
+    events: [apiResult(400, "Credit balance is too low")],
+  });
+  assert.equal(apiKeyNoFallback.outputs["failure-class"], "credit-stop");
+  assert.equal(apiKeyNoFallback.outputs.handoff, "false");
+  assert.equal(apiKeyNoFallback.outputs["handoff-reason"], "credit-stop");
 
   const subCases: readonly [string, readonly object[], string, string, string][] = [
     [
@@ -173,6 +189,25 @@ test("per-credential-kind handoff matrix matches api-key, subscription, and fall
     assert.equal(outputs["handoff-reason"], expectedReason, `sub ${label} reason`);
   }
 
+  const codexUsageLimit = await invokeCase({
+    env: {
+      CODEX_AUTH_JSON: JSON.stringify({ tokens: { access_token: "codex-oauth-token-123" } }),
+      RUNNER_ENVIRONMENT: "github-hosted",
+    },
+    stage: "work-implementation",
+    payload: {
+      providerId: "openai",
+      harness: "codex",
+      model: "gpt-5.4",
+      credentialKind: "subscription",
+      fallbackReady: true,
+    },
+    events: [{ type: "error", message: "You've hit your usage limit" }],
+  });
+  assert.equal(codexUsageLimit.outputs["failure-class"], "rate-limit");
+  assert.equal(codexUsageLimit.outputs.handoff, "true");
+  assert.equal(codexUsageLimit.outputs["handoff-reason"], "limit-stop");
+
   for (const [label, events] of [
     ["rejected 429", [rejectedRateLimit, apiResult(429, "Limit")]],
     ["401", [apiResult(401, "Invalid")]],
@@ -188,7 +223,7 @@ test("per-credential-kind handoff matrix matches api-key, subscription, and fall
   }
 });
 
-test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, role-derived secretName, extraEnv, maxOutputBytes, log-file, and transcript-json-file", async () => {
+test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, actual credential source reporting, extraEnv, maxOutputBytes, log-file, and transcript-json-file", async () => {
   const tmp = makeTemporaryDirectory("adapter-custom-stage-");
   const promptPath = path.join(tmp, "prompt.md");
   fs.writeFileSync(promptPath, "Apply changelog.\n", "utf8");
@@ -318,9 +353,127 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   assert.equal(subFallback.outputs.credential, "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN");
   assert.equal(subFallback.seenEnv.CLAUDE_CODE_OAUTH_TOKEN, ROLE_SUB_TOKEN);
   assert.equal(subFallback.seenEnv.ANTHROPIC_API_KEY, undefined);
+
+  const canonicalFallbackWithRole = await invokeCase({
+    env: {
+      CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN,
+    },
+    payload: {
+      credentialKind: "subscription",
+      role: "upstream-apply",
+    },
+    events: doneEvents.slice(1),
+    exitCode: 0,
+  });
+  assert.equal(canonicalFallbackWithRole.outputs.outcome, "success");
+  assert.equal(canonicalFallbackWithRole.outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
+
+  const explicitSecretOverrideWithRole = await invokeCase({
+    env: {
+      CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN,
+    },
+    payload: {
+      credentialKind: "subscription",
+      role: "upstream-apply",
+      secretName: "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN",
+    },
+    events: doneEvents.slice(1),
+    exitCode: 0,
+  });
+  assert.equal(explicitSecretOverrideWithRole.outputs.outcome, "success");
+  assert.equal(
+    explicitSecretOverrideWithRole.outputs.credential,
+    "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN",
+  );
 });
 
-test("invoke-agent-adapter locks and restores GITHUB_OUTPUT when lockFileCommands is enabled and rejects dangerous extraEnv", async () => {
+test("security switches parse strictly and unset AUTOMATION_INVOKE_LOCK_FILE_COMMANDS defaults to verifyIsolation", async () => {
+  assert.equal(parseStrictBoolean(undefined, "flag"), undefined);
+  assert.equal(parseStrictBoolean("", "flag"), undefined);
+  assert.equal(parseStrictBoolean(true, "flag"), true);
+  assert.equal(parseStrictBoolean(false, "flag"), false);
+  assert.equal(parseStrictBoolean("true", "flag"), true);
+  assert.equal(parseStrictBoolean("false", "flag"), false);
+
+  for (const invalid of ["yes", "1", "0", "TRUE", 1, {}]) {
+    assert.throws(
+      () => parseStrictBoolean(invalid, "verifyIsolation"),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.code === "INVALID_SECURITY_SWITCH",
+      JSON.stringify(invalid),
+    );
+  }
+
+  const tmp = makeTemporaryDirectory("adapter-strict-env-");
+  const promptPath = path.join(tmp, "prompt.md");
+  fs.writeFileSync(promptPath, "Inspect.\n", "utf8");
+
+  await withEnv(
+    {
+      AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+      AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+      AUTOMATION_INVOKE_VERIFY_ISOLATION: "true",
+      AUTOMATION_INVOKE_LOCK_FILE_COMMANDS: undefined,
+      AUTOMATION_INVOKE_STRICT_ISOLATION: undefined,
+      AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS: undefined,
+    },
+    async () => {
+      const parsed = readInvokePayload({
+        command: "invoke-agent-adapter",
+        workspaceDir: tmp,
+        bundledRoot: tmp,
+        configPath: "automation.json",
+        stage: "exploration",
+        promptFile: "",
+        jsonSchemaFile: "",
+        allowWorkspaceOverride: true,
+        payloadFile: "",
+      });
+      assert.equal(parsed.verifyIsolation, true);
+      assert.equal(parsed.lockFileCommands, undefined);
+      assert.equal(parsed.strictIsolation, undefined);
+      assert.equal(parsed.blockOutsideReads, undefined);
+    },
+  );
+
+  await withEnv(
+    {
+      AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+      AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+      AUTOMATION_INVOKE_VERIFY_ISOLATION: "yes",
+    },
+    async () => {
+      assert.throws(
+        () =>
+          readInvokePayload({
+            command: "invoke-agent-adapter",
+            workspaceDir: tmp,
+            bundledRoot: tmp,
+            configPath: "automation.json",
+            stage: "exploration",
+            promptFile: "",
+            jsonSchemaFile: "",
+            allowWorkspaceOverride: true,
+            payloadFile: "",
+          }),
+        (error: unknown) =>
+          error instanceof SecurityGuardError && error.code === "INVALID_SECURITY_SWITCH",
+      );
+    },
+  );
+
+  await assert.rejects(
+    invokeCase({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
+      payload: { verifyIsolation: "1" },
+      events: [],
+    }),
+    (error: unknown) =>
+      error instanceof SecurityGuardError && error.code === "INVALID_SECURITY_SWITCH",
+  );
+});
+
+test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enabled and rejects non-allowlisted extraEnv", async () => {
   const tmp = makeTemporaryDirectory("adapter-lock-");
   const promptPath = path.join(tmp, "prompt.md");
   const ghOutput = path.join(tmp, "gh-output");
@@ -328,6 +481,8 @@ test("invoke-agent-adapter locks and restores GITHUB_OUTPUT when lockFileCommand
   fs.writeFileSync(ghOutput, "before=1\n", { mode: 0o644 });
 
   let modeDuringRun = 0;
+  let seenCommand = "";
+  let seenArgs: readonly string[] = [];
   const res = await withEnv(
     { ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, GITHUB_OUTPUT: ghOutput },
     () =>
@@ -335,7 +490,9 @@ test("invoke-agent-adapter locks and restores GITHUB_OUTPUT when lockFileCommand
         command: "invoke-agent-adapter",
         workspaceDir: tmp,
         stage: "exploration",
-        runProcess: async () => {
+        runProcess: async (cmd, args) => {
+          seenCommand = cmd;
+          seenArgs = args;
           modeDuringRun = fs.statSync(ghOutput).mode & 0o777;
           return {
             exitCode: 0,
@@ -354,18 +511,27 @@ test("invoke-agent-adapter locks and restores GITHUB_OUTPUT when lockFileCommand
       }),
   );
   assert.equal(res.outputs.outcome, "success");
+  assert.equal(seenCommand, "bwrap");
+  assert.ok(seenArgs.includes("--ro-bind"));
+  assert.ok(seenArgs.includes(ghOutput));
   assert.equal(modeDuringRun & 0o222, 0);
   assert.equal(fs.statSync(ghOutput).mode & 0o777, 0o644);
   assert.equal(fs.readFileSync(ghOutput, "utf8"), "before=1\n");
 
-  await assert.rejects(
-    invokeCase({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
-      payload: { extraEnv: { NODE_OPTIONS: "--require=/tmp/evil.js" } },
-      events: [],
-    }),
-    /FORBIDDEN_EXTRA_ENV_KEY|forbidden/u,
-  );
+  for (const extraEnv of [
+    { NODE_OPTIONS: "--require=/tmp/evil.js" },
+    { GIT_SSH_COMMAND: "sh -c evil" },
+    { ANTHROPIC_CUSTOM_HEADERS: "x-evil: 1" },
+  ]) {
+    await assert.rejects(
+      invokeCase({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
+        payload: { extraEnv },
+        events: [],
+      }),
+      /FORBIDDEN_EXTRA_ENV_KEY|allowlist/u,
+    );
+  }
 });
 
 test("standalone handoff-contract.cjs exposes full contract API without legacy dependencies", () => {

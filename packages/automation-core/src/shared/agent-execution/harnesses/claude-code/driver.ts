@@ -78,10 +78,17 @@ function appendAddDirs(
   pluginDirs: readonly string[] | undefined,
 ): void {
   const dirs = new Set<string>();
+  const canonicalSeen = new Set<string>();
+  const addDir = (dir: string) => {
+    const canonical = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
+    if (canonicalSeen.has(canonical)) return;
+    canonicalSeen.add(canonical);
+    dirs.add(dir);
+  };
   if (blockOutsideReads) {
-    for (const dir of readOnlyPaths) dirs.add(dir);
+    for (const dir of readOnlyPaths) addDir(dir);
   }
-  for (const dir of pluginDirs ?? []) dirs.add(dir);
+  for (const dir of pluginDirs ?? []) addDir(dir);
   for (const dir of dirs) args.push("--add-dir", dir);
 }
 
@@ -238,10 +245,13 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
       const harnessRoot = fs.realpathSync(layout.rootDir);
-      const readOnlyPaths = resolveSandboxReadOnlyPaths(invocation.sandbox.readOnlyPaths, [
-        harnessRoot,
-        ...runnerRootDenyRead(runnerRoot),
-      ]);
+      const resolvedPluginCandidates = (invocation.pluginDirs ?? []).map((dir) =>
+        path.resolve(invocation.workingDir, dir),
+      );
+      const readOnlyPaths = resolveSandboxReadOnlyPaths(
+        [...invocation.sandbox.readOnlyPaths, ...resolvedPluginCandidates],
+        [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
+      );
       const denyRead = [
         ...[manifestPath, settingsRelativePath, mcpConfigPath]
           .filter((file): file is string => file !== undefined)

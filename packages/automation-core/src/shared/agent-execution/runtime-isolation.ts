@@ -5,6 +5,7 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import { FILE_COMMAND_ENV_VARS } from "./constants.ts";
+import type { HarnessDriver } from "./harnesses/types.ts";
 
 const DEFAULT_DOCKER_SOCKET = "/var/run/docker.sock";
 const BWRAP_PROBE_ARGS: readonly string[] = Object.freeze([
@@ -12,6 +13,14 @@ const BWRAP_PROBE_ARGS: readonly string[] = Object.freeze([
   "--dev-bind",
   "/",
   "/",
+  "true",
+]);
+const BWRAP_RO_BIND_PROBE_ARGS: readonly string[] = Object.freeze([
+  "--die-with-parent",
+  "--dev-bind",
+  "/",
+  "/",
+  "--",
   "true",
 ]);
 
@@ -223,13 +232,88 @@ export function lockPathsReadOnly(targets: readonly string[]): readonly SavedPat
   return Object.freeze(saved);
 }
 
+export interface IsolationProbeOverrides {
+  readonly spawn?: SyncCommandProbe | undefined;
+  readonly dockerSocket?: string | undefined;
+  readonly checkBwrap?: boolean | undefined;
+  readonly checkSocat?: boolean | undefined;
+  readonly managedSettingsIo?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export function verifyDriverHostIsolation(params: {
+  readonly driver: HarnessDriver;
+  readonly sandboxMode: "bwrap" | "external" | undefined;
+  readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly managedSettingsPath?: string | undefined;
+  readonly probes?: IsolationProbeOverrides | undefined;
+}): void {
+  const probeEnv = params.baseEnv ?? process.env;
+  verifyHostIsolation({
+    env: probeEnv,
+    spawn: params.probes?.spawn,
+    dockerSocket: params.probes?.dockerSocket,
+    checkBwrap: params.probes?.checkBwrap ?? true,
+    checkSocat: params.probes?.checkSocat ?? params.sandboxMode !== "external",
+    managedSettingsValidator: params.driver.verifyManagedSettings
+      ? () =>
+          params.driver.verifyManagedSettings?.({
+            managedSettingsPath: params.managedSettingsPath,
+            env: probeEnv,
+            io: params.probes?.managedSettingsIo,
+          })
+      : undefined,
+  });
+}
+
+export function assertBwrapRoBindAvailable(spawn?: SyncCommandProbe): void {
+  const runProbe: SyncCommandProbe =
+    spawn ?? ((cmd, args, spawnOpts) => spawnSync(cmd, [...args], spawnOpts));
+  const probe = runProbe("bwrap", BWRAP_RO_BIND_PROBE_ARGS, { stdio: "ignore" });
+  const errCode = (probe.error as NodeJS.ErrnoException | undefined)?.code;
+  if (errCode === "ENOENT") {
+    throw new SecurityGuardError(
+      "BWRAP_UNAVAILABLE",
+      "bubblewrap (bwrap) is missing: read-only file-command locking requires bwrap --ro-bind",
+    );
+  }
+  if (probe.status !== 0) {
+    throw new SecurityGuardError(
+      "BWRAP_UNAVAILABLE",
+      `bwrap ${BWRAP_RO_BIND_PROBE_ARGS.join(" ")} failed: cannot enforce read-only mount boundary`,
+    );
+  }
+}
+
+export function wrapCommandWithBwrapRoBind(
+  command: string,
+  args: readonly string[],
+  readOnlyPaths: readonly string[],
+): { readonly command: string; readonly args: readonly string[] } {
+  if (readOnlyPaths.length === 0) {
+    return Object.freeze({ command, args });
+  }
+  return Object.freeze({
+    command: "bwrap",
+    args: Object.freeze([
+      "--die-with-parent",
+      "--dev-bind",
+      "/",
+      "/",
+      ...readOnlyPaths.flatMap((target) => ["--ro-bind", target, target]),
+      "--",
+      command,
+      ...args,
+    ]),
+  });
+}
+
 export async function withFileCommandLock<T>(
   params: {
     readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
     readonly cliDir?: string | undefined;
     readonly extraDirs?: readonly string[] | undefined;
   },
-  fn: () => Promise<T>,
+  fn: (lockedTargets: readonly string[]) => Promise<T>,
 ): Promise<T> {
   const snapshots = snapshotFileCommands(params.baseEnv);
   const targets = collectLockTargets({
@@ -240,7 +324,7 @@ export async function withFileCommandLock<T>(
   });
   const savedModes = lockPathsReadOnly(targets);
   try {
-    return await fn();
+    return await fn(targets);
   } finally {
     try {
       restorePathModes(savedModes);

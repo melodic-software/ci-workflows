@@ -1,8 +1,14 @@
+import crypto from "node:crypto";
+
 import { holdsCredential, scrubCredentials } from "./security.ts";
 import { asRecord } from "./stream-state.ts";
 
 const LIVE_VALUE_CHARS = 200;
 export const LIVE_LOG_WITHHELD_LINE = "[line withheld: it matched the credential check]";
+
+export function neutralizeWorkflowCommands(text: string): string {
+  return text.replaceAll("##[", "## [");
+}
 
 function formatLiveValue(value: unknown, limit?: number): string {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
@@ -22,6 +28,8 @@ function formatToolCallLine(block: Record<string, unknown>, limit?: number): str
 }
 
 export interface LiveLogCollector {
+  start(): void;
+  stop(): void;
   onLine(rawLine: string): void;
   hasSeenLines(): boolean;
   getLines(): readonly string[];
@@ -74,17 +82,31 @@ export function createLiveLogCollector(params: {
   let turn = 0;
   let inTurn = false;
   let seen = false;
+  let stopToken: string | undefined;
   const recorded: string[] = [];
 
   const emitLine = (full: string, shown: string): void => {
     const held = holdsCredential(full, params.secrets) || holdsCredential(shown, params.secrets);
-    const body = held ? LIVE_LOG_WITHHELD_LINE : scrubCredentials(shown, params.secrets);
+    const body = held
+      ? LIVE_LOG_WITHHELD_LINE
+      : neutralizeWorkflowCommands(scrubCredentials(shown, params.secrets));
     const formatted = `[turn ${turn}] ${body}\n`;
     recorded.push(formatted);
     params.write?.(formatted);
   };
 
   return {
+    start(): void {
+      if (params.write === undefined || stopToken !== undefined) return;
+      stopToken = `live-log-${crypto.randomBytes(16).toString("hex")}`;
+      params.write(`::stop-commands::${stopToken}\n`);
+    },
+    stop(): void {
+      if (params.write === undefined || stopToken === undefined) return;
+      const token = stopToken;
+      stopToken = undefined;
+      params.write(`::${token}::\n`);
+    },
     onLine(rawLine: string): void {
       seen = true;
       const message = parseJsonRecord(rawLine);

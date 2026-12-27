@@ -14,6 +14,7 @@ import {
   type EffortLevel,
   isJudgedStageId,
   type JudgeProvenance,
+  SecurityGuardError,
 } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -109,6 +110,21 @@ export function parsePositiveInteger(raw: unknown): number | undefined {
   return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
+export function parseStrictBoolean(raw: unknown, name: string): boolean | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return undefined;
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+  }
+  throw new SecurityGuardError(
+    "INVALID_SECURITY_SWITCH",
+    `${name} must be boolean true/false or "true"/"false" (got ${JSON.stringify(raw)})`,
+  );
+}
+
 function splitNonEmptyLines(text: string | undefined): string[] {
   return String(text ?? "")
     .split(/\r?\n/u)
@@ -158,10 +174,22 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
     maxOutputBytes: parsePositiveInteger(e.AUTOMATION_INVOKE_MAX_OUTPUT_BYTES),
     sandbox,
     sandboxMode,
-    blockOutsideReads: e.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS === "true",
-    strictIsolation: e.AUTOMATION_INVOKE_STRICT_ISOLATION === "true",
-    verifyIsolation: e.AUTOMATION_INVOKE_VERIFY_ISOLATION === "true",
-    lockFileCommands: e.AUTOMATION_INVOKE_LOCK_FILE_COMMANDS === "true",
+    blockOutsideReads: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
+      "AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS",
+    ),
+    strictIsolation: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_STRICT_ISOLATION,
+      "AUTOMATION_INVOKE_STRICT_ISOLATION",
+    ),
+    verifyIsolation: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_VERIFY_ISOLATION,
+      "AUTOMATION_INVOKE_VERIFY_ISOLATION",
+    ),
+    lockFileCommands: parseStrictBoolean(
+      e.AUTOMATION_INVOKE_LOCK_FILE_COMMANDS,
+      "AUTOMATION_INVOKE_LOCK_FILE_COMMANDS",
+    ),
     managedSettingsPath: envString(e, "AUTOMATION_INVOKE_MANAGED_SETTINGS_PATH"),
     cliDir: envString(e, "AUTOMATION_INVOKE_CLI_DIR"),
     trustedPromptsOnly: e.AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY === "true",

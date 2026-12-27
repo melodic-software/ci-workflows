@@ -214,19 +214,19 @@ export function resolveAdapterHandoff(input: AdapterHandoffInput): AdapterHandof
   const raw = input.rawHandoffReason ?? "";
   const isCredit = input.failureClass === "credit-stop" || raw === "credit-stop";
   const refusedAuth = isRefusedAuthFailure(input, raw);
-  const canHandOff = input.authMode === "metered-api-key" ? true : input.fallbackReady;
 
   if (isCredit) {
-    return Object.freeze({ handoff: canHandOff, handoffReason: "credit-stop" });
+    return Object.freeze({ handoff: input.fallbackReady, handoffReason: "credit-stop" });
   }
   if (refusedAuth) {
-    return Object.freeze({ handoff: canHandOff, handoffReason: "auth" });
+    return Object.freeze({ handoff: input.fallbackReady, handoffReason: "auth" });
   }
+  const isTransientNumeric429 = input.apiErrorStatus === 429 && !input.limitRejected;
   if (
     input.authMode !== "metered-api-key" &&
     input.failureClass !== "overloaded" &&
     raw === "limit-stop" &&
-    input.limitRejected
+    !isTransientNumeric429
   ) {
     return Object.freeze({ handoff: input.fallbackReady, handoffReason: "limit-stop" });
   }

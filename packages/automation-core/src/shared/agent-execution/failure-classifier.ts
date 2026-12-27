@@ -27,7 +27,7 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
   },
   {
     pattern:
-      /\b(?:invalid api key|unauthorized|authentication failed|oauth token expired|token has been revoked|401 unauthorized|403 forbidden|missing credential)\b/iu,
+      /\b(?:invalid api key|unauthorized|authentication failed|oauth token expired|token has been revoked|401 unauthorized|403 forbidden|payment required|missing credential)\b/iu,
     failureClass: "auth",
     stopReason: "auth-failed",
     retryable: false,

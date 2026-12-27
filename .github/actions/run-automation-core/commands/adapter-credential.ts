@@ -65,26 +65,37 @@ function resolvePrimaryCredentialValue(params: {
   readonly defaultSecretName: string;
 }): { readonly directValue: string; readonly resolvedValue: string; readonly secretName: string } {
   const directValue = String(params.env[params.targetEnv] ?? "");
-  const defaultName = params.explicitSecret || params.roleSecret || params.defaultSecretName;
   if (directValue.trim() !== "") {
-    return { directValue, resolvedValue: directValue, secretName: defaultName };
+    return {
+      directValue,
+      resolvedValue: directValue,
+      secretName: params.explicitSecret || params.explicitEnv || params.defaultSecretName,
+    };
   }
   const roleEnvValue =
     params.explicitEnv === "" && params.roleSecret !== undefined
       ? String(params.env[params.roleSecret] ?? "")
       : "";
   if (roleEnvValue.trim() !== "") {
-    return { directValue, resolvedValue: roleEnvValue, secretName: defaultName };
+    return {
+      directValue,
+      resolvedValue: roleEnvValue,
+      secretName: params.explicitSecret || params.roleSecret || params.defaultSecretName,
+    };
   }
   const byoValue = String(params.env.AGENT_CREDENTIAL ?? "");
   if (byoValue.trim() !== "") {
     return {
       directValue,
       resolvedValue: byoValue,
-      secretName: params.explicitSecret || params.roleSecret || "AGENT_CREDENTIAL",
+      secretName: params.explicitSecret || "AGENT_CREDENTIAL",
     };
   }
-  return { directValue, resolvedValue: directValue, secretName: defaultName };
+  return {
+    directValue,
+    resolvedValue: directValue,
+    secretName: params.explicitSecret || params.roleSecret || params.defaultSecretName,
+  };
 }
 
 function resolveAdapterCredentialSelection(params: {

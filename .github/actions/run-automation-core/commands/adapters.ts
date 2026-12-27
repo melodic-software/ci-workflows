@@ -33,6 +33,7 @@ import {
   parseEffortLevel,
   parseExtraEnv,
   parsePositiveInteger,
+  parseStrictBoolean,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
@@ -53,7 +54,17 @@ function resolveTransportOverride(
   }
   const base = createProcessTransport(ctx.runProcess);
   return {
-    execute: (request) => base.execute({ ...request, command: overrideBin }),
+    execute: (request) => {
+      if (request.command === "bwrap" && request.args !== undefined) {
+        const sepIdx = request.args.indexOf("--");
+        if (sepIdx !== -1 && sepIdx + 1 < request.args.length) {
+          const args = [...request.args];
+          args[sepIdx + 1] = overrideBin;
+          return base.execute({ ...request, args: Object.freeze(args) });
+        }
+      }
+      return base.execute({ ...request, command: overrideBin });
+    },
   };
 }
 
@@ -161,9 +172,11 @@ function readInvocation(
     disallowedTools: nonEmptyList(toStringArray(payload.disallowedTools)),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
-    blockOutsideReads: isTrueFlag(payload.blockOutsideReads),
+    blockOutsideReads: parseStrictBoolean(payload.blockOutsideReads, "blockOutsideReads") ?? false,
     extraEnv: parseExtraEnv(payload.extraEnv),
-    strictIsolation: isTrueFlag(payload.strictIsolation) || isTrueFlag(payload.verifyIsolation),
+    strictIsolation:
+      (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
+      (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
     sandbox: readSandboxPolicy(payload, resolved.workingDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
@@ -222,9 +235,8 @@ function readPipelineInput(
     liveLog: isTrueFlag(payload.liveLog),
     writeLogFile: isTrueFlag(payload.writeLogFile),
     writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),
-    verifyIsolation: isTrueFlag(payload.verifyIsolation),
-    lockFileCommands:
-      typeof payload.lockFileCommands === "boolean" ? payload.lockFileCommands : undefined,
+    verifyIsolation: parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false,
+    lockFileCommands: parseStrictBoolean(payload.lockFileCommands, "lockFileCommands"),
     managedSettingsPath: nonEmptyString(payload.managedSettingsPath),
     cliDir: resolveCliDir(payload),
     isolationLockDirs: nonEmptyList(toStringArray(payload.isolationLockDirs)),

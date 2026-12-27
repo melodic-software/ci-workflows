@@ -8,12 +8,12 @@ export {
   toCanonicalTranscriptUsage,
 } from "./canonical-transcript.ts";
 export {
+  ALLOWED_EXTRA_ENV_KEYS,
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_MAX_TURNS,
   DEFAULT_OUTPUT_MAX_BYTES,
   DEFAULT_TIMEOUT_MINUTES,
   FILE_COMMAND_ENV_VARS,
-  FORBIDDEN_EXTRA_ENV_KEYS,
   MAX_EXTRA_ENV_ENTRIES,
   MAX_EXTRA_ENV_VALUE_BYTES,
   MAX_OUTPUT_MAX_BYTES,
@@ -109,6 +109,7 @@ export {
   createLiveLogCollector,
   LIVE_LOG_WITHHELD_LINE,
   type LiveLogCollector,
+  neutralizeWorkflowCommands,
 } from "./live-log.ts";
 export {
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
@@ -155,6 +156,7 @@ export {
   resolveRunnerCredentialValue,
 } from "./provider-catalog.ts";
 export {
+  assertBwrapRoBindAvailable,
   collectLockTargets,
   DANGEROUS_AMBIENT_ENV_KEYS,
   type FileCommandSnapshot,
@@ -168,6 +170,7 @@ export {
   verifyAmbientEnvironment,
   verifyHostIsolation,
   withFileCommandLock,
+  wrapCommandWithBwrapRoBind,
 } from "./runtime-isolation.ts";
 export {
   assertNoOwnedConfigKeys,
