@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 const USAGE =
   "Usage: node .github/scripts/measure-earlier-pass.mjs <owner/repo> <first day, YYYY-MM-DD> <days>";
 const WORKFLOW = "pr-require-checks.yml";
-const LOOKUP_JOBS = new Set(["Detect Earlier Pass", "Detect Changes"]);
+const DEDICATED_LOOKUP_JOB = "Detect Earlier Pass";
+const REUSE_LOOKUP_JOBS = new Set([DEDICATED_LOOKUP_JOB, "Detect Changes"]);
 const STANDARDS = "melodic-software/standards";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -46,17 +47,25 @@ export function jobCost(jobs) {
 }
 
 const ran = (job) => job.conclusion !== "skipped";
-const isLookup = (job) => LOOKUP_JOBS.has(job.name);
+const isReuseLookup = (job) => REUSE_LOOKUP_JOBS.has(job.name);
+const isDedicatedLookup = (job) => job.name === DEDICATED_LOOKUP_JOB;
 
 export const isReused = (jobs) =>
-  jobs.some((job) => isLookup(job) && job.conclusion === "success") &&
-  jobs.filter(ran).every((job) => isLookup(job) || job.name === "CI Status");
+  jobs.some((job) => isReuseLookup(job) && job.conclusion === "success") &&
+  jobs.filter(ran).every((job) => isReuseLookup(job) || job.name === "CI Status");
+
+const selfWorkflowPath = (entry, ownPrefix, ownSha) => {
+  if (!ownPrefix || !entry.path.startsWith(ownPrefix) || !ownSha || entry.sha !== ownSha) {
+    return null;
+  }
+  const at = entry.path.lastIndexOf("@");
+  const full = at === -1 ? entry.path : entry.path.slice(0, at);
+  return full.slice(ownPrefix.length);
+};
 
 const normalizeReferencedWorkflow = (entry, ownPrefix, ownSha) => {
-  if (ownPrefix && entry.path.startsWith(ownPrefix) && ownSha && entry.sha === ownSha) {
-    const at = entry.path.lastIndexOf("@");
-    return `${at === -1 ? entry.path : entry.path.slice(0, at)}@self`;
-  }
+  const selfPath = selfWorkflowPath(entry, ownPrefix, ownSha);
+  if (selfPath) return `${ownPrefix}${selfPath}@self`;
   return `${entry.path} ${entry.sha}`;
 };
 
@@ -82,6 +91,13 @@ export function refusals({
       .sort()
       .join();
   const tested = tips.filter((tip) => time(tip.timestamp) <= firstRun).at(-1)?.after;
+  const watchedWorkflows = [
+    `.github/workflows/${WORKFLOW}`,
+    ...(queueRun.referenced_workflows ?? []).flatMap((entry) => {
+      const selfPath = selfWorkflowPath(entry, ownPrefix, queueRun.head_sha ?? "");
+      return selfPath ? [selfPath] : [];
+    }),
+  ];
   return Object.entries({
     "not passed": earlier.conclusion !== "success",
     "started again": earlier.run_attempt !== 1,
@@ -92,7 +108,7 @@ export function refusals({
     standards: standardsPushes.some(
       (push) => time(push.timestamp) >= start && time(push.timestamp) < queued,
     ),
-    "changes the workflow": files.includes(`.github/workflows/${WORKFLOW}`),
+    "changes the workflow": watchedWorkflows.some((path) => files.includes(path)),
   })
     .filter(([, applies]) => applies)
     .map(([reason]) => reason);
@@ -140,7 +156,7 @@ export function summarize({ entries, dailyRuns, queueMinutes, days }) {
   const lookups = sum(
     entries
       .filter((entry) => !entry.reused)
-      .map((entry) => jobCost(entry.jobs.filter(isLookup)).dollars),
+      .map((entry) => jobCost(entry.jobs.filter(isDedicatedLookup)).dollars),
   );
   const withoutReuse = cost(entries) + saved - lookups;
   const net = saved - lookups;
@@ -187,12 +203,18 @@ export function summarize({ entries, dailyRuns, queueMinutes, days }) {
       netShare: dollars(expectedNetShare(entries)),
       refusals: count,
     },
-    suspects: suspects.map(({ reused: run, daily }) => ({ reused: run, failed: daily.html_url })),
+    suspects: suspects.map(({ reused: run, daily }) => ({
+      reused: run,
+      failed: daily.html_url,
+    })),
     verdict: verdict(facts),
   };
 }
 
-const spread = (values) => ({ median: quantile(values, 0.5), p90: quantile(values, 0.9) });
+const spread = (values) => ({
+  median: quantile(values, 0.5),
+  p90: quantile(values, 0.9),
+});
 
 const durations = (entries) =>
   spread(
@@ -214,7 +236,12 @@ let calls = 0;
 
 function gh(...args) {
   calls += 1;
-  return JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 2 ** 28 }));
+  return JSON.parse(
+    execFileSync("gh", ["api", ...args], {
+      encoding: "utf8",
+      maxBuffer: 2 ** 28,
+    }),
+  );
 }
 
 const searchRuns = (repo, event) => (window, page) =>
@@ -326,7 +353,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [repo, firstDay, days] = process.argv.slice(2);
   const from = time(`${firstDay}T00:00:00Z`);
   if (/^[\w.-]+\/[\w.-]+$/u.test(repo ?? "") && from < Date.now() && Number(days) > 0) {
-    const result = { repo, firstDay, ...measure(repo, from, Number(days)), calls };
+    const result = {
+      repo,
+      firstDay,
+      ...measure(repo, from, Number(days)),
+      calls,
+    };
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stderr.write(`${USAGE}\n`);

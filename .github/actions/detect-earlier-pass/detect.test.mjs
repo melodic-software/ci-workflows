@@ -420,8 +420,14 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
   const singleMode = world();
   singleMode.jobs.push(
     { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
-    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
-    { name: "PR Run Checks / Run Checks Single / Checks", conclusion: "success" },
+    {
+      name: "PR Run Checks / Run Repository Code Checks",
+      conclusion: "skipped",
+    },
+    {
+      name: "PR Run Checks / Run Checks Single / Checks",
+      conclusion: "success",
+    },
   );
   assert.equal(await find(singleMode), "https://github.com/o/r/actions/runs/7");
 
@@ -439,7 +445,10 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
   const missingSingle = world();
   missingSingle.jobs.push(
     { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
-    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
+    {
+      name: "PR Run Checks / Run Repository Code Checks",
+      conclusion: "skipped",
+    },
   );
   await assert.rejects(find(missingSingle), /did not complete: PR Run Checks \/ Core Checks/u);
 
@@ -454,17 +463,30 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
   );
 });
 
-test("same-repository reusable workflows match when their SHAs match each run's own commit", async () => {
+test("same-repository reusable workflows match only when unchanged between base and head", async () => {
+  const calledWorkflow = ".github/workflows/_checks.yml";
   const sameRepo = world();
   sameRepo.earlier.referenced_workflows = [
-    { path: `o/r/.github/workflows/_checks.yml@${TESTED}`, sha: TESTED },
+    { path: `o/r/${calledWorkflow}@${TESTED}`, sha: TESTED },
     ...structuredClone(shared),
   ];
   sameRepo.answers[`${REPO}/actions/runs/8`].referenced_workflows = [
-    { path: `o/r/.github/workflows/_checks.yml@${GROUP}`, sha: GROUP },
+    { path: `o/r/${calledWorkflow}@${GROUP}`, sha: GROUP },
     ...structuredClone(shared),
   ];
+  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${BASE}`] = {
+    sha: id("4"),
+  };
+  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${GROUP}`] = {
+    sha: id("4"),
+  };
   assert.equal(await find(sameRepo), "https://github.com/o/r/actions/runs/7");
+
+  const changedCalledWorkflow = structuredClone(sameRepo);
+  changedCalledWorkflow.answers[`${REPO}/contents/${calledWorkflow}?ref=${GROUP}`] = {
+    sha: id("5"),
+  };
+  await assert.rejects(find(changedCalledWorkflow), /changes \.github\/workflows\/_checks\.yml/u);
 
   const wrongOwnSha = structuredClone(sameRepo);
   wrongOwnSha.answers[`${REPO}/actions/runs/8`].referenced_workflows[0].sha = id("9");

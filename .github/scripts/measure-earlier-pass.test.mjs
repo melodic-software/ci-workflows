@@ -29,7 +29,11 @@ test("each job is billed in whole minutes at the price of its runner", () => {
     job("Core", 90, "own-runner"),
     skipped("Audit"),
   ]);
-  assert.deepEqual(cost, { dollars: 2 * 0.006 + 0.002, billedMinutes: 3, ownMinutes: 2 });
+  assert.deepEqual(cost, {
+    dollars: 2 * 0.006 + 0.002,
+    billedMinutes: 3,
+    ownMinutes: 2,
+  });
 });
 
 test("a run counts as reused only when nothing but the lookup and the gate ran", () => {
@@ -84,6 +88,9 @@ test("a queue run on the same base and the same versions could have been skipped
     ],
   };
   assert.deepEqual(refusals(sameRepo), []);
+  assert.deepEqual(refusals({ ...sameRepo, files: [".github/workflows/_checks.yml"] }), [
+    "changes the workflow",
+  ]);
 });
 
 test("a new run of an old commit still tested the base of the first run", () => {
@@ -148,7 +155,7 @@ const daily = (minute, conclusion, attempt = 1) => ({
   conclusion,
 });
 
-test("the net saving counts the lookup of the runs that reused nothing", () => {
+test("the net saving counts only dedicated lookup jobs on runs that reused nothing", () => {
   const result = summarize({
     entries: [entry(true), entry(false, { refused: ["standards"] })],
     dailyRuns: [daily(60, "success")],
@@ -159,6 +166,19 @@ test("the net saving counts the lookup of the runs that reused nothing", () => {
   assert.equal(result.netSavedDollars, 0.006);
   assert.equal(result.netSavedShare, 0.25);
   assert.deepEqual(result.estimate.refusals, { standards: 1 });
+
+  const combinedDetectChanges = {
+    ...entry(false, { refused: ["standards"] }),
+    jobs: [job("Detect Changes", 5, "ubuntu-slim"), job("Test", 100)],
+  };
+  combinedDetectChanges.cost = jobCost(combinedDetectChanges.jobs);
+  const combinedResult = summarize({
+    entries: [entry(true), combinedDetectChanges],
+    dailyRuns: [daily(60, "success")],
+    queueMinutes: [4],
+    days: 7,
+  });
+  assert.equal(combinedResult.netSavedDollars, 0.008);
 });
 
 test("a queue run that failed after the pull request passed is listed", () => {
@@ -185,7 +205,13 @@ test("a failed daily run is a suspect only for the merges it is the first to che
 });
 
 test("the rule decides", () => {
-  const good = { reused: 20, notCovered: 0, suspects: 0, netShare: 0.1, days: 7 };
+  const good = {
+    reused: 20,
+    notCovered: 0,
+    suspects: 0,
+    netShare: 0.1,
+    days: 7,
+  };
   assert.equal(verdict(good), "keep");
   assert.match(verdict({ ...good, netShare: 0.09 }), /^drop/u);
   assert.match(verdict({ ...good, reused: 19 }), /^extend/u);

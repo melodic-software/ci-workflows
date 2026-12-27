@@ -54,6 +54,12 @@ for file in "${changed_files[@]}"; do
     else
       echo "pre-pr-check: skipped $file (node_modules absent; run 'npm ci --ignore-scripts' locally to include it)" >&2
     fi
+  elif [[ "$file" == .github/scripts/*.test.mjs || "$file" == .github/scripts/*.test.ts || "$file" == .github/actions/*.test.cjs || "$file" == .github/actions/*.test.mjs || "$file" == .github/actions/*.test.ts ]]; then
+    if [[ -d "$repo_root/node_modules" ]]; then
+      script_tests+=("$file")
+    else
+      echo "pre-pr-check: skipped $file (node_modules absent; run 'npm ci --ignore-scripts' locally to include it)" >&2
+    fi
   fi
   if [[ "$file" == *.sh || "$file" == *.bash ]]; then
     first_line="$(head -n 1 "$file" 2>/dev/null || true)"
