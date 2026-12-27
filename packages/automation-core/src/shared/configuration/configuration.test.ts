@@ -64,12 +64,6 @@ test("canonical defaults use automation.json and never default any stage to fast
     enabled: true,
     mode: "tiered",
     escalateOn: ["security-path", "billing"],
-    semanticClassifier: {
-      enabled: true,
-      mode: "advisory",
-      confidenceThreshold: 0.7,
-      allowScopeDeltaCarryForward: true,
-    },
   });
 
   const minimal = loadConfigStrict({ schemaVersion: 1 });
@@ -77,6 +71,7 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(minimal.telemetry.sink, "jsonl-artifact");
   assert.deepEqual(minimal.workAdmission.bypassTags, []);
   assert.deepEqual(minimal.stages["merge-risk"], DEFAULT_AUTOMATION_CONFIG.stages["merge-risk"]);
+  assert.equal(minimal.stages["merge-risk"]?.semanticClassifier, undefined);
 
   const overridden = loadConfigStrict({
     schemaVersion: 1,
