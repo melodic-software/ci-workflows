@@ -12,7 +12,7 @@ Abstract model quality class (`frontier`, `strong`, `balanced`, or `fast`) selec
 
 ## Partition
 
-One bounded slice of a pull request diff or mutant set evaluated independently by a review or mutation-testing stage and reduced into a single stage verdict. Distinct from a leg, which is a credential attempt inside a lane run.
+One bounded slice of a pull request diff or mutant set evaluated independently by a review or mutation-testing stage and reduced into a single stage verdict. Distinct from a leg.
 
 ## RunnerRole
 

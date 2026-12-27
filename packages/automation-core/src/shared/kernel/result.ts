@@ -1,30 +1,3 @@
-import { FAILURE_CLASSES, type FailureClass } from "./domain-values.ts";
-import type { FailureDetail } from "./types.ts";
-
-export const FAILURE_CLASS_SET: ReadonlySet<FailureClass> = Object.freeze(
-  new Set<FailureClass>(FAILURE_CLASSES),
-);
-
-export function ok<T>(value: T): { readonly ok: true; readonly value: T } {
-  return Object.freeze({ ok: true as const, value });
-}
-
-export function err(detail: {
-  readonly code: FailureClass;
-  readonly message: string;
-  readonly retryable?: boolean | undefined;
-}): { readonly ok: false; readonly error: FailureDetail } {
-  const code: FailureClass = FAILURE_CLASS_SET.has(detail.code) ? detail.code : "other";
-  return Object.freeze({
-    ok: false as const,
-    error: Object.freeze({
-      code,
-      message: detail.message,
-      retryable: Boolean(detail.retryable),
-    }),
-  });
-}
-
 export class SoundnessViolationError extends Error {
   readonly invariant: string;
   readonly exitCode: number;

@@ -2,7 +2,6 @@ import type {
   AuthMode,
   CheckSeverity,
   EffortLevel,
-  FailureClass,
   HandoffReason,
   RemediationKind,
   SecretProvider,
@@ -50,15 +49,6 @@ export interface JudgeProvenance {
   readonly resolvedModelId: string;
   readonly rubricHash: string;
 }
-
-export interface FailureDetail {
-  readonly code: FailureClass;
-  readonly message: string;
-  readonly retryable: boolean;
-}
-
-export type Result<T, E = FailureDetail> =
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
 
 export interface AgentCredential {
   readonly provider: SecretProvider;
