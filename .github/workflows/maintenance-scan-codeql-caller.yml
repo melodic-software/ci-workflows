@@ -1,8 +1,11 @@
 name: Maintenance Scan CodeQL Caller
 
 on:
+  pull_request:
+    branches:
+      - main
   schedule:
-    - cron: '15 7 * * *'
+    - cron: '15 7 * * 1'
   workflow_dispatch:
     inputs:
       force:
@@ -13,8 +16,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   maintenance-scan-codeql:
