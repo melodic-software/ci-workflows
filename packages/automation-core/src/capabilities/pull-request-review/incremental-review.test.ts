@@ -8,7 +8,6 @@ import {
   formatCarriedForwardProvenance,
   isPriorReviewRunCandidate,
   planIncrementalCodeReview,
-  RESOLVE_CONTEXT_CHECK_NAME,
   REVIEW_CALLER_PATH,
   REVIEW_WORKFLOW_PATH,
   type ReviewStatePayload,

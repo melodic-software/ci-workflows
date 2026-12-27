@@ -199,7 +199,7 @@ All lane execution obeys single-source switch precedence in `standards/component
 ## 5. Artifact Retention & Presentation
 
 - Ephemeral intra-run handoff artifacts (context, structured output, patch, partition, receipt, and handoff payloads) use explicit `retention-days: 1`; single-file JSON/patch/JSONL artifacts whose consumers use `actions/download-artifact` v8 upload with `archive: false`.
-- Cross-run OTel trace artifacts (`automation-otel-*`) and sealed transcripts (`lane-transcript-*`) use explicit `retention-days: 7` (zipped for downstream consumers); incremental review cache artifacts (`automation-review-state-*`) use `retention-days: 14`.
+- Cross-run OTel trace artifacts (`automation-otel-*`) and sealed transcripts (`lane-transcript-*`) use explicit `retention-days: 7` (zipped for downstream consumers); incremental review cache artifacts (`automation-review-state-*` for a pass, `automation-review-nonpass-state-*` for a completed review that did not pass) use `retention-days: 14`. The non-pass artifact is only a reuse cache and never proves a merge.
 - `analyze-telemetry.yml` `telemetry-summary.v1.json`, checkpoints/watermarks, and audit reports use explicit `retention-days: 30`.
 - All PR briefings (`shared/presentation/`) stay within `40` lines (`Summary`, `Fix`, `Verification`, `Related`).
 - Sticky bot updates carry canonical `<!-- automation-<capability> -->` HTML markers, collapsible `<details>` blocks (collapsed on clean/pass, expanded on failure or human action), and zero unescaped `@mentions` or em-dashes.
