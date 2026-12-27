@@ -18,7 +18,7 @@ async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 }
 
-test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, workflow SHA, or merge_base change", async () => {
+test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, review contract digest, or merge_base change", async () => {
   const { computeReviewPolicyDigest } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -32,7 +32,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ownerThreatModel: "threat model v1",
     policyContext: "policy context v1",
     reviewCriteria: "review criteria v1",
-    ciWorkflowsSha: "a".repeat(40),
+    reviewContractDigest: "a".repeat(64),
     mergeBase: "b".repeat(40),
   };
   const baseline = computeReviewPolicyDigest(base);
@@ -49,7 +49,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ["ownerThreatModel", "threat model v2"],
     ["policyContext", "policy context v2"],
     ["reviewCriteria", "review criteria v2"],
-    ["ciWorkflowsSha", "c".repeat(40)],
+    ["reviewContractDigest", "c".repeat(64)],
     ["mergeBase", "d".repeat(40)],
   ]) {
     assert.notEqual(
@@ -816,9 +816,10 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     referenced_workflows: [],
   }));
 
-  async function resolve({ state, ciWorkflowsSha }) {
+  async function resolve({ state, ciWorkflowsSha, reviewCriteria = "Criteria v1\n" }) {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
     writeStagedPrompts(contextDir);
+    fs.writeFileSync(path.join(contextDir, "org-review.md"), reviewCriteria);
     fs.writeFileSync(
       path.join(contextDir, "partition-summary.json"),
       JSON.stringify({ tier: 1, partitions: [partition] }),
@@ -971,7 +972,16 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   assert.equal(samePolicy.outputs["code-carried-forward"], "true");
   assert.equal(samePolicy.outputs["security-carried-forward"], "true");
 
-  const newPolicy = await resolve({ state, ciWorkflowsSha: "f".repeat(40) });
+  const unrelatedCiCommit = await resolve({ state, ciWorkflowsSha: "f".repeat(40) });
+  assert.equal(unrelatedCiCommit.outputs["policy-digest"], first.outputs["policy-digest"]);
+  assert.equal(unrelatedCiCommit.outputs["code-carried-forward"], "true");
+  assert.equal(unrelatedCiCommit.outputs["security-carried-forward"], "true");
+
+  const newPolicy = await resolve({
+    state,
+    ciWorkflowsSha: policyA,
+    reviewCriteria: "Criteria v2\n",
+  });
   assert.equal(newPolicy.outputs["review-round"], "4");
   assert.equal(newPolicy.mode, "blocking-only");
   assert.equal(newPolicy.outputs["code-carried-forward"], "false");

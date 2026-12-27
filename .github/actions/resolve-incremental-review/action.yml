@@ -64,6 +64,7 @@ runs:
         SEC_INCREMENTAL_CONFIG: ${{ steps.opts.outputs.sec-incremental-config }}
         CODE_STAGE_CONFIG: ${{ steps.opts.outputs.code-stage-config }}
         SEC_STAGE_CONFIG: ${{ steps.opts.outputs.sec-stage-config }}
+        SEC_CLAUDE_DISABLED: ${{ steps.opts.outputs.sec-claude-disabled }}
         OVERRIDE_PROVIDER: ${{ steps.opts.outputs.provider }}
         OVERRIDE_HARNESS: ${{ steps.opts.outputs.harness }}
         OVERRIDE_MODEL: ${{ steps.opts.outputs.model }}

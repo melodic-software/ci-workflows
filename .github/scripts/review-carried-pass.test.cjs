@@ -125,6 +125,8 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
     data: {
       check_runs: [
         {
+          name: "Review Pull Request / Resolve PR Context / Resolve",
+          status: "completed",
           conclusion: "success",
           app: { slug: "github-actions" },
           details_url: `https://github.com/${REPOSITORY}/actions/runs/${prior.run.id}/job/1`,

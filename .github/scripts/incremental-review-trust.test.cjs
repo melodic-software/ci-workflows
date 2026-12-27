@@ -507,44 +507,48 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
   const forgedSha = commitFiles(repoDir, { "docs/guide.md": "forged\n" });
   git(repoDir, "checkout", "--quiet", "feat/demo");
 
-  assert.equal(
-    hasReviewWorkflowOfBase({
-      cwd: repoDir,
-      gitEnv: process.env,
-      run: { event: "workflow_dispatch", head_sha: baseSha },
-      mergeBase: baseSha,
-      baseSha,
-      baseRef: "main",
-    }),
-    true,
-    "dispatch on baseSha is accepted",
-  );
-  assert.equal(
-    hasReviewWorkflowOfBase({
-      cwd: repoDir,
-      gitEnv: process.env,
-      run: { event: "workflow_dispatch", head_sha: forgedSha },
-      mergeBase: baseSha,
-      baseSha,
-      baseRef: "main",
-    }),
-    false,
-    "dispatch on commit not on baseSha is rejected",
-  );
+  for (const event of ["workflow_dispatch", "workflow_run"]) {
+    assert.equal(
+      hasReviewWorkflowOfBase({
+        cwd: repoDir,
+        gitEnv: process.env,
+        run: { event, head_sha: baseSha },
+        mergeBase: baseSha,
+        baseSha,
+        baseRef: "main",
+      }),
+      true,
+      `${event} on baseSha is accepted`,
+    );
+    assert.equal(
+      hasReviewWorkflowOfBase({
+        cwd: repoDir,
+        gitEnv: process.env,
+        run: { event, head_sha: forgedSha },
+        mergeBase: baseSha,
+        baseSha,
+        baseRef: "main",
+      }),
+      false,
+      `${event} on commit not on baseSha is rejected`,
+    );
+  }
 
   git(originDir, "update-ref", "refs/tags/main", baseSha);
-  assert.equal(
-    hasReviewWorkflowOfBase({
-      cwd: repoDir,
-      gitEnv: process.env,
-      run: { event: "workflow_dispatch", head_sha: baseSha },
-      mergeBase: baseSha,
-      baseSha,
-      baseRef: "main",
-    }),
-    false,
-    "dispatch is rejected when a remote-only tag collides with baseRef",
-  );
+  for (const event of ["workflow_dispatch", "workflow_run"]) {
+    assert.equal(
+      hasReviewWorkflowOfBase({
+        cwd: repoDir,
+        gitEnv: process.env,
+        run: { event, head_sha: baseSha },
+        mergeBase: baseSha,
+        baseSha,
+        baseRef: "main",
+      }),
+      false,
+      `${event} is rejected when a remote-only tag collides with baseRef`,
+    );
+  }
   git(originDir, "update-ref", "-d", "refs/tags/main");
 
   git(repoDir, "checkout", "--quiet", "main");
@@ -555,18 +559,20 @@ test("workflow_dispatch runs must sit on the trusted base commit, refuse tag spo
     [REVIEW_CALLER_PATH]: `jobs:\n  review:\n    uses: ${CANONICAL_REVIEW_WORKFLOW_REF}\n`,
   });
   git(repoDir, "checkout", "--quiet", "feat/demo");
-  assert.equal(
-    hasReviewWorkflowOfBase({
-      cwd: repoDir,
-      gitEnv: process.env,
-      run: { event: "workflow_dispatch", head_sha: newerBaseSha },
-      mergeBase: baseSha,
-      baseSha: alteredBaseSha,
-      baseRef: "main",
-    }),
-    false,
-    "dispatch on ancestor commit with different caller blob is rejected",
-  );
+  for (const event of ["workflow_dispatch", "workflow_run"]) {
+    assert.equal(
+      hasReviewWorkflowOfBase({
+        cwd: repoDir,
+        gitEnv: process.env,
+        run: { event, head_sha: newerBaseSha },
+        mergeBase: baseSha,
+        baseSha: alteredBaseSha,
+        baseRef: "main",
+      }),
+      false,
+      `${event} on ancestor commit with different caller blob is rejected`,
+    );
+  }
 
   const contentHash = "a".repeat(64);
   const partition = {

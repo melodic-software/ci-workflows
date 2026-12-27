@@ -11,32 +11,47 @@ import process from "node:process";
 import { inflateRawSync } from "node:zlib";
 
 import {
+  classifyReviewRunOrigin,
   combineDiffNumstat,
   evaluateSecurityCarryForward,
+  filterWorkflowRunCandidates,
+  isDependabotCarryForwardDisallowed,
   isPriorReviewRunCandidate,
   PARTITION_MAX_BYTES,
   POLICY_DIGEST_MISMATCH,
   parseGitDiffNumstat,
   parseGitDiffRaw,
   planIncrementalCodeReview,
-  REVIEW_CALLER_PATH,
+  RESOLVE_CONTEXT_CHECK_NAME,
   validatePriorReviewState,
   verifyPriorReviewRun,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
-import {
-  classifyBaseCallers,
-  classifyCallerWorkflow,
-  DEFAULT_WORKFLOWS_REPOSITORY,
-  LOCAL_CALLER_TRUST_PATHS,
-  resolveWorkflowsRepository,
-} from "./automation-pr-review-caller.mjs";
+import { resolveWorkflowsRepository } from "./automation-pr-review-caller.mjs";
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { splitCombinedDiff } from "./pr-git.mjs";
+import {
+  ensureCommitAndCheckAncestor,
+  hasCleanBaseHistory,
+  hasReviewWorkflowOfBase,
+  isBaseBranchEvent,
+} from "./review-base-trust.mjs";
+import {
+  collectReviewContractPaths,
+  computeReviewContractDigest,
+} from "./review-contract-digest.mjs";
+
+export {
+  collectReviewContractPaths,
+  computeReviewContractDigest,
+  hasCleanBaseHistory,
+  hasReviewWorkflowOfBase,
+};
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
+const REVIEW_WORKFLOW_ID = "on-pull-request-review.yml";
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CEN_SIG = 0x02014b50;
 const ZIP_LOC_SIG = 0x04034b50;
@@ -70,17 +85,6 @@ function buildEffectiveStageConfig(rawStageConfig, incrementalConfig, env) {
   };
 }
 
-function resolveCiWorkflowsCommitSha(env) {
-  const fromEnv = String(env.CI_WORKFLOWS_SHA || env.GITHUB_ACTION_REF || "").trim();
-  if (SHA_RE.test(fromEnv)) return fromEnv;
-  const rev = spawnSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  });
-  const sha = (rev.stdout || "").trim();
-  return SHA_RE.test(sha) ? sha : "unknown";
-}
-
 export function computeReviewPolicyDigest(params) {
   const hash = createHash("sha256");
   const canonical = JSON.stringify({
@@ -93,7 +97,7 @@ export function computeReviewPolicyDigest(params) {
     ownerThreatModel: params.ownerThreatModel ?? "",
     policyContext: params.policyContext ?? "",
     reviewCriteria: params.reviewCriteria ?? "",
-    ciWorkflowsSha: params.ciWorkflowsSha ?? "",
+    reviewContractDigest: params.reviewContractDigest ?? "",
     mergeBase: params.mergeBase ?? "",
   });
   hash.update(canonical, "utf8");
@@ -171,227 +175,6 @@ function parseJsonObject(raw, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function ensureCommit(git, sha) {
-  if (git("cat-file", "-e", `${sha}^{commit}`).status !== 0) {
-    git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin", sha);
-  }
-}
-
-const isHandStarted = (run) => run.event === "workflow_dispatch";
-const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      headRefName
-      baseRefName
-      baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
-        nodes { __typename }
-      }
-    }
-    pullRequests(headRefName: $head, first: 100) {
-      pageInfo { hasNextPage }
-      nodes {
-        number
-        baseRefName
-        isCrossRepository
-        baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
-          nodes { __typename }
-        }
-      }
-    }
-  }
-}`;
-const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) {
-      headRefName
-      baseRefName
-      baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
-        nodes { __typename }
-      }
-    }
-  }
-}`;
-const SAME_BRANCH_PULLS = `query($owner: String!, $repo: String!, $head: String!) {
-  repository(owner: $owner, name: $repo) {
-    pullRequests(headRefName: $head, first: 100) {
-      pageInfo { hasNextPage }
-      nodes {
-        number
-        baseRefName
-        isCrossRepository
-        baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
-          nodes { __typename }
-        }
-      }
-    }
-  }
-}`;
-
-async function queryBaseHistory(github, repo, prNumber, headRef) {
-  if (headRef) {
-    const data = await github.graphql(PULL_BASE_HISTORY, {
-      owner: repo.owner,
-      repo: repo.repo,
-      number: prNumber,
-      head: headRef,
-    });
-    return {
-      pull: data?.repository?.pullRequest,
-      sameBranch: data?.repository?.pullRequests,
-    };
-  }
-  const pullData = await github.graphql(PULL_HEAD_AND_BASE, {
-    owner: repo.owner,
-    repo: repo.repo,
-    number: prNumber,
-  });
-  const pull = pullData?.repository?.pullRequest;
-  if (!pull?.headRefName) return { pull, sameBranch: null };
-  const branchData = await github.graphql(SAME_BRANCH_PULLS, {
-    owner: repo.owner,
-    repo: repo.repo,
-    head: pull.headRefName,
-  });
-  return { pull, sameBranch: branchData?.repository?.pullRequests };
-}
-
-function hasOtherBasePr(entry, baseRef) {
-  if (entry?.isCrossRepository) return false;
-  if (entry?.baseRefName !== baseRef) return true;
-  return !Array.isArray(entry?.baseChanges?.nodes) || entry.baseChanges.nodes.length > 0;
-}
-
-export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, baseRef, core }) {
-  const skip = (reason) => {
-    core?.info?.(`Skipped prior review state: ${reason}`);
-    return { ok: false, headRef: "" };
-  };
-  if (!baseRef || !Number.isInteger(prNumber) || prNumber <= 0) {
-    return skip("pull request metadata is incomplete");
-  }
-  if (typeof github?.graphql !== "function") {
-    return skip("GraphQL client is unavailable to verify base history");
-  }
-  const { pull, sameBranch } = await queryBaseHistory(github, repo, prNumber, headRef);
-  const resolvedHeadRef = pull?.headRefName || "";
-  if (
-    !resolvedHeadRef ||
-    (headRef && resolvedHeadRef !== headRef) ||
-    pull.baseRefName !== baseRef
-  ) {
-    return skip("pull request head/base did not match live metadata");
-  }
-  if (!Array.isArray(pull.baseChanges?.nodes) || pull.baseChanges.nodes.length > 0) {
-    return skip("pull request changed its base branch");
-  }
-  if (!Array.isArray(sameBranch?.nodes) || sameBranch.pageInfo?.hasNextPage) {
-    return skip("same-branch pull request history could not be read completely");
-  }
-  const badIndex = sameBranch.nodes.findIndex((entry) => hasOtherBasePr(entry, baseRef));
-  if (badIndex !== -1) {
-    const other = sameBranch.nodes[badIndex];
-    return skip(
-      `#${other?.number ?? "unknown"} from branch ${resolvedHeadRef} targeted or changed another base branch`,
-    );
-  }
-  return { ok: true, headRef: resolvedHeadRef };
-}
-
-function readReviewCallerAt(git, commit) {
-  ensureCommit(git, commit);
-  const caller = git("show", `${commit}:${REVIEW_CALLER_PATH}`);
-  return caller.status === 0 ? caller.stdout : null;
-}
-
-function hasNoRemoteBaseTag(git, baseRef) {
-  if (git("show-ref", "--verify", "--quiet", `refs/tags/${baseRef}`).status === 0) {
-    return false;
-  }
-  const remote = git("ls-remote", "--exit-code", "origin", `refs/tags/${baseRef}`);
-  return remote.status === 2;
-}
-
-function isTrustedDispatchRun({
-  cwd,
-  gitEnv,
-  git,
-  run,
-  mergeBase,
-  baseSha,
-  baseRef,
-  workflowsRepository,
-}) {
-  if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
-  if (!hasNoRemoteBaseTag(git, baseRef)) return false;
-  ensureCommit(git, baseSha);
-  if (!ensureCommitAndCheckAncestor(cwd, gitEnv, run.head_sha, baseSha)) return false;
-  const [dispatchTree, mergeBaseTree, baseTipTree] = [run.head_sha, mergeBase, baseSha].map(
-    (commit) => git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
-  );
-  if (dispatchTree.status !== 0 || !dispatchTree.stdout.trim()) return false;
-  const matchesBaseCaller =
-    (mergeBaseTree.status === 0 && dispatchTree.stdout === mergeBaseTree.stdout) ||
-    (baseTipTree.status === 0 && dispatchTree.stdout === baseTipTree.stdout);
-  if (!matchesBaseCaller) return false;
-  const caller = readReviewCallerAt(git, run.head_sha);
-  return caller !== null && classifyCallerWorkflow(caller, workflowsRepository) !== "unsafe";
-}
-
-export function hasReviewWorkflowOfBase({
-  cwd,
-  gitEnv,
-  run,
-  mergeBase,
-  baseSha,
-  baseRef = "",
-  workflowsRepository = DEFAULT_WORKFLOWS_REPOSITORY,
-}) {
-  if (!mergeBase || !baseSha) return false;
-  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
-  if (isHandStarted(run)) {
-    return isTrustedDispatchRun({
-      cwd,
-      gitEnv,
-      git,
-      run,
-      mergeBase,
-      baseSha,
-      baseRef,
-      workflowsRepository,
-    });
-  }
-  ensureCommit(git, run.head_sha);
-  ensureCommit(git, mergeBase);
-  const [own, base] = [run.head_sha, mergeBase].map((commit) =>
-    git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
-  );
-  if (own.status !== 0 || base.status !== 0 || own.stdout !== base.stdout || !base.stdout.trim()) {
-    return false;
-  }
-  const worst = classifyBaseCallers(
-    (commit) => readReviewCallerAt(git, commit),
-    mergeBase,
-    baseSha,
-    workflowsRepository,
-  );
-  if (worst === "unsafe") return false;
-  if (worst === "remote") return true;
-  const [ownTree, baseTree] = [run.head_sha, mergeBase].map((commit) =>
-    git("ls-tree", commit, "--", ...LOCAL_CALLER_TRUST_PATHS),
-  );
-  return ownTree.status === 0 && baseTree.status === 0 && ownTree.stdout === baseTree.stdout;
-}
-
-function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
-  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
-  ensureCommit(git, ancestorSha);
-  if (git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0) {
-    return true;
-  }
-  git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "--deepen=50", "origin", headSha);
-  return git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0;
 }
 
 function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
@@ -547,14 +330,17 @@ async function tryAcceptCandidateRun(run, params) {
     })
   ) {
     core.info?.(
-      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the dispatch commit is not on ${baseRef}, or the caller could not be read`,
+      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the base-branch run commit is not on ${baseRef}, or the caller could not be read`,
     );
     return null;
   }
+  const origin = classifyReviewRunOrigin(run, baseRef);
+  const needsResolveCheck = origin === "base-branch-trusted" || run.conclusion !== "success";
   const [checksRes, artifactsRes] = await Promise.all([
     github.rest.checks.listForRef({
       ...repo,
       ref: run.head_sha,
+      ...(needsResolveCheck ? { check_name: RESOLVE_CONTEXT_CHECK_NAME, filter: "all" } : {}),
       per_page: 100,
     }),
     github.rest.actions.listWorkflowRunArtifacts({
@@ -586,7 +372,7 @@ async function tryAcceptCandidateRun(run, params) {
     prNumber,
     expectedRunId: run.id,
     expectedRunAttempt: run.run_attempt,
-    expectedHeadSha: isHandStarted(run) ? "" : run.head_sha,
+    expectedHeadSha: isBaseBranchEvent(run) ? "" : run.head_sha,
     baseRef,
     mergeBase,
     currentPolicyDigest: policyDigest,
@@ -596,9 +382,49 @@ async function tryAcceptCandidateRun(run, params) {
   return null;
 }
 
-function runMatchesExpectedBranch(run, resolvedHeadRef, baseRef) {
-  if (!run?.head_branch) return false;
-  return isHandStarted(run) ? run.head_branch === baseRef : run.head_branch === resolvedHeadRef;
+function listPrCommitShas(cwd, gitEnv, mergeBase, headSha) {
+  const shas = new Set();
+  if (!SHA_RE.test(mergeBase) || !SHA_RE.test(headSha)) return shas;
+  if (!ensureCommitAndCheckAncestor(cwd, gitEnv, mergeBase, headSha)) return shas;
+  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
+  const rev = git("rev-list", `${mergeBase}..${headSha}`);
+  if (rev.status !== 0) return shas;
+  for (const line of String(rev.stdout || "").split(/\r?\n/u)) {
+    const sha = line.trim().toLowerCase();
+    if (SHA_RE.test(sha)) shas.add(sha);
+  }
+  shas.add(headSha.toLowerCase());
+  return shas;
+}
+
+async function listWorkflowScopedRuns({ github, repo, baseRef, event }) {
+  if (typeof github?.rest?.actions?.listWorkflowRuns === "function") {
+    try {
+      return await github.rest.actions.listWorkflowRuns({
+        ...repo,
+        workflow_id: REVIEW_WORKFLOW_ID,
+        branch: baseRef,
+        event,
+        status: "completed",
+        per_page: 100,
+      });
+    } catch (err) {
+      if (Number(err?.status ?? err?.response?.status ?? 0) === 404) {
+        return { data: { workflow_runs: [] } };
+      }
+      throw err;
+    }
+  }
+  if (typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function") {
+    return await github.rest.actions.listWorkflowRunsForRepo({
+      ...repo,
+      status: "completed",
+      per_page: 100,
+      branch: baseRef,
+      event,
+    });
+  }
+  return null;
 }
 
 async function listCandidateRuns({
@@ -608,44 +434,62 @@ async function listCandidateRuns({
   prNumber,
   headRef,
   baseRef,
+  headSha,
+  mergeBase,
+  cwd,
+  gitEnv,
   currentRunId,
   workflowsRepository,
 }) {
-  const selectMatching = (res, expectedHandStarted) =>
-    (res?.data?.workflow_runs || [])
-      .filter(
-        (run) =>
-          run &&
-          Number(run.id) !== currentRunId &&
-          isHandStarted(run) === expectedHandStarted &&
-          runMatchesExpectedBranch(run, headRef, baseRef) &&
-          isPriorReviewRunCandidate(run, repository, prNumber, baseRef, { workflowsRepository }),
-      )
-      .sort((a, b) => Number(b.id) - Number(a.id))
-      .slice(0, MAX_CANDIDATE_RUNS);
+  const filterByOrigin = (res, expectedOrigin, expectedEvent = "") =>
+    (res?.data?.workflow_runs || []).filter(
+      (run) =>
+        run &&
+        Number(run.id) !== currentRunId &&
+        classifyReviewRunOrigin(run, baseRef) === expectedOrigin &&
+        (expectedOrigin !== "pr-head" || run.head_branch === headRef) &&
+        (expectedEvent === "" || run.event === expectedEvent) &&
+        isPriorReviewRunCandidate(run, repository, prNumber, baseRef, { workflowsRepository }),
+    );
 
-  const [headRes, dispatchRes] = await Promise.all([
-    github.rest.actions.listWorkflowRunsForRepo({
-      ...repo,
-      status: "completed",
-      per_page: 100,
-      branch: headRef,
-    }),
-    baseRef && baseRef !== headRef
+  const [headRes, dispatchRes, workflowRunRes] = await Promise.all([
+    typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function"
       ? github.rest.actions.listWorkflowRunsForRepo({
           ...repo,
           status: "completed",
           per_page: 100,
-          branch: baseRef,
-          event: "workflow_dispatch",
+          branch: headRef,
         })
       : Promise.resolve(null),
+    baseRef && baseRef !== headRef
+      ? listWorkflowScopedRuns({ github, repo, baseRef, event: "workflow_dispatch" })
+      : Promise.resolve(null),
+    baseRef
+      ? listWorkflowScopedRuns({ github, repo, baseRef, event: "workflow_run" })
+      : Promise.resolve(null),
   ]);
+
+  const headCandidates = filterByOrigin(headRes, "pr-head")
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .slice(0, MAX_CANDIDATE_RUNS);
+  const dispatchCandidates = filterByOrigin(
+    dispatchRes ?? headRes,
+    "base-branch-trusted",
+    "workflow_dispatch",
+  )
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .slice(0, MAX_CANDIDATE_RUNS);
+  const rawWorkflowRuns = filterByOrigin(workflowRunRes, "base-branch-trusted", "workflow_run");
+  const prCommitShas =
+    rawWorkflowRuns.length > 0 ? listPrCommitShas(cwd, gitEnv, mergeBase, headSha) : new Set();
+  const workflowRunCandidates = filterWorkflowRunCandidates(
+    rawWorkflowRuns,
+    prCommitShas,
+    MAX_CANDIDATE_RUNS,
+  );
+
   const byId = new Map();
-  for (const run of [
-    ...selectMatching(headRes, false),
-    ...selectMatching(dispatchRes ?? headRes, true),
-  ]) {
+  for (const run of [...headCandidates, ...dispatchCandidates, ...workflowRunCandidates]) {
     if (!byId.has(Number(run.id))) byId.set(Number(run.id), run);
   }
   return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
@@ -658,12 +502,19 @@ async function loadVerifiedPriorState(params) {
     repository,
     prNumber,
     headRef,
+    headSha,
+    mergeBase,
+    cwd,
+    gitEnv,
     currentRunId,
     baseRef,
     workflowsRepository,
     core,
   } = params;
-  if (typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function") {
+  if (
+    typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function" &&
+    typeof github?.rest?.actions?.listWorkflowRuns !== "function"
+  ) {
     return null;
   }
   const baseCheck = await hasCleanBaseHistory({
@@ -683,6 +534,10 @@ async function loadVerifiedPriorState(params) {
     prNumber,
     headRef: baseCheck.headRef,
     baseRef,
+    headSha,
+    mergeBase,
+    cwd,
+    gitEnv,
     currentRunId,
     workflowsRepository,
   });
@@ -811,7 +666,7 @@ function readIncrementalInputs(env, context) {
     ownerThreatModel: readStagedFile("owner-threat-model.md"),
     policyContext: readStagedFile("policy-context.md"),
     reviewCriteria: readStagedFile("org-review.md"),
-    ciWorkflowsSha: resolveCiWorkflowsCommitSha(env),
+    reviewContractDigest: computeReviewContractDigest(REPO_ROOT),
     mergeBase,
   });
   const summary = parseJsonObject(readStagedFile("partition-summary.json"), {
@@ -898,14 +753,19 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const gitEnv = buildGitEnv(env);
   const eventName = String(env.EVENT_NAME || context.eventName || "");
   const startedByHand = eventName === "workflow_dispatch";
+  const dependabotTier = String(env.DEPENDABOT_TIER || "not-dependabot");
+  const dependabotDisallowed = isDependabotCarryForwardDisallowed(dependabotTier);
   const prior = await tryLoadPriorState(
-    !startedByHand && (inputs.codeIncremental.enabled || inputs.secIncremental.enabled),
+    !startedByHand &&
+      !dependabotDisallowed &&
+      (inputs.codeIncremental.enabled || inputs.secIncremental.enabled),
     {
       github,
       repo: context.repo,
       repository: inputs.repository,
       prNumber: inputs.prNumber,
       headRef: String(env.GITHUB_HEAD_REF || "").trim(),
+      headSha: inputs.headSha,
       currentRunId: Number(env.GITHUB_RUN_ID || "0"),
       baseRef: inputs.baseRef,
       baseSha: inputs.baseSha,
@@ -930,7 +790,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
     eventName,
-    dependabotTier: String(env.DEPENDABOT_TIER || "not-dependabot"),
+    dependabotTier,
     priorState: reusableState,
     originIsAncestor,
     currentMergeRiskTier: String(env.MERGE_RISK_TIER || "medium"),
@@ -943,6 +803,8 @@ export async function resolveIncrementalReviewState({ github, context, core, env
       ...inputs.codeIncremental,
       partitionCache: inputs.codeIncremental.partitionCache && reusableState !== null,
     },
+    dependabotTier,
+    securityReviewDisabled: env.SEC_CLAUDE_DISABLED === "true",
     partitions: inputs.summaryPartitions.map((p) => ({
       id: String(p.id || ""),
       partitionId: String(p.partitionId || ""),

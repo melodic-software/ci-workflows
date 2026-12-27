@@ -10,6 +10,7 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
 export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
+export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
 export const REVIEW_WORKFLOW_BRANCH = "main";
 
@@ -23,6 +24,9 @@ export function buildCanonicalReviewWorkflowRef(
 export interface PriorReviewRunWorkflowOptions {
   readonly workflowsRepository?: string | undefined;
 }
+
+export type ReviewRunOrigin = "pr-head" | "base-branch-trusted" | "invalid";
+export type ReviewArtifactKind = "pass-state" | "non-pass-state";
 
 export interface ReviewStatePartition {
   readonly partition_id: string;
@@ -78,6 +82,7 @@ export interface PriorWorkflowRunRecord {
   readonly path?: string | undefined;
   readonly event?: string | undefined;
   readonly head_branch?: string | null | undefined;
+  readonly display_title?: string | null | undefined;
   readonly status?: string | undefined;
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
@@ -88,6 +93,7 @@ export interface PriorWorkflowRunRecord {
 }
 
 export interface PriorCheckRunRecord {
+  readonly name?: string | undefined;
   readonly status?: string | undefined;
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
@@ -117,6 +123,7 @@ export interface PriorRunVerificationResult {
   readonly reason: string;
   readonly artifactName: string;
   readonly artifactId: number | null;
+  readonly artifactKind: ReviewArtifactKind | null;
 }
 
 export interface ValidatePriorReviewStateParams {
@@ -176,6 +183,8 @@ export interface IncrementalCodePartitionPlan {
 
 export interface PlanIncrementalCodeReviewParams {
   readonly incremental: StageIncrementalConfig;
+  readonly dependabotTier?: string | undefined;
+  readonly securityReviewDisabled?: boolean | undefined;
   readonly priorState: ReviewStatePayload | null;
   readonly partitions: readonly CurrentCodePartitionInput[];
 }
