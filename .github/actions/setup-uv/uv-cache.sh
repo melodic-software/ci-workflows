@@ -157,13 +157,15 @@ save_cached_uv() {
   tmp_asset="$(mktemp "$cache_dir/.asset.XXXXXX")"
 
   if ! curl -fsSL --connect-timeout 10 --max-time 120 --retry 3 --retry-all-errors --retry-max-time 180 -o "$tmp_asset" "$url"; then
-    return 0
+    echo "::warning::setup-uv: failed to download uv ${pinned_version} (${runner_os}/${runner_arch}) tarball for cache warming." >&2
+    return 1
   fi
 
   local actual_sha
   actual_sha="$(sha256_file "$tmp_asset")"
   if [[ "$actual_sha" != "$expected_checksum" ]]; then
-    return 0
+    echo "::warning::setup-uv: checksum mismatch while caching uv ${pinned_version} (${runner_os}/${runner_arch}) tarball (expected ${expected_checksum}, got ${actual_sha})." >&2
+    return 1
   fi
 
   mv -f -- "$tmp_asset" "$cache_asset"

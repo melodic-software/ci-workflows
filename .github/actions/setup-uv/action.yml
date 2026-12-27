@@ -35,6 +35,7 @@ runs:
 
     - name: Cache verified uv release tarball
       if: ${{ steps.cached.outputs.hit != 'true' && !startsWith(github.event_name, 'pull_request') && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+      continue-on-error: true
       shell: bash
       env:
         RUNNER_OS: ${{ runner.os }}

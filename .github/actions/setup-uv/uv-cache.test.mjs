@@ -206,7 +206,8 @@ test("uv-cache.sh fails closed on tampered tarball, cleans up temp files, and re
       RUNNER_TEMP: tmp,
       UV_RELEASE_URL: `file://${tarball}`,
     });
-    assert.equal(mismatchSave.status, 0, mismatchSave.stderr);
+    assert.equal(mismatchSave.status, 1, mismatchSave.stderr);
+    assert.match(mismatchSave.stderr, /::warning::setup-uv: checksum mismatch/u);
     const uvCacheDir = path.join(tmp, "ci-workflows-release-cache", "uv");
     assert.deepEqual(
       fs.existsSync(uvCacheDir) ? fs.readdirSync(uvCacheDir) : [],
