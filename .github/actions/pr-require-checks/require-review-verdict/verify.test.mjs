@@ -814,21 +814,71 @@ describe("require-review-verdict", () => {
     assert.equal(res.runUrl, "https://example.test/runs/100");
   });
 
-  test("walks past newer verdictless cancelled run, but never past cancelled run with verdict", () => {
-    const res = runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
-      200: [makeVerdictCheck(300)],
-      201: [],
-    });
-    assert.equal(res.verdict, "pass");
-    assert.equal(res.runUrl, "https://example.test/runs/100");
+  test("walks past newer cancelled run with verdictless, cancelled, or skipped verdict check, but never past failed or active verdict", () => {
+    for (const cancelledChecks of [
+      [],
+      [makeVerdictCheck(301, { conclusion: "cancelled" })],
+      [makeVerdictCheck(301, { conclusion: "skipped" })],
+    ]) {
+      const res = runWalkback(
+        [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })],
+        {
+          200: [makeVerdictCheck(300)],
+          201: cancelledChecks,
+        },
+      );
+      assert.equal(res.verdict, "pass");
+      assert.equal(res.runUrl, "https://example.test/runs/100");
+    }
 
     assert.throws(
       () =>
-        runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
-          200: [makeVerdictCheck(300)],
+        runWalkback([makeReviewRun(101, { conclusion: "cancelled" })], {
           201: [makeVerdictCheck(301, { conclusion: "cancelled" })],
         }),
       /runs\/101.*conclusion=cancelled/u,
+    );
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [makeReviewRun(101, { conclusion: "cancelled" })],
+          { 201: [makeVerdictCheck(301, { conclusion: "cancelled" })] },
+          { exempt: true, "exempt-label": "test-exempt" },
+        ),
+      /runs\/101.*conclusion=cancelled/u,
+    );
+
+    for (const blockingCheck of [
+      makeVerdictCheck(301, { conclusion: "failure" }),
+      makeVerdictCheck(301, { status: "in_progress", conclusion: null }),
+      makeVerdictCheck(301, { conclusion: "timed_out" }),
+    ]) {
+      assert.throws(
+        () =>
+          runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
+            200: [makeVerdictCheck(300)],
+            201: [blockingCheck],
+          }),
+        /runs\/101.*conclusion=cancelled/u,
+      );
+    }
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [
+            makeReviewRun(100),
+            makeReviewRun(101, { conclusion: "failure" }),
+            makeReviewRun(102, { conclusion: "cancelled" }),
+          ],
+          {
+            200: [makeVerdictCheck(300)],
+            201: [],
+            202: [makeVerdictCheck(302, { conclusion: "cancelled" })],
+          },
+        ),
+      /runs\/101.*conclusion=failure/u,
     );
   });
 

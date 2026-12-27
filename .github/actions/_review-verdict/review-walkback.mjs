@@ -17,6 +17,12 @@ function inspectCandidateRun({ latestCheckRun, run }) {
     return { kind: "verdictless", run, verdictCheck: null };
   }
   if (run.conclusion === "cancelled") {
+    if (
+      verdictCheck.status === "completed" &&
+      (verdictCheck.conclusion === "cancelled" || verdictCheck.conclusion === "skipped")
+    ) {
+      return { kind: "verdictless", run, verdictCheck: null };
+    }
     return { kind: "blocked", run, verdictCheck };
   }
   return { kind: "verdict", run, verdictCheck };
