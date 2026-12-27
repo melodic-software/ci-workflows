@@ -262,3 +262,158 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
   });
   assert.match(exactMatch, /yaml is a review-only dependency/u);
 });
+
+test("runEvent fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
+  const { runEvent } = require("./gate.cjs");
+  const makePolicy = (reviewOnly) =>
+    JSON.stringify({
+      autoMerge: {
+        publishers: { "actions/*": { tier: "auto" } },
+        ecosystems: ["github-actions", "npm"],
+        reviewOnly,
+      },
+      fastTrack: { "github-actions": ["actions/*"], own: [] },
+    });
+
+  const runWithFiles = async ({ updates, reviewOnly, files }) => {
+    const notices = [];
+    const armed = [];
+    const listCommits = Symbol("listCommits");
+    const listFiles = files === undefined ? undefined : Symbol("listFiles");
+    await runEvent({
+      github: {
+        rest: {
+          pulls: {
+            listCommits,
+            ...(listFiles ? { listFiles } : {}),
+          },
+          repos: {
+            getContent: async (params) => {
+              if (params.path === "automation.json") {
+                throw Object.assign(new Error("Not Found"), { status: 404 });
+              }
+              return { data: "standards_repository: melodic-software/standards\n" };
+            },
+          },
+        },
+        paginate: async (route) => {
+          if (route === listFiles) return files;
+          return [
+            {
+              sha: HEAD,
+              author: { id: DEPENDABOT_ID },
+              committer: { id: WEB_FLOW_ID },
+              commit: { verification: { verified: true, reason: "valid" } },
+            },
+          ];
+        },
+        graphql: async () => {
+          armed.push(true);
+          return {};
+        },
+      },
+      context: {
+        repo: { owner: "melodic-software", repo: "demo" },
+        payload: {
+          pull_request: {
+            number: 9,
+            node_id: "PR_9",
+            user: { id: DEPENDABOT_ID },
+            title: "build: bump dep",
+            body: updates
+              .map(
+                (u) => `Updates \`${u.dependencyName}\` from ${u.prevVersion} to ${u.newVersion}`,
+              )
+              .join("\n"),
+            head: { sha: HEAD },
+            base: { ref: "main", sha: "b".repeat(40) },
+            auto_merge: null,
+          },
+        },
+      },
+      core: { notice: (m) => notices.push(m), info: () => {}, warning: () => {} },
+      env: {
+        SENDER_ID: String(DEPENDABOT_ID),
+        METADATA_OUTCOME: "success",
+        UPDATED_DEPENDENCIES_JSON: JSON.stringify(updates),
+        PUBLISHER_ALLOWLIST: "",
+        PACKAGE_AUTO_MERGE: "true",
+        REVIEW_ONLY_DEPENDENCIES: "[]",
+      },
+      readStandards: () => ({ text: makePolicy(reviewOnly) }),
+    });
+    return { notices, armed };
+  };
+
+  const dotGithubNoFiles = await runWithFiles({
+    updates: [
+      {
+        dependencyName: "actions/checkout",
+        packageEcosystem: "github_actions",
+        updateType: "version-update:semver-patch",
+        prevVersion: "4.0.0",
+        newVersion: "4.0.1",
+        directory: "/dot-github/actions/x",
+      },
+    ],
+    reviewOnly: [
+      {
+        repository: "melodic-software/demo",
+        ecosystem: "github-actions",
+        directory: "/",
+        dependency: "actions/checkout",
+      },
+    ],
+    files: undefined,
+  });
+  assert.equal(dotGithubNoFiles.armed.length, 0);
+  assert.match(dotGithubNoFiles.notices[0], /actions\/checkout is a review-only dependency/u);
+
+  const groupedHeld = await runWithFiles({
+    updates: [
+      {
+        dependencyName: "yaml",
+        packageEcosystem: "npm_and_yarn",
+        updateType: "version-update:semver-patch",
+        prevVersion: "2.0.0",
+        newVersion: "2.0.1",
+        directory: "/",
+      },
+    ],
+    reviewOnly: [
+      {
+        repository: "melodic-software/demo",
+        ecosystem: "npm",
+        directory: "/services/api",
+        dependency: "yaml",
+      },
+    ],
+    files: [{ filename: "package.json" }, { filename: "services/api/package.json" }],
+  });
+  assert.equal(groupedHeld.armed.length, 0);
+  assert.match(groupedHeld.notices[0], /yaml is a review-only dependency/u);
+
+  const rootOnlyAllowed = await runWithFiles({
+    updates: [
+      {
+        dependencyName: "yaml",
+        packageEcosystem: "npm_and_yarn",
+        updateType: "version-update:semver-patch",
+        prevVersion: "2.0.0",
+        newVersion: "2.0.1",
+        directory: "/",
+      },
+    ],
+    reviewOnly: [
+      {
+        repository: "melodic-software/demo",
+        ecosystem: "npm",
+        directory: "/services/api",
+        dependency: "yaml",
+      },
+    ],
+    files: [{ filename: "package.json" }],
+  });
+  assert.equal(rootOnlyAllowed.armed.length, 1);
+  assert.deepEqual(rootOnlyAllowed.notices, []);
+});

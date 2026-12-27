@@ -289,11 +289,7 @@ function isReviewOnlyUpdate(update, canonicalEco, reviewOnly, inputs) {
   const name = String(update?.dependencyName ?? "");
   if (reviewOnly.includes(name)) return true;
   const policyEntries = Array.isArray(inputs.policyReviewOnly) ? inputs.policyReviewOnly : [];
-  const filePaths = Array.isArray(inputs.changedFilePaths)
-    ? inputs.changedFilePaths
-    : typeof update?.directory === "string" && update.directory.trim() !== ""
-      ? [`${update.directory.replace(/^\/+|\/+$/gu, "")}/manifest`.replace(/^\/+/u, "")]
-      : [];
+  const filePaths = Array.isArray(inputs.changedFilePaths) ? inputs.changedFilePaths : [];
   return policyEntries.some((entry) =>
     matchesReviewOnlyEntry(entry, {
       repository: inputs.repository ?? entry.repository,
@@ -570,6 +566,22 @@ function listPrCommits({ github, context, pullNumber }) {
   });
 }
 
+async function listPrChangedFilePaths({ github, context, pullNumber }) {
+  if (!github?.rest?.pulls?.listFiles) return [];
+  const files = await github.paginate(github.rest.pulls.listFiles, {
+    ...context.repo,
+    pull_number: pullNumber,
+    per_page: 100,
+  });
+  return Array.isArray(files)
+    ? files.flatMap((file) =>
+        [file?.filename, file?.previous_filename].filter(
+          (entry) => typeof entry === "string" && entry.length > 0,
+        ),
+      )
+    : [];
+}
+
 const callerInputs = (env) => ({
   publisherAllowlist: env.PUBLISHER_ALLOWLIST,
   packageAutoMerge: env.PACKAGE_AUTO_MERGE,
@@ -591,13 +603,19 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     `${context.repo.owner}/${context.repo.repo}`,
   );
   if (resolved.failure) return resolved.failure;
+  const needsFilePaths = resolved.inputs.policyReviewOnly?.some((entry) =>
+    Boolean(entry.directory),
+  );
+  const changedFilePaths = needsFilePaths
+    ? await listPrChangedFilePaths({ github, context, pullNumber: pr.number })
+    : [];
   return gateFailure({
     pr,
     updates,
     listCommits,
     listComments: listPrComments({ github, context, pullNumber: pr.number }),
     proveReview: () => proveDependabotReview({ github, repo: context.repo, pr }),
-    inputs: resolved.inputs,
+    inputs: { ...resolved.inputs, changedFilePaths },
   });
 }
 
