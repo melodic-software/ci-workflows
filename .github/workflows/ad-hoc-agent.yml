@@ -125,6 +125,7 @@ jobs:
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
+      allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}
       max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}

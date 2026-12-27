@@ -181,4 +181,22 @@ test("the agent step scopes each provider secret to its own provider and gates m
     OPENAI_API_KEY: "",
     GEMINI_API_KEY: "gemini-key-val",
   });
+
+  const fallbackCtx = {
+    secrets: {
+      ...secrets,
+      CLAUDE_API_KEY: "paid-claude-key",
+      AGENT_CREDENTIAL: "other-vendor-byo",
+    },
+    inputs: { stage: "ad-hoc" },
+    vars: { METERED_API_KEYS_ENABLED: "true" },
+    steps: {
+      prepare: { outputs: { provider: "anthropic", "provider-fallback-applied": "true" } },
+      opts: { outputs: { "credential-kind": "api-key" } },
+    },
+  };
+  assert.equal(evaluate(env.ANTHROPIC_API_KEY, fallbackCtx), "");
+  assert.equal(evaluate(env.AGENT_CREDENTIAL, fallbackCtx), "");
+  assert.equal(evaluate(env.CLAUDE_CODE_OAUTH_TOKEN, fallbackCtx), "claude-sub-val");
+  assert.equal(evaluate(env.AUTOMATION_INVOKE_CREDENTIAL_KIND, fallbackCtx), "subscription");
 });

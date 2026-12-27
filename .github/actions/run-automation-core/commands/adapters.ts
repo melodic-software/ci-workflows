@@ -21,7 +21,6 @@ import {
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
   type SandboxPolicy,
-  SecurityGuardError,
 } from "#automation-core/types";
 
 import {
@@ -43,6 +42,7 @@ import {
   buildResolvedAdapterResult,
   enforcesAdHocReadBoundary,
   loadCredentialWithProviderFallback,
+  parseAllowedHarnesses,
   resolveToolConstraints,
 } from "./provider-fallback.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
@@ -91,17 +91,12 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const harness = rawProvider
     ? meta.defaultHarness
     : (stageResolved?.harness ?? meta.defaultHarness);
-  if (!config.execution.harnesses.includes(harness)) {
-    throw new SecurityGuardError(
-      "HARNESS_NOT_PERMITTED",
-      `harness "${harness}" is not enabled in execution.harnesses for stage "${stageKey}"`,
-    );
-  }
-
   return buildResolvedAdapterResult({
     meta,
     harness,
-    allowedHarnesses: config.execution.harnesses,
+    stageKey,
+    rawAllowedHarnesses: payload.allowedHarnesses,
+    fallbackHarnesses: config.execution.harnesses,
     env: process.env,
   });
 }
@@ -315,10 +310,14 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   assertTrustedRunBinary(ctx, payload, workingDir);
 
   const { config } = loadWorkspaceConfig(ctx);
+  const allowedHarnesses = parseAllowedHarnesses(
+    payload.allowedHarnesses ?? process.env.AUTOMATION_ALLOWED_HARNESSES,
+    config.execution.harnesses,
+  );
   const resolvedAuth = await loadCredentialWithProviderFallback({
     provider: requestedProvider,
     driver: requestedDriver,
-    allowedHarnesses: config.execution.harnesses,
+    allowedHarnesses,
     payload,
     model: readTrimmedString(payload.model),
     env: process.env,

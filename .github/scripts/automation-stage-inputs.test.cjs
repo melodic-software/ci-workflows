@@ -216,6 +216,6 @@ test("_execute-agent passes the Claude API key only to an api-key run, and count
   );
   assert.equal(
     readers[1][1],
-    `\${{ steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}`,
+    `\${{ steps.prepare.outputs.provider == 'anthropic' && steps.prepare.outputs.provider-fallback-applied != 'true' && steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}`,
   );
 });

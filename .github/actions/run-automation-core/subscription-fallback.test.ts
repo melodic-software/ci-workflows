@@ -392,41 +392,93 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
   writeFileSync(fallbackPrompt, "Inspect.");
   let seenSettings: Record<string, unknown> = {};
   let seenArgs: readonly string[] = [];
-  const fallbackLeg = await withEnv(
-    { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: undefined },
-    () =>
-      executeCommandAsync({
-        command: "invoke-agent-adapter",
-        workspaceDir: fallbackLegDir,
-        stage: "ad-hoc",
-        runProcess: async (_cmd, args) => {
-          seenArgs = args;
-          const idx = args.indexOf("--settings");
-          if (idx >= 0) {
-            const { readFileSync } = await import("node:fs");
-            seenSettings = JSON.parse(readFileSync(args[idx + 1] ?? "", "utf8")) as Record<
-              string,
-              unknown
-            >;
-          }
-          return { exitCode: 0, stdout: `${JSON.stringify(DONE)}\n`, stderr: "", timedOut: false };
-        },
-        payload: {
-          providerId: "claude",
-          credentialKind: "fallback",
-          model: "gpt-5.4",
-          blockOutsideReads: false,
-          promptPath: fallbackPrompt,
-          outputDir: path.join(fallbackLegDir, "out"),
-          workingDir: fallbackLegDir,
-        },
-      }),
-  );
-  assert.equal(fallbackLeg.outputs.outcome, "success");
-  assert.equal(
-    (seenSettings.permissions as { blockReadsOutsideWorkingDirectories?: boolean } | undefined)
-      ?.blockReadsOutsideWorkingDirectories,
-    true,
-  );
-  assert.equal(seenArgs[seenArgs.indexOf("--model") + 1], "sonnet");
+  for (const nonClaudeModel of ["gpt-5.4", "o3"]) {
+    const fallbackLeg = await withEnv(
+      { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: undefined },
+      () =>
+        executeCommandAsync({
+          command: "invoke-agent-adapter",
+          workspaceDir: fallbackLegDir,
+          stage: "ad-hoc",
+          runProcess: async (_cmd, args) => {
+            seenArgs = args;
+            const idx = args.indexOf("--settings");
+            if (idx >= 0) {
+              const { readFileSync } = await import("node:fs");
+              seenSettings = JSON.parse(readFileSync(args[idx + 1] ?? "", "utf8")) as Record<
+                string,
+                unknown
+              >;
+            }
+            return {
+              exitCode: 0,
+              stdout: `${JSON.stringify(DONE)}\n`,
+              stderr: "",
+              timedOut: false,
+            };
+          },
+          payload: {
+            providerId: "claude",
+            credentialKind: "fallback",
+            model: nonClaudeModel,
+            blockOutsideReads: false,
+            promptPath: fallbackPrompt,
+            outputDir: path.join(fallbackLegDir, `out-${nonClaudeModel}`),
+            workingDir: fallbackLegDir,
+          },
+        }),
+    );
+    assert.equal(fallbackLeg.outputs.outcome, "success");
+    assert.equal(
+      (seenSettings.permissions as { blockReadsOutsideWorkingDirectories?: boolean } | undefined)
+        ?.blockReadsOutsideWorkingDirectories,
+      true,
+    );
+    assert.equal(seenArgs[seenArgs.indexOf("--model") + 1], "sonnet");
+  }
+
+  const trustedDir = makeTemporaryDirectory("resolve-adapter-trusted-");
+  for (const [provider, harness, availVar] of [
+    ["openai", "codex", "HAS_CODEX_CREDENTIAL"],
+    ["google", "gemini", "HAS_GEMINI_CREDENTIAL"],
+  ] as const) {
+    const kept = await withEnv(
+      {
+        AUTOMATION_PROVIDER: provider,
+        AUTOMATION_ALLOWED_HARNESSES: JSON.stringify(["claude-code", harness]),
+        [availVar]: "true",
+        HAS_CLAUDE_FALLBACK_CREDENTIAL: "true",
+      },
+      () =>
+        executeCommandAsync({
+          command: "resolve-adapter",
+          workspaceDir: trustedDir,
+          stage: "ad-hoc",
+          allowWorkspaceOverride: false,
+        }),
+    );
+    assert.equal(kept.outputs.provider, provider);
+    assert.equal(kept.outputs.harness, harness);
+
+    const fellBack = await withEnv(
+      {
+        AUTOMATION_PROVIDER: provider,
+        AUTOMATION_ALLOWED_HARNESSES: JSON.stringify(["claude-code", harness]),
+        [availVar]: "false",
+        HAS_CLAUDE_FALLBACK_CREDENTIAL: "true",
+      },
+      () =>
+        captureStderr(() =>
+          executeCommandAsync({
+            command: "resolve-adapter",
+            workspaceDir: trustedDir,
+            stage: "ad-hoc",
+            allowWorkspaceOverride: false,
+          }),
+        ),
+    );
+    assert.equal(fellBack.result.outputs.provider, "anthropic");
+    assert.equal(fellBack.result.outputs.harness, "claude-code");
+    assert.equal(fellBack.result.outputs["provider-fallback-applied"], "true");
+  }
 });

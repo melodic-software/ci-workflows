@@ -222,6 +222,7 @@ export function buildResolvedConfigOutputs(params: {
     "stage-mode": params.effectiveMode,
     provider: params.providerMeta.id,
     harness: params.harness,
+    "allowed-harnesses": JSON.stringify(params.config.execution.harnesses),
     "provider-credential-env": params.providerMeta.defaultEnvVar,
     model: params.model,
     effort: params.effort,

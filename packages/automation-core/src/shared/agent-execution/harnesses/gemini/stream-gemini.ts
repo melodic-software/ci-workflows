@@ -5,7 +5,8 @@ const pendingDeltaByState = new WeakMap<MutableParseState, string[]>();
 const transientErrorsByState = new WeakMap<MutableParseState, string[]>();
 
 const INVALID_KEY_PATTERN = /\b(?:api key not valid|api_key_invalid|invalid api key)\b/iu;
-const BILLING_STOP_PATTERN = /\b(?:billing|payment|credit balance|out of credits|spend limit)\b/iu;
+const BILLING_STOP_PATTERN =
+  /\b(?:credit balance is too low|out of credits|billing hard limit|enforced_spend_limit_reached|spend limit)\b/iu;
 const RATE_LIMIT_PATTERN =
   /\b(?:resource_exhausted|rate[_ ]limit|too many requests|429|exceeded your current quota)\b/iu;
 

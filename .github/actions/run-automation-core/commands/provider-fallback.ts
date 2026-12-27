@@ -10,6 +10,7 @@ import {
 import { activeBreaker, resolveEffectiveSwitches } from "#automation-core/config";
 import {
   DEFAULT_MODEL_LEVEL,
+  HARNESS_IDS,
   SecurityGuardError,
   TOOL_PROFILES,
   type ToolProfile,
@@ -26,10 +27,49 @@ const PROVIDER_AVAILABILITY_ENV: Readonly<Partial<Record<ProviderId, string>>> =
   google: "HAS_GEMINI_CREDENTIAL",
 });
 
-const NON_CLAUDE_MODEL_PATTERN = /^(?:gpt-|o[134]-|codex-|gemini-)/iu;
+const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
+
+const VALID_HARNESS_SET = new Set<string>(HARNESS_IDS);
 
 function formatProviderFallbackNotice(fromProvider: ProviderId, fromHarness: HarnessId): string {
   return `::notice::Configured provider "${fromProvider}" (harness "${fromHarness}") has no active credential available; falling back to "anthropic" (harness "claude-code") for $0 spend safety.\n`;
+}
+
+export function parseAllowedHarnesses(
+  raw: unknown,
+  fallback: readonly HarnessId[],
+): readonly HarnessId[] {
+  if (raw === undefined || raw === null) return fallback;
+  let candidate: unknown = raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return fallback;
+    try {
+      candidate = JSON.parse(trimmed) as unknown;
+    } catch {
+      throw new SecurityGuardError(
+        "INVALID_ALLOWED_HARNESSES",
+        "allowedHarnesses must be a valid JSON array of harness identifiers",
+      );
+    }
+  }
+  if (!Array.isArray(candidate) || candidate.length === 0) {
+    throw new SecurityGuardError(
+      "INVALID_ALLOWED_HARNESSES",
+      "allowedHarnesses must be a non-empty array of harness identifiers",
+    );
+  }
+  const validated: HarnessId[] = [];
+  for (const item of candidate) {
+    if (typeof item !== "string" || !VALID_HARNESS_SET.has(item.trim())) {
+      throw new SecurityGuardError(
+        "INVALID_ALLOWED_HARNESSES",
+        `unknown allowedHarnesses entry ${JSON.stringify(item)}; allowed: ${HARNESS_IDS.join(", ")}`,
+      );
+    }
+    validated.push(item.trim() as HarnessId);
+  }
+  return Object.freeze([...new Set(validated)]);
 }
 
 function isClaudeFallbackPermitted(
@@ -44,7 +84,7 @@ function isClaudeFallbackPermitted(
 
 function normalizeClaudeModel(model: string, rawModelLevel: unknown): string {
   const trimmed = model.trim();
-  if (trimmed !== "" && !NON_CLAUDE_MODEL_PATTERN.test(trimmed)) {
+  if (trimmed !== "" && CLAUDE_MODEL_PATTERN.test(trimmed)) {
     return trimmed;
   }
   return MODEL_BY_LEVEL[parseModelLevel(rawModelLevel)];
@@ -127,13 +167,25 @@ function resolveProviderFallbackFromAvailability(params: {
 export function buildResolvedAdapterResult(params: {
   readonly meta: ProviderMetadata;
   readonly harness: HarnessId;
-  readonly allowedHarnesses: readonly HarnessId[];
+  readonly stageKey: string;
+  readonly rawAllowedHarnesses: unknown;
+  readonly fallbackHarnesses: readonly HarnessId[];
   readonly env: Readonly<Record<string, string | undefined>>;
 }): CommandResult {
+  const allowedHarnesses = parseAllowedHarnesses(
+    params.rawAllowedHarnesses ?? params.env.AUTOMATION_ALLOWED_HARNESSES,
+    params.fallbackHarnesses,
+  );
+  if (!allowedHarnesses.includes(params.harness)) {
+    throw new SecurityGuardError(
+      "HARNESS_NOT_PERMITTED",
+      `harness "${params.harness}" is not enabled in execution.harnesses for stage "${params.stageKey}"`,
+    );
+  }
   const fallback = resolveProviderFallbackFromAvailability({
     providerId: params.meta.id,
     harness: params.harness,
-    allowedHarnesses: params.allowedHarnesses,
+    allowedHarnesses,
     env: params.env,
   });
   const effectiveMeta =

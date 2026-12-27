@@ -63,6 +63,7 @@ function collectUnsupportedRestrictions(
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [Boolean(invocation.tools?.length), "tools"],
     [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
@@ -71,6 +72,16 @@ function collectUnsupportedRestrictions(
     [includesShell && invocation.sandbox.mode !== "external", "sandbox.mode=bwrap with shell"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);
+}
+
+function assertNoUntrustedWorkspaceGeminiConfig(workingDir: string): void {
+  const workspaceGeminiDir = path.join(workingDir, ".gemini");
+  if (fs.existsSync(workspaceGeminiDir)) {
+    throw new SecurityGuardError(
+      "UNTRUSTED_WORKSPACE_CONFIG_FORBIDDEN",
+      `gemini driver refuses workspace containing untrusted .gemini/ configuration directory (${workspaceGeminiDir})`,
+    );
+  }
 }
 
 function assertGeminiSupportedRestrictions(
@@ -110,12 +121,16 @@ function resolveGeminiApprovalMode(
 function buildGeminiSettingsJson(
   approvalMode: "plan" | "auto_edit",
   toolPolicy: GeminiToolPolicy,
+  maxTurns: number,
 ): string {
   return JSON.stringify(
     {
       general: {
         defaultApprovalMode: approvalMode,
         enableAutoUpdate: false,
+      },
+      model: {
+        maxSessionTurns: Math.max(1, Math.trunc(maxTurns)),
       },
       security: {
         folderTrust: { enabled: true },
@@ -129,7 +144,7 @@ function buildGeminiSettingsJson(
         enabled: false,
       },
       mcp: {
-        allowed: [],
+        allowed: ["__melodic_disabled_mcp__"],
         excluded: ["*"],
       },
       mcpServers: {},
@@ -137,7 +152,7 @@ function buildGeminiSettingsJson(
         disabled: ["*"],
       },
       context: {
-        fileName: [],
+        fileName: ["__melodic_disabled_context__.md"],
       },
       tools: {
         core: toolPolicy.coreTools,
@@ -198,6 +213,7 @@ export const geminiDriver: HarnessDriver = Object.freeze({
     const { approvalMode, isReadOnly } = resolveGeminiApprovalMode(invocation, allowedEffects);
     const toolPolicy = resolveGeminiToolPolicy(invocation, isReadOnly);
     assertGeminiSupportedRestrictions(input, toolPolicy.includesShell);
+    assertNoUntrustedWorkspaceGeminiConfig(invocation.workingDir);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
 
     try {
@@ -221,7 +237,7 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       fs.mkdirSync(geminiDir, { recursive: true, mode: 0o700 });
       const settingsPath = layout.writeFile(
         path.join("home", ".gemini", "settings.json"),
-        buildGeminiSettingsJson(approvalMode, toolPolicy),
+        buildGeminiSettingsJson(approvalMode, toolPolicy, invocation.maxTurns),
       );
 
       const args = [

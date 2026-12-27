@@ -34,8 +34,15 @@ case "$provider" in
       exit 1
     fi
     gemini_version="$(gemini --version 2>/dev/null || true)"
-    if [[ ! "$gemini_version" =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
-      echo "::error title=install-provider-cli::gemini CLI returned an unrecognizable version string; pre-install a supported @google/gemini-cli release." >&2
+    if [[ "$gemini_version" =~ ([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+      major="${BASH_REMATCH[1]}"
+      minor="${BASH_REMATCH[2]}"
+      if ((major == 0 && minor < 30)); then
+        echo "::error title=install-provider-cli::gemini CLI version ${major}.${minor}.${BASH_REMATCH[3]} is below the minimum supported 0.30.0." >&2
+        exit 1
+      fi
+    else
+      echo "::error title=install-provider-cli::gemini CLI returned an unrecognizable version string; pre-install a supported @google/gemini-cli >= 0.30.0 release." >&2
       exit 1
     fi
     ;;

@@ -58,6 +58,9 @@ outputs:
   harness:
     description: Resolved harness identifier for agent execution.
     value: ${{ steps.run.outputs.harness }}
+  allowed-harnesses:
+    description: JSON array of repository-permitted harness identifiers from trusted automation.json.
+    value: ${{ steps.run.outputs.allowed-harnesses }}
   provider-credential-env:
     description: Canonical credential environment variable name for the resolved provider.
     value: ${{ steps.run.outputs.provider-credential-env }}

@@ -234,6 +234,21 @@ test("install-provider-cli.sh handles missing credentials, preinstalled codex/ge
       });
       assert.equal(run.status, 0, `${provider} preinstalled should exit 0: ${run.stderr}`);
     }
+
+    const oldGeminiDir = path.join(tmp, "old-gemini-bin");
+    mkdirSync(oldGeminiDir, { recursive: true });
+    writeFileSync(path.join(oldGeminiDir, "gemini"), "#!/usr/bin/env bash\necho '0.29.0'\n", {
+      mode: 0o755,
+    });
+    const oldRun = spawnSync("bash", [path.join(ACTION_DIR, "install-provider-cli.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: `${oldGeminiDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+        PROVIDER_NAME: "gemini",
+        HAS_GEMINI_CREDENTIAL: "true",
+      },
+    });
+    assert.equal(oldRun.status, 1, "gemini < 0.30.0 must be refused");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

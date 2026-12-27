@@ -191,6 +191,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           AUTOMATION_PROVIDER: ${{ steps.opts.outputs.provider }}
+          AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           AUTOMATION_PARTITION_ID: ${{ inputs.leg-id }}
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           HAS_CLAUDE_FALLBACK_CREDENTIAL: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
@@ -209,7 +210,7 @@ jobs:
         env:
           PROVIDER_NAME: ${{ steps.prepare.outputs.provider }}
           CLAUDE_CLI_VERSION: ${{ steps.opts.outputs.cli-version }}
-          HAS_AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL != '' }}
+          HAS_AGENT_CREDENTIAL: ${{ steps.prepare.outputs.provider-fallback-applied != 'true' && secrets.AGENT_CREDENTIAL != '' }}
           HAS_CLAUDE_CREDENTIAL: ${{ (contains(',api-key,subscription,primary,', format(',{0},', steps.opts.outputs.credential-kind)) && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || (steps.opts.outputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
           HAS_CODEX_CREDENTIAL: ${{ (inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && (secrets.CODEX_AUTH_JSON != '' || secrets.AGENT_CREDENTIAL != '')) || (vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.OPENAI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '')) }}
           HAS_GEMINI_CREDENTIAL: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.GEMINI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '') }}
@@ -255,18 +256,19 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
-          AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+          AGENT_CREDENTIAL: ${{ steps.prepare.outputs.provider-fallback-applied != 'true' && secrets.AGENT_CREDENTIAL || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ steps.prepare.outputs.provider == 'anthropic' && steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ steps.prepare.outputs.provider == 'anthropic' && steps.prepare.outputs.provider-fallback-applied != 'true' && steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
           CODEX_AUTH_JSON: ${{ steps.prepare.outputs.provider == 'openai' && inputs.stage == 'work-implementation' && steps.opts.outputs.credential-kind != 'api-key' && secrets.CODEX_AUTH_JSON || '' }}
           OPENAI_API_KEY: ${{ steps.prepare.outputs.provider == 'openai' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.OPENAI_API_KEY || '' }}
           GEMINI_API_KEY: ${{ steps.prepare.outputs.provider == 'google' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          AUTOMATION_ALLOWED_HARNESSES: ${{ steps.opts.outputs.allowed-harnesses }}
           METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
           FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
           AUTOMATION_INVOKE_PROVIDER_ID: ${{ steps.prepare.outputs.provider }}
           AUTOMATION_INVOKE_HARNESS: ${{ steps.prepare.outputs.harness || steps.opts.outputs.harness }}
-          AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.opts.outputs.credential-kind }}
+          AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
