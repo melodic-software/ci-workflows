@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 const USAGE =
   "Usage: node .github/scripts/measure-earlier-pass.mjs <owner/repo> <first day, YYYY-MM-DD> <days>";
 const WORKFLOW = "pr-require-checks.yml";
-const LOOKUP_JOB = "Detect Earlier Pass";
+const LOOKUP_JOBS = new Set(["Detect Earlier Pass", "Detect Changes"]);
 const STANDARDS = "melodic-software/standards";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+const SCHEDULE_GRACE_DAYS = 7;
 const MAX_AGE = 60 * MINUTE;
 const PAGE = 100;
 const SECOND = 1000;
@@ -45,20 +46,39 @@ export function jobCost(jobs) {
 }
 
 const ran = (job) => job.conclusion !== "skipped";
-const isLookup = (job) => job.name === LOOKUP_JOB;
+const isLookup = (job) => LOOKUP_JOBS.has(job.name);
 
 export const isReused = (jobs) =>
   jobs.some((job) => isLookup(job) && job.conclusion === "success") &&
   jobs.filter(ran).every((job) => isLookup(job) || job.name === "CI Status");
 
-export function refusals({ queueRun, base, earlier, commitRuns, tips, standardsPushes, files }) {
+const normalizeReferencedWorkflow = (entry, ownPrefix, ownSha) => {
+  if (ownPrefix && entry.path.startsWith(ownPrefix) && ownSha && entry.sha === ownSha) {
+    const at = entry.path.lastIndexOf("@");
+    return `${at === -1 ? entry.path : entry.path.slice(0, at)}@self`;
+  }
+  return `${entry.path} ${entry.sha}`;
+};
+
+export function refusals({
+  repo,
+  queueRun,
+  base,
+  earlier,
+  commitRuns,
+  tips,
+  standardsPushes,
+  files,
+}) {
   if (!earlier) return ["no run"];
   const start = time(earlier.created_at);
   const queued = time(queueRun.created_at);
   const firstRun = Math.min(...commitRuns.map((run) => time(run.created_at)));
-  const versions = (run) =>
+  const ownPrefix = repo ? `${repo}/` : "";
+  const earlierTestedSha = /^([0-9a-f]{40}): /u.exec(earlier.display_title ?? "")?.[1] ?? "";
+  const versions = (run, ownSha) =>
     run.referenced_workflows
-      .map(({ path, sha }) => `${path} ${sha}`)
+      .map((entry) => normalizeReferencedWorkflow(entry, ownPrefix, ownSha))
       .sort()
       .join();
   const tested = tips.filter((tip) => time(tip.timestamp) <= firstRun).at(-1)?.after;
@@ -67,7 +87,8 @@ export function refusals({ queueRun, base, earlier, commitRuns, tips, standardsP
     "started again": earlier.run_attempt !== 1,
     "too old": queued - start > MAX_AGE,
     "other base": tested !== base,
-    "shared workflows": versions(earlier) !== versions(queueRun),
+    "shared workflows":
+      versions(earlier, earlierTestedSha) !== versions(queueRun, queueRun.head_sha ?? ""),
     standards: standardsPushes.some(
       (push) => time(push.timestamp) >= start && time(push.timestamp) < queued,
     ),
@@ -254,7 +275,11 @@ function measure(repo, from, days) {
     (run) => run.status === "completed",
   );
   const pullRuns = readRuns(searchRuns(repo, "pull_request"), from - DAY, to);
-  const dailyRuns = readRuns(searchRuns(repo, "schedule"), from, Math.min(to + DAY, Date.now()));
+  const dailyRuns = readRuns(
+    searchRuns(repo, "schedule"),
+    from,
+    Math.min(to + SCHEDULE_GRACE_DAYS * DAY, Date.now()),
+  );
   const tips = readPushes(repo);
   const standardsPushes = readPushes(STANDARDS);
   const groups = queueRuns.map((run) => /pr-(\d+)-([0-9a-f]{40})$/u.exec(run.head_branch));
@@ -278,6 +303,7 @@ function measure(repo, from, days) {
       cost: jobCost(jobs),
       earlierCost: reused ? jobCost(readJobs(repo, earlier)) : null,
       refusals: refusals({
+        repo,
         queueRun: run,
         base,
         earlier,

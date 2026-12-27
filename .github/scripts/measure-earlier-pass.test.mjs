@@ -33,11 +33,13 @@ test("each job is billed in whole minutes at the price of its runner", () => {
 });
 
 test("a run counts as reused only when nothing but the lookup and the gate ran", () => {
-  const lookup = job("Detect Earlier Pass", 5);
   const gate = job("CI Status", 5);
-  assert.equal(isReused([lookup, skipped("Test"), gate]), true);
-  assert.equal(isReused([lookup, job("Test", 5), gate]), false);
-  assert.equal(isReused([skipped("Detect Earlier Pass"), job("Test", 5), gate]), false);
+  for (const name of ["Detect Earlier Pass", "Detect Changes"]) {
+    const lookup = job(name, 5);
+    assert.equal(isReused([lookup, skipped("Test"), gate]), true);
+    assert.equal(isReused([lookup, job("Test", 5), gate]), false);
+    assert.equal(isReused([skipped(name), job("Test", 5), gate]), false);
+  }
 });
 
 const shared = [{ path: "o/shared/checks.yml@main", sha: "1" }];
@@ -64,6 +66,24 @@ const facts = () => {
 
 test("a queue run on the same base and the same versions could have been skipped", () => {
   assert.deepEqual(refusals(facts()), []);
+  const testedSha = "a".repeat(40);
+  const queueSha = "b".repeat(40);
+  const sameRepo = facts();
+  sameRepo.repo = "o/r";
+  sameRepo.earlier.display_title = `${testedSha}: feat: test`;
+  sameRepo.earlier.referenced_workflows = [
+    { path: `o/r/.github/workflows/_checks.yml@${testedSha}`, sha: testedSha },
+    ...shared,
+  ];
+  sameRepo.queueRun = {
+    created_at: at(20),
+    head_sha: queueSha,
+    referenced_workflows: [
+      { path: `o/r/.github/workflows/_checks.yml@${queueSha}`, sha: queueSha },
+      ...shared,
+    ],
+  };
+  assert.deepEqual(refusals(sameRepo), []);
 });
 
 test("a new run of an old commit still tested the base of the first run", () => {
