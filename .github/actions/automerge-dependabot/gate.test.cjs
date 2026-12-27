@@ -162,4 +162,16 @@ test("boundary-injected verdictAuthors scopes AI verdict comments to a synthetic
     }),
     "",
   );
+  assert.match(
+    await gate(GROUP_BODY, {
+      comments: [comment("acme-lanes[bot]", VERDICT)],
+      proof: "",
+      verdictAuthors: '["acme-lanes[bot]"',
+    }),
+    /verdict-authors input is not a JSON array of strings/u,
+  );
+  assert.throws(
+    () => readAiVerdicts([comment("acme-lanes[bot]", VERDICT)], HEAD, '["acme-lanes[bot]"'),
+    /verdict-authors input is not a JSON array of strings/u,
+  );
 });

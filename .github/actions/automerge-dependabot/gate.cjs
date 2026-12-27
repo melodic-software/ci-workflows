@@ -302,25 +302,45 @@ function isCleanVerdictMeta(meta) {
   return true;
 }
 
-function resolveVerdictAuthors(configured) {
-  if (configured === undefined || configured === null) return DEFAULT_VERDICT_AUTHORS;
-  let list = [];
+function parseVerdictAuthorsString(raw) {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { list: [] };
+  if (!trimmed.startsWith("[")) return { list: trimmed.split(/[\s,]+/u) };
+  const parsed = parseJson(trimmed);
+  if (!isStringList(parsed)) {
+    return { failure: "the verdict-authors input is not a JSON array of strings" };
+  }
+  return { list: parsed };
+}
+
+function parseVerdictAuthorsInput(configured) {
+  if (configured === undefined || configured === null) {
+    return { authors: DEFAULT_VERDICT_AUTHORS };
+  }
+  let list;
   if (configured instanceof Set || Array.isArray(configured)) {
     list = [...configured];
+    if (!isStringList(list)) {
+      return { failure: "the verdict-authors input must contain only strings" };
+    }
   } else if (typeof configured === "string") {
-    const trimmed = configured.trim();
-    if (trimmed === "") return DEFAULT_VERDICT_AUTHORS;
-    const parsed = trimmed.startsWith("[") ? parseJson(trimmed) : undefined;
-    list = Array.isArray(parsed) ? parsed : trimmed.split(/[\s,]+/u);
+    const parsed = parseVerdictAuthorsString(configured);
+    if (parsed.failure) return parsed;
+    list = parsed.list;
   } else {
-    return DEFAULT_VERDICT_AUTHORS;
+    return { failure: "the verdict-authors input must be a string or array of strings" };
   }
-  const normalized = list
-    .filter((entry) => typeof entry === "string")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  if (normalized.length === 0) return DEFAULT_VERDICT_AUTHORS;
-  return new Set([LANE_AUTHOR, ...normalized]);
+  const normalized = list.map((entry) => entry.trim()).filter(Boolean);
+  return {
+    authors:
+      normalized.length === 0 ? DEFAULT_VERDICT_AUTHORS : new Set([LANE_AUTHOR, ...normalized]),
+  };
+}
+
+function resolveVerdictAuthors(configured) {
+  const parsed = parseVerdictAuthorsInput(configured);
+  if (parsed.failure) throw new Error(parsed.failure);
+  return parsed.authors;
 }
 
 function readAiVerdicts(comments, headSha, verdictAuthors) {
@@ -492,6 +512,10 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
   if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
+  const { authors: verdictAuthors, failure: verdictAuthorsFailure } = parseVerdictAuthorsInput(
+    inputs.verdictAuthors,
+  );
+  if (verdictAuthorsFailure) return verdictAuthorsFailure;
   const { allowlist, failure: allowlistFailure } = readAllowlist(inputs);
   if (allowlistFailure) return allowlistFailure;
   const aiReviewReasons = [];
@@ -513,7 +537,7 @@ async function gateFailure({ pr, updates, listCommits, listComments, proveReview
     headSha,
     listComments,
     proveReview,
-    verdictAuthors: inputs.verdictAuthors,
+    verdictAuthors,
   });
 }
 
@@ -702,7 +726,6 @@ const callerInputs = (env) => ({
   publisherAllowlist: env.PUBLISHER_ALLOWLIST,
   packageAutoMerge: env.PACKAGE_AUTO_MERGE,
   reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
-  verdictAuthors: env.VERDICT_AUTHORS,
 });
 
 async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {

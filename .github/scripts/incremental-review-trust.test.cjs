@@ -154,6 +154,27 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   );
 });
 
+test("resolveWorkflowsRepository ignores GITHUB_ACTION_REPOSITORY=actions/github-script and validates WORKFLOWS_REPOSITORY", async () => {
+  const { DEFAULT_WORKFLOWS_REPOSITORY, resolveWorkflowsRepository } = await loadEsm(
+    ".github/scripts/automation-pr-review-caller.mjs",
+  );
+  assert.equal(
+    resolveWorkflowsRepository({ GITHUB_ACTION_REPOSITORY: "actions/github-script" }),
+    DEFAULT_WORKFLOWS_REPOSITORY,
+  );
+  assert.equal(
+    resolveWorkflowsRepository({
+      GITHUB_ACTION_REPOSITORY: "actions/github-script",
+      WORKFLOWS_REPOSITORY: "acme/ci-workflows",
+    }),
+    "acme/ci-workflows",
+  );
+  assert.throws(
+    () => resolveWorkflowsRepository({ WORKFLOWS_REPOSITORY: "not a repo slug" }),
+    /owner\/repo/u,
+  );
+});
+
 test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch history even when artifact names main", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",

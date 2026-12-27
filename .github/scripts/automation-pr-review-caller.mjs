@@ -15,11 +15,18 @@ export const LOCAL_CALLER_TRUST_PATHS = [
 ];
 
 const LOCAL_GITHUB_WORKFLOW_RE = /^(?:\.\/|\$\/)\.github\/workflows\/[^\s@]+$/u;
+const REPOSITORY_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 const CALLER_RANK = { remote: 0, "local-github": 1, unsafe: 2 };
 
 export function resolveWorkflowsRepository(env = {}) {
-  const configured = String(env.WORKFLOWS_REPOSITORY || env.GITHUB_ACTION_REPOSITORY || "").trim();
-  return configured || DEFAULT_WORKFLOWS_REPOSITORY;
+  const configured = String(env.WORKFLOWS_REPOSITORY || "").trim();
+  if (configured === "") return DEFAULT_WORKFLOWS_REPOSITORY;
+  if (!REPOSITORY_SLUG_RE.test(configured)) {
+    throw new Error(
+      `WORKFLOWS_REPOSITORY must be an owner/repo slug, got ${JSON.stringify(configured)}`,
+    );
+  }
+  return configured;
 }
 
 function escapeRegExp(text) {
