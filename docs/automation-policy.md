@@ -165,7 +165,7 @@ Not covered: option names inside `options-json`, changes in what a check does, a
 
 1. Fix the check where it lives: this repository for an action, `melodic-software/standards` for its rules. Callers on `@main` use the fix on their next run.
 2. If the fix must wait, merge an `automation.json` edit that turns the check off, alone. This works while the check still passes on that edit.
-3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours (github-iac ADR 0018).
+3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours ([github-iac break-glass policy](https://github.com/melodic-software/github-iac/blob/main/README.md#release-tag-authority-and-break-glass)).
 
 Turn the check back on once it is fixed. Loosening the caller workflow, raising a limit or adding an exclusion does not repair a check.
 
