@@ -147,6 +147,13 @@ test("a second pass of the held commit keeps the hold until a newer commit passe
   assert.equal(pull.hasLabel(HOLD_LABEL), false);
 });
 
+test("an owner release that passes on the held commit releases the hold that the review added", async () => {
+  const pull = createPullRequest();
+  await review(pull, HELD_SHA, HOLD);
+  await review(pull, HELD_SHA, { ...PASS, ownerReleased: true });
+  assert.equal(pull.hasLabel(HOLD_LABEL), false);
+});
+
 test("a hold that the review adds again after a release is its own again", async () => {
   const pull = createPullRequest();
   await review(pull, HELD_SHA, HOLD);
@@ -243,6 +250,8 @@ for (const [origin, arrange] of OTHER_ORIGINS) {
   test(`a passing review keeps needs-human from ${origin}`, async () => {
     const pull = createPullRequest();
     await arrange(pull);
+    await review(pull, NEXT_SHA, { ...PASS, ownerReleased: true });
+    assert.equal(pull.hasLabel(HOLD_LABEL), true);
     await review(pull, NEXT_SHA, PASS);
     assert.equal(pull.hasLabel(HOLD_LABEL), true);
   });

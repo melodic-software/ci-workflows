@@ -130,7 +130,7 @@ function namesHumanHold(comment) {
   );
 }
 
-function isOwnSupersededHold({ pr, comments, headSha, labelEvent }) {
+function isOwnSettledHold({ pr, comments, headSha, labelEvent, ownerReleased }) {
   const recordComment = findLatestTrustedStickyComment({
     comments,
     markers: [formatStickyMarker(REVIEW_HOLD_RECORD)],
@@ -138,7 +138,7 @@ function isOwnSupersededHold({ pr, comments, headSha, labelEvent }) {
   const { sha = "", label_event: labelEventId } = readReviewHold(recordComment?.body);
   return (
     SHA_HEX_RE.test(sha) &&
-    !shaMatchesHead(sha, headSha) &&
+    (ownerReleased || !shaMatchesHead(sha, headSha)) &&
     labelEventId === String(labelEvent.id) &&
     findLabel(pr, OUTSIDE_ACTOR_LABEL) === null &&
     !comments.some((comment) => comment !== recordComment && namesHumanHold(comment))
@@ -356,7 +356,8 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   await clearStaleHoldLabel({
     ...check,
     holdLabel: NEEDS_HUMAN_LABEL,
-    isStale: isOwnSupersededHold,
+    isStale: (state) =>
+      isOwnSettledHold({ ...state, ownerReleased: Boolean(reduced.ownerReleased) }),
   });
 }
 
