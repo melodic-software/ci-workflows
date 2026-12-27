@@ -25,33 +25,57 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   );
   const realPaths = new Set(collectReviewContractPaths(REPO_ROOT));
   for (const required of [
+    "package.json",
+    "package-lock.json",
+    "packages/automation-core/package.json",
     ".github/workflows/review-pull-request.yml",
     ".github/workflows/_resolve-pr-context.yml",
     ".github/workflows/_partitioned-agent-stage.yml",
     ".github/workflows/_execute-agent.yml",
     ".github/actions/publish-pr-verdict/action.yml",
     ".github/actions/resolve-incremental-review/action.yml",
+    ".github/actions/resolve-workflow-options/action.yml",
+    ".github/actions/setup-agent-runner/action.yml",
+    ".github/actions/install-subprocess-isolation/action.yml",
     ".github/actions/collect-pr-review-context/action.yml",
+    ".github/actions/run-automation-script/dispatch.mjs",
+    ".github/actions/run-automation-script/dispatch-bash.sh",
     ".github/actions/run-automation-core/commands/pr-verdict-incremental.ts",
     ".github/actions/run-automation-core/commands/pr-diff.ts",
     ".github/actions/run-automation-core/commands/vendored-paths.ts",
     ".github/actions/run-automation-core/commands/codex-security-finding.ts",
     ".github/scripts/automation-pr-review-state.mjs",
     ".github/scripts/automation-pr-review-caller.mjs",
+    ".github/scripts/automation-pr-switch-matrix.sh",
     ".github/scripts/review-base-trust.mjs",
     ".github/scripts/review-contract-digest.mjs",
     ".github/scripts/pr-git.mjs",
     ".github/scripts/stage-security-coverage.mjs",
+    ".github/scripts/stage-workflow-payload.mjs",
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review.ts",
     "packages/automation-core/src/capabilities/diff-partitioning/index.ts",
     "packages/automation-core/src/shared/agent-execution/index.ts",
   ]) {
     assert.equal(realPaths.has(required), true, `${required} must be covered by review contract`);
   }
+  for (const wfRel of [
+    ".github/workflows/review-pull-request.yml",
+    ".github/workflows/_resolve-pr-context.yml",
+    ".github/workflows/_partitioned-agent-stage.yml",
+    ".github/workflows/_execute-agent.yml",
+  ]) {
+    const wfText = fs.readFileSync(path.join(REPO_ROOT, wfRel), "utf8");
+    for (const match of wfText.matchAll(/uses:\s*\$\/(\.github\/actions\/[A-Za-z0-9._-]+)/gu)) {
+      const actionYml = `${match[1]}/action.yml`;
+      assert.equal(realPaths.has(actionYml), true, `${actionYml} referenced by ${wfRel}`);
+    }
+  }
   for (const unrelated of [
     ".github/workflows/run-checks.yml",
+    ".github/workflows/merge-pull-request.yml",
     ".github/actions/run-automation-core/commands/unblock.ts",
     ".github/actions/run-automation-core/commands/checks.ts",
+    ".github/actions/run-automation-core/test-helpers.ts",
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review.test.ts",
     "README.md",
   ]) {
@@ -69,10 +93,17 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     fs.writeFileSync(abs, content, "utf8");
   };
   const baseFiles = {
-    ".github/workflows/review-pull-request.yml": "name: review\n",
-    ".github/workflows/_resolve-pr-context.yml": "name: resolve\n",
-    ".github/workflows/_partitioned-agent-stage.yml": "name: stage\n",
-    ".github/workflows/_execute-agent.yml": "name: exec\n",
+    "package.json": '{"name":"root"}\n',
+    "package-lock.json": '{"lockfileVersion":3}\n',
+    "packages/automation-core/package.json": '{"name":"automation-core"}\n',
+    ".github/workflows/review-pull-request.yml":
+      "name: review\nsteps:\n  - uses: $/.github/actions/publish-pr-verdict\n",
+    ".github/workflows/_resolve-pr-context.yml":
+      "name: resolve\nsteps:\n  - uses: $/.github/actions/resolve-incremental-review\n  - uses: $/.github/actions/collect-pr-review-context\n  - uses: $/.github/actions/run-automation-core\n  - uses: $/.github/actions/run-automation-script\n    with:\n      script: automation-pr-switch-matrix.sh\n",
+    ".github/workflows/_partitioned-agent-stage.yml":
+      "name: stage\nsteps:\n  - uses: $/.github/actions/run-automation-script\n    with:\n      script: stage-workflow-payload:pr-plan-stages\n",
+    ".github/workflows/_execute-agent.yml":
+      "name: exec\nsteps:\n  - uses: $/.github/actions/setup-agent-runner\n",
     ".github/workflows/run-checks.yml": "name: unrelated\n",
     ".github/scripts/automation-pr-review-state.mjs":
       'import "./review-base-trust.mjs";\nimport "./pr-git.mjs";\nexport const v = 1;\n',
@@ -80,12 +111,12 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
       'import "./automation-pr-review-caller.mjs";\nexport const t = 1;\n',
     ".github/scripts/automation-pr-review-caller.mjs": "export const c = 1;\n",
     ".github/scripts/pr-git.mjs": "export const g = 1;\n",
-    ".github/scripts/automation-pr-diff-stage.sh": "#!/bin/sh\n",
+    ".github/scripts/automation-pr-switch-matrix.sh": "#!/bin/sh\n",
     ".github/scripts/automation-pr-review-ops.mjs": "export const o = 1;\n",
     ".github/scripts/stage-pr-payloads.mjs": "export const p = 1;\n",
     ".github/scripts/partitioned-leg-ops.mjs": "export const l = 1;\n",
     ".github/scripts/stage-security-coverage.mjs": "export const s = 1;\n",
-    ".github/scripts/agent-stage-normalize-outputs.sh": "#!/bin/sh\n",
+    ".github/scripts/stage-workflow-payload.mjs": "export const w = 1;\n",
     ".github/actions/run-automation-core/action.yml": "name: core\n",
     ".github/actions/run-automation-core/cli.ts": "export const c = 1;\n",
     ".github/actions/run-automation-core/commands/adapters.ts": "export const a3 = 1;\n",
@@ -102,12 +133,14 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/run-automation-core/commands/codex-security-finding.ts":
       "export const cs = 1;\n",
     ".github/actions/run-automation-core/commands/unblock.ts": "export const u = 1;\n",
+    ".github/actions/run-automation-script/action.yml": "name: run-script\n",
+    ".github/actions/run-automation-script/dispatch.mjs": "export const d = 1;\n",
     ".github/actions/publish-pr-verdict/action.yml": "name: publish\n",
     ".github/actions/resolve-incremental-review/action.yml": "name: resolve-inc\n",
     ".github/actions/collect-pr-review-context/action.yml": "name: collect\n",
-    ".github/actions/collect-review-standards/action.yml": "name: collect-std\n",
-    ".github/actions/publish-pr-context/action.yml": "name: pub-ctx\n",
-    ".github/actions/publish-agent-output/action.yml": "name: pub-out\n",
+    ".github/actions/setup-agent-runner/action.yml":
+      "name: setup-runner\nruns:\n  steps:\n    - uses: $/.github/actions/setup-pinned-node\n",
+    ".github/actions/setup-pinned-node/action.yml": "name: pinned-node\n",
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review.ts":
       "export const r = 1;\n",
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review.test.ts":
@@ -138,16 +171,24 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   assert.equal(computeReviewContractDigest(tmp), baseline);
 
   for (const contractFile of [
+    "package.json",
+    "package-lock.json",
+    "packages/automation-core/package.json",
     ".github/workflows/review-pull-request.yml",
     ".github/actions/publish-pr-verdict/action.yml",
     ".github/actions/collect-pr-review-context/action.yml",
+    ".github/actions/setup-agent-runner/action.yml",
+    ".github/actions/setup-pinned-node/action.yml",
+    ".github/actions/run-automation-script/dispatch.mjs",
     ".github/actions/run-automation-core/commands/pr-verdict-incremental.ts",
     ".github/actions/run-automation-core/commands/pr-diff.ts",
     ".github/actions/run-automation-core/commands/vendored-paths.ts",
     ".github/actions/run-automation-core/commands/codex-security-finding.ts",
     ".github/scripts/automation-pr-review-caller.mjs",
+    ".github/scripts/automation-pr-switch-matrix.sh",
     ".github/scripts/pr-git.mjs",
     ".github/scripts/stage-security-coverage.mjs",
+    ".github/scripts/stage-workflow-payload.mjs",
     "packages/automation-core/src/capabilities/pull-request-review/incremental-review.ts",
     "packages/automation-core/src/capabilities/diff-partitioning/index.ts",
     "packages/automation-core/src/shared/agent-execution/index.ts",
@@ -381,6 +422,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   );
   assert.equal(r1Reduced.pipelineOutcome, "fail");
   assert.equal(r1Reduced.codeVerdict, "changes-requested");
+  assert.equal(r1NonPassState.security_reviewed_separately, true);
   assert.equal(r1NonPassState.code_review.verdict, "changes-requested");
   assert.equal(r1NonPassState.code_review.partitions[0].verdict, "pass");
   assert.equal(r1NonPassState.code_review.partitions[1].verdict, "changes-requested");
@@ -570,14 +612,39 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
       findings_count: 1,
     },
   };
-  const r2WithSecDisabled = await runRound2WithState(secFailState, { SEC_CLAUDE_DISABLED: "true" });
-  assert.equal(r2WithSecDisabled.r2Out["review-round"], "1");
-  assert.equal(r2WithSecDisabled.r2Out["code-carried-forward"], "false");
+  for (const skipEnv of [
+    { SEC_CLAUDE_DISABLED: "true" },
+    { SEC_REVIEW_SKIP_REASON: "docs-only-low-risk" },
+  ]) {
+    const r2WithSecSkipped = await runRound2WithState(secFailState, skipEnv);
+    assert.equal(r2WithSecSkipped.r2Out["review-round"], "1");
+    assert.equal(r2WithSecSkipped.r2Out["code-carried-forward"], "false");
+    assert.deepEqual(
+      JSON.parse(r2WithSecSkipped.r2Out["code-partition-matrix"]).partition.map(
+        (p) => p.partition_id,
+      ),
+      ["partition-01", "partition-02"],
+    );
+  }
+
+  const consecutiveSecDisabledState = {
+    ...r1NonPassState,
+    security_reviewed_separately: false,
+    security_review: {
+      ...r1NonPassState.security_review,
+      verdict: "skip",
+      findings_count: 0,
+    },
+  };
+  const r2ConsecutiveDisabled = await runRound2WithState(consecutiveSecDisabledState, {
+    SEC_CLAUDE_DISABLED: "true",
+  });
+  assert.equal(r2ConsecutiveDisabled.r2Out["review-round"], "2");
   assert.deepEqual(
-    JSON.parse(r2WithSecDisabled.r2Out["code-partition-matrix"]).partition.map(
+    JSON.parse(r2ConsecutiveDisabled.r2Out["code-partition-matrix"]).partition.map(
       (p) => p.partition_id,
     ),
-    ["partition-01", "partition-02"],
+    ["partition-02"],
   );
 
   let depCalled = false;

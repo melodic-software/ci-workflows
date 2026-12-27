@@ -195,9 +195,15 @@ export function planIncrementalCodeReview(
     !dependabotDisallowed && params.priorState && completedWholeCodeReview(params.priorState)
       ? params.priorState
       : null;
-  const securityCoverageLost =
-    Boolean(params.securityReviewDisabled) &&
+  const priorCodeCoveredSecurity =
     candidateState !== null &&
+    typeof candidateState.security_reviewed_separately === "boolean" &&
+    !candidateState.security_reviewed_separately;
+  const securityCoverageLost =
+    typeof params.securityReviewWillRun === "boolean" &&
+    !params.securityReviewWillRun &&
+    candidateState !== null &&
+    !priorCodeCoveredSecurity &&
     !hasCleanPriorSecurityPass(candidateState);
   const priorState = securityCoverageLost ? null : candidateState;
   const active = incremental.enabled && priorState !== null;

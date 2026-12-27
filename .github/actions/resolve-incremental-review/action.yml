@@ -65,6 +65,8 @@ runs:
         CODE_STAGE_CONFIG: ${{ steps.opts.outputs.code-stage-config }}
         SEC_STAGE_CONFIG: ${{ steps.opts.outputs.sec-stage-config }}
         SEC_CLAUDE_DISABLED: ${{ steps.opts.outputs.sec-claude-disabled }}
+        SEC_REVIEW_SKIP_REASON: ${{ steps.opts.outputs.security-review-skip-reason }}
+        STAGE: ${{ steps.opts.outputs.stage }}
         OVERRIDE_PROVIDER: ${{ steps.opts.outputs.provider }}
         OVERRIDE_HARNESS: ${{ steps.opts.outputs.harness }}
         OVERRIDE_MODEL: ${{ steps.opts.outputs.model }}

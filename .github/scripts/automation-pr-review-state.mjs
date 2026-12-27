@@ -358,7 +358,10 @@ async function tryAcceptCandidateRun(run, params) {
     checkRuns: checksRes?.data?.check_runs || [],
     artifacts: artifactsRes?.data?.artifacts || [],
   });
-  if (!verified.valid || !verified.artifactId) return null;
+  if (!verified.valid || !verified.artifactId) {
+    core.info?.(`Ignored review run ${run.id}: ${verified.reason}`);
+    return null;
+  }
 
   const dl = await github.rest.actions.downloadArtifact({
     ...repo,
@@ -689,6 +692,9 @@ function readIncrementalInputs(env, context) {
     contextDir,
     codeIncremental,
     secIncremental,
+    securityStageEnabled: !(
+      typeof securityStageConfig.enabled === "boolean" && !securityStageConfig.enabled
+    ),
     policyDigest,
     tier: Number(summary.tier || 1),
     summaryPartitions,
@@ -744,6 +750,19 @@ function prepareCodeReview(params) {
     "The deltas cannot show everything since the last code review; falling back to full review",
   );
   return planIncrementalCodeReview({ ...codeReview, priorState: null });
+}
+
+function willRunSecurityReview(env, securityStageEnabled) {
+  const selectedStage = String(env.STAGE || "all").trim();
+  const securityStageSelected = selectedStage === "all" || selectedStage === "security-review";
+  const securityReviewSkipped =
+    env.SEC_REVIEW_SKIP === "true" || String(env.SEC_REVIEW_SKIP_REASON || "").trim() !== "";
+  return (
+    securityStageSelected &&
+    securityStageEnabled &&
+    env.SEC_CLAUDE_DISABLED !== "true" &&
+    !securityReviewSkipped
+  );
 }
 
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
@@ -804,7 +823,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
       partitionCache: inputs.codeIncremental.partitionCache && reusableState !== null,
     },
     dependabotTier,
-    securityReviewDisabled: env.SEC_CLAUDE_DISABLED === "true",
+    securityReviewWillRun: willRunSecurityReview(env, inputs.securityStageEnabled),
     partitions: inputs.summaryPartitions.map((p) => ({
       id: String(p.id || ""),
       partitionId: String(p.partitionId || ""),

@@ -4,23 +4,34 @@ import path from "node:path";
 
 import { compareCodeUnits } from "#automation-core";
 
-const TEST_FILE_RE = /\.test\.[^/]+$/u;
+const TEST_FILE_RE = /(?:\.test\.|(?:^|-)test-helpers\.)[^/]+$/u;
 const CODE_FILE_RE = /\.(?:cjs|js|mjs|mts|ts)$/u;
 const RELATIVE_IMPORT_RE =
   /(?:(?:from|import)\s+|(?:import|require)\(\s*)["'](\.\.?\/[^"']+)["']/gu;
 const SCRIPTS_IMPORT_RE =
   /(?:(?:from|import)\s+|(?:import|require)\(\s*)["']#scripts\/([^"']+)["']/gu;
+const ACTIONS_IMPORT_RE =
+  /(?:(?:from|import)\s+|(?:import|require)\(\s*)["']#actions\/([^"']+)["']/gu;
+const LOCAL_ACTION_USE_RE = /^\s*(?:-\s*)?uses:\s*\$\/(\.github\/actions\/[A-Za-z0-9._-]+)/gmu;
+const SCRIPT_REF_RE = /^\s*script:\s*['"]?([A-Za-z0-9._:-]+)['"]?\s*$/gmu;
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 
-const REVIEW_CONTRACT_STATIC_FILES = Object.freeze([
+const REVIEW_CONTRACT_WORKFLOWS = Object.freeze([
   ".github/workflows/review-pull-request.yml",
   ".github/workflows/_resolve-pr-context.yml",
   ".github/workflows/_partitioned-agent-stage.yml",
   ".github/workflows/_execute-agent.yml",
-  ".github/scripts/automation-pr-diff-stage.sh",
-  ".github/scripts/agent-stage-normalize-outputs.sh",
-  ".github/actions/run-automation-core/action.yml",
-  ".github/actions/run-automation-core/cli.ts",
+]);
+
+const REVIEW_CONTRACT_MANIFESTS = Object.freeze([
+  "package.json",
+  "package-lock.json",
+  "packages/automation-core/package.json",
+]);
+
+const REVIEW_CONTRACT_DISPATCH_ACTIONS = new Set([
+  ".github/actions/run-automation-core",
+  ".github/actions/run-automation-script",
 ]);
 
 const REVIEW_CONTRACT_ENTRY_MODULES = Object.freeze([
@@ -29,6 +40,7 @@ const REVIEW_CONTRACT_ENTRY_MODULES = Object.freeze([
   ".github/scripts/stage-pr-payloads.mjs",
   ".github/scripts/partitioned-leg-ops.mjs",
   ".github/scripts/stage-security-coverage.mjs",
+  ".github/scripts/stage-workflow-payload.mjs",
   ".github/actions/run-automation-core/commands/adapters.ts",
   ".github/actions/run-automation-core/commands/config.ts",
   ".github/actions/run-automation-core/commands/policy-classifier.ts",
@@ -38,13 +50,7 @@ const REVIEW_CONTRACT_ENTRY_MODULES = Object.freeze([
   ".github/actions/run-automation-core/commands/pr-verdict-incremental.ts",
 ]);
 
-const REVIEW_CONTRACT_DIRS = Object.freeze([
-  ".github/actions/publish-pr-verdict",
-  ".github/actions/resolve-incremental-review",
-  ".github/actions/collect-pr-review-context",
-  ".github/actions/collect-review-standards",
-  ".github/actions/publish-pr-context",
-  ".github/actions/publish-agent-output",
+const REVIEW_CONTRACT_CORE_DIRS = Object.freeze([
   "packages/automation-core/src/capabilities/pull-request-review",
   "packages/automation-core/src/capabilities/diff-partitioning",
   "packages/automation-core/src/capabilities/merge-risk-classifier",
@@ -53,7 +59,7 @@ const REVIEW_CONTRACT_DIRS = Object.freeze([
   "packages/automation-core/src/shared",
 ]);
 
-function walkContractDirectory(rootDir, relDir, out) {
+function walkDirectory(rootDir, relDir, out, { recursive = true } = {}) {
   const absDir = path.join(rootDir, relDir);
   if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) {
     throw new Error(`Missing review capability contract directory: ${relDir}`);
@@ -62,7 +68,7 @@ function walkContractDirectory(rootDir, relDir, out) {
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
     const childRel = `${relDir}/${entry.name}`;
     if (entry.isDirectory()) {
-      walkContractDirectory(rootDir, childRel, out);
+      if (recursive) walkDirectory(rootDir, childRel, out, { recursive });
     } else if (entry.isFile() && !TEST_FILE_RE.test(entry.name)) {
       out.push(childRel);
     }
@@ -73,9 +79,14 @@ function walkContractDirectory(rootDir, relDir, out) {
 }
 
 function resolveImportCandidate(rootDir, fromAbs, spec) {
-  const base = spec.startsWith("#scripts/")
-    ? path.join(rootDir, ".github/scripts", spec.slice("#scripts/".length))
-    : path.resolve(path.dirname(fromAbs), spec);
+  let base;
+  if (spec.startsWith("#scripts/")) {
+    base = path.join(rootDir, ".github/scripts", spec.slice("#scripts/".length));
+  } else if (spec.startsWith("#actions/")) {
+    base = path.join(rootDir, ".github/actions", spec.slice("#actions/".length));
+  } else {
+    base = path.resolve(path.dirname(fromAbs), spec);
+  }
   const candidates = [
     base,
     `${base}.ts`,
@@ -99,6 +110,7 @@ function extractDirectLocalImports(rootDir, absFile) {
   for (const [pattern, prefix] of [
     [RELATIVE_IMPORT_RE, ""],
     [SCRIPTS_IMPORT_RE, "#scripts/"],
+    [ACTIONS_IMPORT_RE, "#actions/"],
   ]) {
     pattern.lastIndex = 0;
     for (const match of source.matchAll(pattern)) {
@@ -124,24 +136,82 @@ function walkTransitiveLocalImports(rootDir, seedModules, collected) {
   }
 }
 
+function resolveReferencedScriptPath(rootDir, scriptName) {
+  if (scriptName.startsWith("stage-workflow-payload:")) {
+    return ".github/scripts/stage-workflow-payload.mjs";
+  }
+  if (!scriptName.includes(":")) {
+    const candidate = `.github/scripts/${scriptName}`;
+    if (fs.existsSync(path.join(rootDir, candidate))) return candidate;
+  }
+  return "";
+}
+
+function scanYamlForActionsAndScripts(rootDir, yamlRel, actionQueue, collected, importSeeds) {
+  const text = fs.readFileSync(path.join(rootDir, yamlRel), "utf8");
+  LOCAL_ACTION_USE_RE.lastIndex = 0;
+  for (const match of text.matchAll(LOCAL_ACTION_USE_RE)) {
+    actionQueue.push(match[1]);
+  }
+  SCRIPT_REF_RE.lastIndex = 0;
+  for (const match of text.matchAll(SCRIPT_REF_RE)) {
+    const scriptRel = resolveReferencedScriptPath(rootDir, match[1]);
+    if (scriptRel) {
+      collected.add(scriptRel);
+      if (CODE_FILE_RE.test(scriptRel)) importSeeds.push(scriptRel);
+    }
+  }
+}
+
+function collectWorkflowActionClosure(rootDir, collected, importSeeds) {
+  const actionQueue = [];
+  const visitedActions = new Set();
+  for (const wfRel of REVIEW_CONTRACT_WORKFLOWS) {
+    scanYamlForActionsAndScripts(rootDir, wfRel, actionQueue, collected, importSeeds);
+  }
+  while (actionQueue.length > 0) {
+    const actionDir = actionQueue.shift();
+    if (!actionDir || visitedActions.has(actionDir)) continue;
+    visitedActions.add(actionDir);
+    const isDispatchAction = REVIEW_CONTRACT_DISPATCH_ACTIONS.has(actionDir);
+    const actionFiles = [];
+    walkDirectory(rootDir, actionDir, actionFiles, { recursive: !isDispatchAction });
+    for (const relFile of actionFiles) {
+      collected.add(relFile);
+      if (!isDispatchAction && CODE_FILE_RE.test(relFile)) {
+        importSeeds.push(relFile);
+      }
+    }
+    const actionYaml = `${actionDir}/action.yml`;
+    if (fs.existsSync(path.join(rootDir, actionYaml))) {
+      scanYamlForActionsAndScripts(rootDir, actionYaml, actionQueue, collected, importSeeds);
+    }
+  }
+}
+
 export function collectReviewContractPaths(rootDir = DEFAULT_REPO_ROOT) {
   const collected = new Set();
-  for (const relFile of [...REVIEW_CONTRACT_STATIC_FILES, ...REVIEW_CONTRACT_ENTRY_MODULES]) {
+  for (const relFile of [
+    ...REVIEW_CONTRACT_WORKFLOWS,
+    ...REVIEW_CONTRACT_MANIFESTS,
+    ...REVIEW_CONTRACT_ENTRY_MODULES,
+  ]) {
     const absFile = path.join(rootDir, relFile);
     if (!fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) {
       throw new Error(`Missing review capability contract file: ${relFile}`);
     }
     collected.add(relFile);
   }
-  const dirFiles = [];
-  for (const relDir of REVIEW_CONTRACT_DIRS) {
-    walkContractDirectory(rootDir, relDir, dirFiles);
+  const importSeeds = [...REVIEW_CONTRACT_ENTRY_MODULES];
+  collectWorkflowActionClosure(rootDir, collected, importSeeds);
+  for (const relDir of REVIEW_CONTRACT_CORE_DIRS) {
+    const dirFiles = [];
+    walkDirectory(rootDir, relDir, dirFiles);
+    for (const relFile of dirFiles) {
+      collected.add(relFile);
+      if (CODE_FILE_RE.test(relFile)) importSeeds.push(relFile);
+    }
   }
-  for (const relFile of dirFiles) collected.add(relFile);
-  const importSeeds = [
-    ...REVIEW_CONTRACT_ENTRY_MODULES,
-    ...dirFiles.filter((f) => CODE_FILE_RE.test(f)),
-  ];
   walkTransitiveLocalImports(rootDir, importSeeds, collected);
   return Object.freeze([...collected].sort(compareCodeUnits));
 }

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import {
   type CarriedForwardStageInput,
@@ -209,6 +210,26 @@ function resolveStateBindingInputs(
   return { headSha, policyDigest, baseSha, mergeBase };
 }
 
+function readSecurityReviewedSeparately(
+  payload: Readonly<Record<string, unknown>>,
+): boolean | undefined {
+  const summaryFile = readTrimmedString(payload.partitionSummaryFile);
+  if (summaryFile !== "") {
+    const manifestFile = path.join(path.dirname(summaryFile), "manifest.json");
+    if (existsSync(manifestFile)) {
+      try {
+        const parsed = asRecord(JSON.parse(readFileSync(manifestFile, "utf8")));
+        if (typeof parsed?.security_reviewed_separately === "boolean") {
+          return parsed.security_reviewed_separately;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return typeof payload.runSecurityReview === "boolean" ? payload.runSecurityReview : undefined;
+}
+
 export function writeReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;
@@ -225,6 +246,7 @@ export function writeReviewStateIfRequested(params: {
   if (!binding) return;
   const contentHashes = collectPartitionContentHashes(params.partitionSummary, params.plan);
   const expectedCoverageMode = toCoverageMode(params.partitionSummary.coverage_mode);
+  const securityReviewedSeparately = readSecurityReviewedSeparately(params.payload);
 
   const state: ReviewStatePayload = {
     schema_version: REVIEW_STATE_SCHEMA_VERSION,
@@ -244,6 +266,9 @@ export function writeReviewStateIfRequested(params: {
     ),
     merge_risk_tier: normalizeRiskTier(params.payload.mergeRiskTier),
     policy_digest: binding.policyDigest,
+    ...(securityReviewedSeparately === undefined
+      ? {}
+      : { security_reviewed_separately: securityReviewedSeparately }),
     unseen_files: params.partitionSummary.unseen_files as ReviewStatePayload["unseen_files"],
     code_review: {
       verdict: params.reduced.codeVerdict,

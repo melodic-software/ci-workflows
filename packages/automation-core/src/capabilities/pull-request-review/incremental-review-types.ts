@@ -59,6 +59,7 @@ export interface ReviewStatePayload {
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
+  readonly security_reviewed_separately?: boolean | undefined;
   readonly unseen_files?:
     | readonly {
         readonly filename: string;
@@ -184,7 +185,7 @@ export interface IncrementalCodePartitionPlan {
 export interface PlanIncrementalCodeReviewParams {
   readonly incremental: StageIncrementalConfig;
   readonly dependabotTier?: string | undefined;
-  readonly securityReviewDisabled?: boolean | undefined;
+  readonly securityReviewWillRun?: boolean | undefined;
   readonly priorState: ReviewStatePayload | null;
   readonly partitions: readonly CurrentCodePartitionInput[];
 }

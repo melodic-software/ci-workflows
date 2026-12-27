@@ -849,7 +849,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
   });
   const disabledSecPlan = planIncrementalCodeReview({
     incremental,
-    securityReviewDisabled: true,
+    securityReviewWillRun: false,
     priorState: codePassSecurityFail,
     partitions: [
       { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
@@ -861,7 +861,7 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
 
   const enabledSecPlan = planIncrementalCodeReview({
     incremental,
-    securityReviewDisabled: false,
+    securityReviewWillRun: true,
     priorState: codePassSecurityFail,
     partitions: [
       { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
@@ -869,6 +869,28 @@ test("planIncrementalCodeReview reuses verified passing partitions and priorFind
   });
   assert.equal(enabledSecPlan.enabled, true);
   assert.deepEqual(enabledSecPlan.cachedPartitionIds, ["partition-01"]);
+
+  const consecutiveDisabledSecState = makeState({
+    round: 1,
+    security_reviewed_separately: false,
+    security_review: {
+      verdict: "skip",
+      provenance: "",
+      findings_count: 0,
+      partitions: [],
+    },
+  });
+  const consecutiveDisabledPlan = planIncrementalCodeReview({
+    incremental,
+    securityReviewWillRun: false,
+    priorState: consecutiveDisabledSecState,
+    partitions: [
+      { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
+    ],
+  });
+  assert.equal(consecutiveDisabledPlan.enabled, true);
+  assert.equal(consecutiveDisabledPlan.round, 2);
+  assert.deepEqual(consecutiveDisabledPlan.cachedPartitionIds, ["partition-01"]);
 
   const stageLevelFail = makeState({
     code_review: { ...makeState().code_review, verdict: "changes-requested" },

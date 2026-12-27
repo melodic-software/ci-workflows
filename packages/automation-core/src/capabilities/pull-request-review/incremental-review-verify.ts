@@ -25,7 +25,6 @@ export const POLICY_DIGEST_MISMATCH = "review state policy_digest mismatch";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/iu;
 const DISPLAY_TITLE_SHA_PATTERN = /\b([0-9a-f]{40})\b/iu;
-const RESOLVE_CONTEXT_CHECK_SUFFIX = "Resolve PR Context / Resolve";
 const REPOSITORY_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.freeze({
   low: 0,
@@ -130,12 +129,7 @@ function referencesCanonicalReviewWorkflow(
 }
 
 function isResolveContextCheckName(name: string | undefined): boolean {
-  const trimmed = String(name ?? "").trim();
-  return (
-    trimmed === RESOLVE_CONTEXT_CHECK_NAME ||
-    trimmed === RESOLVE_CONTEXT_CHECK_SUFFIX ||
-    trimmed.endsWith(` / ${RESOLVE_CONTEXT_CHECK_SUFFIX}`)
-  );
+  return String(name ?? "").trim() === RESOLVE_CONTEXT_CHECK_NAME;
 }
 
 function hasPassingActionsCheckRun(
