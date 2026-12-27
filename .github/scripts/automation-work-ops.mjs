@@ -13,6 +13,7 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import {
   isTrustedAuthor,
+  isUntrustedFeedbackBody,
   readIssueText,
   selectWorkContextComments,
 } from "./automation-work-comments.mjs";
@@ -310,7 +311,10 @@ async function fetchSameRepoParentIssue(github, repo, parentNumber) {
 }
 
 async function evaluateParentTrust({ github, repo, parentData, trustedList, statusField }) {
-  if (isTrustedAuthor(parentData.user, parentData.author_association, trustedList)) {
+  if (
+    !isUntrustedFeedbackBody(parentData.body) &&
+    isTrustedAuthor(parentData.user, parentData.author_association, trustedList)
+  ) {
     return { allowed: true, current: undefined };
   }
   try {
@@ -321,6 +325,7 @@ async function evaluateParentTrust({ github, repo, parentData, trustedList, stat
         number: parentData.number,
         author: parentData.user,
         association: parentData.author_association,
+        body: parentData.body,
         trustedList,
         statusField,
       }),
@@ -411,6 +416,7 @@ export async function stageWorkContext({
             number: issueNumber,
             author: issue.user,
             association: issue.author_association,
+            body: issue.body,
             trustedList,
             statusField: policyConfig.statusField,
           }),

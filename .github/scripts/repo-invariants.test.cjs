@@ -7,12 +7,23 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { readAssignments } = require("./actions-expression.cjs");
+const {
+  ACTIONS_DIR,
+  MODULE_EXT_SET,
+  REPO_ROOT,
+  SCRIPTS_DIR,
+  TEST_FILE_RE,
+  collectTransitiveLocalModules,
+  extractModuleSpecifiers,
+  listGithubJsTsFiles,
+  resolveLocalModuleTarget,
+  stripJsComments,
+  walkFiles,
+} = require("./github-module-graph.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
-const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");
 const FIXTURES_DIR = path.join(REPO_ROOT, "fixtures");
 
 const FULL_SHA_REF = /@[0-9a-f]{40}$/u;
@@ -25,21 +36,6 @@ const CANONICAL_GUARD_DIRS = new Map([
   ["check-machine-specific-paths.sh", ".github/actions/check-machine-paths"],
   ["scan-tree.sh", ".github/actions/check-comment-markers"],
 ]);
-
-function walkFiles(dir, { skipDirs = new Set(["node_modules", ".git"]) } = {}) {
-  const out = [];
-  if (!fs.existsSync(dir)) return out;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (skipDirs.has(entry.name)) continue;
-      out.push(...walkFiles(full, { skipDirs }));
-    } else if (entry.isFile()) {
-      out.push(full);
-    }
-  }
-  return out.sort((a, b) => a.localeCompare(b));
-}
 
 function listWorkflowFiles() {
   return fs
@@ -625,127 +621,6 @@ test("every check with a settings file also uses the settings from before the ch
   }
 });
 
-const SCRIPTS_DIR = path.join(REPO_ROOT, ".github", "scripts");
-const MODULE_EXTENSIONS = [".mjs", ".cjs", ".js", ".ts", ".mts"];
-const MODULE_EXT_SET = new Set(MODULE_EXTENSIONS);
-const COMMENTS_OR_STRINGS_RE =
-  /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//gu;
-const MODULE_SPECIFIER_RE =
-  /(?:(?:import|export)\s+(?:[^"'`;]*?\s+from\s+)?|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/gu;
-const TEST_FILE_RE = /\.(?:test|spec)\.(?:c|m)?[jt]s$/u;
-
-function stripJsComments(source) {
-  return source.replace(COMMENTS_OR_STRINGS_RE, (match) =>
-    match.startsWith("//") || match.startsWith("/*") ? " " : match,
-  );
-}
-
-function extractModuleSpecifiers(source) {
-  const specifiers = [];
-  for (const match of stripJsComments(source).matchAll(MODULE_SPECIFIER_RE)) {
-    specifiers.push(match[1]);
-  }
-  return specifiers;
-}
-
-function listGithubJsTsFiles() {
-  const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
-  return [ACTIONS_DIR, SCRIPTS_DIR]
-    .flatMap((dir) => walkFiles(dir, { skipDirs }))
-    .filter((file) => MODULE_EXT_SET.has(path.extname(file)));
-}
-
-function resolveFileCandidate(candidate) {
-  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-    return candidate;
-  }
-  for (const ext of MODULE_EXTENSIONS) {
-    const withExt = `${candidate}${ext}`;
-    if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
-      return withExt;
-    }
-  }
-  if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
-    for (const ext of MODULE_EXTENSIONS) {
-      const idx = path.join(candidate, `index${ext}`);
-      if (fs.existsSync(idx) && fs.statSync(idx).isFile()) {
-        return idx;
-      }
-    }
-  }
-  return null;
-}
-
-const packageImportsCache = new Map();
-
-function readPackageImports(pkgDir) {
-  if (!packageImportsCache.has(pkgDir)) {
-    const pkgPath = path.join(pkgDir, "package.json");
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-    const entries = Object.entries(pkg.imports ?? {}).sort(
-      ([a], [b]) => Number(a.includes("*")) - Number(b.includes("*")) || b.length - a.length,
-    );
-    packageImportsCache.set(pkgDir, entries);
-  }
-  return packageImportsCache.get(pkgDir);
-}
-
-function findNearestPackageDir(fromFile) {
-  let dir = path.dirname(fromFile);
-  while (true) {
-    if (fs.existsSync(path.join(dir, "package.json"))) return dir;
-    if (dir === REPO_ROOT) return null;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
-}
-
-function unwrapImportTarget(value) {
-  if (typeof value === "string") return value;
-  if (value === null || typeof value !== "object") return null;
-  for (const key of ["node", "import", "require", "default"]) {
-    if (key in value) {
-      const resolved = unwrapImportTarget(value[key]);
-      if (resolved) return resolved;
-    }
-  }
-  return null;
-}
-
-function matchImportPattern(specifier, pattern, rawTarget, pkgDir) {
-  const target = unwrapImportTarget(rawTarget);
-  if (!target) return null;
-  if (!pattern.includes("*")) {
-    return specifier === pattern ? path.resolve(pkgDir, target) : null;
-  }
-  const [prefix, suffix] = pattern.split("*");
-  if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return null;
-  const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
-  return path.resolve(pkgDir, target.replace("*", wildcard));
-}
-
-function resolveImportMapTarget(fromFile, specifier) {
-  const pkgDir = findNearestPackageDir(fromFile);
-  if (!pkgDir) return null;
-  for (const [pattern, rawTarget] of readPackageImports(pkgDir)) {
-    const matched = matchImportPattern(specifier, pattern, rawTarget, pkgDir);
-    if (matched) return matched;
-  }
-  return null;
-}
-
-function resolveLocalModuleTarget(fromFile, specifier) {
-  if (specifier.startsWith(".")) {
-    return resolveFileCandidate(path.resolve(path.dirname(fromFile), specifier));
-  }
-  if (specifier.startsWith("#")) {
-    const mapped = resolveImportMapTarget(fromFile, specifier);
-    return mapped ? resolveFileCandidate(mapped) : null;
-  }
-  return null;
-}
-
 test("no circular imports exist across .github/actions/ and .github/scripts/", () => {
   const files = listGithubJsTsFiles();
   const edges = new Map();
@@ -810,34 +685,6 @@ test("no production module in .github/scripts/ or .github/actions/ imports packa
     `direct relative imports into packages/automation-core/src bypass package exports; use #automation-core/* imports:\n${violations.join("\n")}`,
   );
 });
-
-function collectTransitiveLocalModules(entryFiles) {
-  const visited = new Set(entryFiles);
-  const queue = [...entryFiles];
-  const unresolved = [];
-  while (queue.length > 0) {
-    const current = queue.shift();
-    const relCurrent = path.relative(REPO_ROOT, current).replaceAll("\\", "/");
-    for (const spec of extractModuleSpecifiers(fs.readFileSync(current, "utf8"))) {
-      if (!spec.startsWith(".") && !spec.startsWith("#")) continue;
-      const target = resolveLocalModuleTarget(current, spec);
-      if (!target) {
-        unresolved.push(`${relCurrent} -> ${spec}`);
-        continue;
-      }
-      if (!visited.has(target)) {
-        visited.add(target);
-        queue.push(target);
-      }
-    }
-  }
-  return {
-    modules: [...visited]
-      .map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/"))
-      .sort((a, b) => a.localeCompare(b)),
-    unresolved: [...new Set(unresolved)].sort((a, b) => a.localeCompare(b)),
-  };
-}
 
 test("every local module imported by check-trusted-trigger is covered by DEFAULT_CRITICAL_LIVE_PROD_PATHS and merge-paths.json", async () => {
   const { evaluateBlastRadius } = await import("#automation-core/capabilities/merge-risk-policy");
@@ -915,5 +762,86 @@ test("every local module imported by check-trusted-trigger is covered by DEFAULT
     missingMergePath,
     [],
     `check-trusted-trigger imports module(s) missing from automerge-dependabot/merge-paths.json:\n${missingMergePath.join("\n")}`,
+  );
+});
+
+const RUN_CLAUDE_CLI_DIR = path.join(ACTIONS_DIR, "run-claude-cli");
+const RUN_CLAUDE_CLI_USES_RE = /(?:^|\/)run-claude-cli(?:@|\/|$)/u;
+const RUN_CLAUDE_CLI_PATH_RE = /run-claude-cli[\\/]/u;
+const RUN_CLAUDE_CLI_JOIN_RE =
+  /(?:path\.(?:join|resolve)|spawn(?:Sync)?|execFile(?:Sync)?)\s*\([^)]*["']run-claude-cli["']/u;
+const SHELL_SCRIPT_EXT_RE = /\.(?:sh|bash|py|ps1)$/u;
+
+function isInsideDir(file, dir) {
+  const rel = path.relative(dir, file);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function hasActiveShellRunClaudeCliRef(text) {
+  return text
+    .split(/\r?\n/u)
+    .filter((line) => !/^\s*#/u.test(line))
+    .some((line) => RUN_CLAUDE_CLI_PATH_RE.test(line));
+}
+
+function checkJsTsRunClaudeCliRef(file, rel, text, violations) {
+  for (const spec of extractModuleSpecifiers(text)) {
+    const target = resolveLocalModuleTarget(file, spec);
+    if (target && isInsideDir(target, RUN_CLAUDE_CLI_DIR)) {
+      violations.push(`${rel} imports ${spec}`);
+    }
+  }
+  const stripped = stripJsComments(text);
+  if (RUN_CLAUDE_CLI_PATH_RE.test(stripped) || RUN_CLAUDE_CLI_JOIN_RE.test(stripped)) {
+    violations.push(`${rel} references path under run-claude-cli`);
+  }
+}
+
+function checkActionYamlRunClaudeCliRef(file, rel, violations) {
+  const doc = readYaml(file);
+  for (const step of flattenSteps(doc.runs?.steps)) {
+    if (step?.uses && RUN_CLAUDE_CLI_USES_RE.test(String(step.uses))) {
+      violations.push(`${rel} uses ${step.uses}`);
+    }
+    if (step?.run && hasActiveShellRunClaudeCliRef(String(step.run))) {
+      violations.push(`${rel} executes path under run-claude-cli`);
+    }
+  }
+}
+
+function checkFileRunClaudeCliRef(file, rel, violations) {
+  if (path.basename(file) === "action.yml") {
+    checkActionYamlRunClaudeCliRef(file, rel, violations);
+    return;
+  }
+  const text = fs.readFileSync(file, "utf8");
+  if (MODULE_EXT_SET.has(path.extname(file))) {
+    checkJsTsRunClaudeCliRef(file, rel, text, violations);
+    return;
+  }
+  if (SHELL_SCRIPT_EXT_RE.test(file) && hasActiveShellRunClaudeCliRef(text)) {
+    violations.push(`${rel} references path under run-claude-cli`);
+  }
+}
+
+test("no active action outside run-claude-cli imports, uses, or executes files inside run-claude-cli", () => {
+  const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
+  const violations = [];
+  const candidates = [
+    ...walkFiles(ACTIONS_DIR, { skipDirs }).filter(
+      (file) => !isInsideDir(file, RUN_CLAUDE_CLI_DIR),
+    ),
+    ...walkFiles(SCRIPTS_DIR, { skipDirs }).filter((file) => !TEST_FILE_RE.test(file)),
+  ];
+
+  for (const file of candidates) {
+    const rel = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+    checkFileRunClaudeCliRef(file, rel, violations);
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `legacy .github/actions/run-claude-cli/ is quarantined; move shared helpers to their owning action instead of importing or executing files under run-claude-cli:\n${violations.join("\n")}`,
   );
 });

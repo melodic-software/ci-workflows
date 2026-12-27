@@ -38,6 +38,7 @@ const EXPECTED_CAPABILITIES = [
   "code-tidying",
   "diff-partitioning",
   "exploration",
+  "feedback-ingress",
   "merge-risk-classifier",
   "merge-risk-policy",
   "mutation-testing",

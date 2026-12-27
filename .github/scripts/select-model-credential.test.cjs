@@ -8,12 +8,12 @@ const test = require("node:test");
 const select = require("../actions/select-model-credential/select.cjs");
 const { markerName } = require("../actions/select-model-credential/gate.cjs");
 const { FALLBACK_REASONS } = require("../actions/report-lane-outcome/classify.cjs");
-const { FALLBACK_SECRET } = require("../actions/run-claude-cli/lane.cjs");
+const { FALLBACK_SECRET } = require("../actions/select-model-credential/credential-secrets.cjs");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-test("the secret names are the ones run-claude-cli derives from the role", () => {
+test("the secret names are derived from the role and leg", () => {
   assert.equal(select.secretName("issue-lane", "key"), "ISSUE_LANE_CLAUDE_API_KEY");
   assert.equal(
     select.secretName("issue-lane", "subscription"),

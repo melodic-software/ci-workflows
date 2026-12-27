@@ -47,7 +47,7 @@ outputs:
     description: "`true` when this leg's model runs in this job, else `false`."
     value: ${{ steps.select.outputs.present }}
   fallback-ready:
-    description: "`true` when the fallback token is set; run-claude-cli's fallback-ready."
+    description: "`true` when the fallback token is set; passed as the lane's fallback-ready flag."
     value: ${{ steps.select.outputs.fallback-ready }}
   key-skipped:
     description: "`true` when the credit history held the key off."

@@ -8,6 +8,11 @@ import {
 
 const WORKFLOW_BOT = "github-actions";
 const LANE_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
+const UNTRUSTED_FEEDBACK_MARKER_RE = /<!--\s*automation-feedback:v1\b/iu;
+
+export function isUntrustedFeedbackBody(body) {
+  return typeof body === "string" && UNTRUSTED_FEEDBACK_MARKER_RE.test(body);
+}
 const OTHER_CONTENT_MARKERS =
   /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
 const RECORD_MARKERS =
@@ -78,7 +83,9 @@ export function readIssueText(corePkg, issue, core, trustedList, current) {
     ...issue,
     bodyText: issue.body_text,
   };
-  const trustKind = trustKindOf(readActor(issue.user), issue.author_association, trustedList);
+  const trustKind = isUntrustedFeedbackBody(body)
+    ? ""
+    : trustKindOf(readActor(issue.user), issue.author_association, trustedList);
   if (trustKind === "org-member") {
     return { title: title || "", body: body || "" };
   }
@@ -94,6 +101,7 @@ export function readIssueText(corePkg, issue, core, trustedList, current) {
 }
 
 export const readCommentText = (corePkg, comment, trustedList) =>
+  !isUntrustedFeedbackBody(comment?.body) &&
   isTrustedAuthor(
     comment.author ?? comment.user,
     comment.authorAssociation ?? comment.author_association,
@@ -129,7 +137,7 @@ function isLaneContent(body, corePkg) {
 export function selectReporterContextComments(rawComments, issueAuthor, corePkg, trustedList) {
   const reporter = readActor(issueAuthor);
   return rawComments.filter((comment) => {
-    if (!comment) return false;
+    if (!comment || isUntrustedFeedbackBody(comment.body)) return false;
     const author = readActor(comment.author ?? comment.user);
     const isReporter =
       author.login !== "" && author.type === reporter.type && author.login === reporter.login;
@@ -149,30 +157,39 @@ export function selectReporterContextComments(rawComments, issueAuthor, corePkg,
   });
 }
 
+function classifyWorkContextComment(comment, corePkg, trustedList) {
+  if (isUntrustedFeedbackBody(comment?.body)) return null;
+  const author = readActor(comment?.author ?? comment?.user);
+  const association = String(
+    comment?.authorAssociation ?? comment?.author_association ?? "",
+  ).toUpperCase();
+  const trustKind = trustKindOf(author, association, trustedList);
+  if (!trustKind || !isUneditedOrSelfEdited(comment, author)) return null;
+  const standing = { author_association: association, trust_kind: trustKind };
+  const rejection = trustKind === "org-bot" ? describeRejectedPatch(comment.body) : "";
+  if (rejection) {
+    return { kind: "rejection", item: toContextComment(comment, standing, rejection) };
+  }
+  let body = String(comment.body ?? "");
+  if (trustKind === "org-bot") {
+    if (!isLaneContent(body, corePkg)) return null;
+    body = body.replace(/(?:\n---)?\n<sub>.*<\/sub>\s*$/iu, "");
+  }
+  if (corePkg.sanitizeBoundedWorkItemComment(body) === "") return null;
+  return { kind: "eligible", item: toContextComment(comment, standing, body) };
+}
+
 export function selectWorkContextComments(rawComments, corePkg, trustedList) {
   const eligible = [];
   let lastRejection = null;
   for (const comment of rawComments) {
-    const actor = comment?.author ?? comment?.user;
-    const author = readActor(actor);
-    const association = String(
-      comment?.authorAssociation ?? comment?.author_association ?? "",
-    ).toUpperCase();
-    const trustKind = trustKindOf(author, association, trustedList);
-    if (!trustKind || !isUneditedOrSelfEdited(comment, author)) continue;
-    const standing = { author_association: association, trust_kind: trustKind };
-    const rejection = trustKind === "org-bot" ? describeRejectedPatch(comment.body) : "";
-    if (rejection) {
-      lastRejection = toContextComment(comment, standing, rejection);
-      continue;
+    const classified = classifyWorkContextComment(comment, corePkg, trustedList);
+    if (!classified) continue;
+    if (classified.kind === "rejection") {
+      lastRejection = classified.item;
+    } else {
+      eligible.push(classified.item);
     }
-    let body = String(comment.body ?? "");
-    if (trustKind === "org-bot") {
-      if (!isLaneContent(body, corePkg)) continue;
-      body = body.replace(/(?:\n---)?\n<sub>.*<\/sub>\s*$/iu, "");
-    }
-    if (corePkg.sanitizeBoundedWorkItemComment(body) === "") continue;
-    eligible.push(toContextComment(comment, standing, body));
   }
   if (lastRejection) eligible.push(lastRejection);
 
