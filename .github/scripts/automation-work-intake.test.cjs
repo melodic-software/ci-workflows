@@ -174,7 +174,7 @@ test("admission holds an outsider's issue that has the ready mark only as a labe
   const issue = {
     fieldValues: [],
     events: [],
-    labels: [{ name: "agent-ready" }],
+    labels: [{ name: "ready" }],
   };
   const admit = async (overrides) =>
     (
@@ -208,32 +208,44 @@ test("the queries ask for the fields that the checks depend on", async () => {
 });
 
 for (const [picker, file, step] of PICKERS) {
+  const pickerIssue = (overrides = {}) =>
+    step === "fetchAdmissionState"
+      ? readyIssue({
+          author: MEMBER,
+          authorAssociation: "MEMBER",
+          fieldValues: [{ name: "ready", field: WORK_STATUS }],
+          ...overrides,
+        })
+      : readyIssue(overrides);
+
   test(`${picker} selects an issue itself only when none is named`, async () => {
     for (const named of [undefined, ""]) {
-      const run = await runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: named });
+      const run = await runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: named });
       assert.equal(run.candidates.length, 1);
     }
     for (const named of [" ", "\t\n", "0", "7 8", "x"]) {
       await assert.rejects(
-        runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: named }),
+        runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: named }),
         /issue-number \/ work-item-id must be a positive integer/u,
       );
     }
-    const spaced = await runStep(file, step, readyIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
+    const spaced = await runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
     assert.deepEqual(
       spaced.candidates.map(({ number }) => number),
       [7],
     );
   });
 
-  for (const [name, takes, overrides] of BOT_MARKS) {
-    test(`${picker} ${takes ? "takes" : "holds"} an issue that a bot marked ready, ${name}`, async () => {
-      const issue = markedByBot(overrides);
-      for (const env of ROUTES) {
-        const { candidates } = await runStep(file, step, issue, {}, env);
-        assert.equal(candidates.length, takes ? 1 : 0);
-      }
-    });
+  if (step === "fetchCandidateQueue") {
+    for (const [name, takes, overrides] of BOT_MARKS) {
+      test(`${picker} ${takes ? "takes" : "holds"} an issue that a bot marked ready, ${name}`, async () => {
+        const issue = markedByBot(overrides);
+        for (const env of ROUTES) {
+          const { candidates } = await runStep(file, step, issue, {}, env);
+          assert.equal(candidates.length, takes ? 1 : 0);
+        }
+      });
+    }
   }
 
   for (const [name, marker] of [
@@ -246,7 +258,7 @@ for (const [picker, file, step] of PICKERS) {
         body: `<!-- automation-work-failure ${marker} -->`,
       };
       for (const later of [0, 30, 250]) {
-        const issue = readyIssue({ comments: [failure, ...chatter(later)] });
+        const issue = pickerIssue({ comments: [failure, ...chatter(later)] });
         for (const env of ROUTES) {
           const { candidates } = await runStep(file, step, issue, {}, env);
           const free = candidates.filter((one) => !one.cooldownUntilIso);
@@ -258,7 +270,7 @@ for (const [picker, file, step] of PICKERS) {
 
   test(`${picker} takes an issue with many comments and no failure`, async () => {
     for (const env of ROUTES) {
-      const issue = readyIssue({ comments: chatter(250) });
+      const issue = pickerIssue({ comments: chatter(250) });
       const { candidates } = await runStep(file, step, issue, {}, env);
       assert.equal(candidates.length, 1);
     }
@@ -270,7 +282,7 @@ for (const [picker, file, step] of PICKERS) {
       [chatter(31), { unreadable: true }],
     ]) {
       for (const env of ROUTES) {
-        const run = await runStep(file, step, readyIssue({ comments }), options, env);
+        const run = await runStep(file, step, pickerIssue({ comments }), options, env);
         assert.deepEqual(run.candidates, []);
         assert.ok(
           run.messages.some((message) => message.includes("not all of its comments could be read")),
@@ -932,9 +944,20 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
   const queueResult = JSON.parse(fs.readFileSync(queuePayload, "utf8"));
   assert.deepEqual(queueResult.candidates, []);
 
+  const admissionIssue = readyIssue({
+    number: 30,
+    author: MEMBER,
+    authorAssociation: "MEMBER",
+    body: "Depends on #404",
+    fieldValues: [{ name: "ready", field: WORK_STATUS }],
+  });
+  const admissionGithub = {
+    ...githubWith(admissionIssue),
+    rest: githubWithOpenPr.rest,
+  };
   const admissionPayload = path.join(dir, "admission-pr-dep.json");
   await fetchAdmissionState({
-    github: githubWithOpenPr,
+    github: admissionGithub,
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
     core: { info() {}, warning() {} },
     env: { STANDARDS_DIR, PAYLOAD_FILE: admissionPayload },

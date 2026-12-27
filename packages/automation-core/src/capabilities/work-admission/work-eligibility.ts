@@ -1,14 +1,23 @@
-import { asWorkItemId, type WorkAdmissionConfig, type WorkItemId } from "#shared/kernel/index.ts";
+import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import { hasIssueHoldLabel } from "#shared/work-tracking/index.ts";
 
 import type {
   AdmissionCandidateInput,
   AdmissionReasonCode,
   WorkAdmissionState,
+  WorkEligibilityPolicy,
 } from "./admission-types.ts";
 
+export type { WorkEligibilityPolicy };
+
 export const DEFAULT_WORK_STATUS_FIELD = "Work status";
-export const DEFAULT_REQUIRED_WORK_STATUS = "agent-ready";
+export const ADMISSION_SOURCE_WORK_STATUS = "ready";
+export const ADMISSION_TARGET_WORK_STATUS = "agent-ready";
+export const ADMISSION_ACTIVE_WORK_STATUSES = Object.freeze([
+  ADMISSION_TARGET_WORK_STATUS,
+  "in-progress",
+] as const);
+const DEFAULT_REQUIRED_WORK_STATUS = ADMISSION_TARGET_WORK_STATUS;
 export const DEFAULT_MAX_FAILURE_ATTEMPTS = 2;
 
 export const WORK_SIZES = Object.freeze(["small", "medium", "large"] as const);
@@ -28,12 +37,6 @@ const SIZE_ALIASES: Readonly<Record<string, WorkSize>> = Object.freeze({
 const BLOCKED_BY_BODY_PATTERN = /\b(?:blocked\s+by|depends\s+on)\s+#([1-9][0-9]*)\b/giu;
 const BLOCKED_LABEL_PATTERN = /^(?:blocked|status:blocked)$/iu;
 const SIZE_LABEL_PATTERN = /^size:\s*(.+)$/iu;
-
-export interface WorkEligibilityPolicy extends WorkAdmissionConfig {
-  readonly statusField?: string | undefined;
-  readonly requiredWorkStatus?: string | undefined;
-  readonly maxFailureAttempts?: number | undefined;
-}
 
 export interface WorkEligibilityContext {
   readonly policy: WorkEligibilityPolicy;

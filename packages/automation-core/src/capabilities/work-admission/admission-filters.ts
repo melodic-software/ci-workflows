@@ -1,4 +1,4 @@
-import type { ResolvedAutomationConfig, WorkItemId } from "#shared/kernel/index.ts";
+import type { WorkItemId } from "#shared/kernel/index.ts";
 import { PRIORITY_RANK } from "#shared/work-tracking/index.ts";
 
 import type {
@@ -6,7 +6,7 @@ import type {
   AdmissionReasonCode,
   WorkAdmissionState,
 } from "./admission-types.ts";
-import { evaluateWorkEligibility } from "./work-eligibility.ts";
+import { evaluateWorkEligibility, type WorkEligibilityPolicy } from "./work-eligibility.ts";
 
 function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {
   const leftNum = /^\d+$/u.test(left) ? Number.parseInt(left, 10) : Number.NaN;
@@ -68,7 +68,7 @@ export function sortAdmissionCandidates(
 
 export function classifyPreCapacityRejection(params: {
   readonly candidate: AdmissionCandidateInput;
-  readonly policy: ResolvedAutomationConfig["workAdmission"];
+  readonly policy: WorkEligibilityPolicy;
   readonly openIds: ReadonlySet<WorkItemId>;
   readonly prWorkIds: ReadonlySet<WorkItemId>;
   readonly claimedIds: ReadonlySet<WorkItemId>;

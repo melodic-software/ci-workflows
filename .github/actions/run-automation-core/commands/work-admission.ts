@@ -1,4 +1,5 @@
 import {
+  ADMISSION_SOURCE_WORK_STATUS,
   type AdmissionCandidateInput,
   type AdmissionOpenPrInput,
   asWorkItemId,
@@ -77,6 +78,10 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     payload.conwip && typeof payload.conwip === "object" && !Array.isArray(payload.conwip)
       ? (payload.conwip as Record<string, unknown>)
       : {};
+  const statusField =
+    typeof payload.statusField === "string" && payload.statusField.trim() !== ""
+      ? payload.statusField.trim()
+      : config.workTracking.statusField;
   const policy = {
     enabled: typeof conwip.enabled === "boolean" ? conwip.enabled : config.workAdmission.enabled,
     lowWater:
@@ -91,6 +96,8 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
       ? toStringArray(conwip.bypassTags)
       : config.workAdmission.bypassTags,
     scopeMemoryPaths: config.workAdmission.scopeMemoryPaths,
+    statusField,
+    requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
   };
   const maxConcurrent =
     typeof payload.maxConcurrent === "number" &&
@@ -107,6 +114,7 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
         : "";
   const result = evaluateWorkAdmission({
     policy,
+    readyLabels: [ADMISSION_SOURCE_WORK_STATUS],
     candidates: enrichCandidates(payload.candidates),
     openPullRequests: toAdmissionPrs(payload.openPullRequests),
     repository: process.env.GITHUB_REPOSITORY,

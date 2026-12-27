@@ -615,11 +615,31 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and visibil
   assert.equal(renderMaxRounds("private", "4"), "4");
 });
 
-test("admit-work-items.yml keeps issues: read and on-work-implement.yml short-circuits non-push workflow_run events", () => {
+test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-work-implement.yml short-circuits non-push workflow_run events", () => {
   const admit = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/admit-work-items.yml"), "utf8"),
   );
   assert.equal(admit.jobs["admit-work-items"].permissions.issues, "read");
+  const promoteStep = admit.jobs["admit-work-items"].steps.find((s) => s.id === "promote");
+  assert.ok(promoteStep, "admit-work-items.yml must include promote step");
+  assert.equal(promoteStep.with.script, "admission:promote-admitted");
+  assert.equal(promoteStep.with["github-token"], `\${{ steps.mint.outputs.token }}`);
+  assert.equal(promoteStep.env.ADMITTED_IDS_JSON, `\${{ steps.evaluate.outputs.admitted-ids }}`);
+  assert.equal(promoteStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
+  const runsPromote = ({ enabled = "true", skip = "", count = "1", token = "tok" }) =>
+    evaluate(promoteStep.if, {
+      steps: {
+        config: { outputs: { "stage-enabled": enabled } },
+        mint: { outputs: { "skip-status": skip, token } },
+        evaluate: { outputs: { "admitted-count": count } },
+      },
+    });
+  assert.equal(runsPromote({}), true);
+  assert.equal(runsPromote({ count: "0" }), false);
+  assert.equal(runsPromote({ count: "" }), false);
+  assert.equal(runsPromote({ token: "" }), false);
+  assert.equal(runsPromote({ skip: "skipped-kill-switch" }), false);
+  assert.equal(runsPromote({ enabled: "false" }), false);
 
   const onWork = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/on-work-implement.yml"), "utf8"),

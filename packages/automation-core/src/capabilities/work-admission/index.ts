@@ -23,8 +23,10 @@ export {
 } from "./admission-replenisher.ts";
 export type { SubIssuesSummary, WorkItemFailureMarker } from "./admission-types.ts";
 export {
+  ADMISSION_ACTIVE_WORK_STATUSES,
+  ADMISSION_SOURCE_WORK_STATUS,
+  ADMISSION_TARGET_WORK_STATUS,
   DEFAULT_MAX_FAILURE_ATTEMPTS,
-  DEFAULT_REQUIRED_WORK_STATUS,
   DEFAULT_WORK_STATUS_FIELD,
   evaluateWorkEligibility,
   extractBlockedByBodyRefs,

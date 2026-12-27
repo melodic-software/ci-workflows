@@ -6,7 +6,7 @@ const readyIssue = (number, overrides = {}) => ({
   authorAssociation: "MEMBER",
   labels: { nodes: [] },
   issueFieldValues: {
-    nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
+    nodes: [{ name: "ready", field: { name: "Work status" } }],
   },
   comments: { nodes: [] },
   ...overrides,

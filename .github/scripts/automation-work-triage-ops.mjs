@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { normalizeWorkSize } from "#automation-core/capabilities/work-admission";
 import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -13,11 +12,11 @@ import {
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
 import { readIssueState, readLabelNames } from "./automation-work-markers.mjs";
+import { applyOrgIssueFields } from "./automation-work-ops.mjs";
 import {
   fetchIssueComments,
   listAllOpenPullRequests,
   loadQueuePolicyConfig,
-  withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
@@ -236,51 +235,6 @@ function loadTriageData(env) {
 
 const VALID_ISSUE_TYPES = new Set(["Bug", "Feature", "Task", "Chore", "Docs", "Decision"]);
 
-const ISSUE_FIELDS_QUERY = `query($owner: String!, $repo: String!) {
-  repository(owner: $owner, name: $repo) {
-    issueFields(first: 50) {
-      nodes {
-        ... on IssueFieldSingleSelect {
-          fullDatabaseId
-          name
-          options { name }
-        }
-      }
-    }
-  }
-}`;
-
-function matchOptionName(options, wanted) {
-  if (typeof wanted !== "string" || wanted.trim() === "") return null;
-  const norm = wanted.trim().toLowerCase();
-  const found = (options || []).find((opt) => String(opt?.name || "").toLowerCase() === norm);
-  return found ? String(found.name) : null;
-}
-
-function buildOrgFieldValues(nodes, data, workStatus, statusField = "Work status") {
-  const statusKey = String(statusField || "Work status")
-    .trim()
-    .toLowerCase();
-  const normalizedSize =
-    typeof data.size === "string" ? normalizeWorkSize(data.size) || data.size : "";
-  const desired = {
-    [statusKey]: workStatus,
-    priority: typeof data.priority === "string" ? data.priority : "",
-    size: normalizedSize,
-    complexity: typeof data.complexity === "string" ? data.complexity : "",
-    uncertainty: typeof data.uncertainty === "string" ? data.uncertainty : "",
-  };
-  const values = [];
-  for (const node of nodes) {
-    const key = String(node?.name || "").toLowerCase();
-    const fieldId = Number(node?.fullDatabaseId);
-    if (!Number.isInteger(fieldId) || fieldId <= 0 || !desired[key]) continue;
-    const matched = matchOptionName(node?.options, desired[key]);
-    if (matched) values.push({ field_id: fieldId, value: matched });
-  }
-  return values;
-}
-
 async function applyNativeIssueType({ github, context, core, issueNumber, issueType }) {
   if (!VALID_ISSUE_TYPES.has(issueType) || typeof github.rest?.issues?.update !== "function") {
     return;
@@ -295,50 +249,6 @@ async function applyNativeIssueType({ github, context, core, issueNumber, issueT
     core?.warning?.(
       `Could not set native issue type '${issueType}' on #${issueNumber}: ${err?.message || err}`,
     );
-  }
-}
-
-async function applyOrgIssueFields({
-  github,
-  context,
-  core,
-  issueNumber,
-  data,
-  workStatus,
-  statusField,
-}) {
-  if (typeof github.graphql !== "function" || typeof github.request !== "function") {
-    return true;
-  }
-  try {
-    const res = await withBoundedRetry(() =>
-      github.graphql(ISSUE_FIELDS_QUERY, {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-      }),
-    );
-    const values = buildOrgFieldValues(
-      res?.repository?.issueFields?.nodes || [],
-      data,
-      workStatus,
-      statusField,
-    );
-    if (values.length === 0) return true;
-    await withBoundedRetry(() =>
-      github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: issueNumber,
-        headers: { "X-GitHub-Api-Version": "2026-03-10" },
-        issue_field_values: values,
-      }),
-    );
-    return true;
-  } catch (err) {
-    core?.warning?.(
-      `Could not apply org issue fields on #${issueNumber} (continuing triage comment publication): ${err?.message || err}`,
-    );
-    return false;
   }
 }
 

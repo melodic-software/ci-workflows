@@ -57,6 +57,7 @@ const issueBy = (
     shown = body,
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
+    workStatus = "agent-ready",
   },
 ) => ({
   number,
@@ -69,7 +70,7 @@ const issueBy = (
   },
   labels: { nodes: [] },
   comments: { nodes: [], pageInfo: { hasPreviousPage: false } },
-  issueFieldValues: { nodes: [{ name: "agent-ready", field: WORK_STATUS }] },
+  issueFieldValues: { nodes: [{ name: workStatus, field: WORK_STATUS }] },
   ...author,
 });
 
@@ -221,14 +222,52 @@ for (const [name, issue] of [
     issueBy({ author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" }, { lastEditedAt: at(4) }),
   ],
 ]) {
-  for (const [picker, file, step] of PICKERS) {
-    test(`${picker} offers ${name}`, async () => {
-      assert.deepEqual(await picks(file, step, issue), [7]);
-      assert.deepEqual(await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }), [7]);
-    });
-  }
+  test(`the work queue offers ${name}`, async () => {
+    assert.deepEqual(await picks("automation-work-queue.mjs", "fetchCandidateQueue", issue), [7]);
+    assert.deepEqual(
+      await picks("automation-work-queue.mjs", "fetchCandidateQueue", issue, {
+        EXPLICIT_ISSUE: "7",
+      }),
+      [7],
+    );
+  });
   test(`the work context takes ${name}`, async () => {
     assert.equal((await stage(issue)).issue_number, 7);
+  });
+}
+
+for (const [name, issue, expected] of [
+  ["holds an outsider's unchanged ready issue", issueBy(OUTSIDER, { workStatus: "ready" }), []],
+  [
+    "offers a member's changed ready issue",
+    issueBy(MEMBER, { lastEditedAt: at(4), workStatus: "ready" }),
+    [7],
+  ],
+  [
+    "offers our own lane's changed ready issue",
+    issueBy(LANES, { lastEditedAt: at(4), workStatus: "ready" }),
+    [7],
+  ],
+  [
+    "offers a listed person's changed ready issue",
+    issueBy(
+      { author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" },
+      { lastEditedAt: at(4), workStatus: "ready" },
+    ),
+    [7],
+  ],
+]) {
+  test(`admission ${name}`, async () => {
+    assert.deepEqual(
+      await picks("automation-admission-ops.mjs", "fetchAdmissionState", issue),
+      expected,
+    );
+    assert.deepEqual(
+      await picks("automation-admission-ops.mjs", "fetchAdmissionState", issue, {
+        EXPLICIT_ISSUE: "7",
+      }),
+      expected,
+    );
   });
 }
 
@@ -246,24 +285,26 @@ test("the work context uses the text it checked, with notes for hidden text", as
   assert.equal(context.body, "Fix it.\n[HTML comment removed]\nThanks, @someone");
 });
 
-for (const [picker, file, step] of PICKERS) {
-  test(`${picker} warns about a held issue and goes on to the next one`, async () => {
-    for (const held of [
-      issueBy(OUTSIDER, { lastEditedAt: at(4) }),
-      { ...issueBy(OUTSIDER, {}), unreadable: true },
-    ]) {
-      const { candidates, warnings } = await runStep(file, step, held, {}, [
-        issueBy(MEMBER, { number: 8 }),
-      ]);
-      assert.deepEqual(
-        candidates.map(({ number }) => number),
-        [8],
-      );
-      assert.equal(warnings.length, 1);
-      assert.match(warnings[0], /#7 is held for a person/u);
-    }
-  });
-}
+test("the work queue warns about a held issue and goes on to the next one", async () => {
+  for (const held of [
+    issueBy(OUTSIDER, { lastEditedAt: at(4) }),
+    { ...issueBy(OUTSIDER, {}), unreadable: true },
+  ]) {
+    const { candidates, warnings } = await runStep(
+      "automation-work-queue.mjs",
+      "fetchCandidateQueue",
+      held,
+      {},
+      [issueBy(MEMBER, { number: 8 })],
+    );
+    assert.deepEqual(
+      candidates.map(({ number }) => number),
+      [8],
+    );
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /#7 is held for a person/u);
+  }
+});
 
 test("a person's manual run takes a changed issue", async () => {
   const issue = issueBy(OUTSIDER, { lastEditedAt: at(4) });

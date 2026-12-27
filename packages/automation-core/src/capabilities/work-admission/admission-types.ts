@@ -1,8 +1,8 @@
 import { isDependencyBotPullRequest } from "#shared/code-hosting/index.ts";
 import {
   asWorkItemId,
-  type ResolvedAutomationConfig,
   type StageReport,
+  type WorkAdmissionConfig,
   type WorkItemId,
 } from "#shared/kernel/index.ts";
 import { extractClosedIssueIds } from "#shared/presentation/index.ts";
@@ -93,8 +93,14 @@ export interface AdmissionActiveWorkInput {
   readonly slotId?: string | undefined;
 }
 
+export interface WorkEligibilityPolicy extends WorkAdmissionConfig {
+  readonly statusField?: string | undefined;
+  readonly requiredWorkStatus?: string | undefined;
+  readonly maxFailureAttempts?: number | undefined;
+}
+
 export interface EvaluateWorkAdmissionInput {
-  readonly policy: ResolvedAutomationConfig["workAdmission"];
+  readonly policy: WorkEligibilityPolicy;
   readonly candidates: readonly AdmissionCandidateInput[];
   readonly openPullRequests?: readonly AdmissionOpenPrInput[] | undefined;
   readonly activeWork?: readonly AdmissionActiveWorkInput[] | undefined;
