@@ -347,7 +347,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   );
   assert.equal(
     reviewJob.uses,
-    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@v1",
   );
   assert.match(String(reviewJob.with?.["options-json"] ?? ""), /"config-path":"automation\.json"/u);
   assert.equal(
