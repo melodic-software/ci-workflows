@@ -247,12 +247,12 @@ function collectScrubbedProblems(
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx),
     ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),
+    ...(ctx.parsedStream?.harnessProblems ?? []),
   ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub));
   const agentReported: HarnessProblemEntry[] = [
     ...mcpProblems,
     ...readMidRunHarnessProblems(ctx.invocation.workingDir, scrub),
     ...readStructuredHarnessProblems(structuredProblemSource, ctx.secretsToScrub),
-    ...(ctx.parsedStream?.harnessProblems ?? []),
   ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub, trustedMeta));
   return deduplicateHarnessProblems([...deterministic, ...agentReported]);
 }

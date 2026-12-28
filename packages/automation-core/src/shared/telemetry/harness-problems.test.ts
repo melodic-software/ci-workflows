@@ -10,7 +10,7 @@ import {
   sanitizeTelemetryHarnessProblems,
 } from "./index.ts";
 
-const PRIVATE_PATH = "/home/runner/work/private-repo/secret.ts";
+const PRIVATE_PATH = "/home/<user>/work/private-repo/secret.ts";
 
 test("an absolute path in tool is redacted on every output path", () => {
   const entry = { category: "tool-error", tool: PRIVATE_PATH, summary: "read failed" } as const;
