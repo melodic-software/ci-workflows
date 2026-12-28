@@ -12,13 +12,13 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const githubDirectory = path.join(__dirname, "..");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirectory, file), "utf8"));
-const NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS = new Set([
+const NON_SINGLE_COMPOSITE_STEP_IDS = new Set([
   "zizmor_config",
   "configuration_schemas",
   "actions_lock",
   "runner_roles",
 ]);
-const parallelChecks = [
+const singleChecks = [
   ...new Map(
     [
       "workflows/run-checks.yml",
@@ -26,9 +26,11 @@ const parallelChecks = [
       "workflows/_run-checks-single.yml",
     ]
       .flatMap((file) => Object.values(readYaml(file).jobs))
-      .flatMap(({ steps = [] }) => steps.flatMap(({ parallel = [] }) => parallel))
+      .flatMap(({ steps = [] }) => steps)
+      .filter((step) => step.parallel || step.id === "dotnet_format")
+      .flatMap((step) => step.parallel ?? [step])
       .filter((step) => Boolean(step["continue-on-error"]))
-      .filter((step) => !NON_SINGLE_COMPOSITE_PARALLEL_STEP_IDS.has(step.id))
+      .filter((step) => !NON_SINGLE_COMPOSITE_STEP_IDS.has(step.id))
       .map((step) => [step.id, step]),
   ).values(),
 ];
@@ -43,9 +45,9 @@ function judgedOutput(action, outcomeOfSteps, outputsOfSteps) {
   return String(evaluate(outputs.judged.value, { steps }));
 }
 
-test("every parallel check says whether it judged the code", () => {
-  assert.ok(parallelChecks.length > 0);
-  for (const { uses } of parallelChecks) {
+test("every single check says whether it judged the code", () => {
+  assert.ok(singleChecks.some((step) => step.id === "dotnet_format"));
+  for (const { uses } of singleChecks) {
     const action = path.basename(uses);
     assert.equal(judgedOutput(action, "skipped", {}), "false", action);
     const reported = { judged: "true", "config-source": "working tree" };
@@ -53,16 +55,16 @@ test("every parallel check says whether it judged the code", () => {
   }
 });
 
-test("a parallel check that judged no code reaches the evaluation under its step id", async () => {
+test("a single check that judged no code reaches the evaluation under its step id", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const payload = path.join(makeTemporaryDirectory("judged-payload-"), "payload.json");
   const stopped = { outcome: "failure", outputs: { judged: "false" } };
   stageWorkflowPayload("checks-outcome-payload", {
-    STEPS: JSON.stringify(Object.fromEntries(parallelChecks.map(({ id }) => [id, stopped]))),
+    STEPS: JSON.stringify(Object.fromEntries(singleChecks.map(({ id }) => [id, stopped]))),
     OUTCOME_PAYLOAD: payload,
   });
   const outcomes = Object.values(JSON.parse(fs.readFileSync(payload, "utf8")).outcomes);
-  assert.deepEqual(outcomes, Array(parallelChecks.length).fill("not-judged"));
+  assert.deepEqual(outcomes, Array(singleChecks.length).fill("not-judged"));
 });
 
 test("shared files that were not downloaded count as a failed check, and no analysis runs without them", async () => {

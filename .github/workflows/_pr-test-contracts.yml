@@ -22,13 +22,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Set up Node
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - parallel:
-          - name: Set up Node
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-            with:
-              node-version-file: .node-version
-              package-manager-cache: false
           - name: Download standards for contract and policy tests
             id: standards
             uses: $/.github/actions/download-standards
@@ -47,6 +47,11 @@ jobs:
       - name: Ensure Node for the embedded-script check
         if: ${{ !contains(inputs.skipped, ',actionlint,') }}
         run: bash .github/actions/setup-pinned-node/ensure-node.sh
+      - name: Build .NET contract fixture
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        uses: $/.github/actions/dotnet-build
+        with:
+          project: fixtures/dotnet/good/good.csproj
       - parallel:
           - name: Install test dependencies
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
@@ -77,11 +82,6 @@ jobs:
             with:
               paths: fixtures/typescript/good
               config: fixtures/typescript/good/biome.json
-          - name: Build .NET contract fixture
-            if: ${{ !contains(inputs.skipped, ',dotnet,') }}
-            uses: $/.github/actions/dotnet-build
-            with:
-              project: fixtures/dotnet/good/good.csproj
           - name: Lint workflows
             if: ${{ !contains(inputs.skipped, ',actionlint,') || !contains(inputs.skipped, ',selector-contract,') }}
             uses: $/.github/actions/actionlint
@@ -239,17 +239,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - parallel:
-          - name: Set up Node
-            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-            with:
-              node-version-file: .node-version
-              package-manager-cache: false
-          - name: Install bubblewrap for the agent sandbox tests
-            timeout-minutes: 5
-            uses: $/.github/actions/install-subprocess-isolation
-            with:
-              budget-seconds: '240'
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install bubblewrap for the agent sandbox tests
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: '240'
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - parallel:
@@ -280,12 +279,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - parallel:
-          - name: Set up Node
-            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-            with:
-              node-version-file: .node-version
-              package-manager-cache: false
           - name: Set up uv for static-analysis tests
             uses: $/.github/actions/setup-uv
             with:
@@ -323,18 +322,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - parallel:
-          - name: Set up Node
-            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-            with:
-              node-version-file: .node-version
-              package-manager-cache: false
-          - name: Install bubblewrap for the agent sandbox tests
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            timeout-minutes: 5
-            uses: $/.github/actions/install-subprocess-isolation
-            with:
-              budget-seconds: '240'
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install bubblewrap for the agent sandbox tests
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: '240'
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test selector and generated workflow contracts
@@ -353,15 +351,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - parallel:
-          - name: Set up Node
-            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-            with:
-              node-version-file: .node-version
-              package-manager-cache: false
-          - name: Download standards for caller and reader checks
-            id: standards
-            uses: $/.github/actions/download-standards
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Download standards for caller and reader checks
+        id: standards
+        uses: $/.github/actions/download-standards
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - parallel:

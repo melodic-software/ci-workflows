@@ -62,6 +62,12 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+      - name: Detect relevant checks
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+          defaults: run-checks
       - parallel:
           - name: Resolve check options
             id: opts
@@ -69,12 +75,6 @@ jobs:
             with:
               options-json: ${{ inputs.options-json }}
               run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
-          - name: Detect relevant checks
-            id: detect
-            uses: $/.github/actions/detect-changes
-            with:
-              filters: ${{ inputs.filters }}
-              defaults: run-checks
           - name: Restore shared check tool cache
             id: tool_cache
             uses: $/.github/actions/setup-check-tool-cache
@@ -92,6 +92,12 @@ jobs:
       - name: Download shared files
         id: shared_files
         uses: $/.github/actions/download-shared-files
+      - name: Check .NET formatting
+        id: dotnet_format
+        if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/dotnet-format
       - parallel:
           - name: Check links and anchors offline
             id: lychee_offline
@@ -138,12 +144,6 @@ jobs:
             uses: $/.github/actions/psscriptanalyzer
             with:
               exclusions: ${{ steps.opts.outputs.psscriptanalyzer-exclude }}
-          - name: Check .NET formatting
-            id: dotnet_format
-            if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}
-            continue-on-error: true
-            timeout-minutes: 10
-            uses: $/.github/actions/dotnet-format
       - name: Run static-analysis ratchets
         id: static_analysis
         if: ${{ !cancelled() && steps.shared_files.outcome == 'success' }}
