@@ -142,6 +142,31 @@ tombi:
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
   .github/static-analysis-ratchets.json
+gdscript:
+  **/*.gd
+  gdlintrc
+  .gdlintrc
+  gdformatrc
+  .gdformatrc
+  automation.json
+  .github/automation.json
+  .github/workflows/*pr-*-checks.yml
+  .github/static-analysis-ratchets.json
+sqruff:
+  **/*.sql
+  **/.sqruff*
+  **/.sqlfluff*
+  **/pyproject.toml
+  automation.json
+  .github/automation.json
+  .github/workflows/*pr-*-checks.yml
+  .github/static-analysis-ratchets.json
+jq:
+  **/*.jq
+  automation.json
+  .github/automation.json
+  .github/workflows/*pr-*-checks.yml
+  .github/static-analysis-ratchets.json
 psscriptanalyzer:
   **/*.ps1
   **/*.ps[dm]1

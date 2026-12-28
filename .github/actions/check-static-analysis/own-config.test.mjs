@@ -158,6 +158,12 @@ const HIDES_OWN_FINDING = [
     found: ["bad.toml", "syntax/expected-value"],
   })),
   {
+    tool: "gdscript",
+    how: "adds a gdlintrc that switches a rule off",
+    edit: { gdlintrc: "disable: [function-name]\n", "a.gd": "func Bad():\n\tpass\n" },
+    found: ["a.gd", "function-name"],
+  },
+  {
     tool: "tombi",
     how: "adds a pyproject.toml that excludes itself",
     edit: {
@@ -729,6 +735,8 @@ const OPTION_LIKE_NAMES = [
   { tool: "ruff", name: "--config=other.py", bad: UNUSED_IMPORT },
   { tool: "ty", name: "--exclude=bad.py", bad: WRONG_TYPE },
   { tool: "tombi", name: "--quiet.toml", bad: "a =\n" },
+  { tool: "gdscript", name: "--check.gd", bad: "func Bad():\n\tpass\n" },
+  { tool: "jq", name: "--version.jq", bad: ".a |\n" },
   { tool: "biome", name: "--only=x.ts", bad: DEBUGGER },
   { tool: "yamllint", name: "-dignore: '*.yaml'.yaml", bad: "a:   b\n" },
 ];

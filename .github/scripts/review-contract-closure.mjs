@@ -62,7 +62,11 @@ const COMPUTED_SHELL_PATHS = new Map([
 const COMPUTED_CODE_PATHS = new Map([
   [
     `${STATIC_ANALYSIS_TOOLS}/pinned-tool.mjs`,
-    [".github/actions/install-golangci-lint/action.yml", ".github/actions/ruff/action.yml"],
+    [
+      ".github/actions/check-estate-extras/action.yml",
+      ".github/actions/install-golangci-lint/action.yml",
+      ".github/actions/ruff/action.yml",
+    ],
   ],
 ]);
 const MODULES_WITH_KNOWN_LOCATION_USES = new Set([

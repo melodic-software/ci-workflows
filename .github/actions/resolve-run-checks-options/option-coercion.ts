@@ -36,6 +36,9 @@ export const MODE_KEYS = [
   "hadolint-mode",
   "yamllint-mode",
   "tombi-mode",
+  "gdscript-mode",
+  "sqruff-mode",
+  "jq-mode",
 ] as const;
 
 export const STRING_DEFAULTS: Readonly<Record<string, string>> = {

@@ -11,6 +11,9 @@ export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "hadolint",
   "yamllint",
   "tombi",
+  "gdscript",
+  "sqruff",
+  "jq",
 ] as const);
 
 export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];

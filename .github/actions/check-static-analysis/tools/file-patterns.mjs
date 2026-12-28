@@ -11,3 +11,6 @@ export const GO_MODULE_PATTERN = /(?:^|\/)go\.(?:mod|sum)$/u;
 export const DOCKERFILE_PATTERN = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u;
 export const YAML_PATTERN = /\.ya?ml$/u;
 export const TOML_PATTERN = /\.toml$/u;
+export const GDSCRIPT_PATTERN = /\.gd$/u;
+export const SQL_PATTERN = /\.sql$/u;
+export const JQ_PATTERN = /\.jq$/u;

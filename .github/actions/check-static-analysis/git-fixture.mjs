@@ -7,6 +7,7 @@ import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs"
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
 
 const EMPTY_GIT_CONFIG = os.devNull;
+const ANY_VERSION = "1.0.0";
 
 export function writeFiles(dir, files) {
   for (const [rel, content] of Object.entries(files)) {
@@ -25,7 +26,7 @@ const answerVersion = (script, answer) => {
 };
 
 export function writePinnedTool(bin, tool, script) {
-  const { binary, version } = TOOL_PINS[tool];
+  const { binary, version } = TOOL_PINS[tool] ?? { binary: tool, version: ANY_VERSION };
   fs.writeFileSync(path.join(bin, binary), answerVersion(script, `${binary} ${version}`), {
     mode: 0o755,
   });

@@ -195,7 +195,7 @@ jobs:
             timeout-minutes: 8
             uses: $/.github/actions/check-estate-extras
             with:
-              advisory-checks: sql
+              checks: awk,systemd
       - parallel:
           - name: Check max file lines policy
             id: max_file_lines
