@@ -53,10 +53,8 @@ function listLoadedModules(rootDir, file) {
   const program = fs.readFileSync(path.join(rootDir, file), "utf8");
   return [...program.matchAll(MODULE_DIRECTIVE)].flatMap(({ groups: { name, metadata } }) =>
     listSearchedFolders(metadata).flatMap((folder) =>
-      [name, `${name}/${path.posix.basename(name)}`].flatMap((module) =>
-        [".jq", ".json"].map((extension) =>
-          path.posix.join(path.posix.dirname(file), folder, `${module}${extension}`),
-        ),
+      [name, `${name}/${path.posix.basename(name)}`].map((module) =>
+        path.posix.join(path.posix.dirname(file), folder, `${module}.jq`),
       ),
     ),
   );

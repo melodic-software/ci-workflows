@@ -291,10 +291,11 @@ test("an unchanged jq program in a checked subfolder fails when its module loses
   assert.deepEqual(locate(blockingFindings), [["program.jq", "undefined-name"]]);
 });
 
-test("an old finding in a jq program that moves into a checked subfolder passes", (t) => {
+test("an old finding in a jq program that moves into a new checked subfolder passes", (t) => {
   const { dir, check } = change(t, {
-    base: { "lib/program.jq": "absent\n", "app/other.jq": ".\n" },
-    rename: [["lib/program.jq", "app/program.jq"]],
+    base: { "lib/program.jq": "absent\n" },
+    remove: ["lib/program.jq"],
+    edit: { "app/program.jq": "absent\n" },
   });
   assert.equal(check({ tool: "jq", rootDir: path.join(dir, "app") }).ok, true);
 });

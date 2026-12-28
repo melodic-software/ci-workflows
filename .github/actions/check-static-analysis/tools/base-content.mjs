@@ -49,7 +49,9 @@ export function withBaseTree(rootDir, baseRef, scan) {
     git("read-tree", baseRef);
     const topFolder = git("rev-parse", "--show-toplevel").replace(/\n$/u, "");
     git("-C", topFolder, "checkout-index", "--all", `--prefix=${treeDir}/`);
-    return scan(path.join(treeDir, rootPrefix));
+    const baseDir = path.join(treeDir, rootPrefix);
+    fs.mkdirSync(baseDir, { recursive: true });
+    return scan(baseDir);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
