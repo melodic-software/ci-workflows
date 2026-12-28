@@ -108,6 +108,13 @@ async function readCandidateRun(run, params) {
     mergeBase,
     currentPolicyDigest: policyDigest,
   });
+  if (
+    checked.state?.held &&
+    !checked.state.released &&
+    verified.artifactKind !== "non-pass-state"
+  ) {
+    return null;
+  }
   if (checked.valid) return { state: checked.state, policyChanged: false };
   core.info?.(`Ignored prior review state from run ${run.id}: ${checked.reason}`);
   return { state: null, policyChanged: checked.reason === POLICY_DIGEST_MISMATCH };
@@ -309,15 +316,8 @@ async function tryLoadPriorState(params) {
   }
 }
 
-export async function loadStateOfAncestorReview({
-  github,
-  context,
-  core,
-  env,
-  inputs,
-  cwd,
-  gitEnv,
-}) {
+export async function loadStateOfAncestorReview(params) {
+  const { github, context, core, env, inputs, cwd, gitEnv } = params;
   const state = await tryLoadPriorState({
     github,
     repo: context.repo,

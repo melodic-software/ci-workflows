@@ -275,53 +275,32 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
   assert.equal(mismatchedMatchedShaStillHolds.pipelineOutcome, "hold");
 });
 
-test("an owner release answers the review questions that the held commit showed, and nothing else", () => {
-  const finding = {
-    severity: "error",
-    path: "src/quota-label.ts",
-    line: 1,
-    message: "Agents start runs without a prompt.",
-    action: "Ask the owner.",
+test("a prior release never clears a fresh review, including another error in the same review", () => {
+  const ownerRelease = {
+    valid: true,
+    matchedSha: HEAD_SHA,
+    reason: "released by owner",
+    answeredReviews: ["code", "security"],
   };
   const review = (verdict: string) => ({
     p1: {
       data: {
         ...basePass.codeVerdictsByPartition.p1.data,
         verdict,
-        findings: verdict === "pass" ? [] : [finding],
+        findings: [{ severity: "error", message: "Different error in this review" }],
       },
     },
   });
-  const reduce = (
-    verdicts: { code?: string; security?: string },
-    release?: { matchedSha?: string; answeredReviews?: readonly string[] },
-  ) =>
+  const reduce = (code: string, security: string) =>
     reducePrPipelineVerdicts({
       ...basePass,
       mergeRiskEscalated: false,
-      codeVerdictsByPartition: review(verdicts.code ?? "pass"),
-      securityVerdictsByPartition: review(verdicts.security ?? "pass"),
-      ownerRelease: release && {
-        valid: true,
-        source: "owner-release-command",
-        matchedSha: HEAD_SHA,
-        reason: "released by owner",
-        ...release,
-      },
+      ownerRelease,
+      ...(code ? { codeVerdictsByPartition: review(code) } : {}),
+      ...(security ? { securityVerdictsByPartition: review(security) } : {}),
     }).pipelineOutcome;
-  const answersBoth = { answeredReviews: ["code", "security"] };
-
-  assert.equal(reduce({ security: "escalate" }), "hold");
-  assert.equal(reduce({ security: "escalate" }, answersBoth), "pass");
-  assert.equal(reduce({ code: "escalate" }), "hold");
-  assert.equal(reduce({ code: "escalate" }, answersBoth), "pass");
-
-  assert.equal(reduce({ security: "escalate" }, {}), "hold");
-  assert.equal(reduce({ security: "escalate" }, { answeredReviews: ["code"] }), "hold");
-  assert.equal(
-    reduce({ security: "escalate" }, { ...answersBoth, matchedSha: "b".repeat(40) }),
-    "hold",
-  );
-  assert.equal(reduce({ security: "fail" }, answersBoth), "fail");
-  assert.equal(reduce({ code: "changes-requested" }, answersBoth), "fail");
+  assert.equal(reduce("", "escalate"), "hold");
+  assert.equal(reduce("escalate", ""), "hold");
+  assert.equal(reduce("", "fail"), "fail");
+  assert.equal(reduce("changes-requested", ""), "fail");
 });

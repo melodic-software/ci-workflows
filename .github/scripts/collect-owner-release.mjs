@@ -1,49 +1,28 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
+import { findLatestTrustedStickyComment, listIssueComments } from "#automation-core/code-hosting";
+import { sha256Hex } from "#automation-core/runtime";
 
 import { parseVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
+import { TRUSTED_VERDICT_MARKERS } from "./automation-pr-review-holds.mjs";
 
-const STICKY_REVIEW_HEADER = "<!-- automation-review-pull-request -->";
-const REVIEWS = ["code", "security"];
-
-function listEscalatedReviews(body) {
-  const { meta } = parseVerdictComment(body) ?? {};
-  return meta ? REVIEWS.filter((review) => meta[review] === "escalate") : [];
-}
-
-function extractTrustedHold(comment, normalizedSha) {
-  if (!isTrustedAutomationBotComment(comment)) return null;
-  const body = String(comment?.body ?? "");
-  if (
-    !body.includes(STICKY_REVIEW_HEADER) ||
-    !body.includes(`sha=${normalizedSha}`) ||
-    !body.includes("outcome=hold")
-  ) {
-    return null;
-  }
-  const iso =
-    typeof comment.updated_at === "string" && comment.updated_at.trim() !== ""
-      ? comment.updated_at
-      : typeof comment.created_at === "string"
-        ? comment.created_at
-        : "";
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? { iso, ms, escalatedReviews: listEscalatedReviews(body) } : null;
-}
+const HOLD_RECORD =
+  /\n\n<!-- automation-review-hold -->\n<!-- automation-review-hold:v1 sha=[0-9a-f]{40} label_event=\d+ -->$/u;
 
 function findLatestHoldForSha(comments, headSha) {
-  const normalizedSha = String(headSha || "")
-    .trim()
-    .toLowerCase();
-  if (!normalizedSha) return undefined;
-  let latest;
-  for (const comment of comments) {
-    const hold = extractTrustedHold(comment, normalizedSha);
-    if (hold && hold.ms >= (latest?.ms ?? -1)) latest = hold;
-  }
-  return latest;
+  const comment = findLatestTrustedStickyComment({ comments, markers: TRUSTED_VERDICT_MARKERS });
+  const body = String(comment?.body ?? "").replaceAll("\r\n", "\n");
+  const { meta } = parseVerdictComment(body) ?? {};
+  if (!headSha || meta?.sha !== headSha.toLowerCase() || meta.outcome !== "hold") return null;
+  const iso = comment.updated_at || comment.created_at;
+  if (!Number.isFinite(Date.parse(iso))) return null;
+  return {
+    iso,
+    review: meta.review,
+    escalation: [meta.code, meta.security].includes("escalate"),
+    commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
+  };
 }
 
 async function listPullRequestReviews(github, repo, pullNumber) {
@@ -109,13 +88,10 @@ function pickLatestIsoTimestamp(a, b) {
   return Number.isFinite(msA) ? a : Number.isFinite(msB) ? b : undefined;
 }
 
-export async function collectOwnerReleaseEvidence({ github, context, env = process.env }) {
-  const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
+export async function readOwnerReleaseEvidence({ github, context, env }) {
   const pullNumber = Number(env.PR_NUMBER || "0");
   const headSha = String(env.HEAD_SHA || "").trim();
-  if (!outFile || !Number.isInteger(pullNumber) || pullNumber <= 0) {
-    return { collected: false };
-  }
+  if (!Number.isInteger(pullNumber) || pullNumber <= 0) return null;
   const repo = context.repo;
   const [rawReviews, rawComments, rawEvents] = await Promise.all([
     listPullRequestReviews(github, repo, pullNumber),
@@ -145,12 +121,19 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     findLatestNeedsHumanLabelTimestamp(rawEvents),
     hold?.iso,
   );
-  const evidence = {
+  return {
     reviews,
     comments,
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    escalatedReviews: hold?.escalatedReviews ?? [],
+    ...(hold?.escalation || hold?.review ? { held: hold } : {}),
   };
+}
+
+export async function collectOwnerReleaseEvidence({ github, context, env = process.env }) {
+  const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
+  const evidence = outFile && (await readOwnerReleaseEvidence({ github, context, env }));
+  if (!evidence) return { collected: false };
+  const { reviews, comments } = evidence;
   fs.writeFileSync(outFile, JSON.stringify(evidence), "utf8");
   return { collected: true, reviewCount: reviews.length, commentCount: comments.length };
 }

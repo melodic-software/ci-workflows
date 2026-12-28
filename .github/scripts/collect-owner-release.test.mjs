@@ -294,7 +294,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
   }
 });
 
-test("a release answers only the questions of the latest held comment on its commit", async () => {
+test("only the trusted verdict header establishes the hold timestamp", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-questions-"));
   const heldComment = (verdicts, { sha = HEAD_SHA, type = "Bot", outcome = "hold" } = {}) => ({
     user: { id: 999, login: "melodic-automation-lanes[bot]", type },
@@ -315,20 +315,21 @@ test("a release answers only the questions of the latest held comment on its com
       context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
       env: { PR_NUMBER: "1", HEAD_SHA, OWNER_RELEASE_OUT: evidenceFile },
     });
-    return JSON.parse(fs.readFileSync(evidenceFile, "utf8")).escalatedReviews;
+    return JSON.parse(fs.readFileSync(evidenceFile, "utf8")).holdCreatedAt;
   };
   const asksSecurity = "code=pass security=escalate";
   try {
-    assert.deepEqual(await collect([heldComment(asksSecurity)]), ["security"]);
-    assert.deepEqual(await collect([heldComment("code=escalate security=escalate")]), [
-      "code",
-      "security",
-    ]);
-    assert.deepEqual(await collect([heldComment("code=pass security=pass")]), []);
-    assert.deepEqual(await collect([heldComment(asksSecurity, { sha: "b".repeat(40) })]), []);
-    assert.deepEqual(await collect([heldComment(asksSecurity, { type: "User" })]), []);
-    assert.deepEqual(await collect([heldComment(asksSecurity, { outcome: "pass" })]), []);
-    assert.deepEqual(await collect([]), []);
+    const other = heldComment(asksSecurity, { sha: "b".repeat(40) });
+    other.body += `\n<!-- automation-review-hold:v1 sha=${HEAD_SHA} label_event=1 -->`;
+    assert.equal(await collect([other]), undefined);
+    const valid = heldComment(asksSecurity);
+    assert.equal(await collect([valid]), valid.updated_at);
+    assert.equal(await collect([heldComment(asksSecurity, { type: "User" })]), undefined);
+    const passed = heldComment(asksSecurity, { outcome: "pass" });
+    passed.body += "\noutcome=hold";
+    assert.equal(await collect([passed]), undefined);
+    assert.equal(await collect([heldComment(`sha=${HEAD_SHA}`)]), undefined);
+    assert.equal(await collect([]), undefined);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

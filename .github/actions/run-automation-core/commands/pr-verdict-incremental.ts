@@ -18,7 +18,7 @@ import {
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
-import { readTrimmedString, writeTextFile } from "./payload.ts";
+import { readTrimmedString } from "./payload.ts";
 import type { PartitionArtifactSpec } from "./pr-verdict-artifacts.ts";
 import { toCoverageMode } from "./pr-verdict-normalize.ts";
 
@@ -27,6 +27,7 @@ interface ReviewedPartitionSpec extends PartitionArtifactSpec {
 }
 
 export interface StagedIncrementalPlan {
+  readonly heldReview?: ReviewStatePayload | null;
   readonly round?: number | undefined;
   readonly policyDigest?: string | undefined;
   readonly baseSha?: string | undefined;
@@ -237,7 +238,7 @@ function readSecurityReviewedSeparately(
   return payload.runSecurityReview && !securityClaudeDisabled;
 }
 
-export function writeReviewStateIfRequested(params: {
+export function buildReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;
   readonly partitions: readonly ReviewedPartitionSpec[];
@@ -245,7 +246,7 @@ export function writeReviewStateIfRequested(params: {
   readonly securityVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly reduced: ReducedPipelineVerdicts;
   readonly plan: StagedIncrementalPlan | null;
-}): void {
+}): ReviewStatePayload | undefined {
   const outFile = readTrimmedString(params.payload.reviewStateOutFile);
   if (outFile === "") return;
 
@@ -319,5 +320,5 @@ export function writeReviewStateIfRequested(params: {
     },
   };
 
-  writeTextFile(outFile, JSON.stringify(state, null, 2));
+  return state;
 }

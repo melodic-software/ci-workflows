@@ -109,6 +109,22 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
 }
 
 export function evaluateReviewStages(params: ReviewStagesParams) {
+  const state = params.heldReview;
+  if (state?.held) {
+    const { code_review: code, security_review: security } = state;
+    params.codeFindings.push(...code.partitions.flatMap((part) => part.findings));
+    params.securityFindings.push(...security.partitions.flatMap((part) => part.findings));
+    return {
+      codeVerdict: code.verdict,
+      codeProvenance: code.provenance,
+      securityVerdict: security.verdict,
+      securityProvenance: security.provenance,
+      specStatus: state.held.specStatus,
+      specProvenance: state.held.specProvenance,
+      verifyHold: false,
+      specBlocking: true,
+    };
+  }
   let { verdict: codeVerdict, provenance: codeProvenance } = initialStageOutcome(
     params.codeCarriedForward,
   );

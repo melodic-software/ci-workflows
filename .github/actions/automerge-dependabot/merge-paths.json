@@ -71,6 +71,7 @@
         ".github/actions/setup-api-budget/**",
         ".github/actions/validate-pr-review-inputs/**",
         ".github/scripts/automation-pr-*",
+        ".github/scripts/collect-owner-release.mjs",
         ".github/scripts/merge-action-options.mts",
         ".github/scripts/partitioned-leg-ops.mjs",
         ".github/scripts/review-base-trust.mjs",

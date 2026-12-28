@@ -1,4 +1,5 @@
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
+import { RELEASE_VERDICTS, REVIEW_ID } from "./pass-file.mjs";
 
 export { parseTelemetryVerdict } from "./verdict-telemetry.mjs";
 
@@ -158,7 +159,16 @@ export function validateDimensionVerdict({
   findings,
   exempt,
   allowCarriedForward,
+  released,
 }) {
+  if (released !== undefined) {
+    const ok =
+      REVIEW_ID.test(released) &&
+      RELEASE_VERDICTS.has(verdict) &&
+      (!provenance || provenance === "none") &&
+      /^\d+$/u.test(findings);
+    return { ok, carriedForward: "" };
+  }
   if (exempt) return { ok: true, carriedForward: "" };
   const prov = provenance ?? "";
   if (prov.startsWith("carried-forward:")) {
@@ -254,6 +264,7 @@ export function evaluateVerdictComment(params) {
     verdict: meta.code,
     provenance: meta.code_provenance,
     findings: meta.code_findings,
+    released: meta.released,
     exempt,
     allowCarriedForward,
   });
@@ -261,6 +272,7 @@ export function evaluateVerdictComment(params) {
     verdict: meta.security,
     provenance: meta.security_provenance,
     findings: meta.security_findings,
+    released: meta.released,
     exempt,
     allowCarriedForward,
   });

@@ -232,11 +232,6 @@ function checkReleaseComment(params: {
   return null;
 }
 
-const withAnsweredReviews = (
-  release: OwnerReleaseVerification,
-  { escalatedReviews = [] }: OwnerReleaseVerificationInput,
-): OwnerReleaseVerification => Object.freeze({ ...release, answeredReviews: escalatedReviews });
-
 export function verifyOwnerReleaseReceipt(
   input: OwnerReleaseVerificationInput,
 ): OwnerReleaseVerification {
@@ -269,7 +264,7 @@ export function verifyOwnerReleaseReceipt(
       trustedLogins,
       holdCreatedAt: input.holdCreatedAt,
     });
-    if (approved) return withAnsweredReviews(approved, input);
+    if (approved) return approved;
   }
 
   const fromComment = checkReleaseComment({
@@ -280,7 +275,7 @@ export function verifyOwnerReleaseReceipt(
     holdCreatedAt: input.holdCreatedAt,
     policy,
   });
-  if (fromComment) return withAnsweredReviews(fromComment, input);
+  if (fromComment) return fromComment;
 
   return Object.freeze({
     valid: false,

@@ -15,6 +15,16 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 - `policy-matrix.ts`: Combines dimensions into `allow`, `allow-with-digest`, or `hold-critical`.
 - `digest-renderer.ts`: Builds structured JSON/Markdown async awareness digests.
 
+## When an owner can answer `escalate`
+
+A verified receipt such as `/release-hold <sha>` answers only the findings in the trusted
+held comment for that exact head. Removing `needs-human` reuses the completed code and
+security reviews without calling the models again. The stored run, attempt, base, head,
+policy digest and findings must match the comment and current review context. The
+publisher verifies the receipt again and writes the release into the new pass file.
+If proof is unavailable or different, push a new commit for a full review.
+A release never clears `fail`, `changes-requested` or an unfinished security review.
+
 ## What a workflow change releases
 
 The review stages the parsed workflow of the merge base and of the head. With both, the rule releases:

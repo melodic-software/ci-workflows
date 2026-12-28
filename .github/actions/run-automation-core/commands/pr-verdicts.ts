@@ -26,11 +26,11 @@ import {
   readPartitionSummary,
   resolveSemanticClassifierOutcomeFromPayload,
 } from "./pr-verdict-artifacts.ts";
-import { renderVerdictCommentIfRequested, verdictCommentMeta } from "./pr-verdict-comment.ts";
+import { verdictCommentMeta } from "./pr-verdict-comment.ts";
 import {
+  buildReviewStateIfRequested,
   mergeCachedCodePartitions,
   readStagedIncrementalPlan,
-  writeReviewStateIfRequested,
 } from "./pr-verdict-incremental.ts";
 import {
   buildDegradationInput,
@@ -42,6 +42,7 @@ import {
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
 import { resolvePolicyAndOwnerRelease } from "./pr-verdict-policy.ts";
+import { prepareHeldReview, publishReviewState } from "./pr-verdict-release.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
@@ -258,11 +259,10 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     headSha,
     expectedCoverageMode,
   });
-  const semanticClassifierOutcome = resolveSemanticClassifierOutcomeFromPayload(
-    payload,
-    headSha,
-    artifacts.classifierArtifactData,
-  );
+  const heldReview = prepareHeldReview(payload, incrementalPlan, artifacts);
+  const semanticClassifierOutcome =
+    heldReview?.held?.semanticClassifierOutcome ??
+    resolveSemanticClassifierOutcomeFromPayload(payload, headSha, artifacts.classifierArtifactData);
   const rawSemanticConfig = asRecord(payload.semanticClassifier);
   const semanticClearConfidenceThreshold =
     typeof rawSemanticConfig?.confidenceThreshold === "number"
@@ -280,6 +280,10 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     semanticClassifierOutcome,
   );
   const reduced = reducePrPipelineVerdicts({
+    heldReview:
+      heldReview === undefined && ownerRelease?.valid && asRecord(payload.ownerRelease)?.held
+        ? null
+        : heldReview,
     headSha,
     ctxResult: String(payload.ctxResult ?? ""),
     stage: String(payload.stage ?? "all"),
@@ -316,7 +320,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     ...(ownerRelease === undefined ? {} : { ownerRelease }),
     ...(evaluatePolicy === undefined ? {} : { evaluatePolicy }),
   });
-  writeReviewStateIfRequested({
+  const state = buildReviewStateIfRequested({
     payload,
     partitionSummary,
     partitions,
@@ -325,7 +329,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     reduced,
     plan: incrementalPlan,
   });
-  renderVerdictCommentIfRequested(payload, reduced, headSha);
+  publishReviewState(payload, reduced, headSha, state, heldReview);
   const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {

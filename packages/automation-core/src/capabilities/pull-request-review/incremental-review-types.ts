@@ -5,7 +5,7 @@ import type {
 } from "#shared/kernel/index.ts";
 
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
-import type { ReviewFindingRecord } from "./verdict-types.ts";
+import type { ReducedPipelineVerdicts, ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
@@ -52,6 +52,14 @@ export interface ReviewStateStageSnapshot {
 }
 
 export interface ReviewStatePayload {
+  readonly held?:
+    | Pick<
+        ReducedPipelineVerdicts,
+        "specStatus" | "specProvenance" | "semanticClassifierOutcome" | "judgeProvenance"
+      >
+    | undefined;
+  readonly comment_digest?: string | undefined;
+  readonly released?: string | undefined;
   readonly schema_version: typeof REVIEW_STATE_SCHEMA_VERSION;
   readonly repository: string;
   readonly pr_number: number;

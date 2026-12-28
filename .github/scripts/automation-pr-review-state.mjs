@@ -13,13 +13,18 @@ import {
   BASE_BRANCH_REVIEW_EVENTS,
   evaluateSecurityCarryForward,
   isDependabotCarryForwardDisallowed,
+  verifyOwnerReleaseReceipt,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
+import { matchesHeldReview } from "../actions/_review-verdict/pass-file.mjs";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
 import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
+import { DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL } from "../actions/label-outside-actor/flag.mjs";
 import { prepareCodeReview, resolveOriginDelta } from "./automation-pr-review-deltas.mjs";
 import { loadStateOfAncestorReview, SHA_RE } from "./automation-pr-review-runs.mjs";
+import { readOwnerReleaseEvidence } from "./collect-owner-release.mjs";
 import { buildGitEnv } from "./git-auth-env.mjs";
 import { hasCleanBaseHistory, hasReviewWorkflowOfBase } from "./review-base-trust.mjs";
 import {
@@ -27,7 +32,11 @@ import {
   computeReviewContractDigest,
 } from "./review-contract-digest.mjs";
 import { readStagedTruncationFlags } from "./stage-policy-input.mjs";
-import { OWNER_THREAT_MODEL_FILE_NAME, POLICY_CONTEXT_FILE_NAME } from "./stage-pr-policy.mjs";
+import {
+  INCREMENTAL_PLAN_FILE,
+  OWNER_THREAT_MODEL_FILE_NAME,
+  POLICY_CONTEXT_FILE_NAME,
+} from "./stage-pr-policy.mjs";
 import { runsSecurityReview, stageSelected } from "./stage-security-coverage.mjs";
 
 export { extractReviewStateFromZipBuffer } from "./automation-pr-review-archive.mjs";
@@ -139,7 +148,7 @@ function writeStagedIncrementalPlan(params) {
     partitionContentHashes: params.partitionContentHashes,
   };
   fs.writeFileSync(
-    path.join(params.contextDir, "incremental-plan.json"),
+    path.join(params.contextDir, INCREMENTAL_PLAN_FILE),
     JSON.stringify(stagedPlan, null, 2),
     "utf8",
   );
@@ -253,6 +262,34 @@ function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core }) {
   );
 }
 
+function awaitsRelease({ evidence, context, inputs, priorState }) {
+  const { action, label } = context.payload ?? {};
+  const isHoldRemoved = action === "unlabeled" && label?.name === NEEDS_HUMAN_LABEL;
+  const isHeldHead =
+    priorState?.head_sha === inputs.headSha && priorState.held && !priorState.released;
+  return Boolean(evidence?.held || isHoldRemoved || isHeldHead);
+}
+
+async function stageReleasedReview({ github, context, core, env, inputs, priorState }) {
+  if (!github?.rest?.issues?.listComments) return false;
+  const evidence = await readOwnerReleaseEvidence({ github, context, env });
+  if (!awaitsRelease({ evidence, context, inputs, priorState })) return false;
+  const { contextDir, headSha, policyDigest, baseSha, mergeBase } = inputs;
+  const release = verifyOwnerReleaseReceipt({
+    ...evidence,
+    expectedHeadSha: headSha,
+    trustedOwnerIds: [...readTrustedList(env, (message) => core.warning?.(message)).humans],
+  });
+  if (!release.valid) return false;
+  const heldReview = matchesHeldReview(priorState, evidence?.held, inputs) ? priorState : null;
+  fs.writeFileSync(
+    path.join(contextDir, INCREMENTAL_PLAN_FILE),
+    JSON.stringify({ policyDigest, baseSha, mergeBase, heldReview }),
+  );
+  core.setOutput("policy-digest", policyDigest);
+  return true;
+}
+
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
 export async function resolveIncrementalReviewState({ github, context, core, env = process.env }) {
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
@@ -264,6 +301,17 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core })
     ? await loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv })
     : null;
+
+  const mayReplayHeldReview =
+    eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
+    stageSelected(env) &&
+    !isDependabotCarryForwardDisallowed(dependabotTier);
+  if (
+    mayReplayHeldReview &&
+    (await stageReleasedReview({ github, context, core, env, inputs, priorState }))
+  ) {
+    return;
+  }
 
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
     cwd,

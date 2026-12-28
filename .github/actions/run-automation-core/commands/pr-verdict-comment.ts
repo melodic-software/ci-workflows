@@ -157,6 +157,7 @@ function renderStickyCommentBody(options: {
   ctx: NormalizedCommentContext;
   judgeProvenance: StickyJudgeProvenance | undefined;
   hasArtifactOutput: boolean;
+  proof: Readonly<Record<string, string>>;
 }): string {
   const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput } = options;
   const summary = [
@@ -173,7 +174,7 @@ function renderStickyCommentBody(options: {
   return renderPrVerdictComment({
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,
-    meta: verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
+    meta: { ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome), ...options.proof },
     ...(headSha === "" ? {} : { sha: headSha }),
     summary,
     ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
@@ -187,7 +188,8 @@ export function renderVerdictCommentIfRequested(
   payload: Readonly<Record<string, unknown>>,
   reduced: ReducedPipelineVerdicts,
   headSha: string,
-): void {
+  proof: Readonly<Record<string, string>> = {},
+): string | undefined {
   const commentOutFile = readTrimmedString(payload.commentOutFile);
   const artifactsDisabled =
     Boolean(payload.artifactsDisabled) || process.env.GH_ARTIFACTS_DISABLED === "true";
@@ -197,17 +199,17 @@ export function renderVerdictCommentIfRequested(
   const ctx = normalizeCommentContext(payload);
   const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
 
+  let body: string | undefined;
   if (commentOutFile !== "") {
-    writeTextFile(
-      commentOutFile,
-      renderStickyCommentBody({
-        reduced,
-        headSha,
-        ctx,
-        judgeProvenance,
-        hasArtifactOutput: artifactOutFile !== "",
-      }),
-    );
+    body = renderStickyCommentBody({
+      proof,
+      reduced,
+      headSha,
+      ctx,
+      judgeProvenance,
+      hasArtifactOutput: artifactOutFile !== "" && !proof.review && !proof.released,
+    });
+    writeTextFile(commentOutFile, body);
   }
 
   if (artifactOutFile !== "") {
@@ -221,4 +223,5 @@ export function renderVerdictCommentIfRequested(
       }),
     );
   }
+  return body;
 }

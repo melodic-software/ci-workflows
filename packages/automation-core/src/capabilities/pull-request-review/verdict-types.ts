@@ -8,6 +8,7 @@ import type {
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
+import type { ReviewStatePayload } from "./incremental-review-types.ts";
 
 export interface CarriedForwardStageInput {
   readonly originSha: string;
@@ -153,6 +154,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly changedPaths?: readonly string[] | undefined;
   readonly mergeRiskEscalated?: boolean | undefined;
   readonly mergeRiskEscalationReasons?: readonly string[] | undefined;
+  readonly heldReview?: ReviewStatePayload | null | undefined;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
   readonly policyDecision?: MergeRiskPolicyDecisionSummary | undefined;
   readonly evaluatePolicy?:
@@ -179,6 +181,7 @@ export interface ReducedPipelineVerdicts {
   readonly specProvenance: string;
   readonly verifyHold: boolean;
   readonly mergeRiskHold?: boolean | undefined;
+  readonly releaseBlocked?: boolean | undefined;
   readonly ownerReleased?: boolean | undefined;
   readonly pipelineOutcome: "fail" | "hold" | "pass";
   readonly shouldSetFailed: boolean;

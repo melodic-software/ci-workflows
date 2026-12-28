@@ -38,6 +38,7 @@ import {
   stageSelected,
 } from "./stage-security-coverage.mjs";
 
+export const INCREMENTAL_PLAN_FILE = "incremental-plan.json";
 export const OWNER_THREAT_MODEL_FILE_NAME = "owner-threat-model.md";
 export const POLICY_CONTEXT_FILE_NAME = "policy-context.md";
 const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
@@ -329,6 +330,14 @@ export function handlePrPlanStages(env) {
     isReviewTier,
   });
 
+  const plan = readJsonIfPresent(
+    path.join(tempPath(env, "CONTEXT_DIR", "pr-context"), INCREMENTAL_PLAN_FILE),
+    {},
+  );
+  const replayReview = Object.hasOwn(plan, "heldReview");
+  if (replayReview) {
+    Object.assign(flags, { runCode: false, runSec: false, runSpec: false, runTriage: false });
+  }
   const enabledStages = [
     flags.runCode ? "code-review" : "",
     flags.runSec ? "security-review" : "",
@@ -340,7 +349,9 @@ export function handlePrPlanStages(env) {
     JSON.stringify({ enabledStages }),
     "utf8",
   );
-  const classifier = buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
+  const classifier = replayReview
+    ? { run: false, json: JSON.stringify({ run: false, replayPolicyDigest: plan.policyDigest }) }
+    : buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
   return [
     `run-code-review=${String(flags.runCode)}`,
     `run-security-review=${String(flags.runSec)}`,

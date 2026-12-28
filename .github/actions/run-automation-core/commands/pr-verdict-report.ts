@@ -171,11 +171,11 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
 }
 
 export function buildHoldReleaseLines(
-  { pipelineOutcome, mergeRiskHold }: ReducedPipelineVerdicts,
+  { pipelineOutcome, mergeRiskHold, releaseBlocked }: ReducedPipelineVerdicts,
   headSha: string,
 ): readonly string[] {
   if (pipelineOutcome !== "hold") return [];
-  if (!mergeRiskHold || headSha === "") return [HOLD_RELEASE_LINE];
+  if (releaseBlocked || !mergeRiskHold || headSha === "") return [HOLD_RELEASE_LINE];
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
   return [
     HOLD_RELEASE_LINE,

@@ -1,7 +1,7 @@
 import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
-import { asksForOwner, evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
+import { evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
 import { normalizeReviewedPath, validatePartitionReviewOutput } from "./partition-verdict.ts";
 import { evaluateReviewStages } from "./review-stage-verdicts.ts";
 import { routeSemanticClassifierOutcome } from "./semantic-classifier-routing.ts";
@@ -70,13 +70,26 @@ export function reducePrPipelineVerdicts(
   const securityFindings: ReviewFindingRecord[] = [];
   const effectiveIsSameRepo = Boolean(params.degradation?.isSameRepo ?? params.isSameRepo);
 
+  const ownerReleased = isReleasedByOwner(params);
+  const snapshot =
+    ownerReleased &&
+    params.heldReview?.held &&
+    params.heldReview.head_sha === headSha &&
+    !runCodeReview &&
+    !runSecurityReview &&
+    !params.runSpecVerify
+      ? params.heldReview
+      : null;
+  const invalidReplay = params.heldReview !== undefined && !snapshot;
   const stageState =
     ctxResult === "success"
       ? evaluateReviewStages({
           ...params,
+          heldReview: snapshot,
           specMode: params.specMode ?? "",
           codeVerdictsByPartition: params.codeVerdictsByPartition ?? {},
           securityVerdictsByPartition: params.securityVerdictsByPartition ?? {},
+          specEnabled: (!invalidReplay || params.runSpecVerify) && params.specEnabled,
           specResult: params.specResult ?? "skipped",
           specArtifactData: params.specArtifactData ?? null,
           effectiveIsSameRepo,
@@ -138,7 +151,7 @@ export function reducePrPipelineVerdicts(
   ) {
     verifyHold = true;
   }
-  const mergeRiskHold = evaluateMergeRiskHold({
+  const policyHold = evaluateMergeRiskHold({
     headSha,
     dependabotTier,
     dependabotCommitsVerified,
@@ -158,6 +171,14 @@ export function reducePrPipelineVerdicts(
     ownerRelease: params.ownerRelease,
     policyDecision: resolvedPolicyDecision,
   });
+  const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
+  const releaseBlocked = invalidReplay && !(escalation && runCodeReview && runSecurityReview);
+  if (releaseBlocked) {
+    holdReasons.push(
+      "Cannot verify the held review and release. Push a new commit for a full review.",
+    );
+  }
+  const mergeRiskHold = policyHold || releaseBlocked || (escalation && !snapshot);
   if (mergeRiskHold) {
     verifyHold = true;
   }
@@ -168,11 +189,7 @@ export function reducePrPipelineVerdicts(
     codeVerdict === "fail" ||
     securityVerdict === "fail" ||
     (specStatus === "fail" && specBlocking);
-  const hasHold =
-    verifyHold ||
-    asksForOwner(params, "code", codeVerdict) ||
-    asksForOwner(params, "security", securityVerdict) ||
-    securityVerdict === "hold";
+  const hasHold = verifyHold || securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
   const judgeProvenance = selectReducedJudgeProvenance({
@@ -185,6 +202,7 @@ export function reducePrPipelineVerdicts(
     judgeProvenanceByStage: params.judgeProvenanceByStage,
   });
 
+  const judge = snapshot?.held?.judgeProvenance ?? judgeProvenance;
   return Object.freeze({
     codeVerdict,
     codeProvenance,
@@ -195,7 +213,8 @@ export function reducePrPipelineVerdicts(
     specProvenance,
     verifyHold,
     mergeRiskHold,
-    ownerReleased: isReleasedByOwner(params),
+    ...(releaseBlocked ? { releaseBlocked } : {}),
+    ownerReleased,
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),
@@ -207,7 +226,7 @@ export function reducePrPipelineVerdicts(
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
     ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),
-    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
+    ...(judge === undefined ? {} : { judgeProvenance: judge }),
     ...(resolvedPolicyDecision === undefined ? {} : { policyTier: resolvedPolicyDecision.tier }),
     ...(resolvedPolicyDecision?.digestMarkdown === undefined
       ? {}
