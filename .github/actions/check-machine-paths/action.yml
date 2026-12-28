@@ -16,7 +16,7 @@ inputs:
     description: >-
       Additional git pathspec exclusions, space-separated (e.g.
       ':(exclude)docs/**'). Appended to the scan. Default none.
-    default: ''
+    default: ""
 
 outputs:
   judged:

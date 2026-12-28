@@ -14,15 +14,15 @@ on:
       options-json:
         description: JSON object of kebab-case partitioned stage options (`prompt-file`, `checkout-ref`, `partition-matrix`, `model`, etc.).
         type: string
-        default: '{}'
+        default: "{}"
       partition-matrix:
         description: Optional JSON partition matrix (`{"partition":[...]}`) precomputed by the caller control job.
         type: string
-        default: ''
+        default: ""
       stage-flags:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
-        default: 'primary=true;metered=false;partitions=1;provider=claude'
+        default: "primary=true;metered=false;partitions=1;provider=claude"
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean

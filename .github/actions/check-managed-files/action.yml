@@ -32,7 +32,7 @@ inputs:
       Optional pre-warmed checkout path of melodic-software/standards to reuse
       for non-sync runs instead of running a duplicate checkout. Sync mode
       always checks out standards with full history.
-    default: ''
+    default: ""
   repository:
     description: Target repository identity OWNER/REPO (defaults to this repo).
     default: ${{ github.repository }}

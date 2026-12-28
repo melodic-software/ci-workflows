@@ -7,22 +7,22 @@ on:
         description: Triggering GitHub Actions event name (`pull_request` or `merge_group`).
         required: false
         type: string
-        default: ''
+        default: ""
       pr-number:
         description: Pull request number for `pull_request` runs.
         required: false
         type: string
-        default: ''
+        default: ""
       head-sha:
         description: Expected 40-character pull request head commit SHA.
         required: false
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object configuring verdict verification.
         required: false
         type: string
-        default: '{}'
+        default: "{}"
     outputs:
       verdict:
         description: Verified review outcome (`pass` or `exempt`).

@@ -3,26 +3,26 @@ name: Release Publish Image
 on:
   pull_request:
     paths:
-      - 'images/**'
-      - '.github/workflows/release-publish-image.yml'
-      - '.github/scripts/check-ci-images-inventory.sh'
-      - '.github/scripts/check-dockerfile-pins.mjs'
-      - '.github/scripts/check-osv-image-report.mjs'
-      - '.github/scripts/build-and-scan-ci-image.sh'
-      - '.github/scripts/publish-ci-image.sh'
+      - "images/**"
+      - ".github/workflows/release-publish-image.yml"
+      - ".github/scripts/check-ci-images-inventory.sh"
+      - ".github/scripts/check-dockerfile-pins.mjs"
+      - ".github/scripts/check-osv-image-report.mjs"
+      - ".github/scripts/build-and-scan-ci-image.sh"
+      - ".github/scripts/publish-ci-image.sh"
   push:
     branches:
       - main
     paths:
-      - 'images/**'
-      - '.github/workflows/release-publish-image.yml'
-      - '.github/scripts/check-ci-images-inventory.sh'
-      - '.github/scripts/check-dockerfile-pins.mjs'
-      - '.github/scripts/check-osv-image-report.mjs'
-      - '.github/scripts/build-and-scan-ci-image.sh'
-      - '.github/scripts/publish-ci-image.sh'
+      - "images/**"
+      - ".github/workflows/release-publish-image.yml"
+      - ".github/scripts/check-ci-images-inventory.sh"
+      - ".github/scripts/check-dockerfile-pins.mjs"
+      - ".github/scripts/check-osv-image-report.mjs"
+      - ".github/scripts/build-and-scan-ci-image.sh"
+      - ".github/scripts/publish-ci-image.sh"
   schedule:
-    - cron: '17 6 * * 1'
+    - cron: "17 6 * * 1"
   workflow_dispatch:
     inputs:
       publish:

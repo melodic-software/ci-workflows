@@ -7,7 +7,7 @@ on:
         description: Optional JSON array of CodeQL languages to scan; when empty or auto, resolves from automation.json on the default branch.
         type: string
         required: false
-        default: ''
+        default: ""
       force:
         description: When true, scan every language, changed or not.
         type: boolean
@@ -17,12 +17,12 @@ on:
         description: Minimum remaining GitHub REST API core quota required to launch a scan (defaults to checks.codeql.minRateLimitRemaining or 400).
         type: string
         required: false
-        default: ''
+        default: ""
       max-age-days:
         description: Maximum age in days before an unchanged language is re-scanned (defaults to checks.codeql.maxAgeDays or 7).
         type: string
         required: false
-        default: ''
+        default: ""
 
 permissions: {}
 
@@ -46,7 +46,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve CodeQL scan
         id: resolve

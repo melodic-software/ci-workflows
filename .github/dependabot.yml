@@ -48,7 +48,7 @@ updates:
         update-types: [minor, patch]
       github-actions:
         patterns:
-          - '*'
+          - "*"
 
   - package-ecosystem: npm
     directories:
@@ -64,16 +64,16 @@ updates:
       default-days: 7
       semver-major-days: 7
     ignore:
-      - dependency-name: '@types/node'
-        update-types: ['version-update:semver-major']
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       root-npm:
         patterns:
-          - '*'
+          - "*"
         update-types: [minor, patch]
       root-npm-major:
         patterns:
-          - '*'
+          - "*"
 
   - package-ecosystem: dotnet-sdk
     directory: /
@@ -89,11 +89,11 @@ updates:
     groups:
       dotnet-sdk:
         patterns:
-          - '*'
+          - "*"
         update-types: [minor, patch]
       dotnet-sdk-major:
         patterns:
-          - '*'
+          - "*"
 
   - package-ecosystem: docker
     directories:
@@ -110,4 +110,4 @@ updates:
     groups:
       ci-images:
         patterns:
-          - '*'
+          - "*"

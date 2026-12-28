@@ -14,15 +14,15 @@ on:
       task-instructions:
         description: Optional bounded owner instructions (required when `capability` is `custom`). Passed strictly via env.
         type: string
-        default: ''
+        default: ""
       issue-artifact-ref:
         description: Optional GitHub Issue Artifact reference (`#issue`, `#issue/num`, or `#issue:name`), staged strictly as untrusted data.
         type: string
-        default: ''
+        default: ""
       exclude-paths:
         description: Optional newline/comma-separated or JSON array of relative path globs to exclude.
         type: string
-        default: ''
+        default: ""
       base-branch:
         description: Base branch for analysis or PR target (`main`).
         type: string
@@ -30,7 +30,7 @@ on:
       options-json:
         description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to apply `needs-human` hold label on `mode: pr` so CI + AI review run while auto-merge stays blocked, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`)."
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -168,7 +168,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -198,7 +198,7 @@ jobs:
           command: derive-trace-context
           stage: ad-hoc
           traceparent: ${{ steps.opts.outputs.traceparent || needs.verify-trigger.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
       - name: Prepare bounded ad-hoc context
@@ -363,7 +363,7 @@ jobs:
           STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
           PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
           REPORT_DIR: ${{ runner.temp }}/ad-hoc-gate-report
-          WRITE_SUMMARY: 'false'
+          WRITE_SUMMARY: "false"
         with:
           operation: evaluate
 
@@ -376,7 +376,7 @@ jobs:
           broker-audience: ${{ needs.resolve-ad-hoc.outputs.broker-audience }}
           lane: ad-hoc-agent
           activity: publish-branch
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Apply exported patch and create verified commit
         id: push
@@ -426,7 +426,7 @@ jobs:
           checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
-          patch-continue-on-error: 'true'
+          patch-continue-on-error: "true"
 
       - name: Mint OIDC pull-request token
         id: mint
@@ -440,7 +440,7 @@ jobs:
           broker-audience: ${{ needs.resolve-ad-hoc.outputs.broker-audience }}
           lane: ad-hoc-agent
           activity: open-pr
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Render report and open PR when verified
         id: publish
@@ -456,13 +456,13 @@ jobs:
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
-          FINAL_REPORT: 'true'
+          FINAL_REPORT: "true"
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}
           STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
           PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
           REPORT_DIR: ${{ runner.temp }}/ad-hoc-report
-          WRITE_SUMMARY: 'true'
+          WRITE_SUMMARY: "true"
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}

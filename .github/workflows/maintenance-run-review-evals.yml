@@ -2,15 +2,15 @@ name: Maintenance Run Review Evals
 
 on:
   schedule:
-    - cron: '23 6 * * *'
-    - cron: '41 7 1 * *'
+    - cron: "23 6 * * *"
+    - cron: "41 7 1 * *"
   pull_request:
     paths:
-      - 'evals/pr-review/**'
-      - 'packages/automation-core/src/**'
-      - '.github/actions/run-automation-core/**'
-      - '.github/scripts/stage-*.mjs'
-      - '.github/workflows/maintenance-run-review-evals.yml'
+      - "evals/pr-review/**"
+      - "packages/automation-core/src/**"
+      - ".github/actions/run-automation-core/**"
+      - ".github/scripts/stage-*.mjs"
+      - ".github/workflows/maintenance-run-review-evals.yml"
   workflow_dispatch:
     inputs:
       mode:
@@ -22,7 +22,7 @@ on:
       verdicts-file:
         description: Path to recorded verdicts JSON/JSONL file (required when mode is `live`).
         type: string
-        default: ''
+        default: ""
         required: false
       live-lanes:
         description: Review lanes to run on the real model against the labeled pull requests.
@@ -33,12 +33,12 @@ on:
       reps:
         description: Repeats per case for the live lanes; empty uses the baseline's number, or 3.
         type: string
-        default: ''
+        default: ""
         required: false
       cases:
         description: Comma-separated case ids for the live lanes; empty runs every case.
         type: string
-        default: ''
+        default: ""
         required: false
 
 permissions:
@@ -64,7 +64,7 @@ jobs:
       - name: Set up Node
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Install workspace dependencies
         run: npm ci
       - name: Validate capability prompt budgets and schemas
@@ -104,7 +104,7 @@ jobs:
       - name: Set up Node
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Install workspace dependencies
         run: npm ci
       - name: Select lanes
@@ -145,7 +145,7 @@ jobs:
       - name: Install subprocess isolation
         uses: $/.github/actions/install-subprocess-isolation
         with:
-          remove-sudo: 'true'
+          remove-sudo: "true"
       - name: Run the lane against the labeled pull requests
         timeout-minutes: 85
         env:

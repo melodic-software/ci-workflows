@@ -5,7 +5,7 @@ on:
     branches:
       - main
   schedule:
-    - cron: '15 7 * * *'
+    - cron: "15 7 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -29,5 +29,5 @@ jobs:
     uses: $/.github/workflows/maintenance-scan-codeql.yml
     with:
       languages: '["actions","javascript-typescript","python"]'
-      max-age-days: '6'
+      max-age-days: "6"
       force: ${{ inputs.force || false }}

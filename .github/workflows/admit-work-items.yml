@@ -6,15 +6,15 @@ on:
       issue-number:
         description: Optional explicit positive integer issue number to evaluate for admission.
         type: string
-        default: ''
+        default: ""
       work-item-id:
         description: Optional opaque work item identifier to evaluate for admission.
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `max-concurrent`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: '{}'
+        default: "{}"
     outputs:
       admitted-issue:
         description: Primary admitted work item identifier, or empty when deferred/saturated.
@@ -75,7 +75,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -101,7 +101,7 @@ jobs:
           command: derive-trace-context
           stage: work-admission
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(format('{0}{1}', inputs.issue-number, inputs.work-item-id) != '' && 'work-item' || 'repo'), toJSON(inputs.issue-number || inputs.work-item-id || github.run_id)) }}
 
       - name: Mint OIDC admission read token
@@ -113,7 +113,7 @@ jobs:
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: admit-work-items
           activity: admit-work-items
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Download standards
         id: standards

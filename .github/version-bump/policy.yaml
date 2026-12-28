@@ -23,16 +23,16 @@ tools:
     line: major
     file: .github/actions/shellcheck/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
+    source: { type: github-release, repo: koalaman/shellcheck, tagPrefix: v }
     verify:
       unverified: koalaman/shellcheck publishes no checksum or signature; the digest is of the archive GitHub serves after the cooldown.
     fields:
       - path: .inputs.sha256.default
-        digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.x86_64.tar.gz" }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.aarch64.tar.gz" }
       - path: .runs.steps[4].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.aarch64.tar.gz" }
 
   actionlint-shellcheck:
     class: third-party
@@ -40,52 +40,52 @@ tools:
     line: major
     file: .github/actions/actionlint/action.yml
     version: .inputs["shellcheck-version"].default
-    source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
+    source: { type: github-release, repo: koalaman/shellcheck, tagPrefix: v }
     verify:
       unverified: koalaman/shellcheck publishes no checksum or signature; the digest is of the archive GitHub serves after the cooldown.
     fields:
       - path: .inputs["shellcheck-sha256"].default
-        digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.x86_64.tar.gz" }
       - path: .runs.steps[4].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.aarch64.tar.gz" }
       - path: .runs.steps[6].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+        digest: { assetFile: "shellcheck-v{version}.linux.aarch64.tar.gz" }
 
   editorconfig-checker:
     class: third-party
     line: major
     file: .github/actions/editorconfig-checker/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: editorconfig-checker/editorconfig-checker, tagPrefix: v}
+    source: { type: github-release, repo: editorconfig-checker/editorconfig-checker, tagPrefix: v }
     verify:
-      checksums: {asset: checksums.txt, algo: sha256}
+      checksums: { asset: checksums.txt, algo: sha256 }
     fields:
       - path: .inputs.sha256.default
-        digest: {asset: editorconfig-checker-linux-amd64.tar.gz}
+        digest: { asset: editorconfig-checker-linux-amd64.tar.gz }
       - path: .inputs.windows-sha256.default
-        digest: {asset: editorconfig-checker-windows-amd64.zip}
+        digest: { asset: editorconfig-checker-windows-amd64.zip }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
+        digest: { asset: editorconfig-checker-linux-arm64.tar.gz }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
+        digest: { asset: editorconfig-checker-linux-arm64.tar.gz }
 
   gitleaks:
     class: third-party
     line: major
     file: .github/actions/gitleaks/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: gitleaks/gitleaks, tagPrefix: v}
+    source: { type: github-release, repo: gitleaks/gitleaks, tagPrefix: v }
     verify:
-      checksums: {asset: 'gitleaks_{version}_checksums.txt', algo: sha256}
+      checksums: { asset: "gitleaks_{version}_checksums.txt", algo: sha256 }
     fields:
       - path: .inputs.sha256.default
-        digest: {asset: 'gitleaks_{version}_linux_x64.tar.gz'}
+        digest: { asset: "gitleaks_{version}_linux_x64.tar.gz" }
       - path: .inputs.windows-sha256.default
-        digest: {asset: 'gitleaks_{version}_windows_x64.zip'}
+        digest: { asset: "gitleaks_{version}_windows_x64.zip" }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {asset: 'gitleaks_{version}_linux_arm64.tar.gz'}
+        digest: { asset: "gitleaks_{version}_linux_arm64.tar.gz" }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {asset: 'gitleaks_{version}_linux_arm64.tar.gz'}
+        digest: { asset: "gitleaks_{version}_linux_arm64.tar.gz" }
 
   install-lychee:
     class: third-party
@@ -93,23 +93,32 @@ tools:
     line: major
     file: .github/actions/install-lychee/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
+    source: { type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v }
     verify:
       note: sha256 from the .sha256 file the release publishes beside the archive
     fields:
       - path: .inputs.sha256.default
-        digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-x86_64-unknown-linux-gnu.tar.gz.sha256'}
+        digest:
+          {
+            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-x86_64-unknown-linux-gnu.tar.gz.sha256",
+          }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256'}
+        digest:
+          {
+            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256",
+          }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256'}
+        digest:
+          {
+            url: "https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256",
+          }
 
   zizmor:
     class: third-party
     line: major
     file: .github/actions/zizmor/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: zizmorcore/zizmor, tagPrefix: v}
+    source: { type: github-release, repo: zizmorcore/zizmor, tagPrefix: v }
     verify:
       attestation:
         repo: zizmorcore/zizmor
@@ -117,83 +126,83 @@ tools:
         assets: [zizmor-x86_64-unknown-linux-gnu.tar.gz, zizmor-aarch64-unknown-linux-gnu.tar.gz]
     fields:
       - path: .inputs.sha256.default
-        digest: {assetFile: zizmor-x86_64-unknown-linux-gnu.tar.gz}
+        digest: { assetFile: zizmor-x86_64-unknown-linux-gnu.tar.gz }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz}
+        digest: { assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz}
+        digest: { assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz }
 
   shfmt:
     class: third-party
     line: minor
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
+    source: { type: github-release, repo: mvdan/sh, tagPrefix: v }
     verify:
       unverified: mvdan/sh publishes no checksum file; the digest is of the binary GitHub serves after the cooldown.
     fields:
       - path: .inputs.sha256.default
-        digest: {assetFile: 'shfmt_v{version}_linux_amd64'}
+        digest: { assetFile: "shfmt_v{version}_linux_amd64" }
       - path: .inputs.windows-sha256.default
-        digest: {assetFile: 'shfmt_v{version}_windows_amd64.exe'}
+        digest: { assetFile: "shfmt_v{version}_windows_amd64.exe" }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {assetFile: 'shfmt_v{version}_linux_arm64'}
+        digest: { assetFile: "shfmt_v{version}_linux_arm64" }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {assetFile: 'shfmt_v{version}_linux_arm64'}
+        digest: { assetFile: "shfmt_v{version}_linux_arm64" }
 
   typos:
     class: third-party
     line: major
     file: .github/actions/typos/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: crate-ci/typos, tagPrefix: v}
+    source: { type: github-release, repo: crate-ci/typos, tagPrefix: v }
     verify:
       unverified: crate-ci/typos publishes no checksum file; the digest is of the archive GitHub serves after the cooldown.
     fields:
       - path: .inputs.sha256.default
-        digest: {assetFile: 'typos-v{version}-x86_64-unknown-linux-musl.tar.gz'}
+        digest: { assetFile: "typos-v{version}-x86_64-unknown-linux-musl.tar.gz" }
       - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {assetFile: 'typos-v{version}-aarch64-unknown-linux-musl.tar.gz'}
+        digest: { assetFile: "typos-v{version}-aarch64-unknown-linux-musl.tar.gz" }
       - path: .runs.steps[2].env.SHA256_ARM64
-        digest: {assetFile: 'typos-v{version}-aarch64-unknown-linux-musl.tar.gz'}
+        digest: { assetFile: "typos-v{version}-aarch64-unknown-linux-musl.tar.gz" }
 
   golangci-lint:
     class: third-party
     line: major
     file: .github/actions/install-golangci-lint/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
+    source: { type: github-release, repo: golangci/golangci-lint, tagPrefix: v }
     verify:
-      checksums: {asset: 'golangci-lint-{version}-checksums.txt', algo: sha256}
+      checksums: { asset: "golangci-lint-{version}-checksums.txt", algo: sha256 }
     fields:
       - path: .inputs.sha256.default
-        digest: {asset: 'golangci-lint-{version}-linux-amd64.tar.gz'}
+        digest: { asset: "golangci-lint-{version}-linux-amd64.tar.gz" }
       - path: .inputs["sha256-arm64"].default
-        digest: {asset: 'golangci-lint-{version}-linux-arm64.tar.gz'}
+        digest: { asset: "golangci-lint-{version}-linux-arm64.tar.gz" }
 
   stylua:
     class: third-party
     line: any-minor
     file: .github/actions/check-lua/action.yml
     version: .runs.steps[0].env.STYLUA_VERSION
-    source: {type: github-release, repo: JohnnyMorganz/StyLua, tagPrefix: v}
+    source: { type: github-release, repo: JohnnyMorganz/StyLua, tagPrefix: v }
     verify:
       unverified: JohnnyMorganz/StyLua publishes no checksum file or build provenance; the digest is of the archive GitHub serves after the cooldown.
     fields:
       - path: .runs.steps[0].env.STYLUA_SHA256
-        digest: {assetFile: stylua-linux-x86_64.zip}
+        digest: { assetFile: stylua-linux-x86_64.zip }
 
   selene:
     class: third-party
     line: any-minor
     file: .github/actions/check-lua/action.yml
     version: .runs.steps[0].env.SELENE_VERSION
-    source: {type: github-release, repo: Kampfkarren/selene}
+    source: { type: github-release, repo: Kampfkarren/selene }
     verify:
       unverified: Kampfkarren/selene publishes no checksum file or build provenance; the digest is of the archive GitHub serves after the cooldown.
     fields:
       - path: .runs.steps[0].env.SELENE_SHA256
-        digest: {assetFile: 'selene-light-{version}-linux.zip'}
+        digest: { assetFile: "selene-light-{version}-linux.zip" }
 
   gh-actions-lock:
     class: third-party
@@ -201,7 +210,7 @@ tools:
     line: major
     file: .github/actions/repin-actions-lock/action.yml
     version: .runs.steps[0].env.RELOCK_VERSION
-    source: {type: github-release, repo: github/gh-actions-lock, tagPrefix: v}
+    source: { type: github-release, repo: github/gh-actions-lock, tagPrefix: v }
     verify:
       attestation:
         repo: github/gh-actions-lock
@@ -209,23 +218,23 @@ tools:
         assets: [linux-amd64, linux-arm64]
     fields:
       - path: .runs.steps[0].env.RELOCK_SHA256
-        digest: {assetFile: linux-amd64}
+        digest: { assetFile: linux-amd64 }
       - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
-        digest: {assetFile: linux-arm64}
+        digest: { assetFile: linux-arm64 }
 
   yq:
     class: third-party
     line: major
     file: .github/actions/bump-versions/install-tools.sh
-    version: {regex: '^yq_version=v([0-9.]+)$'}
-    source: {type: github-release, repo: mikefarah/yq, tagPrefix: v}
+    version: { regex: "^yq_version=v([0-9.]+)$" }
+    source: { type: github-release, repo: mikefarah/yq, tagPrefix: v }
     verify:
       unverified: mikefarah/yq's checksums file lists every algorithm in columns the engine does not parse; the digest is of the binary GitHub serves after the cooldown.
     fields:
-      - path: {regex: '^yq_sha256=([0-9a-f]{64})$'}
-        digest: {assetFile: yq_linux_amd64}
-      - path: {regex: '^yq_sha256_arm64=([0-9a-f]{64})$'}
-        digest: {assetFile: yq_linux_arm64}
+      - path: { regex: "^yq_sha256=([0-9a-f]{64})$" }
+        digest: { assetFile: yq_linux_amd64 }
+      - path: { regex: "^yq_sha256_arm64=([0-9a-f]{64})$" }
+        digest: { assetFile: yq_linux_arm64 }
 
   biome:
     class: third-party
@@ -233,35 +242,35 @@ tools:
     line: major
     file: .github/actions/biome/action.yml
     version: .inputs["fallback-version"].default
-    source: {type: npm, package: '@biomejs/biome'}
+    source: { type: npm, package: "@biomejs/biome" }
 
   pyright:
     class: third-party
     line: major
     file: .github/actions/pyright/action.yml
     version: .inputs.version.default
-    source: {type: pypi, package: pyright}
+    source: { type: pypi, package: pyright }
 
   check-jsonschema:
     class: third-party
     line: major
     file: .github/actions/check-jsonschema/action.yml
     version: .inputs.version.default
-    source: {type: pypi, package: check-jsonschema}
+    source: { type: pypi, package: check-jsonschema }
 
   ruff:
     class: third-party
     line: any-minor
     file: .github/actions/ruff/action.yml
     version: .inputs.version.default
-    source: {type: pypi, package: ruff}
+    source: { type: pypi, package: ruff }
 
   psscriptanalyzer:
     class: third-party
     line: major
     file: .github/actions/psscriptanalyzer/action.yml
     version: .inputs["analyzer-version"].default
-    source: {type: psgallery, package: PSScriptAnalyzer}
+    source: { type: psgallery, package: PSScriptAnalyzer }
 
   python-bump-versions:
     class: third-party
@@ -269,7 +278,7 @@ tools:
     line: minor
     file: .github/actions/bump-versions/action.yml
     version: .inputs["python-version"].default
-    source: {type: python-org}
+    source: { type: python-org }
 
   python-check-comment-lint:
     class: third-party
@@ -277,7 +286,7 @@ tools:
     line: minor
     file: .github/actions/check-comment-lint/action.yml
     version: .inputs["python-version"].default
-    source: {type: python-org}
+    source: { type: python-org }
 
   python-check-jsonschema:
     class: third-party
@@ -285,7 +294,7 @@ tools:
     line: minor
     file: .github/actions/check-jsonschema/action.yml
     version: .inputs["python-version"].default
-    source: {type: python-org}
+    source: { type: python-org }
 
   python-pyright:
     class: third-party
@@ -293,7 +302,7 @@ tools:
     line: minor
     file: .github/actions/pyright/action.yml
     version: .inputs["python-version"].default
-    source: {type: python-org}
+    source: { type: python-org }
 
   python-ruff:
     class: third-party
@@ -301,21 +310,27 @@ tools:
     line: minor
     file: .github/actions/ruff/action.yml
     version: .inputs["python-version"].default
-    source: {type: python-org}
+    source: { type: python-org }
 
   uv:
     class: third-party
     line: minor
     file: .github/actions/setup-uv/action.yml
-    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
-    source: {type: github-release, repo: astral-sh/uv}
+    version: { regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$' }
+    source: { type: github-release, repo: astral-sh/uv }
     verify:
-      checksums: {asset: sha256.sum, algo: sha256}
+      checksums: { asset: sha256.sum, algo: sha256 }
     fields:
-      - path: {regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''([0-9a-f]{64})'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''[0-9a-f]{64}'' \|\| ''''\) \}\}$'}
-        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
-      - path: {regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''[0-9a-f]{64}'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''([0-9a-f]{64})'' \|\| ''''\) \}\}$'}
-        digest: {asset: uv-aarch64-unknown-linux-gnu.tar.gz}
+      - path:
+          {
+            regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''([0-9a-f]{64})'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''[0-9a-f]{64}'' \|\| ''''\) \}\}$',
+          }
+        digest: { asset: uv-x86_64-unknown-linux-gnu.tar.gz }
+      - path:
+          {
+            regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''[0-9a-f]{64}'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''([0-9a-f]{64})'' \|\| ''''\) \}\}$',
+          }
+        digest: { asset: uv-aarch64-unknown-linux-gnu.tar.gz }
 
   gh-pr-artifact:
     class: third-party
@@ -323,22 +338,22 @@ tools:
     line: minor
     file: .github/actions/install-gh-extension/action.yml
     version: .inputs.version.default
-    source: {type: github-release, repo: github/gh-pr-artifact, tagPrefix: v}
+    source: { type: github-release, repo: github/gh-pr-artifact, tagPrefix: v }
     verify:
       unverified: Upstream release workflow uses cli/gh-extension-precompile with contents:write only and publishes no attestations or checksums.
     fields:
       - path: .inputs.sha256.default
-        digest: {assetFile: linux-amd64}
+        digest: { assetFile: linux-amd64 }
       - path: .runs.steps[0].env.EXT_SHA256_ARM64
-        digest: {assetFile: linux-arm64}
+        digest: { assetFile: linux-arm64 }
 
   ast-grep-static-analysis:
     class: third-party
     trustTier: ecosystem
     line: major
     file: .github/actions/check-static-analysis/tools/ast-grep.mjs
-    version: {regex: '^const PINNED_AST_GREP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: npm, package: '@ast-grep/cli'}
+    version: { regex: '^const PINNED_AST_GREP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: npm, package: "@ast-grep/cli" }
 
   biome-static-analysis:
     class: third-party
@@ -346,63 +361,63 @@ tools:
     group: biome
     line: major
     file: .github/actions/check-static-analysis/tools/biome.mjs
-    version: {regex: '^const PINNED_BIOME_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: npm, package: '@biomejs/biome'}
+    version: { regex: '^const PINNED_BIOME_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: npm, package: "@biomejs/biome" }
 
   knip-static-analysis:
     class: third-party
     trustTier: ecosystem
     line: major
     file: .github/actions/check-static-analysis/tools/knip.mjs
-    version: {regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: npm, package: knip}
+    version: { regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: npm, package: knip }
 
   gdtoolkit-static-analysis:
     class: third-party
     trustTier: community
     line: major
     file: .github/actions/check-static-analysis/tools/gdscript.mjs
-    version: {regex: '^const PINNED_GDTOOLKIT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: gdtoolkit}
+    version: { regex: '^const PINNED_GDTOOLKIT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: pypi, package: gdtoolkit }
 
   tombi-static-analysis:
     class: third-party
     trustTier: community
     line: major
     file: .github/actions/check-static-analysis/tools/tombi.mjs
-    version: {regex: '^const PINNED_TOMBI_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: tombi}
+    version: { regex: '^const PINNED_TOMBI_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: pypi, package: tombi }
 
   ty-static-analysis:
     class: third-party
     trustTier: ecosystem
     line: major
     file: .github/actions/check-static-analysis/tools/ty.mjs
-    version: {regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: ty}
+    version: { regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: pypi, package: ty }
 
   yamllint-static-analysis:
     class: third-party
     trustTier: community
     line: major
     file: .github/actions/check-static-analysis/tools/yamllint.mjs
-    version: {regex: '^const PINNED_YAMLLINT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: yamllint}
+    version: { regex: '^const PINNED_YAMLLINT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: pypi, package: yamllint }
 
   hadolint-static-analysis:
     class: third-party
     trustTier: ecosystem
     line: major
     file: .github/actions/check-static-analysis/install-hadolint.sh
-    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
-    source: {type: github-release, repo: hadolint/hadolint, tagPrefix: v}
+    version: { regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: github-release, repo: hadolint/hadolint, tagPrefix: v }
     verify:
-      checksums: {asset: checksums.sha256, algo: sha256}
+      checksums: { asset: checksums.sha256, algo: sha256 }
     fields:
-      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
-        digest: {asset: hadolint-linux-x86_64}
-      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
-        digest: {asset: hadolint-linux-arm64}
+      - path: { regex: '^sha256="([0-9a-f]{64})"$' }
+        digest: { asset: hadolint-linux-x86_64 }
+      - path: { regex: '^sha256_arm64="([0-9a-f]{64})"$' }
+        digest: { asset: hadolint-linux-arm64 }
 
   osv-scanner-pin:
     class: third-party
@@ -411,21 +426,21 @@ tools:
     line: major
     file: .github/osv-scanner-pin.json
     version: .version
-    source: {type: github-release, repo: google/osv-scanner, tagPrefix: v}
+    source: { type: github-release, repo: google/osv-scanner, tagPrefix: v }
     verify:
-      checksums: {asset: osv-scanner_SHA256SUMS, algo: sha256}
+      checksums: { asset: osv-scanner_SHA256SUMS, algo: sha256 }
     fields:
       - path: .releaseUrl
-        template: 'https://github.com/google/osv-scanner/releases/tag/v{version}'
+        template: "https://github.com/google/osv-scanner/releases/tag/v{version}"
       - path: .provenance.sourceTag
-        template: 'v{version}'
+        template: "v{version}"
       - path: .binary.sha256
-        digest: {asset: osv-scanner_linux_amd64}
+        digest: { asset: osv-scanner_linux_amd64 }
       - path: .binaryArm64.sha256
-        digest: {asset: osv-scanner_linux_arm64}
+        digest: { asset: osv-scanner_linux_arm64 }
       - path: .provenance.sha256
         # spellchecker:ignore-next-line
-        digest: {assetFile: multiple.intoto.jsonl}
+        digest: { assetFile: multiple.intoto.jsonl }
 
   osv-scanner-workflow:
     class: third-party
@@ -434,15 +449,15 @@ tools:
     line: major
     file: .github/workflows/pr-scan-dependencies.yml
     version: .jobs.scan.env.OSV_VERSION
-    source: {type: github-release, repo: google/osv-scanner, tagPrefix: v}
+    source: { type: github-release, repo: google/osv-scanner, tagPrefix: v }
     verify:
-      checksums: {asset: osv-scanner_SHA256SUMS, algo: sha256}
+      checksums: { asset: osv-scanner_SHA256SUMS, algo: sha256 }
     fields:
       - path: .jobs.scan.env.OSV_SHA256
-        digest: {asset: osv-scanner_linux_amd64}
+        digest: { asset: osv-scanner_linux_amd64 }
       - path: .jobs.scan.env.OSV_PROVENANCE_SHA256
         # spellchecker:ignore-next-line
-        digest: {assetFile: multiple.intoto.jsonl}
+        digest: { assetFile: multiple.intoto.jsonl }
 
   python-check-static-analysis:
     class: third-party
@@ -450,8 +465,8 @@ tools:
     group: python
     line: minor
     file: .github/actions/check-static-analysis/action.yml
-    version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
-    source: {type: python-org}
+    version: { regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    source: { type: python-org }
 
   python-install-agent-packages:
     class: third-party
@@ -459,30 +474,30 @@ tools:
     group: python
     line: minor
     file: .github/actions/install-agent-packages/action.yml
-    version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
-    source: {type: python-org}
+    version: { regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    source: { type: python-org }
 
   go-install-agent-packages:
     class: third-party
     trustTier: platform
     line: minor
     file: .github/actions/install-agent-packages/action.yml
-    version: {regex: "^ {8}go-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
-    source: {type: go-dev}
+    version: { regex: "^ {8}go-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    source: { type: go-dev }
 
   pwsh-stage-runtimes:
     class: third-party
     line: minor
     file: .github/actions/setup-agent-runner/stage-runtimes.sh
-    version: {regex: '^pwsh_version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
-    source: {type: github-release, repo: PowerShell/PowerShell, tagPrefix: v}
+    version: { regex: '^pwsh_version="([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: github-release, repo: PowerShell/PowerShell, tagPrefix: v }
     verify:
-      checksums: {asset: hashes.sha256, algo: sha256}
+      checksums: { asset: hashes.sha256, algo: sha256 }
     fields:
-      - path: {regex: '^pwsh_sha256_x64="([0-9a-f]{64})"$'}
-        digest: {asset: 'powershell-{version}-linux-x64.tar.gz'}
-      - path: {regex: '^pwsh_sha256_arm64="([0-9a-f]{64})"$'}
-        digest: {asset: 'powershell-{version}-linux-arm64.tar.gz'}
+      - path: { regex: '^pwsh_sha256_x64="([0-9a-f]{64})"$' }
+        digest: { asset: "powershell-{version}-linux-x64.tar.gz" }
+      - path: { regex: '^pwsh_sha256_arm64="([0-9a-f]{64})"$' }
+        digest: { asset: "powershell-{version}-linux-arm64.tar.gz" }
 
   python-test-contracts:
     class: third-party
@@ -490,5 +505,5 @@ tools:
     group: python
     line: minor
     file: .github/workflows/_pr-test-contracts.yml
-    version: {regex: "^ {14}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
-    source: {type: python-org}
+    version: { regex: "^ {14}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    source: { type: python-org }

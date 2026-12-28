@@ -11,7 +11,7 @@ inputs:
       replaces the bundled one. Empty uses the policy bundled with this action.
       Its rules see only comment lines that hold TODO, FIXME, HACK, XXX,
       cc-issue or an issue-style number such as #12, GH-12 or fixes 12.
-    default: ''
+    default: ""
   extensions:
     description: >-
       Pathspec allowlist of code files to scan, space-separated globs.
@@ -22,7 +22,7 @@ inputs:
     description: >-
       Additional git pathspec exclusions, space-separated (e.g.
       ':(exclude)docs/**'). Appended to the scan. Default none.
-    default: ''
+    default: ""
 
 outputs:
   judged:

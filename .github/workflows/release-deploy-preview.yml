@@ -14,7 +14,7 @@ on:
       project-name:
         description: Optional target preview project name (defaults by repository visibility when empty).
         type: string
-        default: ''
+        default: ""
       build-dir:
         description: Relative subdirectory containing built static/prototype assets when deploying from checkout (ignored when `options-json.artifact-name` is set, which deploys the extracted artifact root).
         type: string
@@ -22,15 +22,15 @@ on:
       target-number:
         description: Optional Issue or pull request number that receives the preview as a native artifact.
         type: string
-        default: ''
+        default: ""
       commit-sha:
         description: Optional 40-hex commit to deploy (defaults to `github.sha`). PR cards show this commit and attach to the target PR head.
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object (`preview-alias` DNS label override, `artifact-name` prebuilt static-site artifact deployed directly from its extracted root, `target-kind` `pr` or `issue` when the lookup from `target-number` should be skipped).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       PREVIEW_DEPLOY_TOKEN:
         description: Optional preview provider API token. When absent, deploys skip cleanly (`skipped-unconfigured`).

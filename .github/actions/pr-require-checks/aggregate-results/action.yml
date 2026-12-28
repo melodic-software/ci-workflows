@@ -20,22 +20,22 @@ inputs:
     description: >-
       `true` when the pull request is a draft and the caller refuses drafts.
       The failure then says to mark it ready. It never changes the result.
-    default: 'false'
+    default: "false"
   contract-only:
     description: >-
       Deprecated no-op compatibility input retained while callers migrate to
       standalone `pr-check-contract.yml`.
-    default: 'false'
+    default: "false"
   token:
     description: >-
       Deprecated no-op compatibility input retained while callers drop excess
       `ci-status` write permissions.
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object consolidating policy overrides (`treat-skipped-as`
       and deprecated compatibility keys).
-    default: '{}'
+    default: "{}"
 
 runs:
   using: composite

@@ -8,15 +8,15 @@ inputs:
   working-directory:
     description: Working directory containing the .NET solution or project.
     required: false
-    default: '.'
+    default: "."
   project:
     description: Optional target project path passed to `dotnet stryker --project`.
     required: false
-    default: ''
+    default: ""
   solution:
     description: Optional solution path passed to `dotnet stryker --solution`.
     required: false
-    default: ''
+    default: ""
   since-target:
     description: Git ref for diff-scoped mutation testing (`--since:<ref>`).
     required: false
@@ -24,7 +24,7 @@ inputs:
   fail-on-threshold:
     description: When `true`, fail the step if Stryker exits non-zero.
     required: false
-    default: 'false'
+    default: "false"
   stryker-version:
     description: Exact pinned `dotnet-stryker` tool version to install.
     required: false

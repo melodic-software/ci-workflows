@@ -12,17 +12,17 @@ on:
         description: Target repository identity OWNER/REPO.
         required: false
         type: string
-        default: ''
+        default: ""
       base-ref:
         description: Git ref to diff against for changed files.
         required: false
         type: string
-        default: ''
+        default: ""
       head-ref:
         description: Git ref of the PR head.
         required: false
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 

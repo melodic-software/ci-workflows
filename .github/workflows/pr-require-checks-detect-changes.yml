@@ -7,12 +7,12 @@ on:
         description: Newline-separated filter groups mapping names to path patterns.
         required: false
         type: string
-        default: ''
+        default: ""
       defaults:
         description: Optional built-in filter set name (`run-checks` or empty).
         required: false
         type: string
-        default: ''
+        default: ""
     outputs:
       results:
         description: JSON object mapping each filter-group name to `"true"` or `"false"`.

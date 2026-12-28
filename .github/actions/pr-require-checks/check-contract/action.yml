@@ -36,7 +36,7 @@ inputs:
       (e.g. `dependabot[bot]`). Matched by exact equality against the PR author
       login — never a `*[bot]` pattern, so an unknown future bot is not silently
       skipped. Fail-closed: the default empty string exempts no one.
-    default: ''
+    default: ""
   enforce-hold-label:
     description: >-
       `true` to fail the step while the pull request carries `hold-label`, read
@@ -50,14 +50,14 @@ inputs:
       a transient failure. A direct caller has to turn it on; `check-pr-contract`
       turns it on unless `checks.prContract.enforceHoldLabel` in the base
       branch's `automation.json`, or its own input, is `false`.
-    default: 'false'
+    default: "false"
   allow-forks:
     description: >-
       `true` to allow cross-repo fork pull requests. Fail-closed: `'false'`
       (default) rejects `pull_request` events whose head repository differs
       from the base repository (`head.repo.id` or `head.repo.full_name`) or has
       a missing/deleted `head.repo`. Ignored on `merge_group` events.
-    default: 'false'
+    default: "false"
   options-json:
     description: >-
       Optional JSON object of policy overrides: `title-mode` (`enforce`, the
@@ -73,7 +73,7 @@ inputs:
       `automation.json` on the base branch, else `pr_title_pattern` or
       `subject_pattern` in `docs/conventions/source-control.yaml`, then the
       commit convention of `melodic-software/standards`.
-    default: '{}'
+    default: "{}"
 
 outputs:
   title:
@@ -82,7 +82,7 @@ outputs:
       in this event).
     value: ${{ steps.contract.outputs.title }}
   do-not-merge:
-    description: '`pass`, `fail`, or `skipped` (no pull request in this event).'
+    description: "`pass`, `fail`, or `skipped` (no pull request in this event)."
     value: ${{ steps.contract.outputs.do-not-merge }}
   linkage:
     description: >-

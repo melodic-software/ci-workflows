@@ -6,11 +6,11 @@ on:
       issue-number:
         description: Positive integer issue number to triage.
         type: string
-        default: ''
+        default: ""
       work-item-id:
         description: Optional opaque work item identifier.
         type: string
-        default: ''
+        default: ""
       role:
         description: Funding role (`issue-lane`).
         type: string
@@ -18,7 +18,7 @@ on:
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `skip-handoff-artifact`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -34,13 +34,13 @@ on:
         required: false
     outputs:
       triage-applied:
-        description: '`true` when normalized labels or triage summary were applied.'
+        description: "`true` when normalized labels or triage summary were applied."
         value: ${{ jobs.apply-triage.outputs.triage-applied }}
       needs-human:
-        description: '`true` when triage escalated the item for human input.'
+        description: "`true` when triage escalated the item for human input."
         value: ${{ jobs.apply-triage.outputs.needs-human }}
       work-admission-admitted:
-        description: '`true` when the item is eligible for implementation admission.'
+        description: "`true` when the item is eligible for implementation admission."
         value: ${{ jobs.apply-triage.outputs.work-admission-admitted }}
       issue-number:
         description: Resolved positive integer issue number or work item identifier.
@@ -49,13 +49,13 @@ on:
         description: Matched investigation command label (`needs-exploration`, `needs-research`, `all`, or empty).
         value: ${{ jobs.apply-triage.outputs.investigation-command }}
       investigation-chain-allowed:
-        description: '`true` when trusted-actor policy approves emitting the investigation handoff.'
+        description: "`true` when trusted-actor policy approves emitting the investigation handoff."
         value: ${{ jobs.apply-triage.outputs.investigation-chain-allowed }}
       should-invoke-investigation:
-        description: '`true` when direct downstream investigation (`explore` or `research`) should run.'
+        description: "`true` when direct downstream investigation (`explore` or `research`) should run."
         value: ${{ jobs.apply-triage.outputs.should-invoke-investigation }}
       already-triaged:
-        description: '`true` when triage skipped due to matching trusted triage comment.'
+        description: "`true` when triage skipped due to matching trusted triage comment."
         value: ${{ jobs.resolve-config.outputs.already-triaged }}
       traceparent:
         description: Propagated W3C `traceparent`.
@@ -64,7 +64,7 @@ on:
 permissions: {}
 
 env:
-  ALLOWED_LABELS: 'needs-exploration,needs-research,duplicate'
+  ALLOWED_LABELS: "needs-exploration,needs-research,duplicate"
 
 concurrency:
   group: work-triage-${{ inputs.issue-number || inputs.work-item-id }}
@@ -127,7 +127,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -157,7 +157,7 @@ jobs:
           command: derive-trace-context
           stage: work-triage
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(inputs.issue-number || inputs.work-item-id)) }}
 
       - name: Download standards
@@ -193,7 +193,7 @@ jobs:
         with:
           command: evaluate-work-triage-dedup
           payload-file: ${{ runner.temp }}/triage-dedup-input.json
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Deterministic work triage preclassification
         id: preclassify
@@ -202,7 +202,7 @@ jobs:
         with:
           command: preclassify-work-triage
           payload-file: ${{ runner.temp }}/triage-preclassify-input.json
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Evaluate work triage scope and admission
         id: admission
@@ -211,7 +211,7 @@ jobs:
         with:
           command: evaluate-work-triage-admission
           payload-file: ${{ runner.temp }}/triage-admission-input.json
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Plan triage jobs
         id: plan
@@ -284,7 +284,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Mint OIDC triage write token
         id: mint
@@ -295,7 +295,7 @@ jobs:
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: triage-work-item
           activity: triage-work-item
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Download triage structured output
         if: ${{ needs.triage-work-item.outputs.structured-output-artifact != '' }}
@@ -341,7 +341,7 @@ jobs:
         with:
           command: render-triage-comment
           payload-file: ${{ runner.temp }}/triage-comment-payload.json
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Post or update sticky triage comment
         if: ${{ steps.apply.outputs.should-comment == 'true' }}
@@ -362,7 +362,7 @@ jobs:
           command: build-triage-investigation-handoff
           payload-file: ${{ runner.temp }}/triage-handoff-input.json
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Upload triage investigation handoff artifact
         if: ${{ steps.handoff.outputs.handoff-artifact-name != '' }}

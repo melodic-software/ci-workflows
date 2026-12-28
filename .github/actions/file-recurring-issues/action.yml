@@ -9,7 +9,7 @@ inputs:
   call-budget:
     description: Maximum GitHub REST calls permitted per run.
     required: false
-    default: '50'
+    default: "50"
   repository:
     description: Target repository in owner/name form.
     required: false
@@ -20,7 +20,7 @@ inputs:
       schedule row nor the schedule root sets `outputMode`. Empty defaults to
       `issue`.
     required: false
-    default: ''
+    default: ""
   token:
     description: GitHub token with issues:write permission.
     required: false

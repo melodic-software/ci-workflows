@@ -7,15 +7,15 @@ on:
         description: Positive integer pull request number (optional when `resolve-trigger` resolves it from the event).
         type: string
         required: false
-        default: ''
+        default: ""
       inputs-json:
         description: Serialized caller `inputs` JSON for option precedence resolution.
         type: string
-        default: '{}'
+        default: "{}"
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides.
         type: string
-        default: ''
+        default: ""
     secrets:
       AGENT_CREDENTIAL: {}
       CLAUDE_CODE_OAUTH_TOKEN: {}
@@ -281,7 +281,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Resolve workflow options
         id: opts
         uses: $/.github/actions/resolve-workflow-options
@@ -296,7 +296,7 @@ jobs:
         with:
           event-name: ${{ github.event_name }}
           verify-proceed: ${{ steps.opts.outputs.verify-proceed }}
-          allow-workflow-run: 'false'
+          allow-workflow-run: "false"
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ steps.opts.outputs.head-sha }}
       - name: Check out trusted base branch
@@ -319,7 +319,7 @@ jobs:
         with:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: '{"payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
       - name: Check configured switches and credentials
         id: cred
@@ -379,7 +379,7 @@ jobs:
         with:
           command: triage-bot-threads
           payload-file: ${{ runner.temp }}/pr-threads-input.json
-          write-summary: 'false'
+          write-summary: "false"
       - name: Select diff paths needing patch content
         id: select-paths
         if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}
@@ -388,7 +388,7 @@ jobs:
           command: select-diff-paths
           config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/select-paths-payload.json
-          write-summary: 'false'
+          write-summary: "false"
       - name: Extract diff patches for selected paths
         if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}
         shell: bash
@@ -489,4 +489,4 @@ jobs:
           command: plan-stage-dag
           config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/stage-dag-payload.json
-          write-summary: 'false'
+          write-summary: "false"

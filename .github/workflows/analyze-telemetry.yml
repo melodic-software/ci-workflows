@@ -6,19 +6,19 @@ on:
       lookback-days:
         description: Positive integer lookback window in days (`1` to `90`).
         type: string
-        default: '14'
+        default: "14"
       broker-url:
         description: Lanes token broker `/token` HTTPS URL recommended on private repositories for merged PR delivery reads (optional for workflow-run telemetry only).
         type: string
-        default: ''
+        default: ""
       broker-audience:
         description: Lanes token broker OIDC audience recommended on private repositories for merged PR delivery reads (optional for workflow-run telemetry only).
         type: string
-        default: ''
+        default: ""
       traceparent:
         description: Optional incoming W3C `traceparent`.
         type: string
-        default: ''
+        default: ""
       config-path:
         description: Repository-relative path to `automation.json`.
         type: string
@@ -26,7 +26,7 @@ on:
       verify-proceed:
         description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `schedule` always runs, and any other event stops."
         type: string
-        default: 'false'
+        default: "false"
     outputs:
       summary-artifact:
         description: Name of the uploaded `telemetry-summary.v1.json` artifact with 30-day retention.
@@ -70,7 +70,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve telemetry analysis configuration
         id: config
@@ -87,7 +87,7 @@ jobs:
           command: derive-trace-context
           stage: telemetry-analysis
           traceparent: ${{ inputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
       - name: Mint OIDC telemetry read token
@@ -99,7 +99,7 @@ jobs:
           broker-audience: ${{ inputs.broker-audience }}
           lane: analyze-telemetry
           activity: analyze-telemetry
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Collect workflow run and merged PR metrics
         id: collect

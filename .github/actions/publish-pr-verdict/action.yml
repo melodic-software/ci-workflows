@@ -15,15 +15,15 @@ inputs:
   mint-skip-status:
     description: Optional clean skip status returned by `request-lane-token` (e.g. `skipped-kill-switch` or `skipped-pr-closed`).
     required: false
-    default: ''
+    default: ""
   traceparent:
     description: Optional W3C `traceparent` propagated from context resolution.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: JSON object carrying resolved PR context and review stage outcomes.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   code-review-verdict:
@@ -55,7 +55,7 @@ runs:
       if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Resolve verdict options
       id: opts
@@ -160,7 +160,7 @@ runs:
       with:
         command: await-codex-fallback
         payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Reduce SHA-bound pipeline verdicts and render comment
       id: reduce
@@ -172,7 +172,7 @@ runs:
       with:
         command: reduce-pr-verdicts
         payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Publish PR verdict comment and auto-resolve bot threads
       id: publish
@@ -196,8 +196,8 @@ runs:
         COMMENTS_FILE: ${{ runner.temp }}/pr-issue-comments.json
         COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
         SUMMARY_PAYLOAD: ${{ runner.temp }}/pr-review-summary-payload.json
-        WRITE_STEP_SUMMARY: 'true'
-        VERDICT_ENV_OUTPUT: 'true'
+        WRITE_STEP_SUMMARY: "true"
+        VERDICT_ENV_OUTPUT: "true"
       with:
         github-token: ${{ inputs.github-token }}
         script: pr-review:publish-verdict

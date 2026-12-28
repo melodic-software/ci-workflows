@@ -8,6 +8,6 @@ code-fix-cmd: null
 requires:
   check-cmd:
     - name: the tools that read the file patterns
-      probe: 'command -v jq && yq --version | grep -qF mikefarah'
+      probe: "command -v jq && yq --version | grep -qF mikefarah"
       hint: "install jq and the mikefarah yq"
 notes: "The checks that only this repository runs, over every tracked file. A match by this record does not mean that a linter for the language read the file: outside .github, a JSON, TOML or extensionless file has none. For a comment marker, do the work that it defers or file an issue for it, then delete the marker or issue number. Not a fix: leaving the file out of the check."

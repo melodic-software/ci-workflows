@@ -33,7 +33,7 @@ inputs:
       `poll-interval-seconds`, `wait-budget-seconds`,
       `fallback-poll-interval-seconds`, `event-listen-slice-seconds`).
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   verdict:
@@ -52,7 +52,7 @@ runs:
     - name: Set up Node
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Verify review verdict
       id: verify

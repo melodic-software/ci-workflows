@@ -9,7 +9,7 @@ on:
         type: string
       working-directory:
         description: Repository-relative Go module directory.
-        default: '.'
+        default: "."
         type: string
       go-version-file:
         description: Repository-relative file owning the exact Go patch version.
@@ -126,7 +126,7 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         env:
           CC: gcc
-          CGO_ENABLED: '1'
+          CGO_ENABLED: "1"
 
   govulncheck:
     name: Govulncheck

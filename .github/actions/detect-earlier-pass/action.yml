@@ -29,11 +29,11 @@ inputs:
       only runs in the queue, but no other job that the queue would still run.
       A matrix job goes by its name without the part in parentheses.
     required: false
-    default: ''
+    default: ""
   max-age-minutes:
     description: Oldest earlier run that still counts, measured from its start.
     required: false
-    default: '60'
+    default: "60"
   live-repositories:
     description: >-
       Repositories whose `main` branch the checks read while they run, one per

@@ -18,7 +18,7 @@ on:
       targets:
         description: Comma-separated exact target allowlist; empty selects all manifest targets.
         type: string
-        default: ''
+        default: ""
       refs:
         description: >-
           Optional comma- or newline-separated issue references (for example
@@ -28,7 +28,7 @@ on:
           change. Multi-target syncs require `owner/repo#N`. Empty emits
           `No related issue: ...`.
         type: string
-        default: ''
+        default: ""
       environment:
         description: >-
           Caller-repository environment that holds the App secrets under the
@@ -309,7 +309,7 @@ jobs:
         with:
           token: ${{ steps.token.outputs.token }}
           head-sha: ${{ steps.cpr.outputs.pull-request-head-sha }}
-          head-retry-seconds: '5'
+          head-retry-seconds: "5"
           operation: ${{ steps.cpr.outputs.pull-request-operation }}
           owner: ${{ matrix.repo_owner }}
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}

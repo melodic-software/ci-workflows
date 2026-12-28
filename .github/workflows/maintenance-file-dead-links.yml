@@ -24,7 +24,7 @@ on:
         description: Optional documentation URL cited in the rollup issue body.
         type: string
         required: false
-        default: ''
+        default: ""
 
 permissions: {}
 

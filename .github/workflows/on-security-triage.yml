@@ -2,7 +2,7 @@ name: On Security Triage
 
 on:
   schedule:
-    - cron: '23 10 * * *'
+    - cron: "23 10 * * *"
   workflow_dispatch:
     inputs:
       repo:
@@ -102,4 +102,4 @@ jobs:
         with:
           phase: apply
           token: ${{ steps.writer.outputs.token }}
-          dry-run: 'false'
+          dry-run: "false"

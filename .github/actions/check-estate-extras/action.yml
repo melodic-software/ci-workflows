@@ -31,7 +31,7 @@ inputs:
       Comma- or whitespace-separated checks whose findings are warnings in
       `enforcing` mode too.
     required: false
-    default: ''
+    default: ""
   sqruff-version:
     description: Exact quarylabs/sqruff release version to install for `sql` checks.
     required: false

@@ -33,23 +33,23 @@ inputs:
   verify-proceed:
     description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
     required: false
-    default: ''
+    default: ""
   dependabot-review-enabled:
     description: Only `true` lets `workflow_run` start the review of a Dependabot update.
     required: false
-    default: ''
+    default: ""
   pr-number:
     description: Pull request number passed on `workflow_dispatch`.
     required: false
-    default: ''
+    default: ""
   head-sha:
     description: Optional 40-hex commit SHA passed on `workflow_dispatch`.
     required: false
-    default: ''
+    default: ""
   allow-workflow-run:
     description: "Set to `false` when the calling job does not hold `actions:read` so `workflow_run` fails closed instead of hitting HTTP 403. Callers that also subscribe to `workflow_run: [completed]` for `PR Require Checks` may pass `REQUIRE_CHECKS_FOR_READY=true` in step env so `ready_for_review` waits for passing checks and skips already-reviewed heads."
     required: false
-    default: 'true'
+    default: "true"
   token:
     description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` also needs `contents:read`. `workflow_run` and the removal of a hold label also need `actions:read`.
     required: false

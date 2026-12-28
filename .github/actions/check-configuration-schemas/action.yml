@@ -15,10 +15,10 @@ inputs:
     default: automation.json
   broker-url:
     description: Address of the lane token broker. When it is empty or gives no answer, a warning says that the broker's rules were not checked.
-    default: ''
+    default: ""
   workflows:
     description: "`true` also validates every workflow file under `.github/workflows`."
-    default: 'false'
+    default: "false"
 
 outputs:
   automation-config-outcome:
@@ -66,7 +66,7 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/check-jsonschema
       with:
-        setup-uv-only: 'true'
+        setup-uv-only: "true"
 
     - name: Validate configuration schemas in parallel
       id: schemas

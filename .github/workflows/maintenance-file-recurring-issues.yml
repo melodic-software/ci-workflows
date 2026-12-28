@@ -12,22 +12,22 @@ on:
         description: Maximum GitHub API calls permitted per run.
         type: string
         required: false
-        default: '50'
+        default: "50"
       checkout-ref:
         description: Git ref or SHA to check out from the caller repository.
         type: string
         required: false
-        default: ''
+        default: ""
       dead-suppressions-exclude:
         description: The `exclude` input of `detect-dead-suppressions`.
         type: string
         required: false
-        default: ''
+        default: ""
       dead-suppressions-prepare-script:
         description: The `prepare-script` input of `detect-dead-suppressions`.
         type: string
         required: false
-        default: ''
+        default: ""
       output-mode:
         description: >-
           Optional fallback output mode (`digest` or `issue`) for due recurring
@@ -35,7 +35,7 @@ on:
           this input -> `issue`).
         type: string
         required: false
-        default: ''
+        default: ""
 
 permissions: {}
 
@@ -73,7 +73,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: File due recurring issues
         uses: $/.github/actions/file-recurring-issues
