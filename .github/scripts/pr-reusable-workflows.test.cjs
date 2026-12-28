@@ -130,7 +130,11 @@ function startedJobs({ eventName, proceed = "", run, enabled = "true" }) {
   const contexts = {
     github: { event_name: eventName, repository: "o/r", event },
     inputs: { "verify-proceed": proceed },
-    vars: { DEPENDABOT_REVIEW_ENABLED: enabled },
+    vars: {
+      AUTOMATION_LANES_ENABLED: "true",
+      AUTOMATION_LANES_REPO_ENABLED: "true",
+      DEPENDABOT_REVIEW_ENABLED: enabled,
+    },
   };
   return Object.keys(TRIGGER.jobs).filter((id) => evaluate(TRIGGER.jobs[id].if, contexts));
 }

@@ -48,7 +48,10 @@ permissions: {}
 jobs:
   resolve-review-trigger:
     name: Resolve Review Trigger
-    if: ${{ github.event_name == 'pull_request' || inputs.verify-proceed == 'true' }}
+    if: >-
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (github.event_name == 'pull_request' || inputs.verify-proceed == 'true') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -78,7 +81,9 @@ jobs:
   resolve-workflow-run-review:
     name: Resolve Workflow Run Review
     if: >-
-      ${{ github.event.workflow_run.event == 'pull_request'
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.actor.login != 'dependabot[bot]' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
@@ -105,7 +110,9 @@ jobs:
   resolve-dependabot-review:
     name: Resolve Dependabot Review
     if: >-
-      ${{ vars.DEPENDABOT_REVIEW_ENABLED == 'true'
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && vars.DEPENDABOT_REVIEW_ENABLED == 'true'
       && github.event.workflow_run.actor.login == 'dependabot[bot]'
       && github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
