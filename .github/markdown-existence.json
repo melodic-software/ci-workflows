@@ -26,10 +26,6 @@
     {
       "glob": "docs/automation-capability-map.md",
       "reason": "validate-prompts.test.ts compares it with the prompts."
-    },
-    {
-      "glob": ".github/actions/triage-security-alerts/README.md",
-      "reason": "What this public repository may say about private alerts, and how an operator sets the App up."
     }
   ]
 }
