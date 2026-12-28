@@ -144,6 +144,8 @@ jobs:
               .github/actions/check-lua/**
               .github/actions/download-standards/**
               .github/actions/setup-api-budget/api-budget.bash
+              .github/scripts/with-test-git-settings.sh
+              .github/scripts/write-unusable-git-settings.sh
               **/*.lua
             actionlint-pin:
               .github/actions/actionlint/action.yml
