@@ -40,6 +40,7 @@ function issueTracker(issues = []) {
     repo: { owner: "o", repo: "r" },
     serverUrl: "https://github.com",
     runId: 42,
+    runAttempt: 1,
   };
   const core = { setOutput() {}, warning() {} };
   return { issues, comments, writes, client: { github, context, core } };

@@ -15,13 +15,18 @@ const {
   issueMarker,
   issueTitle,
   issueWording,
-  readFailureShas,
+  readFailures,
   renderDecision,
   renderFailure,
 } = require("./render.cjs");
 const { moveTag, readPosition, relate } = require("./tag-ref.cjs");
 const { describeApiFailure } = require("../_shared/describe-api-failure.cjs");
-const { findMarked, markerFor, run: reportFailure } = require("../report-failure-issue/report.cjs");
+const {
+  findMarked,
+  markerFor,
+  run: reportFailure,
+  trackFirst,
+} = require("../report-failure-issue/report.cjs");
 
 const TRACKING_LABEL = "recurring";
 const MAX_FAULT_LENGTH = 200;
@@ -31,6 +36,13 @@ function describeFault(tag, error) {
   return String(error?.message ?? error)
     .split("\n", 1)[0]
     .slice(0, MAX_FAULT_LENGTH);
+}
+
+function readRunIdentity({ runId, runAttempt }) {
+  for (const [name, value] of Object.entries({ runId, runAttempt }))
+    if (!Number.isSafeInteger(value) || value < 1)
+      throw new Error(`${name} of this run is not a positive integer`);
+  return { runId, runAttempt };
 }
 
 async function readPositionOrFault(query) {
@@ -79,31 +91,44 @@ async function promote({ github, context, core, assessment }) {
 
 async function settleIssue({ github, context, core, assessment }) {
   const { tag, candidate, positionFault } = assessment;
+  const thisRun = readRunIdentity(context);
   const planned = planIssue(assessment);
   if (planned === ISSUE_STATE.none) {
     if (positionFault) core.warning(`The tracking issue stays as it is: ${positionFault}.`);
     return { state: planned };
   }
-  const [issue] = await findMarked(github, context.repo, markerFor(issueMarker(tag)));
+  const markerId = issueMarker(tag);
+  const issue = trackFirst({
+    core,
+    markerId,
+    issues: await findMarked(github, context.repo, markerFor(markerId)),
+  });
   const recorded = await Promise.all(
-    readFailureShas(issue?.body).map(async (sha) => ({
-      sha,
-      relation: await relate({ github, repo: context.repo, base: sha, head: candidate }),
+    readFailures(issue?.body).map(async (failure) => ({
+      failure,
+      relation: await relate({ github, repo: context.repo, base: failure.sha, head: candidate }),
     })),
   );
-  if (planned === ISSUE_STATE.open)
-    return { state: planned, failures: mergeFailures({ candidate, recorded }) };
+  if (planned === ISSUE_STATE.open) {
+    const current = { sha: candidate, ...thisRun };
+    return { state: planned, issue, failures: mergeFailures({ current, recorded }) };
+  }
   if (!issue) return { state: ISSUE_STATE.none };
-  if (coversFailures(recorded)) return { state: planned, failures: recorded.map(({ sha }) => sha) };
+  if (coversFailures({ passedRun: thisRun, recorded }))
+    return { state: planned, issue, failures: recorded.map(({ failure }) => failure) };
+  const unconfirmed = recorded.map(
+    ({ failure: { sha, runId, runAttempt }, relation }) =>
+      `${sha}: ${relation}, failed in run ${runId} attempt ${runAttempt}`,
+  );
   core.warning(
-    `#${issue.number} stays open: ${candidate} passed, but nothing confirms that it includes the failing commit of that issue (${recorded.map(({ sha, relation }) => `${sha}: ${relation}`).join(", ") || "none recorded"}). Fix: let a commit on ${assessment.branch} that includes it pass.`,
+    `#${issue.number} stays open: ${candidate} passed in run ${thisRun.runId} attempt ${thisRun.runAttempt}, but that does not settle every failure of that issue (${unconfirmed.join("; ") || "none recorded"}). Fix: start a new run on ${assessment.branch}, on a commit that includes each failing commit.`,
   );
   return { state: ISSUE_STATE.none };
 }
 
 async function report({ github, context, core, assessment }) {
   const { tag } = assessment;
-  const { state, failures } = await settleIssue({ github, context, core, assessment });
+  const { state, issue, failures } = await settleIssue({ github, context, core, assessment });
   core.setOutput("issue-state", state);
   if (state === ISSUE_STATE.none) return;
   const failed = state === ISSUE_STATE.open;
@@ -111,6 +136,7 @@ async function report({ github, context, core, assessment }) {
     github,
     context,
     core,
+    issue: issue ?? null,
     wording: issueWording({ ...assessment, failures }),
     env: {
       ISSUE_KEY: issueTitle(tag),

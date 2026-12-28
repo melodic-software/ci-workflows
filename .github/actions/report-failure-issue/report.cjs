@@ -138,19 +138,29 @@ async function recordPass({ github, repo, issue, runUrl, wording }) {
   return { action: "closed", issue: issue.number };
 }
 
-async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING }) {
+/** The issue to track among the open ones that match, or `undefined` when none does. */
+function trackFirst({ core, issues, markerId }) {
+  const [issue] = issues;
+  if (issues.length > 1)
+    core.warning(`${issues.length} open issues match "${markerId}"; tracking #${issue.number}.`);
+  return issue;
+}
+
+/**
+ * A caller that already searched passes what it found as `issue`, `null` for no
+ * issue. Then nothing is searched again, so no other issue can be written.
+ */
+async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING, issue }) {
   const request = readRequest(env);
   const { key, markerId, marker, markerOnly, labels, failed } = request;
   const repo = context.repo;
   const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-  const open = markerOnly
-    ? await findMarked(github, repo, marker)
-    : await findOpen(github, repo, marker, key, labels);
-  const [issue] = open;
-  if (open.length > 1)
-    core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);
+  const search = () =>
+    markerOnly ? findMarked(github, repo, marker) : findOpen(github, repo, marker, key, labels);
+  const tracked =
+    issue === undefined ? trackFirst({ core, issues: await search(), markerId }) : issue;
   const record = failed ? recordFailure : recordPass;
-  const result = await record({ github, repo, issue, request, runUrl, wording });
+  const result = await record({ github, repo, issue: tracked, request, runUrl, wording });
   core.setOutput("issue", result.issue ? String(result.issue) : "");
   core.setOutput("action", result.action);
   return result;
@@ -165,4 +175,4 @@ async function runWithBudget({ github, context, core, actionPath }) {
   return await run({ github, context, core });
 }
 
-module.exports = { findMarked, labelsOf, listOpen, markerFor, run, runWithBudget };
+module.exports = { findMarked, labelsOf, listOpen, markerFor, run, runWithBudget, trackFirst };

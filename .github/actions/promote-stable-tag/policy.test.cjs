@@ -136,53 +136,82 @@ test("the decision for each canary result and tag relation", () => {
   );
 });
 
-test("the issue opens for any failed job, and may close only for a tagged commit", () => {
+test("the issue opens for any failed job, and may close only when the tag is on the commit", () => {
   const { promote, current, freeze, refuse, superseded, unknown } = DECISION;
   const { open, close, none } = ISSUE_STATE;
   const failed = [{ job: "a", result: failure }];
-  for (const [decision, failedJobs, promoted, expected] of [
-    [promote, [], true, close],
-    [current, [], true, close],
-    [current, [], false, close],
-    [promote, [], false, open],
-    [refuse, [], true, open],
-    [refuse, failed, false, open],
-    [freeze, failed, false, open],
-    [current, failed, false, open],
-    [unknown, failed, false, open],
-    [unknown, [], true, none],
-    [unknown, [], false, none],
-    [superseded, failed, false, none],
-    [superseded, [], false, none],
+  for (const [decision, failedJobs, expected] of [
+    [current, [], close],
+    [promote, [], open],
+    [refuse, [], open],
+    [refuse, failed, open],
+    [freeze, failed, open],
+    [current, failed, open],
+    [unknown, failed, open],
+    [unknown, [], none],
+    [superseded, failed, none],
+    [superseded, [], none],
   ])
-    assert.equal(
-      planIssue({ decision, failedJobs, promoted }),
-      expected,
-      `${decision}, ${failedJobs.length} failed, promoted ${promoted}`,
-    );
+    for (const promoted of [true, false])
+      assert.equal(
+        planIssue({ decision, failedJobs, promoted }),
+        expected,
+        `${decision}, ${failedJobs.length} failed, promoted ${promoted}`,
+      );
 });
 
-test("a commit covers a failure only when it is, or descends from, the failing commit", () => {
+const RUN = { runId: 42, runAttempt: 2 };
+const OLDER_RUNS = [
+  { runId: 41, runAttempt: 9 },
+  { runId: 42, runAttempt: 1 },
+];
+const NEWER_RUNS = [
+  { runId: 42, runAttempt: 3 },
+  { runId: 43, runAttempt: 1 },
+];
+
+test("a newer commit covers a failure, and the failing commit itself only in a newer run", () => {
   const { ahead, identical, behind, diverged, unknown } = TAG_RELATION;
-  const covers = (...relations) =>
-    coversFailures(relations.map((relation) => ({ sha: "x", relation })));
-  assert.equal(covers(ahead), true);
-  assert.equal(covers(identical, ahead), true);
-  for (const relation of [behind, diverged, unknown]) {
-    assert.equal(covers(relation), false, relation);
-    assert.equal(covers(ahead, relation), false, relation);
+  const covers = (passedRun, ...relations) =>
+    coversFailures({
+      passedRun,
+      recorded: relations.map((relation) => ({ failure: { sha: "x", ...RUN }, relation })),
+    });
+  for (const newer of NEWER_RUNS) {
+    assert.equal(covers(newer, identical), true);
+    assert.equal(covers(newer, identical, ahead), true);
+    for (const relation of [behind, diverged, unknown]) {
+      assert.equal(covers(newer, relation), false, relation);
+      assert.equal(covers(newer, ahead, relation), false, relation);
+    }
   }
-  assert.equal(covers(), false, "no recorded failure confirms nothing");
+  for (const notNewer of [RUN, ...OLDER_RUNS]) {
+    assert.equal(covers(notNewer, identical), false);
+    assert.equal(covers(notNewer, ahead, identical), false);
+    assert.equal(covers(notNewer, ahead), true);
+  }
+  assert.equal(covers(RUN), false, "no recorded failure confirms nothing");
 });
 
 test("the recorded failures keep the newest commit, and any of unknown ancestry", () => {
-  const { ahead, identical, behind, diverged, unknown } = TAG_RELATION;
-  const merge = (relation) =>
-    mergeFailures({ candidate: "new", recorded: [{ sha: "x", relation }] });
-  assert.deepEqual(mergeFailures({ candidate: "new", recorded: [] }), ["new"]);
-  assert.deepEqual(merge(ahead), ["new"]);
-  assert.deepEqual(merge(identical), ["new"]);
-  assert.deepEqual(merge(behind), ["x"]);
-  assert.deepEqual(merge(diverged), ["x", "new"]);
-  assert.deepEqual(merge(unknown), ["x", "new"]);
+  const { ahead, behind, diverged, unknown } = TAG_RELATION;
+  const current = { sha: "new", ...RUN };
+  const older = { sha: "x", ...OLDER_RUNS[0] };
+  const merge = (relation) => mergeFailures({ current, recorded: [{ failure: older, relation }] });
+  assert.deepEqual(mergeFailures({ current, recorded: [] }), [current]);
+  assert.deepEqual(merge(ahead), [current]);
+  assert.deepEqual(merge(behind), [older]);
+  assert.deepEqual(merge(diverged), [older, current]);
+  assert.deepEqual(merge(unknown), [older, current]);
+});
+
+test("a commit that failed in several runs keeps its newest run", () => {
+  const current = { sha: "new", ...RUN };
+  const merge = (run) =>
+    mergeFailures({
+      current,
+      recorded: [{ failure: { sha: "new", ...run }, relation: TAG_RELATION.identical }],
+    });
+  for (const run of OLDER_RUNS) assert.deepEqual(merge(run), [current]);
+  for (const run of NEWER_RUNS) assert.deepEqual(merge(run), [{ sha: "new", ...run }]);
 });

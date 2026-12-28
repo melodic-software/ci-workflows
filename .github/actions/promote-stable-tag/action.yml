@@ -4,8 +4,9 @@ description: >-
   canary jobs passed, or keeps the one tracking issue about that canary. The
   tag only moves forward along the default branch: an older commit is
   `superseded`, and a failed canary leaves the tag where it is. The issue
-  records the commits that failed, and closes only once the tagged commit
-  passed and includes them. Needs no checkout.
+  records the commits that failed and the run of each. It closes only once the
+  tag is on a commit that passed and includes them; for a failing commit itself,
+  the pass must come from a newer run or attempt. Needs no checkout.
 
 inputs:
   command:

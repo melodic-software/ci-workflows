@@ -95,29 +95,46 @@ function decidePromotion({ canaryPassed, onBranch, tagRelation }) {
   return tagRelation === TAG_RELATION.identical ? DECISION.current : DECISION.promote;
 }
 
-/** `close` still needs `coversFailures` for the commits that the issue records. */
-function planIssue({ decision, failedJobs, promoted }) {
+/** `close` still needs `coversFailures` for the failures that the issue records. */
+function planIssue({ decision, failedJobs }) {
   if (decision === DECISION.superseded) return ISSUE_STATE.none;
   if (failedJobs.length > 0) return ISSUE_STATE.open;
   if (decision === DECISION.unknown) return ISSUE_STATE.none;
-  return decision === DECISION.current || (promoted && decision === DECISION.promote)
-    ? ISSUE_STATE.close
-    : ISSUE_STATE.open;
+  return decision === DECISION.current ? ISSUE_STATE.close : ISSUE_STATE.open;
 }
 
-/** Each entry of `recorded` holds the relation of the candidate to that failing commit. */
-const coversFailures = (recorded) =>
-  recorded.length > 0 && recorded.every(({ relation }) => includesBase(relation));
+const isNewerRun = (run, other) =>
+  run.runId > other.runId || (run.runId === other.runId && run.runAttempt > other.runAttempt);
 
 /**
- * Commits that the tag must include before the issue may close. A commit that
- * another one includes is dropped, and a commit of unknown ancestry is kept.
+ * Whether a pass of the candidate in `passedRun` settles every failure. Each
+ * entry of `recorded` holds a failure and the relation of the candidate to its
+ * commit. A re-run of only the report job repeats the results of an older
+ * canary, so a pass of the failing commit itself counts only from a newer run.
  */
-function mergeFailures({ candidate, recorded }) {
-  const kept = recorded.filter(({ relation }) => !includesBase(relation)).map(({ sha }) => sha);
-  return recorded.some(({ relation }) => relation === TAG_RELATION.behind)
-    ? kept
-    : [...kept, candidate];
+const coversFailures = ({ passedRun, recorded }) =>
+  recorded.length > 0 &&
+  recorded.every(
+    ({ failure, relation }) =>
+      relation === TAG_RELATION.ahead ||
+      (relation === TAG_RELATION.identical && isNewerRun(passedRun, failure)),
+  );
+
+/**
+ * Failures that a pass must cover before the issue may close. A commit that
+ * another one includes is dropped, a commit of unknown ancestry is kept, and
+ * a commit that failed in several runs keeps the newest of them.
+ */
+function mergeFailures({ current, recorded }) {
+  const failuresWhere = (matches) =>
+    recorded.filter(({ relation }) => matches(relation)).map(({ failure }) => failure);
+  const kept = failuresWhere((relation) => !includesBase(relation));
+  if (recorded.some(({ relation }) => relation === TAG_RELATION.behind)) return kept;
+  const newest = failuresWhere((relation) => relation === TAG_RELATION.identical).reduce(
+    (latest, failure) => (isNewerRun(failure, latest) ? failure : latest),
+    current,
+  );
+  return [...kept, newest];
 }
 
 module.exports = {

@@ -1,6 +1,6 @@
 # Canary shared workflows here and promote a v1 tag
 
-A merge to `main` reaches every caller at once. After a merge, that commit's shared workflows run here against one commit of `pr-pipeline-sandbox`. Only a trusted run that passes moves the `v1` tag, always forward. A failure leaves the tag in place and opens one issue, which closes once `v1` includes the failed commit. Waiting merges queue (`queue: max`). Callers stay on `@main` until the consequences below are done.
+A merge to `main` reaches every caller at once. After a merge, that commit's shared workflows run here against one commit of `pr-pipeline-sandbox`. Only a trusted run that passes moves the `v1` tag, always forward. A failure leaves the tag in place and opens one issue, which closes once a newer run passes and `v1` includes the failed commit. Waiting merges queue (`queue: max`). Callers stay on `@main` until the consequences below are done.
 
 ## Considered options
 

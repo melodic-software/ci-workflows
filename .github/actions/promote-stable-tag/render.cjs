@@ -4,7 +4,8 @@ const { DECISION } = require("./policy.cjs");
 
 const SHORT_SHA_LENGTH = 7;
 const SANDBOX_REPOSITORY = "melodic-software/pr-pipeline-sandbox";
-const FAILURE_SHA_PATTERN = /<!-- canary-failure-sha:([0-9a-f]{40}) -->/gu;
+const FAILURE_PATTERN =
+  /<!-- canary-failure-sha:([0-9a-f]{40}) run:([1-9]\d{0,14}) attempt:([1-9]\d{0,14}) -->/gu;
 
 const commitLink = (repositoryUrl, sha) =>
   `[\`${sha.slice(0, SHORT_SHA_LENGTH)}\`](${repositoryUrl}/commit/${sha})`;
@@ -13,22 +14,28 @@ const issueTitle = (tag) => `Fix the canary that holds back the ${tag} tag`;
 
 const issueMarker = (tag) => `stable-tag-canary: ${tag}`;
 
-const failureMarker = (sha) => `<!-- canary-failure-sha:${sha} -->`;
+const failureMarker = ({ sha, runId, runAttempt }) =>
+  `<!-- canary-failure-sha:${sha} run:${runId} attempt:${runAttempt} -->`;
 
-const readFailureShas = (body) => [
-  ...new Set([...String(body ?? "").matchAll(FAILURE_SHA_PATTERN)].map(([, sha]) => sha)),
-];
+const readFailures = (body) =>
+  [...String(body ?? "").matchAll(FAILURE_PATTERN)].map(([, sha, runId, runAttempt]) => ({
+    sha,
+    runId: Number(runId),
+    runAttempt: Number(runAttempt),
+  }));
 
 const issueWording = ({ tag, candidate, repositoryUrl, failures }) => ({
   run: "Failed run",
-  closes: `This issue closes itself when a commit that includes ${failures.map((sha) => commitLink(repositoryUrl, sha)).join(" and ")} passes the canary and \`${tag}\` is on it.`,
+  closes: `This issue closes itself when a commit that includes ${failures.map(({ sha }) => commitLink(repositoryUrl, sha)).join(" and ")} passes the canary in a run newer than the failed one, and \`${tag}\` is on it.`,
   closed: `The canary of ${commitLink(repositoryUrl, candidate)} passed, and \`${tag}\` is on that commit now. Passed run`,
 });
 
-function renderCause({ decision, canaryPassed, tag, branch, commit }) {
+function renderCause({ decision, canaryPassed, promoted, tag, branch, commit }) {
   if (!canaryPassed) return `The canary of ${commit} did not pass.`;
   if (decision === DECISION.refuse)
     return `The canary of ${commit} passed, but that commit is not on \`${branch}\` or does not descend from \`${tag}\`.`;
+  if (promoted && decision === DECISION.promote)
+    return `The canary of ${commit} passed and its run reported that it moved \`${tag}\`, but \`${tag}\` is not on that commit.`;
   return `The canary of ${commit} passed, but the job that moves \`${tag}\` did not finish.`;
 }
 
@@ -89,7 +96,7 @@ module.exports = {
   issueMarker,
   issueTitle,
   issueWording,
-  readFailureShas,
+  readFailures,
   renderDecision,
   renderFailure,
 };

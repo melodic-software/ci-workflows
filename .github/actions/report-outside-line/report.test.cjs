@@ -108,14 +108,19 @@ test("a group with a failed tool still gets its first issue", async () => {
 
 test("a group whose name starts another's keeps its own issue", async () => {
   const { report, outputs } = tracker([
-    { number: 1, body: marker("node-image") },
-    { number: 2, body: "An issue that somebody else wrote" },
-    { number: 3, body: null },
+    { number: 1, labels: ["recurring"], body: marker("node-image") },
+    { number: 2, labels: ["recurring"], body: "An issue that somebody else wrote" },
+    { number: 3, labels: ["recurring"], body: null },
   ]);
   assert.deepEqual(await report([row()], ["node-image"]), [["create", TITLE]]);
   assert.equal(outputs["output-mode"], "issue");
   assert.equal(outputs["outside-line-count"], "1");
   assert.equal(outputs["digest-written"], "false");
+  const closesOther = [
+    ["comment", 1],
+    ["closed", 1],
+  ];
+  assert.deepEqual(await report([row()]), closesOther, "the search did see the other group");
 });
 
 test("default digest mode writes Markdown + JSON telemetry to GITHUB_STEP_SUMMARY with zero GitHub issue calls", async () => {

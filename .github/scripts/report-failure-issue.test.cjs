@@ -227,6 +227,24 @@ test("marker-only finds an issue without its labels and replaces its body", asyn
   assert.deepEqual([state, title], [undefined, undefined]);
 });
 
+test("an issue that the caller already found is written without a search", async () => {
+  const other = { number: 6, title: KEY, body: MARKED, user: { type: "Bot" } };
+  for (const [issue, over, expected] of [
+    [{ number: 5 }, { FAILED: "false" }, { action: "closed", issue: 5 }],
+    [{ number: 5 }, {}, { action: "updated", issue: 5 }],
+    [null, { FAILED: "false" }, { action: "none", issue: undefined }],
+    [null, {}, { action: "opened", issue: 7 }],
+  ]) {
+    const f = fake([other]);
+    const result = await run({ ...f, context, issue, env: env({ ...markerOnly, ...over }) });
+    assert.deepEqual(result, expected);
+    assert.deepEqual(
+      f.calls.filter(([name]) => name === "list"),
+      [],
+    );
+  }
+});
+
 test("marker-only refuses any other value before an API call", async () => {
   const f = fake([]);
   await assert.rejects(
