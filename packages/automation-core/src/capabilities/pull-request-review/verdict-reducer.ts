@@ -1,3 +1,4 @@
+import { summarizeCodexAdvisory } from "./codex-advisory.ts";
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
@@ -300,6 +301,7 @@ function reviewPolicy(
     verifyHold,
     codeFindingsCount,
     securityFindingsCount,
+    securityReviewInfraFailed,
     resolvedPolicyDecision,
   };
 }
@@ -337,6 +339,7 @@ export function reducePrPipelineVerdicts(
     verifyHold: stageHold,
     codeFindingsCount,
     securityFindingsCount,
+    securityReviewInfraFailed,
     resolvedPolicyDecision,
   } = reviewPolicy(params, stageState, notes, snapshot);
   const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
@@ -351,6 +354,7 @@ export function reducePrPipelineVerdicts(
   const mergeRiskHold = policyHold || lostReview || (escalation && !snapshot);
   const verifyHold = stageHold || mergeRiskHold;
   const pipelineOutcome = outcome(ctxResult, stageState, verifyHold);
+  const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);
 
   const judge =
     snapshot?.held?.judgeProvenance ??
@@ -378,6 +382,7 @@ export function reducePrPipelineVerdicts(
     holdReasons: Object.freeze(notes.holdReasons),
     degradedReasons: Object.freeze(notes.degradedReasons),
     advisoryReasons: Object.freeze(notes.advisoryReasons),
+    ...(codexAdvisory && { codexAdvisory }),
     codeFindingsCount,
     securityFindingsCount,
     findingsSummary: summarizeFindings(notes.securityFindings, notes.codeFindings),

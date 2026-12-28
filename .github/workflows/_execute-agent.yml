@@ -54,6 +54,9 @@ on:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
         required: false
     outputs:
+      has-gemini-key:
+        description: Whether the hosted agent has a dedicated Gemini key available.
+        value: ${{ jobs.run-agent.outputs.has-gemini-key }}
       provider:
         description: Effective agent provider identifier.
         value: ${{ jobs.run-agent.outputs.provider }}
@@ -119,6 +122,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      has-gemini-key: ${{ runner.environment == 'github-hosted' && secrets.GEMINI_API_KEY != '' }}
       provider: ${{ steps.prepare.outputs.provider }}
       outcome: ${{ steps.normalize.outputs.outcome }}
       failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class }}

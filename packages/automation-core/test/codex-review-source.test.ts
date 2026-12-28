@@ -26,8 +26,8 @@ const OPEN = review(true);
 const UNKNOWN = review(null);
 const RUNNING = review(null, null, { status: "running" });
 
-const marker = (value: object) =>
-  `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: value, security_review: value })} -->`;
+const marker = (code: object, security = code) =>
+  `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: code, security_review: security })} -->`;
 const summary = (value: object, rest = "") => `${SUMMARY}\n${marker(value)}\n${rest}`;
 const note = (value: object) => `A finding that quotes ${marker(value)}`;
 const receipt = (sha = HEAD) =>
@@ -202,5 +202,138 @@ test("waiting for Codex follows its newest state", () => {
       elapsedMs: 0,
     });
     assert.equal(decision.reason, reason, bodies.join("\n"));
+  }
+});
+
+const PRIMARY = {
+  p01: {
+    leg: "primary",
+    data: {
+      head_sha: HEAD,
+      partition_id: "p01",
+      coverage_mode: "full",
+      verdict: "pass",
+      findings: [],
+    },
+  },
+};
+
+function alongsidePrimary(
+  bodies: readonly string[],
+  overrides: Parameters<typeof reduceReviewLane>[2] = {},
+) {
+  return reduceReviewLane("code-review", [{ leg: "primary", result: "success" }], {
+    runSecurityReview: true,
+    codeVerdictsByPartition: PRIMARY,
+    securityVerdictsByPartition: PRIMARY,
+    codexFallback: { ...TRUSTED, comments: posted(bodies) },
+    ...overrides,
+  });
+}
+
+test("the trusted HEAD receipt reports open lanes without changing any gate inputs or outcomes", () => {
+  const mixed = `${SUMMARY}\n${marker(OPEN, CLEAN)}`;
+  const { codexAdvisory, ...verdict } = alongsidePrimary([mixed]);
+  assert.deepEqual(codexAdvisory, { code: "unresolved", security: "clean" });
+  assert.equal(verdict.pipelineOutcome, "pass");
+  assert.deepEqual(verdict, alongsidePrimary([]));
+  assert.deepEqual(alongsidePrimary([summary(OPEN)]).codexAdvisory, {
+    code: "unresolved",
+    security: "unresolved",
+  });
+});
+
+test("a clean Codex advisory cannot release a primary failure or hold", () => {
+  for (const verdict of ["changes-requested", "escalate"]) {
+    const codeVerdictsByPartition = { p01: { data: { ...PRIMARY.p01.data, verdict } } };
+    const { codexAdvisory, ...result } = alongsidePrimary([summary(CLEAN)], {
+      codeVerdictsByPartition,
+    });
+    assert.deepEqual(codexAdvisory, { code: "clean", security: "clean" });
+    assert.deepEqual(result, alongsidePrimary([], { codeVerdictsByPartition }));
+    assert.equal(result.shouldSetFailed, true);
+  }
+});
+
+test("Codex advisory omits unavailable, untrusted, unbound and disabled evidence", () => {
+  const baseline = alongsidePrimary([]);
+  assert.equal(Object.hasOwn(baseline, "codexAdvisory"), false);
+  for (const body of [
+    note(CLEAN),
+    note(OPEN),
+    summary(RUNNING),
+    summary(UNKNOWN),
+    summary(review(false, false, { commit_sha: OTHER })),
+    summary(review(true, true, { status: "rate-limited" })),
+    `${SUMMARY}\n<!-- codex-review-state:v1 { -->`,
+  ]) {
+    assert.deepEqual(alongsidePrimary([body]), baseline, body);
+  }
+  for (const user of [
+    { ...CODEX, type: "User" },
+    { ...CODEX, id: 1 },
+    { ...CODEX, login: "other" },
+  ]) {
+    assert.deepEqual(
+      alongsidePrimary([], {
+        codexFallback: { ...TRUSTED, comments: posted([summary(OPEN)], user) },
+      }),
+      baseline,
+    );
+  }
+  const comments = posted([summary(CLEAN)]);
+  for (const baseChangedAt of [null, "2026-12-15T00:00:01Z"]) {
+    assert.deepEqual(
+      alongsidePrimary([], { codexFallback: { ...TRUSTED, comments, baseChangedAt } }),
+      baseline,
+    );
+  }
+  assert.deepEqual(alongsidePrimary([summary(OPEN)], { codexAdvisoryEnabled: false }), baseline);
+  assert.deepEqual(
+    alongsidePrimary([summary(OPEN)], { degradation: { codexProviderDisabled: true } }),
+    baseline,
+  );
+  assert.deepEqual(alongsidePrimary([summary(UNKNOWN), receipt()]).codexAdvisory, {
+    security: "clean",
+  });
+});
+
+test("a lane using Codex fallback never treats its deciding receipt as advisory", () => {
+  for (const failureClass of ["rate-limit", "credit-stop", "disabled"]) {
+    const disabled = failureClass === "disabled";
+    const legs = disabled ? [] : [{ leg: "primary", result: "failure", failureClass }];
+    for (const state of [CLEAN, OPEN]) {
+      const codexFallback = {
+        ...TRUSTED,
+        codeClaudeDisabled: disabled,
+        comments: posted([summary(state)]),
+      };
+      const result = reduceReviewLane("code-review", legs, { codexFallback });
+      assert.equal(result.pipelineOutcome, state === CLEAN ? "pass" : "fail");
+      assert.equal(result.codexAdvisory, undefined);
+      assert.deepEqual(
+        result,
+        reduceReviewLane("code-review", legs, { codexFallback, codexAdvisoryEnabled: false }),
+      );
+      const mixed = reduceReviewLane("code-review", legs, {
+        codexFallback,
+        runSecurityReview: true,
+        securityVerdictsByPartition: PRIMARY,
+      });
+      assert.equal(mixed.pipelineOutcome, result.pipelineOutcome);
+      assert.deepEqual(mixed.codexAdvisory, { security: state === CLEAN ? "clean" : "unresolved" });
+    }
+  }
+});
+
+test("advisory-only evidence cannot satisfy a missing primary leg", () => {
+  const codexFallback = { ...TRUSTED, comments: [] };
+  const missing = reduceReviewLane("code-review", LEGS, { codexFallback });
+  for (const state of [CLEAN, OPEN]) {
+    const codexAdvisoryReceipt = { ...TRUSTED, comments: posted([summary(state)]) };
+    assert.deepEqual(
+      reduceReviewLane("code-review", LEGS, { codexFallback, codexAdvisoryReceipt }),
+      missing,
+    );
   }
 });

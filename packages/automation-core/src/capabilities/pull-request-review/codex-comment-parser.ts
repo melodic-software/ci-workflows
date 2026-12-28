@@ -236,8 +236,35 @@ function isReviewAfterBaseChange(
   return isTimeAfterBaseChange(isOwnRow ? Date.parse(row?.[2] ?? "") : null, baseChangedAt);
 }
 
+function extractStatesFromComment(
+  comment: CodexCommentInput,
+  summariesOnly: boolean,
+  baseChangedAt: string | null | undefined,
+): { readonly isSummary: boolean; readonly entries: readonly CodexStateExtractionResult[] } {
+  const body = String(comment.body ?? "");
+  const isSummary = CODEX_REVIEW_SUMMARY_START_REGEX.test(body);
+  if (summariesOnly && !isSummary) return { isSummary, entries: [] };
+  const commentId = comment.id ?? null;
+  const payloads = extractCodexStatePayloads(body);
+  const ordered = summariesOnly ? payloads.slice(0, 1) : [...payloads].reverse();
+  const entries = ordered.map((payload) => {
+    const { state, error } = parseCodexStatePayload(payload);
+    return Object.freeze({
+      ok: state !== null,
+      state,
+      reason: error,
+      commentId,
+      outdated: CODEX_REVIEW_LANES.filter(
+        (lane) => !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
+      ),
+    });
+  });
+  return { isSummary, entries };
+}
+
 export function extractCodexReviewStates(params: {
   readonly comments: readonly CodexCommentInput[];
+  readonly summariesOnly?: boolean;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
@@ -252,33 +279,19 @@ export function extractCodexReviewStates(params: {
   trusted.sort((a, b) => {
     const tsA = commentTimestampMs(a.comment);
     const tsB = commentTimestampMs(b.comment);
-    if (tsA !== null && tsB !== null && tsA !== tsB) {
-      return tsA - tsB;
-    }
-    return a.index - b.index;
+    return tsA !== null && tsB !== null && tsA !== tsB ? tsA - tsB : a.index - b.index;
   });
 
-  const { baseChangedAt } = params;
   const states: CodexStateExtractionResult[] = [];
   let summaryEnd = 0;
   for (const { comment } of trusted.reverse()) {
-    const body = String(comment.body ?? "");
-    const commentId = comment.id ?? null;
-    for (const payload of [...extractCodexStatePayloads(body)].reverse()) {
-      const { state, error } = parseCodexStatePayload(payload);
-      states.push(
-        Object.freeze({
-          ok: state !== null,
-          state,
-          reason: error,
-          commentId,
-          outdated: CODEX_REVIEW_LANES.filter(
-            (lane) => !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
-          ),
-        }),
-      );
-    }
-    if (CODEX_REVIEW_SUMMARY_START_REGEX.test(body)) summaryEnd = states.length;
+    const { isSummary, entries } = extractStatesFromComment(
+      comment,
+      Boolean(params.summariesOnly),
+      params.baseChangedAt,
+    );
+    states.push(...entries);
+    if (isSummary) summaryEnd = states.length;
   }
   if (summaryEnd > 0) return states.slice(0, summaryEnd);
   states.push(

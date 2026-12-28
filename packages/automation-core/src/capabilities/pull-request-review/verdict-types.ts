@@ -89,11 +89,16 @@ export interface SpecArtifactPayload {
   readonly harness_problems?: readonly unknown[];
 }
 
-export interface CodexFallbackInput {
+export interface CodexReviewReceipt {
   readonly comments?: readonly CodexCommentInput[] | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
+}
+
+export type CodexAdvisory = Readonly<Partial<Record<"code" | "security", "clean" | "unresolved">>>;
+
+export interface CodexFallbackInput extends CodexReviewReceipt {
   readonly codeClaudeDisabled?: boolean | undefined;
   readonly securityClaudeDisabled?: boolean | undefined;
   readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
@@ -140,6 +145,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly dependabotTier?: string | undefined;
   readonly dependabotCommitsVerified?: boolean | undefined;
   readonly codexFallback?: CodexFallbackInput | undefined;
+  readonly codexAdvisoryEnabled?: boolean | undefined;
+  readonly codexAdvisoryReceipt?: CodexReviewReceipt | undefined;
   readonly isSameRepo?: boolean | undefined;
   readonly degradation?: DegradationContextInput | undefined;
   readonly judgeProvenanceByStage?:
@@ -185,6 +192,7 @@ export interface ReducedPipelineVerdicts extends HeldReviewVerdicts {
   readonly holdReasons: readonly string[];
   readonly degradedReasons: readonly string[];
   readonly advisoryReasons: readonly string[];
+  readonly codexAdvisory?: CodexAdvisory | undefined;
   readonly codeFindingsCount: number | null;
   readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];

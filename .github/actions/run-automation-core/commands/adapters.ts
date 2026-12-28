@@ -22,6 +22,7 @@ import {
 } from "#automation-core/telemetry";
 import {
   type AgentInvocation,
+  type HarnessId,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
   type SandboxPolicy,
@@ -188,7 +189,7 @@ function readPipelineInput(
   ctx: CommandExecutionContext,
   payload: InvokePayload,
   selected: {
-    readonly harness: string;
+    readonly harness: HarnessId;
     readonly provider: string;
     readonly stage: string;
     readonly invocation: AgentInvocation;
@@ -217,6 +218,7 @@ function readPipelineInput(
     outputDir: prepareOutputDir(payload, runId),
     judgeProvenance: resolveJudgeProvenance({
       stage,
+      harness: selected.harness,
       model: invocation.model,
       promptPath: invocation.promptPath,
       jsonSchemaPath: invocation.jsonSchemaPath,

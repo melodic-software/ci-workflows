@@ -10,6 +10,7 @@ import {
   DEFAULT_MODEL_LEVEL,
   EFFORT_LEVELS,
   type EffortLevel,
+  type HarnessId,
   isJudgedStageId,
   type JudgeProvenance,
   MODEL_LEVELS,
@@ -19,7 +20,7 @@ import {
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
-import { MODEL_BY_LEVEL } from "./shared.ts";
+import { MODELS_BY_HARNESS } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 
@@ -357,6 +358,7 @@ export function formatAdapterResult(fields: AdapterResultFields): CommandResult 
 
 export function resolveJudgeProvenance(params: {
   readonly stage: string;
+  readonly harness: HarnessId;
   readonly model: string;
   readonly promptPath: string;
   readonly jsonSchemaPath?: string | undefined;
@@ -372,7 +374,7 @@ export function resolveJudgeProvenance(params: {
     typeof params.explicitCatalogSha === "string" &&
     /^[0-9a-f]{40}$/iu.test(params.explicitCatalogSha)
       ? params.explicitCatalogSha.toLowerCase()
-      : sha256Hex(JSON.stringify(MODEL_BY_LEVEL)).slice(0, 40);
+      : sha256Hex(JSON.stringify(MODELS_BY_HARNESS[params.harness] ?? {})).slice(0, 40);
   const promptText =
     params.promptPath && existsSync(params.promptPath)
       ? readFileSync(params.promptPath, "utf8")

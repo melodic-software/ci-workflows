@@ -11,8 +11,12 @@ async function fetchBaseChangedAt(
   const list = first.ok ? first : await read();
   if (!list.ok) return { at: null, error: list.error };
   if (!list.complete) return { at: null, error: "not every event could be read" };
+  return latestBaseChange(list.items);
+}
+
+export function latestBaseChange(events: readonly Record<string, unknown>[]) {
   let latest = "";
-  for (const { event, created_at: at } of list.items) {
+  for (const { event, created_at: at } of events) {
     if (!BASE_CHANGE_EVENTS.has(String(event))) continue;
     if (typeof at !== "string" || Number.isNaN(Date.parse(at))) {
       return { at: null, error: "a base change has no time" };

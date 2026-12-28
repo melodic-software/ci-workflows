@@ -155,6 +155,7 @@ export {
   providerSupportsFallbackCredential,
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
+  selectPartitionFallback,
 } from "./provider-catalog.ts";
 export {
   assertBwrapRoBindAvailable,

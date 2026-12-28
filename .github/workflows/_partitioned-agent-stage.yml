@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       options-json:
-        description: JSON object of kebab-case partitioned stage options (`prompt-file`, `checkout-ref`, `partition-matrix`, `model`, etc.).
+        description: JSON object of kebab-case stage options. The order of `allowed-harnesses` sets the fallback preference among eligible providers.
         type: string
         default: '{}'
       partition-matrix:
@@ -22,7 +22,7 @@ on:
       stage-flags:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
-        default: 'primary=true;metered=false;partitions=1;provider=claude'
+        default: 'primary=true;metered=false;partitions=1'
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean
@@ -135,6 +135,10 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
       fallback-reason: ${{ steps.plan.outputs.fallback-reason }}
+      fallback-provider: ${{ steps.plan.outputs.fallback-provider }}
+      fallback-credential-kind: ${{ steps.plan.outputs.fallback-credential-kind }}
+      fallback-model: ${{ steps.plan.outputs.fallback-model }}
+      fallback-tool-profile: ${{ steps.plan.outputs.fallback-tool-profile }}
     steps:
       - name: Download completed primary outputs
         if: ${{ !contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && (needs.run-primary.result == 'success' || needs.run-primary.result == 'failure') }}
@@ -160,6 +164,12 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
+          STAGE_OPTIONS_JSON: ${{ inputs.options-json }}
+          METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
           PRIOR_RESULT: ${{ needs.run-primary.result }}
@@ -191,8 +201,7 @@ jobs:
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || '')) }}
+      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile)) }}
     secrets:
-      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
+      GEMINI_API_KEY: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'api-key' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}

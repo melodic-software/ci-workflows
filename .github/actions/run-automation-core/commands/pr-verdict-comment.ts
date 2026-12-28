@@ -18,6 +18,7 @@ import {
   buildHoldReleaseLines,
   buildPolicyReasonLines,
   buildUnseenFileLines,
+  codexAdvisorySummary,
   formatFindingLine,
   formatOverlapLine,
   headingForOutcome,
@@ -135,6 +136,7 @@ export function verdictCommentMeta(
     Partial<
       Record<
         | "codeVerdict"
+        | "codexAdvisory"
         | "codeFindingsCount"
         | "codeProvenance"
         | "securityVerdict"
@@ -147,6 +149,7 @@ export function verdictCommentMeta(
   sha: string,
   outcome: string,
 ): Readonly<Record<string, string>> {
+  const advisory = asRecord(verdict.codexAdvisory);
   return {
     sha: sha || "unknown",
     outcome,
@@ -156,6 +159,8 @@ export function verdictCommentMeta(
     security: String(verdict.securityVerdict || "unknown"),
     security_findings: String(verdict.securityFindingsCount ?? "unknown"),
     security_provenance: String(verdict.securityProvenance || "none"),
+    ...(advisory?.code ? { codex_advisory_code: String(advisory.code) } : {}),
+    ...(advisory?.security ? { codex_advisory_security: String(advisory.security) } : {}),
   };
 }
 
@@ -184,6 +189,7 @@ function renderStickyCommentBody(options: {
     `spec=${reduced.specStatus}`,
     `risk=${ctx.riskTier}(${ctx.riskScore})`,
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
+    ...codexAdvisorySummary(reduced.codexAdvisory),
   ].join(" | ");
   const detailLines = [
     ...buildHoldReleaseLines(reduced, headSha, options.fullReview, ctx.coverageBlocked),
