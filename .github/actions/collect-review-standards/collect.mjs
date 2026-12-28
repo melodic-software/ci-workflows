@@ -14,6 +14,7 @@ import { GLOSSARY_OUTPUT_NAME, stageGlossaries } from "./glossaries.mjs";
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
+
 export { GLOSSARY_OUTPUT_NAME };
 
 function parseSafeRelativeSegments(relativePath) {

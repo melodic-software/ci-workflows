@@ -82,7 +82,7 @@ function readJsonObject({ rootDir, relativePath, readConfinedRegularFile, notify
   }
 }
 
-export function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }) {
+function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }) {
   const baseJson = readJsonObject({
     rootDir: standardsDir,
     relativePath: STANDARDS_GLOSSARY_POLICY_PATH,
@@ -162,6 +162,29 @@ function readGlossaryFile({ rootDir, relativePath, readConfinedRegularFile, noti
   }
 }
 
+function evaluateGlossaryEntry({ relativePath, key, text, usedBytes, source, policy, notify }) {
+  const bytes = Buffer.byteLength(text, "utf8");
+  const fileLimit =
+    path.basename(key) === policy.glossaryMapFileName ? policy.mapMaxBytes : policy.maxBytes;
+  if (bytes > fileLimit) {
+    notify(`${relativePath} has ${bytes} bytes, more than the limit of ${fileLimit}`);
+    return null;
+  }
+  if (usedBytes + bytes > policy.maxTotalBytes) {
+    const detail =
+      usedBytes === 0
+        ? `${relativePath} has ${bytes} bytes`
+        : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
+    notify(`${detail}, more than the limit of ${policy.maxTotalBytes}`);
+    return null;
+  }
+  const trimmed = text.trim();
+  return {
+    bytes,
+    section: trimmed.length > 0 ? `<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n` : null,
+  };
+}
+
 function readGlossaryPaths({
   rootDir,
   paths,
@@ -181,7 +204,6 @@ function readGlossaryPaths({
       continue;
     }
     seen.add(key);
-
     const { found, text } = readGlossaryFile({
       rootDir,
       relativePath,
@@ -192,26 +214,21 @@ function readGlossaryPaths({
     if (text === null) {
       continue;
     }
-
-    const bytes = Buffer.byteLength(text, "utf8");
-    const isMap = path.basename(key) === policy.glossaryMapFileName;
-    const fileLimit = isMap ? policy.mapMaxBytes : policy.maxBytes;
-    if (bytes > fileLimit) {
-      notify(`${relativePath} has ${bytes} bytes, more than the limit of ${fileLimit}`);
+    const accepted = evaluateGlossaryEntry({
+      relativePath,
+      key,
+      text,
+      usedBytes,
+      source,
+      policy,
+      notify,
+    });
+    if (!accepted) {
       continue;
     }
-    if (usedBytes + bytes > policy.maxTotalBytes) {
-      const detail =
-        usedBytes === 0
-          ? `${relativePath} has ${bytes} bytes`
-          : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
-      notify(`${detail}, more than the limit of ${policy.maxTotalBytes}`);
-      continue;
-    }
-    usedBytes += bytes;
-    const trimmed = text.trim();
-    if (trimmed.length > 0) {
-      sections.push(`<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n`);
+    usedBytes += accepted.bytes;
+    if (accepted.section) {
+      sections.push(accepted.section);
     }
   }
   return { foundAny, content: sections.join("\n") };
