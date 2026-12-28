@@ -338,6 +338,9 @@ jobs:
         run: |-
           message=$(jq -r .failureMessage <<<"$RESULT") || true
           echo "::error title=Checks failed::${message:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
+      - name: Download shared files
+        id: shared_files
+        uses: $/.github/actions/download-shared-files
       - parallel:
           - name: Check links and anchors offline
             id: lychee_offline

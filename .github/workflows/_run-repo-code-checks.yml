@@ -89,6 +89,9 @@ jobs:
             id: standards
             if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
             uses: $/.github/actions/download-standards
+      - name: Download shared files
+        id: shared_files
+        uses: $/.github/actions/download-shared-files
       - parallel:
           - name: Check links and anchors offline
             id: lychee_offline
