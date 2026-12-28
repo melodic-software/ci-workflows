@@ -18,7 +18,7 @@ interface Leaf {
 }
 
 const PARALLEL_KEY = "parallel";
-const STEPS_KEY = "steps";
+const STEP_LIST_PATH_RE = /^\/(?:jobs\/[^/]+|runs)\/steps$/u;
 
 const isCollection = (value: unknown): boolean => value !== null && typeof value === "object";
 
@@ -41,9 +41,12 @@ function flattenSteps(steps: unknown): readonly FlatStep[] {
 }
 
 function identifyStep(entry: YamlMapping): string {
+  if (entry[PARALLEL_KEY] !== undefined) {
+    const fields = Object.entries(entry).sort(([left], [right]) => left.localeCompare(right));
+    return JSON.stringify(fields);
+  }
   const action = String(entry.uses ?? "").split("@")[0];
-  const members = asList(entry[PARALLEL_KEY]).map((member) => identifyStep(asMapping(member)));
-  return JSON.stringify([entry.id, entry.name, action, entry.run, members]);
+  return JSON.stringify([entry.id, entry.name, action, entry.run]);
 }
 
 function keySteps(steps: unknown): readonly KeyedStep[] {
@@ -56,8 +59,8 @@ function keySteps(steps: unknown): readonly KeyedStep[] {
   });
 }
 
-function collectNested(path: string, key: string, value: unknown, leaves: Leaf[]): void {
-  if (key === STEPS_KEY) {
+function collectNested(path: string, value: unknown, leaves: Leaf[]): void {
+  if (STEP_LIST_PATH_RE.test(path)) {
     for (const { key: stepKey, step } of keySteps(value)) {
       collectLeaves(`${path}/${stepKey}`, step, leaves);
     }
@@ -73,7 +76,7 @@ function collectLeaves(path: string, node: unknown, leaves: Leaf[]): void {
   for (const [key, prefix, value] of entries) {
     const child = `${path}/${key}`;
     leaves.push({ path: child, text: `${prefix}${isCollection(value) ? "" : (value ?? "")}` });
-    collectNested(child, key, value, leaves);
+    collectNested(child, value, leaves);
   }
 }
 

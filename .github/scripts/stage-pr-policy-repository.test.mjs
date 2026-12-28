@@ -271,16 +271,34 @@ test("a line that moves to a similar group, copy, or matrix entry stays held", a
   const soft = "continue-on-error: true";
   const group = (command, ...lines) =>
     `      - parallel:\n          - run: ${command}\n${lines.map((line) => `        ${line}\n`).join("")}`;
-  const plain = "      - run: ./test.sh\n";
+  const testCommand = "./test.sh";
+  const suite = (name) => `${testCommand}\n            env: { SUITE: ${name} }`;
+  const unit = suite("unit");
+  const integration = suite("integration");
+  const plain = `      - run: ${testCommand}\n`;
   const plainSoft = `${plain}        ${soft}\n`;
   const entry = (name, value) => `          - name: ${name}\n            ${value}\n`;
   const steps = (body) => `on: push\njobs:\n  a:\n    steps:\n${body}`;
+  const groupName = "name: Tests";
+  const softGroup = steps(
+    `      - ${soft}\n        ${groupName}\n        parallel:\n          - run: ${testCommand}\n`,
+  );
   const matrix = (body) =>
     `on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        include:\n${body}`;
   const cases = {
     "an unnamed parallel group": [
       steps(`${group("./lint.sh", soft)}${group("./scan.sh")}`),
       steps(`${group("./lint.sh")}${group("./scan.sh", soft)}`),
+      SOFT_FAIL,
+    ],
+    "parallel groups with the same command but different environments": [
+      steps(`${group(unit, soft)}${group(integration)}`),
+      steps(`${group(unit)}${group(integration, soft)}`),
+      SOFT_FAIL,
+    ],
+    "a parallel group with a new condition": [
+      softGroup,
+      steps(group(testCommand, groupName, "if: github.event_name == 'push'", soft)),
       SOFT_FAIL,
     ],
     "a second copy of the same step": [
@@ -304,6 +322,10 @@ test("a line that moves to a similar group, copy, or matrix entry stays held", a
       assertHeld(judge(t, { path: dotfiles2769.path, base, edits: [[base, head]] }), rule);
     });
   }
+  await t.test("moving the line within the same parallel group is allowed", (t) => {
+    const edits = [[softGroup, steps(group(testCommand, groupName, soft))]];
+    assertAllowed(judge(t, { path: dotfiles2769.path, base: softGroup, edits }));
+  });
 });
 
 test("a document start marker does not hide the parsed workflow", (t) => {
@@ -363,6 +385,12 @@ test("a schedule change that can stop a job stays held", async (t) => {
   }
   await t.test("the new schedule never runs", (t) => {
     assertHeld(judge(t, scheduleFrom(ANY_SCHEDULE, toCron("0 5 30 2 *"))), SCHEDULE);
+  });
+  await t.test("a matrix axis named steps reads the schedule", (t) => {
+    const change = scheduleFrom(ANY_SCHEDULE, toCron(LATER));
+    const matrix = `    strategy:\n      matrix:\n        steps: ['\${{ github.event.schedule }}']\n`;
+    const base = change.base.replace("    steps:", `${matrix}$&`);
+    assertHeld(judge(t, { ...change, base }), SCHEDULE);
   });
   await t.test("the workflow could not be read", (t) => {
     const change = scheduleFrom(ANY_SCHEDULE, toCron(LATER));
