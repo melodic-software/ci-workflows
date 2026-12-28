@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import type { ReducedPipelineVerdicts } from "#automation-core";
+import { parseOwnerReleaseCommand } from "#automation-core/capabilities/merge-risk-policy";
 
 import { publishPrVerdict } from "../../scripts/automation-pr-review-ops.mjs";
 import { executeCommandAsync } from "./cli.ts";
@@ -13,7 +14,7 @@ import {
   inlineText,
   renderVerdictCommentIfRequested,
 } from "./commands/pr-verdict-comment.ts";
-import { buildPolicyReasonLines } from "./commands/pr-verdict-report.ts";
+import { buildHoldReleaseLines, buildPolicyReasonLines } from "./commands/pr-verdict-report.ts";
 import { withEnv } from "./test-helpers.ts";
 
 const BASE_REDUCED: ReducedPipelineVerdicts = {
@@ -93,6 +94,20 @@ test("a review that did not complete says so and asks for a local review", () =>
   assert.doesNotMatch(buildPolicyReasonLines(BASE_REDUCED).join("\n"), /locally/u);
   const byCodex = { ...BASE_REDUCED, codeProvenance: "codex-fallback" };
   assert.equal(headingForOutcome(byCodex), "Pull Request Review Passed");
+});
+
+test("a merge-risk hold names the command that releases this commit", () => {
+  const headSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+  const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
+    buildHoldReleaseLines({ ...BASE_REDUCED, ...verdicts }, headSha).join("\n");
+  const riskHold = render({ pipelineOutcome: "hold", mergeRiskHold: true });
+  const command = /`(\/[^`]+)`/u.exec(riskHold)?.[1] ?? "";
+  assert.equal(parseOwnerReleaseCommand(command)?.shaToken, headSha);
+  assert.match(riskHold, /newer commit/u);
+  const reviewHold = render({ pipelineOutcome: "hold", mergeRiskHold: false });
+  assert.match(reviewHold, /newer commit/u);
+  assert.doesNotMatch(reviewHold, /`/u);
+  assert.equal(render({}), "");
 });
 
 test("inlineText escapes # to prevent issue auto-linking without corrupting bracket entities", () => {

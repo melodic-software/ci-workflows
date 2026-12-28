@@ -45,7 +45,7 @@ jobs:
       pull-requests: read
     outputs:
       results: ${{ steps.detect.outputs.results }}
-      outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+      outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && steps.late_hold.outcome != 'failure' && 'success' || 'failure' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -436,3 +436,10 @@ jobs:
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
           entity-id: ${{ github.event.pull_request.number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks-single","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"start-time-ms":{3},"include-rollup":"false","write-summary":"false","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-single-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-single-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.trace.outputs.start-time-ms)) }}
+      - name: Check that no hold arrived during the checks
+        id: late_hold
+        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+        timeout-minutes: 3
+        uses: $/.github/actions/pr-require-checks/check-pr-contract
+        with:
+          options-json: '{"on-unreadable":"warn"}'

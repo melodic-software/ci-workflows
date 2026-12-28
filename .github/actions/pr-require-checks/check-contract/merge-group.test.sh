@@ -239,6 +239,15 @@ for queue_shape in absent-entry null-queue short-entries short-labels missing-ti
   expect_output 'linkage=skipped'
   expect_output 'hold=skipped'
   expect_log 'merge-queue-unreadable'
+  expect_output 'unreadable=true'
+done
+
+echo 'case: a blocking label that was read is not reported as unreadable when the queue is'
+for blocking_label in needs-human do-not-merge; do
+  set_merge_group_fixture 'feat: own clean change' "$blocking_label" 'null'
+  run_merge_group_case 1 ENFORCE_HOLD_LABEL=true
+  expect_log 'merge-queue-unreadable'
+  expect_no_output 'unreadable=true'
 done
 
 report_contract_tests 'check-contract merge-group'

@@ -210,6 +210,7 @@ hold_unreadable() {
 fail_pr_unreadable() {
   hold_unreadable "$pr_read"
   emit_output hold "$hold_result"
+  emit_output unreadable true
   exit 1
 }
 # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
@@ -255,9 +256,10 @@ if [[ "$TITLE_MODE" == enforce ]]; then
 fi
 do_not_merge_result=pass
 do_not_merge_fix='Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person.'
+hold_fix="Fix: do what the review's comment on the pull request says; a person removes a label that a person added."
 
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
-  check_merge_queue_contract "$pr_response" "$scratch" "$merge_group_branch" "$do_not_merge_fix"
+  check_merge_queue_contract "$pr_response" "$scratch" "$merge_group_branch" "$do_not_merge_fix" "$hold_fix"
 fi
 
 pr_title_problem="$(title_problem "$pr_title")"
@@ -275,7 +277,7 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   hold_result=pass
   if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
     hold_result=fail
-    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label; a person removes it to release the hold."
+    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label. ${hold_fix}"
   fi
 fi
 
