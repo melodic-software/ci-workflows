@@ -300,16 +300,12 @@ export function extractCodexAdvisoryStates(params: CodexReviewSource) {
 }
 
 export function extractCodexReviewStates(
-  params: CodexReviewSource & { readonly summariesOnly?: boolean },
+  params: CodexReviewSource,
 ): readonly CodexStateExtractionResult[] {
   const states: CodexStateExtractionResult[] = [];
   let summaryEnd = 0;
   for (const { comment } of trustedCodexComments(params)) {
-    const { isSummary, entries } = extractStatesFromComment(
-      comment,
-      Boolean(params.summariesOnly),
-      params.baseChangedAt,
-    );
+    const { isSummary, entries } = extractStatesFromComment(comment, false, params.baseChangedAt);
     states.push(...entries);
     if (isSummary) summaryEnd = states.length;
   }
