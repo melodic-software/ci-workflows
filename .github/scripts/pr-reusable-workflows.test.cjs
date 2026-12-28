@@ -211,8 +211,6 @@ test("resolve-dispatch-review checks human trust and lane switches before resolv
   assert.ok(job, "missing resolve-dispatch-review job");
   assert.deepEqual(job.permissions, {
     actions: "read",
-    contents: "read",
-    issues: "read",
     "pull-requests": "read",
   });
   assert.equal(job["cache-mode"], "none");
@@ -233,6 +231,7 @@ test("resolve-dispatch-review checks human trust and lane switches before resolv
   assert.equal(gate.id, "gate");
   assert.equal(gate.env.REQUIRE_PR, "false");
   assert.equal(gate.env.REQUIRE_KIND, "human");
+  assert.equal(gate.with["options-json"], '{"config-path":""}');
   assert.equal(switches.id, "switches");
   assert.equal(resolve.if, `\${{ steps.switches.outputs.proceed == 'true' }}`);
   assert.equal(resolve.with["verify-proceed"], `\${{ steps.switches.outputs.proceed }}`);

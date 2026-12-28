@@ -187,6 +187,13 @@ expect_output 'linkage=pass'
 set_pull_with_templates "$changes_body" "$gql_fix_template"
 run_case_in "$empty_dir" 0
 expect_output 'linkage=fail'
+
+echo 'case: policy.json sectionAliases still loads when title enforcement is off or uses explicit types'
+set_pull_with_templates "${fix_body/Fix/Implementation}" "$gql_fix_template"
+run_case_in "$empty_dir" 0 TITLE_MODE=off
+expect_output 'linkage=pass'
+run_case_in "$empty_dir" 0 TYPES=feat,fix
+expect_output 'linkage=pass'
 rm -f -- "${policy_file:?}"
 
 report_contract_tests 'check-contract pr-template'

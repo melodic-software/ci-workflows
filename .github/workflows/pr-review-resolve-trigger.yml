@@ -153,8 +153,6 @@ jobs:
     cache-mode: none
     permissions:
       actions: read
-      contents: read
-      issues: read
       pull-requests: read
     env:
       API_BUDGET_TOKEN: github-token
@@ -186,6 +184,7 @@ jobs:
         with:
           standards-path: ${{ steps.standards.outputs.path }}
           lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
+          options-json: '{"config-path":""}'
 
       - name: Evaluate automation switches
         id: switches
