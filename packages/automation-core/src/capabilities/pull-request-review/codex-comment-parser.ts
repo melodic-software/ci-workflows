@@ -262,15 +262,19 @@ function extractStatesFromComment(
   return { isSummary, entries };
 }
 
-export function extractCodexReviewStates(params: {
+interface CodexReviewSource {
   readonly comments: readonly CodexCommentInput[];
-  readonly summariesOnly?: boolean;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
-}): readonly CodexStateExtractionResult[] {
+}
+
+function trustedCodexComments(params: CodexReviewSource) {
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
-  const trusted = (Array.isArray(params.comments) ? params.comments : [])
+  const comments: readonly CodexCommentInput[] = Array.isArray(params.comments)
+    ? params.comments
+    : [];
+  const trusted = comments
     .map((comment, index) => ({ comment, index }))
     .filter(({ comment }) =>
       isTrustedCodexCommentAuthor(comment?.user, params.expectedBotUserId, expectedBotLogin),
@@ -282,9 +286,25 @@ export function extractCodexReviewStates(params: {
     return tsA !== null && tsB !== null && tsA !== tsB ? tsA - tsB : a.index - b.index;
   });
 
+  return trusted.reverse();
+}
+
+export function extractCodexAdvisoryStates(params: CodexReviewSource) {
+  return trustedCodexComments(params).flatMap(({ comment }) => {
+    const { isSummary, entries } = extractStatesFromComment(comment, true, params.baseChangedAt);
+    if (!isSummary && !isAfterBaseChange(comment, params.baseChangedAt)) return [];
+    const summary = entries[0];
+    const { state } = summary ?? parseCodexReviewStateFromBody(comment.body);
+    return state ? [{ isSummary, state, outdated: summary?.outdated }] : [];
+  });
+}
+
+export function extractCodexReviewStates(
+  params: CodexReviewSource & { readonly summariesOnly?: boolean },
+): readonly CodexStateExtractionResult[] {
   const states: CodexStateExtractionResult[] = [];
   let summaryEnd = 0;
-  for (const { comment } of trusted.reverse()) {
+  for (const { comment } of trustedCodexComments(params)) {
     const { isSummary, entries } = extractStatesFromComment(
       comment,
       Boolean(params.summariesOnly),
