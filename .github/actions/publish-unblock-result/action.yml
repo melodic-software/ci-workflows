@@ -30,9 +30,6 @@ outputs:
   head-sha:
     description: PR head commit SHA after unblock.
     value: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.stale-base-commit-sha || steps.opts.outputs.old-head-sha }}
-  resolved-thread-count:
-    description: Number of allowlist-validated review threads resolved.
-    value: ${{ steps.opts.outputs.resolved-thread-count || '0' }}
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
@@ -106,7 +103,7 @@ runs:
         STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}
         STALE_BASE_COMMIT_SHA: ${{ steps.opts.outputs.stale-base-commit-sha }}
         STALE_BASE_MESSAGE: ${{ steps.opts.outputs.stale-base-message }}
-        RESOLVED_THREAD_COUNT: ${{ steps.opts.outputs.resolved-thread-count || '0' }}
+        RESOLVED_THREAD_COUNT: ${{ steps.opts.outputs.resolved-thread-count }}
         COMMENT_PAYLOAD: ${{ runner.temp }}/unblock-comment-payload.json
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md
         SUMMARY_PAYLOAD: ${{ runner.temp }}/unblock-summary.json
@@ -176,4 +173,4 @@ runs:
       uses: $/.github/actions/publish-stage-telemetry
       with:
         task-result: ${{ contains(',,skipped,already-attempted-head,', format(',{0},', steps.publish.outputs.unblock-status)) && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"unblock-pull-request","task-name":"unblock-fix","stage":"unblock","capability":"pull-request-unblocking","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"harness-problems":{4},"harness-problems-json":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number || github.run_id), toJSON(inputs.traceparent), toJSON(format('automation-otel-unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.stage-publish.outputs.harness-problems || '0'), toJSON(steps.stage-publish.outputs.harness-problems-json)) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"unblock-pull-request","task-name":"unblock-fix","stage":"unblock","capability":"pull-request-unblocking","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"harness-problems":{4},"harness-problems-json":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number || github.run_id), toJSON(inputs.traceparent), toJSON(format('automation-otel-unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('unblock-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.stage-publish.outputs.harness-problems), toJSON(steps.stage-publish.outputs.harness-problems-json)) }}

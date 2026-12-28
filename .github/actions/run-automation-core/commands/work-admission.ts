@@ -71,8 +71,7 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
   }));
 }
 
-function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
-  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
+function admissionPolicy(ctx: CommandExecutionContext, payload: Readonly<Record<string, unknown>>) {
   const { config } = loadWorkspaceConfig(ctx);
   const conwip =
     payload.conwip && typeof payload.conwip === "object" && !Array.isArray(payload.conwip)
@@ -82,7 +81,7 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     typeof payload.statusField === "string" && payload.statusField.trim() !== ""
       ? payload.statusField.trim()
       : config.workTracking.statusField;
-  const policy = {
+  return {
     enabled: typeof conwip.enabled === "boolean" ? conwip.enabled : config.workAdmission.enabled,
     lowWater:
       typeof conwip.lowWater === "number" && Number.isFinite(conwip.lowWater)
@@ -99,6 +98,11 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     statusField,
     requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
   };
+}
+
+function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
+  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
+  const policy = admissionPolicy(ctx, payload);
   const maxConcurrent =
     typeof payload.maxConcurrent === "number" &&
     Number.isFinite(payload.maxConcurrent) &&
@@ -140,8 +144,6 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
       "work-admission-state": result.band,
       "reason-code": primaryReason,
       "admitted-count": String(result.admitted.length),
-      "deferred-count": String(result.countsByState["deferred-conwip"]),
-      "blocked-count": String(result.countsByState["blocked-dependency"]),
       "admitted-ids": JSON.stringify(result.admittedWorkItemIds),
     },
     summaryMarkdown: result.summaryMarkdown,

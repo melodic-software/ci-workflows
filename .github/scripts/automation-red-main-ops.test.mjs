@@ -325,7 +325,6 @@ async function closeClearedWithOutputs({ dir, runs, redSha, reportedAt, openIssu
     },
     env: { REPO_DIR: dir, BASE_BRANCH: "main", WORKFLOW_NAME: CHECK, ...env },
   });
-  assert.equal(outputs["closed-count"], String(closed.length));
   return { closed, outputs };
 }
 

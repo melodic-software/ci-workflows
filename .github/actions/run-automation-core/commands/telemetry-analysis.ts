@@ -102,10 +102,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   return {
     outputs: {
       "result-json": JSON.stringify(summary),
-      "runs-analyzed": String(summary.window.runsAnalyzed),
-      "remediations-count": String(summary.remediations.length),
       "deployment-frequency": String(summary.dora.deploymentFrequencyPerDay),
-      "rework-rate": String(summary.rework.reworkRate),
     },
     summaryMarkdown: renderTelemetrySummaryReport(summary, { otelEnrichment }),
   };

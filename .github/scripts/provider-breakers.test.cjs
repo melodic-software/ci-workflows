@@ -425,7 +425,6 @@ test("the unblock publish job skips disabled and no-op runs, runs on work or fai
     outputOf("head-sha", { result: "skipped", outputs: {} }, { outputs: { "head-sha": "abc123" } }),
     "abc123",
   );
-  assert.equal(outputOf("resolved-thread-count", { result: "skipped", outputs: {} }), "0");
   assert.equal(
     outputOf(
       "traceparent",

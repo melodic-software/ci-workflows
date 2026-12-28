@@ -223,13 +223,16 @@ test("cleanup eval payloads share their fields and add one of their own", async 
       hasPatchArtifact: false,
       headSha: "",
       baseBranch: "trunk",
-      advisoryCloneCount: 0,
       prBodyFile: "body.md",
       stickyCommentFile: "sticky.md",
     }),
   );
   const bare = await stage("simplify-eval-payload", {});
   assert.equal(Object.hasOwn(JSON.parse(bare.text), "prNumber"), false);
+  const skipped = await stage("tidy-eval-payload", { ADVISORY_CLONES_COUNT: "" });
+  assert.equal(Object.hasOwn(JSON.parse(skipped.text), "advisoryCloneCount"), false);
+  const clean = await stage("tidy-eval-payload", { ADVISORY_CLONES_COUNT: "0" });
+  assert.equal(JSON.parse(clean.text).advisoryCloneCount, 0);
 });
 
 test("pr-verdict-comment-payload tolerates missing finding and reason fields", async () => {

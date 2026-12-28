@@ -13,7 +13,6 @@ import {
   utf8ByteLength,
   validateMutantCandidate,
 } from "#automation-core";
-import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readJsonDocuments } from "./payload.ts";
@@ -266,7 +265,6 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
   });
 
   const matrix = { partition: matrixItems };
-  const telemetryProblems = sanitizeTelemetryHarnessProblems(normalized.harnessProblems) ?? [];
   return {
     outputs: {
       "generation-digest": generation.chainDigest,
@@ -275,9 +273,6 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
       "partition-count": String(partitions.length),
       "partition-matrix": JSON.stringify(matrix),
       "partitions-dir": partitionsDir,
-      "harness-problems": String(normalized.harnessProblems.length),
-      "harness-problems-json":
-        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
       "result-json": JSON.stringify({
         generation,
         partitions: matrixItems,

@@ -348,7 +348,7 @@ export function formatAdapterResult(fields: AdapterResultFields): CommandResult 
       "log-file": fields.logFile ?? "",
       "structured-output-file": fields.structuredOutputFile ?? "",
       "run-result-file": fields.runResultFile ?? "",
-      "harness-problems": String(fields.harnessProblems ?? 0),
+      "harness-problems": String(fields.harnessProblems ?? ""),
       "harness-problems-json": fields.harnessProblemsJson ?? "",
     },
     summaryMarkdown: "",

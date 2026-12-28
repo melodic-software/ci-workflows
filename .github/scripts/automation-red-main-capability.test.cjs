@@ -168,7 +168,7 @@ for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
     await ops.closeClearedRedMainIssues(close.runtime);
     assert.deepEqual(close.calls, []);
     assert.deepEqual(close.notices, [notice]);
-    assert.equal(close.outputs["closed-count"], "0");
+    assert.equal(close.outputs.evidence, undefined);
   });
 }
 
@@ -190,7 +190,7 @@ for (const [event, label, config] of RUN_EVENTS.flatMap((event) =>
     await ops.closeClearedRedMainIssues(close.runtime);
     assert.ok(close.calls.includes("close-issue"));
     assert.deepEqual(close.notices, []);
-    assert.equal(close.outputs["closed-count"], "1");
+    assert.equal(close.outputs.evidence, "complete");
   });
 }
 

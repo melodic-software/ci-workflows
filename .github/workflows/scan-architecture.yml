@@ -25,15 +25,6 @@ on:
         description: Central fallback OAuth token.
         required: false
     outputs:
-      proposals-count:
-        description: Count of deduplicated non-security architecture proposals queued.
-        value: ${{ jobs.publish-proposals.outputs.proposals-count || '0' }}
-      created-issues-count:
-        description: Count of Tier 2 architecture proposal issues created.
-        value: ${{ jobs.publish-proposals.outputs.created-issues-count || '0' }}
-      dropped-security-count:
-        description: Count of security disclosures stripped from public architecture output.
-        value: ${{ jobs.publish-proposals.outputs.dropped-security-count || '0' }}
       sealed-envelope-written:
         description: "`true` when stripped security disclosures were sealed into an X25519 envelope."
         value: ${{ jobs.publish-proposals.outputs.sealed-envelope-written || 'false' }}
@@ -189,9 +180,6 @@ jobs:
       id-token: write
       issues: write
     outputs:
-      proposals-count: ${{ steps.filter.outputs.public-proposals-count || '0' }}
-      created-issues-count: ${{ steps.publish.outputs.created-issues-count || '0' }}
-      dropped-security-count: ${{ steps.filter.outputs.dropped-security-count || '0' }}
       sealed-envelope-written: ${{ steps.filter.outputs.sealed-envelope-written || 'false' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent }}
     steps:
@@ -297,7 +285,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"harness-problems-json":{7},"parent-traceparent":{8},"artifact-name":{9},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON((steps.filter.outputs.harness-problems != '' && steps.filter.outputs.harness-problems != '0' && steps.filter.outputs.harness-problems) || needs.run-scan.outputs.harness-problems || '0'), toJSON(steps.filter.outputs.harness-problems-json), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-otel-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"harness-problems-json":{7},"parent-traceparent":{8},"artifact-name":{9},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON((steps.filter.outputs.harness-problems != '0' && steps.filter.outputs.harness-problems) || needs.run-scan.outputs.harness-problems || steps.filter.outputs.harness-problems), toJSON(steps.filter.outputs.harness-problems-json), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-otel-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke architecture lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

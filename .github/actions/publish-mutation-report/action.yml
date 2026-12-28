@@ -35,12 +35,6 @@ outputs:
   chain-final-digest:
     description: Final SHA-256 digest anchoring survivor classification.
     value: ${{ steps.verify.outputs.chain-final-digest || '' }}
-  total-evaluated:
-    description: Total number of mutants evaluated across partitions.
-    value: ${{ steps.verify.outputs.total-evaluated || '0' }}
-  actionable-gaps-count:
-    description: Count of diff-scoped surviving mutants representing actionable test gaps.
-    value: ${{ steps.verify.outputs.actionable-gaps-count || '0' }}
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || steps.opts.outputs.traceparent }}

@@ -41,9 +41,6 @@ on:
       head-sha:
         description: PR head commit SHA after unblock.
         value: ${{ jobs.publish-unblock.outputs.head-sha || jobs.resolve-unblock.outputs.head-sha }}
-      resolved-thread-count:
-        description: Number of allowlist-validated review threads resolved.
-        value: ${{ jobs.publish-unblock.result == 'skipped' && '0' || jobs.publish-unblock.outputs.resolved-thread-count }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-unblock.outputs.traceparent || jobs.resolve-unblock.outputs.traceparent }}
@@ -468,7 +465,6 @@ jobs:
       unblock-status: ${{ steps.publish.outputs.unblock-status }}
       pushed: ${{ steps.publish.outputs.pushed }}
       head-sha: ${{ steps.publish.outputs.head-sha }}
-      resolved-thread-count: ${{ steps.publish.outputs.resolved-thread-count }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
       - name: Mint OIDC pull-request token
@@ -488,7 +484,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15},"verify-harness-problems-json":{16}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json), toJSON(needs.verify-unblock.outputs.harness-problems-json)) }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15},"verify-harness-problems-json":{16}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json), toJSON(needs.verify-unblock.outputs.harness-problems-json)) }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

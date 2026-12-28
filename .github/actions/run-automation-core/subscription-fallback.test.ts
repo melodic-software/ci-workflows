@@ -209,6 +209,7 @@ for (const [name, setup] of REFUSED) {
     const { outputs, runs, notices } = await signIn(setup);
     assert.equal(outputs.outcome, "failure");
     assert.equal(outputs["failure-class"], "auth");
+    assert.equal(outputs["harness-problems"], "");
     assert.equal(runs.length, 0);
     assert.deepEqual(notices, []);
   });

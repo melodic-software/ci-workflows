@@ -54,7 +54,7 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
     }),
   );
 
-  assert.equal(res.outputs["dropped-security-count"], "1");
+  assert.equal(JSON.parse(res.outputs["result-json"] ?? "").droppedSecurityCount, 1);
   assert.equal(res.outputs["sealed-envelope-written"], "true");
   assert.equal(existsSync(sealedOutputFile), true);
 
@@ -68,7 +68,7 @@ test("without a seal key the filter drops disclosures and writes no envelope", a
   const { res, sealedOutputFile } = await filterDisclosures("scan-no-key-", () => ({
     LANE_TRANSCRIPT_PUBLIC_KEY: undefined,
   }));
-  assert.equal(res.outputs["dropped-security-count"], "1");
+  assert.equal(JSON.parse(res.outputs["result-json"] ?? "").droppedSecurityCount, 1);
   assert.equal(res.outputs["sealed-envelope-written"], "false");
   assert.equal(existsSync(sealedOutputFile), false);
   assert.doesNotMatch(JSON.stringify(res), /CWE-345/u);

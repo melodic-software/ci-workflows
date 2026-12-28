@@ -410,14 +410,14 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
+  writeReviewThreads(threadsFile, threads, env.OVERLAP_OPEN_PRS_FILE, openPrs);
+}
+
+function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
   fs.writeFileSync(threadsFile, JSON.stringify({ threads }), "utf8");
 
-  if (env.OVERLAP_OPEN_PRS_FILE && openPrs) {
-    fs.writeFileSync(
-      env.OVERLAP_OPEN_PRS_FILE,
-      JSON.stringify({ openPullRequests: openPrs }),
-      "utf8",
-    );
+  if (overlapFile && openPrs) {
+    fs.writeFileSync(overlapFile, JSON.stringify({ openPullRequests: openPrs }), "utf8");
   }
 }
 
@@ -445,6 +445,33 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   }
   core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
+  const resolvedCount = await resolveBotThreads(github, core, env);
+  const verdict = publishReviewOutputs(core, reduced, resolvedCount);
+  const { outcome, reasons, holdReasons } = verdict;
+  writeReviewSummary(env, verdict);
+
+  const prNum = Number(env.PR_NUMBER || "0");
+  const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
+  const target = { github, repo: context.repo, core, prNum, livePr };
+  const { hold, holdError } =
+    hasPullRequest && reduced.mergeRiskHold
+      ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
+      : NO_REVIEW_HOLD;
+  const loadedComments = hasPullRequest
+    ? await publishVerdictComment({ target, context, env, reduced, verdict, hold })
+    : null;
+
+  if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
+    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
+    return;
+  }
+
+  if (hasPullRequest) {
+    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
+  }
+}
+
+async function resolveBotThreads(github, core, env) {
   let resolvedCount = 0;
 
   if (env.CTX_RESULT === "success") {
@@ -461,7 +488,10 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       }
     }
   }
+  return resolvedCount;
+}
 
+function publishReviewOutputs(core, reduced, resolvedCount) {
   const codeVerdict = String(reduced.codeVerdict || "fail");
   const codeProvenance = String(reduced.codeProvenance || "");
   const secVerdict = String(reduced.securityVerdict || "fail");
@@ -481,14 +511,30 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   core.setOutput("auto-resolved-threads", String(resolvedCount));
   core.setOutput("pipeline-outcome", outcome);
 
-  const stageStatus = resolveReviewStageStatus(outcome);
-  const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
   const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(codeProvenance)})`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
       ? `skip (reason: ${secSkipReason})`
       : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(secProvenance)})`;
+  const specMetric = `${specStatus} (verifyHold=${verifyHold}${formatProvenanceSuffix(specProvenance)})`;
+  return {
+    outcome,
+    reasons,
+    holdReasons,
+    resolvedCount,
+    codeProvenance,
+    secProvenance,
+    specProvenance,
+    secSkipReason,
+    codeMetric,
+    secMetric,
+    specMetric,
+  };
+}
 
+function writeReviewSummary(env, verdict) {
+  const { outcome, reasons, holdReasons, resolvedCount } = verdict;
+  const stageStatus = resolveReviewStageStatus(outcome);
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
     status: stageStatus,
@@ -499,17 +545,11 @@ export async function publishPrVerdict({ github, context, core, env = process.en
           ? holdReasons.join("; ")
           : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
     metrics: {
-      headSha: (env.HEAD_SHA || "").slice(0, 7),
-      diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
-      mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
-      dependabotTier:
-        env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
-          ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
-          : "n/a",
-      codeReview: codeMetric,
-      securityReview: secMetric,
-      specVerify: `${specStatus} (verifyHold=${verifyHold}${formatProvenanceSuffix(specProvenance)})`,
-      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
+      ...reviewContextMetrics(env),
+      codeReview: verdict.codeMetric,
+      securityReview: verdict.secMetric,
+      specVerify: verdict.specMetric,
+      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || ""})`,
       pipelineOutcome: outcome,
     },
   };
@@ -519,16 +559,26 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   if (env.WRITE_STEP_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderStageStepSummary(summaryInput)}\n`, "utf8");
   }
+}
 
-  const prNum = Number(env.PR_NUMBER || "0");
-  const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
-  const target = { github, repo: context.repo, core, prNum, livePr };
-  const { hold, holdError } =
-    hasPullRequest && reduced.mergeRiskHold
-      ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
-      : NO_REVIEW_HOLD;
+function reviewContextMetrics(env) {
+  return {
+    headSha: (env.HEAD_SHA || "").slice(0, 7),
+    diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
+    mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
+    dependabotTier:
+      env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
+        ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
+        : "n/a",
+  };
+}
+
+async function publishVerdictComment({ target, context, env, reduced, verdict, hold }) {
+  const { github, core, prNum } = target;
+  const { outcome, codeProvenance, secProvenance, specProvenance, secSkipReason } = verdict;
+  const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
   let loadedComments = null;
-  if (hasPullRequest && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
+  if (env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
     try {
       const comments =
         env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
@@ -575,13 +625,5 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       core.warning(`Could not post PR verdict comment on #${prNum}: ${err.message}`);
     }
   }
-
-  if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
-    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
-    return;
-  }
-
-  if (hasPullRequest) {
-    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
-  }
+  return loadedComments;
 }

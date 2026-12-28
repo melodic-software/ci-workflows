@@ -202,11 +202,8 @@ function handleMergeVerifyClassifyMutations(ctx: CommandExecutionContext): Comma
     outputs: {
       "chain-valid": String(chainCheck.valid),
       "chain-final-digest": chainCheck.finalDigest,
-      "total-evaluated": String(classification.totalEvaluated),
       "killed-count": String(classification.killedCount),
       "survived-count": String(classification.survivedCount),
-      "diff-survivors-count": String(classification.diffScopedSurvivors.length),
-      "actionable-gaps-count": String(classification.actionableGapCount),
       "comment-body": cardMarkdown,
       "has-actionable-gaps": String(classification.actionableGapCount > 0),
       "result-json": JSON.stringify(finalReport),

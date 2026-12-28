@@ -51,7 +51,8 @@ for (const [file, jobId, stepId, countKey, legJob] of [
       ["0", "7", "7"],
       ["3", "7", "3"],
       ["0", "", "0"],
-      ["", "", "0"],
+      ["", "0", "0"],
+      ["", "", ""],
     ]) {
       const result = JSON.parse(
         evaluate(options, {
@@ -68,6 +69,15 @@ test("partitioned stage always selects both problem fields from the winning leg"
   const { outputs } = workflow("_partitioned-agent-stage.yml").on.workflow_call;
   const primary = { "harness-problems": "1", "harness-problems-json": '["primary"]' };
   const clean = { "harness-problems": "0", "harness-problems-json": "" };
+  assert.equal(
+    evaluate(outputs["harness-problems"].value, {
+      jobs: {
+        "run-primary": { outputs: primary },
+        "run-fallback": { outputs: { outcome: "failure", "harness-problems": "" } },
+      },
+    }),
+    "",
+  );
   for (const outcome of ["", "success", "failure"]) {
     const jobs = {
       "run-primary": { outputs: primary },
@@ -90,9 +100,27 @@ test("unblock forwards verifier and agent JSON to distinct inputs", () => {
           outputs: { "harness-problems": "1", "harness-problems-json": '["agent"]' },
         },
         "verify-unblock": { outputs: { "harness-problems-json": '["verifier"]' } },
+        "push-unblock": { outputs: { "resolved-thread-count": "" } },
       },
     }),
   );
   assert.equal(result["harness-problems-json"], '["agent"]');
   assert.equal(result["verify-harness-problems-json"], '["verifier"]');
+  assert.equal(result["resolved-thread-count"], "");
+});
+
+test("mutation generation requires a reported, nonzero eligible file count", () => {
+  const { jobs } = workflow("run-mutation-tests.yml");
+  const plan = jobs["resolve-mutation-plan"];
+  const generate = jobs["generate-mutants"].if;
+  for (const count of ["", "0", "1"]) {
+    const steps = { scope: { outputs: { "eligible-file-count": count } } };
+    const reported = evaluate(plan.outputs["eligible-file-count"], { steps });
+    assert.equal(reported, count);
+    const outputs = { enabled: "true", "eligible-file-count": reported };
+    assert.equal(
+      evaluate(generate, { needs: { "resolve-mutation-plan": { outputs } } }),
+      count === "1",
+    );
+  }
 });

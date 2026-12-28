@@ -4,6 +4,21 @@ import process from "node:process";
 
 const MAX_ISSUE_PAGES = 3;
 
+function architectureIssue(item, state) {
+  const labels = Array.isArray(item.labels)
+    ? item.labels
+        .map((label) => (typeof label === "string" ? label : label?.name))
+        .filter((name) => typeof name === "string" && name !== "")
+    : [];
+  return {
+    number: item.number,
+    title: item.title || "",
+    state: item.state || state,
+    body: typeof item.body === "string" ? item.body : "",
+    labels,
+  };
+}
+
 export async function fetchOpenArchitectureIssues({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const issues = [];
@@ -19,27 +34,9 @@ export async function fetchOpenArchitectureIssues({ github, context, core, env =
         direction: "desc",
       });
       const batch = Array.isArray(data) ? data : [];
-      for (const item of batch) {
-        if (item.pull_request) continue;
-        const labels = Array.isArray(item.labels)
-          ? item.labels
-              .map((label) =>
-                typeof label === "string"
-                  ? label
-                  : label && typeof label.name === "string"
-                    ? label.name
-                    : "",
-              )
-              .filter(Boolean)
-          : [];
-        issues.push({
-          number: item.number,
-          title: item.title || "",
-          state: item.state || state,
-          body: typeof item.body === "string" ? item.body : "",
-          labels,
-        });
-      }
+      issues.push(
+        ...batch.filter((item) => !item.pull_request).map((item) => architectureIssue(item, state)),
+      );
       if (batch.length < 50) break;
     }
   }
@@ -53,15 +50,13 @@ export async function fetchOpenArchitectureIssues({ github, context, core, env =
   core.setOutput("open-issues-fetched", String(issues.length));
 }
 
-export async function publishArchitectureProposals({ github, context, core, env = process.env }) {
-  const { owner, repo } = context.repo;
+async function createProposalIssues(github, { owner, repo }, env) {
   const rawProposals = env.PROPOSALS_JSON
     ? JSON.parse(env.PROPOSALS_JSON)
     : env.PROPOSALS_FILE && fs.existsSync(env.PROPOSALS_FILE)
       ? JSON.parse(fs.readFileSync(env.PROPOSALS_FILE, "utf8"))
       : [];
   const proposals = Array.isArray(rawProposals) ? rawProposals : [];
-  const created = [];
 
   for (const item of proposals) {
     if (!item || typeof item.issueTitle !== "string" || typeof item.issueBody !== "string") {
@@ -70,7 +65,7 @@ export async function publishArchitectureProposals({ github, context, core, env 
     const labels = Array.isArray(item.labels)
       ? item.labels.filter((l) => typeof l === "string" && l.trim() !== "")
       : [];
-    const { data } = await github.rest.issues.create({
+    await github.rest.issues.create({
       owner,
       repo,
       title: item.issueTitle,
@@ -78,13 +73,12 @@ export async function publishArchitectureProposals({ github, context, core, env 
       type: "Task",
       ...(labels.length > 0 ? { labels } : {}),
     });
-    created.push({
-      number: data.number,
-      url: data.html_url,
-      title: data.title,
-    });
   }
+}
 
+export async function publishArchitectureProposals({ github, context, env = process.env }) {
+  const { owner, repo } = context.repo;
+  await createProposalIssues(github, context.repo, env);
   const summaryMarkdown =
     env.SUMMARY_MARKDOWN ||
     (env.SUMMARY_FILE && fs.existsSync(env.SUMMARY_FILE)
@@ -103,7 +97,4 @@ export async function publishArchitectureProposals({ github, context, core, env 
   if (summaryMarkdown && env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summaryMarkdown}\n`);
   }
-
-  core.setOutput("created-issues-count", String(created.length));
-  core.setOutput("created-issues-json", JSON.stringify(created));
 }

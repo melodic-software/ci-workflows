@@ -39,6 +39,7 @@ function computeStageStatus(status, escalationLabel) {
 }
 
 function parseStagePublishFlags(env) {
+  const resolvedThreadCount = Number.parseInt(env.RESOLVED_THREAD_COUNT, 10);
   const hasPatch = Boolean(env.PATCH_NAME);
   const skippedInMergeQueue = env.SKIPPED_IN_MERGE_QUEUE === "true" && env.PUSHED !== "true";
   const pushFailed = hasPatch && env.PUSHED !== "true" && !skippedInMergeQueue;
@@ -55,7 +56,7 @@ function parseStagePublishFlags(env) {
     !isMaxTurns;
   return {
     prNumber: Number.parseInt(env.PR_NUMBER || "", 10),
-    resolvedThreadCount: Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0,
+    resolvedThreadCount: Number.isFinite(resolvedThreadCount) ? resolvedThreadCount : undefined,
     hasPatch,
     skippedInMergeQueue,
     pushFailed,
@@ -164,7 +165,7 @@ export async function stageUnblockPublish({ github, context, core, env = process
   const merged = mergeHarnessProblems(env, parseProblemList(env.VERIFY_HARNESS_PROBLEMS_JSON), {
     verifier: true,
   });
-  core.setOutput("harness-problems", String(merged.count));
+  core.setOutput("harness-problems", String(merged.count ?? ""));
   core.setOutput("harness-problems-json", merged.json);
   const flags = parseStagePublishFlags(env);
   const outcome = resolveUnblockOutcome(env, flags);

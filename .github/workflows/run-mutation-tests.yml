@@ -35,12 +35,6 @@ on:
       chain-final-digest:
         description: Final SHA-256 digest anchoring survivor classification.
         value: ${{ jobs.publish-mutation-report.outputs.chain-final-digest || '' }}
-      total-evaluated:
-        description: Total number of mutants evaluated across partitions.
-        value: ${{ jobs.publish-mutation-report.outputs.total-evaluated || '0' }}
-      actionable-gaps-count:
-        description: Count of diff-scoped surviving mutants representing actionable test gaps.
-        value: ${{ jobs.publish-mutation-report.outputs.actionable-gaps-count || '0' }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-mutation-report.outputs.traceparent || jobs.resolve-mutation-plan.outputs.traceparent }}
@@ -60,7 +54,7 @@ jobs:
       contents: read
     outputs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
-      eligible-file-count: ${{ steps.scope.outputs.eligible-file-count || '0' }}
+      eligible-file-count: ${{ steps.scope.outputs.eligible-file-count }}
       context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -144,7 +138,7 @@ jobs:
           payload-file: ${{ runner.temp }}/mutation-resolve-payload.json
 
       - name: Upload mutation generation context artifact
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.scope.outputs.eligible-file-count != '0' }}
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.scope.outputs.eligible-file-count != '' && steps.scope.outputs.eligible-file-count != '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
@@ -156,7 +150,7 @@ jobs:
   generate-mutants:
     name: Generate Diff Mutants
     needs: resolve-mutation-plan
-    if: ${{ needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.resolve-mutation-plan.outputs.eligible-file-count != '0' }}
+    if: ${{ needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.resolve-mutation-plan.outputs.eligible-file-count != '' && needs.resolve-mutation-plan.outputs.eligible-file-count != '0' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -254,7 +248,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      diff-survivors-count: ${{ steps.triage-prep.outputs.diff-survivors-count || '0' }}
+      diff-survivors-count: ${{ steps.triage-prep.outputs.diff-survivors-count }}
       triage-context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
     steps:
       - name: Check out repository at head commit
@@ -296,7 +290,7 @@ jobs:
           payload-file: ${{ runner.temp }}/mutation-triage-payload.json
 
       - name: Upload survivor triage context artifact
-        if: ${{ steps.triage-prep.outputs.diff-survivors-count != '0' }}
+        if: ${{ steps.triage-prep.outputs.diff-survivors-count != '' && steps.triage-prep.outputs.diff-survivors-count != '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
@@ -338,8 +332,6 @@ jobs:
     outputs:
       chain-valid: ${{ steps.publish.outputs.chain-valid }}
       chain-final-digest: ${{ steps.publish.outputs.chain-final-digest }}
-      total-evaluated: ${{ steps.publish.outputs.total-evaluated }}
-      actionable-gaps-count: ${{ steps.publish.outputs.actionable-gaps-count }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
       - name: Mint OIDC token for report comment publishing

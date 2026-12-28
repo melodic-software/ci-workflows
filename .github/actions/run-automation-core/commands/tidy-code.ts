@@ -197,7 +197,6 @@ function evaluateTidyOutput(payload: Readonly<Record<string, unknown>>): Command
       "result-json": JSON.stringify(evaluated),
       outcome: evaluated.status,
       "tidy-should-publish": String(evaluated.shouldPublishPatch),
-      "files-tidied-count": String(evaluated.filesTidiedCount),
       "pr-body": evaluated.prBody,
       "comment-body": evaluated.stickyComment,
     },

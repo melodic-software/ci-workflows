@@ -376,7 +376,7 @@ export async function publishWork({
 
   core.setOutput("work-status", status);
   core.setOutput("pr-number", prNumber);
-  core.setOutput("harness-problems", String(effectiveProblemsCount));
+  core.setOutput("harness-problems", String(effectiveProblemsCount ?? ""));
   core.setOutput("harness-problems-json", merged.json);
 
   writeWorkSummary({ env, status, prNumber, summary, effectiveProblemsCount });

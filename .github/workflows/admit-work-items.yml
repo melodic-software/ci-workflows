@@ -28,15 +28,6 @@ on:
       reason-code:
         description: Machine-readable FSM reason code for the primary admission outcome.
         value: ${{ jobs.admit-work-items.outputs.reason-code }}
-      admitted-count:
-        description: Count of admitted work items in this evaluation.
-        value: ${{ jobs.admit-work-items.outputs.admitted-count || '0' }}
-      deferred-count:
-        description: Count of ready candidates deferred by CONWIP limits.
-        value: ${{ jobs.admit-work-items.outputs.deferred-count || '0' }}
-      blocked-count:
-        description: Count of candidates blocked on unresolved dependencies.
-        value: ${{ jobs.admit-work-items.outputs.blocked-count || '0' }}
       admitted-ids:
         description: JSON array of admitted work item identifiers.
         value: ${{ jobs.admit-work-items.outputs.admitted-ids || '[]' }}
@@ -71,9 +62,6 @@ jobs:
       slot-id: ${{ steps.evaluate.outputs.slot-id }}
       work-admission-state: ${{ steps.evaluate.outputs.work-admission-state }}
       reason-code: ${{ steps.evaluate.outputs.reason-code }}
-      admitted-count: ${{ steps.evaluate.outputs.admitted-count }}
-      deferred-count: ${{ steps.evaluate.outputs.deferred-count }}
-      blocked-count: ${{ steps.evaluate.outputs.blocked-count }}
       admitted-ids: ${{ steps.evaluate.outputs.admitted-ids }}
       decision-json: ${{ steps.evaluate.outputs.result-json }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
