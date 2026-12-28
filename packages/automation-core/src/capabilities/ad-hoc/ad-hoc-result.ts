@@ -329,10 +329,12 @@ function resolveOutcomeAndPublish(
     return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
   }
   if (!isAdHocPrMode(input.mode)) {
-    const failedVerify =
-      input.mode === "verify" && !output.verification_passed && output.status === "clean";
+    const unverifiedClean =
+      input.mode === "verify" &&
+      output.status === "clean" &&
+      (!output.verification_passed || output.verification_command.trim() === "");
     const outcome =
-      output.status === "changes-proposed" || failedVerify ? "findings-reported" : output.status;
+      output.status === "changes-proposed" || unverifiedClean ? "findings-reported" : output.status;
     return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
   }
   if (output.status !== "changes-proposed") {

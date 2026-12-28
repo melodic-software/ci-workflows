@@ -32,6 +32,7 @@ import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
+  resolveClaudeAllowedDomains,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
@@ -208,14 +209,6 @@ function pushOptionalClaudeFlags(
   }
 }
 
-function resolveClaudeAllowedDomains(
-  invocation: PrepareHarnessInput["invocation"],
-): readonly string[] {
-  const defaultDomains =
-    invocation.toolProfile === "readonly-verify" ? [] : ["github.com", "api.github.com"];
-  return [...new Set([...defaultDomains, ...invocation.sandbox.allowNetworkHosts])];
-}
-
 const CLAUDE_CODE_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
   suppressTextMatchForAuthAndMaxTurns: true,
   preferProblemsWhenApiErrorPresent: true,
@@ -284,7 +277,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "home/.claude/manifest.json",
         JSON.stringify(subset, null, 2),
       );
-      const allowedDomains = resolveClaudeAllowedDomains(invocation);
+      const allowedDomains = resolveClaudeAllowedDomains(
+        invocation.toolProfile,
+        invocation.sandbox.allowNetworkHosts,
+      );
       const { mcpEntries, extraAllowedTools, harnessProblemsSinkPath } =
         buildProblemReportingMcpConfig({
           enabled: Boolean(input.enableProblemReportingMcp),

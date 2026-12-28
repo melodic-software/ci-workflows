@@ -170,6 +170,14 @@ export function resolveSandboxReadOnlyPaths(
   return Object.freeze(resolved);
 }
 
+export function resolveClaudeAllowedDomains(
+  toolProfile: string | undefined,
+  allowNetworkHosts: readonly string[],
+): readonly string[] {
+  const defaultDomains = toolProfile === "readonly-verify" ? [] : ["github.com", "api.github.com"];
+  return [...new Set([...defaultDomains, ...allowNetworkHosts])];
+}
+
 export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
