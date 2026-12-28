@@ -58,7 +58,6 @@ function unresolved(fromRel, reference) {
   return new Error(`Unresolved review contract reference in ${fromRel}: ${reference}`);
 }
 
-/** Every file below a directory except tests; `recursive: false` stays at its top level. */
 export function listContractDirectory(rootDir, relDir, { recursive = true } = {}) {
   const absDir = path.join(rootDir, relDir);
   if (!isDirectory(absDir)) {
@@ -81,7 +80,6 @@ function listActionFiles(rootDir, actionDir) {
   });
 }
 
-/** Read which script module serves each `run-automation-script` operation. */
 export function readScriptOperationModules(rootDir) {
   const source = fs.readFileSync(path.join(rootDir, SCRIPT_DISPATCHER), "utf8");
   const loaders = new Map(
@@ -248,7 +246,6 @@ function resolveReferences(rootDir, rel) {
   return [];
 }
 
-/** Every repository file that the seeds reach. A reference that cannot be followed throws. */
 export function collectReferencedFiles(rootDir, seeds) {
   const root = fs.realpathSync(rootDir);
   const collected = new Set();

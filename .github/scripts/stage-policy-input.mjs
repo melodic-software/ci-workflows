@@ -174,10 +174,6 @@ export function stagePolicyInputFile(env, trustedBaseSha = "") {
   );
 }
 
-/**
- * Read back whether GitHub cut the staged file or commit list short. A missing or malformed file or
- * flag counts as truncated, because nothing then proves that the lists are whole.
- */
 export function readStagedTruncationFlags(contextDir) {
   const staged = contextDir
     ? readJsonStrict(path.join(contextDir, POLICY_INPUT_FILE_NAME)).data

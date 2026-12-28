@@ -22,7 +22,6 @@ export function stageSelected(env, ...stages) {
   return ["all", ...stages].includes(env.STAGE || "all");
 }
 
-/** The one rule for whether `security-review` runs on this head commit. */
 export function runsSecurityReview({
   selected,
   enabled,

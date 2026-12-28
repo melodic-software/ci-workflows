@@ -26,7 +26,6 @@ export interface PriorReviewRunWorkflowOptions {
   readonly workflowsRepository?: string | undefined;
 }
 
-/** Events whose run commit is the base branch, so the run commit is not the reviewed commit. */
 export const BASE_BRANCH_REVIEW_EVENTS = Object.freeze({
   DISPATCH: "workflow_dispatch",
   WORKFLOW_RUN: "workflow_run",
@@ -67,7 +66,6 @@ export interface ReviewStatePayload {
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
   readonly security_reviewed_separately?: boolean | undefined;
-  /** `true` only when every changed file was shown in full to a reviewer. */
   readonly coverage_complete?: boolean | undefined;
   readonly unseen_files?:
     | readonly {
@@ -131,7 +129,6 @@ export interface VerifyPriorRunParams {
   readonly workflowsRepository?: string | undefined;
   readonly run: PriorWorkflowRunRecord;
   readonly checkRuns: readonly PriorCheckRunRecord[];
-  /** Jobs of exactly `run.run_attempt`; a check run counts only through one of them. */
   readonly attemptJobs: readonly PriorWorkflowJobRecord[];
   readonly artifacts: readonly PriorArtifactRecord[];
 }
@@ -142,7 +139,6 @@ export interface PriorRunVerificationResult {
   readonly artifactName: string;
   readonly artifactId: number | null;
   readonly artifactKind: ReviewArtifactKind | null;
-  /** Commit that GitHub's own run record says was reviewed; the state must name the same one. */
   readonly reviewedHeadSha: string;
 }
 

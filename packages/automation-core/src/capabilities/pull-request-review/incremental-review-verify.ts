@@ -84,10 +84,6 @@ export function extractShaFromDisplayTitle(displayTitle: string | null | undefin
   return match?.[1] ? match[1].toLowerCase() : "";
 }
 
-/**
- * Newest base-branch runs whose title names a commit of this pull request. A run without such a
- * title cannot prove which commit it reviewed, so it is never a candidate.
- */
 export function filterWorkflowRunCandidates<T extends PriorWorkflowRunRecord>(
   runs: readonly T[],
   prCommitShas: ReadonlySet<string>,

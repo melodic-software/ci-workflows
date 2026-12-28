@@ -1,8 +1,3 @@
-/**
- * The module that serves each `run-automation-core` command. `cli.ts` loads commands from this
- * table, and the review contract digest reads it to find the modules that a workflow step runs.
- */
-
 export interface LazyModuleSpec {
   readonly specifier: string;
   readonly exportName: string;

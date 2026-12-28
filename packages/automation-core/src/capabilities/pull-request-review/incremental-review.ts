@@ -47,7 +47,6 @@ export function isDependabotCarryForwardDisallowed(dependabotTier: string): bool
   return dependabotTier !== "" && dependabotTier !== "not-dependabot";
 }
 
-/** Whether every changed file was shown in full; a missing or malformed list counts as a gap. */
 export function isReviewCoverageComplete(params: {
   readonly coverageMode: unknown;
   readonly unseenFiles: unknown;
