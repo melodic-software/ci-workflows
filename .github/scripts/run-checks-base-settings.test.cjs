@@ -627,7 +627,7 @@ function assertHeldToMain({ ok, log, outputs }) {
   assert.equal(outputs["lychee-offline-exclude"], "");
   assert.match(
     log,
-    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false".*Fix: .*merge that edit on its own first, .*Not a fix: .*If a check itself is broken, fix it where it lives/u,
+    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false".*Fix: .*merge that edit on its own first, .*Not a fix: .*#when-a-check-is-broken/u,
   );
   assert.match(
     log,
