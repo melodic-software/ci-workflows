@@ -215,7 +215,7 @@ test("a setting in the wrong section points to the corresponding execution stage
   );
 });
 
-test("an empty list of effects warns that deleting the list permits every effect", () => {
+test("an empty list of effects warns that deleting the list does not switch the capability off", () => {
   const messages = messagesOf({
     schemaVersion: 1,
     capabilities: { explore: { allowedEffects: [] } },
@@ -223,7 +223,7 @@ test("an empty list of effects warns that deleting the list permits every effect
   assert.equal(messages.length, 1);
   assert.match(
     messages[0] ?? "",
-    /to permit none, replace it with "enabled": false\. Not a fix: only deleting it, which permits every effect$/u,
+    /to permit none, replace it with "enabled": false\. Not a fix: deleting the list to disable the capability, because the broker's limit for that capability still applies$/u,
   );
 });
 
