@@ -55,7 +55,8 @@ const COMMANDS_THAT_RUN_TESTS = [
   ),
 ];
 
-const TEST_GIT_SETTINGS = /^bash (?:\.\.\/\.\.\/)?\.github\/scripts\/with-test-git-settings\.sh /u;
+const TEST_GIT_SETTINGS =
+  /^bash \.github\/scripts\/with-test-git-settings\.sh |(?<=^node )--import \.\/(?:\.\.\/\.\.\/)?\.github\/scripts\/use-test-git-settings\.mjs /u;
 
 function selectedByCommand(startedCommand, { rootDir, directory, scripts }) {
   const command = startedCommand.replace(TEST_GIT_SETTINGS, "");

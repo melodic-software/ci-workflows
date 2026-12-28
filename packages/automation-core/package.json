@@ -56,7 +56,7 @@
   },
   "scripts": {
     "sync:upstream-prompts": "node scripts/sync-upstream-prompts.mjs",
-    "test": "bash ../../.github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 'test/**/*.test.ts' 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
+    "test": "node --import ./../../.github/scripts/use-test-git-settings.mjs --test --test-concurrency=4 'test/**/*.test.ts' 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "validate:prompts": "node scripts/validate-prompts.ts",
     "verify": "npm run typecheck && npm test && npm run validate:prompts && npm run verify:upstream-prompts",

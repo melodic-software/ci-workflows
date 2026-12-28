@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import os from "node:os";
 import { test } from "node:test";
 
 import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-red-main-ops.mjs";

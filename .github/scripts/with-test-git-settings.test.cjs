@@ -43,9 +43,14 @@ test("a failing test command keeps its exit code", () => {
 test("shell and JavaScript tests get the same settings", () => {
   const script =
     "console.log(JSON.stringify([process.env.GIT_CONFIG_GLOBAL, process.env.GIT_CONFIG_NOSYSTEM]))";
-  const output = execFileSync("bash", [RUNNER, process.execPath, "-e", script], {
-    encoding: "utf8",
-  });
-  const [GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM] = JSON.parse(output);
-  assert.deepEqual({ GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM }, NO_GIT_CONFIG);
+  const settings = path.join(__dirname, "use-test-git-settings.mjs");
+  for (const command of [
+    ["bash", RUNNER, process.execPath, "-e", script],
+    [process.execPath, "--import", settings, "-e", script],
+  ]) {
+    const { stdout, stderr } = run(...command);
+    assert.equal(stderr, "");
+    const [GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM] = JSON.parse(stdout);
+    assert.deepEqual({ GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM }, NO_GIT_CONFIG);
+  }
 });

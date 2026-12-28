@@ -33,8 +33,8 @@
     "typecheck": "npm --prefix packages/automation-core run typecheck && tsc --noEmit -p tsconfig.json",
     "biome": "node .github/scripts/run-biome.ts",
     "preview-merge-risk": "node packages/automation-core/scripts/preview-merge-risk.ts",
-    "test:scripts": "bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 '.github/scripts/**/*.test.{cjs,mjs,ts}'",
-    "test:actions": "bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 '.github/actions/**/*.test.{cjs,mjs,ts}'",
+    "test:scripts": "node --import ./.github/scripts/use-test-git-settings.mjs --test --test-concurrency=4 '.github/scripts/**/*.test.{cjs,mjs,ts}'",
+    "test:actions": "node --import ./.github/scripts/use-test-git-settings.mjs --test --test-concurrency=4 '.github/actions/**/*.test.{cjs,mjs,ts}'",
     "test:shell": "node .github/scripts/run-shell-tests.ts",
     "verify": "npm run typecheck && npm test && npm --prefix packages/automation-core run validate:prompts && npm --prefix packages/automation-core run verify:upstream-prompts && npm run test:scripts && npm run test:actions && npm run test:shell"
   },
