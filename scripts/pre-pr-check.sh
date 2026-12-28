@@ -4,7 +4,6 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-node_pin_fix="Fix: switch to the Node that .node-version pins (fnm, mise and nvm all read it) and re-run. Not a fix: editing .node-version to match your Node."
 pinned_node="$(tr -d '[:space:]' <.node-version 2>/dev/null || true)"
 pinned_node_major="${pinned_node#v}"
 pinned_node_major="${pinned_node_major%%.*}"
@@ -15,8 +14,8 @@ fi
 current_node="$(node --version 2>/dev/null || true)"
 current_node_major="${current_node#v}"
 current_node_major="${current_node_major%%.*}"
-if [[ "$current_node_major" != "$pinned_node_major" ]]; then
-  echo "pre-pr-check: node ${current_node:-(not found)} is not the Node $pinned_node_major that .node-version pins, so local results would not match CI. $node_pin_fix" >&2
+if [[ ! "$current_node_major" =~ ^[0-9]+$ ]] || ((10#$current_node_major < 10#$pinned_node_major)); then
+  echo "pre-pr-check: node ${current_node:-(not found)} is below the Node $pinned_node_major+ floor that .node-version pins, so local results would not match CI. Fix: activate Node $pinned_node_major+ (per .node-version) on PATH and re-run. Not a fix: editing .node-version to match your Node." >&2
   exit 1
 fi
 

@@ -40,18 +40,35 @@ function runWithNode({ pinned, reported }) {
   return spawnSync("bash", [script], { cwd: repo, encoding: "utf8", env });
 }
 
-test("a Node major other than the one .node-version pins stops the check before anything runs", () => {
-  const result = runWithNode({ pinned: "30.1.2\n", reported: "v29.9.9" });
-  assert.equal(result.status, 1, result.stdout);
-  assert.match(result.stderr, /node v29\.9\.9 is not the Node 30 that \.node-version pins/u);
-  assert.match(result.stderr, /Fix: /u);
-  assert.doesNotMatch(result.stderr, /skipped packages\/automation-core verify/u);
+test("a Node major below the .node-version floor stops the check before anything runs", () => {
+  const below = runWithNode({ pinned: "30.1.2\n", reported: "v29.9.9" });
+  assert.equal(below.status, 1, below.stdout);
+  assert.match(
+    below.stderr,
+    /node v29\.9\.9 is below the Node 30\+ floor that \.node-version pins/u,
+  );
+  assert.match(below.stderr, /Fix: /u);
+  assert.doesNotMatch(below.stderr, /skipped packages\/automation-core verify/u);
+
+  const missing = runWithNode({ pinned: "30.1.2\n", reported: "" });
+  assert.equal(missing.status, 1, missing.stdout);
+  assert.match(
+    missing.stderr,
+    /node \(not found\) is below the Node 30\+ floor that \.node-version pins/u,
+  );
+  assert.match(missing.stderr, /Fix: /u);
 });
 
-test("the Node major that .node-version pins passes the guard in any pin format", () => {
-  for (const pinned of ["30.1.2\n", "v30\n", "30\n", " 30.0.0 \r\n"]) {
-    const result = runWithNode({ pinned, reported: "v30.9.1" });
-    assert.equal(result.status, 0, `${JSON.stringify(pinned)}: ${result.stderr}`);
+test("Node majors at or above the .node-version floor pass the guard in any pin format", () => {
+  for (const [pinned, reported] of [
+    ["30.1.2\n", "v30.9.1"],
+    ["v30\n", "v30.9.1"],
+    ["30\n", "v30.9.1"],
+    [" 30.0.0 \r\n", "v30.9.1"],
+    ["30.1.2\n", "v31.0.0"],
+  ]) {
+    const result = runWithNode({ pinned, reported });
+    assert.equal(result.status, 0, `${JSON.stringify([pinned, reported])}: ${result.stderr}`);
     assert.match(result.stderr, /skipped packages\/automation-core verify/u);
   }
 });
