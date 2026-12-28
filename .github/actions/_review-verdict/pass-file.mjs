@@ -2,6 +2,7 @@ import {
   CODEX_FALLBACK_PROVENANCE,
   DOCS_ONLY_LOW_RISK_REASON,
   REVIEW_STATE_SCHEMA_VERSION,
+  unseenRefusal,
 } from "#automation-core/capabilities/pull-request-review";
 import { sha256Hex } from "#automation-core/runtime";
 
@@ -60,18 +61,6 @@ function stageRefusal(name, stage, isDependabot) {
 export const skippedAsDocsOnly = (stage) =>
   stage?.verdict === SKIP && !stage.provenance && stage.skip_reason === DOCS_ONLY_LOW_RISK_REASON;
 
-const isSkippedOnPurpose = (file) => typeof file?.skipped === "boolean" && file.skipped;
-
-function unseenRefusal({ unseen_files: unseen }) {
-  if (!Array.isArray(unseen)) {
-    return "the review file does not say which files no reviewer was shown in full";
-  }
-  const files = unseen.filter((file) => !isSkippedOnPurpose(file));
-  if (files.length === 0) return "";
-  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
-  return `no reviewer was shown all of '${files[0]?.filename}' (${files[0]?.reason})${more}`;
-}
-
 const DIGEST = /^[0-9a-f]{64}$/u;
 export const REVIEW_ID = /^([1-9]\d*)\.([1-9]\d*)\.[0-9a-f]{64}$/u;
 
@@ -122,6 +111,15 @@ function completeStage(stage, ids, docsOnly = false) {
   return count === stage.findings_count;
 }
 
+function releasableSpec(held) {
+  if ([PASS, SKIP].includes(held?.specStatus)) return true;
+  return (
+    typeof held?.specBlocking === "boolean" &&
+    !held.specBlocking &&
+    ["hold", "fail"].includes(held.specStatus)
+  );
+}
+
 export function canReleaseReview(state, expectedIds) {
   const { code_review: code, security_review: security } = state;
   if (!Array.isArray(code?.partitions)) return false;
@@ -132,11 +130,10 @@ export function canReleaseReview(state, expectedIds) {
     isPositiveInt(state.run_id) &&
     isPositiveInt(state.run_attempt) &&
     SHA.test(state.merge_base) &&
-    [PASS, SKIP].includes(state.held?.specStatus) &&
+    releasableSpec(state.held) &&
     typeof state.coverage_complete === "boolean" &&
     state.coverage_complete &&
-    Array.isArray(state.unseen_files) &&
-    state.unseen_files.length === 0 &&
+    !unseenRefusal(state.unseen_files) &&
     asksOwner(code.verdict, security?.verdict) &&
     ids.size > 0 &&
     ids.size === partitionIds.length &&
@@ -197,7 +194,7 @@ export function reviewStateRefusal(state, { repository, run, prNumber, isDependa
     (!isDependabot && skippedAsDocsOnly(state.security_review)
       ? ""
       : stageRefusal("security review", state.security_review, isDependabot)) ||
-    (isDependabot ? "" : unseenRefusal(state))
+    (isDependabot ? "" : unseenRefusal(state.unseen_files))
   );
 }
 

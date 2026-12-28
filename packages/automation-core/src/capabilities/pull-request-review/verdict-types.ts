@@ -8,7 +8,13 @@ import type {
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
-import type { ReviewStatePayload } from "./incremental-review-types.ts";
+import type {
+  HeldReviewVerdicts,
+  ReviewFindingRecord,
+  ReviewStatePayload,
+} from "./incremental-review-types.ts";
+
+export type { ReviewFindingRecord };
 
 export interface CarriedForwardStageInput {
   readonly originSha: string;
@@ -27,15 +33,6 @@ export interface StageLegOutcomeInput {
 }
 
 export type CoverageMode = "full" | "partitioned" | "risk-prioritized";
-
-export interface ReviewFindingRecord {
-  readonly severity?: unknown;
-  readonly path?: unknown;
-  readonly line?: unknown;
-  readonly message?: unknown;
-  readonly remediation?: unknown;
-  readonly suggestion?: unknown;
-}
 
 export interface PartitionReviewPayload {
   readonly head_sha?: unknown;
@@ -172,14 +169,12 @@ export interface ReducedFindingSummary {
   readonly action: string;
 }
 
-export interface ReducedPipelineVerdicts {
+export interface ReducedPipelineVerdicts extends HeldReviewVerdicts {
   readonly codeVerdict: string;
   readonly codeProvenance: string;
   readonly securityVerdict: string;
   readonly securityProvenance: string;
   readonly securitySkipReason: string;
-  readonly specStatus: string;
-  readonly specProvenance: string;
   readonly verifyHold: boolean;
   readonly mergeRiskHold?: boolean | undefined;
   readonly releaseBlocked?: boolean | undefined;
@@ -194,8 +189,6 @@ export interface ReducedPipelineVerdicts {
   readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];
   readonly partitionsEvaluated: number;
-  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
-  readonly judgeProvenance?: StickyJudgeProvenance | undefined;
   readonly policyTier?: RiskPolicyTier | undefined;
   readonly riskDigestMarkdown?: string | undefined;
 }

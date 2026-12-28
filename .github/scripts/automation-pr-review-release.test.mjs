@@ -161,9 +161,9 @@ function fixture(t) {
   const reviewStateOutFile = path.join(tmp, "review-state.json");
   const commentOutFile = path.join(tmp, "comment.md");
   fs.writeFileSync(path.join(tmp, "pr-raw.tsv"), "");
-  const write = (lane, verdict, text = message, mode = coverage) => {
-    const findings =
-      verdict === pass ? [] : [{ severity: "error", path: files[0], line: 2, message: text }];
+  const write = (lane, verdict, { text = message, mode = coverage, severity } = {}) => {
+    const level = severity ?? (verdict === pass ? "" : "error");
+    const findings = level ? [{ severity: level, path: files[0], line: 2, message: text }] : [];
     const file = `automation-structured-output-${lane}-review-p${partition.id}-primary-1.json`;
     save(path.join(tmp, file), {
       head_sha: headSha,
@@ -244,7 +244,7 @@ test("old, missing and mismatched proof start a normal review that can clear a r
   write("security", escalate);
   const held = await reduce();
   const state = json(reviewStateOutFile);
-  write("security", pass);
+  write("security", pass, { severity: "warning" });
   for (const [body, prior, current] of [
     [held.body.replace(/ review=\S+/u, ""), undefined],
     [held.body, undefined],
@@ -258,22 +258,27 @@ test("old, missing and mismatched proof start a normal review that can clear a r
     assert.ok(fresh.ownerReleased);
     assert.equal(fresh.pipelineOutcome, pass);
   }
-  write("security", escalate);
-  const fresh = await reduce({ ownerRelease: (await resolve(held.body)).replay.ownerRelease });
-  assert.equal(fresh.pipelineOutcome, hold);
-  assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
-  const renewed = await resolve(fresh.body, json(reviewStateOutFile));
-  assert.equal((await reduce(renewed.replay)).pipelineOutcome, pass);
+  for (const severity of ["error", "warning"]) {
+    write("security", escalate, { severity, text: "A new finding" });
+    const fresh = await reduce({ ownerRelease: (await resolve(held.body)).replay.ownerRelease });
+    assert.equal(fresh.pipelineOutcome, hold);
+    assert.match(fresh.body, /A new finding/u);
+    assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
+    const renewed = await resolve(fresh.body, json(reviewStateOutFile));
+    assert.equal(renewed.plan.heldReview.security_review.verdict, escalate);
+    assert.equal((await reduce(renewed.replay)).pipelineOutcome, pass);
+  }
 });
 
 test("a rule hold with no escalation offers release without replay", async (t) => {
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
   const mode = "risk-prioritized";
-  for (const lane of ["code", "security"]) write(lane, pass, message, mode);
+  for (const lane of ["code", "security"]) write(lane, pass, { mode });
   const partial = await reduce({ partitionSummary: { ...summary, coverage_mode: mode } });
   assert.equal(partial.pipelineOutcome, hold);
   for (const lane of ["code", "security"]) write(lane, pass);
   assert.ok(!partial.body.includes(command));
+  assert.match(partial.body, /push|split/iu);
   const held = await reduce();
   assert.equal(held.pipelineOutcome, hold);
   assert.ok(held.body.includes(command));
@@ -287,7 +292,7 @@ test("a shortened finding binds the comment and points to the whole review", asy
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
   write("code", pass);
   const longFinding = message.repeat(15);
-  write("security", escalate, longFinding);
+  write("security", escalate, { text: longFinding });
   const { body } = await reduce();
   assert.match(body, /\(cut\)/u);
   const state = json(reviewStateOutFile);
@@ -298,28 +303,33 @@ test("a shortened finding binds the comment and points to the whole review", asy
     body.includes(`](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt})`),
   );
   assert.match(body, /whole review|all findings/iu);
-  const incomplete = await reduce({
-    partitionSummary: { ...summary, unseen_files: [unseen] },
-  });
-  assert.ok(!incomplete.body.includes(command));
+  for (const verdict of [escalate, pass]) {
+    write("security", verdict);
+    const incomplete = await reduce({ partitionSummary: { ...summary, unseen_files: [unseen] } });
+    assert.doesNotMatch(incomplete.body, /release-hold|remove.*needs-human/iu);
+    assert.match(incomplete.body, /split|by hand/iu);
+  }
   const { replay } = await resolve(body, state);
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });
 
 const skip = "skip";
 const cached = formatCarriedForwardProvenance(baseSha);
-for (const [code, security] of [
+for (const [code, security, skipped = false] of [
   [pass, escalate],
+  [pass, escalate, true],
   [escalate, pass],
   [escalate, escalate],
   [escalate, skip],
   [cached, escalate],
 ]) {
-  test(`dotfiles#2789 releases code=${code} security=${security} across base and policy changes`, async (t) => {
+  test(`dotfiles#2789 releases code=${code} security=${security} skipPaths=${skipped}`, async (t) => {
     const { tmp, write, resolve, reduce, reviewStateOutFile } = fixture(t);
     if (code !== cached) write("code", code);
     if (security !== skip) write("security", security);
+    const partitionSummary = { ...summary, unseen_files: skipped ? [{ ...unseen, skipped }] : [] };
     const held = await reduce({
+      partitionSummary,
       runCodeReview: code !== cached,
       runSecurityReview: security !== skip,
       securitySkipReason: security === skip ? DOCS_ONLY_LOW_RISK_REASON : "",
@@ -333,7 +343,7 @@ for (const [code, security] of [
       body: held.body,
       hold: { sha: headSha, labelEventId: "17" },
     });
-    const { flags, fallback, replay, plan } = await resolve(body, state);
+    const { flags, fallback, replay, plan } = await resolve(body, state, partitionSummary);
     assert.ok(plan.heldReview);
     const { ownerRelease } = replay;
     for (const job of ["code-review", "security-review", "spec-verify", "semantic-classifier"]) {
@@ -346,24 +356,13 @@ for (const [code, security] of [
     assert.equal(result.codeVerdict, code === cached ? pass : code);
     assert.deepEqual(result.findingsSummary, held.findingsSummary);
     if (held.findingsSummary.length) assert.ok(result.body.includes(message));
-    const proof = {
-      repository,
-      prNumber,
-      headSha,
-      baseRef,
-      run: { id: replay.runId, run_attempt: attempt },
-    };
+    const run = { id: replay.runId, run_attempt: attempt };
+    const proof = { repository, prNumber, headSha, baseRef, run };
     assert.equal(passFileRefusal(read(reviewStateOutFile), proof), "");
-    assert.equal(
-      evaluateVerdictComment({
-        comments: [{ user: bot, body: result.body }],
-        headSha,
-        botLogin: bot.login,
-        botId: bot.id,
-      }).status,
-      "valid",
-    );
-    if (code !== pass || security !== escalate) return;
+    const comments = [{ user: bot, body: result.body }];
+    const options = { comments, headSha, botLogin: bot.login, botId: bot.id };
+    assert.equal(evaluateVerdictComment(options).status, "valid");
+    if (skipped || code !== pass || security !== escalate) return;
 
     for (const overrides of [
       { ownerRelease: {} },
@@ -394,6 +393,7 @@ for (const [code, security] of [
       assert.ok(blocked.mergeRiskHold);
       assert.match(blocked.body, /remove .*needs-human/iu);
       assert.ok(!blocked.body.includes(command));
+      assert.doesNotMatch(blocked.body, / released=/u);
     }
   });
 }

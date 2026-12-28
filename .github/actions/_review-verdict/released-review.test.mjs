@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { CODEX_FALLBACK_PROVENANCE, reducePrPipelineVerdicts } from "#automation-core";
 import { sha256Hex } from "#automation-core/runtime";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import { publishReviewState } from "../run-automation-core/commands/pr-verdict-release.ts";
 import { matchesHeldReview, passFileRefusal, reviewId } from "./pass-file.mjs";
 import { evaluateVerdictComment } from "./verdict-schema.mjs";
 
@@ -54,6 +58,87 @@ const refusal = (file, isDependabot = false) =>
     isDependabot,
   });
 
+const review = {
+  headSha,
+  ctxResult: "success",
+  stage: "all",
+  partitions: [{ id: "01", partitionId }],
+  partitionSummary: { unseen_files: [] },
+  expectedCoverageMode: "full",
+  mergeRiskEscalated: true,
+};
+const ownerRelease = { valid: true, matchedSha: headSha, reason: "approved" };
+
+function publish(overrides, security = escalation) {
+  const dir = makeTemporaryDirectory("release-");
+  const commentOutFile = path.join(dir, "comment.md");
+  const reviewStateOutFile = path.join(dir, "review-state.json");
+  const payload = { ...review, ...overrides, commentOutFile, reviewStateOutFile };
+  const security_review = security === escalation ? held.security_review : stage(security);
+  const state = { ...held, held: undefined, security_review };
+  const lane = ({ verdict, partitions }) => ({
+    [partitionId]: {
+      data: {
+        head_sha: headSha,
+        partition_id: partitionId,
+        coverage_mode: "full",
+        verdict,
+        findings: partitions[0].findings,
+      },
+    },
+  });
+  const reduced = reducePrPipelineVerdicts({
+    ...payload,
+    runCodeReview: true,
+    runSecurityReview: true,
+    codeVerdictsByPartition: lane(state.code_review),
+    securityVerdictsByPartition: lane(state.security_review),
+  });
+  publishReviewState(payload, reduced, headSha, state);
+  return {
+    outcome: reduced.pipelineOutcome,
+    body: readFileSync(commentOutFile, "utf8"),
+    stored: JSON.parse(readFileSync(reviewStateOutFile, "utf8")),
+  };
+}
+
+test("a Dependabot policy hold offers release after both reviews pass", () => {
+  const { body, outcome } = publish({ dependabotTier: "review" }, "pass");
+  assert.equal(outcome, "hold");
+  assert.ok(body.includes(`/release-hold ${headSha}`));
+  assert.doesNotMatch(body, / review=/u);
+});
+
+test("the publisher directs Dependabot escalations to a fix without offering replay", () => {
+  const { body, outcome, stored } = publish({ dependabotTier: "review" });
+  assert.equal(outcome, "hold");
+  assert.ok(!stored.held);
+  assert.doesNotMatch(body, / (?:released|review)=|release-hold/u);
+  assert.match(body, /fix.*push/iu);
+});
+
+for (const verdict of ["hold", failure]) {
+  test(`an advisory spec ${verdict} permits proof and replay only in advisory mode`, () => {
+    const spec = {
+      specEnabled: true,
+      runSpecVerify: true,
+      specResult: "success",
+      specArtifactData: { head_sha: headSha, verdict },
+    };
+    const { body, stored } = publish({ ...spec, specMode: "advisory" });
+    assert.equal(stored.held?.specStatus, verdict);
+    assert.ok(body.includes(`/release-hold ${headSha}`));
+    const replay = reducePrPipelineVerdicts({ ...review, ownerRelease, heldReview: stored });
+    assert.equal(replay.pipelineOutcome, "pass");
+    assert.equal(replay.specStatus, verdict);
+    assert.equal(refusal({ ...stored, run_id: run.id, released: reviewId(stored) }), "");
+    const blocking = publish(spec);
+    assert.equal(blocking.outcome, verdict);
+    assert.ok(!blocking.stored.held);
+    assert.doesNotMatch(blocking.body, /release-hold/u);
+  });
+}
+
 test("the pass file permits only the exact released escalation, never a Dependabot exception", () => {
   assert.equal(refusal(passFile), "");
   assert.ok(refusal(passFile, true));
@@ -68,7 +153,12 @@ test("the pass file permits only the exact released escalation, never a Dependab
     assert.ok(refusal(withNewDigest({ security_review: stage(verdict) })));
     assert.ok(refusal(withNewDigest({ code_review: stage(verdict) })));
   }
-  assert.ok(refusal(withNewDigest({ held: { specStatus: failure } })));
+  for (const specStatus of [failure, "hold"]) {
+    assert.ok(refusal(withNewDigest({ held: { specStatus } })));
+  }
+  for (const skipped of [undefined, false, "true"]) {
+    assert.ok(refusal(withNewDigest({ unseen_files: [{ filename: "x", skipped }] })));
+  }
   assert.ok(
     refusal(withNewDigest({ security_review: { ...held.security_review, findings_count: null } })),
   );
@@ -106,7 +196,6 @@ test("a trusted pass comment must identify the released review to answer an esca
   const withCache = `${proof} code_provenance=${carried}`;
   assert.equal(evaluate(withCache), "valid");
   assert.equal(evaluate(withCache, escalation, bot, { allowCarriedForward: false }), refused);
-  assert.equal(evaluate(proof, escalation, bot, { isDependabot: true }), refused);
   assert.equal(evaluate(`${proof} code_provenance=degraded-deterministic`), refused);
   assert.equal(evaluate("ownerReleased=true"), refused);
   assert.equal(evaluate("released=bad"), refused);

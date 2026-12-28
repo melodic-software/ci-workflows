@@ -75,7 +75,7 @@ export function publishReviewState(
   prior: ReviewStatePayload | null | undefined,
 ) {
   const outFile = readTrimmedString(payload.reviewStateOutFile);
-  const { pipelineOutcome, specStatus, specProvenance } = reduced;
+  const { pipelineOutcome, specStatus, specProvenance, specBlocking } = reduced;
   const { semanticClassifierOutcome, judgeProvenance } = reduced;
   const proof: Record<string, string> = {};
   if (state && prior && pipelineOutcome === "pass" && reduced.ownerReleased) {
@@ -92,7 +92,13 @@ export function publishReviewState(
   ) {
     const candidate = {
       ...state,
-      held: { specStatus, specProvenance, semanticClassifierOutcome, judgeProvenance },
+      held: {
+        specStatus,
+        specProvenance,
+        specBlocking,
+        semanticClassifierOutcome,
+        judgeProvenance,
+      },
     };
     const review = reviewId(candidate);
     if (canReleaseReview(candidate) && fitsReleaseArtifact(candidate, review)) {

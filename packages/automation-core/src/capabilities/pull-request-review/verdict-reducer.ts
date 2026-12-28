@@ -125,7 +125,11 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
-  if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
+  if (
+    verdict === "escalate" &&
+    !isReleasedByOwner(params) &&
+    !hasBlockingFinding(params.securityFindings)
+  ) {
     params.advisoryReasons.push(
       `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
     );
@@ -319,7 +323,8 @@ function outcome(ctxResult: string, stages: ReturnType<typeof resolveStages>, ve
 export function reducePrPipelineVerdicts(
   params: ReducePrPipelineVerdictsParams,
 ): ReducedPipelineVerdicts {
-  const { ctxResult, runSecurityReview, semanticClassifierOutcome, dependabotTier = "" } = params;
+  const { ctxResult, runSecurityReview, semanticClassifierOutcome } = params;
+  const { dependabotTier = "", securitySkipReason = "" } = params;
   const notes: ReviewNotes = {
     failureReasons: [],
     holdReasons: [],
@@ -338,15 +343,10 @@ export function reducePrPipelineVerdicts(
     securityFindingsCount,
     resolvedPolicyDecision,
   } = reviewPolicy(params, stageState, notes, snapshot);
-  const {
-    codeVerdict,
-    codeProvenance,
-    securityVerdict,
-    securityProvenance,
-    specStatus,
-    specProvenance,
-  } = stageState;
+  const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
+  const { specStatus, specProvenance, specBlocking } = stageState;
   const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
+  const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
   if (lostReview) {
     notes.holdReasons.push(
       "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
@@ -368,13 +368,13 @@ export function reducePrPipelineVerdicts(
     securityVerdict,
     securityProvenance,
     securitySkipReason:
-      snapshot?.security_review.skip_reason ??
-      (runSecurityReview ? "" : (params.securitySkipReason ?? "")),
+      snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason),
     specStatus,
     specProvenance,
+    specBlocking,
     verifyHold,
     mergeRiskHold,
-    releaseBlocked: lostReview || stageHold || isDependabotCarryForwardDisallowed(dependabotTier),
+    releaseBlocked: lostReview || stageHold || (dependabot && escalation),
     ownerReleased: isReleasedByOwner(params),
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",

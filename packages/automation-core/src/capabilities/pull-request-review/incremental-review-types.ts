@@ -1,11 +1,12 @@
 import type {
   IncrementalFollowUpMode,
   MergeRiskTier,
+  SemanticClassifierOutcome,
   StageIncrementalConfig,
 } from "#shared/kernel/index.ts";
+import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
-import type { ReducedPipelineVerdicts, ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
@@ -34,6 +35,15 @@ export const BASE_BRANCH_REVIEW_EVENTS = Object.freeze({
 export type ReviewRunOrigin = "pr-head" | "base-branch-trusted" | "invalid";
 export type ReviewArtifactKind = "pass-state" | "non-pass-state";
 
+export interface ReviewFindingRecord {
+  readonly severity?: unknown;
+  readonly path?: unknown;
+  readonly line?: unknown;
+  readonly message?: unknown;
+  readonly remediation?: unknown;
+  readonly suggestion?: unknown;
+}
+
 export interface ReviewStatePartition {
   readonly partition_id: string;
   readonly content_hash: string;
@@ -51,13 +61,16 @@ export interface ReviewStateStageSnapshot {
   readonly partitions: readonly ReviewStatePartition[];
 }
 
+export interface HeldReviewVerdicts {
+  readonly specStatus: string;
+  readonly specProvenance: string;
+  readonly specBlocking?: boolean | undefined;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+  readonly judgeProvenance?: StickyJudgeProvenance | undefined;
+}
+
 export interface ReviewStatePayload {
-  readonly held?:
-    | Pick<
-        ReducedPipelineVerdicts,
-        "specStatus" | "specProvenance" | "semanticClassifierOutcome" | "judgeProvenance"
-      >
-    | undefined;
+  readonly held?: HeldReviewVerdicts | undefined;
   readonly comment_digest?: string | undefined;
   readonly released?: string | undefined;
   readonly schema_version: typeof REVIEW_STATE_SCHEMA_VERSION;

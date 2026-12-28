@@ -56,6 +56,7 @@ interface UnseenFile {
 
 export interface NormalizedCommentContext {
   readonly unseenFileLines: readonly string[];
+  readonly coverageBlocked: boolean;
   readonly highRiskFiles: readonly string[];
   readonly overlaps: readonly OverlapItem[];
   readonly partitionCount: string;
@@ -176,17 +177,23 @@ export function buildHoldReleaseLines(
   reduced: ReducedPipelineVerdicts,
   headSha: string,
   fullReview?: string,
+  coverageBlocked = false,
 ): readonly string[] {
   const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
   if (pipelineOutcome !== "hold") return [];
-  if (reduced.releaseBlocked) return [];
-  if (!mergeRiskHold || !headSha || securityVerdict === "hold" || reduced.specStatus === "hold") {
-    return [HOLD_RELEASE_LINE];
-  }
-  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) {
+  if (coverageBlocked) {
     return [
-      "- Remove `needs-human` to start a new review of this commit. Only a complete review can be released.",
+      "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
     ];
+  }
+  if (
+    reduced.releaseBlocked ||
+    !mergeRiskHold ||
+    !headSha ||
+    securityVerdict === "hold" ||
+    (asksOwner(codeVerdict, securityVerdict) && !fullReview)
+  ) {
+    return [HOLD_RELEASE_LINE];
   }
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
   return [

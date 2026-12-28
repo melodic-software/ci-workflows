@@ -1,7 +1,9 @@
 import {
   buildReviewNonPassStateArtifactName,
+  isDependabotCarryForwardDisallowed,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
+import { unseenRefusal } from "#automation-core/capabilities/pull-request-review";
 import {
   renderPrVerdictComment,
   type StickyJudgeProvenance,
@@ -114,8 +116,11 @@ function normalizeCommentContext(
   payload: Readonly<Record<string, unknown>>,
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
+  const summary = readPartitionSummary(payload);
+  const dependabot = isDependabotCarryForwardDisallowed(String(payload.dependabotTier ?? ""));
   return {
-    unseenFileLines: buildUnseenFileLines(readPartitionSummary(payload)),
+    unseenFileLines: buildUnseenFileLines(summary),
+    coverageBlocked: !dependabot && Boolean(unseenRefusal(summary.unseen_files)),
     highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),
@@ -181,7 +186,7 @@ function renderStickyCommentBody(options: {
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
   ].join(" | ");
   const detailLines = [
-    ...buildHoldReleaseLines(reduced, headSha, options.fullReview),
+    ...buildHoldReleaseLines(reduced, headSha, options.fullReview, ctx.coverageBlocked),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];
   return renderPrVerdictComment({

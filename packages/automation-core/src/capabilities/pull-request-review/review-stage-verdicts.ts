@@ -60,6 +60,6 @@ export function releasedStageState(
     specStatus: held.specStatus,
     specProvenance: held.specProvenance,
     verifyHold: false,
-    specBlocking: true,
+    specBlocking: held.specBlocking ?? true,
   };
 }

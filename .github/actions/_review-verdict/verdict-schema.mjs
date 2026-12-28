@@ -247,9 +247,9 @@ function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   return "ok";
 }
 
-function isPassingVerdict(meta, isDependabot) {
+function isPassingVerdict(meta) {
   if (meta.outcome !== "pass") return false;
-  return !meta.released || (!isDependabot && asksOwner(meta.code, meta.security));
+  return !meta.released || asksOwner(meta.code, meta.security);
 }
 
 export function evaluateVerdictComment(params) {
@@ -272,7 +272,7 @@ export function evaluateVerdictComment(params) {
   if (!parsed || parsed.error) return { status: "tampered" };
   const { meta } = parsed;
   if (meta.sha !== headSha) return { status: "wrong_sha" };
-  if (!isPassingVerdict(meta, params.isDependabot)) {
+  if (!isPassingVerdict(meta)) {
     return { status: "not_pass" };
   }
   const codeCheck = validateDimensionVerdict({
