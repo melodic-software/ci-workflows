@@ -140,6 +140,7 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
 
   const combinedTooLong = runGlossaryStage({
     repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({ maxTotalBytes: 8192 }),
       "GLOSSARY.md": "a".repeat(8000),
       "GLOSSARY-MAP.md": "b".repeat(300),
     },
@@ -221,4 +222,68 @@ test("a glossary alone does not fail a run without target directories", async ()
     },
   });
   assert.equal(result.mode, "none");
+});
+
+test("honors .github/glossary-policy.json additionalGlossaryPaths, mapMaxBytes, and maxTotalBytes", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+  const mapBody = `${"m".repeat(10356)}\n`;
+  const extraFiles = {};
+  const extraPaths = [];
+  for (let i = 1; i <= 7; i += 1) {
+    const rel = `contexts/ctx-${i}/GLOSSARY.md`;
+    extraPaths.push(rel);
+    extraFiles[rel] = `${String(i).repeat(4940)}\n`;
+  }
+  const staged = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        additionalGlossaryPaths: extraPaths,
+      }),
+      "GLOSSARY-MAP.md": mapBody,
+      ...extraFiles,
+    },
+    standardsFiles,
+  });
+  assert.ok(staged.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
+  for (const rel of extraPaths) {
+    assert.ok(
+      staged.glossary.includes(`<!-- this repository: ${rel} -->`),
+      `expected ${rel} to be staged`,
+    );
+  }
+  assert.equal(staged.outputs, CRITERIA_OUTPUTS);
+});
+
+test("enforces mapMaxBytes and maxTotalBytes overrides and skips oversized or traversal entries cleanly", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+  const oversizedMap = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        mapMaxBytes: 100,
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md", "../escape.md"],
+      }),
+      "GLOSSARY-MAP.md": `${"m".repeat(101)}\n`,
+      "contexts/a/GLOSSARY.md": "Context A terms.\n",
+    },
+    standardsFiles,
+  });
+  assert.ok(!oversizedMap.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
+  assert.ok(oversizedMap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
+  assert.match(oversizedMap.stdout, /::notice::.*GLOSSARY-MAP\.md has 102 bytes/u);
+  assert.match(oversizedMap.stdout, /::notice::.*Refusing parent traversal path/u);
+
+  const totalCap = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        maxTotalBytes: 8200,
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
+      }),
+      "GLOSSARY.md": "a".repeat(8000),
+      "contexts/a/GLOSSARY.md": "b".repeat(300),
+    },
+    standardsFiles,
+  });
+  assert.ok(totalCap.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
+  assert.ok(!totalCap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
+  assert.match(totalCap.stdout, /::notice::.*contexts\/a\/GLOSSARY\.md has 300 bytes \(total 8300 bytes\)/u);
 });

@@ -10,13 +10,11 @@ import {
   evaluateStandardsOptIn,
 } from "../_shared/standards-opt-in.mjs";
 import { composeReviewCriteria, DEFAULT_CRITERIA_FILE, DEFAULT_OUTPUT_NAME } from "./compose.mjs";
+import { GLOSSARY_OUTPUT_NAME, stageGlossaries } from "./glossaries.mjs";
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
-export const GLOSSARY_OUTPUT_NAME = "glossary.md";
-const SHARED_GLOSSARY_GROUPS = [["standards/process/automation-glossary.md"]];
-const REPOSITORY_GLOSSARY_GROUPS = [["GLOSSARY.md", "GLOSSARY-MAP.md"], ["docs/glossary.md"]];
-const MAX_GLOSSARY_BYTES = 8192;
+export { GLOSSARY_OUTPUT_NAME };
 
 function parseSafeRelativeSegments(relativePath) {
   if (typeof relativePath !== "string" || relativePath.trim().length === 0) {
@@ -224,98 +222,6 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-function writeGlossaryNotice(message) {
-  process.stdout.write(`::notice::The review runs without this glossary: ${message}\n`);
-}
-
-function readGlossaryFile({ rootDir, relativePath }) {
-  try {
-    const text = readConfinedRegularFile({ rootDir, relativePath });
-    return { found: text !== null, text };
-  } catch (error) {
-    writeGlossaryNotice(error.message);
-    return { found: true, text: null };
-  }
-}
-
-function readGlossaryGroup({ rootDir, group, source }) {
-  let foundAny = false;
-  let usedBytes = 0;
-  const sections = [];
-  for (const relativePath of group) {
-    const { found, text } = readGlossaryFile({ rootDir, relativePath });
-    foundAny ||= found;
-    if (text === null) {
-      continue;
-    }
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (usedBytes + bytes > MAX_GLOSSARY_BYTES) {
-      const detail =
-        usedBytes === 0
-          ? `${relativePath} has ${bytes} bytes`
-          : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
-      writeGlossaryNotice(`${detail}, more than the limit of ${MAX_GLOSSARY_BYTES}`);
-      continue;
-    }
-    usedBytes += bytes;
-    const trimmed = text.trim();
-    if (trimmed.length > 0) {
-      sections.push(`<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n`);
-    }
-  }
-  return foundAny ? sections.join("\n") : null;
-}
-
-function readGlossary({ rootDir, relativePathGroups, source }) {
-  for (const group of relativePathGroups) {
-    const content = readGlossaryGroup({ rootDir, group, source });
-    if (content !== null) {
-      return content;
-    }
-  }
-  return "";
-}
-
-function stageGlossaries({ standardsDir, cwd, targetDirs }) {
-  const withoutFailure = (action, fallback) => {
-    try {
-      return action();
-    } catch (error) {
-      writeGlossaryNotice(error.message);
-      return fallback;
-    }
-  };
-  const sources = [
-    {
-      rootDir: standardsDir,
-      relativePathGroups: SHARED_GLOSSARY_GROUPS,
-      source: DEFAULT_STANDARDS_REPOSITORY,
-    },
-    {
-      rootDir: cwd,
-      relativePathGroups: REPOSITORY_GLOSSARY_GROUPS,
-      source: "this repository",
-    },
-  ];
-  const content = sources
-    .filter(({ rootDir }) => rootDir)
-    .map((source) => withoutFailure(() => readGlossary(source), ""))
-    .filter(Boolean)
-    .join("\n");
-  if (content.length === 0) {
-    return;
-  }
-  withoutFailure(() => {
-    stageTrustedFiles({
-      entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }],
-      targetDirs,
-    });
-    process.stdout.write(
-      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")})\n`,
-    );
-  });
-}
-
 export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
   const optedIn = String(env.OPTED_IN || "").trim() === "true";
   const standardsDir = String(env.STANDARDS_DIR || "").trim();
@@ -366,7 +272,13 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${stagedDirs.length})\n`,
   );
 
-  stageGlossaries({ standardsDir: optedIn && standardsDir, cwd, targetDirs });
+  stageGlossaries({
+    standardsDir: optedIn && standardsDir,
+    cwd,
+    targetDirs,
+    readConfinedRegularFile,
+    stageTrustedFiles,
+  });
 
   writeGithubOutputs({
     outputFile: env.GITHUB_OUTPUT,
