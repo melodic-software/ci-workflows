@@ -223,7 +223,7 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
+export async function runStage({ env = process.env, cwd = process.cwd() } = {}) {
   const optedIn = String(env.OPTED_IN || "").trim() === "true";
   const standardsDir = String(env.STANDARDS_DIR || "").trim();
   const standardsSha = String(env.STANDARDS_SHA || "").trim();
@@ -234,6 +234,11 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     .split(/\r?\n/u)
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
+  const rawChangedFiles = String(env.CHANGED_FILES || "")
+    .split(/\r?\n/u)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const changedFiles = rawChangedFiles.length > 0 ? rawChangedFiles : null;
 
   let orgText = null;
   if (optedIn) {
@@ -273,10 +278,11 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${stagedDirs.length})\n`,
   );
 
-  stageGlossaries({
+  await stageGlossaries({
     standardsDir: optedIn && standardsDir,
     cwd,
     targetDirs,
+    changedFiles,
     readConfinedRegularFile,
     stageTrustedFiles,
   });
@@ -314,7 +320,7 @@ if (isEntrypoint()) {
   if (subcommand === "opt-in") {
     runOptIn();
   } else if (subcommand === "stage") {
-    runStage();
+    await runStage();
   } else {
     throw new Error(
       `Unsupported collect-review-standards subcommand: ${subcommand || "(missing)"}`,
