@@ -191,6 +191,53 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
   );
 });
 
+test("verifyPriorReviewRun needs the resolve check for a pull_request run that did not pass", () => {
+  const repository = "acme/standards";
+  const workflowsRepository = "acme/ci-workflows";
+  const verifyWithCheck = (name: string) =>
+    verifyPriorReviewRun({
+      repository,
+      prNumber: 42,
+      baseRef: "main",
+      workflowsRepository,
+      run: {
+        id: 9103,
+        run_attempt: 1,
+        path: REVIEW_CALLER_PATH,
+        event: "pull_request",
+        head_branch: "feat/x",
+        status: "completed",
+        conclusion: "failure",
+        head_sha: PRIOR_HEAD_SHA,
+        repository: { full_name: repository },
+        head_repository: { full_name: repository },
+        pull_requests: [{ number: 42 }],
+        referenced_workflows: [{ path: buildCanonicalReviewWorkflowRef(workflowsRepository) }],
+      },
+      checkRuns: [
+        {
+          name,
+          status: "completed",
+          conclusion: "success",
+          head_sha: PRIOR_HEAD_SHA,
+          details_url: `https://github.com/${repository}/actions/runs/9103/job/1`,
+          app: { slug: "github-actions" },
+        },
+      ],
+      attemptJobs: [{ id: 1, run_id: 9103, run_attempt: 1, conclusion: "success" }],
+      artifacts: [
+        { id: 14, name: buildReviewNonPassStateArtifactName(42, 9103, 1), expired: false },
+      ],
+    });
+  const verified = verifyWithCheck(RESOLVE_CONTEXT_CHECK_NAME);
+  assert.equal(verified.valid, true);
+  assert.equal(verified.artifactKind, "non-pass-state");
+  assert.equal(verified.reviewedHeadSha, PRIOR_HEAD_SHA);
+  const refused = verifyWithCheck("Review Pull Request / Review Code / Run Agent");
+  assert.equal(refused.valid, false);
+  assert.match(refused.reason, /no passing github-actions Resolve PR Context/u);
+});
+
 test("verifyPriorReviewRun binds the check run to the run and the attempt, not to a URL that contains its number", () => {
   const repo = "acme/standards";
   const workflowsRepository = "acme/ci-workflows";
