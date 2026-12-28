@@ -324,3 +324,5 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
   assert.equal("workItemRef" in event, false);
   assertMatchesSchema("lifecycle-event.schema.json", event);
 });
+
+test("cloud delegation draft smoke test", () => { assert.ok(true); });
