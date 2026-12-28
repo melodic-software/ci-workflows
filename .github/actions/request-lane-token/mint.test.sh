@@ -309,6 +309,21 @@ assert_fails "403 pr-not-eligible closed PR without opt-in should fail closed" r
   PR_NUMBER="42" \
   LANE="review-pull-request" ACTIVITY="review-pull-request"
 
+other_base='{"reason":"pr-not-eligible","detail":"pull request 42 does not target main"}'
+run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY="$other_base" \
+  PR_NUMBER="42" OPTIONS_JSON='{"other-base-ok":true}' \
+  LANE="unblock-pull-request" ACTIVITY="unblock" >/dev/null
+assert_eq "$(printf 'skip-status=skipped-pr-other-base\nskip-reason=pr-other-base')" "$(cat "$OUT")" "skips cleanly when the PR targets another branch and other-base-ok is true"
+assert_eq "1" "$(grep -c 'PR #42 does not target main' "$SUM")" "logs the other-base skip to step summary"
+assert_fails "other-base-ok must not accept a closed PR" run_mint \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"pr-not-eligible","detail":"pull request 42 is not open"}' \
+  PR_NUMBER="42" OPTIONS_JSON='{"other-base-ok":true}' \
+  LANE="unblock-pull-request" ACTIVITY="unblock"
+assert_fails "invalid other-base-ok value must fail closed" run_mint \
+  PR_NUMBER="42" OPTIONS_JSON='{"other-base-ok":"maybe"}' \
+  LANE="unblock-pull-request" ACTIVITY="unblock"
+
 for non_closed_detail in \
   "pull request 42 does not exist" \
   "pull request 42 is not from a branch of this repository" \
