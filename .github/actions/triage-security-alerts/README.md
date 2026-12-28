@@ -1,8 +1,9 @@
 # Security alert triage
 
 [Run the central workflow](../../workflows/on-security-triage.yml) on the default branch.
-Start with a single repository and the default dry run. The summary uses repository
-positions in the installation inventory to keep private names out of public logs.
+Start with a single repository and the default dry run. The summary uses one-based
+positions in the reader token’s installation inventory before filtering. A token
+scoped to one repository may have only that repository in its inventory.
 Filter by source to investigate a degraded feed. An empty selection covers every source.
 
 ## Provisioning
@@ -24,8 +25,10 @@ It reports a skip until both secrets exist.
 The reader collects open alerts and verifies the App author, label and exact
 [rolling issue marker](https://github.com/melodic-software/standards/blob/main/standards/process/issue-tracker.md#recurring-and-rolling-items).
 Resolve a conflict by restoring the label or consolidating duplicate marked issues.
-Only changed repositories enter the writer token scope. Public repositories have
-public issues. The links point maintainers to access-controlled details.
+Only changed repositories enter the writer token scope. Secret scanning trackers
+are private only. Check the Security tab privately when the summary reports
+`public-secret-suppressed`. The count covers repositories, and triage leaves any
+existing public secret trackers untouched.
 
 The [private scanner](../../workflows/maintenance-scan-secrets-and-code.yml)
 exports one placeholder per finding, a completeness flag and a digest of the
@@ -36,4 +39,7 @@ An incomplete scan cannot establish that all findings have cleared.
 The [CLI defaults](cli.ts) bound REST requests across both phases.
 `SECURITY_TRIAGE_MIN_REMAINING`, `SECURITY_TRIAGE_MAX_REQUESTS` and
 `SECURITY_TRIAGE_MAX_PAGES` accept positive integers. Inspect degraded sources
-and quota stops in the summary. Run again after quota recovery or narrow the scope.
+and quota stops in the summary. A stopped run, no usable sources or any failed
+change fails the job. Other changes continue after a write failure. If the
+resolution comment fails, the issue stays closed. Run again after quota
+recovery or narrow the scope.

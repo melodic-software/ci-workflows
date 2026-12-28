@@ -6,7 +6,7 @@ import { type Issue, plan } from "./issues.ts";
 
 const repo = "company/project";
 const bot = "triage[bot]";
-const base = { repo, bot, source: "secret-scanning" as const };
+const base = { repo, bot, private: true, source: "secret-scanning" as const };
 const payload = {
   number: 31,
   state: "open",
@@ -121,4 +121,42 @@ test("private SARIF accepts only Opengrep and explicit results, omitting all res
     { ...run, properties: {} },
   ])
     assert.throws(() => report(invalid));
+});
+
+test("public secret alerts are suppressed before issue creation, updates, conflicts or closure", () => {
+  for (const issues of [[], [existing], [existing, existing]]) {
+    assert.deepEqual(plan({ ...base, private: false, issues, alerts: secret }), {
+      action: "suppressed",
+      reason: "public-secret-suppressed",
+    });
+  }
+  assert.equal(
+    plan({ ...base, private: false, issues: [existing], alerts: [] }).action,
+    "unchanged",
+  );
+  assert.equal(decide([]).action, "create");
+  assert.equal(decide([existing]).action, "update");
+});
+
+test("acceptance criteria are plain bullets and remain stable across line endings", () => {
+  const first = decide([]);
+  assert.equal(first.action, "create");
+  assert.match(first.body, /## Acceptance criteria\n\n- Resolve/u);
+  assert.doesNotMatch(first.body, /- \[[ x]\]/u);
+  assert.equal(
+    decide([{ ...existing, body: first.body.replaceAll("\n", "\r\n") }]).action,
+    "unchanged",
+  );
+});
+
+test("hyphen runs are escaped only in the marker and remain matchable on the next run", () => {
+  const repo = "company/a---b--c";
+  const snapshot = { ...base, repo, alerts: secret };
+  const first = plan({ ...snapshot, issues: [] });
+  assert.equal(first.action, "create");
+  assert.doesNotMatch(first.body.split("\n")[0]?.slice(4, -3) ?? "", /--/u);
+  assert.ok(first.body.includes(`https://github.com/${repo}/security/`));
+  const issues = [{ ...existing, body: first.body }];
+  assert.equal(plan({ ...snapshot, issues }).action, "unchanged");
+  assert.equal(plan({ ...snapshot, issues, alerts: [] }).action, "close");
 });

@@ -314,14 +314,24 @@ test("the scan uses only the pinned security rules and never a rule registry", (
 });
 
 test("the action pins Opengrep and the rules by version and checksum", () => {
-  const { inputs, runs } = parseWorkflow(
+  const { inputs, outputs, runs } = parseWorkflow(
     fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"),
   );
+  assert.equal(inputs["triage-report"].required, false);
+  assert.equal(runs.steps[0].env.TRIAGE_REPORT, `\${{ inputs.triage-report }}`);
+  assert.equal(outputs["triage-report"].value, runs.steps[0].env.TRIAGE_REPORT);
   assert.match(inputs.version.default, /^\d+\.\d+\.\d+$/u);
   assert.match(inputs.sha256.default, /^[0-9a-f]{64}$/u);
   assert.match(inputs["rules-commit"].default, /^[0-9a-f]{40}$/u);
   assert.match(inputs["rules-sha256"].default, /^[0-9a-f]{64}$/u);
   assert.match(runs.steps[0].env.SHA256_ARM64, /^[0-9a-f]{64}$/u);
+});
+
+test("an empty triage report input skips export without affecting the summary", () => {
+  const run = runScan({ env: { TRIAGE_REPORT: "" } });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.triage, null);
+  assert.match(run.summary, /read 1 file/u);
 });
 
 test("triage export distinguishes clean, changed and partial scans without code or paths", () => {
@@ -364,8 +374,8 @@ test("the weekly scan reads all history with read-only access and uploads only t
   assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/u);
   assert.match(upload.if, /github\.event\.repository\.private/u);
   assert.match(upload.if, /default_branch/u);
-  assert.equal(upload.with.path, code.env.TRIAGE_REPORT);
-  assert.equal(upload.with.path, `\${{ runner.temp }}/opengrep.sarif`);
+  assert.equal(code.with["triage-report"], `\${{ runner.temp }}/opengrep.sarif`);
+  assert.equal(upload.with.path, `\${{ steps.${code.id}.outputs.triage-report }}`);
   assert.equal(upload.with.name, `opengrep-triage-\${{ github.run_attempt }}`);
   for (const step of scan.steps) {
     assert.equal(step["continue-on-error"], undefined, step.name);

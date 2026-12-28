@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { BudgetStop, GitHub, Unavailable } from "./github.ts";
+import { BudgetStop, GitHub, RequestError, Unavailable } from "./github.ts";
 import { Incomplete } from "./safety.ts";
 import { apply } from "./triage.ts";
 
@@ -91,4 +91,128 @@ test("downloads reject untrusted hosts and enforce the byte cap without forwardi
     await assert.rejects(github.download("/artifact/zip", 2), Incomplete);
     assert.equal(requests, location.startsWith("https://uploads.") ? 2 : 1);
   }
+});
+
+test("transient GETs retry once against both budget limits and never retry a rate signal", async () => {
+  for (const status of [500, 502, 503, 504]) {
+    const client = new GitHub("read", limits, async () =>
+      client.used === 1
+        ? new Response("unsafe", { status, headers })
+        : Response.json([1], { headers }),
+    );
+    assert.deepEqual(await client.pages(path), [1]);
+    assert.equal(client.used, 2);
+  }
+  for (const [requests, extra] of [
+    [1, {}],
+    [3, { "retry-after": "1" }],
+    [3, { "x-ratelimit-remaining": "20" }],
+  ] as const) {
+    const github = new GitHub(
+      "read",
+      { ...limits, requests },
+      async () => new Response("", { status: 503, headers: { ...headers, ...extra } }),
+    );
+    await assert.rejects(github.get(path), BudgetStop);
+    assert.equal(github.used, 1);
+  }
+});
+
+test("permanent GET failures and writes return redacted typed errors without extra attempts", async () => {
+  for (const status of [410, 422, 503]) {
+    const github = new GitHub(
+      "read",
+      limits,
+      async () => new Response("unsafe", { status, headers }),
+    );
+    await assert.rejects(
+      github.get(path),
+      (error) => error instanceof RequestError && error.message === `http-${status}`,
+    );
+    assert.equal(github.used, status === 503 ? 2 : 1);
+    github.remaining = 90;
+    const before = github.used;
+    await assert.rejects(
+      github.write("PATCH", path, {}),
+      (error) => error instanceof RequestError && error.message === `http-${status}`,
+    );
+    assert.equal(github.used, before + 1);
+  }
+});
+
+test("artifact redirects are single-hop, credential-free and limited even when the server lies", async () => {
+  const location = "https://results.actions.githubusercontent.com/report";
+  for (const target of [
+    location,
+    "https://user@files.githubusercontent.com/x",
+    "https://files.githubusercontent.com:8080/x",
+    "invalid",
+  ]) {
+    const calls: (RequestInit | undefined)[] = [];
+    const client = new GitHub("read", limits, async (_, init) => {
+      calls.push(init);
+      if (calls.length === 1)
+        return new Response(null, { status: 302, headers: { location: target } });
+      if (calls.length === 2) return new Response(null, { status: 502 });
+      return new Response("larger", { headers: { "content-length": "1" } });
+    });
+    await assert.rejects(client.download("/artifact/zip", 4), {
+      message: target === location ? "artifact-size" : "artifact-location",
+    });
+    assert.equal(calls.length, target === location ? 3 : 1);
+    assert.equal(calls[0]?.redirect, "manual");
+    for (const options of calls.slice(1)) {
+      assert.equal(options?.redirect, "error");
+      assert.equal(options?.headers, undefined);
+    }
+  }
+});
+
+test("network failures and malformed response bytes never include raw detail in errors", async () => {
+  const network = new GitHub("read", limits, async () => {
+    throw new TypeError("unsafe");
+  });
+  await assert.rejects(network.get(path), { message: "network-failure" });
+  const malformed = new GitHub("read", limits, async () => new Response("unsafe"));
+  await assert.rejects(malformed.get(path), { message: "invalid-json" });
+});
+
+test("a broken response stream cannot hide a 5xx, block retry, or stop later writes", async () => {
+  const broken = () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new Error("unsafe"));
+        },
+      }),
+      { status: 502, headers },
+    );
+  const reader = new GitHub("read", limits, async () =>
+    reader.used === 1 ? broken() : Response.json([1], { headers }),
+  );
+  assert.deepEqual(await reader.get(path), [1]);
+
+  const writer = new GitHub("write", limits, async () =>
+    writer.used === 2 ? broken() : quota(80),
+  );
+  const change = {
+    action: "create",
+    source: "codeql",
+    repo: "company/demo",
+    title: "CodeQL",
+    body: "issue",
+  } as const;
+  const reports: unknown[] = [];
+  await apply(
+    writer,
+    [
+      { ...change, index: 1 },
+      { ...change, repo: "company/next", index: 2 },
+    ],
+    (...args) => reports.push(args),
+  );
+  assert.deepEqual(reports, [
+    ["failed", "codeql", 1, "http-502"],
+    ["create", "codeql", 2],
+  ]);
 });

@@ -2,7 +2,8 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type Source, sources } from "./alerts.ts";
-import { BudgetStop, GitHub, Unavailable } from "./github.ts";
+import { BudgetStop, GitHub, RequestError } from "./github.ts";
+import { publicSecret } from "./issues.ts";
 import { Incomplete, identifier, repositoryName } from "./safety.ts";
 import { apply, type Change, collect, type Report } from "./triage.ts";
 
@@ -40,9 +41,10 @@ interface Plan {
 type Log = (message: string) => void;
 function store(path: string, plan: Plan, output: string, log: Log) {
   writeFileSync(path, JSON.stringify(plan), { mode: 0o600, flag: "wx" });
-  const names = new Set(plan.changes.map((change) => change.repo.split("/")[1]));
-  for (const name of names) log(`::add-mask::${name}`);
-  appendFileSync(output, `repositories=${[...names].join(",")}\n`);
+  const repos = [...new Set(plan.changes.map((change) => change.repo))];
+  const names = repos.map((repo) => repo.split("/")[1]);
+  for (const name of [...repos, ...names]) log(`::add-mask::${name}`);
+  appendFileSync(output, `repositories=${names.join(",")}\n`);
 }
 
 function configuration(env: NodeJS.ProcessEnv) {
@@ -60,33 +62,49 @@ function configuration(env: NodeJS.ProcessEnv) {
   return { path, output, token, limits, plan };
 }
 
+const warnings = {
+  degraded: "Security triage has degraded sources. Check the step summary for coverage.",
+  halted: "Security triage stopped at a request or quota budget. Retry after quota recovery.",
+  conflict:
+    "Security triage found a marker conflict. Check the recurring label and duplicate trackers.",
+  suppressed: "Public secret alerts were suppressed. Check the GitHub Security tab privately.",
+  failed: "Security triage failed. Check the step summary and App permissions.",
+};
+
 function telemetry(phase: string, dryRun: boolean, log: Log) {
   const counts: Record<string, number> = {};
   const rows: string[] = [];
   const report: Report = (action, source, index, reason = "") => {
     counts[action] = (counts[action] ?? 0) + 1;
+    if (action === publicSecret.action) return;
     log(JSON.stringify({ phase, dryRun, index, source, action, reason }));
     if (action !== "unchanged")
       rows.push(`| ${index || "org"} | ${source} | ${action} | ${reason} |`);
   };
-  return { counts, rows, report };
+  function annotate() {
+    for (const [action, message] of Object.entries(warnings)) {
+      if (counts[action]) log(`::warning::${message}`);
+    }
+    if (counts.suppressed) {
+      log(JSON.stringify({ phase, dryRun, ...publicSecret, count: counts.suppressed }));
+      rows.push(`| org | secret-scanning | ${publicSecret.action} | ${publicSecret.reason} |`);
+      rows.push("", warnings.suppressed);
+    }
+  }
+  return { counts, rows, report, annotate };
 }
 
 function failure(error: unknown, report: Report) {
   if (error instanceof BudgetStop) report("halted", "inventory", 0, error.message);
-  else if (error instanceof Unavailable || error instanceof Incomplete)
+  else if (error instanceof RequestError || error instanceof Incomplete)
     report("degraded", "inventory", 0, error.message);
-  else {
-    report("failed", "inventory", 0, "check-inputs-permissions-or-response");
-    return 1;
-  }
-  return 0;
+  else report("failed", "inventory", 0, "check-inputs-permissions-or-response");
 }
 
 export async function run(env: NodeJS.ProcessEnv, request: typeof fetch, log: Log) {
   const phase = env.PHASE === "apply" ? "apply" : "plan";
   const dryRun = env.DRY_RUN !== "false";
-  const { counts, rows, report } = telemetry(phase, dryRun, log);
+  const { counts, rows, report, annotate } = telemetry(phase, dryRun, log);
   let github: GitHub | undefined;
   let exit = 0;
   try {
@@ -99,8 +117,10 @@ export async function run(env: NodeJS.ProcessEnv, request: typeof fetch, log: Lo
       if (changes.length && !dryRun) store(path, { changes, used: github.used }, output, log);
     }
   } catch (error) {
-    exit = failure(error, report);
+    failure(error, report);
+    exit = 1;
   }
+  annotate();
   const summary = { phase, dryRun, counts, requests: github?.used, remaining: github?.remaining };
   log(JSON.stringify(summary));
   if (env.GITHUB_STEP_SUMMARY)
@@ -117,7 +137,7 @@ export async function run(env: NodeJS.ProcessEnv, request: typeof fetch, log: Lo
         "",
       ].join("\n"),
     );
-  return exit;
+  return counts.failed ? 1 : exit;
 }
 
 if (import.meta.main)

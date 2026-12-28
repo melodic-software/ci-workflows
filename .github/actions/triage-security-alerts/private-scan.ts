@@ -1,10 +1,11 @@
+import { maxZipBytes } from "../_shared/github-get.ts";
 import { extractFileFromZipBuffer } from "../_shared/zip-entry.mjs";
 import { readSarif, scanWorkflow } from "./alerts.ts";
 import type { GitHub } from "./github.ts";
 import { Incomplete, identifier, list, record } from "./safety.ts";
 
 const reportFile = "opengrep.sarif";
-const archiveLimit = { maxZipBytes: 1024 * 1024, maxEntryBytes: 8 * 1024 * 1024 };
+const archiveLimit = { maxZipBytes, maxEntryBytes: 8 * 1024 * 1024 };
 const workflowPath = `.github/workflows/${scanWorkflow}`;
 const events = ["schedule", "workflow_dispatch"];
 

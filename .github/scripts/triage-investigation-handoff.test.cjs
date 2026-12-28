@@ -22,7 +22,8 @@ const HANDOFF = JSON.stringify({
   traceparent: TRACEPARENT,
 });
 
-function fakeGithub(zip) {
+const blobUrl = "https://uploads.blob.core.windows.net/7";
+function fakeGithub(zip, location = blobUrl) {
   const calls = [];
   const responses = [
     Response.json({
@@ -30,7 +31,7 @@ function fakeGithub(zip) {
     }),
     new Response(null, {
       status: 302,
-      headers: { location: "https://blob.example.test/7" },
+      headers: { location },
     }),
     new Response(zip),
   ];
@@ -79,8 +80,8 @@ test("a valid handoff artifact is accepted and the token stays on GitHub API req
       headers: apiHeaders,
     },
     {
-      url: "https://blob.example.test/7",
-      headers: { "User-Agent": "melodic-software-ci-workflows" },
+      url: blobUrl,
+      headers: undefined,
     },
   ]);
 });
@@ -180,4 +181,18 @@ test("each decision field is written as one step output, line breaks included", 
       "",
     ].join("\n"),
   );
+});
+
+test("the handoff rejects untrusted redirects without a second hop and bounds direct and redirected bodies", async () => {
+  const { resolveHandoffFromRun } = await load();
+  const { calls, fetchImpl } = fakeGithub(Buffer.alloc(0), "https://blob.example.test/7");
+  await assert.rejects(resolveHandoffFromRun({ ...RUN, fetchImpl }), /artifact-location/u);
+  assert.equal(calls.length, 2);
+  const body = Buffer.alloc(1024 * 1024 + 1);
+  for (const direct of [true, false]) {
+    const github = fakeGithub(body);
+    const request = (url, options) =>
+      direct && url.endsWith("/zip") ? new Response(body) : github.fetchImpl(url, options);
+    await assert.rejects(resolveHandoffFromRun({ ...RUN, fetchImpl: request }), /artifact-size/u);
+  }
 });

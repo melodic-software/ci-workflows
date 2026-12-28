@@ -2,6 +2,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 
+import {
+  ArtifactError,
+  artifactRedirect,
+  discardBody,
+  downloadArtifactZip,
+  getWithRetry,
+} from "../_shared/github-get.ts";
 import { classify, intHeader } from "../setup-api-budget/rate-limit-classify.mjs";
 import { Incomplete, list, record } from "./safety.ts";
 
@@ -10,16 +17,10 @@ const api = "https://api.github.com";
 const pageSize = 100;
 const timeoutMs = 20_000;
 const remainingHeader = "x-ratelimit-remaining";
-const redirectStatus = 302;
 const unavailable = [403, 404];
-const blobDomains = [
-  ".blob.core.windows.net",
-  ".actions.githubusercontent.com",
-  ".githubusercontent.com",
-];
-
 export class BudgetStop extends Error {}
-export class Unavailable extends Error {}
+export class RequestError extends Error {}
+export class Unavailable extends RequestError {}
 
 export interface Limits {
   floor: number;
@@ -70,26 +71,43 @@ export class GitHub {
       throw new BudgetStop("quota-floor");
   }
 
-  async #request(path: string, method = "GET", body?: unknown): Promise<Response> {
+  async #send(path: string, method: string, body?: unknown) {
     this.reserve(1);
     this.used++;
     const url = api + path;
-    const response = await this.#fetch(url, {
-      method,
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: buildGithubApiHeaders({ token: this.#token, jsonBody: body !== undefined }),
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    let response: Response;
+    try {
+      response = await this.#fetch(url, {
+        method,
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: buildGithubApiHeaders({ token: this.#token, jsonBody: body !== undefined }),
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch {
+      if (this.remaining !== undefined) this.remaining--;
+      throw new RequestError("network-failure");
+    }
     const { headers, status } = response;
     const remaining = intHeader((name: string) => headers.get(name), remainingHeader);
     if (remaining !== null) this.remaining = remaining;
     else if (this.remaining !== undefined) this.remaining--;
-    const failure = response.ok || status === redirectStatus ? undefined : await response.text();
+    const failure = unavailable.includes(status)
+      ? await response.text().catch(() => "")
+      : undefined;
     if (classify({ url, status, headers, body: failure }).latched)
       throw new BudgetStop("rate-limited");
     if (unavailable.includes(status)) throw new Unavailable(`http-${status}`);
-    if (failure !== undefined) throw new Error("request-failed");
+    return response;
+  }
+
+  async #request(path: string, method = "GET", body?: unknown): Promise<Response> {
+    const send = () => this.#send(path, method, body);
+    const response = method === "GET" ? await getWithRetry(send) : await send();
+    if (!response.ok && !(method === "GET" && response.status === artifactRedirect)) {
+      await discardBody(response);
+      throw new RequestError(`http-${response.status}`);
+    }
     return response;
   }
 
@@ -99,8 +117,17 @@ export class GitHub {
     this.reserve(1);
   }
 
-  async get(path: string): Promise<unknown> {
-    return (await this.#request(path)).json();
+  async #json(response: Response): Promise<unknown> {
+    if (!response.ok) throw new RequestError("unexpected-redirect");
+    try {
+      return await response.json();
+    } catch {
+      throw new Incomplete("invalid-json");
+    }
+  }
+
+  async get(path: string) {
+    return this.#json(await this.#request(path));
   }
 
   async pages(path: string, key?: string): Promise<unknown[]> {
@@ -110,7 +137,7 @@ export class GitHub {
     const items: unknown[] = [];
     for (let page = 0; page < this.limits.pages; page++) {
       const response = await this.#request(url.pathname + url.search);
-      const data: unknown = await response.json();
+      const data = await this.#json(response);
       items.push(...list(key ? record(data)[key] : data));
       const next = nextPage(first, response.headers.get("link") ?? "");
       if (!next) return items;
@@ -120,36 +147,24 @@ export class GitHub {
   }
 
   async download(path: string, limit: number) {
-    const redirect = await this.#request(path);
-    const target = new URL(redirect.headers.get("location") ?? "");
-    if (
-      redirect.status !== redirectStatus ||
-      target.protocol !== "https:" ||
-      !blobDomains.some((suffix) => target.hostname.endsWith(suffix))
-    )
-      throw new Incomplete("artifact-location");
-    const blob = await this.#fetch(target, {
-      redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!blob.ok || !blob.body) throw new Incomplete("artifact-download");
-    let size = 0;
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of blob.body) {
-      size += chunk.byteLength;
-      if (size > limit) throw new Incomplete("artifact-size");
-      chunks.push(chunk);
+    const response = await this.#request(path);
+    try {
+      return await downloadArtifactZip(response, this.#fetch, timeoutMs, limit);
+    } catch (error) {
+      if (error instanceof ArtifactError) throw new Incomplete(error.message);
+      throw error;
     }
-    return Buffer.concat(chunks);
   }
 
   async write(method: "POST" | "PATCH", path: string, body: unknown) {
     if (this.remaining === undefined) throw new BudgetStop("unknown-quota");
     const wait = this.#nextWrite - Date.now();
     if (wait > 0) await delay(wait);
-    const response = await this.#request(path, method, body);
-    this.#nextWrite = Date.now() + writeIntervalMs;
-    if (!response.ok) throw new Error("unexpected-redirect");
-    await response.body?.cancel();
+    try {
+      const response = await this.#request(path, method, body);
+      await discardBody(response);
+    } finally {
+      this.#nextWrite = Date.now() + writeIntervalMs;
+    }
   }
 }

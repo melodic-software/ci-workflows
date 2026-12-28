@@ -19,11 +19,18 @@ export interface Identity {
   bot: string;
 }
 interface Snapshot extends Identity {
+  private: boolean;
   issues: Issue[];
   alerts: Alert[];
   scan?: Scan | undefined;
 }
+export function canTrack(source: Source, isPrivate: boolean) {
+  return source !== "secret-scanning" || (typeof isPrivate === "boolean" && isPrivate);
+}
+
+export const publicSecret = { action: "suppressed", reason: "public-secret-suppressed" } as const;
 export type Decision =
+  | typeof publicSecret
   | { action: "conflict" }
   | { action: "unchanged" }
   | { action: "create"; title: string; body: string }
@@ -31,7 +38,8 @@ export type Decision =
   | { action: "close"; number: number };
 
 const markerPrefix = "<!-- security-triage:v1 ";
-const marker = ({ repo, source }: Identity) => `${markerPrefix}repo=${repo} source=${source} -->`;
+const marker = ({ repo, source }: Identity) =>
+  `${markerPrefix}repo=${repo.replaceAll("--", "%2D%2D")} source=${source} -->`;
 const displayLimit = 100;
 const chunkSize = 8;
 
@@ -99,12 +107,14 @@ function render(snapshot: Snapshot) {
   body.push(
     "## Acceptance criteria",
     "",
-    "- [ ] Resolve or dismiss each finding and verify that the next scan is clean.",
+    "- Resolve or dismiss each finding and verify that the next scan is clean.",
   );
   return body.join("\n");
 }
 
 export function plan(snapshot: Snapshot): Decision {
+  if (!canTrack(snapshot.source, snapshot.private))
+    return snapshot.alerts.length ? publicSecret : { action: "unchanged" };
   const matchesFound = snapshot.issues.filter((issue) => matches(snapshot, issue));
   const [issue] = matchesFound;
   if (matchesFound.length > 1 || (issue && !issue.labels.some((label) => label.name === recurring)))
@@ -115,6 +125,10 @@ export function plan(snapshot: Snapshot): Decision {
   }
   if (!snapshot.alerts.length && !snapshot.scan?.count)
     return issue ? { action: "close", number: identifier(issue.number) } : { action: "unchanged" };
+  return upsert(snapshot, issue);
+}
+
+function upsert(snapshot: Snapshot, issue: Issue | undefined): Decision {
   const body = render(snapshot);
   if (!issue)
     return {

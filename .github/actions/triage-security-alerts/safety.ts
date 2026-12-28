@@ -21,16 +21,12 @@ export function list(value: unknown): unknown[] {
   return value;
 }
 
-const repositoryPattern = /^[a-z0-9.-]+\/[a-z0-9._-]{1,100}$/iu;
-const tokenPattern =
-  /(?:gh[pousr]_|github_pat_|xox[baprs]-|sk-[a-z0-9]{16}|AKIA[A-Z0-9]{16}|[a-z0-9]{32})/iu;
+const repositoryPattern = /^[A-Za-z0-9.-]+\/[A-Za-z0-9._-]{1,100}$/u;
 
 export function repositoryName(value: unknown, owner: string): string {
   if (
     typeof value !== "string" ||
     !repositoryPattern.test(value) ||
-    tokenPattern.test(value) ||
-    value.includes("--") ||
     /\/\.{1,2}$/u.test(value) ||
     value.split("/")[0]?.toLowerCase() !== owner.toLowerCase()
   )

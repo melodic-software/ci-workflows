@@ -39,6 +39,13 @@ jobs:
       TRIAGE_MAX_REQUESTS: ${{ vars.SECURITY_TRIAGE_MAX_REQUESTS }}
       TRIAGE_MAX_PAGES: ${{ vars.SECURITY_TRIAGE_MAX_PAGES }}
     steps:
+      - name: Mask the requested repository
+        id: mask
+        run: |
+          repo=$(jq -er '(.inputs.repo // "") | select(. == "" or test("\\A(" + env.GITHUB_REPOSITORY_OWNER + "/)?[a-z0-9._-]+\\z"; "i")) | split("/") | last // ""' "$GITHUB_EVENT_PATH")
+          [[ -z "$repo" ]] || printf '::add-mask::%s\n' "$GITHUB_REPOSITORY_OWNER/$repo" "$repo"
+          printf 'repo=%s\n' "$repo" >> "$GITHUB_OUTPUT"
+
       - name: Report missing security triage credentials
         id: config
         if: ${{ env.TRIAGE_CONFIGURED != 'true' }}
@@ -59,7 +66,7 @@ jobs:
           client-id: ${{ secrets.SECURITY_TRIAGE_APP_CLIENT_ID }}
           private-key: ${{ secrets.SECURITY_TRIAGE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: ${{ inputs.repo }}
+          repositories: ${{ steps.mask.outputs.repo }}
           permission-security-events: read
           permission-vulnerability-alerts: read
           permission-secret-scanning-alerts: read
@@ -74,7 +81,7 @@ jobs:
           phase: plan
           token: ${{ steps.reader.outputs.token }}
           app-slug: ${{ steps.reader.outputs.app-slug }}
-          repo: ${{ inputs.repo }}
+          repo: ${{ steps.mask.outputs.repo }}
           sources: ${{ inputs.sources }}
           dry-run: ${{ github.event_name != 'schedule' && inputs.dry_run }}
 

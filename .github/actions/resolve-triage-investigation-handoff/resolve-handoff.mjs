@@ -7,12 +7,12 @@ import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { parseTraceparent } from "#automation-core/telemetry";
 
+import { downloadArtifactZip, getWithRetry, maxZipBytes } from "../_shared/github-get.ts";
 import { extractFileFromZipBuffer } from "../_shared/zip-entry.mjs";
 
 export const DEFAULT_HANDOFF_ARTIFACT_NAME = "automation-triage-handoff";
 export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
 
-const MAX_ZIP_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 const USER_AGENT = "melodic-software-ci-workflows";
@@ -27,37 +27,6 @@ function reject(reason) {
     commandLabel: "",
     traceparent: "",
   });
-}
-
-async function downloadArtifactZip({ apiUrl, repository, artifactId, token, fetchImpl }) {
-  const zipUrl = `${apiUrl}/repos/${repository}/actions/artifacts/${artifactId}/zip`;
-  const firstRes = await fetchImpl(zipUrl, {
-    method: "GET",
-    redirect: "manual",
-    headers: buildGithubApiHeaders({ token, userAgent: USER_AGENT }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  if (firstRes.status >= 300 && firstRes.status < 400) {
-    const location = firstRes.headers.get("location");
-    if (!location) {
-      throw new Error(`Artifact zip redirect missing location header (${firstRes.status})`);
-    }
-    const blobRes = await fetchImpl(location, {
-      method: "GET",
-      headers: { "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!blobRes.ok) {
-      throw new Error(`Artifact blob download failed (${blobRes.status})`);
-    }
-    return Buffer.from(await blobRes.arrayBuffer());
-  }
-
-  if (!firstRes.ok) {
-    throw new Error(`Artifact zip download failed (${firstRes.status})`);
-  }
-  return Buffer.from(await firstRes.arrayBuffer());
 }
 
 export async function resolveHandoffFromRun({
@@ -91,11 +60,16 @@ export async function resolveHandoffFromRun({
 
   const baseApiUrl = String(apiUrl || "https://api.github.com").replace(/\/+$/u, "");
   const listUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/runs/${cleanRunId}/artifacts?name=${encodeURIComponent(artifactName)}&per_page=10`;
-  const listRes = await fetchImpl(listUrl, {
-    method: "GET",
-    headers: buildGithubApiHeaders({ token: cleanToken, userAgent: USER_AGENT }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  const get = (url) =>
+    getWithRetry(() =>
+      fetchImpl(url, {
+        redirect: "manual",
+        method: "GET",
+        headers: buildGithubApiHeaders({ token: cleanToken, userAgent: USER_AGENT }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
+    );
+  const listRes = await get(listUrl);
   if (listRes.status === 404) {
     return reject("handoff-artifact-missing");
   }
@@ -117,19 +91,14 @@ export async function resolveHandoffFromRun({
     return reject("handoff-artifact-missing");
   }
 
-  const zipBuffer = await downloadArtifactZip({
-    apiUrl: baseApiUrl,
-    repository: cleanRepo,
-    artifactId: match.id,
-    token: cleanToken,
-    fetchImpl,
-  });
+  const zipUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/artifacts/${match.id}/zip`;
+  const zipBuffer = await downloadArtifactZip(await get(zipUrl), fetchImpl, REQUEST_TIMEOUT_MS);
   return parseHandoff(zipBuffer, targetFilename);
 }
 
 function parseHandoff(zipBuffer, targetFilename) {
   const rawPayload = extractFileFromZipBuffer(zipBuffer, targetFilename, {
-    maxZipBytes: MAX_ZIP_BYTES,
+    maxZipBytes,
     maxEntryBytes: MAX_ENTRY_BYTES,
   });
   if (rawPayload === null) {
