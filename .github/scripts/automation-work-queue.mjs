@@ -441,7 +441,7 @@ export async function isPrivateRepoWithoutReadToken({ github, context, env = pro
   }
 }
 
-export const isOutsidersFork = ({ head, user, author_association }, repo, trustedList) =>
+const isOutsidersFork = ({ head, user, author_association }, repo, trustedList) =>
   head?.repo?.full_name?.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() &&
   !isTrustedAuthor(user, author_association, trustedList);
 
