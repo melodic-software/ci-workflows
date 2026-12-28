@@ -7,7 +7,7 @@ const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.
 
 const LANE = "ad-hoc-agent";
 const PUSH_ALLOWED = { enabled: true, allowedEffects: ["branch-push", "pull-request-write"] };
-const noOpenPrs = async () => ({ repositoryCount: 0, capabilityCount: 0 });
+const noOpenPrs = async () => 0;
 
 function writableCheckout(config = {}) {
   const root = makeTemporaryDirectory("ad-hoc-policy-");
