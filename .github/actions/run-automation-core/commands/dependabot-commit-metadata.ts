@@ -181,8 +181,11 @@ export function extractDependabotEcosystem(headRef: unknown): string {
   const ref = String(headRef ?? "");
   const sep = ref[10];
   if (!ref.startsWith("dependabot") || !sep) return "";
-  const raw = ref.split(sep)[1] ?? "";
-  return ECOSYSTEM_ALIASES[raw.toLowerCase()] ?? "";
+  return canonicalEcosystem(ref.split(sep)[1]);
+}
+
+export function canonicalEcosystem(name = ""): string {
+  return ECOSYSTEM_ALIASES[name.toLowerCase()] ?? "";
 }
 
 function classifyVersionKind(

@@ -82,6 +82,25 @@ test("the central job leaves the files beside the list of trusted accounts to a 
   });
 });
 
+test("the central job leaves what the sync writes into other repositories to a session", async () => {
+  for (const name of [
+    "distribution/sync-manifest.yml",
+    "distribution/dest-paths.json",
+    "distribution/sync-manifest.mjs",
+    "components/runner-policy/policy.json",
+    "components/pr-unblock/on-pull-request-unblock.yml",
+    "components/shared-files/fetch-shared-files.mjs",
+    "components/model-routing/policy.json",
+    "components/red-main-recovery/README.md",
+    ".github/workflows/maintenance-sync-standards.yml",
+  ]) {
+    assert.deepEqual(await listed([file(name)], { fullName: "melodic-software/standards" }), {
+      path: name,
+      group: "session",
+    });
+  }
+});
+
 test("a file that waits for the owner wins over one a session may merge", async () => {
   const owner = "components/trusted-actors/trusted-actors.json";
   assert.deepEqual(

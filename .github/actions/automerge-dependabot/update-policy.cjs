@@ -131,27 +131,17 @@ function evaluateV3Update(candidate, rules, tiers) {
   if (!tierConfig) throw new Error(`Unknown trust tier: ${tierName}`);
   const updateKind = classifyUpdateKind(update);
   if (!updateKind) return `${name} is not a patch, minor, or major semver update`;
-  const reviewReason = reviewOnlyReason(candidate, rules);
-  if (reviewReason) {
-    aiReviewReasons.push(reviewReason);
-    return "";
+  const isMajor = updateKind === "major";
+  const described = isMajor ? "major" : tierName;
+  const gate = isMajor ? tierConfig.majorGate : tierConfig.nonMajorGate;
+  const merges = isMajor ? gate === "none" : tierConfig.autoMergeUpdates.includes(updateKind);
+  if (!merges && gate !== GATE_STATES.AI_REVIEW) {
+    return `${name} is a ${described} update requiring human review`;
   }
-  if (updateKind === "major") {
-    if (tierConfig.majorGate === GATE_STATES.AI_REVIEW) {
-      aiReviewReasons.push(`${name} is a major update`);
-      return "";
-    }
-    if (tierConfig.majorGate === "none") return "";
-    return `${name} is a major update requiring human review`;
-  }
-  if (tierConfig.autoMergeUpdates.includes(updateKind)) {
-    return "";
-  }
-  if (tierConfig.nonMajorGate === GATE_STATES.AI_REVIEW) {
-    aiReviewReasons.push(`${name} is a ${tierName} update`);
-    return "";
-  }
-  return `${name} is a ${tierName} update requiring human review`;
+  const reviewReason =
+    reviewOnlyReason(candidate, rules) || (merges ? "" : `${name} is a ${described} update`);
+  if (reviewReason) aiReviewReasons.push(reviewReason);
+  return "";
 }
 
 /** @param {DependencyUpdate} update @param {UpdateRules} rules */
