@@ -2,6 +2,10 @@ import path from "node:path";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { DEFAULT_STANDARDS_REPOSITORY } from "../_shared/standards-opt-in.mjs";
+import {
+  loadStandardsGlossaryModules,
+  stageRepoGlossariesWithStandards,
+} from "./standards-glossary-bridge.mjs";
 
 const { escapeData } = workflowCommands;
 
@@ -285,10 +289,11 @@ function readRepositoryGlossary({ rootDir, policy, readConfinedRegularFile, noti
   return state.sections.join("\n");
 }
 
-export function stageGlossaries({
+export async function stageGlossaries({
   standardsDir,
   cwd,
   targetDirs,
+  changedFiles = null,
   readConfinedRegularFile,
   stageTrustedFiles,
   stdout = process.stdout,
@@ -304,14 +309,24 @@ export function stageGlossaries({
       return fallback;
     }
   };
+  const withoutFailureAsync = async (action, fallback) => {
+    try {
+      return await action();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+      return fallback;
+    }
+  };
 
   const fallbackPolicy = buildDefaultPolicy();
   const { basePolicy, repoPolicy } = withoutFailure(
     () => resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }),
     { basePolicy: fallbackPolicy, repoPolicy: fallbackPolicy },
   );
+  const standardsModules = loadStandardsGlossaryModules({ standardsDir, notify });
 
   const sections = [];
+  const compactPaths = [];
   if (standardsDir) {
     const shared = withoutFailure(() => {
       const state = { usedBytes: 0, seen: new Set(), sections: [] };
@@ -331,16 +346,34 @@ export function stageGlossaries({
     }
   }
   if (cwd) {
-    const repoGlossary = withoutFailure(
-      () =>
-        readRepositoryGlossary({
-          rootDir: cwd,
-          policy: repoPolicy,
-          readConfinedRegularFile,
-          notify,
-        }),
-      "",
-    );
+    const standardsResult = standardsModules
+      ? await withoutFailureAsync(async () => {
+          const staged = await stageRepoGlossariesWithStandards({
+            cwd,
+            standardsDir,
+            standardsModules,
+            fallbackPolicy: repoPolicy,
+            changedFiles,
+            readConfinedRegularFile,
+            notify,
+          });
+          compactPaths.push(...staged.compactPaths);
+          return staged.content;
+        }, null)
+      : null;
+    const repoGlossary =
+      standardsResult === null
+        ? withoutFailure(
+            () =>
+              readRepositoryGlossary({
+                rootDir: cwd,
+                policy: repoPolicy,
+                readConfinedRegularFile,
+                notify,
+              }),
+            "",
+          )
+        : standardsResult;
     if (repoGlossary) {
       sections.push(repoGlossary);
     }
@@ -350,13 +383,15 @@ export function stageGlossaries({
   if (content.length === 0) {
     return;
   }
+  const compactSuffix =
+    compactPaths.length > 0 ? `, compact=${compactPaths.map(escapeData).join(",")}` : "";
   withoutFailure(() => {
     stageTrustedFiles({
       entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }],
       targetDirs,
     });
     stdout.write(
-      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")})\n`,
+      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")}${compactSuffix})\n`,
     );
   });
 }

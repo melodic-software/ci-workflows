@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { parseRawChangedFiles } from "../../scripts/stage-pr-diff-files.mjs";
 import {
   DEFAULT_AUTOMATION_FILE,
   DEFAULT_SOURCE_CONTROL_FILE,
@@ -223,7 +224,30 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
-export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
+function resolveChangedFiles(env) {
+  const explicit = String(env.CHANGED_FILES || "")
+    .split(/\r?\n/u)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (explicit.length > 0) {
+    return explicit;
+  }
+  const rawFile = String(env.RAW_FILE || "").trim();
+  if (rawFile.length === 0) {
+    return null;
+  }
+  try {
+    const parsed = parseRawChangedFiles(rawFile, {
+      includeRenameSource: true,
+      requireFile: false,
+    });
+    return parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function runStage({ env = process.env, cwd = process.cwd() } = {}) {
   const optedIn = String(env.OPTED_IN || "").trim() === "true";
   const standardsDir = String(env.STANDARDS_DIR || "").trim();
   const standardsSha = String(env.STANDARDS_SHA || "").trim();
@@ -234,6 +258,7 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     .split(/\r?\n/u)
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
+  const changedFiles = resolveChangedFiles(env);
 
   let orgText = null;
   if (optedIn) {
@@ -273,10 +298,11 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${stagedDirs.length})\n`,
   );
 
-  stageGlossaries({
+  await stageGlossaries({
     standardsDir: optedIn && standardsDir,
     cwd,
     targetDirs,
+    changedFiles,
     readConfinedRegularFile,
     stageTrustedFiles,
   });
@@ -314,7 +340,7 @@ if (isEntrypoint()) {
   if (subcommand === "opt-in") {
     runOptIn();
   } else if (subcommand === "stage") {
-    runStage();
+    await runStage();
   } else {
     throw new Error(
       `Unsupported collect-review-standards subcommand: ${subcommand || "(missing)"}`,

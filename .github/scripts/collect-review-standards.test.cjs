@@ -435,7 +435,7 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
   const standardsDir = makeTemporaryDirectory("collect-fail-closed-std-");
   const targetDir = makeTemporaryDirectory("collect-fail-closed-target-");
 
-  assert.throws(
+  await assert.rejects(
     () =>
       runStage({
         cwd: workspace,
@@ -451,7 +451,7 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
   );
 
   writeFile(path.join(standardsDir, "REVIEW.md"), "   \r\n\t \n");
-  assert.throws(
+  await assert.rejects(
     () =>
       runStage({
         cwd: workspace,
@@ -476,7 +476,7 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
       }),
     /No existing target directories/u,
   );
-  assert.throws(
+  await assert.rejects(
     () =>
       runStage({
         cwd: workspace,
