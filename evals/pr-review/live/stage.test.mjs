@@ -366,6 +366,21 @@ test("a base policy that production would replace by the fallback stops the case
   });
 });
 
+test("an empty standards REVIEW.md stops the case as policy-missing", async () => {
+  const standardsDir = path.join(root, "melodic-software", "standards");
+  const prevRef = standardsRef;
+  const emptyStandardsRef = await commitFiles(standardsDir, { "REVIEW.md": "   \n" });
+  try {
+    await assert.rejects(stage({ ...small, standardsRef: emptyStandardsRef }, "code-review"), {
+      name: "StagingError",
+      failureClass: "policy-missing",
+    });
+  } finally {
+    await git(["checkout", "--quiet", prevRef], { cwd: standardsDir });
+    await git(["checkout", "--quiet", "-B", "main", prevRef], { cwd: standardsDir });
+  }
+});
+
 test("the copied diff commands are the production ones", () => {
   const read = (file) => fs.readFileSync(path.join(BUNDLED_ROOT, ".github", file), "utf8");
   assert.ok(

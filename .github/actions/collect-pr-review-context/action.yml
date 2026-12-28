@@ -100,3 +100,4 @@ runs:
         target-dirs: |
           ${{ runner.temp }}/pr-context
           ${{ runner.temp }}/pr-partitions
+        raw-diff-file: ${{ runner.temp }}/pr-raw.tsv

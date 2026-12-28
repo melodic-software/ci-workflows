@@ -21,8 +21,8 @@ inputs:
     description: Newline-separated list of target directories where staged review criteria files are written.
     required: false
     default: ''
-  changed-files:
-    description: Optional newline-separated list of changed repository-relative paths for progressive-disclosure glossary staging.
+  raw-diff-file:
+    description: Optional path to pr-raw.tsv (git diff --raw -z) used to scope context-level glossaries.
     required: false
     default: ''
   automation-file:
@@ -84,5 +84,5 @@ runs:
         STANDARDS_SHA: ${{ steps.standards.outputs.sha }}
         REPOSITORY: ${{ inputs.repository }}
         TARGET_DIRS: ${{ inputs.target-dirs }}
-        CHANGED_FILES: ${{ inputs.changed-files }}
+        RAW_FILE: ${{ inputs.raw-diff-file }}
       run: node "$GITHUB_ACTION_PATH/collect.mjs" stage

@@ -262,13 +262,14 @@ async function stageReviewRules(git, env, overrides) {
   await orFail("policy-missing", "review policy", async () => {
     runPrPayloadAction("owner-threat-model", env);
     runPrPayloadAction("review-prompts", await withTrialOverrides(git, env, overrides));
-    runStage({
+    await runStage({
       env: {
         OPTED_IN: String(optedIn),
         STANDARDS_DIR: standardsDir,
         STANDARDS_SHA: env.STANDARDS_REF,
         REPOSITORY: env.GITHUB_REPOSITORY,
         TARGET_DIRS: `${env.CONTEXT_DIR}\n${env.PARTITIONS_OUT_DIR}`,
+        RAW_FILE: env.RAW_FILE,
       },
       cwd: env.GITHUB_WORKSPACE,
     });

@@ -628,3 +628,105 @@ test("refuses symlinked standards stage-budget module escaping STANDARDS_DIR and
   );
   assert.match(result.stdout, /::notice::.*symlink/iu);
 });
+
+test("standards bridge covers default production path without CHANGED_FILES, RAW_FILE wiring, runtime fallback, and control-char hardening", () => {
+  const baseStandardsFiles = {
+    [SHARED_GLOSSARY]: "Shared org terms.\n",
+    "components/glossary-policy/policy.json": JSON.stringify({
+      glossaryFileName: "GLOSSARY.md",
+      glossaryMapFileName: "GLOSSARY-MAP.md",
+      maxBytes: 120,
+      mapMaxBytes: 120,
+      maxTotalBytes: 49152,
+      additionalGlossaryPaths: [],
+    }),
+    "components/glossary-policy/lib/config.mjs": MOCK_STANDARDS_CONFIG_MJS,
+    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_BUDGET_MJS,
+  };
+
+  const noChanged = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md", "contexts/big/GLOSSARY.md"],
+      }),
+      "GLOSSARY.md": "Root.\n",
+      "contexts/a/GLOSSARY.md": "Context A.\n",
+      "contexts/big/GLOSSARY.md": "z".repeat(200),
+    },
+    standardsFiles: baseStandardsFiles,
+  });
+  assert.ok(noChanged.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
+  assert.ok(noChanged.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
+  assert.ok(!noChanged.glossary.includes("contexts/big/GLOSSARY.md"));
+  assert.match(noChanged.stdout, /::notice::.*contexts\/big\/GLOSSARY\.md has 200 bytes/u);
+
+  const docsFallback = runGlossaryStage({
+    repositoryFiles: {
+      "docs/glossary.md": "Fallback glossary.\n",
+    },
+    standardsFiles: baseStandardsFiles,
+  });
+  assert.ok(docsFallback.glossary.includes("<!-- this repository: docs/glossary.md -->"));
+
+  const malformedRepo = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": "{bad json",
+      "GLOSSARY.md": "Still staged.\n",
+    },
+    standardsFiles: baseStandardsFiles,
+  });
+  assert.ok(malformedRepo.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
+  assert.match(malformedRepo.stdout, /::notice::/u);
+
+  const controlCharMap = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        glossaryMapPath: "GLOSSARY-MAP.md\n::error::injected",
+      }),
+      "GLOSSARY.md": "Own.\n",
+      "GLOSSARY-MAP.md":
+        "# Map\n\n## Contexts\n- [A](a/GLOSSARY.md)\n\n## Notes\n" + "x".repeat(200),
+    },
+    standardsFiles: baseStandardsFiles,
+  });
+  assert.ok(!controlCharMap.stdout.includes("\n::error::injected"));
+  assert.match(
+    controlCharMap.stdout,
+    /::notice::.*ignoring glossaryMapPath with control characters/u,
+  );
+
+  const throwingStandards = {
+    ...baseStandardsFiles,
+    "components/glossary-policy/lib/stage-budget.mjs": `
+      export async function stageGlossaries() {
+        throw new Error("boom from standards");
+      }
+    `,
+  };
+  const runtimeFallback = runGlossaryStage({
+    repositoryFiles: {
+      "GLOSSARY.md": "Resilient glossary.\n",
+    },
+    standardsFiles: throwingStandards,
+  });
+  assert.ok(runtimeFallback.glossary.includes("Resilient glossary."));
+  assert.match(runtimeFallback.stdout, /::notice::.*boom from standards/u);
+
+  const rawDir = makeTemporaryDirectory("collect-glossary-raw-");
+  const rawFile = path.join(rawDir, "pr-raw.tsv");
+  fs.writeFileSync(
+    rawFile,
+    ":100644 100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb M\0packages/billing/src/pay.ts\0",
+  );
+  const viaRawFile = runGlossaryStage({
+    repositoryFiles: {
+      "GLOSSARY.md": "Root.\n",
+      "packages/billing/GLOSSARY.md": "Billing.\n",
+      "packages/shipping/GLOSSARY.md": "Shipping.\n",
+    },
+    standardsFiles: baseStandardsFiles,
+    env: { RAW_FILE: rawFile },
+  });
+  assert.ok(viaRawFile.glossary.includes("<!-- this repository: packages/billing/GLOSSARY.md -->"));
+  assert.ok(!viaRawFile.glossary.includes("packages/shipping/GLOSSARY.md"));
+});

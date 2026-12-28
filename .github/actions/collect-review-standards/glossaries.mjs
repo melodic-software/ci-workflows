@@ -323,7 +323,7 @@ export async function stageGlossaries({
     () => resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }),
     { basePolicy: fallbackPolicy, repoPolicy: fallbackPolicy },
   );
-  const standardsModules = await loadStandardsGlossaryModules({ standardsDir, notify });
+  const standardsModules = loadStandardsGlossaryModules({ standardsDir, notify });
 
   const sections = [];
   const compactPaths = [];
@@ -346,7 +346,7 @@ export async function stageGlossaries({
     }
   }
   if (cwd) {
-    const repoGlossary = standardsModules
+    const standardsResult = standardsModules
       ? await withoutFailureAsync(async () => {
           const staged = await stageRepoGlossariesWithStandards({
             cwd,
@@ -359,17 +359,21 @@ export async function stageGlossaries({
           });
           compactPaths.push(...staged.compactPaths);
           return staged.content;
-        }, "")
-      : withoutFailure(
-          () =>
-            readRepositoryGlossary({
-              rootDir: cwd,
-              policy: repoPolicy,
-              readConfinedRegularFile,
-              notify,
-            }),
-          "",
-        );
+        }, null)
+      : null;
+    const repoGlossary =
+      standardsResult === null
+        ? withoutFailure(
+            () =>
+              readRepositoryGlossary({
+                rootDir: cwd,
+                policy: repoPolicy,
+                readConfinedRegularFile,
+                notify,
+              }),
+            "",
+          )
+        : standardsResult;
     if (repoGlossary) {
       sections.push(repoGlossary);
     }
@@ -379,7 +383,8 @@ export async function stageGlossaries({
   if (content.length === 0) {
     return;
   }
-  const compactSuffix = compactPaths.length > 0 ? `, compact=${compactPaths.join(",")}` : "";
+  const compactSuffix =
+    compactPaths.length > 0 ? `, compact=${compactPaths.map(escapeData).join(",")}` : "";
   withoutFailure(() => {
     stageTrustedFiles({
       entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }],

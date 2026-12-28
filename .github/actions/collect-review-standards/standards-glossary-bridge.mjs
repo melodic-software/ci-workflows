@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+
+import loadStandardsModuleHelper from "../../scripts/load-standards-module.cjs";
+
+const { loadStandardsModuleFromRoot } = loadStandardsModuleHelper;
 
 const STANDARDS_POLICY_REL = "components/glossary-policy/policy.json";
 const STANDARDS_CONFIG_LIB_REL = "components/glossary-policy/lib/config.mjs";
 const STANDARDS_STAGE_LIB_REL = "components/glossary-policy/lib/stage-budget.mjs";
 const FALLBACK_REPOSITORY_GLOSSARY_PATH = "docs/glossary.md";
+const CONTROL_CHAR_PATTERN = /[\p{Cc}]/u;
 
 function statConfinedSegment(currentPath, relativePath, isLeaf) {
   let stat;
@@ -44,7 +48,7 @@ function resolveConfinedModulePath(rootDir, relativePath) {
   return realTarget;
 }
 
-export async function loadStandardsGlossaryModules({ standardsDir, notify }) {
+export function loadStandardsGlossaryModules({ standardsDir, notify }) {
   if (!standardsDir) {
     return null;
   }
@@ -54,13 +58,11 @@ export async function loadStandardsGlossaryModules({ standardsDir, notify }) {
     if (!configPath || !stagePath) {
       return null;
     }
-    const [configMod, stageMod] = await Promise.all([
-      import(pathToFileURL(configPath).href),
-      import(pathToFileURL(stagePath).href),
-    ]);
+    const configMod = loadStandardsModuleFromRoot(standardsDir, STANDARDS_CONFIG_LIB_REL)?.module;
+    const stageMod = loadStandardsModuleFromRoot(standardsDir, STANDARDS_STAGE_LIB_REL)?.module;
     if (
-      typeof configMod.loadConfig !== "function" ||
-      typeof stageMod.stageGlossaries !== "function"
+      typeof configMod?.loadConfig !== "function" ||
+      typeof stageMod?.stageGlossaries !== "function"
     ) {
       return null;
     }
@@ -77,6 +79,56 @@ export async function loadStandardsGlossaryModules({ standardsDir, notify }) {
     notify(error instanceof Error ? error.message : String(error));
     return null;
   }
+}
+
+function sanitizeConfigPath(value, fallback, fieldName, notify) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return fallback;
+  }
+  if (CONTROL_CHAR_PATTERN.test(value)) {
+    notify(`ignoring ${fieldName} with control characters`);
+    return fallback;
+  }
+  return value.trim();
+}
+
+function sanitizeConfigPaths(config, fallbackPolicy, notify) {
+  const glossaryFileName = sanitizeConfigPath(
+    config.glossaryFileName,
+    fallbackPolicy.glossaryFileName,
+    "glossaryFileName",
+    notify,
+  );
+  const glossaryMapFileName = sanitizeConfigPath(
+    config.glossaryMapFileName,
+    fallbackPolicy.glossaryMapFileName,
+    "glossaryMapFileName",
+    notify,
+  );
+  const glossaryMapPath = config.glossaryMapPath
+    ? sanitizeConfigPath(config.glossaryMapPath, glossaryMapFileName, "glossaryMapPath", notify)
+    : null;
+  const rawAdditional = Array.isArray(config.additionalGlossaryPaths)
+    ? config.additionalGlossaryPaths
+    : [];
+  const additionalGlossaryPaths = [];
+  for (const entry of rawAdditional) {
+    if (typeof entry !== "string" || entry.trim().length === 0) {
+      continue;
+    }
+    if (CONTROL_CHAR_PATTERN.test(entry)) {
+      notify("ignoring additionalGlossaryPaths entry with control characters");
+      continue;
+    }
+    additionalGlossaryPaths.push(entry.trim());
+  }
+  return {
+    ...config,
+    glossaryFileName,
+    glossaryMapFileName,
+    glossaryMapPath,
+    additionalGlossaryPaths,
+  };
 }
 
 function collectAncestorGlossaryCandidates(changedFiles, glossaryFileName) {
@@ -138,14 +190,15 @@ async function resolveStandardsRepoConfig({
     return readConfinedRegularFile({ rootDir: cwd, relativePath: rel, required: false });
   };
   try {
-    return await standardsModules.loadConfig({
+    const loaded = await standardsModules.loadConfig({
       repoRoot: resolvedRoot,
       defaultPolicyPath: policyAbsPath,
       readFile,
     });
+    return sanitizeConfigPaths(loaded, fallbackPolicy, notify);
   } catch (error) {
     notify(error instanceof Error ? error.message : String(error));
-    return fallbackPolicy;
+    return sanitizeConfigPaths(fallbackPolicy, fallbackPolicy, notify);
   }
 }
 
@@ -232,9 +285,7 @@ export async function stageRepoGlossariesWithStandards({
 
   const rootPath = config.glossaryFileName;
   const mapPath = config.glossaryMapPath || config.glossaryMapFileName;
-  const additional = Array.isArray(config.additionalGlossaryPaths)
-    ? config.additionalGlossaryPaths
-    : [];
+  const additional = config.additionalGlossaryPaths;
   const hasChangedFiles = Array.isArray(changedFiles) && changedFiles.length > 0;
   const ancestorCandidates = hasChangedFiles
     ? collectAncestorGlossaryCandidates(changedFiles, rootPath)
@@ -262,22 +313,30 @@ export async function stageRepoGlossariesWithStandards({
   const baseScope = hasChangedFiles ? changedFiles : additional;
   const effectiveChangedFiles = [...new Set([...baseScope, ...extraChanged])];
 
-  const { staged, telemetry } = await standardsModules.stageGlossaries({
+  const result = await standardsModules.stageGlossaries({
     trackedPaths: [...fileContents.keys()],
     changedFiles: effectiveChangedFiles,
     config: effectiveConfig,
     readFilePort: async (relPath) => fileContents.get(relPath) ?? null,
     maxTotalBytes: effectiveConfig.maxTotalBytes,
   });
+  if (
+    !result ||
+    !Array.isArray(result.staged) ||
+    !result.telemetry ||
+    !Array.isArray(result.telemetry.omitted)
+  ) {
+    throw new Error("standards stageGlossaries returned an invalid result shape");
+  }
 
   notifyBudgetOmissions({
-    omitted: telemetry.omitted,
+    omitted: result.telemetry.omitted,
     fileContents,
     mapPath,
     config: effectiveConfig,
     omissionReasons: standardsModules.OMISSION_REASONS,
     notify,
   });
-  const formatted = formatStagedSections(staged, standardsModules.STAGE_MODES.COMPACT);
-  return { ...formatted, reason: telemetry.reason };
+  const formatted = formatStagedSections(result.staged, standardsModules.STAGE_MODES.COMPACT);
+  return { ...formatted, reason: result.telemetry.reason };
 }
