@@ -205,6 +205,24 @@ outputs:
   tombi-mode:
     description: Effective enforcement mode for `tombi`.
     value: ${{ steps.resolve.outputs.tombi-mode }}
+  gdscript:
+    description: Effective boolean toggle (`true` or `false`) for `gdscript`.
+    value: ${{ steps.resolve.outputs.gdscript }}
+  gdscript-mode:
+    description: Effective enforcement mode for `gdscript`.
+    value: ${{ steps.resolve.outputs.gdscript-mode }}
+  sqruff:
+    description: Effective boolean toggle (`true` or `false`) for `sqruff`.
+    value: ${{ steps.resolve.outputs.sqruff }}
+  sqruff-mode:
+    description: Effective enforcement mode for `sqruff`.
+    value: ${{ steps.resolve.outputs.sqruff-mode }}
+  jq:
+    description: Effective boolean toggle (`true` or `false`) for `jq`.
+    value: ${{ steps.resolve.outputs.jq }}
+  jq-mode:
+    description: Effective enforcement mode for `jq`.
+    value: ${{ steps.resolve.outputs.jq-mode }}
   tsc:
     description: Effective boolean toggle (`true` or `false`) for `check-tsc`.
     value: ${{ steps.resolve.outputs.tsc }}

@@ -87,6 +87,17 @@ for (const { name, body, command, log } of [
   });
 }
 
+test("a tool that its Python package names otherwise is run from that package", (t) => {
+  const bin = makeBin(t);
+  writeScript(bin, "uvx", "");
+  assert.deepEqual(resolveUvTool({ ...PIN, uvPackage: "demo-kit" }, { PATH: bin }), [
+    "uvx",
+    "--from",
+    "demo-kit==1.38.0",
+    "demo-lint",
+  ]);
+});
+
 test("a tool whose version command fails is not trusted for the version it prints", (t) => {
   const bin = makeBin(t);
   writeScript(bin, "uvx", "");
@@ -129,9 +140,11 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
   test(`${tool} does not check with another version that is on PATH`, (t) => {
     const { dir, gitEnv } = initFixtureRepo({
       Dockerfile: "FROM scratch\n",
+      "a.gd": "extends Node\n",
       "a.go": "package a\n",
       "a.mjs": "export const a = 1;\n",
       "a.py": "A = 1\n",
+      "a.sql": "SELECT 1;\n",
       "a.toml": "a = 1\n",
       "a.yml": "a: 1\n",
       "go.mod": "module example.com/a\n",
@@ -194,23 +207,25 @@ function makeProbe(t, { files, tools }) {
   const { dir, gitEnv } = initFixtureRepo(files);
   const bin = makeBin(t);
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, TOOLS_LIST: tools };
-  const probe = () => runProbe(dir, env).match(/^needs-(?:uv|hadolint)=.*$/gmu);
+  const probe = () => runProbe(dir, env).match(/^needs-(?:uv|hadolint|sqruff)=.*$/gmu);
   return { bin, probe };
 }
 
-test("the probe asks for uv and hadolint when PATH has other versions of the tools", (t) => {
+test("the probe asks for uv, hadolint and sqruff when PATH has other versions of the tools", (t) => {
   const { bin, probe } = makeProbe(t, {
-    files: { Dockerfile: "FROM scratch\n", "a.yml": "a: 1\n" },
-    tools: "hadolint,yamllint",
+    files: { Dockerfile: "FROM scratch\n", "a.gd": "\n", "a.sql": "\n" },
+    tools: "gdscript,hadolint,sqruff",
   });
 
   writeScript(bin, "hadolint", "echo Haskell Dockerfile Linter 2.0.0");
-  writeScript(bin, "yamllint", "echo yamllint 1.0.0");
-  assert.deepEqual(probe(), ["needs-uv=true", "needs-hadolint=true"]);
+  writeScript(bin, "gdlint", "echo gdlint 1.0.0");
+  writeScript(bin, "sqruff", "echo sqruff 0.1.0");
+  assert.deepEqual(probe(), ["needs-uv=true", "needs-hadolint=true", "needs-sqruff=true"]);
 
   writePinnedTool(bin, "hadolint", REPORTS_NOTHING);
-  writePinnedTool(bin, "yamllint", REPORTS_NOTHING);
-  assert.deepEqual(probe(), ["needs-uv=false", "needs-hadolint=false"]);
+  writePinnedTool(bin, "gdscript", REPORTS_NOTHING);
+  writePinnedTool(bin, "sqruff", REPORTS_NOTHING);
+  assert.deepEqual(probe(), ["needs-uv=false", "needs-hadolint=false", "needs-sqruff=false"]);
 });
 
 test("the probe asks for uv for every kind of file that a Python tool judges, and for no other", (t) => {

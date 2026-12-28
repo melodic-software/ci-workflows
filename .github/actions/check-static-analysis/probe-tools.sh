@@ -25,6 +25,9 @@ resolve_tools() {
     STATIC_ANALYSIS_ENABLED_HADOLINT="${HADOLINT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_YAMLLINT="${YAMLLINT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_TOMBI="${TOMBI_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_GDSCRIPT="${GDSCRIPT_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_SQRUFF="${SQRUFF_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_JQ="${JQ_ENABLED:-true}" \
     OPTIONS_JSON="${OPTIONS_JSON:-}" \
     node "$action_dir/run.mjs" "$1"
 }
@@ -40,6 +43,7 @@ needs_go="false"
 go_mod_path=""
 needs_golangci="false"
 needs_hadolint="false"
+needs_sqruff="false"
 
 if [[ "$tools" == *",biome,"* ]] ||
   [[ "$tools" == *",ruff,"* ]] ||
@@ -64,6 +68,9 @@ if [[ "$unpinned" == *",yamllint,"* ]]; then
 fi
 if [[ "$unpinned" == *",tombi,"* ]]; then
   uv_file_patterns+=('*.toml')
+fi
+if [[ "$unpinned" == *",gdscript,"* ]]; then
+  uv_file_patterns+=('*.gd')
 fi
 if ((${#uv_file_patterns[@]} > 0)); then
   uv_files="$(git ls-files -- "${uv_file_patterns[@]}" 2>/dev/null || true)"
@@ -92,6 +99,11 @@ if [[ "$installable" == *",hadolint,"* ]]; then
   [[ -n "$docker_files" ]] && needs_hadolint="true"
 fi
 
+if [[ "$installable" == *",sqruff,"* ]]; then
+  sql_files="$(git ls-files -- '*.sql' 2>/dev/null || true)"
+  [[ -n "$sql_files" ]] && needs_sqruff="true"
+fi
+
 {
   echo "needs-standards=${needs_standards}"
   echo "needs-uv=${needs_uv}"
@@ -99,5 +111,6 @@ fi
   echo "go-mod-path=${go_mod_path}"
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
+  echo "needs-sqruff=${needs_sqruff}"
   echo "base-ref=${BASE_REF:-}"
 } >>"${GITHUB_OUTPUT:?}"

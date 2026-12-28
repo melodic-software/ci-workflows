@@ -154,6 +154,7 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
     "check-static-analysis/install-golangci.sh",
     "check-static-analysis/install-hadolint.sh",
     "check-static-analysis/install-osv.sh",
+    "check-static-analysis/install-sqruff.sh",
     "check-static-analysis/probe-tools.sh",
     "osv-scanner/install.sh",
     "bump-versions/install-tools.sh",

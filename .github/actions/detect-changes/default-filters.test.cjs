@@ -41,6 +41,9 @@ const FILES_CHECKED = {
   golangci: ["GO_PATTERN", ["cmd/main.go"]],
   yamllint: ["YAML_PATTERN", ["a.yml", "b/c.yaml"]],
   tombi: ["TOML_PATTERN", ["pyproject.toml"]],
+  gdscript: ["GDSCRIPT_PATTERN", ["scripts/player.gd"]],
+  sqruff: ["SQL_PATTERN", ["db/query.sql"]],
+  jq: ["JQ_PATTERN", ["scripts/lib/rows.jq"]],
   hadolint: [
     "DOCKERFILE_PATTERN",
     ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],

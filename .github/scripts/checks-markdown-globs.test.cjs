@@ -772,6 +772,9 @@ test("each job stages only outcomes of its own steps", () => {
     "hadolint",
     "yamllint",
     "tombi",
+    "gdscript",
+    "sqruff",
+    "jq",
   ]) {
     assert.equal(computedOutcomes("run-checks")[key], undefined, key);
     assert.equal(computedOutcomes("run-checks-single", "stage-core-outcome")[key], undefined, key);
@@ -893,12 +896,14 @@ test("workflow policies that do not finish fail the job unless every policy is a
   }
 });
 
-test("run-checks blocks on the estate extras except SQL, without executing chezmoi", () => {
-  const step = stepById(job("run-checks").steps, "estate_extras");
-  assert.ok(step, "run-checks.yml must wire estate_extras");
-  assert.equal(step.uses, "$/.github/actions/check-estate-extras");
-  assert.equal(step["continue-on-error"], true);
-  assert.deepEqual(step.with, { "advisory-checks": "sql" });
+test("run-checks blocks on the estate extras, leaves SQL to the static analysis, and does not execute chezmoi", () => {
+  for (const name of ["run-checks", "run-checks-single"]) {
+    const step = stepById(job(name).steps, "estate_extras");
+    assert.ok(step, `${name} must wire estate_extras`);
+    assert.equal(step.uses, "$/.github/actions/check-estate-extras");
+    assert.equal(step["continue-on-error"], true);
+    assert.deepEqual(step.with, { checks: "awk,systemd" });
+  }
 });
 
 test("every step that may fail reaches the evaluation, so its failure counts", async () => {
