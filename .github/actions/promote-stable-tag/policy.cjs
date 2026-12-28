@@ -81,7 +81,6 @@ function parseNeeds(text) {
   };
 }
 
-/** Whether a comparison with a commit as its base says that the head has that commit. */
 const includesBase = (relation) =>
   relation === TAG_RELATION.ahead || relation === TAG_RELATION.identical;
 
@@ -95,7 +94,6 @@ function decidePromotion({ canaryPassed, onBranch, tagRelation }) {
   return tagRelation === TAG_RELATION.identical ? DECISION.current : DECISION.promote;
 }
 
-/** `close` still needs `coversFailures` for the failures that the issue records. */
 function planIssue({ decision, failedJobs }) {
   if (decision === DECISION.superseded) return ISSUE_STATE.none;
   if (failedJobs.length > 0) return ISSUE_STATE.open;
@@ -106,12 +104,6 @@ function planIssue({ decision, failedJobs }) {
 const isNewerRun = (run, other) =>
   run.runId > other.runId || (run.runId === other.runId && run.runAttempt > other.runAttempt);
 
-/**
- * Whether a pass of the candidate in `passedRun` settles every failure. Each
- * entry of `recorded` holds a failure and the relation of the candidate to its
- * commit. A re-run of only the report job repeats the results of an older
- * canary, so a pass of the failing commit itself counts only from a newer run.
- */
 const coversFailures = ({ passedRun, recorded }) =>
   recorded.length > 0 &&
   recorded.every(
@@ -120,11 +112,6 @@ const coversFailures = ({ passedRun, recorded }) =>
       (relation === TAG_RELATION.identical && isNewerRun(passedRun, failure)),
   );
 
-/**
- * Failures that a pass must cover before the issue may close. A commit that
- * another one includes is dropped, a commit of unknown ancestry is kept, and
- * a commit that failed in several runs keeps the newest of them.
- */
 function mergeFailures({ current, recorded }) {
   const failuresWhere = (matches) =>
     recorded.filter(({ relation }) => matches(relation)).map(({ failure }) => failure);

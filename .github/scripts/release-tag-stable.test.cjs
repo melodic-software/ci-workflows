@@ -12,7 +12,7 @@ const {
   TRIGGER_JOB,
 } = require("../actions/promote-stable-tag/policy.cjs");
 const { SANDBOX_REPOSITORY } = require("../actions/promote-stable-tag/render.cjs");
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const {
   ACTION_DIR,
   RUN_ID,
@@ -73,10 +73,28 @@ test("the promotion starts only for a run that the trigger job cleared", () => {
   for (const name of Object.keys(cleared)) assert.ok(workflow.on.workflow_call.outputs[name], name);
 });
 
-async function verifyPush({ ref = "refs/heads/main", attempt = 1, actor }) {
+const QUEUE_PUSH_INPUT = "allow-merge-queue-push";
+
+function readQueuePushSwitch({ workflow, gate, callerInputs }) {
+  const action = parseWorkflow(fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"));
+  const check = action.runs.steps.find(({ id }) => id === "check");
+  const pass = (template, value) =>
+    evaluateTemplate(template, { inputs: { [QUEUE_PUSH_INPUT]: value } });
+  const declared = workflow.on.workflow_call.inputs[QUEUE_PUSH_INPUT];
+  const given = callerInputs?.[QUEUE_PUSH_INPUT] ?? declared.default;
+  return pass(check.env.ALLOW_MERGE_QUEUE_PUSH, pass(gate.with[QUEUE_PUSH_INPUT], given));
+}
+
+async function verifyPush({
+  ref = "refs/heads/main",
+  attempt = 1,
+  actor,
+  callerInputs = jobs[TRIGGER_JOB].with,
+  options = {},
+}) {
   const { main } = await import(moduleUrl("check-trusted-trigger.mjs"));
-  const { steps } = readWorkflow("verify-trigger.yml").jobs[TRIGGER_JOB];
-  const gate = steps.find(({ id }) => id === "gate");
+  const workflow = readWorkflow("verify-trigger.yml");
+  const gate = workflow.jobs[TRIGGER_JOB].steps.find(({ id }) => id === "gate");
   const dir = makeTemporaryDirectory("release-tag-stable-");
   const at = (name) => path.join(dir, name);
   const repository = { full_name: "acme/repo", default_branch: "main" };
@@ -84,6 +102,8 @@ async function verifyPush({ ref = "refs/heads/main", attempt = 1, actor }) {
   await main({
     env: {
       ...gate.env,
+      ALLOW_MERGE_QUEUE_PUSH: readQueuePushSwitch({ workflow, gate, callerInputs }),
+      OPTIONS_JSON: JSON.stringify(options),
       EVENT_NAME: "push",
       EVENT_PATH: at("event.json"),
       TRIGGER_REF: ref,
@@ -124,20 +144,33 @@ async function verifyPush({ ref = "refs/heads/main", attempt = 1, actor }) {
   };
 }
 
+const queueBot = { id: 118344674, login: "github-merge-queue[bot]", type: "Bot" };
+const cleared = { "trigger-trusted": "true", proceed: "true", reason: "ok", promotes: true };
+const refused = {
+  "trigger-trusted": "false",
+  proceed: "false",
+  reason: "untrusted-rerunner",
+  promotes: false,
+};
+
 test("a merge queue push to main starts the promotion, and no other bot push does", async () => {
-  const queueBot = { id: 118344674, login: "github-merge-queue[bot]", type: "Bot" };
   const otherBot = { id: 999901, login: "random-bot[bot]", type: "Bot" };
-  const cleared = { "trigger-trusted": "true", proceed: "true", reason: "ok", promotes: true };
-  const refused = {
-    "trigger-trusted": "false",
-    proceed: "false",
-    reason: "untrusted-rerunner",
-    promotes: false,
-  };
   assert.deepEqual(await verifyPush({ actor: queueBot }), cleared);
   assert.deepEqual(await verifyPush({ actor: queueBot, attempt: 2 }), refused);
   assert.deepEqual(await verifyPush({ actor: queueBot, ref: "refs/heads/feature" }), refused);
   assert.deepEqual(await verifyPush({ actor: otherBot }), refused);
+});
+
+test("a caller of verify-trigger that does not set the queue push input refuses the queue", async () => {
+  const person = { id: 101, login: "owner-user", type: "User" };
+  const callerInputs = {};
+  assert.deepEqual(await verifyPush({ actor: queueBot, callerInputs }), refused);
+  assert.deepEqual(await verifyPush({ actor: person, callerInputs }), cleared);
+  assert.deepEqual(
+    await verifyPush({ actor: queueBot, callerInputs, options: { [QUEUE_PUSH_INPUT]: true } }),
+    refused,
+    "only the dedicated input opts in",
+  );
 });
 
 test("the report runs on the default branch whatever the jobs before it did", () => {

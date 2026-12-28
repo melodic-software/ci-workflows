@@ -57,6 +57,9 @@ const push = (payload = {}, options = {}) => ({
   ...options,
 });
 
+const optedInPush = (payload = {}, options = {}) =>
+  push(payload, { allowMergeQueuePush: true, ...options });
+
 async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
   const { evaluateActors } = await import(moduleUrl("actor-gate.mjs"));
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
@@ -102,7 +105,7 @@ async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
 for (const [name, input] of [
   ["schedule", schedule()],
   ["workflow_run", workflowRun()],
-  ["push", push()],
+  ["permitted push", optedInPush()],
 ]) {
   test(`the merge queue bot may start a ${name} run on its first attempt only`, async () => {
     assert.equal(await reasonFor(input), "ok");
@@ -132,7 +135,13 @@ test("the merge queue bot is refused on queue branches, forks and dispatches", a
   }
 });
 
-test("the merge queue bot may start a push run only for the default branch", async () => {
+test("a push run refuses the merge queue bot unless the caller opts in", async () => {
+  assert.equal(await reasonFor(push()), "untrusted-rerunner", "default");
+  assert.equal(await reasonFor(push({}, { allowMergeQueuePush: false })), "untrusted-rerunner");
+  assert.equal(await reasonFor({ ...push(), actorId: HUMAN_ID }), "ok");
+});
+
+test("an opted-in push run admits the merge queue bot only for the default branch", async () => {
   for (const [name, payload] of [
     ["another branch", { ref: "refs/heads/feature" }],
     ["queue branch", { ref: `refs/heads/${QUEUE_BRANCH}` }],
@@ -143,18 +152,22 @@ test("the merge queue bot may start a push run only for the default branch", asy
     ["no ref and no default branch", { ref: "refs/heads/undefined", repository: undefined }],
     ["another repository", { repository: { ...REPOSITORY, full_name: "fork/repo" } }],
   ]) {
-    assert.equal(await reasonFor(push(payload)), "untrusted-rerunner", name);
+    assert.equal(await reasonFor(optedInPush(payload)), "untrusted-rerunner", name);
   }
   assert.equal(
-    await reasonFor(push({ ref: "refs/heads/feature" }, { ref: "refs/heads/main" })),
+    await reasonFor(optedInPush({ ref: "refs/heads/feature" }, { ref: "refs/heads/main" })),
     "untrusted-rerunner",
     "the ref option must not replace the pushed ref",
   );
 });
 
-test("a push run of the default branch admits no other bot, and a person may re-run it", async () => {
+test("an opted-in push run admits no other bot, and a person may re-run it", async () => {
   for (const actorId of [TRUSTED_BOT_ID, ACTIONS_BOT_ID]) {
-    assert.equal(await reasonFor({ ...push(), actorId }), "untrusted-rerunner", String(actorId));
+    assert.equal(
+      await reasonFor({ ...optedInPush(), actorId }),
+      "untrusted-rerunner",
+      String(actorId),
+    );
   }
-  assert.equal(await reasonFor({ ...push(), actorId: HUMAN_ID, runAttempt: "2" }), "ok");
+  assert.equal(await reasonFor({ ...optedInPush(), actorId: HUMAN_ID, runAttempt: "2" }), "ok");
 });

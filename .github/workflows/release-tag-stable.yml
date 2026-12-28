@@ -56,6 +56,8 @@ jobs:
       contents: read
       issues: read
     uses: $/.github/workflows/verify-trigger.yml
+    with:
+      allow-merge-queue-push: true
 
   promote-stable-tag:
     name: Promote Stable Tag

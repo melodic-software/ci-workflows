@@ -42,7 +42,6 @@ async function readPosition({ github, repo, tag, branch, candidate }) {
   };
 }
 
-/** The relation of `head` to `base`, or `unknown` when GitHub does not answer. */
 async function relate({ github, repo, base, head }) {
   if (base === head) return TAG_RELATION.identical;
   try {

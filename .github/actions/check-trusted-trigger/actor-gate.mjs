@@ -86,10 +86,21 @@ async function checkAppLabel({
   return { ...stopped("ok"), proceed: "true" };
 }
 
-async function checkPush({ github, repository, event, pool, deniedIds, runId, runAttempt }) {
+async function checkPush({
+  github,
+  repository,
+  event,
+  pool,
+  deniedIds,
+  allowMergeQueuePush,
+  runId,
+  runAttempt,
+}) {
   const { ref: pushedRef } = event;
   const mayBeQueueMerge =
-    String(runAttempt) === "1" && isDefaultBranchRef(event, repository, pushedRef);
+    allowMergeQueuePush &&
+    String(runAttempt) === "1" &&
+    isDefaultBranchRef(event, repository, pushedRef);
   await checkRerunner({
     github,
     repository,
@@ -120,6 +131,7 @@ export async function evaluateActors({
   trustedWorkflowRunConclusions = "success",
   trustedWorkflowRunEvents = "",
   allowSchedule = false,
+  allowMergeQueuePush = false,
   ref = "",
   sha = "",
   issueAuthor = false,
@@ -163,7 +175,16 @@ export async function evaluateActors({
   }
   const pool = requireKind === "human" ? list.humans : list.ids;
   if (eventName === "push") {
-    return checkPush({ github, repository, event, pool, deniedIds, runId, runAttempt });
+    return checkPush({
+      github,
+      repository,
+      event,
+      pool,
+      deniedIds,
+      allowMergeQueuePush,
+      runId,
+      runAttempt,
+    });
   }
   if (isListed(deniedIds, event.sender)) {
     throw new Stop("bot-actor");

@@ -43,11 +43,6 @@ async function listOpen(github, repo, labels) {
   return issues.filter((i) => !i.pull_request);
 }
 
-/**
- * Open issues that a bot filed with this marker, whatever their labels. Anyone
- * can paste a marker into an issue of a public repository, but only an
- * installed App files one as a bot.
- */
 async function findMarked(github, repo, marker) {
   const issues = await listOpen(github, repo, []);
   return issues.filter((i) => i.user?.type === "Bot" && String(i.body ?? "").includes(marker));
@@ -138,7 +133,6 @@ async function recordPass({ github, repo, issue, runUrl, wording }) {
   return { action: "closed", issue: issue.number };
 }
 
-/** The issue to track among the open ones that match, or `undefined` when none does. */
 function trackFirst({ core, issues, markerId }) {
   const [issue] = issues;
   if (issues.length > 1)
@@ -146,10 +140,6 @@ function trackFirst({ core, issues, markerId }) {
   return issue;
 }
 
-/**
- * A caller that already searched passes what it found as `issue`, `null` for no
- * issue. Then nothing is searched again, so no other issue can be written.
- */
 async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING, issue }) {
   const request = readRequest(env);
   const { key, markerId, marker, markerOnly, labels, failed } = request;
