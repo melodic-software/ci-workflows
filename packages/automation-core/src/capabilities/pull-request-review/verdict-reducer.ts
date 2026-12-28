@@ -9,6 +9,7 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
+  canReleaseEscalation,
   countLaneFindings,
   failedContextStageState,
   releasedStageState,
@@ -126,8 +127,7 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
   }
   params.degradedReasons.push(...degradedReasons);
   if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
-    const dependabot = isDependabotCarryForwardDisallowed(params.dependabotTier ?? "");
-    if (isReleasedByOwner(params) && !dependabot) {
+    if (canReleaseEscalation(params)) {
       params.holdReasons.push(
         "The new security review escalated. The earlier release covered only the previous hold. Ask the owner to review any warnings and decide whether to release this hold.",
       );

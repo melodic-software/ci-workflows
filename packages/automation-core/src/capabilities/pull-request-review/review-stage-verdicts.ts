@@ -35,11 +35,16 @@ export function countLaneFindings(
     : findings.length;
 }
 
+export function canReleaseEscalation(params: ReducePrPipelineVerdictsParams): boolean {
+  return (
+    isReleasedByOwner(params) && !isDependabotCarryForwardDisallowed(params.dependabotTier ?? "")
+  );
+}
+
 export function selectHeldReview(params: ReducePrPipelineVerdictsParams) {
   const state = params.heldReview;
-  if (!state?.held || state.head_sha !== params.headSha || !isReleasedByOwner(params)) return;
+  if (!state?.held || state.head_sha !== params.headSha || !canReleaseEscalation(params)) return;
   if (params.runCodeReview || params.runSecurityReview || params.runSpecVerify) return;
-  if (isDependabotCarryForwardDisallowed(params.dependabotTier ?? "")) return;
   return state;
 }
 
