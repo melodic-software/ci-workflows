@@ -254,44 +254,44 @@ test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold 
   assert.equal(codexWithFindings.pipelineOutcome, "hold");
 });
 
-test("semantic merge-risk-classifier clean allow clears deterministic escalateOn billing while keeping HOLD_PATH_FLOOR and security non-overridable", () => {
-  const basePass = {
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: "all",
-    runCodeReview: true,
-    runSecurityReview: true,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions: [{ id: "1", partitionId: "p1" }],
-    expectedCoverageMode: "full" as const,
-    codeVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          coverage_mode: "full" as const,
-          files_reviewed: ["src/quota-label.ts"],
-          findings: [],
-        },
+const basePass = {
+  headSha: HEAD_SHA,
+  ctxResult: "success",
+  stage: "all",
+  runCodeReview: true,
+  runSecurityReview: true,
+  runSpecVerify: false,
+  specEnabled: false,
+  specSkip: true,
+  partitions: [{ id: "1", partitionId: "p1" }],
+  expectedCoverageMode: "full" as const,
+  codeVerdictsByPartition: {
+    p1: {
+      data: {
+        verdict: "pass",
+        head_sha: HEAD_SHA,
+        coverage_mode: "full" as const,
+        files_reviewed: ["src/quota-label.ts"],
+        findings: [],
       },
     },
-    securityVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          coverage_mode: "full" as const,
-          files_reviewed: ["src/quota-label.ts"],
-          findings: [],
-        },
+  },
+  securityVerdictsByPartition: {
+    p1: {
+      data: {
+        verdict: "pass",
+        head_sha: HEAD_SHA,
+        coverage_mode: "full" as const,
+        files_reviewed: ["src/quota-label.ts"],
+        findings: [],
       },
     },
-    specResult: "skipped",
-    mergeRiskEscalated: true,
-  };
+  },
+  specResult: "skipped",
+  mergeRiskEscalated: true,
+};
 
+test("semantic merge-risk-classifier clean allow clears deterministic escalateOn billing while keeping HOLD_PATH_FLOOR and security non-overridable", () => {
   const cleanAllowOutcome = {
     mode: "enforcing" as const,
     status: "pass" as const,
@@ -523,4 +523,30 @@ test("semantic merge-risk-classifier clean allow clears deterministic escalateOn
   });
   assert.equal(mismatchedMatchedShaStillHolds.mergeRiskHold, true);
   assert.equal(mismatchedMatchedShaStillHolds.pipelineOutcome, "hold");
+});
+
+test("an owner release answers a security review that asks for a person, and nothing else", () => {
+  const { data: cleanReview } = basePass.securityVerdictsByPartition.p1;
+  const finding = {
+    severity: "error",
+    path: "src/quota-label.ts",
+    line: 1,
+    message: "Agents start runs without a prompt.",
+    action: "Ask the owner.",
+  };
+  const reduce = (verdict: string, matchedSha?: string) =>
+    reducePrPipelineVerdicts({
+      ...basePass,
+      mergeRiskEscalated: false,
+      securityVerdictsByPartition: {
+        p1: { data: { ...cleanReview, verdict, findings: [finding] } },
+      },
+      ownerRelease: matchedSha
+        ? { valid: true, source: "owner-release-command", matchedSha, reason: "released by owner" }
+        : undefined,
+    }).pipelineOutcome;
+  assert.equal(reduce("escalate"), "hold");
+  assert.equal(reduce("escalate", "b".repeat(40)), "hold");
+  assert.equal(reduce("escalate", HEAD_SHA), "pass");
+  assert.equal(reduce("fail", HEAD_SHA), "fail");
 });

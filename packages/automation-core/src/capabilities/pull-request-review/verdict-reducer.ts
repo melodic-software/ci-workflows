@@ -342,11 +342,9 @@ export function reducePrPipelineVerdicts(
     codeVerdict === "fail" ||
     securityVerdict === "fail" ||
     (specStatus === "fail" && specBlocking);
-  const hasHold =
-    verifyHold ||
-    codeVerdict === "escalate" ||
-    securityVerdict === "escalate" ||
-    securityVerdict === "hold";
+  const ownerReleased = isReleasedByOwner(params);
+  const asksForPerson = codeVerdict === "escalate" || securityVerdict === "escalate";
+  const hasHold = verifyHold || (asksForPerson && !ownerReleased) || securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
   const judgeProvenance = selectReducedJudgeProvenance({
@@ -369,7 +367,7 @@ export function reducePrPipelineVerdicts(
     specProvenance,
     verifyHold,
     mergeRiskHold,
-    ownerReleased: isReleasedByOwner(params),
+    ownerReleased,
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),
