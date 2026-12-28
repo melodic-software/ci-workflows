@@ -39,6 +39,7 @@ const CHECKS = [
   "workflow-policies",
   "policy-literals",
   "glossary-policy",
+  "adr-policy",
   "language-coverage",
   "shared-files",
   "biome",
