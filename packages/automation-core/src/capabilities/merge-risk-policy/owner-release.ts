@@ -232,10 +232,6 @@ function checkReleaseComment(params: {
   return null;
 }
 
-/**
- * Verifies the owner's answer to a hold of one commit. It never clears `fail`, `changes-requested` or an
- * unfinished security review. A changed policy digest does not invalidate it.
- */
 export function verifyOwnerReleaseReceipt(
   input: OwnerReleaseVerificationInput,
 ): OwnerReleaseVerification {

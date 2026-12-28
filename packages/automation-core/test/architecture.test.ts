@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { builtinModules } from "node:module";
@@ -17,6 +18,7 @@ import { compareCodeUnits } from "#shared/kernel/index.ts";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
+const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 const PROD_SCAN_DIRS = Object.freeze(["packages", ".github", "evals", "scripts", "templates"]);
 const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", "fixtures"]);
@@ -334,6 +336,10 @@ function auditCapabilities(capsRoot: string): string[] {
     const capDir = path.join(capsRoot, capName);
     if (!existsSync(path.join(capDir, "index.ts"))) {
       violations.push(`capabilities/${capName} missing index.ts barrel`);
+    }
+    const readmePath = path.join(capDir, "README.md");
+    if (existsSync(readmePath) && statSync(readmePath).size >= MAX_README_BYTES) {
+      violations.push(`capabilities/${capName}/README.md exceeds 5KB budget`);
     }
     const hasTests = readdirSync(capDir).some((f) => /\.test\.ts$/u.test(f));
     if (!hasTests) {

@@ -147,11 +147,6 @@ function compareSchedules({ base, head }: WorkflowDocuments): ScheduleChange["ef
   return runsAfter < runsBefore ? "reduced" : null;
 }
 
-/**
- * Finds a schedule that runs more often or that can stop a job. Not seen: `github.event.schedule` read
- * by a called workflow, an action, a script or `toJSON(github.event)`, and whether a rarer or removed
- * schedule was needed. Without the parsed workflows every added cron line counts as more often.
- */
 export function assessScheduleChange(hunk: DiffHunkSample): ScheduleChange | null {
   if (!hunk.documents) {
     const match = findMatch("added", hunk.addedLines, isCronLine);

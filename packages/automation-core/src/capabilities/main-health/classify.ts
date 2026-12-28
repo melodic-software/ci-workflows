@@ -25,19 +25,14 @@ export interface MainCheck {
   readonly completedAt: string;
 }
 
-/**
- * Evidence for one commit, repository and gate. The caller has checked that the runs belong to them
- * and are finished.
- */
+// Invariant: the caller has checked that the runs belong to this commit, repository and gate and are
+// finished. With `bypassed`, only a run on main is evidence.
 export interface MainLanding {
   readonly sha: string;
-  /** False for a candidate in the merge queue. */
   readonly landed: boolean;
   readonly tipSha?: string;
-  /** True when the owner bypassed the queue; then only a run on main counts as evidence. */
   readonly bypassed?: boolean;
   readonly runs: readonly MainCheck[];
-  /** The last due time, with any delivery grace, and the last run seen. Leave out without a schedule. */
   readonly cron?: { readonly expectedAt: string; readonly observedAt?: string };
 }
 
@@ -55,8 +50,8 @@ function validAttempt(run: MainCheck, previous?: MainCheck): boolean {
   );
 }
 
-// Invariant: a cancelled, skipped or neutral rerun leaves the last result in place, and two different
-// copies of one completed attempt make the evidence invalid.
+// Invariant: on main, a cancelled, skipped or neutral rerun leaves the last result in place; in the
+// merge queue the latest completed run counts, whatever its conclusion.
 function latestCheck(input: MainLanding, events: readonly string[]) {
   const attempts = new Map<string, MainCheck>();
   let latest: MainCheck | undefined;
@@ -80,7 +75,6 @@ function compareCompletions(left: MainCheck, right: MainCheck): number {
   );
 }
 
-/** Says how the merge queue covered a commit. Only a successful group at exactly that commit counts. */
 export function classifyMainLanding(input: MainLanding): MainHealth {
   if (
     !SHA_PATTERN.test(input.sha) ||
@@ -101,10 +95,6 @@ export function classifyMainLanding(input: MainLanding): MainHealth {
     : MAIN_HEALTH.UNVERIFIED;
 }
 
-/**
- * Adds the runs on main to the landing. A known failure is shown before a missed schedule, and a
- * missed schedule before a success. Keep both results in a history.
- */
 export function classifyMainHealth(input: MainLanding): MainHealth {
   const landing = classifyMainLanding(input);
   if (

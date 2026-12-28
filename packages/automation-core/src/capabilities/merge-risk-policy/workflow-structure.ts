@@ -90,11 +90,6 @@ export function listLeaves(document: unknown): readonly Leaf[] {
 
 const identifyLeaf = ({ path, text }: Leaf): string => `${path}\n${text}`;
 
-/**
- * Finds a matching line whose place is new. A place is the keys that lead to the line, and for a step
- * its `id`, `name`, action without version, and `run` text. Not seen: new steps in a job that already
- * had the permission, and other inputs of a step that keeps its name and command.
- */
 export function hasNewMatchingLine(
   { base, head }: WorkflowDocuments,
   matches: (line: string) => boolean,
