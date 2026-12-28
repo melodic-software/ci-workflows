@@ -372,17 +372,18 @@ test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, instal
 
   const renderString = (template, ctx) =>
     template.replace(/\$\{\{([\s\S]*?)\}\}/gu, (_, expr) => String(evaluate(`\${{${expr}}}`, ctx)));
-  for (const [mode, expectedSuffix] of [
-    ["readonly", "999"],
-    ["verify", "999"],
-    ["draft-pr", "999"],
-    ["pr", "main"],
+  for (const [capability, mode, expectedSuffix] of [
+    ["custom", "readonly", "999"],
+    ["custom", "verify", "999"],
+    ["custom", "draft-pr", "999"],
+    ["custom", "pr", "main"],
+    ["perf-hill-climb", "draft-pr", "main"],
   ]) {
     const group = renderString(wf.concurrency.group, {
-      inputs: { capability: "custom", mode, "base-branch": "main" },
+      inputs: { capability, mode, "base-branch": "main" },
       github: { run_id: "999" },
     });
-    assert.equal(group, `ad-hoc-lane-custom-${expectedSuffix}`, `mode=${mode}`);
+    assert.equal(group, `ad-hoc-lane-${capability}-${expectedSuffix}`, `${capability}/${mode}`);
   }
 });
 

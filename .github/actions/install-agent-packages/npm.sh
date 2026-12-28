@@ -119,18 +119,20 @@ install_one_dir() {
   ((left > 0)) || stop "${install[*]:0:2} failed: it took longer than $limit seconds. Run the job again"
   isolate "$left" "${in_checkout[@]}"
 
-  local before after changed before_git after_git git_entry nested_repositories reason status=0
+  local before after changed nested_repositories reason status=0
+  local -a new_git=()
   before=$(git status --porcelain)
-  before_git=$(find . -path ./.git -prune -o -name .git -prune -print | LC_ALL=C sort)
+  find . -path ./.git -prune -o -name .git -prune -print0 | LC_ALL=C sort -z >"$home/before-git"
   (cd "$abs_dir" && "${isolated[@]}" "${dir_install[@]}") 2>"$home/errors" || status=$?
   cat "$home/errors" >&2
 
-  after_git=$(find . -path ./.git -prune -o -name .git -prune -print | LC_ALL=C sort)
-  nested_repositories=$(comm -13 <(printf '%s\n' "$before_git" | sed '/^$/d') <(printf '%s\n' "$after_git" | sed '/^$/d'))
-  if [[ -n $nested_repositories ]]; then
-    while IFS= read -r git_entry; do
-      [[ -n $git_entry ]] && rm -rf -- "$git_entry"
-    done <<<"$nested_repositories"
+  find . -path ./.git -prune -o -name .git -prune -print0 | LC_ALL=C sort -z >"$home/after-git"
+  mapfile -d '' -t new_git < <(LC_ALL=C comm -z -13 "$home/before-git" "$home/after-git")
+  nested_repositories=""
+  if ((${#new_git[@]} > 0)); then
+    rm -rf -- "${new_git[@]}"
+    printf -v nested_repositories '%q ' "${new_git[@]}"
+    nested_repositories="${nested_repositories% }"
   fi
   if [[ -n $nested_repositories ]]; then
     reason="a package brings its own .git, and git would run commands from its configuration: $nested_repositories"

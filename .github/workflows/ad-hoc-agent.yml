@@ -92,7 +92,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ad-hoc-lane-${{ inputs.capability }}-${{ inputs.mode == 'pr' && inputs.base-branch || github.run_id }}
+  group: ad-hoc-lane-${{ inputs.capability }}-${{ (inputs.mode == 'pr' || (inputs.mode == 'draft-pr' && inputs.capability == 'perf-hill-climb')) && inputs.base-branch || github.run_id }}
   cancel-in-progress: false
   queue: max
 
@@ -334,7 +334,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.resolve-ad-hoc.outputs.can-publish == 'true'
-      && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr')
+      && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
       && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -436,7 +436,7 @@ jobs:
         id: mint
         if: >-
           ${{ needs.resolve-ad-hoc.outputs.can-publish == 'true'
-          && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr')
+          && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
           && needs.push-ad-hoc-draft.outputs.pushed == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:

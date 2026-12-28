@@ -288,6 +288,48 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and PR contract body rendering", () => {
   assert.deepEqual(AD_HOC_MODES, ["readonly", "verify", "draft-pr", "pr"]);
 
+  const verifyProposed = evaluateAdHocResult({
+    capability: "custom",
+    mode: "verify",
+    agentOutcome: "success",
+    hasNonEmptyPatch: false,
+    rawOutput: {
+      status: "changes-proposed",
+      capability: "custom",
+      mode: "verify",
+      summary: "Reported test results.",
+      findings: [{ severity: "info", title: "Tests ran", detail: "12 passed" }],
+      files_changed: [],
+      verification_command: "node --test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.equal(verifyProposed.outcome, "findings-reported");
+  assert.equal(verifyProposed.shouldPublishPr, false);
+  assert.equal(verifyProposed.publishBlockedReason, "");
+
+  const verifyFailedCheck = evaluateAdHocResult({
+    capability: "custom",
+    mode: "verify",
+    agentOutcome: "success",
+    hasNonEmptyPatch: false,
+    rawOutput: {
+      status: "clean",
+      capability: "custom",
+      mode: "verify",
+      summary: "Unit test failed.",
+      findings: [],
+      files_changed: [],
+      verification_command: "node --test",
+      verification_passed: false,
+      harness_problems: [],
+    },
+  });
+  assert.equal(verifyFailedCheck.outcome, "findings-reported");
+  assert.equal(verifyFailedCheck.shouldPublishPr, false);
+  assert.equal(verifyFailedCheck.publishBlockedReason, "");
+
   const prHoldPrepared = prepareAdHocContext({
     eventName: "workflow_dispatch",
     capability: "tidy-code",

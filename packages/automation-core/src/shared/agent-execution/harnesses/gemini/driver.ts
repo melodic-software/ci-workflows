@@ -69,6 +69,7 @@ function collectUnsupportedRestrictions(
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
+    [invocation.toolProfile === "readonly-verify", "toolProfile=readonly-verify"],
     [includesShell && invocation.sandbox.mode !== "external", "sandbox.mode=bwrap with shell"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);

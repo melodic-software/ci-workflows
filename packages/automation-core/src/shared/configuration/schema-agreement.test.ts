@@ -176,6 +176,15 @@ const ACCEPTED: Readonly<Record<string, object>> = {
       },
     },
   },
+  "ad-hoc-agent allowVerifyShell opt-out": {
+    ...VERSION_1,
+    capabilities: {
+      "ad-hoc-agent": {
+        enabled: true,
+        allowVerifyShell: false,
+      },
+    },
+  },
   "every setting of spec-verify in the execution stages": {
     ...VERSION_1,
     execution: {

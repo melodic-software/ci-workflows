@@ -328,8 +328,11 @@ function resolveOutcomeAndPublish(
         : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
     return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
   }
-  if (input.mode === "readonly") {
-    const outcome = output.status === "changes-proposed" ? "findings-reported" : output.status;
+  if (!isAdHocPrMode(input.mode)) {
+    const failedVerify =
+      input.mode === "verify" && !output.verification_passed && output.status === "clean";
+    const outcome =
+      output.status === "changes-proposed" || failedVerify ? "findings-reported" : output.status;
     return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
   }
   if (output.status !== "changes-proposed") {

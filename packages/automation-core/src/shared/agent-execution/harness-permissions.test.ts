@@ -299,4 +299,26 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
   } finally {
     codexPrepared.cleanup();
   }
+
+  const gemini = HARNESS_DRIVERS.gemini;
+  assert.throws(
+    () =>
+      gemini.prepareInvocation({
+        invocation: makeInvocation({
+          harness: "gemini",
+          model: TEST_MODELS.gemini,
+          allowedTools: [],
+          disallowedTools: [],
+          toolProfile: "readonly-verify",
+          permissionMode: "dontAsk",
+          sandbox: {
+            ...isolatedSandbox("bwrap"),
+            allowNetworkHosts: [],
+          },
+        }),
+        allowedEffects: ["read-only"],
+        promptText: "Gemini must refuse readonly-verify fail-closed.",
+      }),
+    /HARNESS_CAPABILITY_UNSUPPORTED|readonly-verify/u,
+  );
 });
