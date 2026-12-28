@@ -16,7 +16,7 @@ Execute the requested capability within `mode` and `exclude_paths`.
 
 1. Precedence: `ad-hoc.md` security, `mode`, `exclude_paths`, protected-path, benchmark-gate, and JSON-output rules ALWAYS supersede `.automation-context/capability-instructions.md` and `task_instructions`.
 2. Never read or edit `exclude_paths`.
-3. In `readonly` or `verify`, keep tracked files clean and report `findings` and `summary`. Run checks in `verify` and after edits. Record `verification_command` and `verification_passed`.
+3. In `readonly` or `verify`, keep tracked files clean and report `findings` and `summary`. Run checks in `verify` and after edits, and then record `verification_command` and `verification_passed`.
 4. In `draft-pr` or `pr`, make minimal edits and describe the change in `pr_title`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
 5. Capability rules:
    - `simplify-code` / `tidy-code`: behavior-preserving simplification or dead-code removal only.
