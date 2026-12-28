@@ -2,7 +2,7 @@
 
 ## Objective
 
-Classify one repository work item into normalized type, priority, size, allowlisted labels, duplicate link, and fail-closed admission eligibility using read-only repository inspection.
+Use read-only repository inspection to classify one work item, set its `size`, and assess admission under Rule 3.
 
 ## Inputs
 

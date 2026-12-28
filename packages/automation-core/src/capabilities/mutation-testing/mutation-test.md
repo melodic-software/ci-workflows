@@ -2,7 +2,7 @@
 
 ## Objective
 
-Generate diff-scoped semantic code mutants or classify surviving mutants (`classify-survivors`) using read-only repository inspection. Never fail on numeric `%` kill-rate thresholds.
+Generate diff-scoped semantic mutants or classify survivors. Never fail on numeric `%` kill-rate thresholds.
 
 ## Inputs
 
@@ -16,8 +16,7 @@ Generate diff-scoped semantic code mutants or classify surviving mutants (`class
 3. When `mode` is `"classify-survivors"`: classify each surviving mutant in `triage` as `actionable-gap`, `equivalent-or-benign`, or `no-coverage`, citing concrete test assertions in `test_recommendation`.
 4. Leave the unused array (`triage` or `mutants`) empty (`[]`).
 5. Record harness or context problems via `report_harness_problem` (mid-run, if available) and `harness_problems` when blocked; omit `harness_problems` otherwise.
-6. Return one JSON object matching `mutation-test.schema.json` with zero prose outside JSON.
 
 ## Output
 
-Emit valid JSON strictly conforming to the supplied schema.
+Return one JSON object matching `mutation-test.schema.json`, with no surrounding prose.
