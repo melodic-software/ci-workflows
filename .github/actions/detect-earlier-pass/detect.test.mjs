@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import actionsExpression from "../../scripts/actions-expression.cjs";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { detectEarlierPass, RunEverything, readOptions } from "./detect.mjs";
+
+const { evaluate } = actionsExpression;
+const { parseWorkflow } = workflowYaml;
 
 const id = (digit) => digit.repeat(40);
 const BASE = id("a");
@@ -462,6 +468,33 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
     /did not complete: PR Run Checks \/ Run Checks Single/u,
   );
 });
+
+const WORKFLOWS = new URL("../../workflows/", import.meta.url);
+const readJobsOf = (file) => parseWorkflow(readFileSync(new URL(file, WORKFLOWS), "utf8")).jobs;
+
+function runChecksJobsOnPullRequest(runnerRole) {
+  const context = {
+    inputs: { "execution-mode": "auto", "runner-role": runnerRole },
+    github: { event_name: "pull_request" },
+  };
+  return Object.values(readJobsOf("run-checks.yml")).flatMap((job) => {
+    const name = `PR Run Checks / ${job.name}`;
+    if (!evaluate(job.if, context)) return [{ name, conclusion: "skipped" }];
+    if (!job.uses) return [{ name, conclusion: "success" }];
+    return Object.values(readJobsOf(job.uses.split("/").at(-1))).map((called) => ({
+      name: `${name} / ${called.name}`,
+      conclusion: "success",
+    }));
+  });
+}
+
+for (const runnerRole of ["LIGHT", "BUILD"]) {
+  test(`a passed pull request run of run-checks on ${runnerRole} can be reused`, async () => {
+    const passed = world();
+    passed.jobs.push(...runChecksJobsOnPullRequest(runnerRole));
+    assert.equal(await find(passed), "https://github.com/o/r/actions/runs/7");
+  });
+}
 
 test("same-repository reusable workflows match only when unchanged between base and head", async () => {
   const calledWorkflow = ".github/workflows/_checks.yml";

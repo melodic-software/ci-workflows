@@ -9,6 +9,7 @@ const {
   gateFailure,
   parseCommitMetadata,
   readAiVerdicts,
+  runReviewEvent,
 } = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
@@ -50,6 +51,69 @@ const REVIEW_TIERS = {
   ecosystem: TRUST_TIER,
   community: { ...TRUST_TIER, nonMajorGate: "ai-review" },
 };
+
+for (const [label, inputs, expected] of [
+  [
+    "the policy ecosystem list precedes review-only matching",
+    { ecosystems: ["npm"] },
+    "yaml is a pip update, which the policy's autoMerge.ecosystems leaves out",
+  ],
+  ["v2 checks review-only before package auto-merge", {}, "yaml is a review-only dependency"],
+  [
+    "v3 checks package auto-merge before review-only",
+    { trustTiers: REVIEW_TIERS },
+    "yaml is a package update and this repository turned package auto-merge off",
+  ],
+  [
+    "v3 checks semver before review-only",
+    { trustTiers: REVIEW_TIERS, packageAutoMerge: "true" },
+    "yaml is not a patch, minor, or major semver update",
+  ],
+]) {
+  test(label, async () => {
+    const failure = await gateFailure({
+      pr: { user: { id: DEPENDABOT_ID } },
+      updates: [{ dependencyName: "yaml", packageEcosystem: "pip" }],
+      inputs: { publisherAllowlist: "[]", reviewOnly: '["yaml"]', ...inputs },
+    });
+    assert.equal(failure, expected);
+  });
+}
+
+test("a successful review run without a listed PR finds the Dependabot head in its title", async () => {
+  const pulls = { list: Symbol("list"), listCommits: Symbol("listCommits") };
+  const calls = [];
+  await runReviewEvent({
+    github: {
+      rest: { pulls },
+      paginate: async (route, params) => {
+        calls.push([route, params.pull_number]);
+        if (route === pulls.listCommits) return [];
+        return [
+          { number: 1, user: { id: 1 }, head: { sha: HEAD } },
+          { number: 2, state: "open", user: { id: DEPENDABOT_ID }, head: { sha: HEAD } },
+        ];
+      },
+    },
+    context: {
+      repo: { owner: "example", repo: "demo" },
+      payload: {
+        workflow_run: {
+          conclusion: "success",
+          head_sha: "b".repeat(40),
+          head_branch: "main",
+          display_title: `Dependabot review ${HEAD}`,
+        },
+      },
+    },
+    env: {},
+    core: { notice: () => {} },
+  });
+  assert.deepEqual(calls, [
+    [pulls.list, undefined],
+    [pulls.listCommits, 2],
+  ]);
+});
 
 const gate = (body, review) =>
   gateFailure({

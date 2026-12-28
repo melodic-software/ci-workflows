@@ -150,6 +150,17 @@ test("readBasePolicy reads automation.json first, overrides legacy YAML when set
   assert.match(failRead.failure, /automation\.json could not be read at the base: Bad Gateway/u);
 });
 
+test("a base policy request rejected without an error still refuses the pull request", async () => {
+  const github = { rest: { repos: { getContent: () => Promise.reject(null) } } };
+  const policy = await readBasePolicy({
+    github,
+    context: { repo: { owner: "example", repo: "demo" } },
+    pr: { base: { sha: BASE } },
+    readStandards: assert.fail,
+  });
+  assert.equal(policy.failure, "automation.json could not be read at the base: unknown error");
+});
+
 test("queue.cjs reads automation.json conventions.standardsRepository first and falls back to source-control.yaml", async () => {
   const runCase = async (files, { automationDir = false } = {}) => {
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-dual-read-"));
