@@ -326,6 +326,10 @@ test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on
   assert.equal(fs.existsSync(marker), false, "workspace node must never be executed");
   assert.match(
     fs.readFileSync(githubOutput, "utf8"),
+    /^compatible-prefix=run-checks-tools-Linux-X64-v1-$/mu,
+  );
+  assert.match(
+    fs.readFileSync(githubOutput, "utf8"),
     /^cache-key=run-checks-tools-Linux-X64-v2-[0-9a-f]{16}$/mu,
   );
 });
@@ -423,5 +427,74 @@ test("setup-uv, check-jsonschema, and check-static-analysis reuse ci-workflows-r
     assert.ok(step, `${rel} sets UV_CACHE_DIR`);
     assert.equal(step.env.UV_CACHE_DIR, expectedCacheDir, rel);
     assert.equal(step.env.UV_PYTHON_INSTALL_DIR, expectedPythonDir, rel);
+  }
+});
+
+for (const [outcome, hit, matched, expected, primary = "exact-key"] of [
+  ["success", "true", "exact-key", "exact"],
+  ["success", "false", "other-key", "fallback"],
+  ["success", "", "", "miss"],
+  ["success", "false", "", "miss"],
+  ["success", "false", "", "disabled", ""],
+  ["skipped", "", "", "disabled"],
+  ["failure", "", "", ""],
+  ["cancelled", "", "", ""],
+]) {
+  test(`shared restore ${outcome} with hit '${hit}' and key '${matched}' reports '${expected}'`, () => {
+    const expression = action.outputs["restore-outcome"]?.value;
+    assert.ok(expression, "expose restore-outcome");
+    const resolved = expression
+      .trim()
+      .slice(3, -2)
+      .replaceAll("steps.restore.outcome", JSON.stringify(outcome))
+      .replaceAll("steps.restore.outputs.cache-primary-key", JSON.stringify(primary))
+      .replaceAll("steps.restore.outputs.cache-hit", JSON.stringify(hit))
+      .replaceAll("steps.restore.outputs.cache-matched-key", JSON.stringify(matched));
+    assert.match(resolved, /^[\s"'a-z=_&|()-]+$/u);
+    assert.equal(Function(`return (${resolved});`)(), expected);
+    assert.equal(
+      action.outputs["matched-key"].value,
+      `\${{ steps.restore.outputs.cache-matched-key }}`,
+    );
+  });
+}
+
+test("Core, Single and repo code share the writer's key and ordered OS/arch-compatible restore prefixes", async () => {
+  const { computeToolCacheKey } = await import(
+    "../actions/setup-check-tool-cache/compute-cache-key.mjs"
+  );
+  const restoreStep = action.runs.steps.find((step) => step.id === "restore");
+  const saveStep = action.runs.steps.find((step) => step.name === SAVE);
+  assert.equal(saveStep.with.key, `\${{ inputs.cache-key }}`);
+  assert.equal(restoreStep.with.key, `\${{ steps.key.outputs.cache-key }}`);
+  assert.deepEqual(restoreStep.with["restore-keys"].trim().split("\n"), [
+    `\${{ steps.key.outputs.restore-prefix }}`,
+    `\${{ steps.key.outputs.compatible-prefix }}`,
+  ]);
+  for (const runnerArch of ["ARM64", "X64"]) {
+    const { cacheKey, restorePrefix, compatiblePrefix } = computeToolCacheKey({
+      runnerOs: "Linux",
+      runnerArch,
+    });
+    assert.ok(cacheKey.startsWith(restorePrefix));
+    assert.equal(restorePrefix, `run-checks-tools-Linux-${runnerArch}-v2-`);
+    assert.equal(compatiblePrefix, `run-checks-tools-Linux-${runnerArch}-v1-`);
+  }
+  for (const name of ["run-checks", "_run-checks-single", "_run-repo-code-checks"]) {
+    const workflow = parseWorkflow(
+      fs.readFileSync(path.join(__dirname, "../workflows", `${name}.yml`), "utf8"),
+    );
+    const job = workflow.jobs[name.replace(/^_/u, "")];
+    const steps = job.steps.flatMap((step) => step.parallel ?? step);
+    const restore = steps.find((step) => step.id === "tool_cache");
+    assert.equal(restore.uses, "$/.github/actions/setup-check-tool-cache");
+    const save = steps.find((step) => step.with?.mode === "save");
+    if (name === "run-checks") {
+      assert.equal(save.with["cache-key"], `\${{ steps.tool_cache.outputs.cache-key }}`);
+      assert.equal(save.with["cache-hit"], `\${{ steps.tool_cache.outputs.cache-hit }}`);
+    } else {
+      assert.equal(job["cache-mode"], "read");
+      assert.equal(save, undefined);
+    }
   }
 });

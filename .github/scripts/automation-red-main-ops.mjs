@@ -8,8 +8,8 @@ import {
   confirmPersistentFailure,
   decideRedMainRecovery,
   evaluateClearedDemotionIssues,
-  extractFailingCheckNames,
   extractRedMainRevertCulprit,
+  GITHUB_MAX_PAGE_SIZE,
   isFailedRunConclusion,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
@@ -17,6 +17,14 @@ import {
 } from "#automation-core";
 
 import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/shared.ts";
+import {
+  attemptEvidence,
+  EVIDENCE,
+  findTrigger,
+  gateRuns,
+  newestGateRun,
+  recoveryScope,
+} from "./automation-red-main-evidence.mjs";
 
 const CAPABILITY_ID = "recover-red-main";
 const SHA40_RE = /^[0-9a-f]{40}$/u;
@@ -24,9 +32,10 @@ const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
 const DEMOTION_ISSUE_AUTHOR = "github-actions[bot]";
 const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
+const ROLLBACK_WINDOW_MS = 24 * 3_600_000;
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
-const RECOVERY_RUN_EVENTS = Object.freeze(["push", "schedule"]);
-const DEFAULT_WORKFLOW_NAME = "PR Require Checks";
+const ATTRIBUTION_DEPTH = 50;
+const CLOSURE_DEPTH = 100;
 
 function skipWhenCapabilityDisabled(core, env) {
   const { config, source } = loadWorkspaceConfig({
@@ -116,7 +125,7 @@ export function computeCleanRevertTree(repoDir, culpritSha) {
   return { ok: true, baseSha, baseTree, revertTree, changes };
 }
 
-function listFirstParentCommits(repoDir, limit = 50) {
+function listFirstParentCommits(repoDir, limit) {
   const raw = gitText(repoDir, [
     "log",
     "--first-parent",
@@ -138,93 +147,9 @@ function listFirstParentCommits(repoDir, limit = 50) {
     });
 }
 
-async function listDefaultBranchRuns(github, repo, branch, workflowName) {
-  const pages = await Promise.all(
-    RECOVERY_RUN_EVENTS.map((event) =>
-      github.rest.actions.listWorkflowRunsForRepo({
-        ...repo,
-        branch,
-        event,
-        per_page: 100,
-      }),
-    ),
-  );
-  return pages
-    .flatMap(({ data }) => data?.workflow_runs || [])
-    .filter((run) => run.name === workflowName)
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-}
-
-function parseWorkflowName(env) {
-  return String(env.WORKFLOW_NAME || "").trim() || DEFAULT_WORKFLOW_NAME;
-}
-
 function parseDemotionSha(body) {
   const match = /^<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(String(body || ""));
   return match?.[1]?.toLowerCase() ?? "";
-}
-
-async function listJobsEvidence(github, repo, runId, attemptNumber) {
-  const fetchAttempt =
-    attemptNumber &&
-    attemptNumber >= 1 &&
-    typeof github.rest.actions.listJobsForWorkflowRunAttempt === "function";
-  const { data } = fetchAttempt
-    ? await github.rest.actions.listJobsForWorkflowRunAttempt({
-        ...repo,
-        run_id: runId,
-        attempt_number: attemptNumber,
-        per_page: 100,
-      })
-    : await github.rest.actions.listJobsForWorkflowRun({
-        ...repo,
-        run_id: runId,
-        per_page: 100,
-      });
-  return (data.jobs || []).map((job) => ({
-    id: job.id,
-    name: job.name || "",
-    conclusion: job.conclusion || "",
-    failedSteps: (job.steps || [])
-      .filter((s) => s.conclusion === "failure")
-      .map((s) => s.name || "")
-      .filter(Boolean),
-  }));
-}
-
-async function fetchRunAttemptEvidence(github, repo, run) {
-  if (!run?.id || run.conclusion !== "failure") {
-    return { firstAttempt: null, latestAttempt: null, failingChecks: [] };
-  }
-  const attempt = Math.max(1, Number(run.run_attempt || 1));
-  const latestJobs = await listJobsEvidence(
-    github,
-    repo,
-    run.id,
-    attempt >= 2 ? attempt : undefined,
-  );
-  const latest = {
-    attempt,
-    conclusion: "failure",
-    failingChecks: extractFailingCheckNames(latestJobs),
-  };
-  if (attempt < 2) {
-    return {
-      firstAttempt: latest,
-      latestAttempt: null,
-      failingChecks: latest.failingChecks,
-    };
-  }
-  const firstJobs = await listJobsEvidence(github, repo, run.id, 1);
-  return {
-    firstAttempt: {
-      attempt: 1,
-      conclusion: "failure",
-      failingChecks: extractFailingCheckNames(firstJobs),
-    },
-    latestAttempt: latest,
-    failingChecks: latest.failingChecks,
-  };
 }
 
 async function listOpenDemotionIssues(github, repo) {
@@ -232,7 +157,7 @@ async function listOpenDemotionIssues(github, repo) {
     ...repo,
     state: "open",
     creator: DEMOTION_ISSUE_AUTHOR,
-    per_page: 100,
+    per_page: GITHUB_MAX_PAGE_SIZE,
   });
   return issues.filter((issue) => !issue.pull_request && parseDemotionSha(issue.body) !== "");
 }
@@ -243,6 +168,8 @@ async function ensureDemotionIssue({
   headSha,
   workflowName,
   runUrl,
+  evidence,
+  failed,
   failingChecks,
   culpritSha,
   decision,
@@ -252,12 +179,14 @@ async function ensureDemotionIssue({
   const match = existing.find((issue) => parseDemotionSha(issue.body) === headSha.toLowerCase());
   if (match) return match.number;
 
+  const outcome = failed ? "failed" : "has unknown status";
   const body = [
     `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
     "",
-    `Default branch check \`${workflowName}\` failed on \`${headSha.slice(0, 12)}\`.`,
+    `Default branch check \`${workflowName}\` ${outcome} on \`${headSha.slice(0, 12)}\`.`,
     "",
-    `- Failing run: ${runUrl || "n/a"}`,
+    `- Evidence: ${evidence}`,
+    `- Triggering run: ${runUrl || "n/a"}`,
     `- Failing checks: ${failingChecks.length > 0 ? failingChecks.join(", ") : "unknown"}`,
     `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
     `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
@@ -265,7 +194,7 @@ async function ensureDemotionIssue({
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName} failed on ${headSha.slice(0, 12)}`,
+    title: `chore(red-main): ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
     body,
   });
   return created.data.number;
@@ -299,7 +228,7 @@ function buildFailureConfirmation({
 function listPullsCreatedSince(github, repo, sinceMs) {
   return github.paginate(
     github.rest.pulls.list,
-    { ...repo, state: "all", sort: "created", direction: "desc", per_page: 100 },
+    { ...repo, state: "all", sort: "created", direction: "desc", per_page: GITHUB_MAX_PAGE_SIZE },
     ({ data }, done) => {
       if (Date.parse(data.at(-1)?.created_at) < sinceMs) done();
       return data;
@@ -323,7 +252,7 @@ async function evaluateCulpritPlan({
   const prMatch = /\(#(\d+)\)$/u.exec(culpritCommit?.subject || "");
   const culpritPrNumber = prMatch ? Number.parseInt(prMatch[1], 10) : 0;
   const revertTree = computeCleanRevertTree(repoDir, culpritSha);
-  const cutoffMs = Date.now() - 24 * 3_600_000;
+  const cutoffMs = Date.now() - ROLLBACK_WINDOW_MS;
   const pulls = await listPullsCreatedSince(
     github,
     repo,
@@ -372,9 +301,10 @@ function parseAssessInputs(env) {
   });
   return {
     repoDir: env.REPO_DIR || process.cwd(),
-    branch: String(env.BASE_BRANCH || "main").trim() || "main",
-    workflowName: parseWorkflowName(env),
-    runId: Number.parseInt(String(env.RUN_ID || "0"), 10),
+    ...recoveryScope(env),
+    automatic: env.GITHUB_EVENT_NAME === "workflow_run",
+    runId: Number(env.RUN_ID || 0),
+    attempt: Number(env.RUN_ATTEMPT || 0),
     headSha: String(env.HEAD_SHA || "")
       .trim()
       .toLowerCase(),
@@ -383,100 +313,57 @@ function parseAssessInputs(env) {
   };
 }
 
-async function fetchTargetRunContext({ github, repo, branch, workflowName, runId, headSha }) {
-  const matchingRuns = await listDefaultBranchRuns(github, repo, branch, workflowName);
-  const latestGreen = matchingRuns.find((r) => r.conclusion === "success");
-  const targetRun =
-    (runId > 0 ? matchingRuns.find((r) => r.id === runId) : null) ||
-    matchingRuns.find((r) => r.head_sha?.toLowerCase() === headSha);
-  const targetEvidence = await fetchRunAttemptEvidence(github, repo, targetRun);
-  return {
-    matchingRuns,
-    latestGreen,
-    targetRun,
-    targetEvidence,
-    headChecks: targetEvidence.failingChecks,
-  };
+function unknownAttribution(reason) {
+  return { attribution: { culpritSha: null, reason: `unknown: ${reason}` }, commits: [] };
 }
 
-async function classifyRangeStatuses({
-  github,
-  repo,
-  range,
-  runOf,
-  headSha,
-  targetEvidence,
-  requireConfirmedRerun,
-}) {
+async function resolveRedMainAttribution(scope, inputs, targetRun, targetEvidence) {
+  if (!targetEvidence)
+    return unknownAttribution("run or attempt evidence unavailable or incomplete");
+  const { repoDir, headSha, config } = inputs;
+  const latestGreen = await newestGateRun(scope, "success");
+  if (latestGreen?.conclusion !== "success")
+    return unknownAttribution("no verified green baseline");
+  const commits = listFirstParentCommits(repoDir, ATTRIBUTION_DEPTH);
+  const baseGreenSha = latestGreen.head_sha;
+  const range = buildFirstParentRange({
+    baseGreenSha,
+    headRedSha: headSha,
+    commits,
+    limit: ATTRIBUTION_DEPTH,
+  });
+  if (!range?.length)
+    return unknownAttribution("no distinct green ancestor in the first-parent window");
+  const history = await gateRuns(scope, { created: `>=${latestGreen.created_at}` });
+  if (!history) return unknownAttribution("workflow history unavailable or truncated");
+  const latest = history.find((run) => run.id === targetRun.id);
+  if (
+    !latest ||
+    latest.run_attempt !== targetRun.run_attempt ||
+    latest.conclusion !== targetRun.conclusion
+  ) {
+    return unknownAttribution("triggering attempt absent or superseded in history");
+  }
   const statusesBySha = {};
   for (const sha of range) {
-    const { firstAttempt, latestAttempt } =
-      sha === headSha ? targetEvidence : await fetchRunAttemptEvidence(github, repo, runOf(sha));
+    const run =
+      sha === headSha ? targetRun : history.find((candidate) => candidate.head_sha === sha);
+    const evidence = sha === headSha ? targetEvidence : await attemptEvidence(scope, run);
     statusesBySha[sha] = classifyCommitStatus({
-      conclusion: runOf(sha)?.conclusion ?? null,
-      firstAttempt,
-      latestAttempt,
+      conclusion: run?.conclusion ?? null,
+      firstAttempt: evidence?.firstAttempt,
+      latestAttempt: evidence?.latestAttempt,
       headFailingChecks: targetEvidence.failingChecks,
-      requireConfirmedRerun,
+      requireConfirmedRerun: config.requireConfirmedRerun,
     });
   }
-  return statusesBySha;
-}
-
-async function resolveRedMainAttribution({
-  github,
-  repo,
-  repoDir,
-  headSha,
-  latestGreen,
-  matchingRuns,
-  targetRun,
-  targetEvidence,
-  headChecks,
-  config,
-  canPushRevert,
-}) {
-  const runOf = (sha) =>
-    sha === headSha ? targetRun : matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
-  const commits = listFirstParentCommits(repoDir, 50);
-  const baseGreenSha = latestGreen?.head_sha?.toLowerCase() || "";
-  const range = baseGreenSha
-    ? buildFirstParentRange({
-        baseGreenSha,
-        headRedSha: headSha,
-        commits: commits.map((c) => ({ sha: c.sha, parentSha: c.parentSha })),
-      })
-    : null;
-  const attribution = range
-    ? attributeRedMainCulprit({
-        baseGreenSha,
-        range,
-        statusesBySha: await classifyRangeStatuses({
-          github,
-          repo,
-          range,
-          runOf,
-          headSha,
-          targetEvidence,
-          requireConfirmedRerun: config.requireConfirmedRerun,
-        }),
-      })
-    : {
-        culpritSha: null,
-        transitions: [],
-        untested: [],
-        reason: "no recent green baseline commit found on base branch",
-      };
-  return {
-    commits,
-    attribution,
-    confirmation: buildFailureConfirmation({
-      targetEvidence,
-      headChecks,
-      requireConfirmedRerun: config.requireConfirmedRerun,
-      canPushRevert,
-    }),
-  };
+  const attribution = attributeRedMainCulprit({ baseGreenSha, range, statusesBySha });
+  if (attribution.untested.length || Object.values(statusesBySha).includes("red-unconfirmed")) {
+    return unknownAttribution(
+      `incomplete or unconfirmed range (${range.map((sha) => sha.slice(0, 12)).join(", ")})`,
+    );
+  }
+  return { commits, attribution };
 }
 
 function writeAssessmentOutputs({
@@ -505,26 +392,27 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("decision", "none");
     return;
   }
-  const { repoDir, branch, workflowName, runId, headSha, config, canPushRevert } =
-    parseAssessInputs(env);
+  const inputs = parseAssessInputs(env);
+  const { repoDir, branch, workflowName, headSha, config, canPushRevert } = inputs;
   if (!SHA40_RE.test(headSha)) {
     core.setOutput("should-revert", "false");
     core.setOutput("decision", "none");
     core.setOutput("reason", "head-sha is missing or invalid");
+    core.setOutput("evidence", EVIDENCE.UNKNOWN);
     return;
   }
 
-  const { matchingRuns, latestGreen, targetRun, targetEvidence, headChecks } =
-    await fetchTargetRunContext({
-      github,
-      repo: context.repo,
-      branch,
-      workflowName,
-      runId,
-      headSha,
-    });
-  const isRequestedRun = runId > 0 ? targetRun?.id === runId : true;
-  if (isRequestedRun && targetRun?.conclusion && !isFailedRunConclusion(targetRun.conclusion)) {
+  const scope = { github, repo: context.repo, branch, workflowName, workflowId: inputs.workflowId };
+  const { refused, targetRun } = await findTrigger(scope, inputs);
+  if (refused) {
+    core.setOutput("evidence", EVIDENCE.UNKNOWN);
+    core.setOutput("decision", "none");
+    core.setOutput("should-revert", "false");
+    core.setOutput("reason", "unknown: triggering run identity mismatch");
+    return;
+  }
+  if (targetRun?.conclusion && !isFailedRunConclusion(targetRun.conclusion)) {
+    core.setOutput("evidence", EVIDENCE.COMPLETE);
     const reason = `run ${targetRun.id} did not fail (conclusion: ${targetRun.conclusion})`;
     core.notice(`Red-main recovery skipped: ${reason}.`);
     core.setOutput("should-revert", "false");
@@ -532,19 +420,24 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("reason", reason);
     return;
   }
-  const { commits, attribution, confirmation } = await resolveRedMainAttribution({
-    github,
-    repo: context.repo,
-    repoDir,
-    headSha,
-    latestGreen,
-    matchingRuns,
-    targetRun,
+  const gate = { ...scope, workflowId: targetRun?.workflow_id };
+  const targetEvidence = await attemptEvidence(gate, targetRun);
+  const headChecks = targetEvidence?.failingChecks ?? [];
+  const confirmation = buildFailureConfirmation({
     targetEvidence,
     headChecks,
-    config,
+    requireConfirmedRerun: config.requireConfirmedRerun,
     canPushRevert,
   });
+  const { commits, attribution } = await resolveRedMainAttribution(
+    gate,
+    inputs,
+    targetRun,
+    targetEvidence,
+  );
+  const evidence =
+    attribution.culpritSha && confirmation.confirmed ? EVIDENCE.COMPLETE : EVIDENCE.UNKNOWN;
+  core.setOutput("evidence", evidence);
 
   const evaluated =
     attribution.culpritSha && confirmation.confirmed
@@ -563,7 +456,9 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
       : {
           decisionResult: {
             decision: "fix-forward",
-            reasons: [confirmation.confirmed ? attribution.reason : confirmation.reason],
+            reasons: [
+              !targetEvidence || confirmation.confirmed ? attribution.reason : confirmation.reason,
+            ],
           },
           plan: null,
           culpritPrNumber: 0,
@@ -576,6 +471,8 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     headSha,
     workflowName,
     runUrl: String(targetRun?.html_url || ""),
+    failed: isFailedRunConclusion(targetRun?.conclusion),
+    evidence,
     failingChecks: headChecks,
     culpritSha: attribution.culpritSha,
     decision: decisionResult.decision,
@@ -712,14 +609,16 @@ export async function closeClearedRedMainIssues({ github, context, core, env = p
     return;
   }
   const repoDir = env.REPO_DIR || process.cwd();
-  const branch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const runs = await listDefaultBranchRuns(github, context.repo, branch, parseWorkflowName(env));
-  const latestGreen = runs.find((r) => r.conclusion === "success");
-  if (!latestGreen?.head_sha) {
+  const latestGreen = await newestGateRun(
+    { github, repo: context.repo, ...recoveryScope(env) },
+    "completed",
+  );
+  core.setOutput("evidence", latestGreen?.conclusion ? EVIDENCE.COMPLETE : EVIDENCE.UNKNOWN);
+  if (latestGreen?.conclusion !== "success") {
     core.setOutput("closed-count", "0");
     return;
   }
-  const commits = listFirstParentCommits(repoDir, 100).map((c) => c.sha);
+  const commits = listFirstParentCommits(repoDir, CLOSURE_DEPTH).map((c) => c.sha);
   const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
   const openIssues = await listOpenDemotionIssues(github, context.repo);
   const refs = openIssues.map((issue) => ({

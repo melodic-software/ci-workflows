@@ -1,10 +1,11 @@
+export { isFailedRunConclusion } from "#shared/code-hosting/index.ts";
+
 export {
   attributeRedMainCulprit,
   buildFirstParentRange,
   classifyCommitStatus,
   confirmPersistentFailure,
   extractFailingCheckNames,
-  isFailedRunConclusion,
 } from "./culprit-attribution.ts";
 export {
   BREAK_GLASS_LABEL,

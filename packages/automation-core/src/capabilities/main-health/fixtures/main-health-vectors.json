@@ -1,0 +1,527 @@
+[
+  {
+    "name": "game-studio PR 120 exact landed group",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "queue_validated"
+  },
+  {
+    "name": "claude-code-plugins failed candidate",
+    "input": {
+      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "landed": false,
+      "runs": [
+        {
+          "id": 52195822927,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T00:47:01Z"
+        }
+      ]
+    },
+    "landing": "candidate_failed",
+    "health": "candidate_failed"
+  },
+  {
+    "name": "unlanded pass",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": false,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "different SHA",
+    "input": {
+      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "failed queue alone cannot demote a landing",
+    "input": {
+      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195822927,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T00:47:01Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "no evidence",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": []
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "owner bypass cannot inherit queue evidence",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ],
+      "bypassed": true
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "verified main push covers a bypass",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "push",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ],
+      "bypassed": true
+    },
+    "landing": "unverified",
+    "health": "tested_on_main"
+  },
+  {
+    "name": "schedule after queue",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "main_failed"
+  },
+  {
+    "name": "main timeout",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "push",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "timed_out",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "main_failed"
+  },
+  {
+    "name": "startup failure",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "startup_failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "main_failed"
+  },
+  {
+    "name": "moved tip",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ],
+      "tipSha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c"
+    },
+    "landing": "superseded",
+    "health": "superseded"
+  },
+  {
+    "name": "overdue cron",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ],
+      "cron": {
+        "expectedAt": "2026-12-29T01:00:00Z",
+        "observedAt": "2026-12-28T01:00:00Z"
+      }
+    },
+    "landing": "queue_validated",
+    "health": "stale"
+  },
+  {
+    "name": "missing cron",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [],
+      "cron": {
+        "expectedAt": "2026-12-29T01:00:00Z"
+      }
+    },
+    "landing": "unverified",
+    "health": "stale"
+  },
+  {
+    "name": "stale cannot erase failure",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ],
+      "cron": {
+        "expectedAt": "2026-12-29T01:00:00Z",
+        "observedAt": "2026-12-28T01:00:00Z"
+      }
+    },
+    "landing": "unverified",
+    "health": "main_failed"
+  },
+  {
+    "name": "success after rerun with duplicate delivery",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 2,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T02:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "tested_on_main"
+  },
+  {
+    "name": "conflicting attempt",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "untrusted events",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "pull_request",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "workflow_dispatch",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "unrelated main failure",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "queue_validated"
+  },
+  {
+    "name": "cancellation",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "cancelled",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "invalid empty SHAs",
+    "input": {
+      "sha": "",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "earlier green cannot mask a newer red",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 20,
+          "attempt": 1,
+          "event": "push",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "unverified",
+    "health": "main_failed"
+  },
+  {
+    "name": "conflicting main attempt prevents a false queue green",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "failure",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T01:00:00Z"
+        },
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "unverified"
+  },
+  {
+    "name": "invalid current tip is missing evidence",
+    "input": {
+      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "landed": true,
+      "runs": [
+        {
+          "id": 52195700408,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "conclusion": "success",
+          "completedAt": "2026-12-28T00:41:03Z"
+        }
+      ],
+      "tipSha": ""
+    },
+    "landing": "unverified",
+    "health": "unverified"
+  }
+]

@@ -7,6 +7,11 @@ import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-r
 import temporaryDirectories from "./temporary-directories.cjs";
 
 const CHECK = "PR Require Checks";
+const GATE = {
+  workflow_id: 77,
+  path: ".github/workflows/pr-require-checks.yml",
+  head_branch: "main",
+};
 const REPO = { owner: "melodic-software", repo: "demo" };
 
 function repositoryWithCommits(count) {
@@ -35,6 +40,7 @@ function run(event, sha, conclusion, hour, overrides = {}) {
   const time = `2026-12-22T${String(hour).padStart(2, "0")}:00:00Z`;
   return {
     id: nextRunId++,
+    ...GATE,
     name: CHECK,
     event,
     head_sha: sha,
@@ -47,6 +53,7 @@ function run(event, sha, conclusion, hour, overrides = {}) {
 }
 
 function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
+  const calls = [];
   const jobs = async () => ({
     data: { jobs: [{ id: 1, name: "Unit Tests", conclusion: "failure" }] },
   });
@@ -70,9 +77,34 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
     },
     rest: {
       actions: {
-        listWorkflowRunsForRepo: async ({ event }) => ({
-          data: { workflow_runs: runs.filter((r) => r.event === event) },
+        listWorkflowRunsForRepo: async ({ event, per_page }) => ({
+          data: { workflow_runs: runs.filter((r) => r.event === event).slice(0, per_page) },
         }),
+        getWorkflowRun: async ({ run_id }) => {
+          calls.push(["run", run_id]);
+          return { data: runs.find((r) => r.id === run_id) };
+        },
+        getWorkflowRunAttempt: async ({ run_id, attempt_number }) => {
+          calls.push(["attempt", run_id, attempt_number]);
+          const match = runs.find((r) => r.id === run_id);
+          if (!match) throw Object.assign(new Error("missing"), { status: 404 });
+          return { data: { ...match, run_attempt: attempt_number } };
+        },
+        listWorkflowRuns: async ({ workflow_id, event, head_sha, branch, per_page, status }) => {
+          calls.push(["list", workflow_id, head_sha]);
+          assert.equal(branch, "main");
+          const matches = runs.filter(
+            (r) =>
+              (r.workflow_id === workflow_id || r.path === `.github/workflows/${workflow_id}`) &&
+              r.event === event &&
+              r.name === CHECK &&
+              (status !== "success" || r.conclusion === status) &&
+              (!head_sha || head_sha === r.head_sha),
+          );
+          return {
+            data: { total_count: matches.length, workflow_runs: matches.slice(0, per_page) },
+          };
+        },
         listJobsForWorkflowRun: jobs,
         listJobsForWorkflowRunAttempt: jobs,
       },
@@ -100,16 +132,18 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
       },
     },
   };
-  return { github, created, closed, pullPages };
+  return { github, created, closed, pullPages, calls };
 }
 
-async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues }) {
+async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, override, env }) {
   const outputs = {};
-  const { github, created, pullPages } = fakeGithub(runs, { openIssues, pulls });
+  const { github, created, pullPages, calls } = fakeGithub(runs, { openIssues, pulls });
+  override?.(github.rest.actions);
   await assessRedMainRecovery({
     github,
     context: { repo: REPO },
     core: {
+      notice() {},
       setOutput: (name, value) => {
         outputs[name] = value;
       },
@@ -119,13 +153,16 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues }
       BASE_BRANCH: "main",
       WORKFLOW_NAME: CHECK,
       RUN_ID: String(failed.id),
+      RUN_ATTEMPT: String(failed.run_attempt),
+      WORKFLOW_ID: String(GATE.workflow_id),
       HEAD_SHA: failed.head_sha,
       BROKER_URL: "https://broker.example.invalid",
       BROKER_AUDIENCE: "lanes",
       OPTIONS_JSON: optionsJson,
+      ...env,
     },
   });
-  return { outputs, created, issue: created[0]?.body, pullPages };
+  return { outputs, created, issue: created[0]?.body, pullPages, calls };
 }
 
 async function assessSingleCulprit({
@@ -279,6 +316,7 @@ async function closeCleared({ dir, runs, redSha, reportedAt, openIssues }) {
     github,
     context: { repo: REPO },
     core: {
+      notice() {},
       setOutput: (name, value) => {
         outputs[name] = value;
       },
@@ -363,4 +401,267 @@ test("a green run closes only the recovery's own issues, past the first page too
     }),
     [7],
   );
+});
+
+test("the exact failed attempt survives eviction by 101 unrelated default-branch runs", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 8);
+  const unrelated = Array.from({ length: 101 }, () =>
+    run("push", red, "success", 9, { workflow_id: 88, name: "Other" }),
+  );
+  const { outputs, calls } = await assess({
+    dir,
+    failed,
+    runs: [...unrelated, failed, run("push", green, "success", 1)],
+  });
+  assert.equal(outputs["culprit-sha"], red);
+  assert.deepEqual(calls[0], ["attempt", failed.id, 2]);
+  assert.ok(calls.some(([kind, workflow]) => kind === "list" && workflow === GATE.workflow_id));
+  assert.ok(
+    calls.some(([kind, id, attempt]) => kind === "attempt" && id === failed.id && attempt === 1),
+  );
+});
+
+test("an unavailable attempt cannot borrow a different failure at the same SHA", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("schedule", red, "failure", 9);
+  const other = run("push", red, "failure", 8, { html_url: "https://example.org/other" });
+  const { outputs, calls, issue } = await assess({
+    dir,
+    failed,
+    runs: [other, run("push", green, "success", 1)],
+  });
+  assert.equal(outputs["culprit-sha"], "");
+  assert.equal(outputs.evidence, "unknown");
+  assert.match(issue, /unknown/u);
+  assert.doesNotMatch(issue, /example.org\/other/u);
+  assert.ok(calls.some(([kind, , sha]) => kind === "list" && sha === red));
+});
+
+test("manual SHA lookup filters the gate path before consulting its history", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  const { outputs, calls } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    env: { RUN_ID: "", RUN_ATTEMPT: "", WORKFLOW_ID: "" },
+  });
+  assert.deepEqual(calls[0], ["list", "pr-require-checks.yml", red]);
+  assert.equal(outputs["culprit-sha"], red);
+});
+
+for (const [label, override] of [
+  [
+    "truncated jobs",
+    (actions) => {
+      actions.listJobsForWorkflowRunAttempt = async () => ({
+        data: { total_count: 101, jobs: [{ name: "Tests", conclusion: "failure" }] },
+      });
+    },
+  ],
+  [
+    "truncated history",
+    (actions) => {
+      const list = actions.listWorkflowRuns;
+      actions.listWorkflowRuns = async (query) => {
+        const { data } = await list(query);
+        return { data: { ...data, total_count: 101 } };
+      };
+    },
+  ],
+  [
+    "unavailable jobs",
+    (actions) => {
+      actions.listJobsForWorkflowRunAttempt = async () => {
+        throw Object.assign(new Error("outage"), { status: 503 });
+      };
+    },
+  ],
+  [
+    "missing first attempt",
+    (actions) => {
+      const get = actions.getWorkflowRunAttempt;
+      actions.getWorkflowRunAttempt = async (request) =>
+        request.attempt_number === 1 ? { data: null } : get(request);
+    },
+  ],
+]) {
+  test(`${label} leaves the culprit unknown even if visible failures overlap`, async () => {
+    const {
+      dir,
+      shas: [green, red],
+    } = repositoryWithCommits(2);
+    const failed = run("push", red, "failure", 9);
+    const { outputs, issue } = await assess({
+      dir,
+      failed,
+      override,
+      runs: [failed, run("push", green, "success", 1)],
+    });
+    assert.equal(outputs.evidence, "unknown");
+    assert.equal(outputs["should-revert"], "false");
+    assert.equal(outputs["culprit-sha"], "");
+    assert.match(issue, /unknown/u);
+  });
+}
+
+test("a successful first attempt is never reinterpreted as a failure from job names", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  const { outputs } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    override(actions) {
+      const get = actions.getWorkflowRunAttempt;
+      actions.getWorkflowRunAttempt = async (query) => {
+        const response = await get(query);
+        if (query.attempt_number === 1) response.data.conclusion = "success";
+        return response;
+      };
+    },
+  });
+  assert.equal(outputs["culprit-sha"], "");
+  assert.equal(outputs["should-revert"], "false");
+});
+
+test("a mismatched workflow, branch, event or SHA cannot cause recovery writes", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  for (const mismatch of [
+    { workflow_id: 78 },
+    { head_branch: "feature" },
+    { event: "merge_group" },
+    { head_sha: green },
+  ]) {
+    const { outputs, created } = await assess({
+      dir,
+      failed,
+      runs: [{ ...failed, ...mismatch }, run("push", green, "success", 1)],
+    });
+    assert.equal(outputs.evidence, "unknown");
+    assert.equal(outputs["should-revert"], "false");
+    assert.equal(created.length, 0);
+  }
+});
+
+test("the SHA fallback recovers only the requested attempt after a missing direct read", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 8);
+  const { outputs, calls } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    override(actions) {
+      const get = actions.getWorkflowRunAttempt;
+      actions.getWorkflowRunAttempt = async (query) => {
+        if (query.attempt_number === 2) throw Object.assign(new Error("missing"), { status: 404 });
+        return get(query);
+      };
+    },
+  });
+  assert.equal(outputs["culprit-sha"], red);
+  assert.deepEqual(calls[0], ["list", GATE.workflow_id, red]);
+});
+
+test("a superseded attempt cannot initiate a rollback", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 8);
+  const { outputs } = await assess({
+    dir,
+    failed,
+    runs: [{ ...failed, run_attempt: 3 }, run("push", green, "success", 1)],
+  });
+  assert.equal(outputs.evidence, "unknown");
+  assert.equal(outputs["culprit-sha"], "");
+  assert.equal(outputs["should-revert"], "false");
+});
+
+test("a gap after a green-to-red transition leaves attribution unknown", async () => {
+  const {
+    dir,
+    shas: [green, earlier, , red],
+  } = repositoryWithCommits(4);
+  const failed = run("push", red, "failure", 8);
+  const { outputs } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", earlier, "failure", 5), run("push", green, "success", 1)],
+  });
+  assert.equal(outputs.evidence, "unknown");
+  assert.equal(outputs["culprit-sha"], "");
+});
+
+test("a later main failure prevents closure on an earlier green", async () => {
+  const {
+    dir,
+    shas: [red, fix],
+  } = repositoryWithCommits(2);
+  const closed = await closeCleared({
+    dir,
+    redSha: red,
+    reportedAt: "2026-12-22T05:00:00Z",
+    runs: [run("schedule", fix, "failure", 10), run("push", fix, "success", 9)],
+  });
+  assert.deepEqual(closed, []);
+});
+
+test("an automatic trigger without an attempt never follows a moving run", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 8);
+  const { outputs, calls, created } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    env: { GITHUB_EVENT_NAME: "workflow_run", RUN_ATTEMPT: "" },
+  });
+  assert.equal(outputs.evidence, "unknown");
+  assert.equal(outputs["should-revert"], "false");
+  assert.deepEqual(calls, []);
+  assert.deepEqual(created, []);
+});
+
+test("a job from a different run cannot confirm a shared failing check", async () => {
+  const {
+    dir,
+    shas: [green, red],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 8);
+  const { outputs } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    override(actions) {
+      actions.listJobsForWorkflowRunAttempt = async () => ({
+        data: { jobs: [{ run_id: failed.id + 1, name: "Tests", conclusion: "failure" }] },
+      });
+    },
+  });
+  assert.equal(outputs.evidence, "unknown");
+  assert.equal(outputs["should-revert"], "false");
 });

@@ -12,6 +12,11 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CAPABILITY = "recover-red-main";
 const CONTEXT = { repo: { owner: "melodic-software", repo: "demo" } };
+const GATE = {
+  workflow_id: 77,
+  path: ".github/workflows/pr-require-checks.yml",
+  head_branch: "main",
+};
 const RUN_EVENTS = ["push", "schedule"];
 
 const BROKER = {
@@ -37,6 +42,17 @@ function makeRuntime(
   conclusion,
   { env = {}, hasOpenIssue = true } = {},
 ) {
+  const run = {
+    ...GATE,
+    id: 1,
+    name: "PR Require Checks",
+    event,
+    head_sha: sha,
+    conclusion,
+    run_attempt: 1,
+    created_at: "2026-01-02T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  };
   const outputs = {};
   const notices = [];
   const calls = [];
@@ -75,22 +91,20 @@ function makeRuntime(
         paginate: async (list, params) => (await list(params)).data,
         rest: {
           actions: {
-            listWorkflowRunsForRepo: async (query) => {
+            getWorkflowRun: async ({ run_id }) => {
+              calls.push("get-run");
+              return { data: run_id === run.id ? run : null };
+            },
+            listWorkflowRuns: async (query) => {
               calls.push("list-runs");
-              const workflow_runs = [
-                {
-                  id: 1,
-                  name: "PR Require Checks",
-                  event,
-                  head_sha: sha,
-                  conclusion,
-                  run_attempt: 1,
-                  updated_at: "2026-01-02T00:00:00Z",
-                },
-              ].filter((run) => run.event === query.event);
+              const workflow_runs = [run].filter(
+                (r) =>
+                  r.event === query.event &&
+                  (query.status !== "success" || r.conclusion === "success"),
+              );
               return { data: { workflow_runs } };
             },
-            listJobsForWorkflowRun: record("list-jobs", { jobs: [] }),
+            listJobsForWorkflowRunAttempt: record("list-jobs", { jobs: [] }),
           },
           issues: {
             listForRepo: record("list-issues", hasOpenIssue ? [openIssue] : []),
@@ -192,7 +206,13 @@ async function assessRevertibleCulprit(attempt, env) {
     env,
     hasOpenIssue: false,
   });
-  const run = { name: "PR Require Checks", run_attempt: attempt };
+  const run = {
+    ...GATE,
+    name: "PR Require Checks",
+    event: "push",
+    run_attempt: attempt,
+    created_at: "2026-01-02T00:00:00Z",
+  };
   const jobs = [{ id: 1, name: "Unit Tests", conclusion: "failure" }];
   const issues = [];
   const { rest } = runtime.github;
@@ -200,10 +220,15 @@ async function assessRevertibleCulprit(attempt, env) {
     { ...run, id: 1, head_sha: redSha, conclusion: "failure" },
     { ...run, id: 2, head_sha: greenSha, conclusion: "success" },
   ];
-  rest.actions.listWorkflowRunsForRepo = async ({ event }) => ({
-    data: { workflow_runs: event === "push" ? runs : [] },
+  rest.actions.getWorkflowRun = async () => ({ data: runs[0] });
+  rest.actions.getWorkflowRunAttempt = async () => ({ data: { ...runs[0], run_attempt: 1 } });
+  rest.actions.listWorkflowRuns = async ({ event, status }) => ({
+    data: {
+      workflow_runs:
+        event === "push" ? runs.filter((r) => status !== "success" || r.conclusion === status) : [],
+    },
   });
-  rest.actions.listJobsForWorkflowRun = async () => ({ data: { jobs } });
+  rest.actions.listJobsForWorkflowRunAttempt = async () => ({ data: { jobs } });
   rest.pulls = { list: async () => ({ data: [] }) };
   runtime.github.paginate = async (list, params, mapPage = ({ data }) => data) =>
     mapPage(await list(params), () => {});
@@ -292,7 +317,7 @@ for (const conclusion of [
     const ops = await loadOps();
     const { runtime, outputs, notices, calls } = makeRuntime(makeRepository(), "push", conclusion);
     await ops.assessRedMainRecovery(runtime);
-    assert.deepEqual(new Set(calls), new Set(["list-runs"]));
+    assert.deepEqual(new Set(calls), new Set(["get-run"]));
     assert.deepEqual(notices, [
       `Red-main recovery skipped: run 1 did not fail (conclusion: ${conclusion}).`,
     ]);
@@ -318,14 +343,10 @@ test("recovery still files an issue while a re-run of the failed run has no conc
     hasOpenIssue: false,
   });
   const { actions } = runtime.github.rest;
-  const listRuns = actions.listWorkflowRunsForRepo;
-  actions.listWorkflowRunsForRepo = async (query) => {
-    const { data } = await listRuns(query);
-    const workflow_runs = data.workflow_runs.map((run) => ({
-      ...run,
-      run_attempt: 2,
-    }));
-    return { data: { workflow_runs } };
+  const getRun = actions.getWorkflowRun;
+  actions.getWorkflowRun = async (query) => {
+    const { data } = await getRun(query);
+    return { data: { ...data, run_attempt: 2 } };
   };
   await ops.assessRedMainRecovery(runtime);
   assert.ok(calls.includes("create-issue"));
@@ -349,7 +370,8 @@ test("recovery still files an issue when GitHub does not list the run", async ()
     hasOpenIssue: false,
   });
   const { actions } = runtime.github.rest;
-  actions.listWorkflowRunsForRepo = async () => ({
+  actions.getWorkflowRun = async () => ({ data: null });
+  actions.listWorkflowRuns = async () => ({
     data: { workflow_runs: [] },
   });
   await ops.assessRedMainRecovery(runtime);

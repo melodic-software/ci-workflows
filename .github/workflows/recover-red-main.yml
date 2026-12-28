@@ -31,6 +31,9 @@ on:
       decision:
         description: Recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
         value: ${{ jobs.assess-red-main.outputs.decision || 'none' }}
+      evidence:
+        description: Recovery evidence status, unknown when the run or attribution is incomplete.
+        value: ${{ jobs.assess-red-main.outputs.evidence }}
       culprit-sha:
         description: Attributed culprit commit SHA, or empty when unattributed.
         value: ${{ jobs.assess-red-main.outputs.culprit-sha }}
@@ -66,6 +69,7 @@ jobs:
       issues: write
       pull-requests: read
     outputs:
+      evidence: ${{ steps.assess.outputs.evidence || steps.close-cleared.outputs.evidence }}
       should-revert: ${{ steps.assess.outputs.should-revert || 'false' }}
       decision: ${{ steps.assess.outputs.decision || 'none' }}
       culprit-sha: ${{ steps.assess.outputs.culprit-sha }}
@@ -113,14 +117,27 @@ jobs:
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
           WORKFLOW_NAME: ${{ inputs.workflow-name }}
-          RUN_ID: ${{ inputs.run-id }}
-          HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || inputs.head-sha || github.sha }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           OPTIONS_JSON: ${{ inputs.options-json }}
         with:
           github-token: ${{ github.token }}
           script: red-main:assess
+      - name: Publish recovery trace telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          pipeline-name: recover-red-main
+          stage: assess-red-main
+          task-result: ${{ job.status }}
+          entity-kind: run
+          entity-id: ${{ github.event.workflow_run.id || inputs.run-id || github.run_id }}
+          options-json: ${{ format('{{"capability":"recover-red-main","parent-traceparent":{0},"artifact-name":{1},"file-stem":"red-main","retention-days":"7"}}', toJSON(steps.opts.outputs.traceparent), toJSON(format('automation-otel-red-main-{0}-{1}', github.run_id, github.run_attempt))) }}
 
   push-revert-branch:
     name: Push Revert Branch
