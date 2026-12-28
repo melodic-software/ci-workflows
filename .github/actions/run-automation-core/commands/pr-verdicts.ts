@@ -35,6 +35,7 @@ import {
   readStagedIncrementalPlan,
 } from "./pr-verdict-incremental.ts";
 import {
+  buildCodexAdvisoryInput,
   buildDegradationInput,
   normalizeCodexComments,
   normalizeLegOutcomes,
@@ -310,7 +311,6 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   });
 
   const degradation = buildDegradationInput(payload);
-  const advisory = asRecord(payload.codexAdvisoryReceipt);
   const incrementalPlan = readStagedIncrementalPlan(payload);
   const expectedCoverageMode = toCoverageMode(partitionSummary.coverage_mode);
   const headSha = String(payload.headSha ?? "");
@@ -346,16 +346,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     codeVerdictsByPartition,
     securityVerdictsByPartition: artifacts.securityVerdictsByPartition,
     codexFallback: codexConfig(payload, artifacts),
-    codexAdvisoryEnabled: !(
-      typeof payload.codexAdvisoryEnabled === "boolean" && !payload.codexAdvisoryEnabled
-    ),
-    codexAdvisoryReceipt: advisory
-      ? {
-          comments: normalizeCodexComments(advisory.comments),
-          expectedBotUserId: CODEX_BOT_USER_ID,
-          baseChangedAt: typeof advisory.baseChangedAt === "string" ? advisory.baseChangedAt : null,
-        }
-      : undefined,
+    ...buildCodexAdvisoryInput(payload, CODEX_BOT_USER_ID),
     isSameRepo: degradation?.isSameRepo,
     degradation,
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,

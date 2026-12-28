@@ -175,3 +175,22 @@ export function buildDegradationInput(
     specLegOutcomes: normalizeLegOutcomes(rawDeg.specLegOutcomes ?? payload.specLegOutcomes),
   };
 }
+
+export function buildCodexAdvisoryInput(
+  payload: Record<string, unknown>,
+  expectedBotUserId: number,
+) {
+  const advisory = asRecord(payload.codexAdvisoryReceipt);
+  return {
+    codexAdvisoryEnabled: !(
+      typeof payload.codexAdvisoryEnabled === "boolean" && !payload.codexAdvisoryEnabled
+    ),
+    codexAdvisoryReceipt: advisory
+      ? {
+          comments: normalizeCodexComments(advisory.comments),
+          expectedBotUserId,
+          baseChangedAt: typeof advisory.baseChangedAt === "string" ? advisory.baseChangedAt : null,
+        }
+      : undefined,
+  };
+}

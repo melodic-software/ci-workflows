@@ -330,18 +330,19 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   const { provider, driver, credential, secretName, model } = resolvedAuth;
 
   const stage = readStageName(ctx, payload);
+  const invocation = readInvocation(ctx, payload, {
+    workingDir,
+    stage,
+    harness: driver.id,
+    model,
+    credential,
+  });
   const report = await createExecutionPipeline().run(
     readPipelineInput(ctx, payload, {
       harness: driver.id,
       provider: provider.id,
       stage,
-      invocation: readInvocation(ctx, payload, {
-        workingDir,
-        stage,
-        harness: driver.id,
-        model,
-        credential,
-      }),
+      invocation,
     }),
   );
 
@@ -389,12 +390,11 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   });
 }
 
-export const ADAPTER_SYNC_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => CommandResult,
-][] = [["resolve-adapter", handleResolveAdapter]];
-
-export const ADAPTER_ASYNC_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => Promise<CommandResult>,
-][] = [["invoke-agent-adapter", handleInvokeAgentAdapter]];
+type SyncHandler = (ctx: CommandExecutionContext) => CommandResult;
+type AsyncHandler = (ctx: CommandExecutionContext) => Promise<CommandResult>;
+export const ADAPTER_SYNC_COMMANDS: readonly [string, SyncHandler][] = [
+  ["resolve-adapter", handleResolveAdapter],
+];
+export const ADAPTER_ASYNC_COMMANDS: readonly [string, AsyncHandler][] = [
+  ["invoke-agent-adapter", handleInvokeAgentAdapter],
+];
