@@ -7,7 +7,8 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const TYPE_CHECKED = "// @ts-check\n";
+const TYPE_CHECK_COMMENT = "// @ts-check";
+const STARTS_TYPE_CHECKED = new RegExp(`^(?:#!.*\\n)?${TYPE_CHECK_COMMENT}\\n`, "u");
 const JAVASCRIPT = /\.[cm]js$/u;
 const TEST_SUPPORT = /(?:\.test|-fixtures?)\.[cm]js$/u;
 const MERGE_GATE_FOLDERS = [
@@ -55,13 +56,13 @@ const mergeGateFiles = MERGE_GATE_FOLDERS.flatMap((folder) =>
     .map((name) => `${folder}/${name}`),
 );
 const isTypeChecked = (file) =>
-  fs.readFileSync(path.join(REPO_ROOT, file), "utf8").includes(TYPE_CHECKED);
+  STARTS_TYPE_CHECKED.test(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
 
 test("every merge-gate file is type-checked or named as not checked yet", () => {
   assert.deepEqual(
     mergeGateFiles.filter((file) => !isTypeChecked(file)),
     NOT_CHECKED_YET,
-    `A new merge-gate file starts with ${TYPE_CHECKED.trim()}, and a file that gets it leaves NOT_CHECKED_YET.`,
+    `A new merge-gate file starts with ${TYPE_CHECK_COMMENT}, and a file that gets it leaves NOT_CHECKED_YET.`,
   );
 });
 
