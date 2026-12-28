@@ -4,6 +4,7 @@ import {
   BASE_BRANCH_REVIEW_EVENTS,
   classifyReviewRunOrigin,
   filterWorkflowRunCandidates,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   needsResolveContextCheck,
   POLICY_DIGEST_MISMATCH,
@@ -155,7 +156,7 @@ async function listCandidateRuns(params) {
   return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
 }
 
-async function loadVerifiedPriorState(params) {
+async function loadVerifiedPriorState(params, baseCheck) {
   const { github } = params;
   if (
     typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function" &&
@@ -163,8 +164,6 @@ async function loadVerifiedPriorState(params) {
   ) {
     return null;
   }
-  const baseCheck = await hasCleanBaseHistory(params);
-  if (!baseCheck.ok || !baseCheck.headRef) return null;
   const candidates = await listCandidateRuns({ ...params, headRef: baseCheck.headRef });
   for (const run of candidates) {
     const baseRun = run.event === BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN;
@@ -186,25 +185,35 @@ function isPermissionDeniedError(err) {
 }
 
 async function tryLoadPriorState(params) {
+  let releasable = false;
+  let state = null;
   try {
-    return await loadVerifiedPriorState(params);
+    const baseCheck = await hasCleanBaseHistory(params);
+    if (baseCheck.ok) {
+      // Why: a later run reuses this review only if the pull request left the review workflow alone.
+      const run = { event: params.eventName, head_sha: params.headSha };
+      releasable =
+        isBaseBranchReviewEvent(run.event) || hasReviewWorkflowOfBase({ ...params, run });
+      state = await loadVerifiedPriorState(params, baseCheck);
+    }
   } catch (err) {
     if (isPermissionDeniedError(err)) {
+      releasable = false;
       params.core.warning?.(
         `Incremental PR review requires actions: read and checks: read on github.token (HTTP 403: ${err.message}); falling back fail-closed to full review. Ensure the caller workflow and review-pull-request.yml grant actions: read and checks: read before enabling incremental review.`,
       );
-      return null;
+    } else {
+      params.core.info?.(
+        `Could not load prior review state; falling back to full review: ${err.message}`,
+      );
     }
-    params.core.info?.(
-      `Could not load prior review state; falling back to full review: ${err.message}`,
-    );
-    return null;
   }
+  return { state, releasable };
 }
 
 export async function loadStateOfAncestorReview(params) {
   const { github, context, core, env, inputs, cwd, gitEnv } = params;
-  const state = await tryLoadPriorState({
+  const { state, releasable } = await tryLoadPriorState({
     ...inputs,
     github,
     repo: context.repo,
@@ -220,8 +229,8 @@ export async function loadStateOfAncestorReview(params) {
     state.head_sha === inputs.headSha ||
     ensureCommitAndCheckAncestor(cwd, gitEnv, state.head_sha, inputs.headSha)
   ) {
-    return state;
+    return { state, releasable };
   }
   core.info?.("The earlier reviewed commit is not an ancestor of this head; running a full review");
-  return null;
+  return { state: null, releasable };
 }

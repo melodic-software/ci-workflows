@@ -10,10 +10,11 @@ unset LOCK_CHANGES_TOKEN
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDARDS_SHA=""
 actions="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+guard="$actions/check-managed-files"
 # shellcheck source=../download-standards/lib.sh
 source "$actions/download-standards/lib.sh"
 # shellcheck source=lib.sh
-source "$actions/check-managed-files/lib.sh"
+source "$guard/lib.sh"
 
 fail() {
   local -a lines=(
@@ -61,14 +62,38 @@ cleanup() {
 trap cleanup EXIT
 
 problems=()
+readonly shared_manifest=shared-files.json shared_starter=shared-files.mjs
+readonly lock_path=.github/workflows/actions.lock
+
+check_shared_files() {
+  local root="$scratch/shared" base_list="$scratch/base" file mode head_mode problem
+  local -a modes=(ls-tree '--format=%(objectmode)')
+  mkdir "$root"
+  for file in "$shared_manifest" "$shared_starter"; do
+    if ! mode="$(git "${modes[@]}" "$base" -- "$file")" ||
+      ! head_mode="$(git "${modes[@]}" "$HEAD_REF" -- "$file")"; then
+      fail "could not read the mode of $file at the merge base and the head"
+    fi
+    if [[ ! "$mode" =~ ^100(644|755)$ || "$mode" != "$head_mode" ]]; then
+      problems+=("$file: must remain a regular file with the same mode")
+      return
+    fi
+    git cat-file blob "$HEAD_REF:$file" >"$root/$file" || fail "could not read $file at the head"
+  done
+  git cat-file blob "$base:$shared_manifest" >"$base_list" ||
+    fail "could not read $shared_manifest at the merge base"
+  if ! problem="$(node "$guard/verify-shared-files.cjs" \
+    "$base_list" "$root" "$shared_manifest" "$modified_starter" 2>&1 >/dev/null)"; then
+    problems+=("$shared_manifest: ${problem:-could not verify recorded commits and starter}")
+  fi
+}
 
 check_lock_only_advances() {
-  local base changes change history="$scratch/ci-workflows.git"
+  local changes change history="$scratch/ci-workflows.git"
   local policy=components/dependabot-policy/policy.json
   git -C "$STANDARDS_ROOT" show "main:$policy" >"$scratch/policy.json" ||
     fail "could not read $policy of standards main"
-  if ! base="$(git merge-base "$BASE_REF" "$HEAD_REF")" ||
-    ! git show "$base:$1" >"$scratch/lock.base" ||
+  if ! git show "$base:$1" >"$scratch/lock.base" ||
     ! git show "$HEAD_REF:$1" >"$scratch/lock.head"; then
     fail "could not read $1 at the merge base and the head"
   fi
@@ -111,6 +136,8 @@ git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" 
   fail "could not diff $BASE_REF...$HEAD_REF"
 mapfile -d '' -t diff_fields <"$scratch/diff"
 lock_modified=false
+shared_modified=false
+modified_starter=""
 added_managed_workflows=()
 changed_managed_workflows=()
 deleted_retired_paths=()
@@ -119,21 +146,30 @@ while ((i < ${#diff_fields[@]})); do
   status="${diff_fields[i]}"
   path="${diff_fields[i + 1]}"
   ((i += 2))
+  case "${path##*/}" in
+    "$shared_manifest" | "$shared_starter")
+      if [[ "$status" != M || "$path" == */* ]]; then
+        problems+=("$path: sync can only modify existing root files of this name")
+      else
+        shared_modified=true
+        if [[ "$path" == "$shared_starter" ]]; then modified_starter="$path"; fi
+      fi
+      continue
+      ;;
+    *) ;;
+  esac
   case "$status" in
-    M)
-      if [[ "$path" == .github/workflows/actions.lock ]]; then
+    M | A)
+      if [[ "$status" == M && "$path" == "$lock_path" ]]; then
         lock_modified=true
       elif [[ -z "${managed_set[$path]+x}" ]]; then
         problems+=("$path: not a managed destination for $REPOSITORY")
       elif [[ "$path" =~ ^\.github/workflows/[^/]+\.ya?ml$ ]]; then
-        changed_managed_workflows+=("$path")
-      fi
-      ;;
-    A)
-      if [[ -z "${managed_set[$path]+x}" ]]; then
-        problems+=("$path: not a managed destination for $REPOSITORY")
-      elif [[ "$path" =~ ^\.github/workflows/[^/]+\.ya?ml$ ]]; then
-        added_managed_workflows+=("$path")
+        if [[ "$status" == A ]]; then
+          added_managed_workflows+=("$path")
+        else
+          changed_managed_workflows+=("$path")
+        fi
       fi
       ;;
     D)
@@ -146,8 +182,14 @@ while ((i < ${#diff_fields[@]})); do
     *) problems+=("$path: change type $status; sync only adds or modifies files") ;;
   esac
 done
+if [[ "$shared_modified" == true || "$lock_modified" == true ]]; then
+  base="$(git merge-base "$BASE_REF" "$HEAD_REF")" || fail "could not resolve the merge base"
+fi
+if [[ "$shared_modified" == true ]]; then
+  check_shared_files
+fi
 if [[ "$lock_modified" == true ]]; then
-  check_lock_only_advances .github/workflows/actions.lock
+  check_lock_only_advances "$lock_path"
 fi
 
 GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" ||

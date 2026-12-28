@@ -70,9 +70,9 @@ function fitsReleaseArtifact(state: ReviewStatePayload, released: string) {
 export function publishReviewState(
   payload: Payload,
   reduced: ReducedPipelineVerdicts,
-  headSha: string,
   state: ReviewStatePayload | undefined,
   prior: ReviewStatePayload | null | undefined,
+  plan: StagedIncrementalPlan | null,
 ) {
   const outFile = readTrimmedString(payload.reviewStateOutFile);
   const { pipelineOutcome, specStatus, specProvenance, specBlocking } = reduced;
@@ -87,6 +87,7 @@ export function publishReviewState(
   } else if (
     state &&
     pipelineOutcome === "hold" &&
+    plan?.releasable === true &&
     !reduced.releaseBlocked &&
     fullReview(payload)
   ) {
@@ -106,7 +107,7 @@ export function publishReviewState(
       proof.review = review;
     }
   }
-  renderVerdictCommentIfRequested(payload, reduced, headSha, proof);
+  renderVerdictCommentIfRequested(payload, reduced, String(payload.headSha ?? ""), proof);
   if (state && outFile) {
     const comment = readTrimmedString(payload.commentOutFile);
     if (proof.review && comment) {

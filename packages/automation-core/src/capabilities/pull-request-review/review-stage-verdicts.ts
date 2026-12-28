@@ -35,7 +35,7 @@ export function countLaneFindings(
     : findings.length;
 }
 
-export function canReleaseEscalation(params: ReducePrPipelineVerdictsParams): boolean {
+function canReleaseEscalation(params: ReducePrPipelineVerdictsParams): boolean {
   return (
     isReleasedByOwner(params) && !isDependabotCarryForwardDisallowed(params.dependabotTier ?? "")
   );

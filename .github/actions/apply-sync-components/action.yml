@@ -1,7 +1,7 @@
 name: Apply Sync Components
 description: >-
-  Write the managed components of standards into the target checkout and
-  decide whether its ci-workflows lock advances.
+  Write managed components into the target checkout, update recorded shared
+  file commits when supported and decide whether its ci-workflows lock advances.
 
 inputs:
   manifest:
