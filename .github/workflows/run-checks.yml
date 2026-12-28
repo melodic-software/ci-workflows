@@ -90,6 +90,12 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+      - name: Detect relevant checks
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+          defaults: run-checks
       - parallel:
           - name: Resolve check options
             id: opts
@@ -98,12 +104,6 @@ jobs:
               options-json: ${{ inputs.options-json }}
               run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
               execution-mode: ${{ inputs.execution-mode == 'auto' && 'split' || inputs.execution-mode }}
-          - name: Detect relevant checks
-            id: detect
-            uses: $/.github/actions/detect-changes
-            with:
-              filters: ${{ inputs.filters }}
-              defaults: run-checks
           - name: Restore shared check tool cache
             id: tool_cache
             uses: $/.github/actions/setup-check-tool-cache

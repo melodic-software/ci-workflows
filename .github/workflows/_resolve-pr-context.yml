@@ -360,27 +360,26 @@ jobs:
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           script: pr-review:fetch-metadata
-      - parallel:
-          - name: Triage bot review threads inline
-            id: triage-inline
-            if: ${{ steps.trigger.outputs.proceed != 'false' }}
-            uses: $/.github/actions/run-automation-core
-            with:
-              command: triage-bot-threads
-              payload-file: ${{ runner.temp }}/pr-threads-input.json
-              write-summary: 'false'
-          - name: Compute local git diff raw and numstat metadata
-            id: git-diff
-            if: ${{ steps.trigger.outputs.proceed != 'false' }}
-            uses: $/.github/actions/run-automation-script
-            env:
-              GH_TOKEN: ${{ github.token }}
-              DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-              HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
-              CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
-            with:
-              runner: bash
-              script: automation-pr-diff-stage.sh
+      - name: Compute local git diff raw and numstat metadata
+        id: git-diff
+        if: ${{ steps.trigger.outputs.proceed != 'false' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+          CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
+        with:
+          runner: bash
+          script: automation-pr-diff-stage.sh
+      - name: Triage bot review threads inline
+        id: triage-inline
+        if: ${{ steps.trigger.outputs.proceed != 'false' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: triage-bot-threads
+          payload-file: ${{ runner.temp }}/pr-threads-input.json
+          write-summary: 'false'
       - name: Select diff paths needing patch content
         id: select-paths
         if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}

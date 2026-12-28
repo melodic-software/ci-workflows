@@ -134,9 +134,8 @@ const REPO_CODE_PARALLEL_CHECKS = [
   "pyright",
   "shfmt",
   "psscriptanalyzer",
-  "dotnet_format",
 ];
-const REPO_CODE_CHECKS = [...REPO_CODE_PARALLEL_CHECKS, "static_analysis"];
+const REPO_CODE_CHECKS = ["dotnet_format", ...REPO_CODE_PARALLEL_CHECKS, "static_analysis"];
 const job = (name) => {
   if (name === "run-repo-code-checks") {
     assert.ok(repoCodeChecksWorkflow.jobs[name], `_run-repo-code-checks.yml has no ${name} job`);
@@ -261,9 +260,11 @@ test("checks that run repository code have their own split job", () => {
       "$/.github/actions/check-checkout-target",
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
+      "detect",
       "parallel",
       "parallel",
       "shared_files",
+      "dotnet_format",
       "parallel",
       "static_analysis",
       "stage-outcome",
@@ -365,10 +366,8 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   const { steps } = repoCodeJob;
   assert.equal(repoCodeJob["cache-mode"], "read");
   assert.deepEqual(disallowedActions(steps), []);
-  const parallelIndex = steps.findIndex((step) =>
-    step.parallel?.some((sub) => sub["continue-on-error"]),
-  );
-  assert.ok(parallelIndex >= 0, "read-only repo-code checks run in parallel");
+  const firstCheckIndex = steps.findIndex((step) => step.id === REPO_CODE_CHECKS[0]);
+  assert.ok(firstCheckIndex >= 0, "the first repo-code check runs separately");
   const lycheeSteps = flatten(steps).filter(
     (step) => step.uses === "$/.github/actions/lychee-offline",
   );
@@ -396,7 +395,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     ["cache-mode", "name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
     "the job has only a name, runner, cache-mode, timeout, permissions, outputs and steps",
   );
-  const setupSteps = flatten(steps.slice(0, parallelIndex));
+  const setupSteps = flatten(steps.slice(0, firstCheckIndex));
   for (const step of setupSteps) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
   }
@@ -406,8 +405,8 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "$/.github/actions/check-checkout-target",
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
-      "$/.github/actions/resolve-run-checks-options",
       "$/.github/actions/detect-changes",
+      "$/.github/actions/resolve-run-checks-options",
       "$/.github/actions/setup-check-tool-cache",
       "$/.github/actions/resolve-checks-trace",
       "$/.github/actions/download-standards",
@@ -590,19 +589,17 @@ test("run-checks compares with the base branch after the read-only checks, then 
     ],
     ["exec_bit", "machine_specific_paths", "eol_renormalize", "comment_hygiene"],
     ...CORE_CHECK_ORDER.slice(1),
+    "dotnet_format",
     REPO_CODE_PARALLEL_CHECKS,
     "static_analysis",
   ]);
   for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const setupWaves = job(name)
-      .steps.slice(3, 5)
-      .map((step) => step.parallel?.map(({ id }) => id));
+      .steps.slice(3, 6)
+      .map((step) => step.id ?? step.parallel.map(({ id }) => id));
     assert.deepEqual(
       setupWaves,
-      [
-        ["opts", "detect", "tool_cache"],
-        ["trace", "standards"],
-      ],
+      ["detect", ["opts", "tool_cache"], ["trace", "standards"]],
       `${name} setup waves`,
     );
   }
