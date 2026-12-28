@@ -40,6 +40,7 @@ const CHECKS = [
   "policy-literals",
   "glossary-policy",
   "language-coverage",
+  "shared-files",
   "biome",
   "ruff",
   "knip",
@@ -131,8 +132,11 @@ function readPushedWork(env) {
   return isPushed ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
 }
 
-function describeVerification({ test_command, proof_command }, legLabel) {
-  const command = test_command || proof_command;
+function describeVerification(work, legLabel) {
+  const commands = Array.isArray(work?.verification_commands)
+    ? work.verification_commands.filter((cmd) => typeof cmd === "string" && cmd.trim() !== "")
+    : [];
+  const command = commands[0];
   return command
     ? `Ran \`${command}\` inside the isolated ${legLabel} leg.`
     : `Verified inside the isolated ${legLabel} leg prior to patch export.`;
@@ -150,10 +154,7 @@ function stageWorkPush(env) {
         ...(requiredSections.length > 0 ? { requiredSections } : {}),
         summary: String(work.summary || ""),
         issueNumber: (env.SELECTED_ISSUE || "").trim(),
-        verificationNote: describeVerification(
-          work.tdd_proof || {},
-          env.LEG_LABEL || "work implementation",
-        ),
+        verificationNote: describeVerification(work, env.LEG_LABEL || "work implementation"),
         outputFile: env.NORMALIZED_BODY_FILE,
       }),
       "utf8",

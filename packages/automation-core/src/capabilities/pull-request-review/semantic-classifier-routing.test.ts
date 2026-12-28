@@ -16,6 +16,7 @@ const PASS_VERDICT = {
     leg: "primary",
     data: {
       head_sha: HEAD_SHA,
+      partition_id: "partition-01",
       coverage_mode: "full",
       files_reviewed: ["src/a.ts"],
       verdict: "pass",

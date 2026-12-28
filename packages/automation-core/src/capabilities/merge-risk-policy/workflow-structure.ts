@@ -5,6 +5,7 @@ type YamlMapping = Readonly<Record<string, unknown>>;
 interface FlatStep {
   readonly entry: YamlMapping;
   readonly step: YamlMapping;
+  readonly group: YamlMapping;
 }
 
 interface KeyedStep {
@@ -18,7 +19,7 @@ interface Leaf {
 }
 
 const PARALLEL_KEY = "parallel";
-const STEPS_KEY = "steps";
+const STEP_LIST_PATH_RE = /^\/(?:jobs\/[^/]+|runs)\/steps$/u;
 
 const isCollection = (value: unknown): boolean => value !== null && typeof value === "object";
 
@@ -31,33 +32,37 @@ export function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function flattenSteps(steps: unknown): readonly FlatStep[] {
+function flattenSteps(steps: unknown, group: YamlMapping = {}): readonly FlatStep[] {
   return asList(steps).flatMap((item) => {
     const entry = asMapping(item);
     const { [PARALLEL_KEY]: grouped, ...step } = entry;
-    const own = grouped === undefined || Object.keys(step).length > 0 ? [{ entry, step }] : [];
-    return [...own, ...flattenSteps(grouped)];
+    const own =
+      grouped === undefined || Object.keys(step).length > 0 ? [{ entry, step, group }] : [];
+    return [...own, ...flattenSteps(grouped, step)];
   });
 }
 
 function identifyStep(entry: YamlMapping): string {
+  if (entry[PARALLEL_KEY] !== undefined) {
+    const fields = Object.entries(entry).sort(([left], [right]) => left.localeCompare(right));
+    return JSON.stringify(fields);
+  }
   const action = String(entry.uses ?? "").split("@")[0];
-  const members = asList(entry[PARALLEL_KEY]).map((member) => identifyStep(asMapping(member)));
-  return JSON.stringify([entry.id, entry.name, action, entry.run, members]);
+  return JSON.stringify([entry.id, entry.name, action, entry.run]);
 }
 
 function keySteps(steps: unknown): readonly KeyedStep[] {
   const flattened = flattenSteps(steps);
   const identities = flattened.map(({ entry }) => identifyStep(entry));
-  return flattened.map(({ entry, step }, index) => {
+  return flattened.map(({ entry, step, group }, index) => {
     const identity = identities[index] ?? "";
     const isUnique = identities.indexOf(identity) === identities.lastIndexOf(identity);
-    return { key: isUnique ? identity : JSON.stringify(entry), step };
+    return { key: isUnique ? identity : JSON.stringify([group, entry]), step };
   });
 }
 
-function collectNested(path: string, key: string, value: unknown, leaves: Leaf[]): void {
-  if (key === STEPS_KEY) {
+function collectNested(path: string, value: unknown, leaves: Leaf[]): void {
+  if (STEP_LIST_PATH_RE.test(path)) {
     for (const { key: stepKey, step } of keySteps(value)) {
       collectLeaves(`${path}/${stepKey}`, step, leaves);
     }
@@ -73,7 +78,7 @@ function collectLeaves(path: string, node: unknown, leaves: Leaf[]): void {
   for (const [key, prefix, value] of entries) {
     const child = `${path}/${key}`;
     leaves.push({ path: child, text: `${prefix}${isCollection(value) ? "" : (value ?? "")}` });
-    collectNested(child, key, value, leaves);
+    collectNested(child, value, leaves);
   }
 }
 

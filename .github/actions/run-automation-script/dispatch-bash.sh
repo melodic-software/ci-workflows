@@ -6,6 +6,7 @@ here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$AUTOMATION_SCRIPT" in
   agent-stage-apply-prior-patch.sh | \
+    agent-stage-exclude-context.sh | \
     agent-stage-export-patch.sh | \
     agent-stage-normalize-outputs.sh | \
     agent-stage-remove-unignored-setup-outputs.sh | \
@@ -22,7 +23,6 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:unblock-stage-context | \
     stage-workflow-payload:diff-select-paths | \
     stage-workflow-payload:pr-partition-payload | \
-    stage-workflow-payload:pr-overlap-payload | \
     stage-workflow-payload:owner-threat-model | \
     stage-workflow-payload:review-prompts | \
     stage-workflow-payload:dependabot-tier-payload | \

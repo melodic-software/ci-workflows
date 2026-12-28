@@ -300,11 +300,12 @@ async function refusalOf(
     ["code-review", legs.filter((one) => !missing.includes(one.partitionId))],
     ["security-review", fresh ? partitions : []],
   ]) {
-    for (const { id, requiredFilesReviewed } of parts) {
+    for (const { id, partitionId, requiredFilesReviewed } of parts) {
       fs.writeFileSync(
         path.join(results, `automation-structured-output-${stage}-p${id}-primary-1.json`),
         JSON.stringify({
           head_sha: head,
+          partition_id: partitionId,
           coverage_mode: coverage,
           files_reviewed: requiredFilesReviewed,
           verdict: "pass",

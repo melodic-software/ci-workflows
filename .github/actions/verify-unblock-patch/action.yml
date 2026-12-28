@@ -32,6 +32,9 @@ outputs:
   rejected-reason:
     description: Non-empty sanitized failure reason when verification rejects the patch.
     value: ${{ steps.verify.outputs.rejected-reason }}
+  harness-problems-json:
+    description: Compact JSON array of silent-degradation problem strings when all verification checks were skipped, or empty.
+    value: ${{ steps.verify.outputs.harness-problems-json }}
 
 runs:
   using: composite

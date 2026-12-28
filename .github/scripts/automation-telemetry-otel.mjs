@@ -1,3 +1,8 @@
+import {
+  addUsage,
+  emptyUsage,
+  extractUsageFromOtelArchive,
+} from "./automation-telemetry-usage.mjs";
 import { withBoundedRetry } from "./automation-work-queue.mjs";
 import { extractZipJsonlEntries, MAX_ARTIFACT_ZIP_BYTES } from "./automation-zip-jsonl.mjs";
 
@@ -12,146 +17,6 @@ const NON_LLM_OTEL_ARTIFACT_PREFIXES = ["automation-otel-review-", "automation-o
 
 export const AI_WORKFLOW_STAGE_PATTERN =
   /(?:review|unblock|implement|triage|explore|research|simplify|tidy|architecture|mutation|ad-hoc|eval|agent)/iu;
-
-const COST_ATTR_KEYS = new Set(["automation.cost_usd", "gen_ai.usage.cost_usd"]);
-const CACHE_READ_ATTR_KEYS = new Set([
-  "gen_ai.usage.cache_read_input_tokens",
-  "gen_ai.usage.cache_read.input_tokens",
-]);
-
-function readNonNegNumber(value) {
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
-  }
-  return 0;
-}
-
-function readNonNegInt(value) {
-  return Math.trunc(readNonNegNumber(value));
-}
-
-function parseJsonlObjects(text) {
-  const records = [];
-  for (const line of text.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        records.push(parsed);
-      }
-    } catch {}
-  }
-  return records;
-}
-
-function emptyUsage() {
-  return { costUsd: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
-}
-
-function addUsage(target, delta) {
-  target.costUsd += readNonNegNumber(delta.costUsd);
-  target.inputTokens += readNonNegInt(delta.inputTokens);
-  target.outputTokens += readNonNegInt(delta.outputTokens);
-  target.cacheReadTokens += readNonNegInt(delta.cacheReadTokens);
-}
-
-function readOtlpAttrValue(raw) {
-  if (!raw || typeof raw !== "object") return 0;
-  if (raw.doubleValue !== undefined) return readNonNegNumber(raw.doubleValue);
-  if (raw.intValue !== undefined) return readNonNegNumber(raw.intValue);
-  return 0;
-}
-
-function applySpanAttribute(usage, attr) {
-  const key = attr?.key;
-  const val = readOtlpAttrValue(attr?.value);
-  if (COST_ATTR_KEYS.has(key)) {
-    usage.costUsd += val;
-  } else if (key === "gen_ai.usage.input_tokens") {
-    usage.inputTokens += Math.trunc(val);
-  } else if (key === "gen_ai.usage.output_tokens") {
-    usage.outputTokens += Math.trunc(val);
-  } else if (CACHE_READ_ATTR_KEYS.has(key)) {
-    usage.cacheReadTokens += Math.trunc(val);
-  }
-}
-
-function listSpansFromRecord(record) {
-  const resourceSpans = Array.isArray(record.resourceSpans) ? record.resourceSpans : [];
-  return resourceSpans.flatMap((rs) =>
-    (Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : []).flatMap((ss) =>
-      Array.isArray(ss?.spans) ? ss.spans : [],
-    ),
-  );
-}
-
-function extractSpanUsage(record) {
-  const usage = emptyUsage();
-  let found = false;
-  for (const span of listSpansFromRecord(record)) {
-    const attrs = Array.isArray(span?.attributes) ? span.attributes : [];
-    if (attrs.length === 0) continue;
-    found = true;
-    for (const attr of attrs) {
-      applySpanAttribute(usage, attr);
-    }
-  }
-  return found ? usage : null;
-}
-
-function extractLifecycleUsage(records) {
-  const totals = emptyUsage();
-  const seenEventIds = new Set();
-  let found = false;
-  for (const rec of records) {
-    if (
-      rec.schemaVersion !== 1 ||
-      !rec.dispatchMetadata ||
-      typeof rec.dispatchMetadata !== "object"
-    ) {
-      continue;
-    }
-    const eventId = typeof rec.eventId === "string" ? rec.eventId : "";
-    if (eventId && seenEventIds.has(eventId)) continue;
-    if (eventId) seenEventIds.add(eventId);
-    found = true;
-    const meta = rec.dispatchMetadata;
-    const usage = meta.usage && typeof meta.usage === "object" ? meta.usage : {};
-    addUsage(totals, {
-      costUsd: meta.costUsd,
-      inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      cacheReadTokens: usage.cacheReadTokens,
-    });
-  }
-  return found ? totals : null;
-}
-
-function extractUsageFromOtelArchive(raw) {
-  const entries = extractZipJsonlEntries(raw);
-  if (entries.length === 0) return null;
-  const lifecycleEntries = entries.filter((e) =>
-    /(?:^|\/)lifecycle-event\.v1\.jsonl$/u.test(e.name),
-  );
-  const preferredEntries = lifecycleEntries.length > 0 ? lifecycleEntries : entries;
-  const preferredRecords = preferredEntries.flatMap((e) => parseJsonlObjects(e.text));
-  const lifecycleUsage = extractLifecycleUsage(preferredRecords);
-  if (lifecycleUsage !== null) return lifecycleUsage;
-
-  const spanTotals = emptyUsage();
-  let parsedAnySpan = false;
-  for (const rec of preferredRecords) {
-    const spanUsage = extractSpanUsage(rec);
-    if (spanUsage !== null) {
-      parsedAnySpan = true;
-      addUsage(spanTotals, spanUsage);
-    }
-  }
-  return parsedAnySpan ? spanTotals : null;
-}
 
 function isSameRepoArtifact(artifact) {
   const runMeta = artifact?.workflow_run;

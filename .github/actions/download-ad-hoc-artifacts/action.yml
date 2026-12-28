@@ -1,9 +1,13 @@
 name: Download Ad Hoc Artifacts
 description: >-
-  Download the structured output and exported patch artifacts produced by
-  `run-ad-hoc-agent` into standard `$RUNNER_TEMP` staging directories.
+  Optionally check out the target revision, then download the structured output
+  and patch from `run-ad-hoc-agent` into the `$RUNNER_TEMP` staging directories.
 
 inputs:
+  checkout-ref:
+    description: Target revision to check out before downloading artifacts, or empty to skip checkout.
+    required: false
+    default: ""
   structured-output-artifact:
     description: Structured output artifact name, or empty to skip.
     required: false
@@ -20,6 +24,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check out target revision
+      if: ${{ inputs.checkout-ref != '' }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ inputs.checkout-ref }}
+        persist-credentials: false
+
     - name: Download structured output artifact
       if: ${{ inputs.structured-output-artifact != '' }}
       continue-on-error: true

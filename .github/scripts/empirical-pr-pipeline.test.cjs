@@ -394,6 +394,10 @@ function makeCommits(prefix, messages) {
 const workflowRun = (id, headSha, conclusion, runAttempt = 1) => ({
   id,
   name: "PR Require Checks",
+  workflow_id: 77,
+  event: "push",
+  head_branch: "main",
+  created_at: new Date(id).toISOString(),
   head_sha: headSha,
   conclusion,
   run_attempt: runAttempt,
@@ -412,9 +416,19 @@ async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tes
         mapPage(await list(params), () => {}),
       rest: {
         actions: {
-          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: workflowRuns } }),
+          getWorkflowRunAttempt: async ({ run_id, attempt_number }) => ({
+            data: { ...workflowRuns.find((run) => run.id === run_id), run_attempt: attempt_number },
+          }),
+          listWorkflowRuns: async ({ workflow_id, event, status, per_page }) => {
+            const runs = workflowRuns.filter(
+              (run) =>
+                run.workflow_id === workflow_id &&
+                run.event === event &&
+                (!status || run.conclusion === status),
+            );
+            return { data: { workflow_runs: runs.slice(0, per_page), total_count: runs.length } };
+          },
           listJobsForWorkflowRunAttempt: listJobs,
-          listJobsForWorkflowRun: listJobs,
         },
         pulls: { list: async () => ({ data: [] }) },
         issues: {
@@ -434,6 +448,8 @@ async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tes
       BASE_BRANCH: "main",
       WORKFLOW_NAME: "PR Require Checks",
       RUN_ID: String(workflowRuns[0].id),
+      RUN_ATTEMPT: String(workflowRuns[0].run_attempt),
+      WORKFLOW_ID: String(workflowRuns[0].workflow_id),
       HEAD_SHA: workflowRuns[0].head_sha,
       BROKER_URL: "https://broker.example.invalid",
       BROKER_AUDIENCE: "lanes",

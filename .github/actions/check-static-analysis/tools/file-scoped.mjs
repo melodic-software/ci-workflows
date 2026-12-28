@@ -93,6 +93,7 @@ function enforceOnScope(params) {
       maxFindings,
       mode,
       heldToBase,
+      reportOnly: params.reportOnly,
       ...(heldToBase && findings.some(heldToBase) ? compareChangedFiles(params) : {}),
     }),
     scanScope,
@@ -220,5 +221,6 @@ function evaluateFiles(params) {
     maxFindings,
     mode,
     heldToBase,
+    reportOnly: params.reportOnly,
   });
 }

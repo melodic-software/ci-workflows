@@ -206,7 +206,7 @@ test("the production adapter accepts the judge's stage, prompt and schema", asyn
   assert.equal(verdict.usage.outputTokens, 4);
   const { args, stdin } = seen();
   const readFlag = (flag) => args[args.indexOf(flag) + 1];
-  assert.equal(readFlag("--tools"), "Read");
+  assert.equal(readFlag("--tools"), "");
   assert.match(readFlag("--json-schema"), /sameDefect/u);
   assert.match(stdin, /# Defect Match Judge[\s\S]*"message": "found it"/u);
 });

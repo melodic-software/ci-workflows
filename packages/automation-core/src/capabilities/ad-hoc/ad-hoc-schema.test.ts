@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Ajv } from "ajv";
+
+import schema from "./ad-hoc.schema.json" with { type: "json" };
+
+const TITLE = "fix(parser)!: reject duplicate keys";
+const OUTPUT = {
+  capability: "custom",
+  mode: "draft-pr",
+  status: "changes-proposed",
+  summary: "Reject duplicate keys.",
+  findings: [],
+  files_changed: ["parser.ts"],
+  verification_command: "npm test",
+  verification_passed: true,
+  harness_problems: [],
+};
+
+test("the schema allows results without a title and with one that is too long to use", () => {
+  const validate = new Ajv().compile(schema);
+  assert.ok(validate(OUTPUT));
+  for (const pr_title of [TITLE, TITLE.repeat(10)]) {
+    assert.ok(validate({ ...OUTPUT, pr_title }), JSON.stringify(validate.errors));
+  }
+});

@@ -8,7 +8,7 @@ const { pathToFileURL } = require("node:url");
 const vm = require("node:vm");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
@@ -661,6 +661,7 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
       JSON.stringify({
         status: "fixed",
         summary: "Fixed the test",
+        verification_passed: pushOutputs.PATCH_NAME === "" ? null : true,
         resolved_threads: requested,
       }),
     );

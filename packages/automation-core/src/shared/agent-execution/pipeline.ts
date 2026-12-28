@@ -91,6 +91,7 @@ export interface RunAgentPipelineInput {
   readonly isolationProbes?: IsolationProbeOverrides | undefined;
   readonly gitExecutor?: ExecutionContext["gitExecutor"];
   readonly preserveIsolatedHome?: boolean | undefined;
+  readonly enableProblemReportingMcp?: boolean | undefined;
   readonly middlewares?: readonly ExecutionMiddleware[] | undefined;
 }
 
@@ -347,6 +348,8 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
         allowInsecureLocalHttp: input.allowInsecureLocalHttp,
         timeoutMs: effectiveTimeoutMs,
         startedAtMs: Date.now(),
+        runId: input.runId,
+        enableProblemReportingMcp: input.enableProblemReportingMcp,
       });
 
       const transport = resolvePipelineTransport(input, defaults);

@@ -133,6 +133,7 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
     path.join(artifactsDir, outputArtifact, outputArtifact),
     JSON.stringify({
       head_sha: headSha,
+      partition_id: "01",
       coverage_mode: "full",
       files_reviewed: ["src/a.ts"],
       verdict: "pass",

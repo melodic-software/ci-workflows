@@ -176,3 +176,183 @@ test("a ready work result reuses the branch's open pull request", async () => {
   assert.equal(prNumber, "5");
   assert.equal(issueAction, "pr-opened");
 });
+
+test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuation instead of escalating to needs-spec", async () => {
+  const { publishWork } = await loadPublish();
+  const posted = [];
+  const attempt1 = await publishWork({
+    github: issueClient({ options: ["needs-spec"], comments: [], posted }),
+    context,
+    core,
+    env: {
+      SELECTED_ISSUE: "7",
+      RESOLVE_FAILURE_CLASS: "max-turns",
+      PATCH_KIND: "checkpoint",
+      PUSHED: "true",
+      BRANCH: "automation/issue-7",
+    },
+  });
+  assert.equal(attempt1.status, "failed");
+  assert.equal(attempt1.issueAction, "recorded-checkpoint-continuation");
+  assert.match(posted[0], /maxTurns Reached With WIP Checkpoint/u);
+
+  const attempt2 = await publishWork({
+    github: issueClient({
+      options: ["needs-spec"],
+      comments: [
+        {
+          body: "<!-- automation-work-failure class=max-turns attempt=1 -->",
+          user: { login: "github-actions[bot]", type: "Bot" },
+        },
+      ],
+      posted,
+    }),
+    context,
+    core,
+    env: {
+      SELECTED_ISSUE: "7",
+      RESOLVE_FAILURE_CLASS: "max-turns",
+      PATCH_KIND: "checkpoint",
+      PUSHED: "true",
+      BRANCH: "automation/issue-7",
+    },
+  });
+  assert.equal(attempt2.status, "needs-spec");
+  assert.equal(attempt2.issueAction, "escalated-needs-spec");
+
+  const repoRoot = path.resolve(__dirname, "../..");
+  const { parseLatestFailureMarker, getCandidateSkipReason } = await import(
+    path.join(repoRoot, ".github/scripts/automation-work-markers.mjs")
+  );
+  const { evaluateWorkEligibility } = await import(
+    path.join(
+      repoRoot,
+      "packages/automation-core/src/capabilities/work-admission/work-eligibility.ts",
+    )
+  );
+  const postedComment = posted.find((body) => body.includes("automation-work-failure"));
+  assert.ok(postedComment, "expected continuation failure marker comment");
+  const parsedMarker = parseLatestFailureMarker([
+    { body: postedComment, user: { login: "github-actions[bot]", type: "Bot" } },
+  ]);
+  assert.equal(parsedMarker?.failureClass, "max-turns");
+  assert.equal(parsedMarker?.attempt, 1);
+  assert.ok(parsedMarker?.nextAfter);
+
+  const nextAfterMs = Date.parse(parsedMarker.nextAfter);
+  assert.match(
+    getCandidateSkipReason({
+      size: "small",
+      latestFailure: parsedMarker,
+      nowMs: nextAfterMs - 1000,
+    }),
+    /in failure cooldown/u,
+  );
+  assert.equal(
+    getCandidateSkipReason({
+      size: "small",
+      latestFailure: parsedMarker,
+      nowMs: nextAfterMs + 1000,
+    }),
+    "",
+  );
+  const admitted = evaluateWorkEligibility(
+    {
+      workItemId: "7",
+      state: "open",
+      workStatus: "agent-ready",
+      size: "small",
+      latestFailure: parsedMarker,
+    },
+    {
+      policy: { enabled: true, maxFailureAttempts: 3 },
+      nowMs: nextAfterMs + 1000,
+    },
+  );
+  assert.equal(admitted.eligible, true, admitted.reason);
+});
+
+for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]] of [
+  [
+    "adds only the unique artifact entry",
+    { HARNESS_PROBLEMS: "2", HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2"]) },
+    3,
+    ["p1", "p2", "artifact only"],
+  ],
+  [
+    "keeps an upstream count above the 5 listed entries",
+    {
+      HARNESS_PROBLEMS: "8",
+      HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2", "p3", "p4", "p5"]),
+    },
+    8,
+    ["p1", "p2", "p3", "p4", "p5"],
+  ],
+  [
+    "counts a formatted upstream entry and its plain artifact copy once",
+    {
+      HARNESS_PROBLEMS: "1",
+      HARNESS_PROBLEMS_JSON: JSON.stringify(["[tool-error/Read] X"]),
+    },
+    1,
+    ["[tool-error/Read] X"],
+    ["X"],
+  ],
+]) {
+  test(`publishWork merges upstream and artifact harness problems: ${name}`, async () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const { publishWork } = await import(
+      path.join(repoRoot, ".github/actions/publish-work-result/publish.mjs")
+    );
+    const outputs = {};
+    const core = {
+      setOutput: (k, v) => {
+        outputs[k] = v;
+      },
+      info: () => {},
+      warning: () => {},
+    };
+    const dir = makeTemporaryDirectory("work-summary-");
+    const summaryFile = path.join(dir, "summary.json");
+    fs.writeFileSync(
+      path.join(dir, "structured-output.json"),
+      JSON.stringify({
+        status: "blocked",
+        summary: "Blocked.",
+        harness_problems: reported,
+      }),
+    );
+    await publishWork({
+      github: issueClient({ options: ["ready"], comments: [], posted: [] }),
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
+      core,
+      env: {
+        SELECTED_ISSUE: "8",
+        SUMMARY_PAYLOAD: summaryFile,
+        ARTIFACT_NAME: "structured-output.json",
+        OUTPUT_DIR: dir,
+        ...upstream,
+      },
+    });
+    assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, count);
+    assert.equal(outputs["harness-problems"], String(count));
+    assert.deepEqual(JSON.parse(outputs["harness-problems-json"]), problems);
+  });
+}
+
+for (const [name, upstream, incoming, verifier, expected] of [
+  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], false, 1],
+  ["a formatted verifier entry", ["X"], ["[tool-error/Read] X"], true, 1],
+  ["a new verifier entry", ["X"], ["Y"], true, 2],
+]) {
+  test(`mergeHarnessProblems counts ${name} against its plain copy`, async () => {
+    const { mergeHarnessProblems } = await import("./automation-harness-problems.mjs");
+    const env = {
+      HARNESS_PROBLEMS: String(upstream.length),
+      HARNESS_PROBLEMS_JSON: JSON.stringify(upstream),
+    };
+    const merged = mergeHarnessProblems(env, incoming, { verifier });
+    assert.equal(merged.count, expected);
+    assert.equal(merged.problems.length, expected);
+  });
+}

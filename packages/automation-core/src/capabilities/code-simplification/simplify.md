@@ -16,7 +16,7 @@ Run a lifecycle-agnostic, behavior-preserving simplification pass across the sco
 3. Never weaken security checks, widen workflow permissions, alter public schemas, or change external behavior.
 4. Run the repository's build/test verification checks after all edits and record exact `verification_command` and `verification_passed` values.
 5. If no worthwhile behavior-preserving simplifications exist, leave the tree clean and emit `status: "clean"`.
-6. If the task or environment is broken (missing context file, blocked command, broken tooling), list each problem in `harness_problems` and leave it omitted otherwise.
+6. If the task or environment is broken (missing context file, blocked command, broken tooling), list each problem in `harness_problems` (and append one-line notes to `.automation-context/harness-problems.jsonl` mid-run so they survive turn/timeout stops) and leave it omitted otherwise.
 7. Return valid JSON matching the supplied output schema with no surrounding prose.
 
 ## Output

@@ -130,13 +130,13 @@ export function handlePrPartitionPayload(env) {
     }),
     "utf8",
   );
+  if (env.OVERLAP_PAYLOAD) writeOverlapPayload(env, meta, tempPath(env, "RAW_FILE", "pr-raw.tsv"));
   return "";
 }
 
-export function handlePrOverlapPayload(env) {
-  const meta = readJson(env.META_FILE);
+function writeOverlapPayload(env, meta, rawFile) {
   const openData = readJsonIfPresent(env.OVERLAP_OPEN_PRS_FILE, {});
-  const changedFiles = parseRawChangedFiles(env.RAW_FILE);
+  const changedFiles = parseRawChangedFiles(rawFile);
   fs.writeFileSync(
     env.OVERLAP_PAYLOAD,
     JSON.stringify({
@@ -146,5 +146,4 @@ export function handlePrOverlapPayload(env) {
     }),
     "utf8",
   );
-  return "";
 }

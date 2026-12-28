@@ -36,11 +36,9 @@ inputs:
     default: "false"
   standards-root:
     description: >-
-      Optional path to a `melodic-software/standards` checkout. When it ships
-      `components/actions-lock/verify-actions-lock.mjs`, delegates directly to
-      that canonical engine; empty uses the bundled fallback.
-    required: false
-    default: ""
+      Path to a `melodic-software/standards` checkout. The check runs its
+      `components/actions-lock/verify-actions-lock.mjs`, and fails without it.
+    required: true
 
 runs:
   using: node24

@@ -6,10 +6,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { checkRunnerRoles, loadRunnerRolesCatalog, main } = require("./check-runner-roles.cjs");
+const { main } = require("./check-runner-roles.cjs");
+const { loadStandardsEngine, STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { listWorkflowFiles } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const { listWorkflowFiles } = loadStandardsEngine(
+  "components/actions-lock/verify-actions-lock.mjs",
+);
+const engine = loadStandardsEngine("components/runner-roles/check-runner-roles.mjs");
+const { checkRunnerRoles, loadRunnerRolesCatalog } = engine;
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const CHOSEN = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
@@ -354,6 +360,7 @@ test("empty variables fail a private repository instead of skipping it", () => {
     const env = {
       INPUT_ROOT: root,
       INPUT_VISIBILITY: visibility,
+      "INPUT_STANDARDS-ROOT": STANDARDS_ROOT,
       INPUT_VARIABLES: variables,
     };
     return { status: main(env, (line) => lines.push(line)), lines };
@@ -378,6 +385,7 @@ test("the action runs the check from its own folder", () => {
     env: {
       ...process.env,
       INPUT_ROOT: makeRepository(job("ubuntu-latest")),
+      "INPUT_STANDARDS-ROOT": STANDARDS_ROOT,
       INPUT_VISIBILITY: "public",
       INPUT_VARIABLES: "",
     },
@@ -460,7 +468,7 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   );
   assert.equal(action.inputs.visibility.default, `\${{ github.event.repository.visibility }}`);
   assert.equal(action.inputs.strict.default, "false");
-  assert.equal(action.inputs["standards-root"].default, "");
+  assert.equal(action.inputs["standards-root"].required, true);
 });
 
 test("strict mode requires exact SSOT fallbacks and works through INPUT_STRICT", () => {
@@ -479,6 +487,7 @@ test("strict mode requires exact SSOT fallbacks and works through INPUT_STRICT",
       {
         INPUT_ROOT: root,
         INPUT_VISIBILITY: "internal",
+        "INPUT_STANDARDS-ROOT": STANDARDS_ROOT,
         INPUT_VARIABLES: JSON.stringify(VARIABLES),
         INPUT_STRICT: "true",
       },
@@ -586,7 +595,7 @@ test("fails when the standards checkout has no usable runner-roles.json", () => 
       "INPUT_STANDARDS-ROOT": standardsRoot,
     };
     assert.equal(
-      main(env, (line) => lines.push(line)),
+      engine.main([], env, (line) => lines.push(line)),
       1,
     );
     assert.equal(lines.length, 1);
@@ -596,13 +605,6 @@ test("fails when the standards checkout has no usable runner-roles.json", () => 
     );
     assert.match(lines[0], reason);
   }
-});
-
-test("uses the synced standards runner-roles catalog when no standards checkout is given", () => {
-  assert.equal(
-    loadRunnerRolesCatalog().source,
-    path.join(__dirname, "standards-engines", "runner-roles", "runner-roles.json"),
-  );
 });
 
 test("no shared workflow has a runner input", () => {

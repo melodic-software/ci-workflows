@@ -23,6 +23,10 @@ on:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
         default: 'primary=true;metered=false;partitions=1;provider=claude'
+      install-packages:
+        description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
+        type: boolean
+        default: false
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -74,11 +78,17 @@ on:
         description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
         value: >-
           ${{ format('primary,{0},{1},{2},{3};fallback,{4},{5},{6},',
-            jobs.run-primary.outputs.outcome || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
-            jobs.run-fallback.outputs.outcome || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
+            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
+            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}
+      harness-problems:
+        description: Count of harness problems reported by the winning unit.
+        value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems || '0') || jobs.run-primary.outputs.harness-problems || '0' }}
+      harness-problems-json:
+        description: JSON array of bounded, redacted harness problems from the winning unit.
+        value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems-json || '[]') || jobs.run-primary.outputs.harness-problems-json || '[]' }}
 
 permissions:
   contents: read
@@ -98,6 +108,7 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
+      install-packages: ${{ inputs.install-packages }}
       options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', inputs.options-json || '{}', toJSON(contains(inputs.stage-flags, 'metered=true') && 'api-key' || 'subscription'), toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
@@ -179,6 +190,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
+      install-packages: ${{ inputs.install-packages }}
       options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

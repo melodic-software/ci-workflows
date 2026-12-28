@@ -36,6 +36,18 @@ export const REMEDIATION_KINDS = Object.freeze([
 ] as const);
 export type RemediationKind = (typeof REMEDIATION_KINDS)[number];
 
+export const HARNESS_PROBLEM_CATEGORIES = Object.freeze([
+  "tool-error",
+  "environment",
+  "context-missing",
+  "permission-denied",
+  "schema-error",
+  "timeout",
+  "silent-degradation",
+  "other",
+] as const);
+export type HarnessProblemCategory = (typeof HARNESS_PROBLEM_CATEGORIES)[number];
+
 export const AUTH_MODES = Object.freeze([
   "oauth-secret",
   "local-session",
@@ -203,7 +215,11 @@ export const CANONICAL_TOOL_PERMISSIONS = Object.freeze([
 ] as const);
 export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number];
 
-export const TOOL_PROFILES = Object.freeze(["readonly-inspect", "workspace-edit"] as const);
+export const TOOL_PROFILES = Object.freeze([
+  "readonly-inspect",
+  "readonly-verify",
+  "workspace-edit",
+] as const);
 export type ToolProfile = (typeof TOOL_PROFILES)[number];
 
 export interface ConfigurationSwitchDefinition {

@@ -67,6 +67,8 @@ jobs:
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
+      model-level: ${{ steps.config.outputs.model-level }}
       partition: ${{ steps.opts.outputs.partition }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
@@ -295,7 +297,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"parent-traceparent":{7},"artifact-name":{8},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON(steps.filter.outputs.harness-problems || '0'), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-telemetry-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"harness-problems-json":{7},"parent-traceparent":{8},"artifact-name":{9},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON((steps.filter.outputs.harness-problems != '' && steps.filter.outputs.harness-problems != '0' && steps.filter.outputs.harness-problems) || needs.run-scan.outputs.harness-problems || '0'), toJSON(steps.filter.outputs.harness-problems-json), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-otel-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke architecture lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

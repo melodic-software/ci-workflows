@@ -25,6 +25,16 @@ outputs:
   cache-hit:
     description: '`true` when the exact shared tool cache key was restored.'
     value: ${{ steps.restore.outputs.cache-hit }}
+  restore-outcome:
+    description: Exact hit, fallback, miss or disabled. Empty when a failed or cancelled restore has no result.
+    value: >-
+      ${{ steps.restore.outcome == 'skipped' && 'disabled'
+      || steps.restore.outcome == 'success' && (steps.restore.outputs.cache-primary-key == '' && 'disabled'
+      || steps.restore.outputs.cache-hit == 'true' && 'exact'
+      || steps.restore.outputs.cache-matched-key && 'fallback' || 'miss') || '' }}
+  matched-key:
+    description: Key restored by Actions, empty when nothing was restored.
+    value: ${{ steps.restore.outputs.cache-matched-key }}
   manifest-hash:
     description: Full SHA-256 hex digest of the canonical pinned tool manifest.
     value: ${{ steps.key.outputs.manifest-hash }}
@@ -53,6 +63,7 @@ runs:
         key: ${{ steps.key.outputs.cache-key }}
         restore-keys: |
           ${{ steps.key.outputs.restore-prefix }}
+          ${{ steps.key.outputs.compatible-prefix }}
 
     - name: Pre-warm repo-code tool cache on default-branch cache miss
       id: prewarm

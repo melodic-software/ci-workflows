@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import {
   apiLimits,
-  classify,
   createRateLimitLatch,
   createScriptCalls,
   isContentWrite,
@@ -16,7 +15,6 @@ import {
 } from "./rate-guard.mjs";
 
 const ACTION_DIR = dirname(fileURLToPath(import.meta.url));
-const VECTORS = JSON.parse(readFileSync(join(ACTION_DIR, "rate-guard.vectors.json"), "utf8"));
 
 test("setup.sh exports script paths to GITHUB_OUTPUT and API_BUDGET_SCRIPT to GITHUB_ENV", () => {
   const dir = makeTemporaryDirectory("setup-api-budget-");
@@ -112,26 +110,6 @@ test("createScriptCalls suppresses zero-call output and omits zero counters with
   const line = used.line("demo");
   assert.equal(line, "api-calls script=demo github-token=1 not-modified=1\n");
   assert.doesNotMatch(line, /::notice|lanes-app=0|graphql=0/u);
-});
-
-test("rate-guard classify matches all shipped rate-guard.vectors.json cases", () => {
-  const now = VECTORS.vector_now * 1000;
-  for (const vector of VECTORS.vectors) {
-    const got = classify(vector.input, {
-      now,
-      readFloor: vector.read_floor ?? null,
-      stopFloor: vector.stop_floor ?? null,
-      floorGraceMs: vector.floor_grace_ms ?? 0,
-      secondaryOn429: Boolean(vector.secondary_on_429),
-    });
-    assert.equal(got.latched, vector.expect.latched, vector.name);
-    if (vector.expect.pool !== undefined) {
-      assert.equal(got.pool, vector.expect.pool, vector.name);
-    }
-    if (vector.expect.reset !== undefined) {
-      assert.equal(got.reset, vector.expect.reset, vector.name);
-    }
-  }
 });
 
 test("rate-limits.json loads valid defaults and rejects malformed overrides", () => {

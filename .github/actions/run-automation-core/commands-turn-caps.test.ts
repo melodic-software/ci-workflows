@@ -257,3 +257,28 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+for (const [name, implementation, stage, expected] of [
+  ["the default config", {}, {}, ["false", "false"]],
+  ["only inlineRefine.enabled", { enabled: true }, {}, ["true", "true"]],
+  ["an explicit opt-out", { enabled: true }, { prePushSimplify: false }, ["true", "false"]],
+  ["inlineRefine turned off", { enabled: false }, {}, ["false", "false"]],
+] as const) {
+  test(`resolve-config sets pre-push-simplify for ${name}`, async (t) => {
+    const dir = makeTempDir("pre-push-simplify-");
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        implementation: { inlineRefine: implementation },
+        execution: { stages: { "work-implementation": stage } },
+      }),
+      "utf8",
+    );
+    const outputs = await resolveConfig(dir, "work-implementation");
+    assert.deepEqual([outputs["inline-refine-enabled"], outputs["pre-push-simplify"]], expected);
+    const other = await resolveConfig(dir, "code-review");
+    assert.equal(other["pre-push-simplify"], "false");
+  });
+}

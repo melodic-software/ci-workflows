@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL_LEVEL, MODEL_LEVELS } from "#shared/kernel/index.ts";
+import { DEFAULT_MODEL_LEVEL, EFFORT_LEVELS, MODEL_LEVELS } from "#shared/kernel/index.ts";
 
 import type { EffortLevel, HarnessId, ModelLevel, ProviderId } from "./types.ts";
 
@@ -11,7 +11,7 @@ export const MODEL_LEVEL_RANK: Readonly<Record<ModelLevel, number>> = {
   frontier: 4,
 };
 
-export const EFFORT_ESCALATION: readonly EffortLevel[] = ["low", "medium", "high", "xhigh"];
+export const EFFORT_ESCALATION: readonly EffortLevel[] = EFFORT_LEVELS;
 
 export function higherEffort(
   escalation: EffortLevel | undefined,

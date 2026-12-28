@@ -216,6 +216,7 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
   readonly effort?: EffortLevel | undefined;
   readonly escalationEffort?: EffortLevel | undefined;
   readonly maxTurns?: number | undefined;
+  readonly timeoutMinutes?: number | undefined;
   readonly prompt?: string | undefined;
   readonly schema?: string | undefined;
   readonly mode?: StageMode | undefined;
@@ -254,6 +255,7 @@ export interface CapabilityGrantPolicy {
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
   readonly activities?: Readonly<Record<string, CapabilityActivityPolicy>> | undefined;
   readonly allowedPrefetchHosts?: readonly string[] | undefined;
+  readonly allowVerifyShell?: boolean | undefined;
 }
 
 export interface WorkAdmissionConfig {

@@ -9,6 +9,7 @@ const HEAD_SHA = "a".repeat(40);
 const OTHER_SHA = "b".repeat(40);
 const READ_FILE = "src/read.ts";
 const UNREAD_FILE = "src/unread.ts";
+const OTHER_PARTITION_ID = "p99";
 const COVERAGE_MODE: CoverageMode = "full";
 const OTHER_COVERAGE_MODE: CoverageMode = "risk-prioritized";
 const PARTITION = {
@@ -20,7 +21,6 @@ const COMPLETE_REVIEW = {
   head_sha: HEAD_SHA,
   partition_id: PARTITION.partitionId,
   coverage_mode: COVERAGE_MODE,
-  files_reviewed: PARTITION.requiredFilesReviewed,
   verdict: "pass",
   findings: [],
 };
@@ -52,7 +52,7 @@ for (const lane of LANES) {
   });
 
   for (const [gap, change, reason] of [
-    ["omits a required file", { files_reviewed: [READ_FILE] }, UNREAD_FILE],
+    ["names another partition", { partition_id: OTHER_PARTITION_ID }, OTHER_PARTITION_ID],
     ["names another commit", { head_sha: OTHER_SHA }, OTHER_SHA],
     ["has the wrong coverage mode", { coverage_mode: OTHER_COVERAGE_MODE }, OTHER_COVERAGE_MODE],
   ] as const) {

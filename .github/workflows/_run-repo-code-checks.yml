@@ -89,6 +89,9 @@ jobs:
             id: standards
             if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
             uses: $/.github/actions/download-standards
+      - name: Download shared files
+        id: shared_files
+        uses: $/.github/actions/download-shared-files
       - parallel:
           - name: Check links and anchors offline
             id: lychee_offline
@@ -143,7 +146,7 @@ jobs:
             uses: $/.github/actions/dotnet-format
       - name: Run static-analysis ratchets
         id: static_analysis
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.shared_files.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 10
         uses: $/.github/actions/check-static-analysis
@@ -160,6 +163,7 @@ jobs:
           steps: ${{ toJSON(steps) }}
           computed-outcomes: |-
             configuration=${{ steps.opts.outcome == 'success' && 'success' || 'failure' }}
+            shared-files=${{ steps.shared_files.outcome == 'success' && 'success' || 'failure' }}
             biome=${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
             ruff=${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
             golangci=${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}
@@ -189,6 +193,9 @@ jobs:
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
+        env:
+          CACHE_RESTORE_OUTCOME: ${{ steps.tool_cache.outputs.restore-outcome }}
+          CACHE_MATCHED_KEY: ${{ steps.tool_cache.outputs.matched-key }}
         with:
           task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}

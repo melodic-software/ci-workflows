@@ -210,6 +210,35 @@ for (const [name, env, reason] of [
   });
 }
 
+for (const status of ["fixed", "no-changes"]) {
+  for (const [name, verification, expected] of [
+    ["failed", { verification_passed: false }, "needs-session"],
+    ["null", { verification_passed: null }, "unblocked"],
+    ["omitted", {}, "unblocked"],
+    ["passed", { verification_passed: true }, "unblocked"],
+  ]) {
+    test(`a thread-only ${status} result with verification ${name} is ${expected}`, async () => {
+      const artifact = agentResult({
+        status,
+        summary: "Checked the threads.",
+        resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
+        ...verification,
+      });
+      const comments = [];
+      const { outputs, addedLabels } = await postWithDetails(
+        comments,
+        round(HEAD_1, 1, { ...artifact, RESOLVED_THREAD_COUNT: "1" }),
+      );
+      assert.equal(outputs["unblock-status"], expected);
+      assert.deepEqual(addedLabels, expected === "needs-session" ? ["needs-session"] : []);
+      assert.equal(
+        comments[0].body.includes("verification_passed=false"),
+        expected === "needs-session",
+      );
+    });
+  }
+}
+
 test("escalation routing applies needs-session to mechanical/infra blockers and needs-human only on explicit agent needs-human", async () => {
   const cases = [
     [
@@ -489,4 +518,20 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   });
   assert.deepEqual(mergeGroupFailure.addedLabels, ["needs-session"]);
   assert.equal(mergeGroupFailure.outputs["unblock-status"], "needs-session");
+});
+
+test("unblock publication includes unique agent and verifier problems, preserving the total above the sample cap", async () => {
+  const verifier = "all verification checks skipped";
+  for (const count of [1, 8]) {
+    const { outputs } = await postWithDetails([], {
+      HARNESS_PROBLEMS: String(count),
+      HARNESS_PROBLEMS_JSON: JSON.stringify(["missing tool"]),
+      VERIFY_HARNESS_PROBLEMS_JSON: JSON.stringify(["missing tool", verifier]),
+    });
+    assert.equal(outputs["harness-problems"], String(count + 1));
+    assert.deepEqual(JSON.parse(outputs["harness-problems-json"]).sort(), [
+      verifier,
+      "missing tool",
+    ]);
+  }
 });

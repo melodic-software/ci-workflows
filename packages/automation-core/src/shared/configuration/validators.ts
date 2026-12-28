@@ -357,3 +357,11 @@ export function validateRawRootObject(
   );
   return false;
 }
+
+type DefinedOptions<T> = { readonly [K in keyof T]?: Exclude<T[K], undefined> };
+
+export function definedOptions<T extends Record<string, unknown>>(values: T): DefinedOptions<T> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as DefinedOptions<T>;
+}

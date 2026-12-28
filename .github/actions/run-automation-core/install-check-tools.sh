@@ -31,11 +31,11 @@ read_action_default() {
   ' "$file"
 }
 
-read_pinned_js_constant() {
+read_pinned_assignment() {
   local file="$1"
-  local name="$2"
-  awk -v k="$name" '
-    $0 ~ "^const[[:space:]]+" k "[[:space:]]*=" {
+  local pattern="$2"
+  awk -v pattern="$pattern" '
+    $0 ~ pattern {
       sub(/^[^"'\'']*["'\'']/, "")
       sub(/["'\''].*$/, "")
       print
@@ -44,17 +44,8 @@ read_pinned_js_constant() {
   ' "$file"
 }
 
-read_sh_var() {
-  local file="$1"
-  local name="$2"
-  awk -v k="$name" '
-    $0 ~ "^" k "=" {
-      sub(/^[^"'\'']*["'\'']/, "")
-      sub(/["'\''].*$/, "")
-      print
-      exit
-    }
-  ' "$file"
+read_pinned_js_constant() {
+  read_pinned_assignment "$1" "^const[[:space:]]+$2[[:space:]]*="
 }
 
 version_ge_flag() {
@@ -124,15 +115,15 @@ tool_satisfies_floor() {
       have="$( (cd "$probe_dir" && pytest --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     biome)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" "PINNED_BIOME_VERSION")"
       have="$( (cd "$probe_dir" && biome --version) 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
       ;;
     ast-grep)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ast-grep.mjs" PINNED_AST_GREP_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ast-grep.mjs" "PINNED_AST_GREP_VERSION")"
       have="$( (cd "$probe_dir" && ast-grep --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     knip)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/knip.mjs" PINNED_KNIP_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/knip.mjs" "PINNED_KNIP_VERSION")"
       have="$( (cd "$probe_dir" && knip --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     golangci-lint)
@@ -144,7 +135,7 @@ tool_satisfies_floor() {
       have="$( (cd "$probe_dir" && osv-scanner --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     hadolint)
-      want="$(read_sh_var "$actions_root/check-static-analysis/install-hadolint.sh" version)"
+      want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-hadolint.sh" "^version=")"
       have="$( (cd "$probe_dir" && hadolint --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     actionlint)
@@ -160,15 +151,15 @@ tool_satisfies_floor() {
       have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     ty)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ty.mjs" PINNED_TY_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ty.mjs" "PINNED_TY_VERSION")"
       have="$( (cd "$probe_dir" && ty --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     yamllint)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/yamllint.mjs" PINNED_YAMLLINT_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/yamllint.mjs" "PINNED_YAMLLINT_VERSION")"
       have="$( (cd "$probe_dir" && yamllint --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     tombi)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/tombi.mjs" PINNED_TOMBI_VERSION)"
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/tombi.mjs" "PINNED_TOMBI_VERSION")"
       have="$( (cd "$probe_dir" && tombi --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     *)
@@ -369,6 +360,14 @@ ensure_optional_tool() {
   set -e
   if ((rc != 0)); then
     echo "Warning: failed to install optional check tool '${tool}'; continuing without it." >&2
+    local sink_dir="${RUNNER_TEMP:-}"
+    if [[ -n "$sink_dir" && -d "$sink_dir" && ! -L "$sink_dir" ]]; then
+      local sink_file="${sink_dir}/check-tools-harness-problems.jsonl"
+      if [[ ! -L "$sink_file" ]]; then
+        printf '{"category":"silent-degradation","tool":"%s","silentFailure":true,"summary":"Optional check tool %s failed to install; continuing without it."}\n' \
+          "$tool" "$tool" >>"$sink_file" 2>/dev/null || true
+      fi
+    fi
   fi
 }
 

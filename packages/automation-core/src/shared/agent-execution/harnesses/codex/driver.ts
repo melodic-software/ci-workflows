@@ -34,7 +34,7 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
-function buildCodexConfigToml(effort: string | undefined): string {
+function buildCodexConfigToml(effort: string | undefined, deadlineEpochMs?: number): string {
   const lines = ["project_doc_max_bytes = 0", 'web_search = "disabled"'];
   if (effort !== undefined && effort.trim() !== "") {
     lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
@@ -48,8 +48,15 @@ function buildCodexConfigToml(effort: string | undefined): string {
     "[shell_environment_policy]",
     'inherit = "core"',
     'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
-    "",
   );
+  if (deadlineEpochMs !== undefined && Number.isFinite(deadlineEpochMs)) {
+    lines.push(
+      "",
+      "[shell_environment_policy.set]",
+      `AUTOMATION_DEADLINE_EPOCH_MS = ${JSON.stringify(String(deadlineEpochMs))}`,
+    );
+  }
+  lines.push("");
   return lines.join("\n");
 }
 
@@ -99,7 +106,10 @@ function resolveCodexSandboxMode(
       "codex driver refuses bypassPermissions",
     );
   }
-  if (invocation.toolProfile === "readonly-inspect") {
+  if (
+    invocation.toolProfile === "readonly-inspect" ||
+    invocation.toolProfile === "readonly-verify"
+  ) {
     return "read-only";
   }
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));
@@ -275,18 +285,27 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+      const { envInvocation, extraDriverVars } = prepareCodexCredential(invocation, stage, layout);
+      const deadlineEpochMs =
+        discloseLimits.deadlineAt === undefined
+          ? Number.NaN
+          : Date.parse(discloseLimits.deadlineAt);
       layout.writeFile(
         path.join("home", ".codex", "config.toml"),
-        buildCodexConfigToml(invocation.effort),
+        buildCodexConfigToml(
+          invocation.effort,
+          Number.isFinite(deadlineEpochMs) ? deadlineEpochMs : undefined,
+        ),
       );
-
-      const { envInvocation, extraDriverVars } = prepareCodexCredential(invocation, stage, layout);
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation: envInvocation,
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
+          ...(Number.isFinite(deadlineEpochMs)
+            ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
+            : {}),
           CODEX_HOME: codexHome,
           ...extraDriverVars,
         },

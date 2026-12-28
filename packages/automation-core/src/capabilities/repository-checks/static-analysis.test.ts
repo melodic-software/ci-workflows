@@ -117,6 +117,27 @@ test("a ceiling block names the total to reach", () => {
   assert.match(result.remedy.join("\n"), /until the total is 1 or less/u);
 });
 
+test("report-only findings stay warnings when another rule exceeds the ceiling", () => {
+  const old = finding("existing");
+  const result = evaluateStaticAnalysisRatchet({
+    tool: "ruff",
+    findings: [old, finding("reported")],
+    baseFindings: [old],
+    maxFindings: 0,
+    reportOnly: ({ code }) => code === "reported",
+  });
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["existing"],
+  );
+  assert.deepEqual(
+    result.advisoryFindings.map(({ code }) => code),
+    ["reported"],
+  );
+  assert.match(result.remedy.join("\n"), /1 findings in total/u);
+  assert.doesNotMatch(result.remedy.join("\n"), /reported/u);
+});
+
 test("the golangci code names the rule inside a linter that has several", () => {
   const codes = parseGolangciJsonFindings(
     JSON.stringify({

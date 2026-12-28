@@ -20,10 +20,14 @@ import type {
   ChangeRef,
   DeepLink,
   DiscloseLimitsConfig,
+  HarnessProblemEntry,
+  HarnessProblemV1,
   JudgeProvenance,
   RunRef,
   WorkItemRef,
 } from "./types.ts";
+
+export type { HarnessProblemEntry, HarnessProblemV1 };
 
 export interface DeliveryMetrics {
   readonly firstCommitAt?: string | undefined;
@@ -102,7 +106,7 @@ export interface AgentExecutionResult {
   readonly resetsAt?: string | null | undefined;
   readonly handoff?: boolean | undefined;
   readonly handoffReason?: HandoffReason | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
+  readonly harnessProblems?: readonly HarnessProblemEntry[] | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly remediationKind?: RemediationKind | undefined;
   readonly judgeProvenance?: JudgeProvenance | undefined;
@@ -176,7 +180,7 @@ export interface AutomationSpanAttributeInput {
   readonly entityId?: string | undefined;
   readonly repository?: string | undefined;
   readonly harnessProblemsCount?: number | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
+  readonly harnessProblems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export type TelemetryPrimitive = string | number | boolean;

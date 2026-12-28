@@ -98,7 +98,7 @@
     "pull-request-unblocking": { "enabled": false },
     "pull-request-merging": { "enabled": false },
     "merge": { "enabled": false },
-    "telemetry-analysis": { "enabled": false }
+    "telemetry-analysis": { "enabled": true }
   },
   "capabilities": {
     "run-checks": {
@@ -165,7 +165,7 @@
       }
     },
     "analyze-telemetry": {
-      "enabled": false,
+      "enabled": true,
       "allowedEffects": ["read-only", "comment", "issue-write"],
       "activities": {
         "analyze-telemetry": { "enabled": true, "effect": "issue-write" }
@@ -185,6 +185,10 @@
         "push-red-main-revert": { "enabled": true, "effect": "branch-push" },
         "open-red-main-revert-pr": { "enabled": true, "effect": "pull-request-write" }
       }
+    },
+    "ad-hoc-agent": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "branch-push", "pull-request-write"]
     }
   }
 }

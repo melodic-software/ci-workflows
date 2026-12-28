@@ -99,3 +99,4 @@ export {
   SYMLINK_MODE,
   validateStagedEntries,
 } from "./verified-commit.ts";
+export { isFailedRunConclusion } from "./workflow-run.ts";

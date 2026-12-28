@@ -12,6 +12,7 @@ import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
 import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
+import { laneSettings } from "./lanes.mjs";
 import { withTrialOverrides } from "./overrides.mjs";
 
 const OWNER = "melodic-software";
@@ -326,6 +327,7 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
   const env = productionEnv(caseDef, { dir: stagingDir, standardsRoot });
   const meta = await fetchMetadata(caseDef, api);
   await fetchBaseWorkspace(git, env.GITHUB_WORKSPACE, caseDef);
+  const settings = laneSettings(lane, caseDef.repo, { repoDir: env.GITHUB_WORKSPACE });
   writeJson(env.META_FILE, meta);
   const { coverageMode, matrix } = await partitionDiff(git, env);
   await stageReviewRules(git, env, {
@@ -345,7 +347,7 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     partitions.push({ partitionId, workingDir, coverage, manifest });
   }
   fs.rmSync(stagingDir, { recursive: true });
-  return { caseId: caseDef.id, headSha: caseDef.headSha, partitions, coverageMode };
+  return { caseId: caseDef.id, headSha: caseDef.headSha, partitions, coverageMode, settings };
 }
 
 export async function stageCase(

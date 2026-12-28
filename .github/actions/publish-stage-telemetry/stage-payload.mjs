@@ -106,7 +106,16 @@ function assignTelemetryContextFields(payload, env) {
   payload.entityUrl = derivedEntityUrl;
 
   assignTrimmed(payload, env, [
+    ["ENTITY_KIND", "entityKind"],
+    ["ENTITY_ID", "entityId"],
+    ["GITHUB_REPOSITORY", "repository"],
+    ["CREDENTIAL", "credentialSecretName"],
     ["RUNNER_OS", "runner"],
+    ["PARENT_RUN_ID", "parentRunId"],
+    ["PARENT_RUN_ATTEMPT", "parentRunAttempt"],
+    ["ORIGIN_HEAD_SHA", "originHeadSha"],
+    ["CACHE_RESTORE_OUTCOME", "cacheRestoreOutcome"],
+    ["CACHE_MATCHED_KEY", "cacheMatchedKey"],
     ["WORK_TYPE", "workType"],
     ["PROVIDER", "provider"],
     ["PROVIDER_SYSTEM", "providerSystem"],
@@ -251,9 +260,6 @@ export function buildTelemetryPayload(rawEnv) {
   } else if (legId) {
     payload.partitionId = legId;
   }
-  if (env.GITHUB_REPOSITORY) {
-    payload.repository = env.GITHUB_REPOSITORY;
-  }
   if (env.FAILURE_CLASS) {
     payload.failureClass = env.FAILURE_CLASS;
   } else if (env.PIPELINE_NAME === "run-agent-stage") {
@@ -270,17 +276,8 @@ export function buildTelemetryPayload(rawEnv) {
     ["FALLBACK_REASON", "fallbackReason"],
     ["STOP_REASON", "stopReason"],
   ]);
-  if (env.ENTITY_KIND) {
-    payload.entityKind = env.ENTITY_KIND;
-  }
-  if (env.ENTITY_ID) {
-    payload.entityId = env.ENTITY_ID;
-  }
   assignTrimmed(payload, env, [["TELEMETRY_BASE_REF", "baseRef"]]);
   assignTelemetryContextFields(payload, env);
-  if (env.CREDENTIAL) {
-    payload.credentialSecretName = env.CREDENTIAL;
-  }
   if (models.length > 0) {
     payload.models = models;
   }

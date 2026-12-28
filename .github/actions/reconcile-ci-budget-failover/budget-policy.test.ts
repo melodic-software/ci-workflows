@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 
-import runnerRoles from "../../scripts/check-runner-roles.cjs";
+import standardsCheckout from "../../scripts/standards-checkout-fixture.cjs";
 import {
   assertSpilloverOnlyPatches,
   defaultPolicyPath,
@@ -19,6 +19,9 @@ import {
 } from "./policy.ts";
 import { PROTECTED_HOSTED_ROLE_VARIABLES, SPILLOVER_ROLE_VARIABLES, TIER_KINDS } from "./types.ts";
 
+const { roles: RUNNER_ROLES } = standardsCheckout
+  .loadStandardsEngine("components/runner-roles/check-runner-roles.mjs")
+  .loadRunnerRolesCatalog();
 const DEFAULT_POLICY = loadFailoverPolicy();
 const MAX_PRIMARY_INCLUDED_BUDGET_USD = 300;
 
@@ -88,7 +91,7 @@ describe("budget failover policy invariants", () => {
 
     for (const variable of SPILLOVER_ROLE_VARIABLES) {
       const roleName = variable.replace("RUNNER_ROLE_", "");
-      assert.equal(runnerRoles.ROLES.has(roleName), true, `expected ${roleName} in runner roles`);
+      assert.equal(RUNNER_ROLES.has(roleName), true, `expected ${roleName} in runner roles`);
       assert.match(roleTargets[variable], githubUbuntuLabel);
     }
 

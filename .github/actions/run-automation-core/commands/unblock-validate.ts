@@ -4,6 +4,8 @@ import process from "node:process";
 import {
   type AnnotatedReviewThread,
   evaluateAutoResolvableThreads,
+  isUnblockVerificationRejected,
+  normalizeEmDashes,
   sanitizeMultilineText,
   TRUSTED_AUTOMATION_BOT_LOGINS,
   validateResolvedThreads,
@@ -21,6 +23,35 @@ const TRUSTED_UNBLOCK_MARKER_BOTS = new Set(
   TRUSTED_AUTOMATION_BOT_LOGINS.map((login) => login.toLowerCase()),
 );
 
+type UnblockComment = {
+  readonly body?: unknown;
+  readonly authorLogin?: unknown;
+  readonly authorIsBot?: unknown;
+  readonly authorType?: unknown;
+  readonly user?: { readonly login?: unknown; readonly type?: unknown };
+};
+
+function isTrustedUnblockAuthor(record: UnblockComment): boolean {
+  if (typeof record.authorIsBot === "boolean" && !record.authorIsBot) {
+    return false;
+  }
+  if (record.authorType !== undefined && String(record.authorType) !== "Bot") {
+    return false;
+  }
+  if (
+    record.user &&
+    typeof record.user === "object" &&
+    record.user.type !== undefined &&
+    String(record.user.type) !== "Bot"
+  ) {
+    return false;
+  }
+  const login = String(record.authorLogin ?? record.user?.login ?? "")
+    .trim()
+    .toLowerCase();
+  return TRUSTED_UNBLOCK_MARKER_BOTS.has(login);
+}
+
 export function extractTrustedUnblockCommentBodies(raw: unknown): readonly string[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -30,33 +61,8 @@ export function extractTrustedUnblockCommentBodies(raw: unknown): readonly strin
     if (!entry || typeof entry !== "object") {
       continue;
     }
-    const record = entry as {
-      readonly body?: unknown;
-      readonly authorLogin?: unknown;
-      readonly authorIsBot?: unknown;
-      readonly authorType?: unknown;
-      readonly user?: { readonly login?: unknown; readonly type?: unknown };
-    };
-    if (typeof record.authorIsBot === "boolean" && !record.authorIsBot) {
-      continue;
-    }
-    if (record.authorType !== undefined && String(record.authorType) !== "Bot") {
-      continue;
-    }
-    if (
-      record.user &&
-      typeof record.user === "object" &&
-      record.user.type !== undefined &&
-      String(record.user.type) !== "Bot"
-    ) {
-      continue;
-    }
-    const login = String(record.authorLogin ?? record.user?.login ?? "")
-      .trim()
-      .toLowerCase();
-    if (!TRUSTED_UNBLOCK_MARKER_BOTS.has(login)) {
-      continue;
-    }
+    const record = entry as UnblockComment;
+    if (!isTrustedUnblockAuthor(record)) continue;
     bodies.push(String(record.body ?? ""));
   }
   return bodies;
@@ -105,8 +111,9 @@ function normalizeRequestedThreadEntries(rawList: unknown): readonly ThreadReply
         entries.push({
           id,
           reply:
-            sanitizeMultilineText(String(rec.reply ?? ""), MAX_THREAD_REPLY_CHARS).trim() ||
-            DEFAULT_THREAD_REPLY,
+            normalizeEmDashes(
+              sanitizeMultilineText(String(rec.reply ?? ""), MAX_THREAD_REPLY_CHARS).trim(),
+            ) || DEFAULT_THREAD_REPLY,
         });
       }
     }
@@ -165,7 +172,12 @@ function validateThreadOutputAgainstContext(params: {
   if (!params.hasPatch && Array.isArray(changedFiles) && changedFiles.length > 0) {
     return skippedValidation("changes-without-patch");
   }
-  if (!isExplicitTrue(params.outputObj.verification_passed)) {
+  if (
+    isUnblockVerificationRejected({
+      verificationPassed: params.outputObj.verification_passed,
+      hasPatch: params.hasPatch,
+    })
+  ) {
     return skippedValidation("verification-not-passed");
   }
   const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);
@@ -190,12 +202,7 @@ export function handleValidateResolvedThreads(ctx: CommandExecutionContext): Com
   ).trim();
 
   if (outputFile !== "" || contextFile !== "") {
-    if (
-      outputFile === "" ||
-      contextFile === "" ||
-      !existsSync(outputFile) ||
-      !existsSync(contextFile)
-    ) {
+    if (![outputFile, contextFile].every((file) => file !== "" && existsSync(file))) {
       return validationResult(skippedValidation("missing-artifact-file"));
     }
     const outputObj = JSON.parse(readFileSync(outputFile, "utf8")) as Record<string, unknown>;

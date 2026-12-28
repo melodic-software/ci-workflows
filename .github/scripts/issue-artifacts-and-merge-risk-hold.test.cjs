@@ -411,6 +411,7 @@ test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVe
       JSON.stringify({
         verdict: "pass",
         head_sha: headSha,
+        partition_id: "p1",
         coverage_mode: "full",
         files_reviewed: [".github/workflows/deploy.yml"],
         findings: [],

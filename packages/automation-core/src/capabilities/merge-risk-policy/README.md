@@ -23,7 +23,7 @@ The review stages the parsed workflow of the merge base and of the head. With bo
 - a write permission, `secrets: inherit`, or `continue-on-error: true` that stays in its place but has another position or indentation;
 - a schedule that runs no more often than before.
 
-A place is the job and the keys that lead to the line. For a step it is also the `id`, the `name`, the action without its version, and the `run` text, and for a `parallel` group the same of every member; steps that agree in all of these are told apart by their whole text. For another list entry, such as one of `matrix.include`, it is the whole text of the entry. A line whose place changed in any of these stays held.
+A place is the job and the keys that lead to the line. For a step it is also the `id`, the `name`, the action without its version, and the `run` text. The rule tells otherwise identical steps apart by their whole text. For a setting on a `parallel` group, it compares all group settings and the full definitions of its members. Only `jobs.<job_id>.steps` and `runs.steps` are step lists. For other lists, including a matrix axis named `steps`, the rule compares whole entries. A line whose place changed in any of these stays held.
 
 A changed schedule stays held when the runs cannot be counted, when one of its cron lines never runs, or when the workflow names `event.schedule`. Without the parsed workflows, only line comparison remains and every added cron line stays held.
 

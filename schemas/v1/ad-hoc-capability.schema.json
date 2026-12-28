@@ -24,7 +24,11 @@
         }
       }
     },
-    "allowedPrefetchHosts": { "$ref": "#/$defs/allowedPrefetchHosts" }
+    "allowedPrefetchHosts": { "$ref": "#/$defs/allowedPrefetchHosts" },
+    "allowVerifyShell": {
+      "type": "boolean",
+      "description": "Allow sandboxed shell execution in ad-hoc mode `verify` (defaults to true; set false to opt out)."
+    }
   },
   "$defs": {
     "allowedEffects": {

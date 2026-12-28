@@ -7,7 +7,7 @@ import { MODEL_BY_LEVEL } from "#actions/run-automation-core/commands/shared.ts"
 export const JUDGE_PROMPT = path.join(import.meta.dirname, "judge.md");
 export const JUDGE_SCHEMA = path.join(import.meta.dirname, "judge.schema.json");
 
-const FEWEST_TOOLS = Object.freeze(["Read"]);
+const SINGLE_SHOT_TOOLS = Object.freeze([]);
 
 export function createJudgeWorkspace(workRoot) {
   const dir = path.join(workRoot, "judge");
@@ -23,9 +23,9 @@ export function judgeSettings(promptPath) {
     effort: "medium",
     maxTurns: 5,
     timeoutMs: 5 * 60_000,
-    tools: FEWEST_TOOLS,
+    tools: SINGLE_SHOT_TOOLS,
     allowedTools: [],
-    disallowedTools: ["Edit", "Write", "Bash", "WebFetch", "WebSearch"],
+    disallowedTools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch"],
     promptPath,
     schemaPath: JUDGE_SCHEMA,
   };

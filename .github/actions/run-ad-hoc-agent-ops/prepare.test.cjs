@@ -6,9 +6,10 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+const { noOpenPrs, writableCheckout } = require("./admission-fixtures.cjs");
 
-test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", async () => {
-  const { countOpenCapabilityPrs } = await import("./prepare.mjs");
+test("countOpenPullRequests leaves out an outsider's fork across pages", async () => {
+  const { countOpenPullRequests } = await import("./prepare.mjs");
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     head: {
       ref: i === 0 ? "automation/ad-hoc-perf-hill-climb-1" : `feat/other-${i}`,
@@ -26,7 +27,7 @@ test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", asy
     },
   ];
   const pages = [];
-  const count = await countOpenCapabilityPrs({
+  const count = await countOpenPullRequests({
     apiUrl: "https://api.github.com",
     token: "tok",
     repository: "melodic-software/ci-workflows",
@@ -51,8 +52,13 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
   fs.writeFileSync(outputFile, "");
 
   let called = 0;
+  const countOpenPrs = async () => {
+    called += 1;
+    return 1;
+  };
   const skipped = await runPrepare({
     env: {
+      GITHUB_WORKSPACE: writableCheckout(),
       EVENT_NAME: "schedule",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
@@ -68,10 +74,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
       CONTEXT_DIR: path.join(root, "ctx"),
       GITHUB_OUTPUT: outputFile,
     },
-    countOpenPrs: async () => {
-      called += 1;
-      return 1;
-    },
+    countOpenPrs,
   });
   assert.equal(called, 1);
   assert.equal(skipped.outputs["should-run"], "false");
@@ -91,10 +94,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
       CONTEXT_DIR: noBrokerCtx,
       GITHUB_OUTPUT: outputFile,
     },
-    countOpenPrs: async () => {
-      called += 1;
-      return 1;
-    },
+    countOpenPrs,
   });
   assert.equal(called, 1, "must not query pulls API when no broker is configured");
   assert.equal(noBroker.outputs["should-run"], "false");
@@ -128,6 +128,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
 test("prepare.mjs strictly validates hold option values and rejects malformed truthy/non-boolean values", async () => {
   const { runPrepare } = await import("./prepare.mjs");
   const baseEnv = {
+    GITHUB_WORKSPACE: writableCheckout(),
     GITHUB_REPOSITORY: "melodic-software/ci-workflows",
     EVENT_NAME: "workflow_dispatch",
     CAPABILITY: "simplify-code",
@@ -152,7 +153,7 @@ test("prepare.mjs strictly validates hold option values and rejects malformed tr
     const contextDir = makeTemporaryDirectory("adhoc-hold-ok-");
     const result = await runPrepare({
       env: { ...baseEnv, OPTIONS_JSON: optionsJson, CONTEXT_DIR: contextDir },
-      countOpenPrs: async () => 0,
+      countOpenPrs: noOpenPrs,
       resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
     });
     assert.equal(result.outputs.hold, expectedHold, optionsJson);
@@ -162,7 +163,7 @@ test("prepare.mjs strictly validates hold option values and rejects malformed tr
     await assert.rejects(
       runPrepare({
         env: { ...baseEnv, OPTIONS_JSON: invalid, CONTEXT_DIR: contextDir },
-        countOpenPrs: async () => 0,
+        countOpenPrs: noOpenPrs,
         resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
       }),
       /Invalid hold option/u,
@@ -251,4 +252,48 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
     }),
     /allowedPrefetchHosts/u,
   );
+});
+
+test("runPrepare permits verify mode without broker grants and honors ALLOW_VERIFY_SHELL=false opt-out", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const allowed = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/azure-iac",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "custom",
+      MODE: "verify",
+      TASK_INSTRUCTIONS: "Run unit tests and report.",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "423",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: makeTemporaryDirectory("adhoc-verify-ok-"),
+    },
+    resolveBaseSha: async () => "a".repeat(40),
+  });
+  assert.equal(allowed.outputs["should-run"], "true");
+  assert.equal(allowed.outputs["can-publish"], "false");
+  assert.equal(allowed.outputs.mode, "verify");
+
+  const refused = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/azure-iac",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "custom",
+      MODE: "verify",
+      TASK_INSTRUCTIONS: "Run unit tests and report.",
+      ALLOW_VERIFY_SHELL: "false",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "424",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: makeTemporaryDirectory("adhoc-verify-denied-"),
+    },
+    resolveBaseSha: async () => "a".repeat(40),
+  });
+  assert.equal(refused.outputs["should-run"], "false");
+  assert.equal(refused.outputs["can-publish"], "false");
+  assert.match(refused.outputs["skip-reason"], /^verify-shell-disabled:/u);
 });

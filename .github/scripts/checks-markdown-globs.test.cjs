@@ -247,7 +247,7 @@ test("execution-mode routes auto/single/split cleanly while keeping cache-write 
   }
   assert.equal(
     singleJob.outputs.outcome,
-    `\${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && steps.late_hold.outcome != 'failure' && 'success' || 'failure' }}`,
+    `\${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}`,
   );
 });
 
@@ -263,6 +263,7 @@ test("checks that run repository code have their own split job", () => {
       "$/.github/actions/setup-pinned-node",
       "parallel",
       "parallel",
+      "shared_files",
       "parallel",
       "static_analysis",
       "stage-outcome",
@@ -410,6 +411,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "$/.github/actions/setup-check-tool-cache",
       "$/.github/actions/resolve-checks-trace",
       "$/.github/actions/download-standards",
+      "$/.github/actions/download-shared-files",
     ],
     "only these trusted setup actions, and no top-level run: step, come before repo-code checks",
   );
@@ -735,6 +737,7 @@ test("the workflow outcome is success when both split jobs pass or the single jo
         "run-checks": main,
         "run-repo-code-checks": repoCode,
         "run-checks-single": single,
+        "check-late-hold": skipped,
       }),
       expected,
       JSON.stringify([main, repoCode, single]),

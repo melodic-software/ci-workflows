@@ -63,6 +63,8 @@ async function runCapabilityScenario({
   pulls = [makePull(7)],
   queueState = repositoryState(),
   appErrors = {},
+  listPulls = async () => pulls,
+  env = {},
   appSlug = "custom-merge-bot",
 } = {}) {
   const workspace = makeTemporaryDirectory("queue-cap-");
@@ -73,6 +75,7 @@ async function runCapabilityScenario({
   const appCalls = [];
   const warnings = [];
   const failures = [];
+  const notices = [];
 
   const github = {
     rest: {
@@ -80,7 +83,7 @@ async function runCapabilityScenario({
       checks: { listForRef: Symbol("listForRef") },
     },
     paginate: async (route) => {
-      if (route === github.rest.pulls.list) return pulls;
+      if (route === github.rest.pulls.list) return listPulls();
       if (route === github.rest.pulls.listCommits) {
         return [
           {
@@ -119,7 +122,7 @@ async function runCapabilityScenario({
 
   const core = {
     info() {},
-    notice() {},
+    notice: (msg) => notices.push(msg),
     warning: (msg) => warnings.push(msg),
     setFailed: (msg) => failures.push(msg),
   };
@@ -136,10 +139,11 @@ async function runCapabilityScenario({
       PUBLISHER_ALLOWLIST: '["actions/*"]',
       PACKAGE_AUTO_MERGE: "true",
       REVIEW_ONLY_DEPENDENCIES: "[]",
+      ...env,
     },
   });
   const mutations = appCalls.map((call) => call.mutation);
-  return { counts, appCalls, mutations, warnings, failures };
+  return { counts, appCalls, mutations, warnings, failures, notices };
 }
 
 test("resolveMergeStrategy selects merge-queue, auto-merge, or direct-squash from repository capabilities", () => {
@@ -161,6 +165,29 @@ test("resolveMergeStrategy selects merge-queue, auto-merge, or direct-squash fro
   );
   assert.equal(queueModule.resolveMergeStrategy(repositoryState()), "auto-merge");
   assert.equal(queueModule.resolveMergeStrategy(repositoryState(null, false)), "direct-squash");
+});
+
+test("a pull list rejected without an error still fails the queue job", async () => {
+  const { failures, mutations } = await runCapabilityScenario({
+    listPulls: () => Promise.reject(null),
+  });
+  assert.deepEqual(failures, ["Could not list open pull requests: unknown error"]);
+  assert.deepEqual(mutations, []);
+});
+
+test("a missing workspace names the missing setting and leaves the pull request alone", async () => {
+  const { notices, mutations } = await runCapabilityScenario({
+    env: { GITHUB_WORKSPACE: undefined },
+  });
+  assert.match(notices[0], /GITHUB_WORKSPACE/u);
+  assert.deepEqual(mutations, []);
+});
+
+test("a missing app token stops the queue before creating a writer", async () => {
+  await assert.rejects(
+    queueModule.runQueueWithBudget({ env: {}, getOctokit: assert.fail }),
+    /APP_TOKEN/u,
+  );
 });
 
 test("uses squash auto-merge when mergeQueue is null and autoMergeAllowed is true", async () => {

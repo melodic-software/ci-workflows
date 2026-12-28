@@ -20,7 +20,7 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 256 }
     },
     "verification_command": { "type": "string", "maxLength": 300 },
-    "verification_passed": { "type": "boolean" },
+    "verification_passed": { "type": ["boolean", "null"] },
     "escalation_reason": { "type": "string", "maxLength": 600 },
     "outside_cause": {
       "enum": ["red-main", "network-or-runner", "token-refused", "usage-limit", "unfinished-review"]

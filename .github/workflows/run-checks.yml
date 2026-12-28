@@ -48,6 +48,7 @@ on:
         value: >-
           ${{ ((jobs.run-checks-single.result == 'skipped' && jobs.run-checks.outputs.outcome == 'success' && jobs.run-repo-code-checks.outputs.outcome == 'success')
           || (jobs.run-checks.result == 'skipped' && jobs.run-checks-single.outputs.outcome == 'success'))
+          && (jobs.check-late-hold.result == 'success' || jobs.check-late-hold.result == 'skipped')
           && 'success' || 'failure' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream workflows.
@@ -70,7 +71,7 @@ jobs:
       pull-requests: read
     outputs:
       results: ${{ steps.detect.outputs.results }}
-      outcome: ${{ steps.late_hold.outcome == 'failure' && 'failure' || steps.outcome.outputs.outcome }}
+      outcome: ${{ steps.outcome.outputs.outcome }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
       - name: Check the checkout target
@@ -115,7 +116,7 @@ jobs:
               traceparent: ${{ steps.opts.outputs.traceparent }}
           - name: Pre-warm standards checkout for linters
             id: standards
-            if: ${{ steps.opts.outputs.needs-standards == 'true' }}
+            if: ${{ steps.opts.outputs.needs-standards == 'true' || github.repository_owner == 'melodic-software' }}
             uses: $/.github/actions/download-standards
       - parallel:
           - name: Lint comments
@@ -364,18 +365,14 @@ jobs:
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
+        env:
+          CACHE_RESTORE_OUTCOME: ${{ steps.tool_cache.outputs.restore-outcome }}
+          CACHE_MATCHED_KEY: ${{ steps.tool_cache.outputs.matched-key }}
         with:
           task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
           entity-id: ${{ github.event.pull_request.number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"start-time-ms":{3},"include-rollup":"false","write-summary":"false","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.trace.outputs.start-time-ms)) }}
-      - name: Check that no hold arrived during the checks
-        id: late_hold
-        if: ${{ !cancelled() && github.event_name == 'merge_group' }}
-        timeout-minutes: 3
-        uses: $/.github/actions/pr-require-checks/check-pr-contract
-        with:
-          options-json: '{"on-unreadable":"warn"}'
 
   run-repo-code-checks:
     name: Run Repository Code Checks
@@ -414,3 +411,19 @@ jobs:
       run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
       repository: ${{ inputs.repository }}
       ref: ${{ inputs.ref }}
+
+  check-late-hold:
+    name: Check Late Hold
+    needs: [run-checks, run-repo-code-checks, run-checks-single]
+    if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    cache-mode: none
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check that no hold arrived during the checks
+        uses: $/.github/actions/pr-require-checks/check-pr-contract
+        with:
+          options-json: '{"on-unreadable":"warn","title-mode":"off","rate-limit-wait-seconds":120}'

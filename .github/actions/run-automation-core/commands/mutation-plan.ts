@@ -9,8 +9,11 @@ import {
   normalizeRawMutantCandidates,
   partitionMutantCandidates,
   resolveEffectiveMutationSettings,
+  truncateUtf8ToBytes,
+  utf8ByteLength,
   validateMutantCandidate,
 } from "#automation-core";
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readJsonDocuments } from "./payload.ts";
@@ -32,18 +35,34 @@ function listGitPaths(workspaceDir: string, args: readonly string[]): readonly s
   return readGit(workspaceDir, args).split("\0").filter(Boolean);
 }
 
+const MAX_MUTATION_DIFF_BYTES = 48_000;
+
+function boundDiffExcerpt(diff: string) {
+  const totalDiffBytes = utf8ByteLength(diff);
+  return {
+    diffExcerpt: truncateUtf8ToBytes(diff, MAX_MUTATION_DIFF_BYTES, ""),
+    totalDiffBytes,
+    diffTruncated: totalDiffBytes > MAX_MUTATION_DIFF_BYTES,
+  };
+}
+
 function extractChangedFilesAndLines(
   workspaceDir: string,
   baseSha: string,
   headSha: string,
   payload: Readonly<Record<string, unknown>>,
-): { readonly files: readonly string[]; readonly diffExcerpt: string } {
+): {
+  readonly files: readonly string[];
+  readonly diffExcerpt: string;
+  readonly totalDiffBytes: number;
+  readonly diffTruncated: boolean;
+} {
   if (Array.isArray(payload.changedFiles)) {
     const files = payload.changedFiles.filter(
       (f): f is string => typeof f === "string" && f.trim() !== "",
     );
-    const diffExcerpt = typeof payload.diffText === "string" ? payload.diffText : "";
-    return { files, diffExcerpt };
+    const diffText = typeof payload.diffText === "string" ? payload.diffText : "";
+    return { files, ...boundDiffExcerpt(diffText) };
   }
   const rangeArgs = baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
   const files = listGitPaths(workspaceDir, [
@@ -54,7 +73,7 @@ function extractChangedFilesAndLines(
     ...rangeArgs,
   ]);
   const diff = readGit(workspaceDir, ["diff", "--unified=1", "--no-color", ...rangeArgs]);
-  return { files, diffExcerpt: diff.slice(0, 48_000) };
+  return { files, ...boundDiffExcerpt(diff) };
 }
 
 function handleResolveMutationConfig(ctx: CommandExecutionContext): CommandResult {
@@ -79,6 +98,8 @@ function handleResolveMutationConfig(ctx: CommandExecutionContext): CommandResul
     maxMutants: settings.maxMutants,
     changedFiles: eligibleFiles,
     diffExcerpt: diff.diffExcerpt,
+    totalDiffBytes: diff.totalDiffBytes,
+    diffTruncated: diff.diffTruncated,
   };
 
   const contextFile =
@@ -140,6 +161,24 @@ function readGeneratedMutantsInput(
   return normalizeRawMutantCandidates(rawGenerated);
 }
 
+function readMutationWorkspace(
+  payload: Readonly<Record<string, unknown>>,
+  workspaceDir: string,
+  mutants: readonly MutantCandidate[],
+) {
+  const trackedFiles = Array.isArray(payload.trackedFiles)
+    ? new Set(payload.trackedFiles.filter((f): f is string => typeof f === "string"))
+    : new Set(listGitPaths(workspaceDir, ["ls-files", "-z"]));
+  const fileContents =
+    payload.fileContents &&
+    typeof payload.fileContents === "object" &&
+    !Array.isArray(payload.fileContents)
+      ? (payload.fileContents as Readonly<Record<string, string>>)
+      : loadCandidateFileContents(workspaceDir, mutants, trackedFiles);
+
+  return { trackedFiles, fileContents };
+}
+
 function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
@@ -148,16 +187,11 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
   const headSha = typeof payload.headSha === "string" ? payload.headSha : "";
 
   const normalized = readGeneratedMutantsInput(payload);
-  const trackedFiles = Array.isArray(payload.trackedFiles)
-    ? new Set(payload.trackedFiles.filter((f): f is string => typeof f === "string"))
-    : new Set(listGitPaths(ctx.workspaceDir, ["ls-files", "-z"]));
-  const fileContents =
-    payload.fileContents &&
-    typeof payload.fileContents === "object" &&
-    !Array.isArray(payload.fileContents)
-      ? (payload.fileContents as Readonly<Record<string, string>>)
-      : loadCandidateFileContents(ctx.workspaceDir, normalized.mutants, trackedFiles);
-
+  const { trackedFiles, fileContents } = readMutationWorkspace(
+    payload,
+    ctx.workspaceDir,
+    normalized.mutants,
+  );
   const validMutants: MutantCandidate[] = [];
   const seenValidIds = new Set<string>();
   const rejectedMutants: { readonly id: string; readonly reason: string }[] = [];
@@ -232,6 +266,7 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
   });
 
   const matrix = { partition: matrixItems };
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(normalized.harnessProblems) ?? [];
   return {
     outputs: {
       "generation-digest": generation.chainDigest,
@@ -241,10 +276,13 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
       "partition-matrix": JSON.stringify(matrix),
       "partitions-dir": partitionsDir,
       "harness-problems": String(normalized.harnessProblems.length),
+      "harness-problems-json":
+        telemetryProblems.length === 0 ? "" : JSON.stringify(telemetryProblems),
       "result-json": JSON.stringify({
         generation,
         partitions: matrixItems,
         rejectedMutants,
+        harnessProblems: normalized.harnessProblems,
       }),
     },
     summaryMarkdown: `Planned ${partitions.length} mutation partition(s) covering ${scheduledMutants.length} scheduled mutant(s) (generation digest \`${generation.chainDigest.slice(0, 12)}\`).`,

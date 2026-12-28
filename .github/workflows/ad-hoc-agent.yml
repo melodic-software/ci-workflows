@@ -8,7 +8,7 @@ on:
         type: string
         default: simplify-code
       mode:
-        description: Execution mode (`readonly` emits artifacts only; `draft-pr` opens a draft PR on verified diff; `pr` opens a ready-for-review PR on verified diff).
+        description: Execution mode (`readonly` emits artifacts only; `verify` runs sandboxed shell checks and emits artifacts only; `draft-pr` opens a draft PR on verified diff; `pr` opens a ready-for-review PR on verified diff).
         type: string
         default: readonly
       task-instructions:
@@ -58,8 +58,21 @@ on:
         required: false
     outputs:
       outcome:
-        description: Evaluated outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
-        value: ${{ jobs.publish-ad-hoc-result.outputs.outcome || 'skipped' }}
+        description: Run outcome code (`changes-proposed`, `clean`, `findings-reported`, `refused`, `skipped`, or `failed`).
+        value: >-
+          ${{ jobs.publish-ad-hoc-result.outputs.outcome
+          || ((jobs.resolve-ad-hoc.outputs.skip-reason
+          || (jobs.verify-trigger.result == 'skipped' && vars.AUTOMATION_LANES_ENABLED == 'true'
+          && vars.AUTOMATION_LANES_REPO_ENABLED == 'true')) && 'refused')
+          || 'skipped' }}
+      refusal-reason:
+        description: Reason and corrective action when outcome is `refused`, otherwise empty.
+        value: >-
+          ${{ jobs.resolve-ad-hoc.outputs.skip-reason
+          || (jobs.verify-trigger.result == 'skipped' && vars.AUTOMATION_LANES_ENABLED == 'true'
+          && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+          && 'ci-budget-paused: private CI is outside the primary budget tier. Fix: wait for the primary tier to return. Not a fix: switching to readonly.')
+          || '' }}
       pr-number:
         description: Opened or reused pull request number, or empty.
         value: ${{ jobs.publish-ad-hoc-result.outputs.pr-number }}
@@ -79,15 +92,18 @@ on:
 permissions: {}
 
 concurrency:
-  group: ad-hoc-lane-${{ inputs.capability }}-${{ (inputs.mode == 'draft-pr' || inputs.mode == 'pr') && inputs.base-branch || github.run_id }}
+  group: ad-hoc-lane-${{ inputs.capability }}-${{ (inputs.mode == 'pr' || (inputs.mode == 'draft-pr' && inputs.capability == 'perf-hill-climb')) && inputs.base-branch || github.run_id }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   verify-trigger:
     name: Verify Ad-Hoc Trigger
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (github.event.repository.private != true || !vars.CI_BUDGET_ACTIVE_TIER
+      || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec') }}
     permissions:
       actions: read
       contents: read
@@ -112,6 +128,7 @@ jobs:
       pull-requests: read
     outputs:
       should-run: ${{ steps.prepare.outputs.should-run }}
+      skip-reason: ${{ steps.prepare.outcome == 'success' && steps.prepare.outputs.skip-reason || '' }}
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
@@ -133,6 +150,8 @@ jobs:
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort || 'medium' }}
       max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}
+      timeout-minutes: ${{ steps.opts.outputs.timeout-minutes || steps.config.outputs.timeout-minutes }}
+      model-level: ${{ steps.config.outputs.model-level }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}
@@ -142,6 +161,7 @@ jobs:
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out default branch for trusted policy
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -184,11 +204,6 @@ jobs:
           write-summary: 'false'
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
-      - name: Record default branch commit SHA
-        id: base-sha
-        shell: bash
-        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-
       - name: Prepare bounded ad-hoc context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
@@ -202,11 +217,12 @@ jobs:
           EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
           BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          HEAD_SHA: ${{ steps.base-sha.outputs.sha }}
+          HEAD_SHA: ${{ steps.checkout.outputs.commit }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
           ALLOWED_PREFETCH_HOSTS: ${{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}
+          ALLOW_VERIFY_SHELL: ${{ steps.config.outputs.ad-hoc-allow-verify-shell }}
           OPTIONS_JSON: ${{ inputs.options-json }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
@@ -278,8 +294,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
-      - name: Revoke cross-repo read token before agent execution
+      - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1
@@ -302,7 +317,8 @@ jobs:
       stage: ${{ (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":{6},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tool-profile":{3},"checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || 'readonly-inspect'), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
+      install-packages: ${{ needs.resolve-ad-hoc.outputs.mode == 'verify' }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":{6},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tool-profile":{3},"checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -318,7 +334,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.resolve-ad-hoc.outputs.can-publish == 'true'
-      && needs.resolve-ad-hoc.outputs.mode != 'readonly'
+      && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
       && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -329,17 +345,13 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      pr-title: ${{ steps.evaluate.outputs.pr-title }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
-      - name: Check out target revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
-          persist-credentials: false
-
-      - name: Download ad-hoc structured output and patch artifacts
+      - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
         with:
+          checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
 
@@ -375,7 +387,7 @@ jobs:
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
-          commit-headline: "${{ format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
+          commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
@@ -386,8 +398,7 @@ jobs:
         run: |
           echo "::error::Nothing was pushed: $REJECTED_REASON"
           exit 1
-
-      - name: Revoke branch push lane token
+      - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1
@@ -413,15 +424,10 @@ jobs:
       harness-problems-count: ${{ steps.publish.outputs.harness-problems-count || '0' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
-      - name: Check out target revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
-          persist-credentials: false
-
-      - name: Download ad-hoc structured output and patch artifacts
+      - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
         with:
+          checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
           patch-continue-on-error: 'true'
@@ -430,7 +436,7 @@ jobs:
         id: mint
         if: >-
           ${{ needs.resolve-ad-hoc.outputs.can-publish == 'true'
-          && needs.resolve-ad-hoc.outputs.mode != 'readonly'
+          && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
           && needs.push-ad-hoc-draft.outputs.pushed == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
@@ -451,6 +457,7 @@ jobs:
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
+          VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: 'true'
@@ -463,7 +470,6 @@ jobs:
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}
-
       - name: Upload canonical ad-hoc report and evidence artifact
         if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -473,7 +479,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           overwrite: false
-
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
@@ -483,9 +488,9 @@ jobs:
           task-result: ${{ steps.publish.outputs.task-result || 'failure' }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4},"harness-problems":{5},"harness-problems-json":{6}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result), toJSON((steps.publish.outputs.harness-problems-count != '' && steps.publish.outputs.harness-problems-count != '0' && steps.publish.outputs.harness-problems-count) || needs.run-ad-hoc-agent.outputs.harness-problems || '0'), toJSON(steps.publish.outputs.harness-problems-json || needs.run-ad-hoc-agent.outputs.harness-problems-json)) }}
 
-      - name: Revoke draft pull-request lane token
+      - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1

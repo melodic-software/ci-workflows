@@ -115,11 +115,8 @@ export {
   type LiveLogParsedLine,
   neutralizeWorkflowCommands,
 } from "./live-log.ts";
-export {
-  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-  readMidRunHarnessProblems,
-  withCanonicalOutcomeWriter,
-} from "./middleware/canonical-outcome-writer.ts";
+export { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
+export { readMidRunHarnessProblems } from "./middleware/harness-problem-collection.ts";
 export { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 export {
   type LocalOtlpReceiver,

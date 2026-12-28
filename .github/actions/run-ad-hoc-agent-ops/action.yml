@@ -31,7 +31,7 @@ outputs:
     description: Validated canonical capability identifier.
     value: ${{ steps.run.outputs.capability }}
   mode:
-    description: Validated execution mode (`readonly`, `draft-pr`, or `pr`).
+    description: Validated execution mode (`readonly`, `verify`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
   hold:
     description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
@@ -43,7 +43,7 @@ outputs:
     description: Resolved 40-hex base commit SHA.
     value: ${{ steps.run.outputs.head-sha }}
   target-branch:
-    description: Target branch for `draft-pr` or `pr` mode, or empty in `readonly` mode.
+    description: Target branch for `draft-pr` or `pr` mode, or empty in `readonly` or `verify` mode.
     value: ${{ steps.run.outputs.target-branch }}
   exclude-paths:
     description: JSON array of validated relative exclude_paths globs.
@@ -69,12 +69,18 @@ outputs:
   should-publish:
     description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
     value: ${{ steps.run.outputs.should-publish }}
+  pr-title:
+    description: Validated title for the commit and pull request, or empty to use their defaults.
+    value: ${{ steps.run.outputs.pr-title }}
   publish-blocked-reason:
     description: Reason pull request publication was blocked, or empty.
     value: ${{ steps.run.outputs.publish-blocked-reason }}
   harness-problems-count:
     description: Count of reported harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-count }}
+  harness-problems-json:
+    description: Bounded JSON array of redacted harness problems persisted in result.json.
+    value: ${{ steps.run.outputs.harness-problems-json }}
   report-dir:
     description: Local directory containing canonical `result.json` and `report.md` artifacts.
     value: ${{ steps.run.outputs.report-dir }}

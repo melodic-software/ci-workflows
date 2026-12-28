@@ -41,11 +41,9 @@ test("review-pull-request.yml and commit-investigation action wire required payl
   const resolveWf = readWorkflow("_resolve-pr-context.yml");
   const verdictAction = readAction("publish-pr-verdict");
   const overlapStep = resolveWf.jobs["resolve-pr-context"].steps.find(
-    (s) => s.name === "Stage open PR overlap payload",
+    (s) => s.with?.script === "stage-workflow-payload:pr-partition-payload",
   );
   assert.ok(overlapStep?.env, "expected overlap staging step env");
-  assert.equal(overlapStep.env.META_FILE, `\${{ runner.temp }}/pr-meta.json`);
-  assert.equal(overlapStep.env.RAW_FILE, `\${{ runner.temp }}/pr-raw.tsv`);
   assert.equal(overlapStep.env.OVERLAP_OPEN_PRS_FILE, `\${{ runner.temp }}/pr-open-files.json`);
   assert.equal(overlapStep.env.OVERLAP_PAYLOAD, `\${{ runner.temp }}/pr-overlap-payload.json`);
 
@@ -116,7 +114,12 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
-test("review-pull-request.yml gives each review stage its own turn cap", () => {
+function reviewOptions(expression, outputs) {
+  const json = evaluate(expression, { needs: { "resolve-pr-context": { outputs } } });
+  return JSON.parse(json.replaceAll("\n", "\\n"));
+}
+
+test("review-pull-request.yml binds each review stage to its own budgets", () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const { outputs, steps } = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"];
   const stageConfigsWith = steps.find(({ id }) => id === "stage-configs").with;
@@ -131,11 +134,15 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
   ]) {
     assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
     const optsJson = String(jobs[jobId].with["options-json"] ?? "");
-    assert.match(optsJson, /"max-turns":\{5\}/u, jobId);
-    assert.ok(
-      optsJson.includes(`toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`),
-      jobId,
-    );
+    const maxTurns = "37";
+    const settings = { timeoutMinutes: "21", modelLevel: "strong" };
+    const bound = reviewOptions(optsJson, {
+      [`${prefix}-max-turns`]: maxTurns,
+      "stage-budgets-json": JSON.stringify({ [prefix]: settings }),
+    });
+    assert.equal(bound["max-turns"], maxTurns, jobId);
+    assert.equal(bound["timeout-minutes"], settings.timeoutMinutes, jobId);
+    assert.equal(bound["model-level"], settings.modelLevel, jobId);
     assert.equal(
       outputs[`${prefix}-max-turns`],
       `\${{ steps.stage-configs.outputs.${prefix}-max-turns }}`,
@@ -724,141 +731,6 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
   }
 });
 
-test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
-  const { jobs } = readWorkflow("review-pull-request.yml");
-  const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
-  assert.match(verifyOpts, /"soft-fail":\{9\}/u);
-  assert.ok(
-    verifyOpts.includes(
-      "toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'false')",
-    ),
-    "verify-spec must enable soft-fail strictly when spec-verify-mode == 'advisory'",
-  );
-  for (const enforcingJob of ["review-code", "review-security"]) {
-    assert.doesNotMatch(
-      String(jobs[enforcingJob]?.with?.["options-json"] ?? ""),
-      /"soft-fail"/u,
-      `${enforcingJob} must never soft-fail`,
-    );
-  }
-
-  const publishStep = jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "publish");
-  const publishOpts = String(publishStep?.with?.["options-json"] ?? "");
-  assert.ok(
-    publishOpts.includes("toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result)"),
-    "publish-pipeline-verdict must pass verify-spec outcome with result fallback as verify-spec-result",
-  );
-  assert.ok(
-    publishOpts.includes(
-      "format('spec-verify,{0},{1},{2},', needs.verify-spec.outputs.outcome || needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class)",
-    ),
-    "publish-pipeline-verdict must pass verify-spec outcome with result fallback in spec-legs",
-  );
-
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  const { reducePrPipelineVerdicts } = await import(
-    "#automation-core/capabilities/pull-request-review"
-  );
-  const tmpDir = makeTemporaryDirectory("advisory-spec-");
-  const summaryFile = path.join(tmpDir, "partition-summary.json");
-  fs.writeFileSync(summaryFile, JSON.stringify({ coverage_mode: "full", partitions: [] }));
-  const reduceFile = path.join(tmpDir, "reduce.json");
-  const githubOutput = path.join(tmpDir, "github-output");
-
-  const stageAndReduce = ({ specMode, verifyOutcome, verifyResult, cls }) => {
-    const effective = verifyOutcome || verifyResult;
-    stageWorkflowPayload("pr-reduce-payload", {
-      GITHUB_OUTPUT: githubOutput,
-      REPOSITORY: "acme/demo",
-      PR_NUMBER: "22895",
-      HEAD_SHA: "a".repeat(40),
-      CTX_RESULT: "success",
-      STAGE: "all",
-      RUN_CODE: "false",
-      RUN_SEC: "false",
-      RUN_SPEC: effective === "skipped" ? "false" : "true",
-      SPEC_ENABLED: "true",
-      SPEC_SKIP: effective === "skipped" ? "true" : "false",
-      SPEC_MODE: specMode,
-      SPEC_RESULTS: effective,
-      SPEC_LEGS: `spec-verify,${effective || "skipped"},${cls},${cls},`,
-      SUMMARY_FILE: summaryFile,
-      IS_SAME_REPO: "true",
-      REDUCE_PAYLOAD: reduceFile,
-    });
-    const payload = JSON.parse(fs.readFileSync(reduceFile, "utf8"));
-    return {
-      payload,
-      reduced: reducePrPipelineVerdicts({
-        headSha: payload.headSha,
-        ctxResult: payload.ctxResult,
-        stage: payload.stage,
-        runCodeReview: payload.runCodeReview,
-        runSecurityReview: payload.runSecurityReview,
-        runSpecVerify: payload.runSpecVerify,
-        specEnabled: payload.specEnabled,
-        specSkip: payload.specSkip,
-        specMode: payload.specMode,
-        partitions: [],
-        expectedCoverageMode: "full",
-        specResult: payload.specResult,
-        specArtifactData: null,
-        isSameRepo: payload.isSameRepo,
-        degradation: payload.degradation,
-      }),
-    };
-  };
-
-  const advisorySoftFail = stageAndReduce({
-    specMode: "advisory",
-    verifyOutcome: "failure",
-    verifyResult: "success",
-    cls: "policy-denied",
-  });
-  assert.equal(advisorySoftFail.payload.specResult, "failure");
-  assert.equal(advisorySoftFail.payload.degradation.specLegOutcomes[0].result, "failure");
-  assert.equal(advisorySoftFail.reduced.specStatus, "hold");
-  assert.equal(advisorySoftFail.reduced.verifyHold, false);
-  assert.equal(advisorySoftFail.reduced.pipelineOutcome, "pass");
-  assert.equal(advisorySoftFail.reduced.shouldSetFailed, false);
-  assert.deepEqual(advisorySoftFail.reduced.advisoryReasons, [
-    "spec-verify ended 'hold' (advisory: does not block)",
-  ]);
-
-  const enforcingFail = stageAndReduce({
-    specMode: "enforcing",
-    verifyOutcome: "failure",
-    verifyResult: "failure",
-    cls: "policy-denied",
-  });
-  assert.equal(enforcingFail.payload.specResult, "failure");
-  assert.equal(enforcingFail.reduced.specStatus, "hold");
-  assert.equal(enforcingFail.reduced.verifyHold, true);
-  assert.equal(enforcingFail.reduced.pipelineOutcome, "hold");
-  assert.equal(enforcingFail.reduced.shouldSetFailed, true);
-
-  const skipped = stageAndReduce({
-    specMode: "advisory",
-    verifyOutcome: "",
-    verifyResult: "skipped",
-    cls: "",
-  });
-  assert.equal(skipped.payload.specResult, "skipped");
-  assert.equal(skipped.reduced.specStatus, "skip");
-  assert.equal(skipped.reduced.pipelineOutcome, "pass");
-
-  const crashedBeforeNormalize = stageAndReduce({
-    specMode: "enforcing",
-    verifyOutcome: "",
-    verifyResult: "failure",
-    cls: "",
-  });
-  assert.equal(crashedBeforeNormalize.payload.specResult, "failure");
-  assert.equal(crashedBeforeNormalize.reduced.specStatus, "hold");
-  assert.equal(crashedBeforeNormalize.reduced.verifyHold, true);
-  assert.equal(crashedBeforeNormalize.reduced.pipelineOutcome, "hold");
-});
-
 test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish-pr-verdict skips work cleanly when mint skipped", () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const mintStep = jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "mint");
@@ -981,4 +853,19 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "failure",
     "emit-telemetry must report task-result=failure on fail",
   );
+});
+
+test("review-pull-request wires timeout-minutes, model-level, classifier-provider and _execute-agent forwards them", () => {
+  const reviewWf = readWorkflow("review-pull-request.yml");
+  assert.match(
+    reviewWf.jobs["assess-merge-risk"].with["stage-flags"],
+    /classifier-provider/u,
+    "assess-merge-risk must use classifier-provider for fallback routing",
+  );
+
+  const execWf = readWorkflow("_execute-agent.yml");
+  const steps = Object.values(execWf.jobs)[0].steps;
+  const adapterStep = steps.find((s) => s.id === "adapter");
+  assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_TIMEOUT_MINUTES);
+  assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_MODEL_LEVEL);
 });

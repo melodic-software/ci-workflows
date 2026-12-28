@@ -13,16 +13,21 @@ import {
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
-import { writeGithubOutputs } from "#automation-core/runtime";
+import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
+import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { stageContextFiles } from "./prepare-context.mjs";
 import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
+import { checkPrAdmission } from "./pull-request-admission.mjs";
 
 const MAX_PR_PAGES = 20;
 const PR_PAGE_SIZE = 100;
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
+const REFUSAL_TITLE = "Ad-hoc run refused";
+const PR_COUNT_REMEDY =
+  "Fix: verify repository access and pull-requests: read. Not a fix: raising the PR limits.";
 
 function splitRepo(repository) {
   const [owner = "", repo = ""] = String(repository || "").split("/");
@@ -37,7 +42,7 @@ function isSameRepoMatchingPr(pr, repository, prefix) {
   );
 }
 
-export async function countOpenCapabilityPrs({
+export async function countOpenPullRequests({
   apiUrl,
   token,
   repository,
@@ -45,9 +50,10 @@ export async function countOpenCapabilityPrs({
   limit,
   fetchImpl = fetch,
 }) {
-  if (!token || !repository) return 0;
   const { owner, repo } = splitRepo(repository);
-  if (!owner || !repo) return 0;
+  if (!token || !owner || !repo) {
+    throw new Error(`Cannot count open PRs without a token and repository. ${PR_COUNT_REMEDY}`);
+  }
   const prefix = `automation/ad-hoc-${capability}-`;
   const base = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   let count = 0;
@@ -56,14 +62,16 @@ export async function countOpenCapabilityPrs({
       headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     });
     if (!response.ok) {
-      throw new Error(`Failed to list open PRs for cap check (HTTP ${response.status})`);
+      throw new Error(`Failed to list open PRs (HTTP ${response.status}). ${PR_COUNT_REMEDY}`);
     }
     const pulls = await response.json();
-    if (!Array.isArray(pulls) || pulls.length === 0) break;
+    if (!Array.isArray(pulls)) throw new Error(`Expected a list of open PRs. ${PR_COUNT_REMEDY}`);
     count += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
-    if (count >= limit || pulls.length < PR_PAGE_SIZE) break;
+    if (count >= limit || pulls.length < PR_PAGE_SIZE) return count;
   }
-  return count;
+  throw new Error(
+    `Open PRs exceeded the ${MAX_PR_PAGES}-page scan. Fix: reduce the backlog. Not a fix: counting a partial result.`,
+  );
 }
 
 async function resolveBranchHeadSha({
@@ -192,9 +200,12 @@ export function downloadIssueArtifactText({
   }
 }
 
-function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
+async function refuseRun(preliminary, skipReason, env) {
   const ctx = preliminary.context;
-  const skipReason = `broker-not-configured: mode "${ctx.mode}" requires broker-url and broker-audience to publish a pull request`;
+  process.stdout.write(
+    `::notice title=${REFUSAL_TITLE}::${workflowCommands.escapeData(skipReason)}\n`,
+  );
+  await writeStepSummary(`## ${REFUSAL_TITLE}\n\n${skipReason}`, env.GITHUB_STEP_SUMMARY ?? "");
   const outputs = {
     "should-run": "false",
     "can-publish": "false",
@@ -203,7 +214,7 @@ function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
     mode: ctx.mode,
     hold: String(ctx.hold),
     "base-branch": ctx.base_branch,
-    "head-sha": resolvedHeadSha,
+    "head-sha": ctx.head_sha,
     "target-branch": "",
     "exclude-paths": JSON.stringify(ctx.exclude_paths),
     "context-repos": JSON.stringify(ctx.context_repos),
@@ -211,9 +222,7 @@ function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
     "context-dir": "",
     "artifact-name": "",
   };
-  if (params.githubOutput) {
-    writeGithubOutputs(outputs, params.githubOutput);
-  }
+  writeGithubOutputs(outputs, env.GITHUB_OUTPUT ?? "");
   return {
     decision: {
       ...preliminary,
@@ -238,9 +247,21 @@ function applyExternalContextHold(decision, preliminary) {
   return { ctx, effectiveDecision };
 }
 
+async function checkModeAdmission({ params, context, workspace, countOpenPrs }) {
+  if (context.mode === "verify" && !params.allowVerifyShell) {
+    return {
+      skipReason:
+        "verify-shell-disabled: automation.json sets capabilities.ad-hoc-agent.allowVerifyShell to false. Fix: use readonly or enable allowVerifyShell after owner review. Not a fix: switching to draft-pr.",
+    };
+  }
+  return isAdHocPrMode(context.mode)
+    ? checkPrAdmission({ params, context, workspace, countOpenPrs })
+    : {};
+}
+
 export async function runPrepare({
   env = process.env,
-  countOpenPrs = countOpenCapabilityPrs,
+  countOpenPrs = countOpenPullRequests,
   fetchIssueArtifact = downloadIssueArtifactText,
   resolveBaseSha = resolveBranchHeadSha,
   fetchUrl = (url, options) => fetchAllowlistedDocUrl(url, fetch, options),
@@ -275,35 +296,34 @@ export async function runPrepare({
     throw new Error(`Invalid ad-hoc-agent input: ${message}`);
   }
 
+  const { context } = preliminary;
+  const prMode = isAdHocPrMode(context.mode);
+  const admission = await checkModeAdmission({
+    params,
+    context,
+    workspace: env.GITHUB_WORKSPACE,
+    countOpenPrs,
+  });
+  if (admission.skipReason) return refuseRun(preliminary, admission.skipReason, env);
+
   const resolvedHeadSha = await resolveBaseSha({
     apiUrl: params.apiUrl,
     token: params.token,
     repository: params.repository,
-    baseBranch: preliminary.context.base_branch,
+    baseBranch: context.base_branch,
     defaultBranch: params.defaultBranch,
     fallbackSha: params.headSha,
   });
 
-  const prMode = isAdHocPrMode(preliminary.context.mode);
-  if (prMode && !params.hasBroker) {
-    return failFastMissingBroker({ preliminary, params, resolvedHeadSha });
-  }
-
-  const openPrCount = prMode
-    ? await countOpenPrs({
-        apiUrl: params.apiUrl,
-        token: params.token,
-        repository: params.repository,
-        capability: preliminary.context.capability,
-        limit: preliminary.context.max_open_prs,
-      })
-    : 0;
-
   const decision = prepareAdHocContext({
     ...params,
     headSha: resolvedHeadSha,
-    openPrCount,
+    openPrCount: admission.openPrCount,
   });
+  if (!decision.shouldRun) {
+    const reason = `${decision.skipReason} for ${context.capability}. Fix: merge or close a PR for this capability, or use readonly. Not a fix: closing an unrelated PR.`;
+    return refuseRun(decision, reason, env);
+  }
   const { ctx, effectiveDecision } = applyExternalContextHold(decision, preliminary);
   const repoIds =
     effectiveDecision.shouldRun && ctx.context_repos.length > 0
