@@ -263,6 +263,7 @@ test("checks that run repository code have their own split job", () => {
       "$/.github/actions/setup-pinned-node",
       "parallel",
       "parallel",
+      "shared_files",
       "parallel",
       "static_analysis",
       "stage-outcome",
@@ -410,6 +411,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "$/.github/actions/setup-check-tool-cache",
       "$/.github/actions/resolve-checks-trace",
       "$/.github/actions/download-standards",
+      "$/.github/actions/download-shared-files",
     ],
     "only these trusted setup actions, and no top-level run: step, come before repo-code checks",
   );
