@@ -61,7 +61,10 @@ for (const lane of LANES) {
         const reduced = reduceReview(lane, { findings: [finding, { ...finding, [field]: text }] });
         assert.equal(reduced.pipelineOutcome, "fail", text);
         assert.equal(reduced.shouldSetFailed, true);
-        assert.deepEqual(reduced.findingsSummary, []);
+        assert.deepEqual(
+          reduced.findingsSummary.map(({ message }) => message),
+          [finding.message],
+        );
       }
     });
   }

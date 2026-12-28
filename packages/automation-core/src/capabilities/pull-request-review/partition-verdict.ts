@@ -50,12 +50,15 @@ export function normalizeReviewedPath(p: unknown): string {
     .replaceAll("\\", "/");
 }
 
-function failPartition(reason: string): PartitionValidationResult {
+function failPartition(
+  reason: string,
+  findings: readonly ReviewFindingRecord[] = [],
+): PartitionValidationResult {
   return Object.freeze({
     ok: false,
     verdict: "fail",
     reason,
-    findings: Object.freeze([]),
+    findings: Object.freeze(findings),
   });
 }
 
@@ -116,7 +119,10 @@ export function validatePartitionReviewOutput({
   const findings = Object.freeze(Array.isArray(data.findings) ? data.findings : []);
   const invalid = findings.findIndex(hasInvalidFindingText);
   if (invalid !== -1) {
-    return failPartition(`${partitionLabel}: findings[${invalid}] has empty or placeholder text`);
+    return failPartition(
+      `${partitionLabel}: findings[${invalid}] has empty or placeholder text`,
+      findings.filter((finding) => !hasInvalidFindingText(finding)),
+    );
   }
   if (!Object.hasOwn(STAGE_VERDICT_PRIORITY[stage], verdict) || verdict === "fail") {
     if (stage === "security-review" && verdict === "fail") {
