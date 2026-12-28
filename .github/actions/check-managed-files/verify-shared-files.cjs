@@ -7,7 +7,8 @@ const { sharedFilesProblem } = require("./shared-files-changes.cjs");
 
 const [base, root, manifest, modifiedStarter] = process.argv.slice(2);
 const read = (file) => fs.readFileSync(file, "utf8");
-const problem = sharedFilesProblem(read(base), read(path.join(root, manifest)), modifiedStarter);
+const earlierList = read(base);
+const problem = sharedFilesProblem(earlierList, read(path.join(root, manifest)), modifiedStarter);
 
 if (problem) {
   console.error(problem);
@@ -20,11 +21,11 @@ if (problem) {
   );
   try {
     const { run } = require(tool);
-    const status = run(root, [command]);
+    const status = run(root, [command], { earlierList });
     if (!Number.isInteger(status)) console.error(`${command} did not return an exit code`);
     if (status !== 0) process.exitCode = 1;
-  } catch {
-    console.error(`could not run ${command} from the standards checkout`);
+  } catch (error) {
+    console.error(`could not run ${command} from the standards checkout: ${error.message}`);
     process.exitCode = 1;
   }
 }

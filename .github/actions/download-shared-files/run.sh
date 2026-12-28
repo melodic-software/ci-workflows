@@ -35,7 +35,7 @@ case "${1:-}" in
     for list in "${lists[@]}"; do
       run_tool=(node --input-type=module --eval "$RUN_TOOL" "$tool" "$PWD/$(dirname -- "$list")")
       "${run_tool[@]}" check-commits ||
-        fail_list "$list" "a commit in $list is not on the default branch of its home, or the starter beside it differs from the original. The message above names which. Fix: merge the change in the home first and record that commit, or copy the starter again. Not a fix: a commit of an open pull request or a fork."
+        fail_list "$list" "the commits and the starter of $list were not confirmed. The message above names the cause. Fix: for a commit that is not on the default branch of its home, merge the change there and record that commit. For a starter that differs, copy the original again. When the network was the cause, re-run the failed job. Not a fix: a commit of an open pull request or a fork."
       "${run_tool[@]}" fetch ||
         fail_list "$list" "a file that $list names was not fetched, so the checks after this step did not judge the code. The message above names the cause. Fix: correct the entry it names, or re-run the failed job when the network was the cause. Not a fix: committing a copy of the file."
     done

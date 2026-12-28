@@ -68,7 +68,7 @@ done)"
 new_repository
 add_list app check-commits
 run fetch
-[[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'not on the default branch'* ]] || fail "an unmerged commit: exit $rc ($output)"
+[[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'not on the default branch'*'re-run the failed job'* ]] || fail "an unmerged commit: exit $rc ($output)"
 [[ $(<"$FETCHED") == "check-commits $repository/app" ]] || fail 'files of an unmerged commit were fetched'
 
 new_repository

@@ -200,11 +200,11 @@ const OFF_BRANCH = "not on the default branch";
 const WRONG_STARTER = `${STARTER} differs from the original`;
 const CHECK_COMMITS = `import fs from "node:fs";
 import path from "node:path";
-export function run(root, commands) {
+export function run(root, commands, { earlierList }) {
   const read = name => fs.readFileSync(path.join(root, name), "utf8");
   const list = JSON.parse(read("${LIST}"));
   const starter = read("${STARTER}");
-  fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter }));
+  fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter, earlierList }));
   fs.mkdirSync(path.join(root, ".shared-files", ".tool"), { recursive: true });
   if ([list.tool, ...list.homes].some(entry => entry.commit === "${UNMERGED}")) {
     process.stderr.write("${OFF_BRANCH}");
@@ -245,7 +245,7 @@ for (const [name, list, starter] of [
   ["the tool alone", TOOL_UPDATE, ORIGINAL],
   ["the tool and its starter", TOOL_UPDATE, UPDATED],
 ]) {
-  test(`a shared files update to ${name} checks the two head files with the trusted tool`, () => {
+  test(`a shared files update to ${name} gives the trusted tool the two head files and the earlier list`, () => {
     const fx = sharedFixture({ [LIST]: list, [STARTER]: starter });
     git(fx.target, "switch", "--quiet", "--detach", fx.base);
     const base = commitFiles(fx.target, { [LIST]: "newer base" });
@@ -255,6 +255,7 @@ for (const [name, list, starter] of [
       commands: [COMMAND],
       list: JSON.parse(list),
       starter,
+      earlierList: BASE_FILES[LIST],
     });
   });
 }
@@ -297,7 +298,7 @@ test("shared files fail closed when the trusted tool is absent", () => {
     mutateBase: (root) => writeFiles(root, { ...BASE_FILES, [FETCH_TOOL]: CHECK_COMMITS }),
     mutateHead: (root) => write(root, LIST, HOME_UPDATE),
   });
-  assertRejected(verify(fx), fx.sha, LIST, COMMAND);
+  assertRejected(verify(fx), fx.sha, LIST, COMMAND, "Cannot find module");
 });
 
 test("shared files need an explicit success from check-commits", () => {
