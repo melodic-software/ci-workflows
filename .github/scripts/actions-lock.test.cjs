@@ -7,13 +7,13 @@ const { test } = require("node:test");
 
 const { compareCodeUnits } = require("#automation-core/types");
 
-const {
-  flattenSteps,
-  listWorkflowFiles,
-  normalizeActionKey,
-  verifyActionsLock,
-} = require("./verify-actions-lock.cjs");
+const { loadStandardsEngine } = require("./standards-checkout-fixture.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const { listWorkflowFiles, normalizeActionKey, verifyActionsLock } = loadStandardsEngine(
+  "components/actions-lock/verify-actions-lock.mjs",
+);
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");

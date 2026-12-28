@@ -3,7 +3,7 @@
 const {
   MANIFEST_PATTERNS,
   normalizePolicyEcosystem,
-} = require("../../scripts/standards-engines/dependabot-policy/dependabot-policy-core.mjs");
+} = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 
 const DEPENDENCY_FILES = Object.freeze(
   Object.fromEntries(Object.entries(MANIFEST_PATTERNS).map(([eco, pattern]) => [eco, [pattern]])),

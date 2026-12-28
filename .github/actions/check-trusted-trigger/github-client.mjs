@@ -2,11 +2,8 @@ import {
   createGitHubClientFactory,
   graphQLReader,
   nextLink,
-} from "../../scripts/standards-engines/github-api-client/github-client-core.mjs";
-import {
-  GitHubError,
-  isFault,
-} from "../../scripts/standards-engines/github-api-client/github-request-core.mjs";
+} from "../../scripts/github-api-client/github-client-core.mjs";
+import { GitHubError, isFault } from "../../scripts/github-api-client/github-request-core.mjs";
 import * as rateGuard from "../setup-api-budget/rate-guard.mjs";
 import { printLine } from "./print-line.mjs";
 

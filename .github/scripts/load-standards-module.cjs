@@ -55,16 +55,10 @@ function loadStandardsModuleFromRoot(standardsRoot, relativeModulePath) {
 function loadStandardsModule(env, relativeModulePath) {
   const explicit =
     readTrimmed(env?.INPUT_STANDARDS_ROOT) || readTrimmed(env?.["INPUT_STANDARDS-ROOT"]);
-  if (explicit !== "") {
-    const loaded = loadStandardsModuleFromRoot(explicit, relativeModulePath);
-    return loaded === null ? null : { ...loaded, fromAmbient: false };
-  }
-  const ambient = readTrimmed(env?.STANDARDS_DIR);
-  if (ambient !== "") {
-    const loaded = loadStandardsModuleFromRoot(ambient, relativeModulePath);
-    return loaded === null ? null : { ...loaded, fromAmbient: true };
-  }
-  return null;
+  return loadStandardsModuleFromRoot(
+    explicit || readTrimmed(env?.STANDARDS_DIR),
+    relativeModulePath,
+  );
 }
 
 module.exports = Object.freeze({

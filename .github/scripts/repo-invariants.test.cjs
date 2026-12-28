@@ -176,10 +176,12 @@ test("run-checks.yml routes checks between split and read-only single execution 
   );
 });
 
+const IN_OWN_ORGANIZATION = "github.repository_owner == 'melodic-software'";
+const NEEDS_STANDARDS = `steps.opts.outputs.needs-standards == 'true' || ${IN_OWN_ORGANIZATION}`;
 const STANDARDS_GATES = {
-  "run-checks": "needs-standards",
-  "run-repo-code-checks": "repo-code-needs-standards",
-  "run-checks-single": "needs-standards",
+  "run-checks": NEEDS_STANDARDS,
+  "run-repo-code-checks": "steps.opts.outputs.repo-code-needs-standards == 'true'",
+  "run-checks-single": NEEDS_STANDARDS,
 };
 
 const REPO_CODE_STANDARDS_READERS = new Set([
@@ -210,11 +212,12 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
   );
   const ownDownloads = {};
   let preWarmed = 0;
-  for (const [job, gateOutput] of Object.entries(STANDARDS_GATES)) {
-    const found = standardsReaders(checkJobs[job].steps, gateOutput);
+  for (const [job, gate] of Object.entries(STANDARDS_GATES)) {
+    const found = standardsReaders(checkJobs[job].steps, gate);
     ownDownloads[job] = found.ownDownload;
     preWarmed += found.needPreWarm.length;
     for (const { name, if: condition } of found.needPreWarm) {
+      if (condition?.includes(IN_OWN_ORGANIZATION) && gate.includes(IN_OWN_ORGANIZATION)) continue;
       const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(condition ?? "");
       assert.ok(match, `${name} names no resolved option in its condition`);
       const [, optionName] = match;
@@ -263,7 +266,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
   assert.ok(preWarmed >= 7, "the checks that read standards are found");
 });
 
-function standardsReaders(steps, gateOutput) {
+function standardsReaders(steps, downloadCondition) {
   const waveOf = (predicate) =>
     steps.findIndex((entry) => (entry?.parallel ?? [entry]).some(predicate));
   const findStep = (predicate) => flattenSteps(steps).find(predicate);
@@ -277,6 +280,7 @@ function standardsReaders(steps, gateOutput) {
   const readsStandards = (step) =>
     step.uses !== "$/.github/actions/download-standards" &&
     (downloadsItself(step) ||
+      step.with?.["standards-root"] === `\${{ steps.standards.outputs.path }}` ||
       actionTexts(step).some((text) => text.includes("/download-standards/")));
   assert.deepEqual(flattenSteps(steps.slice(0, downloadAt + 1)).filter(readsStandards), []);
   const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(readsStandards);
@@ -284,7 +288,7 @@ function standardsReaders(steps, gateOutput) {
   const gate = findStep((s) => s.id === "opts");
   assert.ok(gate, "the resolve-run-checks-options step exists");
   assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
-  assert.equal(downloadStep.if, `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`);
+  assert.equal(downloadStep.if, `\${{ ${downloadCondition} }}`);
   assert.ok(gateAt >= 0 && gateAt < downloadAt);
   return {
     ownDownload: readers.filter(downloadsItself).map((step) => step.id),

@@ -367,6 +367,9 @@ test("critical verdict/staging enforcement files always require hold-critical", 
     ".github/scripts/automation-pr-review-holds.mjs",
     ".github/scripts/automation-pr-review-label-state.mjs",
     ".github/scripts/automation-pr-review-ops.mjs",
+    ".github/scripts/dependabot-policy/dependabot-policy-core.mjs",
+    ".github/scripts/github-api-client/github-request-core.mjs",
+    ".github/scripts/trusted-actors/trusted-actors-core.mjs",
   ]) {
     const decision = evaluateMergeRiskPolicy({
       headSha: HEAD_SHA,
