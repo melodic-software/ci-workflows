@@ -17,7 +17,9 @@ const VALID_CATEGORIES: ReadonlySet<string> = new Set(HARNESS_PROBLEM_CATEGORIES
 const HARNESS_PROBLEM_MCP_SERVER_NAME = "harness-problems";
 const HARNESS_PROBLEM_MCP_TOOL_NAME = `mcp__${HARNESS_PROBLEM_MCP_SERVER_NAME}__report_harness_problem`;
 
-const HARNESS_PROBLEM_MCP_SCRIPT = fileURLToPath(import.meta.url);
+const HARNESS_PROBLEM_MCP_SCRIPT = fileURLToPath(
+  new URL("./harness-problem-mcp.ts", import.meta.url),
+);
 
 export function buildProblemReportingMcpConfig(params: {
   readonly enabled: boolean;
