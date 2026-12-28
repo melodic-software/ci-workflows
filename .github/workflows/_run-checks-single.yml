@@ -19,6 +19,14 @@ on:
         description: Forwarded opt-in toggle for `resolve-run-checks-options`.
         type: boolean
         default: false
+      repository:
+        description: Only for the canary of `ci-workflows`, which passes `melodic-software/pr-pipeline-sandbox`; any other foreign repository fails the run before its checkout. Empty reads the calling repository at the commit of the run.
+        type: string
+        default: ''
+      ref:
+        description: Full commit SHA of `repository` that the checks read. Required with a foreign `repository`, refused without one.
+        type: string
+        default: ''
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -48,10 +56,17 @@ jobs:
       outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && steps.late_hold.outcome != 'failure' && 'success' || 'failure' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
+      - name: Check the checkout target
+        uses: $/.github/actions/check-checkout-target
+        with:
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
@@ -189,7 +204,7 @@ jobs:
             uses: $/.github/actions/resolve-zizmor-config
             with:
               base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-              repository: ${{ github.repository }}
+              repository: ${{ inputs.repository || github.repository }}
               token: ${{ github.token }}
               standards-checkout: ${{ steps.standards.outputs.path }}
       - parallel:

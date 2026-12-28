@@ -6,7 +6,12 @@ import {
 } from "./app-field.mjs";
 import { printLine } from "./print-line.mjs";
 import { checkRerunner, PR_NUMBER, Stop, splitTokens, stopped } from "./pull-checks.mjs";
-import { checkScheduleTrigger, checkTrustedWorkflowRun } from "./trusted-workflow-run.mjs";
+import {
+  checkScheduleTrigger,
+  checkTrustedWorkflowRun,
+  isDefaultBranchRef,
+  MERGE_QUEUE_BOT_ID,
+} from "./trusted-workflow-run.mjs";
 
 export { stopped };
 
@@ -81,6 +86,32 @@ async function checkAppLabel({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+async function checkPush({
+  github,
+  repository,
+  event,
+  pool,
+  deniedIds,
+  allowMergeQueuePush,
+  runId,
+  runAttempt,
+}) {
+  const { ref: pushedRef } = event;
+  const mayBeQueueMerge =
+    allowMergeQueuePush &&
+    String(runAttempt) === "1" &&
+    isDefaultBranchRef(event, repository, pushedRef);
+  await checkRerunner({
+    github,
+    repository,
+    runId,
+    runAttempt,
+    pool: mayBeQueueMerge ? new Set([...pool, MERGE_QUEUE_BOT_ID]) : pool,
+    deniedIds,
+  });
+  return { ...stopped("ok"), proceed: "true" };
+}
+
 export async function evaluateActors({
   github,
   repository,
@@ -100,6 +131,7 @@ export async function evaluateActors({
   trustedWorkflowRunConclusions = "success",
   trustedWorkflowRunEvents = "",
   allowSchedule = false,
+  allowMergeQueuePush = false,
   ref = "",
   sha = "",
   issueAuthor = false,
@@ -143,15 +175,16 @@ export async function evaluateActors({
   }
   const pool = requireKind === "human" ? list.humans : list.ids;
   if (eventName === "push") {
-    await checkRerunner({
+    return checkPush({
       github,
       repository,
-      runId,
-      runAttempt,
+      event,
       pool,
       deniedIds,
+      allowMergeQueuePush,
+      runId,
+      runAttempt,
     });
-    return { ...stopped("ok"), proceed: "true" };
   }
   if (isListed(deniedIds, event.sender)) {
     throw new Stop("bot-actor");

@@ -1,0 +1,68 @@
+name: Promote Stable Tag
+description: >-
+  Moves the stable tag of this repository to the commit of the run once its
+  canary jobs passed, or keeps the one tracking issue about that canary. The
+  tag only moves forward along the default branch: an older commit is
+  `superseded`, and a failed canary leaves the tag where it is. The issue
+  records the commits that failed and the run of each. It closes only once the
+  tag is on a commit that passed and includes them; for a failing commit itself,
+  the pass must come from a newer run or attempt. Needs no checkout.
+
+inputs:
+  command:
+    description: >-
+      `promote` moves the tag, and fails when it cannot read it. `report`
+      opens, updates or closes the tracking issue through
+      `report-failure-issue`. A tag that it cannot read never closes the issue.
+    required: true
+  needs:
+    description: >-
+      `toJSON(needs)` of the calling job. Every job in it is a canary job,
+      except `promote-stable-tag`, which runs the `promote` command.
+      `verify-trigger` succeeds also when it rejects the run, so it must output
+      `trigger-trusted` and `proceed` as `true`, and `resolve-sandbox` outputs
+      the sandbox commit as `sha`.
+    required: true
+  tag:
+    description: Name of the stable tag, without `refs/tags/`.
+    required: false
+    default: v1
+  branch:
+    description: Branch that the tag follows.
+    required: false
+    default: ${{ github.event.repository.default_branch }}
+  github-token:
+    description: >-
+      Token with `contents: read`. `report` also needs `issues: write`, and
+      `promote` needs `contents: write` from an App that the tag ruleset lets
+      through.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  decision:
+    description: '`promote`, `current`, `freeze`, `superseded`, `refuse`, or, only from `report`, `unknown`.'
+    value: ${{ steps.run.outputs.decision }}
+  promoted:
+    description: '`true` when `promote` moved the tag in this run.'
+    value: ${{ steps.run.outputs.promoted }}
+  issue-state:
+    description: 'From `report`: `open`, `close` or `none`.'
+    value: ${{ steps.run.outputs.issue-state }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run the command
+      id: run
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        COMMAND: ${{ inputs.command }}
+        NEEDS: ${{ inputs.needs }}
+        TAG: ${{ inputs.tag }}
+        BRANCH: ${{ inputs.branch }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "run.cjs")).run({ github, context, core });

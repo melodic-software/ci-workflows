@@ -195,11 +195,7 @@ const TRIGGER_OPTION_SPECS = [
   { key: "issue-author", envVar: "ISSUE_AUTHOR", defaultValue: "" },
   { key: "fault-reason", envVar: "FAULT_REASON", defaultValue: "" },
   { key: "require-pr", envVar: "REQUIRE_PR", defaultValue: "true" },
-  {
-    key: "switch-name",
-    envVar: "VERIFY_TRIGGER_SWITCH_NAME",
-    defaultValue: "",
-  },
+  { key: "switch-name", envVar: "VERIFY_TRIGGER_SWITCH_NAME", defaultValue: "" },
   {
     key: "switch-expected-value",
     envVar: "VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE",
@@ -421,6 +417,7 @@ export async function main({
       trustedWorkflowRunConclusions: (env.TRUSTED_WORKFLOW_RUN_CONCLUSIONS ?? "success").trim(),
       trustedWorkflowRunEvents: (env.TRUSTED_WORKFLOW_RUN_EVENTS ?? "").trim(),
       allowSchedule: env.ALLOW_SCHEDULE === "true",
+      allowMergeQueuePush: env.ALLOW_MERGE_QUEUE_PUSH === "true",
       ref: (env.TRIGGER_REF ?? env.GITHUB_REF ?? "").trim(),
       sha: (env.TRIGGER_SHA ?? "").trim(),
       issueAuthor: env.ISSUE_AUTHOR === "true",

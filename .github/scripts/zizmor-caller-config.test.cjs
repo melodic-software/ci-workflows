@@ -92,7 +92,7 @@ test("run-checks delegates caller zizmor config resolution to the resolve-zizmor
     step.with["base-sha"],
     `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}`,
   );
-  assert.equal(step.with.repository, `\${{ github.repository }}`);
+  assert.equal(step.with.repository, `\${{ inputs.repository || github.repository }}`);
   assert.equal(step.with.token, `\${{ github.token }}`);
   const actionDoc = parseWorkflow(fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"));
   assert.equal(

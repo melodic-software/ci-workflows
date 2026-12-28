@@ -8,6 +8,16 @@ on:
         type: boolean
         required: false
         default: false
+      allow-merge-queue-push:
+        description: >-
+          When true, permit `github-merge-queue[bot]` to start a push run of the
+          repository default branch, on its first attempt only. When false, every
+          push needs a listed person, and a merge queue push gives the reason
+          `untrusted-rerunner`. Only this input sets it; options-json and
+          automation.json cannot.
+        type: boolean
+        required: false
+        default: false
       options-json:
         description: Optional JSON object carrying kebab-case trigger and switch options.
         type: string
@@ -71,6 +81,7 @@ jobs:
           standards-path: ${{ steps.standards.outputs.path }}
           lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
           allow-schedule: ${{ inputs.allow-schedule }}
+          allow-merge-queue-push: ${{ inputs.allow-merge-queue-push }}
           options-json: ${{ inputs.options-json }}
 
       - name: Evaluate automation switches

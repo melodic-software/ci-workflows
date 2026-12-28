@@ -258,6 +258,7 @@ test("checks that run repository code have their own split job", () => {
       step.parallel ? "parallel" : (step.id ?? step.uses?.split("@")[0]),
     ),
     [
+      "$/.github/actions/check-checkout-target",
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "parallel",
@@ -401,6 +402,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   assert.deepEqual(
     setupSteps.map((step) => step.uses?.split("@")[0]),
     [
+      "$/.github/actions/check-checkout-target",
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "$/.github/actions/resolve-run-checks-options",
@@ -591,7 +593,7 @@ test("run-checks compares with the base branch after the read-only checks, then 
   ]);
   for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const setupWaves = job(name)
-      .steps.slice(2, 4)
+      .steps.slice(3, 5)
       .map((step) => step.parallel?.map(({ id }) => id));
     assert.deepEqual(
       setupWaves,
@@ -646,12 +648,16 @@ test("the shell files that shellGlobs adds are format-checked too", () => {
   assert.equal(action.runs.steps[0].env.EXTRA_GLOBS, `\${{ inputs.extra-globs }}`);
 });
 
-test("each job checks out and sets up Node first, and fails when its checks fail", () => {
+test("each job checks its target, checks out and sets up Node first, and fails when its checks fail", () => {
   for (const name of ["run-checks", "run-repo-code-checks", "run-checks-single"]) {
     const { steps } = job(name);
     assert.deepEqual(
-      steps.slice(0, 2).map((step) => step.uses.split("@")[0]),
-      ["actions/checkout", "$/.github/actions/setup-pinned-node"],
+      steps.slice(0, 3).map((step) => step.uses.split("@")[0]),
+      [
+        "$/.github/actions/check-checkout-target",
+        "actions/checkout",
+        "$/.github/actions/setup-pinned-node",
+      ],
       name,
     );
     const enforce = steps.find((step) => step.name === "Enforce checks outcome");

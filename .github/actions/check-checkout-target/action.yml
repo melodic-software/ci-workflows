@@ -1,0 +1,33 @@
+name: Check Checkout Target
+description: >-
+  Fail before a checkout that would read another repository's files, unless
+  it is the canary of this repository reading its sandbox. Without a target,
+  or with the calling repository as the target, the checks read the commit of
+  the run and this step passes. The sandbox is allowed only from a `push` or
+  `workflow_dispatch` run of `ci-workflows` on its default branch, and only
+  at a full commit SHA. On `pull_request` and `merge_group` the calling
+  repository's changed files choose the checks, so no other target is valid.
+
+inputs:
+  repository:
+    description: Repository that the checkout will read, as `owner/name`, or empty.
+    required: false
+    default: ''
+  ref:
+    description: Commit that the checkout will read, or empty.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Reject a checkout target outside the canary
+      shell: bash
+      env:
+        TARGET_REPOSITORY: ${{ inputs.repository }}
+        TARGET_REF: ${{ inputs.ref }}
+        CALLER_REPOSITORY: ${{ github.repository }}
+        CALLER_EVENT: ${{ github.event_name }}
+        CALLER_REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

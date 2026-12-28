@@ -57,8 +57,10 @@ test("each run-checks job only reads, and its pinned checkout keeps no credentia
     ["run-checks-single", singleJobs["run-checks-single"]],
   ]) {
     assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" }, name);
-    assert.match(jobSteps[0].uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
-    assert.equal(jobSteps[0].with["persist-credentials"], false, name);
+    const [guard, checkout] = jobSteps;
+    assert.equal(guard.uses, "$/.github/actions/check-checkout-target", name);
+    assert.match(checkout.uses, /^actions\/checkout@[0-9a-f]{40}$/u, name);
+    assert.equal(checkout.with["persist-credentials"], false, name);
   }
   for (const caller of ["run-repo-code-checks", "run-checks-single"]) {
     assert.deepEqual(jobs[caller].permissions, {

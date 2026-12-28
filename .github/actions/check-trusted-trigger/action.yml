@@ -25,6 +25,14 @@ inputs:
     description: When `'true'` with require-pr `'false'`, permit scheduled workflow runs on the repository default branch.
     required: false
     default: "false"
+  allow-merge-queue-push:
+    description: >-
+      When `'true'` with require-pr `'false'`, permit `github-merge-queue[bot]`
+      to start a push run of the repository default branch, on its first attempt
+      only. Otherwise a push needs a trusted actor. Only this input sets it;
+      options-json, payload-file and automation.json cannot.
+    required: false
+    default: "false"
   options-json:
     description: >-
       Optional JSON object carrying kebab-case trigger options. Secrets such as
@@ -89,6 +97,7 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         LANES_APP_ID: ${{ inputs.lanes-app-id }}
         ALLOW_SCHEDULE: ${{ inputs.allow-schedule }}
+        ALLOW_MERGE_QUEUE_PUSH: ${{ inputs.allow-merge-queue-push }}
         TRIGGER_REF: ${{ github.ref }}
         OPT_DEFAULT_TRIGGER_REF: ${{ github.ref }}
         TRIGGER_SHA: ${{ github.sha }}
