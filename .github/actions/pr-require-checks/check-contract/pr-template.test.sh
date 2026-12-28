@@ -145,4 +145,55 @@ for bad_bullet_ref in '- Refs: #12 trailing prose' '* Relates to: #12 and some p
   expect_output 'linkage=fail'
 done
 
+fix_body=$'Closes #7\n\n## Summary\n\nWhy.\n\n## Fix\n\nWhat changed.\n\n## Verification\n\nTests passed.\n'
+for template_dir in "$empty_dir" "$comment_only"; do
+  echo "case: ${template_dir##*/} falls back to Summary, Fix and Verification without Related"
+  set_pull_with_templates "$fix_body" '[]'
+  run_case_in "$template_dir" 0
+  expect_output 'linkage=pass'
+done
+
+changes_body="${fix_body/Fix/Changes}"
+gql_fix_template='[{"filename":"PULL_REQUEST_TEMPLATE.md","body":"## Summary\n\n## Fix\n\n## Verification\n"}]'
+for templates in '[]' "$gql_fix_template"; do
+  echo "case: Changes satisfies Fix with pullRequestTemplates=$templates"
+  set_pull_with_templates "$changes_body" "$templates"
+  run_case_in "$empty_dir" 0
+  expect_output 'linkage=pass'
+done
+
+echo 'case: missing Fix and Changes reports both accepted headings'
+set_pull_with_templates $'Closes #7\n\n## Summary\n\nWhy.\n\n## Verification\n\nTests passed.\n' '[]'
+run_case_in "$empty_dir" 0
+expect_output 'linkage=fail'
+expect_log 'Missing a "## Fix" section. Acceptable aliases: "## Changes".'
+
+for placeholder in '' '<!-- Describe the fix. -->'; do
+  echo "case: Changes needs visible content, got '$placeholder'"
+  set_pull_with_templates "${changes_body/What changed./$placeholder}" '[]'
+  run_case_in "$empty_dir" 0
+  expect_output 'linkage=fail'
+  expect_log 'The "## Changes" section is empty. State the concrete change and how it addresses the problem.'
+done
+
+echo 'case: policy.json replaces the default Changes alias for Fix with Implementation'
+policy_file="$standards_directory/$standards_sha/components/pr-convention-policy/policy.json"
+mkdir -p "$(dirname "$policy_file")"
+printf '%s\n' '{"body":{"sectionAliases":{"Fix":["Implementation"]}}}' >"$policy_file"
+set_pull_with_templates "${fix_body/Fix/Implementation}" "$gql_fix_template"
+run_case_in "$empty_dir" 0
+expect_output 'linkage=pass'
+
+set_pull_with_templates "$changes_body" "$gql_fix_template"
+run_case_in "$empty_dir" 0
+expect_output 'linkage=fail'
+
+echo 'case: policy.json sectionAliases still loads when title enforcement is off or uses explicit types'
+set_pull_with_templates "${fix_body/Fix/Implementation}" "$gql_fix_template"
+run_case_in "$empty_dir" 0 TITLE_MODE=off
+expect_output 'linkage=pass'
+run_case_in "$empty_dir" 0 TYPES=feat,fix
+expect_output 'linkage=pass'
+rm -f -- "${policy_file:?}"
+
 report_contract_tests 'check-contract pr-template'

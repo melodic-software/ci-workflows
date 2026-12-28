@@ -2,6 +2,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import gate from "../automerge-dependabot/gate.cjs";
+import {
+  DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
+  matchesVerifyWorkflow,
+  readVerifyTriggerCheck,
+} from "./dispatch-trigger.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
@@ -10,7 +15,6 @@ import {
   passFileName,
   passFileRefusal,
   SHARED_REVIEW,
-  SHARED_VERIFY,
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
@@ -371,7 +375,7 @@ function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck 
       throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
     }
   }
-  const trigger = readCheck(options.verifyTriggerCheckName);
+  const trigger = readVerifyTriggerCheck(readCheck, options);
   assertPassingCheckRun(trigger, runUrl, "Verify Trigger check");
 }
 
@@ -450,7 +454,7 @@ function tryWorkflowDispatchVerdict(params) {
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
           ? r.actor?.id === DEPENDABOT_ID && r.display_title === DEPENDABOT_REVIEW_TITLE + headSha
-          : matchesReferencedWorkflow(r, options.referencedVerifyWorkflow)),
+          : matchesVerifyWorkflow(r, options, matchesReferencedWorkflow)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 
@@ -840,7 +844,7 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
 
 const REVIEW_WORKFLOWS = {
   "referenced-review-workflow": SHARED_REVIEW,
-  "referenced-verify-workflow": SHARED_VERIFY,
+  "referenced-verify-workflow": DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
 };
 
 const markFailure =

@@ -1,3 +1,4 @@
+import { parseDispatchTriggerOptions } from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 import {
   asksOwner,
@@ -112,13 +113,10 @@ function parseReviewWorkflowOptions(parsed) {
       parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
     ),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
-    referencedVerifyWorkflow: String(parsed["referenced-verify-workflow"] ?? ""),
     verdictCheckName: String(
       parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
     ),
-    verifyTriggerCheckName: String(
-      parsed["verify-trigger-check-name"] ?? "Verify Trigger / Verify Trigger",
-    ),
+    ...parseDispatchTriggerOptions(parsed),
     verdictBotLogin: String(parsed["verdict-bot-login"] ?? ""),
     verdictBotId: parseNonNegativeInt(parsed["verdict-bot-id"], 0),
     trustedActorsFile: String(parsed["trusted-actors-file"] ?? ""),
