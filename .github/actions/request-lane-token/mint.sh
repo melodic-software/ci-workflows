@@ -81,22 +81,13 @@ ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-false}"
 ALLOW_CLOSED_PR_SKIP="${ALLOW_CLOSED_PR_SKIP:-false}"
 allow_other_base_skip="${allow_other_base_skip:-false}"
 
-case "$REQUIRE_BROKER" in
-  true | false) ;;
-  *) fail "require-broker must be true or false" ;;
-esac
-case "$ALLOW_KILL_SWITCH_SKIP" in
-  true | false) ;;
-  *) fail "Invalid allow-kill-switch-skip" ;;
-esac
-case "$ALLOW_CLOSED_PR_SKIP" in
-  true | false) ;;
-  *) fail "Invalid closed-pr-ok" ;;
-esac
-case "$allow_other_base_skip" in
-  true | false) ;;
-  *) fail "Invalid other-base-ok" ;;
-esac
+require_boolean() {
+  [[ $2 == "true" || $2 == "false" ]] || fail "$1 must be true or false"
+}
+require_boolean require-broker "$REQUIRE_BROKER"
+require_boolean allow-kill-switch-skip "$ALLOW_KILL_SWITCH_SKIP"
+require_boolean closed-pr-ok "$ALLOW_CLOSED_PR_SKIP"
+require_boolean other-base-ok "$allow_other_base_skip"
 
 if [[ -n "$EXISTING_TOKEN" ]]; then
   exit 0
