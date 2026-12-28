@@ -53,6 +53,8 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/osv-scanner-pin.json",
     ".github/actions/install-claude-code/install.cjs",
     ".github/actions/check-static-analysis/install-golangci.sh",
+    ".github/actions/check-static-analysis/install-sqruff.sh",
+    ".github/actions/check-static-analysis/tools/gdscript.mjs",
     ".github/actions/install-golangci-lint/action.yml",
     ".github/actions/install-golangci-lint/install-linux.sh",
     ".github/actions/typos/action.yml",
