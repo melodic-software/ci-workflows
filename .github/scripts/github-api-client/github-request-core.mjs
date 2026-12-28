@@ -4,7 +4,7 @@ export const GITHUB_API_URL = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const GITHUB_ACCEPT_JSON = "application/vnd.github+json";
 
-export const CREDENTIAL_SHAPES = Object.freeze([
+const CREDENTIAL_SHAPES = Object.freeze([
   [
     "GitHub token",
     /(?:(?<=\\[nrt])|\b)(?:ghs_[A-Za-z0-9._-]{36,}|gh[pousr]_[0-9A-Za-z]{36,}|github_pat_[0-9A-Za-z_]{22,})/,

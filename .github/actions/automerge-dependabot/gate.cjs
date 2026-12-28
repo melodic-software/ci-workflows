@@ -22,7 +22,7 @@ const {
   parseDependabotCommitMetadata,
   resolveDependencyTier,
   validateTrustTiers,
-} = require("../../scripts/standards-engines/dependabot-policy/dependabot-policy-core.mjs");
+} = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = require("./constants.cjs");
 

@@ -2,7 +2,7 @@ import {
   loadTrustedList,
   STANDARDS_LIST_PATH,
   trustedListPath,
-} from "../../scripts/standards-engines/trusted-actors/trusted-actors-core.mjs";
+} from "../../scripts/trusted-actors/trusted-actors-core.mjs";
 
 export { loadTrustedList, STANDARDS_LIST_PATH, trustedListPath };
 

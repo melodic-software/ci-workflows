@@ -7,7 +7,7 @@ const test = require("node:test");
 
 const { compareCodeUnits } = require("#automation-core/types");
 
-const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
