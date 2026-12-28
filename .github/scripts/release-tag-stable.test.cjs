@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -12,6 +13,15 @@ const {
 } = require("../actions/promote-stable-tag/policy.cjs");
 const { SANDBOX_REPOSITORY } = require("../actions/promote-stable-tag/render.cjs");
 const { evaluate } = require("./actions-expression.cjs");
+const {
+  ACTION_DIR,
+  RUN_ID,
+  createFakeGitHub,
+  makeListFile,
+  moduleUrl,
+  parseOutputs,
+} = require("./check-trusted-trigger-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
@@ -61,6 +71,73 @@ test("the promotion starts only for a run that the trigger job cleared", () => {
     assert.equal(starts(outputs), false, JSON.stringify(outputs));
   const workflow = readWorkflow("verify-trigger.yml");
   for (const name of Object.keys(cleared)) assert.ok(workflow.on.workflow_call.outputs[name], name);
+});
+
+async function verifyPush({ ref = "refs/heads/main", attempt = 1, actor }) {
+  const { main } = await import(moduleUrl("check-trusted-trigger.mjs"));
+  const { steps } = readWorkflow("verify-trigger.yml").jobs[TRIGGER_JOB];
+  const gate = steps.find(({ id }) => id === "gate");
+  const dir = makeTemporaryDirectory("release-tag-stable-");
+  const at = (name) => path.join(dir, name);
+  const repository = { full_name: "acme/repo", default_branch: "main" };
+  fs.writeFileSync(at("event.json"), JSON.stringify({ ref, repository, sender: actor }));
+  await main({
+    env: {
+      ...gate.env,
+      EVENT_NAME: "push",
+      EVENT_PATH: at("event.json"),
+      TRIGGER_REF: ref,
+      REPOSITORY: repository.full_name,
+      TRUSTED_ACTORS_PATH: makeListFile(dir, [{ id: 101, kind: "human", login: "owner-user" }]),
+      GITHUB_RUN_ID: RUN_ID,
+      GITHUB_RUN_ATTEMPT: String(attempt),
+      GITHUB_OUTPUT: at("gate"),
+    },
+    github: createFakeGitHub({
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: attempt,
+        actor,
+        triggering_actor: actor,
+      },
+    }),
+  });
+  const { proceed, reason } = parseOutputs(fs.readFileSync(at("gate"), "utf8"));
+  execFileSync("bash", [path.join(ACTION_DIR, "..", "check-kill-switch", "evaluate.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: at("switches"),
+      GATE_PROCEED: proceed,
+      GATE_REASON: reason,
+      ORG_ON: "true",
+      REPO_ON: "true",
+    },
+  });
+  const lines = fs.readFileSync(at("switches"), "utf8").trim().split("\n");
+  const outputs = Object.fromEntries(lines.map((line) => line.split("=")));
+  const needs = { [TRIGGER_JOB]: { result: "success", outputs } };
+  return {
+    "trigger-trusted": outputs["trigger-trusted"],
+    proceed: outputs.proceed,
+    reason: outputs.reason,
+    promotes: evaluate(jobs[PROMOTION_JOB].if, { needs }),
+  };
+}
+
+test("a merge queue push to main starts the promotion, and no other bot push does", async () => {
+  const queueBot = { id: 118344674, login: "github-merge-queue[bot]", type: "Bot" };
+  const otherBot = { id: 999901, login: "random-bot[bot]", type: "Bot" };
+  const cleared = { "trigger-trusted": "true", proceed: "true", reason: "ok", promotes: true };
+  const refused = {
+    "trigger-trusted": "false",
+    proceed: "false",
+    reason: "untrusted-rerunner",
+    promotes: false,
+  };
+  assert.deepEqual(await verifyPush({ actor: queueBot }), cleared);
+  assert.deepEqual(await verifyPush({ actor: queueBot, attempt: 2 }), refused);
+  assert.deepEqual(await verifyPush({ actor: queueBot, ref: "refs/heads/feature" }), refused);
+  assert.deepEqual(await verifyPush({ actor: otherBot }), refused);
 });
 
 test("the report runs on the default branch whatever the jobs before it did", () => {

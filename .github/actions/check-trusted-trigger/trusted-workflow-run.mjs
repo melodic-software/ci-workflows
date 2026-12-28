@@ -13,7 +13,7 @@ import {
 } from "./pull-checks.mjs";
 
 const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
-const MERGE_QUEUE_BOT_ID = 118344674; // magic-id: allow GitHub platform github-merge-queue[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
+export const MERGE_QUEUE_BOT_ID = 118344674; // magic-id: allow GitHub platform github-merge-queue[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
 const MAX_JOB_PAGES = 50;
 const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
   "success",
@@ -201,6 +201,16 @@ export async function checkTrustedWorkflowRun({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+export function isDefaultBranchRef(event, repository, ref) {
+  const defaultBranch = event.repository?.default_branch;
+  return (
+    typeof defaultBranch === "string" &&
+    HEAD_REF.test(defaultBranch) &&
+    event.repository.full_name === repository &&
+    ref === `refs/heads/${defaultBranch}`
+  );
+}
+
 export async function checkScheduleTrigger({
   github,
   repository,
@@ -214,15 +224,10 @@ export async function checkScheduleTrigger({
   runId,
   runAttempt,
 }) {
-  const defaultBranch = event.repository?.default_branch;
-  if (
-    typeof defaultBranch !== "string" ||
-    !HEAD_REF.test(defaultBranch) ||
-    event.repository?.full_name !== repository ||
-    ref !== `refs/heads/${defaultBranch}`
-  ) {
+  if (!isDefaultBranchRef(event, repository, ref)) {
     throw new Stop("untrusted-actor");
   }
+  const defaultBranch = event.repository.default_branch;
   if (sha !== "") {
     if (!SHA.test(sha)) {
       throw new Stop("untrusted-actor");
