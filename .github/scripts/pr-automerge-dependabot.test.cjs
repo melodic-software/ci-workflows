@@ -86,7 +86,8 @@ async function runGate({
       repos: {
         getContent: async (params) => {
           policyReads.push(params);
-          if (baseSourceControlError) throw baseSourceControlError;
+          if (params.path === SOURCE_CONTROL_PATH && baseSourceControlError)
+            throw baseSourceControlError;
           const data = {
             [SOURCE_CONTROL_PATH]: baseSourceControl,
             [SYNCED_COPY_PATH]: baseSyncedCopy,
@@ -314,25 +315,23 @@ test("with the standards policy, an own action's minor below 1.0 arms", async ()
 });
 
 test("a standards policy without fastTrack.own exempts no allowlisted name below 1.0", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [ownMinor()],
-      publisherAllowlist: OWN_ALLOWLIST,
-      policy: policyText({
-        fastTrack: { "github-actions": ["anthropics/*"] },
+  for (const [publisherAllowlist, publisher] of [
+    [OWN_ALLOWLIST, "anthropics/*"],
+    ["", "melodic-software/*"],
+  ]) {
+    assertSkipped(
+      await runGate({
+        updates: [ownMinor()],
+        publisherAllowlist,
+        policy: policyText({ fastTrack: { "github-actions": [publisher] } }),
       }),
-    }),
-    belowOne(PSSA),
-  );
+      belowOne(PSSA),
+    );
+  }
 });
 
 test("with the standards policy, a vendor action's minor below 1.0 is still skipped", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [vendorMinorBelowOne],
-    }),
-    belowOne("actions/checkout"),
-  );
+  assertSkipped(await runGate({ updates: [vendorMinorBelowOne] }), belowOne("actions/checkout"));
 });
 
 test("with the standards policy, an own action's move to 1.0 still goes to a person", async () => {
@@ -358,9 +357,7 @@ test("with the standards policy, an own action's move to 1.0 still goes to a per
 
 test("a group with an own and a vendor minor below 1.0 is skipped for the vendor's", async () => {
   assertSkipped(
-    await runGate({
-      updates: [ownMinor(), vendorMinorBelowOne],
-    }),
+    await runGate({ updates: [ownMinor(), vendorMinorBelowOne] }),
     belowOne("actions/checkout"),
   );
 });
@@ -393,9 +390,7 @@ test("own globs come only from the standards policy, never the caller's inputs",
 
 test("with the standards policy, a review-tier publisher is not armed", async () => {
   assertSkipped(
-    await runGate({
-      updates: [update("example/action", "version-update:semver-patch")],
-    }),
+    await runGate({ updates: [update("example/action", "version-update:semver-patch")] }),
     /example\/action is not an allowlisted publisher/u,
   );
 });
@@ -440,13 +435,15 @@ for (const [label, policy] of [
 }
 
 test("a base source-control.yaml the API cannot return arms nothing", async () => {
-  const result = await runGate({
-    baseSourceControlError: Object.assign(new Error("Server Error"), {
-      status: 500,
-    }),
-  });
-  assertSkipped(result, /could not be read at the base: Server Error/u);
-  assert.equal(result.standardsReads.length, 0);
+  const baseSourceControlError = Object.assign(new Error("Server Error"), { status: 500 });
+  for (const autoMerge of [null, { enabled_by: {} }]) {
+    const result = await runGate({ autoMerge, baseSourceControlError });
+    assert.equal(result.armCalls.length, 0);
+    assert.equal(result.standardsReads.length, 0);
+    assert.equal(result.disarmCalls.length, autoMerge ? 1 : 0);
+    assert.equal(result.notices.length, autoMerge ? 2 : 1);
+    assert.match(result.notices[0], /could not be read at the base: Server Error/u);
+  }
 });
 
 test("the standards policy's autoMerge.ecosystems leaves other ecosystems for a person", async () => {
@@ -474,9 +471,7 @@ test("the standards policy's reviewOnly entries for this repository are never ar
   assertSkipped(
     await runGate({
       updates: [update("tedious", "version-update:semver-patch", "npm_and_yarn")],
-      policy: policyText({
-        reviewOnly: [entry("melodic-software/claude-code-plugins")],
-      }),
+      policy: policyText({ reviewOnly: [entry("melodic-software/claude-code-plugins")] }),
     }),
     /tedious is a review-only dependency/u,
   );

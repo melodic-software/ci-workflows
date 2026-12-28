@@ -29,6 +29,8 @@ const FILES_CHECKED = {
       "src/App.TS",
       "package.json",
       "tsconfig.jsonc",
+      "a.yml",
+      "b/c.yaml",
     ],
   ],
   knip: ["JS_TS_PATTERN", JS_FILES],

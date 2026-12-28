@@ -132,9 +132,10 @@ function fakeCore() {
 
 function createEndpoints({ errors, requestLog }) {
   const fail = (client, name) => {
-    if (!errors[name]) return;
+    const error = Array.isArray(errors[name]) ? errors[name].shift() : errors[name];
+    if (!error) return;
     client.log.error(`GET /repos/${REPOSITORY}/${name} - 500`);
-    throw errors[name];
+    throw error;
   };
   const client = { log: { error: (line) => requestLog.push(line) } };
   const endpoint = (name, answer) => async (params) => {
@@ -217,6 +218,9 @@ function createWriter({ errors }, { mutations, posted, requestLog }) {
     graphql: async (query, variables) => {
       const mutation = /^mutation[^{]*\{\s*(\w+)/u.exec(query)?.[1];
       assert.ok(mutation, "the writing client may not read");
+      if (mutation === "mergePullRequest") assert.match(query, /mergeMethod: SQUASH/u);
+      if (mutation === "enqueuePullRequest") assert.doesNotMatch(query, /mergeMethod/u);
+      if (variables.head) assert.match(query, /expectedHeadOid: \$head/u);
       fail(mutation);
       mutations.push([mutation, variables.id, variables.head]);
       return {};
@@ -296,6 +300,7 @@ async function run(overrides = {}, operate = runOperation) {
 }
 
 module.exports = {
+  APP_SLUG,
   CI_RULE,
   DEPENDENCY,
   HEAD,

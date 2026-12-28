@@ -168,12 +168,12 @@ test("passes on Biome's error when Biome lists no files", (t) => {
 });
 
 test("Biome's files are chosen by extension in any letter case", () => {
-  const extensions = "js cjs mjs jsx ts cts mts tsx css htm html json jsonc".split(" ");
+  const extensions = "js cjs mjs jsx ts cts mts tsx css htm html json jsonc yml yaml".split(" ");
   const files = extensions.flatMap((extension) => [
     `src/app.${extension}`,
     `src/app.${extension.toUpperCase()}`,
   ]);
-  const left = ["package-lock.json", "biome.json", "src/app.md", "src/app.json5"];
+  const left = ["package-lock.json", "pnpm-lock.yaml", "biome.json", "src/app.md", "src/app.json5"];
   assert.deepEqual(
     [...files, ...left].filter((file) => BIOME_PATTERN.test(file)),
     files,

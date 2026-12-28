@@ -360,6 +360,14 @@ class OwnPolicyPinsTest(unittest.TestCase):
                         item["path"], REPO / item.get("file", tool["file"])
                     )
 
+    def test_a_digest_that_names_an_asset_has_a_checksums_file(self) -> None:
+        for name, tool in self.policy["tools"].items():
+            with self.subTest(tool=name):
+                named = [
+                    f for f in tool.get("fields", []) if "asset" in f.get("digest", {})
+                ]
+                self.assertTrue(not named or "checksums" in tool.get("verify", {}))
+
     def test_tools_in_one_group_pin_the_same_release(self) -> None:
         tools = self.policy["tools"]
         for group, names in bump.group_units(tools).items():

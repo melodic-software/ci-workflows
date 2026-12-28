@@ -66,9 +66,6 @@ outputs:
   pruned:
     description: "`true` when a closed investigation branch was pruned."
     value: ${{ steps.js.outputs.pruned }}
-  has-open-dependabot-prs:
-    description: "`true` when open Dependabot pull requests exist in the repository."
-    value: ${{ steps.js.outputs.has-open-dependabot-prs }}
   investigation-branch:
     description: Computed investigation branch name.
     value: ${{ steps.bash.outputs.investigation-branch }}

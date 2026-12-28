@@ -11,8 +11,9 @@ description: >-
   On `workflow_run` of checks for a non-Dependabot pull request, the pull request is reviewed
   when the workflow run completed with `success` on a same-repo `pull_request` event, passes all
   eligibility and trust checks, and has no confirmed non-degraded AI review verdict or review run
-  for its head SHA. The caller should include `<head SHA>` in `run-name` on `workflow_run` events
-  so clean-pass and in-progress deduplication can match earlier runs.
+  for its head SHA. On `workflow_run` events the caller must set `run-name` to exactly
+  `PR review <head SHA>`: the merge gate counts no other title, and this action finds earlier
+  runs by it.
   On `workflow_run` of checks for a Dependabot push, completed runs must have succeeded, and the
   update is reviewed when the shared Dependabot policy sends it to an AI review: once per head
   commit, and for at most 30 Dependabot commits per repository, counting only commits that got a

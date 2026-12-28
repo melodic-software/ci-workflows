@@ -218,7 +218,7 @@ const BIOME_CONFIG_PATTERN = new RegExp(
 );
 const LOADED_AS_CONFIG = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
 export const BIOME_PATTERN = new RegExp(
-  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
+  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?|ya?ml)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
   "u",
 );
 
@@ -262,7 +262,7 @@ function scanBiome(ctx) {
     listExtended: listExtendedByBiome,
     isUnusedSuppression: ({ code }) => code === "suppressions/unused",
     filePattern: BIOME_PATTERN,
-    emptyMessage: "No JS, TS, CSS, HTML or JSON files found",
+    emptyMessage: "No JS, TS, CSS, HTML, JSON or YAML files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),
     scanDir: (cwd, targets, _judged, base) => {

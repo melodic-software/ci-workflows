@@ -51,6 +51,21 @@ tools:
       - path: .runs.steps[6].env.SHA256_ARM64
         digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
+  sqruff:
+    class: third-party
+    trustTier: community
+    line: major
+    file: .github/actions/check-estate-extras/action.yml
+    version: .inputs["sqruff-version"].default
+    source: {type: github-release, repo: quarylabs/sqruff, tagPrefix: v}
+    verify:
+      note: sha256 from the .sha256 file the release publishes beside each archive
+    fields:
+      - path: .inputs["sqruff-sha256"].default
+        digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-x86_64-musl.tar.gz.sha256'}
+      - path: .runs.steps[0].env.SQRUFF_SHA256_ARM64
+        digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-aarch64-musl.tar.gz.sha256'}
+
   editorconfig-checker:
     class: third-party
     line: major

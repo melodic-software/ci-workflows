@@ -2,11 +2,9 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const path = require("node:path");
 const { test } = require("node:test");
 const vm = require("node:vm");
 
-const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { GATE_REASONS } = require("./constants.cjs");
 const {
   REPOSITORY,
@@ -18,18 +16,14 @@ const {
 } = require("./fleet-fixtures.cjs");
 
 const GATE = "./gate.cjs";
-const QUEUE = "./queue.cjs";
 const FLEET = "./fleet.cjs";
 const PATHS = "./merge-paths.cjs";
 const gate = require(GATE);
-const queue = require(QUEUE);
 const { runOperation } = require(FLEET);
 const DETAIL = "  policy refused this update  ";
 const STANDARDS = JSON.stringify({
   conventions: { standardsRepository: "melodic-software/standards" },
 });
-const WORKSPACE = makeTemporaryDirectory("failure-");
-fs.writeFileSync(path.join(WORKSPACE, gate.AUTOMATION_CONFIG_PATH), STANDARDS);
 const PUBLISHER = "actions/*";
 const policy = JSON.stringify({
   autoMerge: { publishers: { [PUBLISHER]: { tier: "auto" } }, ecosystems: ["github-actions"] },
@@ -48,7 +42,6 @@ function isolated(file, imports = {}) {
 function scenario() {
   const { core, lines } = fakeCore();
   const writes = [];
-  const app = { graphql: async (query) => writes.push(query) };
   const pulls = {
     get: async () => ({ data: pr }),
     list: async () => [pr],
@@ -56,20 +49,15 @@ function scenario() {
     merge: async () => writes.push("merge"),
   };
   const github = {
-    graphql: async (query) =>
-      query.startsWith("query")
-        ? { repository: { pullRequest: { mergeQueue: null, isInMergeQueue: false } } }
-        : app.graphql(query),
+    graphql: async (query) => writes.push(query),
     rest: {
       pulls,
       repos: { getContent: async () => ({ data: STANDARDS }) },
-      checks: { listForRef: async () => [{ id: 1, status: "completed", conclusion: "success" }] },
     },
     paginate: (route) => route(),
   };
   const context = { repo: { owner: "example", repo: "demo" }, payload: { pull_request: pr } };
   const env = {
-    GITHUB_WORKSPACE: WORKSPACE,
     PR_NUMBER: String(pr.number),
     SENDER_ID: String(gate.DEPENDABOT_ID),
     METADATA_OUTCOME: "success",
@@ -80,7 +68,6 @@ function scenario() {
     REVIEW_ONLY_DEPENDENCIES: "[]",
   };
   return {
-    app,
     github,
     context,
     core,
@@ -91,12 +78,11 @@ function scenario() {
   };
 }
 
-function checkRefusal({ writes, lines }, expected, prefix) {
+function checkRefusal({ writes, lines }, expected) {
   assert.deepEqual(writes, []);
-  assert.equal(lines[0], `notice: ${prefix}: ${expected}.`);
+  assert.equal(lines[0], `notice: Auto-merge not armed: ${expected}.`);
 }
 
-const EVENT_NOTICE = "Auto-merge not armed";
 const QUEUE_NOTICE = `#${pr.number} left alone`;
 const AUTHORS = "parseVerdictAuthorsInput";
 const NAMED = "standardsNamed";
@@ -129,7 +115,7 @@ for (const failure of ["", null, undefined, DETAIL]) {
     test(`${entry} refuses a base policy failure of ${label}`, async () => {
       const options = scenario();
       await gate[entry]({ ...options, readStandards: failed });
-      checkRefusal(options, expected, EVENT_NOTICE);
+      checkRefusal(options, expected);
     });
   }
 
@@ -139,7 +125,7 @@ for (const failure of ["", null, undefined, DETAIL]) {
       t.mock.method(scope, producer, failed);
       const options = scenario();
       await scope.module.exports.runEvent(options);
-      checkRefusal(options, expected, EVENT_NOTICE);
+      checkRefusal(options, expected);
     });
   }
 
@@ -147,20 +133,6 @@ for (const failure of ["", null, undefined, DETAIL]) {
     const scope = isolated(GATE);
     t.mock.method(scope, AUTHORS, failed);
     assert.throws(() => scope.module.exports.resolveVerdictAuthors(), { message: expected });
-  });
-
-  test(`the queue refuses a policy failure of ${label}`, async () => {
-    const options = scenario();
-    const counts = await queue.runQueue({ ...options, readStandards: failed });
-    checkRefusal(options, expected, QUEUE_NOTICE);
-    assert.deepEqual(counts, SKIPPED);
-  });
-
-  test(`the queue refuses a ${NAMED} failure of ${label}`, async () => {
-    const scope = isolated(QUEUE, { [GATE]: { ...gate, [NAMED]: failed } });
-    const options = scenario();
-    await scope.module.exports.runQueue(options);
-    checkRefusal(options, expected, QUEUE_NOTICE);
   });
 
   test(`fleet reports a repository list failure of ${label}`, async (t) => {

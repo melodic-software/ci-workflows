@@ -18,18 +18,6 @@ const ACCEPTED_READS = new Map([
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
   ],
   [
-    "explore.yml: publish-investigation / Publish investigation: investigation:stage-files needs pull-requests: read",
-    "only dependabot:check-open-prs of the same module lists pull requests",
-  ],
-  [
-    "explore.yml: publish-investigation / Publish investigation: investigation:stage-files needs actions: read",
-    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
-  ],
-  [
-    "pr-automerge-dependabot-queue.yml: check-preflight / Check for open Dependabot pull requests: dependabot:check-open-prs needs actions: read",
-    "shares module with investigation operations that import artifact helpers",
-  ],
-  [
     "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
     "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
   ],
@@ -44,14 +32,6 @@ const ACCEPTED_READS = new Map([
   [
     "pr-review-resolve-trigger.yml: resolve-dispatch-review / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
     "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
-  ],
-  [
-    "research.yml: publish-investigation / Publish investigation: investigation:stage-files needs pull-requests: read",
-    "only dependabot:check-open-prs of the same module lists pull requests",
-  ],
-  [
-    "research.yml: publish-investigation / Publish investigation: investigation:stage-files needs actions: read",
-    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
   ],
   [
     "sync-standards.yml: sync / Advance the target's ci-workflows lock: repin-actions-lock needs actions: read",

@@ -5,7 +5,7 @@
       "entry": [
         ".github/actions/_shared/{describe-api-failure,sync-branch-state}.cjs",
         ".github/actions/attest-standards-sync-app/attest.cjs",
-        ".github/actions/automerge-dependabot/{gate,queue}.cjs",
+        ".github/actions/automerge-dependabot/{fleet,gate}.cjs",
         ".github/actions/check-managed-files/{check,verify-shared-files}.cjs",
         ".github/actions/check-opt-in-property/read-property.cjs",
         ".github/actions/check-sync-merge-queue/check-queue.cjs",
@@ -40,7 +40,7 @@
       "ignoreBinaries": ["gitleaks", "uvx"]
     },
     "packages/automation-core": {
-      "entry": ["scripts/build-consumer-bundle.mjs", "scripts/run-contract-sync-step.mjs"],
+      "entry": ["scripts/build-consumer-bundle.mjs"],
       "project": ["**/*.{js,cjs,mjs,ts,mts}"]
     }
   }

@@ -27,8 +27,6 @@ export const OPERATIONS = Object.freeze({
     (await architecture()).fetchOpenArchitectureIssues(runtime),
   "architecture:publish-proposals": async (runtime) =>
     (await architecture()).publishArchitectureProposals(runtime),
-  "dependabot:check-open-prs": async (runtime) =>
-    (await investigation()).checkOpenDependabotPrs(runtime),
   "investigation:compensate": async (runtime) =>
     (await investigationFailure()).compensateInvestigationTracker(runtime),
   "investigation:emit-events": async (runtime) =>

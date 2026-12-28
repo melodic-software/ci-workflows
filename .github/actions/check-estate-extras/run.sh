@@ -6,7 +6,7 @@ shopt -s inherit_errexit
 CHECKS="${CHECKS:-auto}"
 MODE="${MODE:-enforcing}"
 ADVISORY_CHECKS="${ADVISORY_CHECKS:-}"
-SQRUFF_VERSION="${SQRUFF_VERSION:-0.45.0}"
+SQRUFF_VERSION="${SQRUFF_VERSION:-}"
 SQRUFF_SHA256="${SQRUFF_SHA256:-}"
 SQRUFF_SHA256_ARM64="${SQRUFF_SHA256_ARM64:-}"
 SHARED_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
@@ -123,8 +123,8 @@ run_sql() {
   local sqruff_bin="" install_out="" file="" output=""
   if command -v sqruff >/dev/null 2>&1; then
     sqruff_bin="$(command -v sqruff)"
-  elif [[ -z "${RUNNER_TEMP:-}" ]]; then
-    record_setup_failure sql "failed to install sqruff: RUNNER_TEMP is required"
+  elif [[ -z "${RUNNER_TEMP:-}" || -z "$SQRUFF_VERSION" ]]; then
+    record_setup_failure sql "failed to install sqruff: RUNNER_TEMP and SQRUFF_VERSION are required"
     return 0
   else
     local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"

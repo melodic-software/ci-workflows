@@ -1,9 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 const { test } = require("node:test");
 
 const {
@@ -13,7 +10,6 @@ const {
   readBasePolicy,
   standardsNamed,
 } = require("./gate.cjs");
-const { runQueue } = require("./queue.cjs");
 
 const NAMES_STANDARDS_YAML = "standards_repository: melodic-software/standards\n";
 const NAMES_STANDARDS_JSON = JSON.stringify({
@@ -159,83 +155,4 @@ test("a base policy request rejected without an error still refuses the pull req
     readStandards: assert.fail,
   });
   assert.equal(policy.failure, "automation.json could not be read at the base: unknown error");
-});
-
-test("queue.cjs reads automation.json conventions.standardsRepository first and falls back to source-control.yaml", async () => {
-  const runCase = async (files, { automationDir = false } = {}) => {
-    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-dual-read-"));
-    try {
-      if (automationDir) {
-        fs.mkdirSync(path.join(workspace, AUTOMATION_CONFIG_PATH), {
-          recursive: true,
-        });
-      }
-      for (const [rel, text] of Object.entries(files)) {
-        const target = path.join(workspace, rel);
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.writeFileSync(target, text, "utf8");
-      }
-      const notices = [];
-      let standardsCalls = 0;
-      const github = {
-        rest: { pulls: { list: Symbol("list") } },
-        paginate: async () => [
-          {
-            number: 7,
-            node_id: "PR_7",
-            user: { id: 49699333 },
-            title: "build: bump dep",
-            body: "",
-            head: { sha: "a".repeat(40), ref: "dependabot/npm/a" },
-            auto_merge: null,
-          },
-        ],
-      };
-      const counts = await runQueue({
-        github,
-        app: github,
-        context: { repo: { owner: "melodic-software", repo: "example" } },
-        core: {
-          info: () => {},
-          notice: (m) => notices.push(m),
-          warning: () => {},
-          setFailed: () => {},
-        },
-        env: { GITHUB_WORKSPACE: workspace },
-        readStandards: () => {
-          standardsCalls += 1;
-          return { failure: "sentinel-standards-reached" };
-        },
-      });
-      return { counts, notices, standardsCalls };
-    } finally {
-      fs.rmSync(workspace, { recursive: true, force: true });
-    }
-  };
-
-  const fromAutomation = await runCase({
-    [AUTOMATION_CONFIG_PATH]: NAMES_STANDARDS_JSON,
-  });
-  assert.equal(fromAutomation.standardsCalls, 1);
-  assert.match(fromAutomation.notices[0], /sentinel-standards-reached/u);
-
-  const overridden = await runCase({
-    [AUTOMATION_CONFIG_PATH]: OTHER_STANDARDS_JSON,
-    [SOURCE_CONTROL_PATH]: NAMES_STANDARDS_YAML,
-  });
-  assert.equal(overridden.standardsCalls, 0);
-  assert.match(
-    overridden.notices[0],
-    /automation\.json#conventions\.standardsRepository \/ docs\/conventions\/source-control\.yaml names other\/standards/u,
-  );
-
-  const fallback = await runCase({
-    [AUTOMATION_CONFIG_PATH]: EMPTY_AUTOMATION_JSON,
-    [SOURCE_CONTROL_PATH]: NAMES_STANDARDS_YAML,
-  });
-  assert.equal(fallback.standardsCalls, 1);
-
-  const unreadable = await runCase({}, { automationDir: true });
-  assert.equal(unreadable.standardsCalls, 0);
-  assert.match(unreadable.notices[0], /automation\.json could not be read: EISDIR/u);
 });
