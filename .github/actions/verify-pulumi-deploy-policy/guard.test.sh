@@ -144,6 +144,23 @@ jq -cn '{deployment:{resources:{}}}' >"$state"
 expect_failure 'policy-only mode still requires a valid stack export shape' 'invalid stack export'
 
 reset_valid_fixtures
+jq_edit "$state" '.deployment.resources += ([
+  {type:"github:index/repositoryEnvironmentDeploymentPolicy:RepositoryEnvironmentDeploymentPolicy",
+   name:"pages-branch", id:"demo:github-pages:0", inputs:{value:"private-input"}},
+  {type:"github:index/organizationRuleset:OrganizationRuleset",
+   name:"base", id:"0", outputs:{value:"private-output"}}
+] | map(.urn = "urn:pulumi:production::project::\(.type)::\(.name)" | del(.name)))'
+expect_failure 'unrequested resources with unread GitHub IDs' 'Repair the state entry, then preview again'
+grep -F 'pages-branch (id demo:github-pages:0)' "$stderr" >/dev/null
+grep -F 'base (id 0)' "$stderr" >/dev/null
+[[ ! -s "$output" && ! -s "$stdout" ]]
+if grep -Eq 'private-|urn:pulumi:' "$stderr"; then
+  printf 'FAIL: state details leaked into diagnostics\n' >&2
+  exit 1
+fi
+requested_urns='[]' expect_failure 'policy-only mode rejects unread GitHub IDs' 'pages-branch'
+
+reset_valid_fixtures
 requested_urns='[]'
 TEST_STACK_NAME='other/project/production' expect_failure 'policy-only mode still validates stack identity' \
   'policy contract organization does not match stack organization'
