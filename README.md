@@ -21,3 +21,7 @@ See [docs/lane-outcome.md](docs/lane-outcome.md).
 ## Policy ownership and action inputs
 
 Reusable policy lives in [`melodic-software/standards`](https://github.com/melodic-software/standards).
+
+## Glossary
+
+Repository-local terms live in [GLOSSARY.md](GLOSSARY.md).
