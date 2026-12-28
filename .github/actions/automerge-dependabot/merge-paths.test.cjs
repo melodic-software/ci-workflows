@@ -143,6 +143,15 @@ test("the central job leaves every review rule that the review itself reports to
   }
 });
 
+test("a session merges a change of the list of fetched files or of its starter", async () => {
+  for (const name of ["shared-files.json", "app/shared-files.json", "shared-files.mjs"]) {
+    assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
+      path: name,
+      group: "session",
+    });
+  }
+});
+
 test("no repository repeats a path that holds everywhere", () => {
   const shared = Object.values(RULES.everyRepository).flat();
   for (const [name, { owner, session }] of Object.entries(RULES.repositories)) {

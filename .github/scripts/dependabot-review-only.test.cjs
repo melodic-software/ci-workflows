@@ -172,6 +172,20 @@ test("a dependency on the policy's review-only list is reviewed", async () => {
   }
 });
 
+test("a rule for one ecosystem leaves the updates of another one alone", async () => {
+  for (const [headRef, expected] of [
+    ["dependabot/npm_and_yarn/yaml-2.0.1", "review-required"],
+    ["dependabot/github_actions/yaml-2.0.1", "auto-merge-candidate"],
+    ["an-unknown-branch", "review-required"],
+  ]) {
+    const tier = await tierOf({
+      policy: policyWith([entry("*")]),
+      data: { ...PATCH, headRef, commits: [commitFor("yaml")] },
+    });
+    assert.equal(tier, expected, headRef);
+  }
+});
+
 test("a dependency on the repository's own review-only list is reviewed", async () => {
   const config = { dependabot: { reviewOnlyDependencies: ["left-pad"] } };
   assert.equal(await tierOf({ config, data: PATCH }), "review-required");

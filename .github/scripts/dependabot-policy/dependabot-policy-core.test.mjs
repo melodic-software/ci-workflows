@@ -104,6 +104,26 @@ describe("dependabot-policy-core", () => {
     );
   });
 
+  test("a review-only name can be a pattern, and stays inside its repository, ecosystem and folder", () => {
+    const update = {
+      repository: "melodic-software/standards",
+      ecosystem: "npm_and_yarn",
+      dependency: "@azure/identity",
+      filePaths: ["broker/package-lock.json"],
+    };
+    const isReviewed = (dependency, change = {}) =>
+      matchesReviewOnlyEntry(
+        { repository: update.repository, ecosystem: "npm", directory: "/broker", dependency },
+        { ...update, ...change },
+      );
+    assert.equal(isReviewed("*"), true);
+    assert.equal(isReviewed("@azure/*"), true);
+    assert.equal(isReviewed("@azure/"), false);
+    assert.equal(isReviewed("*", { repository: "melodic-software/other" }), false);
+    assert.equal(isReviewed("*", { ecosystem: "nuget" }), false);
+    assert.equal(isReviewed("*", { filePaths: ["other/package-lock.json"] }), false);
+  });
+
   test("Bug 2: classifyUpdateKind handles 0.x semver transitions accurately", () => {
     assert.equal(
       classifyUpdateKind({
