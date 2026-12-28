@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "allow": [
     {
-      "glob": "packages/automation-core/src/capabilities/*/!(README).md",
+      "glob": "packages/automation-core/src/capabilities/*/*.md",
       "reason": "The prompt of a capability, which its manifest names."
     },
     {
