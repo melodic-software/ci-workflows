@@ -61,9 +61,8 @@ export async function checkPrAdmission({ params, context, workspace, countOpenPr
     };
   }
 
-  const highWater = isExplicitlyDisabled(raw.workAdmission?.enabled)
-    ? Number.POSITIVE_INFINITY
-    : config.workAdmission.highWater;
+  const { workAdmission } = config;
+  const highWater = workAdmission.enabled ? workAdmission.highWater : Number.POSITIVE_INFINITY;
   const { repositoryCount, capabilityCount } = await countOpenPrs({
     apiUrl: params.apiUrl,
     token: params.token,
