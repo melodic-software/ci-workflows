@@ -65,20 +65,12 @@ export async function checkPrAdmission({ params, context, workspace, countOpenPr
     };
   }
 
-  const { workAdmission } = config;
-  const highWater = workAdmission.enabled ? workAdmission.highWater : Number.POSITIVE_INFINITY;
-  const { repositoryCount, capabilityCount } = await countOpenPrs({
+  const openPrCount = await countOpenPrs({
     apiUrl: params.apiUrl,
     token: params.token,
     repository: params.repository,
     capability: context.capability,
     limit: context.max_open_prs,
-    highWater,
   });
-  if (repositoryCount >= highWater) {
-    return {
-      skipReason: `repository-pr-limit-reached: open PRs reached workAdmission.highWater (${repositoryCount}/${highWater}). Fix: merge or close PRs until below the limit, or use readonly. Not a fix: raising max-open-prs.`,
-    };
-  }
-  return { openPrCount: capabilityCount };
+  return { openPrCount };
 }
