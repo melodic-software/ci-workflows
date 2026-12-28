@@ -50,13 +50,28 @@ const readScopes = (source) => {
 const readAction = (name) =>
   parseWorkflow(fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"));
 
+const INLINE_PATH_JOIN =
+  /(?:require|import)\(\s*path\.join\(\s*(?:process\.env\.ACTION_PATH|__dirname)\s*,([^)]+)\)\s*\)/gu;
+const QUOTED_LITERAL = /["']([^"']+)["']/gu;
+
 const actionSource = (name) => {
+  const actionDir = path.join(ACTIONS_DIR, name);
   const visited = new Set();
-  return fs
-    .readdirSync(path.join(ACTIONS_DIR, name))
+  const files = fs
+    .readdirSync(actionDir)
     .filter((file) => SOURCE_FILE.test(file) && !TEST_FILE.test(file))
-    .map((file) => collectModuleTreeSource(path.join(ACTIONS_DIR, name, file), visited))
-    .join("\n");
+    .map((file) => collectModuleTreeSource(path.join(actionDir, file), visited));
+  const inline = flattenSteps(readAction(name).runs?.steps).flatMap((step) => {
+    const script = typeof step.with?.script === "string" ? step.with.script : "";
+    if (!script) return [];
+    const loaded = [...script.matchAll(INLINE_PATH_JOIN)].map(([, args]) => {
+      const segments = [...args.matchAll(QUOTED_LITERAL)].map(([, seg]) => seg);
+      const target = resolveLocalSource(path.join(actionDir, "action.yml"), path.join(...segments));
+      return collectModuleTreeSource(target, visited);
+    });
+    return [script, ...loaded];
+  });
+  return [...files, ...inline].join("\n");
 };
 
 function definingFile(file, exported) {
@@ -69,7 +84,8 @@ function definingFile(file, exported) {
   return file;
 }
 
-const TYPE_ONLY_IMPORT = /^\s*(?:import|export)\s+type\b|^\s*\/\*\*?\s*@import\b/u;
+const TYPE_ONLY_STMT = /^\s*(?:import|export)\s+type\b[\s\S]*?;\s*$/gmu;
+const JSDOC_IMPORT = /\/\*\*[\s\S]*?@import[\s\S]*?\*\//gu;
 const LOCAL_IMPORT = /(?:from\s+|(?:require|import)\(\s*)["'](\.[^"']+|#[^"']+)["']/gu;
 
 function resolveExistingFile(base) {
@@ -125,9 +141,12 @@ function resolvePackageImport(fromFile, specifier) {
   for (const [pattern, target] of Object.entries(imports)) {
     if (typeof target !== "string" || !pattern.includes("*")) continue;
     const [prefix, suffix] = pattern.split("*");
+    const [targetPrefix, targetSuffix] = target.split("*");
     if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
       const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
-      return resolveExistingFile(path.resolve(dir, target.replace("*", wildcard)));
+      return resolveExistingFile(
+        path.resolve(dir, `${targetPrefix}${wildcard}${targetSuffix ?? ""}`),
+      );
     }
   }
   return null;
@@ -145,16 +164,17 @@ function resolveLocalSource(fromFile, specifier) {
   return resolved;
 }
 
+function extractLocalImports(source) {
+  const runtimeSource = source.replace(JSDOC_IMPORT, "").replace(TYPE_ONLY_STMT, "");
+  return [...runtimeSource.matchAll(LOCAL_IMPORT)].map(([, specifier]) => specifier);
+}
+
 function readModuleInfo(resolved) {
   if (FILE_CACHE.has(resolved)) return FILE_CACHE.get(resolved);
   const source = fs.readFileSync(resolved, "utf8");
-  const children = [];
-  for (const line of source.split(/\r?\n/u)) {
-    if (TYPE_ONLY_IMPORT.test(line)) continue;
-    for (const [, specifier] of line.matchAll(LOCAL_IMPORT)) {
-      children.push(resolveLocalSource(resolved, specifier));
-    }
-  }
+  const children = extractLocalImports(source).map((specifier) =>
+    resolveLocalSource(resolved, specifier),
+  );
   const info = { source, children };
   FILE_CACHE.set(resolved, info);
   return info;
@@ -230,4 +250,4 @@ function uncoveredReads(jobId, job) {
   );
 }
 
-module.exports = Object.freeze({ resolveLocalSource, uncoveredReads });
+module.exports = Object.freeze({ extractLocalImports, resolveLocalSource, uncoveredReads });

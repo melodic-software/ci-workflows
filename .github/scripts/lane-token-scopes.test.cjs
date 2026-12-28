@@ -5,7 +5,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { resolveLocalSource, uncoveredReads } = require("./lane-token-scopes.cjs");
+const {
+  extractLocalImports,
+  resolveLocalSource,
+  uncoveredReads,
+} = require("./lane-token-scopes.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
@@ -32,6 +36,18 @@ const ACCEPTED_READS = new Map([
   [
     `on-security-triage.yml: triage-security-alerts / Apply security issue changes: triage-security-alerts uses unrecognized token '\${{ steps.writer.outputs.token }}'`,
     "dedicated security-triage App write token minted with issue write scope",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: select-repositories / List repositories with open pull requests to handle: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token || github.token }}'`,
+    "dedicated Dependabot-fleet App read token minted for listing repositories with open pull requests",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: automerge-dependabot-prs / Decide which pull requests may merge: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated Dependabot-fleet App read token minted for evaluating pull request eligibility across org repositories",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: automerge-dependabot-prs / Check the decided pull requests again and merge or queue them: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated Dependabot-fleet App read token minted alongside a scoped write token for fleet auto-merge",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
@@ -201,6 +217,20 @@ for (const [label, job, expected] of [
     ],
   ],
   [
+    "reads through inline github-script require(path.join(process.env.ACTION_PATH, ...))",
+    {
+      permissions: { actions: "read", checks: "read", "pull-requests": "none", issues: "read" },
+      steps: [
+        {
+          name: "Fleet",
+          uses: "$/.github/actions/automerge-dependabot-fleet",
+          with: { token: JOB_TOKEN },
+        },
+      ],
+    },
+    ["collect / Fleet: automerge-dependabot-fleet needs pull-requests: read"],
+  ],
+  [
     "an unrecognized token expression fails closed",
     collectJob(`\${{ steps.renamed-mint.outputs.token }}`, READS),
     [
@@ -232,6 +262,19 @@ for (const [label, job, expected] of [
     assert.deepEqual(uncoveredReads("collect", job), expected);
   });
 }
+
+test("extractLocalImports captures multiline dynamic imports while skipping type-only imports", () => {
+  const sample = [
+    `import type {\n  Foo,\n} from "#automation-core/code-hosting";`,
+    `/**\n * @import { Bar } from "./types.ts"\n */`,
+    `const a = await import(\n  "#automation-core/work-tracking"\n);`,
+    `const b = await import(\n  "./local-helper.mjs"\n);`,
+  ].join("\n");
+  assert.deepEqual(extractLocalImports(sample), [
+    "#automation-core/work-tracking",
+    "./local-helper.mjs",
+  ]);
+});
 
 test("resolveLocalSource fails closed on unresolvable relative and # subpath specifiers", () => {
   assert.throws(
