@@ -224,7 +224,7 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
   return emitResolvedPr(core, resolved);
 }
 
-const ALLOWED_PRIVATE_BUDGET_TIERS = new Set(["", "tier-0-ghec"]);
+export const ALLOWED_PRIVATE_BUDGET_TIERS = new Set(["", "tier-0-ghec"]);
 
 export function evaluateUnblockGate({
   prNumber,
