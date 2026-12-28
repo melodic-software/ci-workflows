@@ -225,6 +225,22 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "capabilities.ad-hoc-agent.allowedPrefetchHosts",
   ],
   [
+    "non-boolean allowVerifyShell on ad-hoc-agent",
+    {
+      ...VERSION_1,
+      capabilities: { "ad-hoc-agent": { allowVerifyShell: "false" } },
+    },
+    "capabilities.ad-hoc-agent.allowVerifyShell",
+  ],
+  [
+    "allowVerifyShell on a capability other than ad-hoc-agent",
+    {
+      ...VERSION_1,
+      capabilities: { "run-checks": { allowVerifyShell: false } },
+    },
+    "capabilities.run-checks.allowVerifyShell",
+  ],
+  [
     "a bash -c shell payload in setup.preSandboxCommand",
     { ...VERSION_1, setup: { preSandboxCommand: "bash -c id" } },
     "setup.preSandboxCommand",

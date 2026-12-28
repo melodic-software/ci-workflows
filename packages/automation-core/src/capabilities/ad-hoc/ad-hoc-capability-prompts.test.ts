@@ -254,6 +254,24 @@ test("renderCapabilityInstructions binds per-capability modes, cloud execution r
     );
   }
 
+  for (const [capability, expectedBinding] of [
+    ["simplify-code", "- `DELIVERY_MODE`: `read-only`"],
+    ["perf-hill-climb", "- `OUTPUT_MODE`: `plan-only`"],
+    ["doc-ablation", "- `OUTPUT_MODE`: `read-only`"],
+    ["retro-audit", "- `OUTPUT_MODE`: `read-only`"],
+  ] as const) {
+    const renderedVerify = renderCapabilityInstructions({
+      capability,
+      mode: "verify",
+      lock,
+      snapshots,
+    });
+    assert.ok(
+      renderedVerify?.includes(expectedBinding),
+      `${capability} in verify mode must bind ${expectedBinding}`,
+    );
+  }
+
   const docAblation = renderCapabilityInstructions({
     capability: "doc-ablation",
     mode: "readonly",

@@ -6,6 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -386,6 +387,71 @@ test("_execute-agent.yml clears the context folder right before it stages the co
     assert.deepEqual(fs.readdirSync(cwd), ["tracked.txt"], layout);
   }
   assert.deepEqual(fs.readdirSync(outside), ["kept.txt"]);
+});
+
+test("_execute-agent.yml gates install-agent-packages on install-packages input and excludes staged .automation-context from git status", () => {
+  const wf = readWorkflow("_execute-agent.yml");
+  assert.equal(wf.on.workflow_call.inputs["install-packages"]?.type, "boolean");
+  assert.equal(wf.on.workflow_call.inputs["install-packages"]?.default, false);
+
+  const steps = executeAgentSteps();
+  const installStep = steps.find((s) => s.uses === "$/.github/actions/install-agent-packages");
+  assert.ok(installStep, "install-agent-packages step must exist");
+  assert.equal(
+    evaluate(installStep.if, {
+      steps: { opts: { outputs: { "export-patch": "false" } } },
+      inputs: { stage: "ad-hoc", "install-packages": true },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(installStep.if, {
+      steps: { opts: { outputs: { "export-patch": "false" } } },
+      inputs: { stage: "ad-hoc", "install-packages": false },
+    }),
+    false,
+  );
+
+  const stageAt = steps.findIndex((s) => s.name === "Stage context artifact");
+  assert.notEqual(stageAt, -1);
+  const excludeStep = steps[stageAt + 1];
+  assert.equal(excludeStep?.name, "Exclude staged context folder from git status");
+  assert.equal(excludeStep?.uses, "$/.github/actions/run-automation-script");
+  assert.equal(excludeStep?.with?.runner, "bash");
+  assert.equal(excludeStep?.with?.script, "agent-stage-exclude-context.sh");
+
+  const excludeScript = path.join(
+    REPO_ROOT,
+    ".github",
+    "scripts",
+    "agent-stage-exclude-context.sh",
+  );
+  const repo = makeTemporaryDirectory("execute-agent-exclude-context-");
+  spawnSync("git", ["init", "-q"], { cwd: repo, encoding: "utf8" });
+  fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
+  fs.writeFileSync(path.join(repo, ".automation-context", "context.json"), "{}\n");
+
+  const before = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.match(before.stdout, /\.automation-context\/context\.json/u);
+
+  for (let i = 0; i < 2; i++) {
+    const run = spawnSync("bash", [excludeScript], { cwd: repo, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+  }
+
+  const after = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  assert.equal(after.stdout.trim(), "");
+  const excludeLines = fs
+    .readFileSync(path.join(repo, ".git", "info", "exclude"), "utf8")
+    .split(/\r?\n/u)
+    .filter((line) => line === ".automation-context/");
+  assert.equal(excludeLines.length, 1);
 });
 
 test("install-check-tools.sh exits cleanly when AUTOMATION_CHECK_TOOLS is empty or []", () => {

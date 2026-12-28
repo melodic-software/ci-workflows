@@ -71,6 +71,7 @@ export function readPrepareParams(env) {
       "prefetch_urls",
     ]),
     allowedPrefetchHosts: envStr(env, "ALLOWED_PREFETCH_HOSTS"),
+    allowVerifyShell: envStr(env, "ALLOW_VERIFY_SHELL").toLowerCase() !== "false",
     maxOpenPrs: resolveOptionField(env, "MAX_OPEN_PRS", ["max-open-prs", "maxOpenPrs"]),
     callerVisibility: envStr(env, "CALLER_REPO_VISIBILITY"),
     hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),

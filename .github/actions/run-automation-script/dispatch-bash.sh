@@ -6,6 +6,7 @@ here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$AUTOMATION_SCRIPT" in
   agent-stage-apply-prior-patch.sh | \
+    agent-stage-exclude-context.sh | \
     agent-stage-export-patch.sh | \
     agent-stage-normalize-outputs.sh | \
     agent-stage-remove-unignored-setup-outputs.sh | \

@@ -741,3 +741,63 @@ test(
     assertNothingInstalled(await install(symlinkCheckout), /is not a registry version range/u);
   },
 );
+
+test(
+  "a pre-existing gitignored nested .git directory survives npm.sh while a package-introduced .git is still refused",
+  withBwrap,
+  async () => {
+    const preExisting = makeCheckout({
+      ".gitignore": "node_modules/\npublic-games/\n",
+      "package.json": manifest,
+      "package-lock.json": lock,
+    });
+    const publicGamesGit = path.join(preExisting.checkout, "public-games", ".git");
+    fs.mkdirSync(publicGamesGit, { recursive: true });
+    fs.writeFileSync(path.join(publicGamesGit, "HEAD"), "ref: refs/heads/main\n");
+
+    const run = await install(preExisting);
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.read("node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.equal(
+      fs.existsSync(path.join(publicGamesGit, "HEAD")),
+      true,
+      "pre-existing gitignored public-games/.git must be preserved",
+    );
+    assert.equal(run.problems, "");
+    assert.equal(run.changed, "");
+
+    const victimDir = makeTemporaryDirectory("npm-newline-victim-");
+    const victimFile = path.join(victimDir, "keep.txt");
+    fs.writeFileSync(victimFile, "must survive\n");
+    const evilPkg = publish("evil-newline", "1.0.0", {
+      [`package/x\n${victimDir}\ny/.git/HEAD`]: "ref: refs/heads/main\n",
+    });
+    const evilManifest = {
+      name: "evil-fixture",
+      version: "1.0.0",
+      dependencies: { "evil-newline": "1.0.0" },
+    };
+    const evilLock = lockOf(evilManifest, { "node_modules/evil-newline": evilPkg });
+    const evilCheckout = makeCheckout({
+      ".gitignore": "node_modules/\npublic-games/\n",
+      "package.json": evilManifest,
+      "package-lock.json": evilLock,
+    });
+    const evilPublicGit = path.join(evilCheckout.checkout, "public-games", ".git");
+    fs.mkdirSync(evilPublicGit, { recursive: true });
+    fs.writeFileSync(path.join(evilPublicGit, "HEAD"), "ref: refs/heads/main\n");
+
+    const evilRun = await install(evilCheckout);
+    assertNothingInstalled(evilRun, /a package brings its own \.git/u);
+    assert.equal(
+      fs.existsSync(victimFile),
+      true,
+      "outside path named across newlines must survive",
+    );
+    assert.equal(
+      fs.existsSync(path.join(evilPublicGit, "HEAD")),
+      true,
+      "pre-existing .git must survive",
+    );
+  },
+);

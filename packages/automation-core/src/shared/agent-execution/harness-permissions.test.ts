@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
+import { TOOL_PROFILES } from "#shared/kernel/index.ts";
 
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
@@ -15,6 +16,7 @@ import {
   resolveToolsForHarness,
 } from "./index.ts";
 import { TEST_MODELS } from "./invocation-models.fixture.ts";
+import { TOOL_PROFILE_PERMISSIONS } from "./tool-policy.ts";
 
 test("tool permission translation, D4 manifest subset, and provider credential binding work deterministically", () => {
   assert.deepEqual(resolveToolsForHarness(["read", "edit"]), ["Read", "Edit", "MultiEdit"]);
@@ -232,4 +234,89 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
   } finally {
     prepared.cleanup();
   }
+});
+
+test("readonly-verify profile permits sandboxed shell on read-only capabilities while denying edits, writes, and web", () => {
+  assert.ok(TOOL_PROFILES.includes("readonly-verify"));
+  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].allow, ["read", "search", "shell"]);
+  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].deny, ["edit", "write", "web"]);
+
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const prepared = claude.prepareInvocation({
+    invocation: makeInvocation({
+      allowedTools: [],
+      disallowedTools: [],
+      toolProfile: "readonly-verify",
+      permissionMode: "dontAsk",
+      blockOutsideReads: true,
+      sandbox: {
+        ...isolatedSandbox("bwrap"),
+        allowNetworkHosts: [],
+      },
+    }),
+    allowedEffects: ["read-only"],
+    promptText: "Run verification checks and report.",
+  });
+  try {
+    const args = prepared.args ?? [];
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Bash");
+    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob,Bash");
+    assert.equal(
+      args[args.indexOf("--disallowedTools") + 1],
+      "Edit,MultiEdit,Write,WebFetch,WebSearch",
+    );
+    const settings = JSON.parse(
+      fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+    );
+    assert.equal(settings.sandbox?.enabled, true);
+    assert.equal(settings.sandbox?.allowUnsandboxedCommands, false);
+    assert.deepEqual(settings.sandbox?.network?.allowedDomains, []);
+    assert.equal(settings.permissions?.blockReadsOutsideWorkingDirectories, true);
+  } finally {
+    prepared.cleanup();
+  }
+
+  const codex = HARNESS_DRIVERS.codex;
+  const codexPrepared = codex.prepareInvocation({
+    invocation: makeInvocation({
+      model: TEST_MODELS.codex,
+      allowedTools: [],
+      disallowedTools: [],
+      toolProfile: "readonly-verify",
+      permissionMode: "dontAsk",
+      sandbox: {
+        ...isolatedSandbox("bwrap"),
+        allowNetworkHosts: [],
+      },
+    }),
+    allowedEffects: ["read-only"],
+    promptText: "Run verification checks in read-only sandbox.",
+  });
+  try {
+    const args = codexPrepared.args ?? [];
+    assert.equal(args[args.indexOf("--sandbox") + 1], "read-only");
+  } finally {
+    codexPrepared.cleanup();
+  }
+
+  const gemini = HARNESS_DRIVERS.gemini;
+  assert.throws(
+    () =>
+      gemini.prepareInvocation({
+        invocation: makeInvocation({
+          model: TEST_MODELS.gemini,
+          allowedTools: [],
+          disallowedTools: [],
+          toolProfile: "readonly-verify",
+          permissionMode: "dontAsk",
+          sandbox: {
+            ...isolatedSandbox("bwrap"),
+            allowNetworkHosts: [],
+          },
+        }),
+        allowedEffects: ["read-only"],
+        promptText: "Gemini must refuse readonly-verify fail-closed.",
+      }),
+    /HARNESS_CAPABILITY_UNSUPPORTED|readonly-verify/u,
+  );
 });

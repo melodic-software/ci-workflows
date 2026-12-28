@@ -69,6 +69,7 @@ function collectUnsupportedRestrictions(
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
+    [invocation.toolProfile === "readonly-verify", "toolProfile=readonly-verify"],
     [includesShell && invocation.sandbox.mode !== "external", "sandbox.mode=bwrap with shell"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);
@@ -110,6 +111,7 @@ function resolveGeminiApprovalMode(
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));
   const isReadOnly =
     invocation.toolProfile === "readonly-inspect" ||
+    invocation.toolProfile === "readonly-verify" ||
     invocation.permissionMode === "read-only" ||
     !allowsWorkspaceWrite;
   return {

@@ -30,7 +30,7 @@
       ]
     },
     "mode": {
-      "enum": ["readonly", "draft-pr", "pr"]
+      "enum": ["readonly", "verify", "draft-pr", "pr"]
     },
     "summary": {
       "type": "string",

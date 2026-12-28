@@ -23,6 +23,10 @@ on:
         description: Optional closed handoff reason from a prior execution unit.
         type: string
         default: ''
+      install-packages:
+        description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
+        type: boolean
+        default: false
       options-json:
         description: JSON object of kebab-case agent execution options (`prompt-file`, `max-turns`, `model`, `checkout-ref`, etc.).
         type: string
@@ -217,6 +221,13 @@ jobs:
           name: ${{ steps.opts.outputs.context-artifact }}
           path: .automation-context
 
+      - name: Exclude staged context folder from git status
+        if: ${{ steps.opts.outputs.context-artifact != '' }}
+        uses: $/.github/actions/run-automation-script
+        with:
+          runner: bash
+          script: agent-stage-exclude-context.sh
+
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
         shell: bash
@@ -288,7 +299,7 @@ jobs:
           script: agent-stage-apply-prior-patch.sh
 
       - name: Install the repository's locked packages
-        if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' }}
+        if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
@@ -424,7 +435,7 @@ jobs:
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON((contains(steps.opts.outputs.allowed-tools, 'Bash') || steps.opts.outputs.tool-profile == 'workspace-edit') && 'true' || 'false')) }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON((contains(steps.opts.outputs.allowed-tools, 'Bash') || steps.opts.outputs.tool-profile == 'workspace-edit' || steps.opts.outputs.tool-profile == 'readonly-verify') && 'true' || 'false')) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry

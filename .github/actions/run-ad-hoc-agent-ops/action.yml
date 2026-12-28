@@ -31,7 +31,7 @@ outputs:
     description: Validated canonical capability identifier.
     value: ${{ steps.run.outputs.capability }}
   mode:
-    description: Validated execution mode (`readonly`, `draft-pr`, or `pr`).
+    description: Validated execution mode (`readonly`, `verify`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
   hold:
     description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
@@ -43,7 +43,7 @@ outputs:
     description: Resolved 40-hex base commit SHA.
     value: ${{ steps.run.outputs.head-sha }}
   target-branch:
-    description: Target branch for `draft-pr` or `pr` mode, or empty in `readonly` mode.
+    description: Target branch for `draft-pr` or `pr` mode, or empty in `readonly` or `verify` mode.
     value: ${{ steps.run.outputs.target-branch }}
   exclude-paths:
     description: JSON array of validated relative exclude_paths globs.
