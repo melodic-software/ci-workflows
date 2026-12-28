@@ -280,21 +280,28 @@ function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core, env })
 }
 
 async function stageReleasedReview({ github, context, core, env, inputs, priorState }) {
-  if (!inputs.coverageComplete || !stageSelected(env) || !github?.rest?.issues?.listComments)
+  if (!stageSelected(env) || !github?.rest?.issues?.listComments) return false;
+  const refuse = (reason) => {
+    core.info?.(`The held review is not reused: ${reason}. Running a new review.`);
     return false;
+  };
+  if (!inputs.coverageComplete)
+    return refuse("not every changed file could be shown to a reviewer");
   const evidence = await readOwnerReleaseEvidence({ github, context, env }).catch((err) => {
     core.info?.(`Could not verify the owner release. Running a new review. ${err.message}`);
     return null;
   });
   const partitionIds = inputs.summaryPartitions.map((part) => part.partitionId);
-  if (!matchesHeldReview(priorState, evidence?.held, { ...inputs, partitionIds })) return false;
+  if (!matchesHeldReview(priorState, evidence?.held, { ...inputs, partitionIds })) {
+    return refuse("it does not match the comment that the owner saw, the diff or the partitions");
+  }
   const { contextDir, headSha, policyDigest, baseSha, mergeBase, mergeBaseTree } = inputs;
   const release = verifyOwnerReleaseReceipt({
     ...evidence,
     expectedHeadSha: headSha,
     trustedOwnerIds: [...readTrustedList(env, (message) => core.warning?.(message)).humans],
   });
-  if (!release.valid) return false;
+  if (!release.valid) return refuse(release.reason);
   fs.writeFileSync(
     path.join(contextDir, INCREMENTAL_PLAN_FILE),
     JSON.stringify({ policyDigest, baseSha, mergeBase, mergeBaseTree, heldReview: priorState }),

@@ -41,12 +41,12 @@ test("a prior release never clears a fresh review, including another error in th
     matchedSha: HEAD_SHA,
     reason: "released by owner",
   };
-  const review = (verdict: string) => ({
+  const review = (verdict: string, severity = "error") => ({
     [partitionId]: {
       data: {
         ...passingReview[partitionId].data,
         verdict,
-        findings: [{ severity: "error", message: "Different error in this review" }],
+        findings: [{ severity, message: "Different finding in this review" }],
       },
     },
   });
@@ -61,4 +61,12 @@ test("a prior release never clears a fresh review, including another error in th
   assert.equal(reduce("escalate", ""), "hold");
   assert.equal(reduce("", "fail"), "fail");
   assert.equal(reduce("changes-requested", ""), "fail");
+  const warned = {
+    ...basePass,
+    ownerRelease,
+    securityVerdictsByPartition: review("escalate", "warning"),
+  };
+  assert.equal(reducePrPipelineVerdicts(warned).pipelineOutcome, "hold");
+  const dependabot = { ...warned, dependabotTier: "review" };
+  assert.equal(reducePrPipelineVerdicts(dependabot).pipelineOutcome, "pass");
 });

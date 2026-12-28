@@ -126,7 +126,8 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
   }
   params.degradedReasons.push(...degradedReasons);
   if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
-    if (isReleasedByOwner(params)) {
+    const dependabot = isDependabotCarryForwardDisallowed(params.dependabotTier ?? "");
+    if (isReleasedByOwner(params) && !dependabot) {
       params.holdReasons.push(
         "The new security review escalated. The earlier release covered only the previous hold. Ask the owner to review any warnings and decide whether to release this hold.",
       );

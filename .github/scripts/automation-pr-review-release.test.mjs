@@ -203,7 +203,9 @@ function fixture(t) {
     const sticky = { user: bot, body, updated_at: heldAt };
     const github = githubFor([sticky, receipt], state);
     await collectOwnerReleaseEvidence({ github, context, env });
-    await resolveIncrementalReviewState({ github, context, core: { setOutput() {} }, env });
+    const logged = [];
+    const core = { setOutput() {}, info: (line) => logged.push(line) };
+    await resolveIncrementalReviewState({ github, context, core, env });
     const flags = handlePrPlanStages(env);
     const reduceFile = path.join(tmp, "staged.json");
     const staged = {
@@ -227,7 +229,7 @@ function fixture(t) {
       COMMENT_OUT: commentOutFile,
     };
     const fallback = handlePrReducePayload(staged);
-    return { flags, fallback, replay: json(reduceFile), plan: json(incrementalPlanFile) };
+    return { flags, fallback, logged, replay: json(reduceFile), plan: json(incrementalPlanFile) };
   };
   return { tmp, env, reduce, write, resolve, reviewStateOutFile };
 }
@@ -239,14 +241,16 @@ test("old, missing and mismatched proof start a normal review that can clear a r
   const held = await reduce();
   const state = json(reviewStateOutFile);
   write("security", pass, { severity: "warning" });
-  for (const [body, prior, current] of [
-    [held.body.replace(/ review=\S+/u, ""), undefined],
-    [held.body, undefined],
-    [held.body, state, { ...summary, unseen_files: [unseen] }],
-    [held.body.replace(message, "Other finding"), state],
+  const partly = { ...summary, unseen_files: [unseen] };
+  for (const [body, prior, current, refusal] of [
+    [held.body.replace(/ review=\S+/u, ""), undefined, summary, ""],
+    [held.body, undefined, summary, ""],
+    [held.body, state, partly, "not reused: not every changed file"],
+    [held.body.replace(message, "Other finding"), state, summary, "not reused: it does not match"],
   ]) {
-    const { plan, replay } = await resolve(body, prior, current);
+    const { plan, replay, logged } = await resolve(body, prior, current);
     assert.ok(!Object.hasOwn(plan, "heldReview"));
+    assert.ok(logged.join().includes(refusal));
     assert.ok(replay.runCodeReview && replay.runSecurityReview);
     const fresh = await reduce({ ownerRelease: replay.ownerRelease });
     assert.ok(fresh.ownerReleased);
