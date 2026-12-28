@@ -77,6 +77,8 @@ const AGENT_TOOL_SPEC = {
     "hadolint",
     "yamllint",
     "tombi",
+    "gdtoolkit",
+    "sqruff",
   ],
   label: "tool for agent runs",
   otherFix: "delete the entry if agent runs do not need it",

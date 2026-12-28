@@ -48,7 +48,7 @@ const COMPUTED_SHELL_PATHS = new Map([
       ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
       [
         "/check-static-analysis/tools/$file",
-        ["ast-grep", "biome", "knip", "tombi", "ty", "yamllint"].map(
+        ["ast-grep", "biome", "gdscript", "knip", "tombi", "ty", "yamllint"].map(
           (tool) => `${STATIC_ANALYSIS_TOOLS}/${tool}.mjs`,
         ),
       ],

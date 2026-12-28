@@ -83,7 +83,8 @@ EOF
 
 tool_satisfies_floor() {
   local tool="$1" want="" have="" exact=0 probe_dir="${RUNNER_TEMP:-/tmp}" cleanup_probe=0 rc=1
-  if ! command -v "$tool" >/dev/null 2>&1; then return 1; fi
+  local binary="${tool/#gdtoolkit/gdlint}"
+  if ! command -v "$binary" >/dev/null 2>&1; then return 1; fi
   if command -v mktemp >/dev/null 2>&1; then
     probe_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/tool-probe.XXXXXXXX")"
     cleanup_probe=1
@@ -150,17 +151,12 @@ tool_satisfies_floor() {
       want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
       have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
-    ty)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/ty.mjs" "PINNED_TY_VERSION")"
-      have="$( (cd "$probe_dir" && ty --version) 2>/dev/null | awk "$semver_awk" || true)"
-      ;;
-    yamllint)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/yamllint.mjs" "PINNED_YAMLLINT_VERSION")"
-      have="$( (cd "$probe_dir" && yamllint --version) 2>/dev/null | awk "$semver_awk" || true)"
-      ;;
-    tombi)
-      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/tombi.mjs" "PINNED_TOMBI_VERSION")"
-      have="$( (cd "$probe_dir" && tombi --version) 2>/dev/null | awk "$semver_awk" || true)"
+    ty | yamllint | tombi | gdtoolkit | sqruff)
+      case "$tool" in
+        sqruff) want="$(read_action_default "$actions_root/check-estate-extras/action.yml" sqruff-version)" ;;
+        *) want="$(pinned_uv_version "$tool")" ;;
+      esac
+      have="$( (cd "$probe_dir" && "$binary" --version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
     *)
       if ((cleanup_probe == 1)) && command -v rm >/dev/null 2>&1; then rm -rf -- "$probe_dir"; fi
@@ -265,11 +261,10 @@ install_ruff_tool() {
   install_uv_tool "ruff" "ruff" "$version"
 }
 
-install_pinned_uv_tool() {
-  local tool="$1" file="$2" constant="$3"
-  local version
-  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "$constant")"
-  install_uv_tool "$tool" "$tool" "$version"
+pinned_uv_version() {
+  local file="$1.mjs"
+  if [[ "$1" == gdtoolkit ]]; then file="gdscript.mjs"; fi
+  read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "PINNED_${1^^}_VERSION"
 }
 
 install_zip_tool() {
@@ -386,9 +381,9 @@ for tool in $cleaned; do
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
     ruff) ensure_optional_tool ruff install_ruff_tool ;;
     pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
-    ty) ensure_optional_tool ty install_pinned_uv_tool "ty" "ty.mjs" "PINNED_TY_VERSION" ;;
-    yamllint) ensure_optional_tool yamllint install_pinned_uv_tool "yamllint" "yamllint.mjs" "PINNED_YAMLLINT_VERSION" ;;
-    tombi) ensure_optional_tool tombi install_pinned_uv_tool "tombi" "tombi.mjs" "PINNED_TOMBI_VERSION" ;;
+    ty | yamllint | tombi) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
+    gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;
+    sqruff) ensure_optional_tool sqruff bash "$actions_root/check-static-analysis/install-sqruff.sh" ;;
     zip) ensure_optional_tool zip install_zip_tool ;;
     markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_markdownlint_tool ;;
     pyright) ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright" ;;

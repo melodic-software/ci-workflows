@@ -6,6 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
+const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-pins.mjs");
 const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
@@ -483,9 +484,11 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
     "cat",
   ]);
   const record = path.join(root, "uv-env");
+  const gdlint = `#!/bin/sh\necho ${TOOL_PINS.gdscript.version}\n`;
+  fs.writeFileSync(path.join(fakeBin, "gdlint"), gdlint, { mode: 0o755 });
   fs.writeFileSync(
     path.join(fakeBin, "uv"),
-    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_BIN_DIR" >"${record}"\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_BIN_DIR" "$4" >>"${record}"\n`,
     { mode: 0o755 },
   );
   const githubPath = path.join(root, "github-path");
@@ -498,13 +501,18 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
       RUNNER_TEMP: root,
       GITHUB_PATH: githubPath,
       GITHUB_ENV: githubEnv,
-      AUTOMATION_CHECK_TOOLS: '["ruff"]',
+      AUTOMATION_CHECK_TOOLS: '["ruff","gdtoolkit"]',
     },
     path.join(fakeBin, "bash"),
   );
   assert.equal(install.status, 0, install.stderr);
   const binDir = path.join(root, "ci-workflows", "bin");
-  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [binDir]);
+  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [
+    binDir,
+    `ruff==${TOOL_PINS.ruff.version}`,
+    binDir,
+    `gdtoolkit==${TOOL_PINS.gdscript.version}`,
+  ]);
   assert.match(
     fs.readFileSync(githubPath, "utf8"),
     new RegExp(binDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -692,6 +700,8 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   assert.equal(fs.existsSync(npmArgsLog), false);
 });
 
+const binaryOf = (tool) => (tool === "gdtoolkit" ? "gdlint" : tool);
+
 test("install-check-tools.sh keeps a host tool at its floor and replaces one below it", () => {
   const actionPin = (action) =>
     String(
@@ -710,6 +720,8 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     ],
     pyright: [actionPin("pyright"), (version) => `pyright ${version}`],
     pytest: ["9.2.0", (version) => `pytest ${version}`],
+    gdtoolkit: [TOOL_PINS.gdscript.version, (version) => `gdtoolkit ${version}`],
+    sqruff: [TOOL_PINS.sqruff.version, (version) => `sqruff ${version}`],
   };
   const replaced = (versionOf) => {
     const root = makeTemporaryDirectory("automation-tools-floor-");
@@ -723,9 +735,8 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     );
     linkHostTools(root, ["bash", "awk", "dirname", "jq", "mkdir"]);
     for (const [tool, [floor, banner]] of Object.entries(floors)) {
-      fs.writeFileSync(path.join(root, tool), `#!/bin/sh\necho '${banner(versionOf(floor))}'\n`, {
-        mode: 0o755,
-      });
+      const script = `#!/bin/sh\necho '${banner(versionOf(floor))}'\n`;
+      fs.writeFileSync(path.join(root, binaryOf(tool)), script, { mode: 0o755 });
     }
     const { stderr } = runInstaller(
       {
@@ -752,14 +763,14 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   );
 });
 
-test("20-tool parity: automation.schema.json checks.tools, check-tools-manifest.json, and install-check-tools.sh stay in exact 1-to-1 sync", () => {
+test("automation.schema.json checks.tools, check-tools-manifest.json, and install-check-tools.sh stay in exact 1-to-1 sync", () => {
   const schema = JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json"), "utf8"),
   );
   const schemaTools = [...schema.properties.checks.properties.tools.items.enum].sort((a, b) =>
     a.localeCompare(b),
   );
-  assert.equal(schemaTools.length, 20);
+  assert.equal(schemaTools.length, 22);
 
   const manifest = JSON.parse(
     fs.readFileSync(
@@ -792,7 +803,7 @@ test("20-tool parity: automation.schema.json checks.tools, check-tools-manifest.
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
   linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "jq", "mkdir"]);
-  for (const tool of schemaTools) {
+  for (const tool of schemaTools.map(binaryOf)) {
     const out =
       tool === "shfmt"
         ? `v${shfmtPin}`
