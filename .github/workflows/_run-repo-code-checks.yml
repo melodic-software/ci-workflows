@@ -163,6 +163,7 @@ jobs:
           steps: ${{ toJSON(steps) }}
           computed-outcomes: |-
             configuration=${{ steps.opts.outcome == 'success' && 'success' || 'failure' }}
+            shared-files=${{ steps.shared_files.outcome == 'success' && 'success' || 'failure' }}
             biome=${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
             ruff=${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
             golangci=${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}

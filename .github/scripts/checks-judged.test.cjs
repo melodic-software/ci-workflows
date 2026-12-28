@@ -65,21 +65,28 @@ test("a parallel check that judged no code reaches the evaluation under its step
   assert.deepEqual(outcomes, Array(parallelChecks.length).fill("not-judged"));
 });
 
-test("a failed download of shared files counts as a failed check, and no analysis runs without them", async () => {
+test("shared files that were not downloaded count as a failed check, and no analysis runs without them", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const payload = path.join(makeTemporaryDirectory("shared-files-payload-"), "payload.json");
   const { steps } = readYaml("workflows/_run-repo-code-checks.yml").jobs["run-repo-code-checks"];
   const { id } = steps.find(({ uses }) => uses === "$/.github/actions/download-shared-files");
-  const failed = { [id]: { outcome: "failure" } };
-  stageWorkflowPayload("checks-outcome-payload", {
-    STEPS: JSON.stringify(failed),
-    OUTCOME_PAYLOAD: payload,
-  });
-  const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
-  assert.equal(outcomes["shared-files"], "failure");
   const analysis = steps.find((step) => step.id === "static_analysis");
-  assert.equal(evaluate(analysis.if, { steps: failed }), false);
-  assert.equal(evaluate(analysis.if, { steps: { [id]: { outcome: "success" } } }), true);
+  const staging = steps.find((step) => step.id === "stage-outcome");
+  const line = staging.with["computed-outcomes"]
+    .split("\n")
+    .find((entry) => entry.startsWith("shared-files="));
+  const expected = { success: "success", failure: "failure", skipped: "failure" };
+  for (const [outcome, counted] of Object.entries(expected)) {
+    const context = { steps: { [id]: { outcome } } };
+    stageWorkflowPayload("checks-outcome-payload", {
+      STEPS: JSON.stringify(context.steps),
+      COMPUTED_OUTCOMES: `shared-files=${evaluate(line.slice("shared-files=".length), context)}`,
+      OUTCOME_PAYLOAD: payload,
+    });
+    const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+    assert.equal(outcomes["shared-files"], counted);
+    assert.equal(evaluate(analysis.if, context), outcome === "success");
+  }
 });
 
 test("a static-analysis run that stops before it reports an outcome judged nothing", () => {
