@@ -26,7 +26,7 @@ import path from "node:path";
 import process from "node:process";
 export function run(root, [command]) {
   fs.appendFileSync(process.env.FETCHED, `${command} ${path.resolve(root)}\n`);
-  return fs.readFileSync(path.join(root, "shared-files.json"), "utf8").includes("broken") ? 1 : 0;
+  return fs.readFileSync(path.join(root, "shared-files.json"), "utf8").includes(command) ? 1 : 0;
 }
 TOOL
 
@@ -60,17 +60,25 @@ run find
 [[ $(<"$GITHUB_OUTPUT") == 'found=true' ]] || fail 'a tracked list is not found'
 run fetch
 [[ $rc -eq 0 ]] || fail "fetch: exit $rc ($output)"
-expected="fetch $repository/apps/one app"$'\n'"fetch $repository"
-[[ $(sort -r "$FETCHED") == "$expected" ]] || fail "fetch: ran for '$(<"$FETCHED")'"
+expected="$(for folder in "$repository" "$repository/apps/one app"; do
+  printf '%s\n' "check-commits $folder" "fetch $folder"
+done)"
+[[ $(sort -t / -k 2 -s "$FETCHED") == "$expected" ]] || fail "fetch: ran for '$(<"$FETCHED")'"
 
 new_repository
-add_list app broken
+add_list app check-commits
+run fetch
+[[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'not on the default branch'*'re-run the failed job'* ]] || fail "an unmerged commit: exit $rc ($output)"
+[[ $(<"$FETCHED") == "check-commits $repository/app" ]] || fail 'files of an unmerged commit were fetched'
+
+new_repository
+add_list app fetch
 run fetch
 [[ $rc -eq 1 ]] || fail "a failed fetch: exit $rc"
 [[ $output == *'::error file=app/shared-files.json::'* ]] || fail "a failed fetch names no list: $output"
 
 new_repository
-add_list $'odd\n::error::forged' broken
+add_list $'odd\n::error::forged' fetch
 run fetch
 [[ $rc -eq 1 && $output == *'::error file=odd%0A%3A%3Aerror%3A%3Aforged/shared-files.json::'* ]] || fail "an odd folder name: exit $rc ($output)"
 [[ $output != *$'\n::error::forged'* ]] || fail 'a folder name became a workflow command'

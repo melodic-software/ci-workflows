@@ -4,7 +4,8 @@ description: >-
   repositories, so that type checks and linters see the same files as a
   developer. The tool comes from melodic-software/standards
   (components/shared-files) and not from the checked repository, which gives
-  only the list. A repository without a list needs nothing and downloads
+  only the list. A recorded commit that is not on the default branch of its
+  home fails before anything is fetched. A repository without a list needs nothing and downloads
   nothing. No login is used, so every home must be public.
 
 runs:
