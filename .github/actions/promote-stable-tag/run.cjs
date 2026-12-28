@@ -3,8 +3,11 @@
 const {
   DECISION,
   ISSUE_STATE,
+  TAG_RELATION,
   assertCommitSha,
+  coversFailures,
   decidePromotion,
+  mergeFailures,
   parseNeeds,
   planIssue,
 } = require("./policy.cjs");
@@ -12,19 +15,42 @@ const {
   issueMarker,
   issueTitle,
   issueWording,
+  readFailureShas,
   renderDecision,
   renderFailure,
 } = require("./render.cjs");
-const { moveTag, readPosition } = require("./tag-ref.cjs");
-const { run: reportFailure } = require("../report-failure-issue/report.cjs");
+const { moveTag, readPosition, relate } = require("./tag-ref.cjs");
+const { describeApiFailure } = require("../_shared/describe-api-failure.cjs");
+const { findMarked, markerFor, run: reportFailure } = require("../report-failure-issue/report.cjs");
 
 const TRACKING_LABEL = "recurring";
+const MAX_FAULT_LENGTH = 200;
 
-async function assess({ github, context, env }) {
+function describeFault(tag, error) {
+  if (Number.isInteger(error?.status)) return describeApiFailure(`the read of ${tag}`, error);
+  return String(error?.message ?? error)
+    .split("\n", 1)[0]
+    .slice(0, MAX_FAULT_LENGTH);
+}
+
+async function readPositionOrFault(query) {
+  try {
+    return await readPosition(query);
+  } catch (error) {
+    return {
+      tagSha: null,
+      tagRelation: TAG_RELATION.unknown,
+      onBranch: false,
+      positionFault: describeFault(query.tag, error),
+    };
+  }
+}
+
+async function assess({ github, context, env, read }) {
   const { TAG: tag, BRANCH: branch } = env;
   const candidate = assertCommitSha(context.sha, "the commit of this run");
   const needs = parseNeeds(env.NEEDS);
-  const position = await readPosition({ github, repo: context.repo, tag, branch, candidate });
+  const position = await read({ github, repo: context.repo, tag, branch, candidate });
   return {
     ...needs,
     ...position,
@@ -32,6 +58,7 @@ async function assess({ github, context, env }) {
     branch,
     candidate,
     decision: decidePromotion({ ...needs, ...position }),
+    serverUrl: context.serverUrl,
     repositoryUrl: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}`,
   };
 }
@@ -50,9 +77,33 @@ async function promote({ github, context, core, assessment }) {
   }
 }
 
+async function settleIssue({ github, context, core, assessment }) {
+  const { tag, candidate, positionFault } = assessment;
+  const planned = planIssue(assessment);
+  if (planned === ISSUE_STATE.none) {
+    if (positionFault) core.warning(`The tracking issue stays as it is: ${positionFault}.`);
+    return { state: planned };
+  }
+  const [issue] = await findMarked(github, context.repo, markerFor(issueMarker(tag)));
+  const recorded = await Promise.all(
+    readFailureShas(issue?.body).map(async (sha) => ({
+      sha,
+      relation: await relate({ github, repo: context.repo, base: sha, head: candidate }),
+    })),
+  );
+  if (planned === ISSUE_STATE.open)
+    return { state: planned, failures: mergeFailures({ candidate, recorded }) };
+  if (!issue) return { state: ISSUE_STATE.none };
+  if (coversFailures(recorded)) return { state: planned, failures: recorded.map(({ sha }) => sha) };
+  core.warning(
+    `#${issue.number} stays open: ${candidate} passed, but nothing confirms that it includes the failing commit of that issue (${recorded.map(({ sha, relation }) => `${sha}: ${relation}`).join(", ") || "none recorded"}). Fix: let a commit on ${assessment.branch} that includes it pass.`,
+  );
+  return { state: ISSUE_STATE.none };
+}
+
 async function report({ github, context, core, assessment }) {
   const { tag } = assessment;
-  const state = planIssue(assessment);
+  const { state, failures } = await settleIssue({ github, context, core, assessment });
   core.setOutput("issue-state", state);
   if (state === ISSUE_STATE.none) return;
   const failed = state === ISSUE_STATE.open;
@@ -60,23 +111,28 @@ async function report({ github, context, core, assessment }) {
     github,
     context,
     core,
-    wording: issueWording(assessment),
+    wording: issueWording({ ...assessment, failures }),
     env: {
       ISSUE_KEY: issueTitle(tag),
       ISSUE_MARKER: issueMarker(tag),
+      MARKER_ONLY: "true",
       LABELS: TRACKING_LABEL,
       FAILED: String(failed),
-      BODY: failed ? renderFailure(assessment) : "",
+      BODY: failed ? renderFailure({ ...assessment, failures }) : "",
     },
   });
 }
 
-const COMMANDS = Object.freeze({ promote, report });
+const COMMANDS = Object.freeze({
+  promote: { act: promote, read: readPosition },
+  report: { act: report, read: readPositionOrFault },
+});
 
 async function run({ github, context, core, env = process.env }) {
   if (!Object.hasOwn(COMMANDS, env.COMMAND))
     throw new Error(`command must be one of ${Object.keys(COMMANDS).join(", ")}`);
-  const assessment = await assess({ github, context, env });
+  const { act, read } = COMMANDS[env.COMMAND];
+  const assessment = await assess({ github, context, env, read });
   const { decision, tag, candidate, tagSha, tagRelation, onBranch, failedJobs } = assessment;
   core.info(
     JSON.stringify({
@@ -88,10 +144,12 @@ async function run({ github, context, core, env = process.env }) {
       tagRelation,
       onBranch,
       failedJobs,
+      sandboxSha: assessment.sandboxSha,
+      positionFault: assessment.positionFault,
     }),
   );
   core.setOutput("decision", decision);
-  await COMMANDS[env.COMMAND]({ github, context, core, assessment });
+  await act({ github, context, core, assessment });
 }
 
 module.exports = { run };

@@ -1,6 +1,6 @@
 "use strict";
 
-const { TAG_RELATION, assertCommitSha } = require("./policy.cjs");
+const { TAG_RELATION, assertCommitSha, includesBase } = require("./policy.cjs");
 
 const HTTP_NOT_FOUND = 404;
 const COMMIT_OBJECT = "commit";
@@ -24,6 +24,8 @@ async function compare({ github, repo, base, head }) {
     basehead: `${base}...${head}`,
     per_page: 1,
   });
+  if (!Object.hasOwn(TAG_RELATION, data.status))
+    throw new Error(`GitHub compared ${base} with ${head} without a known status`);
   return data.status;
 }
 
@@ -36,8 +38,17 @@ async function readPosition({ github, repo, tag, branch, candidate }) {
   return {
     tagSha,
     tagRelation,
-    onBranch: [TAG_RELATION.ahead, TAG_RELATION.identical].includes(branchRelation),
+    onBranch: includesBase(branchRelation),
   };
+}
+
+/** The relation of `head` to `base`, or `unknown` when GitHub does not answer. */
+async function relate({ github, repo, base, head }) {
+  try {
+    return await compare({ github, repo, base, head });
+  } catch {
+    return TAG_RELATION.unknown;
+  }
 }
 
 async function moveTag({ github, repo, tag, tagSha, candidate }) {
@@ -48,4 +59,4 @@ async function moveTag({ github, repo, tag, tagSha, candidate }) {
   await github.rest.git.updateRef({ ...repo, ref: `tags/${tag}`, sha: candidate, force: false });
 }
 
-module.exports = { moveTag, readPosition };
+module.exports = { moveTag, readPosition, relate };

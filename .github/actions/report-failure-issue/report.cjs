@@ -43,6 +43,16 @@ async function listOpen(github, repo, labels) {
   return issues.filter((i) => !i.pull_request);
 }
 
+/**
+ * Open issues that a bot filed with this marker, whatever their labels. Anyone
+ * can paste a marker into an issue of a public repository, but only an
+ * installed App files one as a bot.
+ */
+async function findMarked(github, repo, marker) {
+  const issues = await listOpen(github, repo, []);
+  return issues.filter((i) => i.user?.type === "Bot" && String(i.body ?? "").includes(marker));
+}
+
 async function findOpen(github, repo, marker, key, labels) {
   const realIssues = await listOpen(github, repo, labels);
   const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
@@ -62,66 +72,88 @@ function buildIssueBody(rawBody, title, runUrl, marker, wording) {
   return `${content}\n\n${heading}${wording.run}: ${runUrl}\n\n${wording.closes}\n\n${marker}`;
 }
 
-async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING }) {
+function readFlag(env, variable, name, fallback = "") {
+  const value = input(env, variable) || fallback;
+  if (value !== "true" && value !== "false")
+    throw new Error(`${name} must be "true" or "false", not "${value}"`);
+  return value === "true";
+}
+
+function readRequest(env) {
   const key = input(env, "ISSUE_KEY");
   validateOneLine(key, "key");
   const title = input(env, "ISSUE_TITLE") || key;
   validateOneLine(title, "title");
   const markerId = input(env, "ISSUE_MARKER") || key;
   validateOneLine(markerId, "marker");
-  const marker = markerFor(markerId);
-  const failed = input(env, "FAILED");
-  if (failed !== "true" && failed !== "false")
-    throw new Error(`failed must be "true" or "false", not "${failed}"`);
-  const labels = labelsOf(input(env, "LABELS"));
+  return {
+    key,
+    title,
+    markerId,
+    marker: markerFor(markerId),
+    failed: readFlag(env, "FAILED", "failed"),
+    markerOnly: readFlag(env, "MARKER_ONLY", "MARKER_ONLY", "false"),
+    labels: labelsOf(input(env, "LABELS")),
+    rawBody: input(env, "BODY"),
+  };
+}
+
+async function recordFailure({ github, repo, issue, request, runUrl, wording }) {
+  const { title, marker, markerOnly, labels, rawBody } = request;
+  const body = buildIssueBody(rawBody, title, runUrl, marker, wording);
+  if (!issue) {
+    const created = await github.rest.issues.create({
+      ...repo,
+      title,
+      body,
+      ...(labels.length ? { labels } : {}),
+    });
+    return { action: "opened", issue: created.data.number };
+  }
+  if (markerOnly) {
+    await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
+    return { action: "updated", issue: issue.number };
+  }
+  await github.rest.issues.createComment({
+    ...repo,
+    issue_number: issue.number,
+    body: [sanitizeBodyMarkdown(rawBody), `${wording.run}: ${runUrl}`].filter(Boolean).join("\n\n"),
+  });
+  return { action: "commented", issue: issue.number };
+}
+
+async function recordPass({ github, repo, issue, runUrl, wording }) {
+  if (!issue) return { action: "none", issue: undefined };
+  await github.rest.issues.createComment({
+    ...repo,
+    issue_number: issue.number,
+    body: `${wording.closed}: ${runUrl}`,
+  });
+  await github.rest.issues.update({
+    ...repo,
+    issue_number: issue.number,
+    state: "closed",
+    state_reason: "completed",
+  });
+  return { action: "closed", issue: issue.number };
+}
+
+async function run({ github, context, core, env = process.env, wording = FAILURE_WORDING }) {
+  const request = readRequest(env);
+  const { key, markerId, marker, markerOnly, labels, failed } = request;
   const repo = context.repo;
   const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-  const open = await findOpen(github, repo, marker, key, labels);
+  const open = markerOnly
+    ? await findMarked(github, repo, marker)
+    : await findOpen(github, repo, marker, key, labels);
   const [issue] = open;
   if (open.length > 1)
     core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);
-
-  let action = "none";
-  let number = issue?.number;
-  if (failed === "true") {
-    const rawBody = input(env, "BODY");
-    const commentBody = [sanitizeBodyMarkdown(rawBody), `${wording.run}: ${runUrl}`]
-      .filter(Boolean)
-      .join("\n\n");
-    if (issue) {
-      await github.rest.issues.createComment({
-        ...repo,
-        issue_number: number,
-        body: commentBody,
-      });
-      action = "commented";
-    } else {
-      const created = await github.rest.issues.create({
-        ...repo,
-        title,
-        body: buildIssueBody(rawBody, title, runUrl, marker, wording),
-        ...(labels.length ? { labels } : {}),
-      });
-      number = created.data.number;
-      action = "opened";
-    }
-  } else if (issue) {
-    await github.rest.issues.createComment({
-      ...repo,
-      issue_number: issue.number,
-      body: `${wording.closed}: ${runUrl}`,
-    });
-    await github.rest.issues.update({
-      ...repo,
-      issue_number: issue.number,
-      state: "closed",
-      state_reason: "completed",
-    });
-    action = "closed";
-  }
-  core.setOutput("issue", number ? String(number) : "");
-  core.setOutput("action", action);
-  return { action, issue: number };
+  const record = failed ? recordFailure : recordPass;
+  const result = await record({ github, repo, issue, request, runUrl, wording });
+  core.setOutput("issue", result.issue ? String(result.issue) : "");
+  core.setOutput("action", result.action);
+  return result;
 }
 
 async function runWithBudget({ github, context, core, actionPath }) {
@@ -133,4 +165,4 @@ async function runWithBudget({ github, context, core, actionPath }) {
   return await run({ github, context, core });
 }
 
-module.exports = { labelsOf, listOpen, markerFor, run, runWithBudget };
+module.exports = { findMarked, labelsOf, listOpen, markerFor, run, runWithBudget };

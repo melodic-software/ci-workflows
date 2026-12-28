@@ -3,19 +3,24 @@ description: >-
   Moves the stable tag of this repository to the commit of the run once its
   canary jobs passed, or keeps the one tracking issue about that canary. The
   tag only moves forward along the default branch: an older commit is
-  `superseded`, and a failed canary leaves the tag where it is. Needs no
-  checkout.
+  `superseded`, and a failed canary leaves the tag where it is. The issue
+  records the commits that failed, and closes only once the tagged commit
+  passed and includes them. Needs no checkout.
 
 inputs:
   command:
     description: >-
-      `promote` moves the tag. `report` opens, updates or closes the tracking
-      issue through `report-failure-issue`.
+      `promote` moves the tag, and fails when it cannot read it. `report`
+      opens, updates or closes the tracking issue through
+      `report-failure-issue`. A tag that it cannot read never closes the issue.
     required: true
   needs:
     description: >-
       `toJSON(needs)` of the calling job. Every job in it is a canary job,
       except `promote-stable-tag`, which runs the `promote` command.
+      `verify-trigger` succeeds also when it rejects the run, so it must output
+      `trigger-trusted` and `proceed` as `true`, and `resolve-sandbox` outputs
+      the sandbox commit as `sha`.
     required: true
   tag:
     description: Name of the stable tag, without `refs/tags/`.
@@ -35,7 +40,7 @@ inputs:
 
 outputs:
   decision:
-    description: '`promote`, `current`, `freeze`, `superseded` or `refuse`.'
+    description: '`promote`, `current`, `freeze`, `superseded`, `refuse`, or, only from `report`, `unknown`.'
     value: ${{ steps.run.outputs.decision }}
   promoted:
     description: '`true` when `promote` moved the tag in this run.'

@@ -10,21 +10,28 @@ function issueTracker(issues = []) {
     paginate: async (list, args) => list(args),
     rest: {
       issues: {
-        listForRepo: () => issues.filter((issue) => (issue.state ?? "open") === "open"),
+        listForRepo: ({ labels }) =>
+          issues.filter(
+            (issue) =>
+              (issue.state ?? "open") === "open" &&
+              (!labels || (issue.labels ?? []).includes(labels)),
+          ),
         listComments: ({ issue_number: number }) =>
           comments.filter((comment) => comment.issue_number === number),
         create: async (args) => {
           writes.push(["create", args.title]);
-          issues.push({ number: issues.length + 1, ...args });
+          issues.push({ number: issues.length + 1, user: { type: "Bot" }, ...args });
           return { data: { number: issues.length } };
         },
         createComment: async (args) => {
           writes.push(["comment", args.issue_number]);
           comments.push(args);
         },
-        update: async ({ issue_number: number, state }) => {
-          writes.push([state, number]);
-          issues.find((issue) => issue.number === number).state = state;
+        update: async ({ issue_number: number, state, body }) => {
+          writes.push([state ?? "updated", number]);
+          const issue = issues.find((candidate) => candidate.number === number);
+          if (state !== undefined) issue.state = state;
+          if (body !== undefined) issue.body = body;
         },
       },
     },

@@ -10,11 +10,29 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  resolve-sandbox:
+    name: Resolve Sandbox
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.tip.outputs.sha }}
+    steps:
+      - name: Resolve the commit that every canary job reads
+        id: tip
+        uses: $/.github/actions/resolve-branch-tip
+        with:
+          repository: melodic-software/pr-pipeline-sandbox
+
   check-sandbox:
     name: Check Sandbox
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    needs: resolve-sandbox
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +44,7 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       repository: melodic-software/pr-pipeline-sandbox
+      ref: ${{ needs.resolve-sandbox.outputs.sha }}
       execution-mode: ${{ matrix.execution-mode }}
 
   verify-trigger:
@@ -40,13 +59,13 @@ jobs:
 
   promote-stable-tag:
     name: Promote Stable Tag
-    needs: [check-sandbox, verify-trigger]
+    needs: [resolve-sandbox, check-sandbox, verify-trigger]
+    if: ${{ success() && needs.verify-trigger.outputs.trigger-trusted == 'true' && needs.verify-trigger.outputs.proceed == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     environment: plugin-release
-    permissions:
-      contents: read
+    permissions: {}
     outputs:
       promoted: ${{ steps.promote.outputs.promoted }}
     steps:
@@ -70,8 +89,8 @@ jobs:
 
   report-canary:
     name: Report Canary
-    needs: [check-sandbox, verify-trigger, promote-stable-tag]
-    if: ${{ !cancelled() && needs.check-sandbox.result != 'skipped' }}
+    needs: [resolve-sandbox, check-sandbox, verify-trigger, promote-stable-tag]
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

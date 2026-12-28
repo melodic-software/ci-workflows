@@ -191,3 +191,47 @@ test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings"
   assert.match(created2.body, /Issue #99 details\./u);
   assert.match(created2.body, /\n## Evidence\n\nFailed run: /u);
 });
+
+const MARKED = `Old report\n\n<!-- report-failure-issue: ${PARITY.ISSUE_MARKER} -->`;
+const markerOnly = { ...PARITY, MARKER_ONLY: "true", LABELS: "recurring" };
+
+test("marker-only never matches an unmarked issue by its title", async () => {
+  const unrelated = { number: 4, title: KEY, labels: ["recurring"], user: { type: "Bot" } };
+  const passed = await report([unrelated], { ...markerOnly, FAILED: "false" });
+  assert.deepEqual(passed.result, { action: "none", issue: undefined });
+  const failed = await report([unrelated], markerOnly);
+  assert.deepEqual(failed.result, { action: "opened", issue: 7 });
+});
+
+test("marker-only never matches a marker that a person pasted", async () => {
+  const pasted = { number: 4, title: KEY, body: MARKED, user: { type: "User" } };
+  const { result } = await report([pasted], { ...markerOnly, FAILED: "false" });
+  assert.equal(result.action, "none");
+});
+
+test("marker-only finds an issue without its labels and replaces its body", async () => {
+  const issue = { number: 5, title: "Renamed", labels: [], body: MARKED, user: { type: "Bot" } };
+  const f = await report([issue], { ...markerOnly, BODY: "New report." });
+  assert.deepEqual(f.result, { action: "updated", issue: 5 });
+  assert.equal(f.calls.find(([n]) => n === "list")[1].labels, undefined);
+  const writes = f.calls.filter(([n]) => n !== "list");
+  assert.deepEqual(
+    writes.map(([n]) => n),
+    ["update"],
+  );
+  const [[, { body, state, title }]] = writes;
+  assert.match(body, /^## Summary\n\nNew report\.\n\n## Evidence\n\nFailed run: /u);
+  assert.ok(body.includes(RUN));
+  assert.ok(body.endsWith(`<!-- report-failure-issue: ${PARITY.ISSUE_MARKER} -->`));
+  assert.ok(!body.includes("Old report"));
+  assert.deepEqual([state, title], [undefined, undefined]);
+});
+
+test("marker-only refuses any other value before an API call", async () => {
+  const f = fake([]);
+  await assert.rejects(
+    run({ ...f, context, env: env({ MARKER_ONLY: "yes" }) }),
+    /MARKER_ONLY must be "true" or "false"/u,
+  );
+  assert.equal(f.calls.length, 0);
+});
