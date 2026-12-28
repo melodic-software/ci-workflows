@@ -5,6 +5,7 @@ import {
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
   DEFAULT_STAGE_ROUTING,
+  type HarnessId,
   loadConfig,
   type ModelLevel,
   type ResolvedAutomationConfig,
@@ -23,6 +24,19 @@ export const CONFIG_PROBE_CANDIDATES = Object.freeze([
 ]);
 
 export const MODEL_BY_LEVEL: Readonly<Record<ModelLevel, string>> = levels;
+
+export const MODELS_BY_HARNESS: Readonly<Record<HarnessId, typeof MODEL_BY_LEVEL | undefined>> =
+  Object.freeze({
+    "claude-code": MODEL_BY_LEVEL,
+    codex: undefined,
+    // https://geminicli.com/docs/cli/cli-reference/#model-aliases
+    gemini: Object.freeze({
+      fast: "flash-lite",
+      balanced: "flash",
+      strong: "pro",
+      frontier: "pro",
+    }),
+  });
 
 export function safeResolveWithin(rootDir: string, relativePath: string): string {
   if (path.isAbsolute(relativePath)) {

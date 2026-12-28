@@ -1,5 +1,3 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
@@ -22,11 +20,13 @@ import {
 } from "#automation-core/telemetry";
 import {
   type AgentInvocation,
+  type HarnessId,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
   type SandboxPolicy,
 } from "#automation-core/types";
 
+import { prepareOutputDir, resolveCliDir } from "./adapter-paths.ts";
 import {
   type AdapterResultFields,
   formatAdapterResult,
@@ -167,28 +167,11 @@ function readInvocation(
   };
 }
 
-function prepareOutputDir(payload: InvokePayload, runId: string): string {
-  const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
-  const outputDir =
-    readTrimmedString(payload.outputDir) ||
-    path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
-  mkdirSync(outputDir, { recursive: true });
-  return outputDir;
-}
-
-function resolveCliDir(payload: InvokePayload): string | undefined {
-  const explicit = nonEmptyString(payload.cliDir);
-  if (explicit !== undefined) return explicit;
-  const binary = readTrimmedString(payload.binary);
-  if (binary === "" || !path.isAbsolute(binary)) return undefined;
-  return existsSync(binary) ? realpathSync(binary) : path.resolve(binary);
-}
-
 function readPipelineInput(
   ctx: CommandExecutionContext,
   payload: InvokePayload,
   selected: {
-    readonly harness: string;
+    readonly harness: HarnessId;
     readonly provider: string;
     readonly stage: string;
     readonly invocation: AgentInvocation;
@@ -217,6 +200,7 @@ function readPipelineInput(
     outputDir: prepareOutputDir(payload, runId),
     judgeProvenance: resolveJudgeProvenance({
       stage,
+      harness: selected.harness,
       model: invocation.model,
       promptPath: invocation.promptPath,
       jsonSchemaPath: invocation.jsonSchemaPath,
@@ -328,18 +312,19 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   const { provider, driver, credential, secretName, model } = resolvedAuth;
 
   const stage = readStageName(ctx, payload);
+  const invocation = readInvocation(ctx, payload, {
+    workingDir,
+    stage,
+    harness: driver.id,
+    model,
+    credential,
+  });
   const report = await createExecutionPipeline().run(
     readPipelineInput(ctx, payload, {
       harness: driver.id,
       provider: provider.id,
       stage,
-      invocation: readInvocation(ctx, payload, {
-        workingDir,
-        stage,
-        harness: driver.id,
-        model,
-        credential,
-      }),
+      invocation,
     }),
   );
 
@@ -387,12 +372,11 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   });
 }
 
-export const ADAPTER_SYNC_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => CommandResult,
-][] = [["resolve-adapter", handleResolveAdapter]];
-
-export const ADAPTER_ASYNC_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => Promise<CommandResult>,
-][] = [["invoke-agent-adapter", handleInvokeAgentAdapter]];
+type SyncHandler = (ctx: CommandExecutionContext) => CommandResult;
+type AsyncHandler = (ctx: CommandExecutionContext) => Promise<CommandResult>;
+export const ADAPTER_SYNC_COMMANDS: readonly [string, SyncHandler][] = [
+  ["resolve-adapter", handleResolveAdapter],
+];
+export const ADAPTER_ASYNC_COMMANDS: readonly [string, AsyncHandler][] = [
+  ["invoke-agent-adapter", handleInvokeAgentAdapter],
+];

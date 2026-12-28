@@ -411,6 +411,18 @@ outputs:
   fallback-reason:
     description: Closed handoff fallback reason for next credential leg, or empty.
     value: ${{ steps.js.outputs.fallback-reason }}
+  fallback-provider:
+    description: Provider selected for the pending partitions.
+    value: ${{ steps.js.outputs.fallback-provider }}
+  fallback-credential-kind:
+    description: Credential kind supported by the selected provider.
+    value: ${{ steps.js.outputs.fallback-credential-kind }}
+  fallback-model:
+    description: Model for the selected harness at the requested level.
+    value: ${{ steps.js.outputs.fallback-model }}
+  fallback-tool-profile:
+    description: Tool profile for the pending partitions, if applicable.
+    value: ${{ steps.js.outputs.fallback-tool-profile }}
   existing-issues-file:
     description: Path to staged open/recent architecture issues JSON for deduplication.
     value: ${{ steps.js.outputs.existing-issues-file }}

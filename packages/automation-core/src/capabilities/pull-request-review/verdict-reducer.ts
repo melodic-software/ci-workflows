@@ -1,3 +1,4 @@
+import { summarizeCodexAdvisory } from "./codex-advisory.ts";
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
@@ -9,9 +10,12 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
+  computePipelineOutcome,
   countLaneFindings,
   failedContextStageState,
+  recordLostHeldReview,
   releasedStageState,
+  resolveSecuritySkipReason,
   selectHeldReview,
   shouldRouteSemanticClassifier,
 } from "./review-stage-verdicts.ts";
@@ -300,20 +304,9 @@ function reviewPolicy(
     verifyHold,
     codeFindingsCount,
     securityFindingsCount,
+    securityReviewInfraFailed,
     resolvedPolicyDecision,
   };
-}
-
-function outcome(ctxResult: string, stages: ReturnType<typeof resolveStages>, verifyHold: boolean) {
-  const { codeVerdict, securityVerdict, specStatus, specBlocking } = stages;
-  const hasFail =
-    ctxResult !== "success" ||
-    codeVerdict === "changes-requested" ||
-    codeVerdict === "fail" ||
-    securityVerdict === "fail" ||
-    (specStatus === "fail" && specBlocking);
-  const hasHold = verifyHold || securityVerdict === "hold";
-  return hasFail ? "fail" : hasHold ? "hold" : "pass";
 }
 
 export function reducePrPipelineVerdicts(
@@ -337,21 +330,18 @@ export function reducePrPipelineVerdicts(
     verifyHold: stageHold,
     codeFindingsCount,
     securityFindingsCount,
+    securityReviewInfraFailed,
     resolvedPolicyDecision,
   } = reviewPolicy(params, stageState, notes, snapshot);
   const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
   const { specStatus, specProvenance, specBlocking } = stageState;
   const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
-  if (lostReview) {
-    notes.holdReasons.push(
-      "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
-    );
-  }
+  recordLostHeldReview(lostReview, notes.holdReasons);
   const mergeRiskHold = policyHold || lostReview || (escalation && !snapshot);
   const verifyHold = stageHold || mergeRiskHold;
-  const pipelineOutcome = outcome(ctxResult, stageState, verifyHold);
-
+  const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
+  const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);
   const judge =
     snapshot?.held?.judgeProvenance ??
     selectReducedJudgeProvenance({
@@ -363,8 +353,7 @@ export function reducePrPipelineVerdicts(
     codeProvenance,
     securityVerdict,
     securityProvenance,
-    securitySkipReason:
-      snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason),
+    securitySkipReason: resolveSecuritySkipReason(snapshot, runSecurityReview, securitySkipReason),
     specStatus,
     specProvenance,
     specBlocking,
@@ -378,6 +367,7 @@ export function reducePrPipelineVerdicts(
     holdReasons: Object.freeze(notes.holdReasons),
     degradedReasons: Object.freeze(notes.degradedReasons),
     advisoryReasons: Object.freeze(notes.advisoryReasons),
+    ...(codexAdvisory && { codexAdvisory }),
     codeFindingsCount,
     securityFindingsCount,
     findingsSummary: summarizeFindings(notes.securityFindings, notes.codeFindings),

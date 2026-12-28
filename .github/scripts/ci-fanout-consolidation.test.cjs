@@ -259,6 +259,47 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   assert.deepEqual(gated, []);
 });
 
+test("a draft pull request skips the contract and Go jobs, and CI Status still refuses it", () => {
+  const { on: triggers, jobs } = parseFile(ciWorkflowPath);
+  const { draft: draftPolicy, "options-json": options } = jobs["ci-status"].steps.find(
+    ({ id }) => id === "report",
+  ).with;
+  const scopeOutputs = JSON.parse(options)["scope-outputs"];
+  const draftSkippedJobs = ["test-contracts", "pr-run-checks-go"];
+  const contextsFor = (eventName, event) => ({
+    github: { event_name: eventName, event },
+    needs: { "detect-changes": { outputs: { "run-url": "", skipped: "" } } },
+  });
+  const startedJobs = (contexts) =>
+    draftSkippedJobs.filter((job) => evaluate(jobs[job].if, contexts));
+
+  const draft = contextsFor("pull_request", { pull_request: { draft: true } });
+  assert.deepEqual(startedJobs(draft), [], "these jobs run on a draft that CI Status refuses");
+  assert.equal(evaluate(jobs["ci-status"].if, draft), true);
+  assert.equal(draftPolicy, "refuse");
+  for (const job of draftSkippedJobs) {
+    assert.ok(jobs["ci-status"].needs.includes(job), `ci-status must wait on ${job}`);
+    assert.equal(
+      evaluate(scopeOutputs[job], draft),
+      true,
+      `scope-outputs must keep ${job} required on a draft, so its skip never counts as a pass`,
+    );
+  }
+
+  assert.ok(
+    triggers.pull_request.types.includes("ready_for_review"),
+    "marking a draft ready must start the skipped jobs",
+  );
+  for (const [eventName, event] of [
+    ["pull_request", { pull_request: { draft: false } }],
+    ["merge_group", mergeGroupContext.github.event],
+    ["schedule", {}],
+    ["workflow_dispatch", {}],
+  ]) {
+    assert.deepEqual(startedJobs(contextsFor(eventName, event)), draftSkippedJobs, eventName);
+  }
+});
+
 test("on merge_group the advisory lanes stay off and no run shares a group", () => {
   const parsedCi = parseFile(ciWorkflowPath);
   assert.equal(
@@ -488,7 +529,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
     const condition = expression.replace("${{ ", "").replace(" }}", "");
     assert.equal(
       jobs[lane].if,
-      `\${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
+      `\${{ !cancelled() && !github.event.pull_request.draft && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
       lane,
     );
   }

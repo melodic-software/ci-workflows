@@ -250,7 +250,7 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -260,7 +260,7 @@ jobs:
   pr-run-checks-go:
     name: PR Run Checks Go
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/pr-run-checks-go.yml

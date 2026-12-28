@@ -452,8 +452,5 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
     return;
   }
-
-  if (hasPullRequest) {
-    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
-  }
+  if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
 }

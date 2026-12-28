@@ -6,8 +6,15 @@ import {
   getProviderMetadata,
   type HarnessDriver,
   type ProviderMetadata,
+  selectPartitionFallback,
 } from "#automation-core/agent-execution";
-import { activeBreaker, resolveEffectiveSwitches } from "#automation-core/config";
+import {
+  activeBreaker,
+  DEFAULT_AUTOMATION_CONFIG,
+  DEFAULT_STAGE_ROUTING,
+  resolveEffectiveSwitches,
+  resolveModelLevelForAdapter,
+} from "#automation-core/config";
 import {
   DEFAULT_MODEL_LEVEL,
   HARNESS_IDS,
@@ -17,10 +24,15 @@ import {
 } from "#automation-core/types";
 
 import { loadAdapterCredential } from "./adapter-credential.ts";
-import { parseModelLevel, toStringArray } from "./adapter-payload.ts";
+import {
+  parseModelLevel,
+  parsePluginDirs,
+  parseStrictBoolean,
+  toStringArray,
+} from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
 import { readTrimmedString } from "./payload.ts";
-import { MODEL_BY_LEVEL } from "./shared.ts";
+import { MODEL_BY_LEVEL, MODELS_BY_HARNESS } from "./shared.ts";
 
 const PROVIDER_AVAILABILITY_ENV: Readonly<Partial<Record<ProviderId, string>>> = Object.freeze({
   openai: "HAS_CODEX_CREDENTIAL",
@@ -101,6 +113,54 @@ function normalizeClaudeModel(model: string, rawModelLevel: unknown): string {
     return trimmed;
   }
   return MODEL_BY_LEVEL[parseModelLevel(rawModelLevel)];
+}
+
+export function resolvePartitionFallback(params: {
+  readonly stage: string;
+  readonly primary: string;
+  readonly metered: boolean;
+  readonly options: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}) {
+  const { options, env, stage } = params;
+  const defaults = DEFAULT_AUTOMATION_CONFIG.execution;
+  const primary = params.primary || options.provider || options.harness || defaults.defaultHarness;
+  const allowedHarnesses = parseAllowedHarnesses(options["allowed-harnesses"], defaults.harnesses);
+  const profile = parseToolProfile(options["tool-profile"]);
+  const canUseProfile = profile
+    ? profile !== "readonly-verify"
+    : !options.tools && !options["allowed-tools"] && !options["disallowed-tools"];
+  const toolsToInstall = options["tools-to-install"];
+  const selected = selectPartitionFallback({
+    primary,
+    allowedHarnesses,
+    switches: resolveEffectiveSwitches(env),
+    meteredAvailability: {
+      google:
+        params.metered &&
+        env.HAS_GEMINI_KEY === "true" &&
+        canUseProfile &&
+        !parseStrictBoolean(options["block-outside-reads"], "block-outside-reads") &&
+        parsePluginDirs(options["plugin-dirs"]).length === 0 &&
+        (!toolsToInstall || toolsToInstall === "[]"),
+    },
+  });
+  if (!selected) return undefined;
+  const { defaultHarness } = getProviderMetadata(selected.provider);
+  const level = resolveModelLevelForAdapter(
+    parseModelLevel(options["model-level"]),
+    DEFAULT_STAGE_ROUTING[stage]?.profile?.capabilityTier ?? DEFAULT_MODEL_LEVEL,
+  );
+  const configured = options.provider || options.harness || primary;
+  const sameProvider = getProviderMetadata(configured).id === selected.provider;
+  const model =
+    (sameProvider && options.model?.trim()) || MODELS_BY_HARNESS[defaultHarness]?.[level];
+  if (!model) return undefined;
+  return {
+    ...selected,
+    model,
+    toolProfile: profile || (selected.credentialKind === "api-key" ? "readonly-inspect" : ""),
+  };
 }
 
 export function resolveToolConstraints(payload: Readonly<Record<string, unknown>>): {

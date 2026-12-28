@@ -3,15 +3,6 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 action_dir="$(dirname "${BASH_SOURCE[0]}")"
-if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
-  _merged_opts="$(node "$action_dir/../../scripts/merge-action-options.mts" --shell \
-    --forbid 'token' \
-    --map "base-ref=BASE_REF=${OPT_DEFAULT_BASE_REF:-}")"
-  eval "$_merged_opts"
-fi
-if [[ "${BASE_REF:-}" == refs/heads/* ]]; then
-  BASE_REF="${BASE_REF#refs/heads/}"
-fi
 resolve_tools() {
   STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-${TOOLS_LIST:-}}" \
     STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-}" \
@@ -29,10 +20,16 @@ resolve_tools() {
     STATIC_ANALYSIS_ENABLED_SQRUFF="${SQRUFF_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_JQ="${JQ_ENABLED:-true}" \
     OPTIONS_JSON="${OPTIONS_JSON:-}" \
-    node "$action_dir/run.mjs" "$1"
+    node "$action_dir/run.mjs" --resolve-probe
 }
-tools=",$(resolve_tools --resolve-active),"
-unpinned=",$(resolve_tools --resolve-unpinned),"
+probe="$(resolve_tools)"
+{
+  IFS= read -r tools
+  IFS= read -r unpinned
+  IFS= read -r base_ref_output
+} <<<"$probe"
+tools=",$tools,"
+unpinned=",$unpinned,"
 installable=""
 if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
   installable="$unpinned"
@@ -112,5 +109,5 @@ fi
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
   echo "needs-sqruff=${needs_sqruff}"
-  echo "base-ref=${BASE_REF:-}"
+  printf '%s\n' "$base_ref_output"
 } >>"${GITHUB_OUTPUT:?}"

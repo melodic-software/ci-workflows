@@ -120,6 +120,13 @@ async function selectPending(env) {
   return outputs;
 }
 
+const REVIEW_FALLBACK = {
+  "fallback-provider": "anthropic",
+  "fallback-credential-kind": "fallback",
+  "fallback-model": "best",
+  "fallback-tool-profile": "",
+};
+
 test("stage flags alone select the no-key fallback when the primary credential is missing", async () => {
   assert.deepEqual(
     await selectPending({
@@ -130,6 +137,7 @@ test("stage flags alone select the no-key fallback when the primary credential i
       run: "true",
       "pending-matrix": '{"partition":[{"id":"01"}]}',
       "fallback-reason": "no-key",
+      ...REVIEW_FALLBACK,
     },
   );
 });
@@ -164,6 +172,7 @@ test("a selected fallback always carries a matrix and a reason", async () => {
     run: "true",
     "pending-matrix": '{"partition":[{"id":"01"}]}',
     "fallback-reason": "limit-stop",
+    ...REVIEW_FALLBACK,
   };
   assert.deepEqual(
     await selectPending({

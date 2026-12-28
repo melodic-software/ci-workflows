@@ -10,6 +10,7 @@ import {
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 import {
   buildPolicyReasonLines,
+  codexAdvisorySummary,
   formatFindingLine,
   headingForOutcome,
   inlineText,
@@ -142,7 +143,8 @@ function resolveSpecResult(specResultsRaw) {
 }
 
 function buildOptionalIncrementalFields(env) {
-  const ownerRelease = readJsonIfPresent(env.OWNER_RELEASE_FILE, null);
+  const evidence = readJsonIfPresent(env.OWNER_RELEASE_FILE, null);
+  const { codexAdvisoryReceipt, ...ownerRelease } = evidence ?? {};
   return {
     ...(env.INCREMENTAL_PLAN_FILE ? { incrementalPlanFile: env.INCREMENTAL_PLAN_FILE } : {}),
     ...(env.POLICY_INPUT_FILE ? { policyInputFile: env.POLICY_INPUT_FILE } : {}),
@@ -150,7 +152,9 @@ function buildOptionalIncrementalFields(env) {
     ...(env.SEMANTIC_CLASSIFIER_JSON
       ? { semanticClassifier: JSON.parse(env.SEMANTIC_CLASSIFIER_JSON) }
       : {}),
-    ...(ownerRelease ? { ownerRelease } : {}),
+    ...(evidence ? { ownerRelease } : {}),
+    ...(codexAdvisoryReceipt && { codexAdvisoryReceipt }),
+    ...(env.CODEX_ADVISORY_DISABLED === "true" && { codexAdvisoryEnabled: false }),
   };
 }
 
@@ -322,6 +326,7 @@ function buildVerdictSummaryLine(env, r, partCount) {
     `spec=${str(r.specStatus, "hold")}`,
     `risk=${str(env.RISK_TIER, "unknown")}(${str(env.RISK_SCORE, "0")})`,
     `partitions=${partCount}(${str(env.COVERAGE_MODE, "full")})`,
+    ...codexAdvisorySummary(r.codexAdvisory),
   ];
   return parts.join(" | ");
 }
@@ -355,6 +360,7 @@ function buildVerdictCommentPayloadObject(env, r, highRiskFiles, overlaps) {
     holdReasons: toArray(r.holdReasons),
     degradedReasons: toArray(r.degradedReasons),
     advisoryReasons: toArray(r.advisoryReasons),
+    codexAdvisory: r.codexAdvisory,
     highRiskFiles,
     overlapFindings: overlaps,
     findings: toArray(r.findingsSummary),
