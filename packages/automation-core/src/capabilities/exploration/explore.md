@@ -16,8 +16,4 @@ Perform read-only codebase exploration for one work item to map relevant files, 
 3. Check the current code for whether the described bug or feature is already resolved on the default branch. Commit history is not available in this run: if the code confirms a fix, set `existing_fix_detected: true` with direct file evidence to trigger the `verify-existing-fix` pivot. Set `existing_fix_sha` only to a full 40-character commit SHA that appears in `context.json`, otherwise `null`.
 4. Keep findings actionable for downstream implementation: affected modules, entrypoints, existing test files, and constraints.
 5. If the task or environment is broken (missing/unreadable context, silent tool failure, blocked command), call `report_harness_problem` (if available) and list each problem in `harness_problems`; omit `harness_problems` otherwise.
-6. Return valid JSON that matches the output schema supplied with this run, with no prose outside the JSON payload.
-
-## Output
-
-Emit one JSON object that matches the output schema supplied with this run, with no text outside it.
+6. Return only JSON.

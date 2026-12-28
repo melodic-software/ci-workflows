@@ -15,6 +15,7 @@ import {
   parsePromptSections,
   stripBiDiControlChars,
 } from "#shared/presentation/index.ts";
+import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
 
 export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFECTS);
 export { KEBAB_CASE_PATTERN };
@@ -181,7 +182,8 @@ function validatePromptFile(
   warnings: string[],
 ): void {
   const { mdPath, entryName, budgetBytes, sections } = input;
-  const size = statSync(mdPath).size;
+  const mdText = renderPublisherPaths(readFileSync(mdPath, "utf8"));
+  const size = Buffer.byteLength(mdText);
   if (size === 0) {
     errors.push(`${entryName}: prompt file is empty`);
   }
@@ -190,7 +192,6 @@ function validatePromptFile(
   } else if (size > budgetBytes) {
     warnings.push(`${entryName}: ${size} bytes exceeds soft budget of ${budgetBytes} bytes`);
   }
-  const mdText = readFileSync(mdPath, "utf8");
   if (stripBiDiControlChars(mdText) !== mdText) {
     errors.push(`${entryName}: contains forbidden BiDi/invisible Unicode`);
   }

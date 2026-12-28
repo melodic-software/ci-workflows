@@ -3,7 +3,16 @@ export const GITLINK_MODE = "160000";
 export const EXECUTABLE_MODE = "100755";
 export const REGULAR_MODE = "100644";
 
-export const RESTRICTED_PATH_PREFIX_REGEX = /^(?:\.github|\.git|\.claude|\.githooks)\//iu;
+export const RESTRICTED_ROOT_DIRECTORIES = Object.freeze([
+  ".github",
+  ".git",
+  ".claude",
+  ".githooks",
+]);
+export const RESTRICTED_PATH_PREFIX_REGEX = new RegExp(
+  `^(?:${RESTRICTED_ROOT_DIRECTORIES.map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")})/`,
+  "iu",
+);
 
 export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
   new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),

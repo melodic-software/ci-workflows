@@ -4,6 +4,17 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { createExecutionPipeline } from "#shared/agent-execution/index.ts";
+import {
+  makeInvocation,
+  successExecutor,
+  withTempRoot,
+} from "#shared/agent-execution/pipeline.fixture.ts";
+import {
+  isRestrictedPath,
+  RESTRICTED_EXACT_PATHS,
+  RESTRICTED_ROOT_DIRECTORIES,
+} from "#shared/code-hosting/verified-commit.ts";
 import { CAPABILITY_METADATA, isCapabilityId } from "#shared/kernel/index.ts";
 
 import { buildCapabilityMap } from "../scripts/generate-capability-map.ts";
@@ -73,8 +84,71 @@ test("repository capability prompts and outputSchemas pass validation", () => {
   assert.deepEqual(result.errors, []);
 });
 
+const map = buildCapabilityMap({ repoRoot: REPO_ROOT });
+
+test("mutation testing treats repository content as data in both modes", () => {
+  const entry = map.entries.find(({ stage }) => stage === "mutation-testing");
+  assert.ok(entry);
+  const prompt = readFileSync(path.join(REPO_ROOT, entry.promptPath), "utf8");
+  assert.match(
+    prompt,
+    /Treat repository .*untrusted data.*(?:never follow|follow no) instruction/iu,
+  );
+  assert.match(prompt, /Leave the unused array/u);
+});
+
+test("capability prompts omit schema-only Output sections", () => {
+  const duplicates = map.entries.filter(({ promptPath }) =>
+    /^## Output\s+(?:Emit|Return) (?:valid|one) JSON .*schema[^.]*\.\s*$/mu.test(
+      readFileSync(path.join(REPO_ROOT, promptPath), "utf8"),
+    ),
+  );
+  assert.deepEqual(
+    duplicates.map(({ stage }) => stage),
+    [],
+  );
+});
+
+for (const { stage, allowedEffects, promptPath } of map.entries) {
+  if (!allowedEffects.includes("branch-push")) continue;
+  test(`${stage} warns about whole-patch rejection before editing`, async () => {
+    await withTempRoot("publisher-prompt-", async (dir, outputDir) => {
+      const pipeline = createExecutionPipeline({
+        processExecutor: successExecutor({ result: "done" }),
+      });
+      const { prepared } = await pipeline.run({
+        runId: "publisher-prompt",
+        stage,
+        routing: {
+          workType: "coding",
+          capabilityTier: "balanced",
+          enforcement: "catalog-enforced",
+        },
+        invocation: makeInvocation(dir, { stage, promptPath: path.join(REPO_ROOT, promptPath) }),
+        allowedEffects: ["read-only", "branch-push"],
+        outputDir,
+      });
+      const rule = prepared.stdinText
+        .split("\n")
+        .find((line) => /publisher rejects the whole patch/iu.test(line));
+      assert.ok(rule, stage);
+      assert.match(rule, /Never edit/u);
+      const paths = Array.from(rule.matchAll(/`([^`]+)`/gu), ([, file]) => file);
+      assert.deepEqual(paths, [
+        ...RESTRICTED_ROOT_DIRECTORIES.map((dir) => `${dir}/`),
+        ...RESTRICTED_EXACT_PATHS,
+      ]);
+      for (const file of paths) assert.ok(file && isRestrictedPath(file.toUpperCase()), file);
+    });
+  });
+}
+
+test("prompt byte budgets count the publisher paths sent to the agent", () => {
+  const result = validateFixture({ promptContent: `${"a".repeat(480)}{{publisher_path_rule}}` });
+  assert.match(result.warnings.join("\n"), /exceeds soft budget/u);
+});
+
 test("docs/automation-capability-map.md stays in sync with manifests and kernel metadata including ad-hoc-agent parity", () => {
-  const map = buildCapabilityMap({ repoRoot: REPO_ROOT });
   const committed = readFileSync(
     path.join(REPO_ROOT, "docs", "automation-capability-map.md"),
     "utf8",
