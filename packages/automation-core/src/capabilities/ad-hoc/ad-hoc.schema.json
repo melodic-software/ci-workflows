@@ -37,6 +37,10 @@
       "minLength": 1,
       "maxLength": 1200
     },
+    "pr_title": {
+      "type": "string",
+      "description": "For changes-proposed, give a one-line Conventional Commits title describing the change. Omit mentions and links."
+    },
     "findings": {
       "type": "array",
       "maxItems": 50,
@@ -59,6 +63,7 @@
     },
     "verification_command": {
       "type": "string",
+      "description": "Command actually run. If verification was not run, use an empty string and set verification_passed to false.",
       "maxLength": 300
     },
     "verification_passed": {

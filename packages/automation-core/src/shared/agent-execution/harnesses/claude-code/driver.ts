@@ -37,11 +37,18 @@ import {
   underReadBlockedRoot,
 } from "./runner-root.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
-import { applyClaudeToolProfile, CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
+import {
+  applyClaudeToolProfile,
+  CLAUDE_MUTATING_TOOLS,
+  CLAUDE_SHELL,
+  resolveClaudeTools,
+} from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
-const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"]);
+const RESTRICTED_REMOVED_TOOLS = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+const READ_BLOCK_SHELL_HINT =
+  "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
 
 function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   const { invocation } = input;
@@ -176,15 +183,14 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  if (invocation.tools !== undefined) {
-    if (invocation.tools.length === 0) {
-      args.push("--tools", "");
-    } else {
-      const tools = resolveClaudeTools(invocation.tools);
-      if (tools.length > 0) {
-        args.push("--tools", tools.join(","));
-      }
-    }
+  const tools = resolveClaudeTools(invocation.tools ?? []);
+  const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
+  if (invocation.tools?.length === 0 || tools.length > 0) {
+    args.push("--tools", tools.join(","));
+  }
+  const hasShell = tools.includes(CLAUDE_SHELL) && !disallowed.includes(CLAUDE_SHELL);
+  if (invocation.blockOutsideReads && hasShell) {
+    args.push("--append-system-prompt", READ_BLOCK_SHELL_HINT);
   }
   const allowedTools = [
     ...new Set([...resolveClaudeTools(invocation.allowedTools), ...extraAllowedTools]),
@@ -192,8 +198,7 @@ function pushOptionalClaudeFlags(
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
-  if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
-    const disallowed = resolveClaudeTools(invocation.disallowedTools);
+  if (disallowed.length > 0) {
     args.push("--disallowedTools", disallowed.join(","));
   }
   if (invocation.pluginDirs !== undefined) {

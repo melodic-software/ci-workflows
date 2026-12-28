@@ -97,6 +97,34 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   }
 });
 
+test("Claude appends one cd warning only for a shell with outside reads blocked", () => {
+  const flag = "--append-system-prompt";
+  for (const [toolProfile, blockOutsideReads, expected] of [
+    ["readonly-inspect", true, 0],
+    ["workspace-edit", false, 0],
+    ["workspace-edit", true, 1],
+  ] as const) {
+    const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({ toolProfile, allowedTools: [], blockOutsideReads }),
+      allowedEffects: ["branch-push"],
+      promptText: "Inspect the repository.",
+    });
+    try {
+      const args = prepared.args ?? [];
+      assert.equal(args.filter((arg) => arg === flag).length, expected);
+      assert.doesNotMatch(prepared.stdinText, /\bcd\b/u);
+      if (expected) {
+        const hint = args[args.indexOf(flag) + 1] ?? "";
+        assert.match(hint, /already in the repository root/iu);
+        assert.match(hint, /\bcd\b.*refused/iu);
+        assert.match(hint, /pass paths as arguments/iu);
+      }
+    } finally {
+      prepared.cleanup();
+    }
+  }
+});
+
 test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite, and --add-dir while refusing secret root overlaps", () => {
   const claude = HARNESS_DRIVERS["claude-code"];
   const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "check-tools-ro-"));

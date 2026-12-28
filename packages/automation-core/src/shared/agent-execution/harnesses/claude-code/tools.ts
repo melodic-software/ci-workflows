@@ -2,13 +2,14 @@ import type { AgentInvocation, CanonicalToolPermission } from "#shared/kernel/in
 
 import { resolveToolsWithMap, TOOL_PROFILE_PERMISSIONS } from "../../tool-policy.ts";
 
+export const CLAUDE_SHELL = "Bash";
 const CLAUDE_TOOL_MAP: Readonly<Record<CanonicalToolPermission, readonly string[]>> = Object.freeze(
   {
     read: Object.freeze(["Read"]),
     search: Object.freeze(["Grep", "Glob"]),
     edit: Object.freeze(["Edit", "MultiEdit"]),
     write: Object.freeze(["Write"]),
-    shell: Object.freeze(["Bash"]),
+    shell: Object.freeze([CLAUDE_SHELL]),
     web: Object.freeze(["WebFetch", "WebSearch"]),
   },
 );

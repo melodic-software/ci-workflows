@@ -259,11 +259,11 @@ function resolveDraftPublishOutcome(
       publishBlockedReason: "exported patch is empty",
     };
   }
-  if (!output.verification_passed) {
+  if (!output.verification_command || !output.verification_passed) {
     return {
       outcome: "failed",
       shouldPublishPr: false,
-      publishBlockedReason: "verification_passed is false",
+      publishBlockedReason: "a verification_command and verification_passed=true are required",
     };
   }
   if (!benchmarkGate.passed) {
