@@ -1,3 +1,4 @@
+// @ts-check
 import { createHash } from "node:crypto";
 import process from "node:process";
 
@@ -10,6 +11,7 @@ import {
   RESEND_ONCE,
 } from "./retry-core.mjs";
 
+/** @type {(line: string) => void} */
 const stdoutLog = (line) => process.stdout.write(`${line}\n`);
 
 export const ETAG = Symbol.for("github.etag");
@@ -198,6 +200,7 @@ export async function commitPulls({
 export const graphQLReader = (github) => async (query, variables, signal) =>
   (await github("POST", "/graphql", { query, variables }, {}, { signal }))?.data;
 
+/** @param {{ rateGuard?: object, defaultLatch?: unknown, defaultLog?: typeof stdoutLog }} [options] */
 export function createGitHubClientFactory({
   rateGuard,
   defaultLatch,
@@ -211,6 +214,12 @@ export function createGitHubClientFactory({
         ? rateGuard.rateLimitLatch
         : defaultLatch;
 
+  /**
+   * @param {{ token: string | undefined, apiUrl?: string | undefined, fetchImpl?: typeof fetch,
+   * onResponse?: (response: Response) => void, keepGraphQLErrors?: boolean,
+   * sleep?: (ms: number) => Promise<unknown>, random?: () => number, log?: typeof stdoutLog,
+   * now?: () => number, attemptTimeoutMs?: number, latch?: unknown }} options
+   */
   function createGitHub({
     token,
     apiUrl = GITHUB_API_URL,

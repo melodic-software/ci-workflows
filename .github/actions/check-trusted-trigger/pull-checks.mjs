@@ -1,8 +1,13 @@
+// @ts-check
 import { isPlainObject } from "#automation-core/types";
 
 import { commitPulls, GitHubError, graphQLReader, isFault } from "./github-client.mjs";
 
 export { isPlainObject };
+
+/** @import { ActorIds, GitHub, PullDetails, Rerun, TriggerPull } from "./types.ts" */
+/** @import { PullLookup, ReadPull, ResolveRunPull } from "./types.ts" */
+/** @import { ReadOrRefuse, ReadRerunner, RequireOnDefaultBranch } from "./types.ts" */
 
 export const PR_NUMBER = /^[1-9][0-9]{0,9}$/;
 export const HEAD_REF = /^[A-Za-z0-9._/-]+$/;
@@ -12,9 +17,17 @@ const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
 export const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
 const HEAD_READ_DELAYS_MS = [5000, 10_000, 20_000, 25_000];
 
+/** @param {unknown} value @returns {value is number} */
+const integerId = (value) => Number.isInteger(value);
+
+/** @param {TriggerPull[]} pulls @returns {pulls is [TriggerPull]} */
+const hasOnePull = (pulls) => pulls.length === 1;
+
+/** @param {string} value */
 export const splitTokens = (value) => value.split(/[\s,]+/).filter(Boolean);
 
 export class Stop extends Error {
+  /** @param {string} reason */
   constructor(reason, fault = false) {
     super(reason);
     this.reason = reason;
@@ -22,6 +35,7 @@ export class Stop extends Error {
   }
 }
 
+/** @param {string} reason */
 export function stopped(reason) {
   return {
     proceed: "false",
@@ -34,6 +48,7 @@ export function stopped(reason) {
   };
 }
 
+/** @param {GitHub} github @param {PullDetails} pull */
 async function headRefSha(github, pull) {
   const repository = pull.head?.repo?.full_name ?? "";
   const ref = pull.head?.ref;
@@ -45,11 +60,12 @@ async function headRefSha(github, pull) {
     const sha = (await github("GET", `/repos/${repository}/git/ref/heads/${encoded}`))?.object?.sha;
     return SHA.test(sha ?? "") ? sha : null;
   } catch (error) {
-    if (error?.status === 404) return null;
+    if (isPlainObject(error) && error.status === 404) return null;
     throw error;
   }
 }
 
+/** @type {ReadPull} */
 async function readPull(github, base, prNumber, sleep, confirmable = () => true) {
   for (let read = 0; ; read += 1) {
     const pull = await github("GET", `${base}/pulls/${prNumber}`);
@@ -63,11 +79,13 @@ async function readPull(github, base, prNumber, sleep, confirmable = () => true)
     if (read === HEAD_READ_DELAYS_MS.length) {
       return { pull, headConfirmed: false };
     }
-    await sleep(HEAD_READ_DELAYS_MS[read]);
+    await sleep(HEAD_READ_DELAYS_MS[read] ?? 0);
   }
 }
 
+/** @type {PullLookup} */
 export async function fetchPull(github, repository, number, sleep) {
+  /** @param {PullDetails} pull */
   const sameRepo = (pull) => pull.head?.repo?.full_name === repository;
   let read;
   try {
@@ -81,10 +99,12 @@ export async function fetchPull(github, repository, number, sleep) {
   return read.pull;
 }
 
+/** @type {ResolveRunPull} */
 export async function resolveRunPull(github, repository, run, attemptTimeoutMs) {
   if (!SHA.test(run.head_sha ?? "")) {
     throw new Stop("no-pr");
   }
+  /** @type {TriggerPull[]} */
   let pulls;
   try {
     pulls = await commitPulls({
@@ -104,12 +124,13 @@ export async function resolveRunPull(github, repository, run, attemptTimeoutMs) 
       pull.head?.sha === run.head_sha &&
       pull.head?.repo?.full_name === repository,
   );
-  if (matches.length !== 1) {
+  if (!hasOnePull(matches)) {
     throw new Stop("no-pr");
   }
   return matches[0];
 }
 
+/** @type {ReadOrRefuse} */
 export async function readOrRefuse(github, apiPath, reason = "untrusted-actor") {
   let body;
   try {
@@ -123,6 +144,7 @@ export async function readOrRefuse(github, apiPath, reason = "untrusted-actor") 
   return body;
 }
 
+/** @type {ReadRerunner} */
 export async function readRerunner(github, repository, runId, runAttempt) {
   const refuse = "untrusted-rerunner";
   if (!RUN_ID.test(runId) || !RUN_ATTEMPT.test(runAttempt)) {
@@ -132,13 +154,14 @@ export async function readRerunner(github, repository, runId, runAttempt) {
   if (
     String(own.id) !== runId ||
     own.run_attempt !== Number(runAttempt) ||
-    !Number.isInteger(own.triggering_actor?.id)
+    !integerId(own.triggering_actor?.id)
   ) {
     throw new Stop(refuse);
   }
   return own.triggering_actor.id;
 }
 
+/** @param {Rerun & { pool: ActorIds }} options */
 export async function checkRerunner({ github, repository, runId, runAttempt, pool, deniedIds }) {
   const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
   if (!pool.has(rerunnerId) || deniedIds.has(rerunnerId)) {
@@ -146,6 +169,7 @@ export async function checkRerunner({ github, repository, runId, runAttempt, poo
   }
 }
 
+/** @type {RequireOnDefaultBranch} */
 export async function requireOnDefaultBranch(github, repository, defaultBranch, headSha, reason) {
   let tagAbsent = false;
   let fault = false;
@@ -168,7 +192,7 @@ export async function requireOnDefaultBranch(github, repository, defaultBranch, 
   }
   const comparison = await readOrRefuse(
     github,
-    `/repos/${repository}/compare/${headSha}...${tip.object.sha}`,
+    `/repos/${repository}/compare/${headSha}...${tip.object?.sha}`,
     reason,
   );
   if (comparison.status !== "ahead" && comparison.status !== "identical") {
@@ -176,11 +200,12 @@ export async function requireOnDefaultBranch(github, repository, defaultBranch, 
   }
 }
 
+/** @param {PullDetails} pull @param {string | undefined} defaultBranch */
 export function trustedBaseSha(pull, defaultBranch) {
   if (typeof defaultBranch !== "string" || !HEAD_REF.test(defaultBranch)) {
     return "";
   }
-  if (pull.base.ref === defaultBranch) {
+  if (pull.base?.ref === defaultBranch) {
     return pull.base.sha;
   }
   const stackBase = pull.stack?.base;
