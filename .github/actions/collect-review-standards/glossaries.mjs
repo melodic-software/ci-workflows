@@ -1,6 +1,9 @@
 import path from "node:path";
 
+import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { DEFAULT_STANDARDS_REPOSITORY } from "../_shared/standards-opt-in.mjs";
+
+const { escapeData } = workflowCommands;
 
 export const GLOSSARY_OUTPUT_NAME = "glossary.md";
 const SHARED_GLOSSARY_GROUPS = [["standards/process/automation-glossary.md"]];
@@ -13,6 +16,18 @@ const DEFAULT_MAX_GLOSSARY_BYTES = 8192;
 const DEFAULT_MAP_MAX_BYTES = 16384;
 const DEFAULT_MAX_TOTAL_GLOSSARY_BYTES = 49152;
 const HARD_MAX_TOTAL_GLOSSARY_BYTES = 131072;
+const CONTROL_CHAR_PATTERN = /[\p{Cc}]/u;
+
+function buildDefaultPolicy() {
+  return {
+    glossaryFileName: DEFAULT_GLOSSARY_FILE_NAME,
+    glossaryMapFileName: DEFAULT_GLOSSARY_MAP_FILE_NAME,
+    maxBytes: DEFAULT_MAX_GLOSSARY_BYTES,
+    mapMaxBytes: DEFAULT_MAP_MAX_BYTES,
+    maxTotalBytes: DEFAULT_MAX_TOTAL_GLOSSARY_BYTES,
+    additionalGlossaryPaths: [],
+  };
+}
 
 function parseBoundedPositiveInt(value, fallback, fieldName, notify) {
   if (value === undefined) {
@@ -30,7 +45,12 @@ function parseFileName(value, fallback) {
     return fallback;
   }
   const trimmed = value.trim();
-  if (trimmed.length === 0 || trimmed.includes("/") || trimmed.includes("\\")) {
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes("/") ||
+    trimmed.includes("\\") ||
+    CONTROL_CHAR_PATTERN.test(trimmed)
+  ) {
     return fallback;
   }
   return trimmed;
@@ -48,6 +68,10 @@ function parseAdditionalPaths(value, notify) {
   for (const entry of value) {
     if (typeof entry !== "string" || entry.trim().length === 0) {
       notify("ignoring empty additionalGlossaryPaths entry");
+      continue;
+    }
+    if (CONTROL_CHAR_PATTERN.test(entry)) {
+      notify("ignoring additionalGlossaryPaths entry with control characters");
       continue;
     }
     paths.push(entry.trim());
@@ -83,6 +107,7 @@ function readJsonObject({ rootDir, relativePath, readConfinedRegularFile, notify
 }
 
 function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }) {
+  const defaults = buildDefaultPolicy();
   const baseJson = readJsonObject({
     rootDir: standardsDir,
     relativePath: STANDARDS_GLOSSARY_POLICY_PATH,
@@ -90,26 +115,18 @@ function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, not
     notify,
   });
   const basePolicy = {
-    glossaryFileName: parseFileName(baseJson?.glossaryFileName, DEFAULT_GLOSSARY_FILE_NAME),
-    glossaryMapFileName: parseFileName(
-      baseJson?.glossaryMapFileName,
-      DEFAULT_GLOSSARY_MAP_FILE_NAME,
-    ),
-    maxBytes: parseBoundedPositiveInt(
-      baseJson?.maxBytes,
-      DEFAULT_MAX_GLOSSARY_BYTES,
-      "maxBytes",
-      notify,
-    ),
+    glossaryFileName: parseFileName(baseJson?.glossaryFileName, defaults.glossaryFileName),
+    glossaryMapFileName: parseFileName(baseJson?.glossaryMapFileName, defaults.glossaryMapFileName),
+    maxBytes: parseBoundedPositiveInt(baseJson?.maxBytes, defaults.maxBytes, "maxBytes", notify),
     mapMaxBytes: parseBoundedPositiveInt(
       baseJson?.mapMaxBytes,
-      DEFAULT_MAP_MAX_BYTES,
+      defaults.mapMaxBytes,
       "mapMaxBytes",
       notify,
     ),
     maxTotalBytes: parseBoundedPositiveInt(
       baseJson?.maxTotalBytes,
-      DEFAULT_MAX_TOTAL_GLOSSARY_BYTES,
+      defaults.maxTotalBytes,
       "maxTotalBytes",
       notify,
     ),
@@ -123,9 +140,9 @@ function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, not
     notify,
   });
   if (!repoJson) {
-    return basePolicy;
+    return { basePolicy, repoPolicy: basePolicy };
   }
-  return {
+  const repoPolicy = {
     glossaryFileName: parseFileName(repoJson.glossaryFileName, basePolicy.glossaryFileName),
     glossaryMapFileName: parseFileName(
       repoJson.glossaryMapFileName,
@@ -146,6 +163,7 @@ function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, not
     ),
     additionalGlossaryPaths: parseAdditionalPaths(repoJson.additionalGlossaryPaths, notify),
   };
+  return { basePolicy, repoPolicy };
 }
 
 function normalizePathKey(relativePath) {
@@ -185,25 +203,22 @@ function evaluateGlossaryEntry({ relativePath, key, text, usedBytes, source, pol
   };
 }
 
-function readGlossaryPaths({
+function collectGlossaryPaths({
   rootDir,
   paths,
   source,
   policy,
   readConfinedRegularFile,
   notify,
+  state,
 }) {
   let foundAny = false;
-  let usedBytes = 0;
-  const seen = new Set();
-  const sections = [];
-
   for (const relativePath of paths) {
     const key = normalizePathKey(relativePath);
-    if (seen.has(key)) {
+    if (state.seen.has(key)) {
       continue;
     }
-    seen.add(key);
+    state.seen.add(key);
     const { found, text } = readGlossaryFile({
       rootDir,
       relativePath,
@@ -218,7 +233,7 @@ function readGlossaryPaths({
       relativePath,
       key,
       text,
-      usedBytes,
+      usedBytes: state.usedBytes,
       source,
       policy,
       notify,
@@ -226,37 +241,48 @@ function readGlossaryPaths({
     if (!accepted) {
       continue;
     }
-    usedBytes += accepted.bytes;
+    state.usedBytes += accepted.bytes;
     if (accepted.section) {
-      sections.push(accepted.section);
+      state.sections.push(accepted.section);
     }
   }
-  return { foundAny, content: sections.join("\n") };
+  return foundAny;
 }
 
 function readRepositoryGlossary({ rootDir, policy, readConfinedRegularFile, notify }) {
-  const primaryGroup = [policy.glossaryFileName, policy.glossaryMapFileName];
-  const primaryPaths = [...primaryGroup, ...policy.additionalGlossaryPaths];
-  const primary = readGlossaryPaths({
+  const state = { usedBytes: 0, seen: new Set(), sections: [] };
+  const primaryFound = collectGlossaryPaths({
     rootDir,
-    paths: primaryPaths,
+    paths: [policy.glossaryFileName, policy.glossaryMapFileName],
     source: "this repository",
     policy,
     readConfinedRegularFile,
     notify,
+    state,
   });
-  if (primary.foundAny) {
-    return primary.content;
+  if (!primaryFound) {
+    collectGlossaryPaths({
+      rootDir,
+      paths: [FALLBACK_REPOSITORY_GLOSSARY_PATH],
+      source: "this repository",
+      policy,
+      readConfinedRegularFile,
+      notify,
+      state,
+    });
   }
-  const fallback = readGlossaryPaths({
-    rootDir,
-    paths: [FALLBACK_REPOSITORY_GLOSSARY_PATH],
-    source: "this repository",
-    policy,
-    readConfinedRegularFile,
-    notify,
-  });
-  return fallback.content;
+  if (policy.additionalGlossaryPaths.length > 0) {
+    collectGlossaryPaths({
+      rootDir,
+      paths: policy.additionalGlossaryPaths,
+      source: "this repository",
+      policy,
+      readConfinedRegularFile,
+      notify,
+      state,
+    });
+  }
+  return state.sections.join("\n");
 }
 
 export function stageGlossaries({
@@ -268,7 +294,7 @@ export function stageGlossaries({
   stdout = process.stdout,
 }) {
   const notify = (message) => {
-    stdout.write(`::notice::The review runs without this glossary: ${message}\n`);
+    stdout.write(`::notice::The review runs without this glossary: ${escapeData(message)}\n`);
   };
   const withoutFailure = (action, fallback) => {
     try {
@@ -279,39 +305,40 @@ export function stageGlossaries({
     }
   };
 
-  const policy = withoutFailure(
+  const fallbackPolicy = buildDefaultPolicy();
+  const { basePolicy, repoPolicy } = withoutFailure(
     () => resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }),
-    {
-      glossaryFileName: DEFAULT_GLOSSARY_FILE_NAME,
-      glossaryMapFileName: DEFAULT_GLOSSARY_MAP_FILE_NAME,
-      maxBytes: DEFAULT_MAX_GLOSSARY_BYTES,
-      mapMaxBytes: DEFAULT_MAP_MAX_BYTES,
-      maxTotalBytes: DEFAULT_MAX_TOTAL_GLOSSARY_BYTES,
-      additionalGlossaryPaths: [],
-    },
+    { basePolicy: fallbackPolicy, repoPolicy: fallbackPolicy },
   );
 
   const sections = [];
   if (standardsDir) {
-    const shared = withoutFailure(
-      () =>
-        readGlossaryPaths({
-          rootDir: standardsDir,
-          paths: SHARED_GLOSSARY_GROUPS[0],
-          source: DEFAULT_STANDARDS_REPOSITORY,
-          policy,
-          readConfinedRegularFile,
-          notify,
-        }).content,
-      "",
-    );
+    const shared = withoutFailure(() => {
+      const state = { usedBytes: 0, seen: new Set(), sections: [] };
+      collectGlossaryPaths({
+        rootDir: standardsDir,
+        paths: SHARED_GLOSSARY_GROUPS[0],
+        source: DEFAULT_STANDARDS_REPOSITORY,
+        policy: basePolicy,
+        readConfinedRegularFile,
+        notify,
+        state,
+      });
+      return state.sections.join("\n");
+    }, "");
     if (shared) {
       sections.push(shared);
     }
   }
   if (cwd) {
     const repoGlossary = withoutFailure(
-      () => readRepositoryGlossary({ rootDir: cwd, policy, readConfinedRegularFile, notify }),
+      () =>
+        readRepositoryGlossary({
+          rootDir: cwd,
+          policy: repoPolicy,
+          readConfinedRegularFile,
+          notify,
+        }),
       "",
     );
     if (repoGlossary) {
