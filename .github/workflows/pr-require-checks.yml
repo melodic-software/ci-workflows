@@ -47,7 +47,8 @@ jobs:
             Test Contracts / Run
             Test Contracts / Test Shell & Evals
             Test Contracts / Test Composite Actions
-            Test Contracts / Test Scripts & Callers
+            Test Contracts / Test Scripts
+            Test Contracts / Check Callers
             Test Contracts / Install Claude Code
             Test Contracts / Test Lua
             PR Run Checks Go

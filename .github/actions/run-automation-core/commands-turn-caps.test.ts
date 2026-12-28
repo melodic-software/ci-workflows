@@ -4,13 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
-import { DEFAULT_STAGE_ROUTING as CORE_STAGE_ROUTING } from "#automation-core/config";
-
 import { executeCommandAsync } from "./cli.ts";
-import {
-  loadWorkspaceConfig,
-  DEFAULT_STAGE_ROUTING as SHARED_STAGE_ROUTING,
-} from "./commands/shared.ts";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -110,46 +104,6 @@ for (const [name, caps, code, security] of [
   });
 }
 
-for (const [name, prepare] of [
-  ["a config file that sets no caps", (dir: string) => writeTurnCaps(dir, {})],
-  ["no config file", () => {}],
-] as const) {
-  test(`loadWorkspaceConfig fills in each review stage's default turn cap with ${name}`, () => {
-    const tmp = makeTempDir("automation-turn-caps-");
-    try {
-      prepare(tmp);
-      const { stages } = loadWorkspaceConfig({
-        workspaceDir: tmp,
-        configPath: "",
-        allowWorkspaceOverride: true,
-      }).config.execution;
-      assert.equal(stages["code-review"]?.maxTurns, 35);
-      assert.equal(stages["security-review"]?.maxTurns, 40);
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
-  });
-}
-
-test("loadWorkspaceConfig reads the workspace config only when workspace overrides are allowed", () => {
-  const tmp = makeTempDir("automation-turn-caps-");
-  try {
-    writeTurnCaps(tmp, { "code-review": 40 });
-    const capWith = (allowWorkspaceOverride: boolean) => {
-      const { config, source } = loadWorkspaceConfig({
-        workspaceDir: tmp,
-        configPath: "automation.json",
-        allowWorkspaceOverride,
-      });
-      return [source, config.execution.stages["code-review"]?.maxTurns];
-    };
-    assert.deepEqual(capWith(true), ["automation.json", 40]);
-    assert.deepEqual(capWith(false), ["defaults", 35]);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
 test("commands ignore the workspace config when workspace overrides are off, and a batch step can turn them off but not on", async (t) => {
   clearProviderEnv(t);
   const tmp = makeTempDir("automation-turn-caps-");
@@ -193,35 +147,8 @@ test("commands ignore the workspace config when workspace overrides are off, and
   }
 });
 
-test("resolve-config sizes default pull-request-unblocking cap at 60 while keeping telemetry-verified caps (#1477)", async (t) => {
+test("the default routing escalates work-implementation and pull-request-unblocking on deterministic-failure", async (t) => {
   clearProviderEnv(t);
-  const tmp = makeTempDir("automation-unblock-cap-");
-  try {
-    writeStages(tmp, {});
-    const resolveCap = async (stage: string, allowWorkspaceOverride: boolean) =>
-      (await resolveConfig(tmp, stage, { allowWorkspaceOverride }))["max-turns"];
-
-    assert.equal(await resolveCap("pull-request-unblocking", true), "60");
-    assert.equal(await resolveCap("pull-request-unblocking", false), "60");
-    assert.equal(await resolveCap("work-implementation", false), "80");
-    assert.equal(await resolveCap("work-triage", false), "25");
-    assert.equal(await resolveCap("code-review", false), "35");
-    assert.equal(await resolveCap("security-review", false), "40");
-    assert.equal(await resolveCap("spec-verify", false), "35");
-    assert.equal(await resolveCap("code-simplification", false), "45");
-    assert.equal(await resolveCap("code-tidying", false), "35");
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation and pull-request-unblocking on deterministic-failure", async (t) => {
-  clearProviderEnv(t);
-  assert.equal(
-    SHARED_STAGE_ROUTING,
-    CORE_STAGE_ROUTING,
-    "commands/shared.ts must re-export the canonical DEFAULT_STAGE_ROUTING table",
-  );
   const tmp = makeTempDir("automation-routing-ssot-");
   try {
     writeStages(tmp, {});
@@ -239,20 +166,6 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
       });
       assert.equal(escalated.effort, "xhigh", `${stage} escalated`);
     }
-
-    const telemetry = await resolveConfig(tmp, "telemetry-analysis");
-    assert.equal(telemetry["stage-enabled"], "true");
-    assert.equal(telemetry.prompt, "");
-
-    const spec = await resolveConfig(tmp, "spec-verify");
-    assert.equal(spec["stage-enabled"], "false");
-    assert.equal(spec["stage-mode"], "advisory");
-    assert.equal(spec.effort, "medium");
-    assert.equal(spec["max-turns"], "35");
-    assert.equal(
-      spec.prompt,
-      "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
-    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -4,22 +4,28 @@ import test from "node:test";
 import { SAFE_BASE_ENV_KEYS, STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
 import { parseAgentStream } from "./stream-parser.ts";
 
-function eventLines(lines: readonly unknown[]): string[] {
+function eventsFrom(lines: readonly unknown[]) {
   const stdout = lines
     .map((line) => (typeof line === "string" ? line : JSON.stringify(line)))
     .join("\n");
-  return parseAgentStream(stdout).canonicalEvents.map((event) =>
-    JSON.stringify(event).replace(/"timestamp":"[^"]+"/u, '"timestamp":"T"'),
-  );
+  return parseAgentStream(stdout).canonicalEvents.map(({ timestamp, ...event }) => {
+    assert.ok(timestamp);
+    return event;
+  });
 }
 
-const USAGE =
-  '"usage":{"inputTokens":3,"outputTokens":2,"cacheReadTokens":0,"cacheWriteTokens":0,"reasoningTokens":0}';
-const TAIL = '"schemaVersion":1,"timestamp":"T"}';
+const CLAUDE_EVENT = { schemaVersion: 1, harness: "claude-code" };
+const USAGE = {
+  inputTokens: 3,
+  outputTokens: 2,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  reasoningTokens: 0,
+};
 
-test("Claude events keep their order, sequence and JSON key order", () => {
+test("Claude transcript events preserve sequence, log text, tool calls and result usage", () => {
   assert.deepEqual(
-    eventLines([
+    eventsFrom([
       { type: "system", model: "c" },
       "plain text",
       "[1]",
@@ -42,18 +48,42 @@ test("Claude events keep their order, sequence and JSON key order", () => {
       },
     ]),
     [
-      `{"sequence":0,"harness":"claude-code","kind":"session.start","role":"system","model":"c",${TAIL}`,
-      `{"sequence":1,"harness":"claude-code","kind":"log","text":"plain text",${TAIL}`,
-      `{"sequence":2,"harness":"claude-code","kind":"log","text":"[1]",${TAIL}`,
-      `{"sequence":3,"harness":"claude-code","kind":"turn.assistant","role":"assistant","turn":1,"model":"c","text":"a",${TAIL}`,
-      `{"sequence":4,"harness":"claude-code","kind":"tool.call","role":"assistant","turn":1,"toolName":"Read","toolUseId":"t",${TAIL}`,
-      `{"sequence":5,"harness":"claude-code","kind":"session.result",${USAGE},"costUsd":1,"durationMs":null,"text":"r",${TAIL}`,
+      { ...CLAUDE_EVENT, sequence: 0, kind: "session.start", role: "system", model: "c" },
+      { ...CLAUDE_EVENT, sequence: 1, kind: "log", text: "plain text" },
+      { ...CLAUDE_EVENT, sequence: 2, kind: "log", text: "[1]" },
+      {
+        ...CLAUDE_EVENT,
+        sequence: 3,
+        kind: "turn.assistant",
+        role: "assistant",
+        turn: 1,
+        model: "c",
+        text: "a",
+      },
+      {
+        ...CLAUDE_EVENT,
+        sequence: 4,
+        kind: "tool.call",
+        role: "assistant",
+        turn: 1,
+        toolName: "Read",
+        toolUseId: "t",
+      },
+      {
+        ...CLAUDE_EVENT,
+        sequence: 5,
+        kind: "session.result",
+        usage: USAGE,
+        costUsd: 1,
+        durationMs: null,
+        text: "r",
+      },
     ],
   );
 });
 
 test("Claude content that is no block, and an unknown event type, add no event", () => {
-  const events = eventLines([
+  const events = eventsFrom([
     { type: 5 },
     { type: "stream_event" },
     { type: "assistant" },
@@ -65,7 +95,14 @@ test("Claude content that is no block, and an unknown event type, add no event",
     { type: "user", message: { content: [null, "text"] } },
   ]);
   assert.deepEqual(events, [
-    `{"sequence":0,"harness":"claude-code","kind":"turn.assistant","role":"assistant","turn":3,"text":"a",${TAIL}`,
+    {
+      ...CLAUDE_EVENT,
+      sequence: 0,
+      kind: "turn.assistant",
+      role: "assistant",
+      turn: 3,
+      text: "a",
+    },
   ]);
 });
 

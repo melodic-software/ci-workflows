@@ -825,17 +825,3 @@ test("a named lockfile that cannot be read leaves every pull request alone", asy
   assert.deepEqual(appCalls, []);
   assert.match(notices[0], /is not a readable npm lockfile/u);
 });
-
-test("both tokens' API calls are logged", () => {
-  const queue = step("Queue in-tier Dependabot pull requests");
-  assert.match(queue.with.script, /runQueueWithBudget/u);
-  const queueSource = fs.readFileSync(
-    path.join(__dirname, "../actions/automerge-dependabot/queue.cjs"),
-    "utf8",
-  );
-  assert.match(queueSource, /budget\.watch\(github, "github-token"\)/u);
-  assert.match(queueSource, /budget\.watch\(app, "release-app-token"\)/u);
-  const log = step("Log the API budget");
-  assert.equal(log.uses, "$/.github/actions/report-api-budget");
-  assert.deepEqual(log.with.tokens.split(" "), ["github-token", "release-app-token"]);
-});

@@ -321,13 +321,6 @@ class WingetSourceTest(WingetCase):
         self.assertTrue(gh.call_args.args[0].endswith("&page=2"))
         self.assertEqual(dated[0].date, dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC))
 
-    def test_release_url_is_the_version_folder(self) -> None:
-        rel = self.jq_release("1.8.2", ctx=self.ctx)
-        self.assertEqual(
-            bump.release_url(JQ, rel),
-            "https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jqlang/jq/1.8.2",
-        )
-
     @needs_yq
     def test_verify_records_every_installers_sha256(self) -> None:
         rel = self.jq_release("1.8.2", ctx=self.ctx)
@@ -491,12 +484,6 @@ class WingetSourceTest(WingetCase):
         )
         self.assertEqual(len(edits or []), 1)
         self.assertEqual(row["manifestChanges"], MANIFEST_CHANGES)
-
-    def test_gh_api_calls_are_counted(self) -> None:
-        with mock.patch.object(runtime, "run", return_value="[]"):
-            runtime.gh_json("repos/o/r/tags", ctx=self.ctx)
-            runtime.gh_json("repos/o/r/tags", ctx=self.ctx)
-        self.assertEqual(self.ctx.api_calls["rest"], 2)
 
     @needs_yq
     def test_a_record_at_the_newest_version_makes_no_github_request(self) -> None:

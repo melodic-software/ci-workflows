@@ -66,16 +66,6 @@ test("the dead suppression check is due on Sundays and on every run that is not 
   assert.equal(isDue("workflow_dispatch", 3), true);
 });
 
-test("download-full-history gates --filter=blob:none on public visibility", () => {
-  const script = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/actions/download-full-history/deepen.sh"),
-    "utf8",
-  );
-  assert.match(script, /REPO_VISIBILITY.*==.*"public"/u);
-  assert.match(script, /git fetch --prune --unshallow --no-tags --filter=blob:none/u);
-  assert.match(script, /git fetch --prune --unshallow --no-tags\n/u);
-});
-
 test("check-upstream-status flags partial_outage and fails open on degraded_performance or errors", async () => {
   const { checkUpstreamStatus } = await loadEsm(
     ".github/actions/check-upstream-status/check-upstream-status.mjs",
@@ -554,29 +544,6 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   });
   assert.equal(badInput[0]?.outcome, "failed");
   assert.match(badInput[0]?.reason, /output-mode must be "digest" or "issue"/u);
-});
-
-test("maintenance-file-recurring-issues.yml and file-recurring-issues action wire output-mode within input limits", () => {
-  const wf = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/maintenance-file-recurring-issues.yml"),
-      "utf8",
-    ),
-  );
-  const action = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/actions/file-recurring-issues/action.yml"),
-      "utf8",
-    ),
-  );
-  assert.ok(Object.keys(wf.on.workflow_call.inputs).length <= 7);
-  assert.ok(Object.keys(action.inputs).length <= 7);
-  assert.equal(wf.on.workflow_call.inputs["output-mode"].default, "");
-  assert.equal(action.inputs["output-mode"].default, "");
-  const step = wf.jobs["file-recurring-issues"].steps.find(
-    (s) => s.uses === "$/.github/actions/file-recurring-issues",
-  );
-  assert.equal(step.with["output-mode"], `\${{ inputs.output-mode }}`);
 });
 
 test("delete-stale-branches rules exclude protected prefixes and parse linked issues", async () => {

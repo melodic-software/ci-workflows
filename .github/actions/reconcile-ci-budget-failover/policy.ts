@@ -41,7 +41,7 @@ const REPOSITORY_ROUTING_STRATEGY_SET = new Set<string>(
   Object.values(REPOSITORY_ROUTING_STRATEGIES),
 );
 
-export const MAX_OVERFLOW_BUDGET_CAP_USD = 100;
+const MAX_OVERFLOW_BUDGET_CAP_USD = 100;
 
 export class PolicyValidationError extends Error {
   constructor(message: string) {

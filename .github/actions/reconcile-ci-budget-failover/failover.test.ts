@@ -153,6 +153,10 @@ describe("policy loading and HOSTED_* immutability validation", () => {
     assert.equal(primary.tripPercent, 85);
     assert.equal(primary.hardAlertPercent, 92);
     assert.equal(primary.protectedReservePercent, 15);
+    assert.partialDeepStrictEqual(findTierById(DEFAULT_POLICY, TIER_1_ID), {
+      monthlyBudgetCapUsd: 50,
+      tripUsd: 40,
+    });
     assert.deepEqual(
       DEFAULT_POLICY.tiers.map((tier) => tier.id),
       [TIER_0_ID, TIER_1_ID, PAUSE_ID],

@@ -1,8 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { test } = require("node:test");
 
 const {
@@ -298,21 +296,5 @@ test("the output schema offers exactly the causes that leave the label off", () 
   assert.deepEqual(
     outputSchema.properties.outside_cause.enum.toSorted(byName),
     CAUSES.toSorted(byName),
-  );
-});
-
-test("the work and harness of the round reach the step that decides on the label", () => {
-  const read = (file) => fs.readFileSync(path.join(__dirname, file), "utf8");
-  assert.match(
-    read("../workflows/unblock-pull-request.yml"),
-    /target-mode: \$\{\{ steps\.evaluate\.outputs\.unblock-target-mode \}\}/u,
-  );
-  assert.match(
-    read("../actions/publish-unblock-result/action.yml"),
-    /TARGET_MODE: \$\{\{ steps\.opts\.outputs\.target-mode \}\}/u,
-  );
-  assert.match(
-    read("../actions/publish-unblock-result/action.yml"),
-    /HARNESS: \$\{\{ steps\.opts\.outputs\.harness \}\}/u,
   );
 });

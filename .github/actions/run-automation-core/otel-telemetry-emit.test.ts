@@ -208,23 +208,3 @@ test("cli.ts exposes entity-kind and entity-id from options-json to a partition 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
-
-test("_execute-agent.yml forwards entity-kind/entity-id and run-checks.yml emits duration via start-time-ms", () => {
-  const executeYml = fs.readFileSync(
-    path.join(ROOT, ".github/workflows/_execute-agent.yml"),
-    "utf8",
-  );
-  assert.match(executeYml, /"entity-kind":/u);
-  assert.match(executeYml, /"entity-id":/u);
-
-  const runChecksYml =
-    fs.readFileSync(path.join(ROOT, ".github/workflows/run-checks.yml"), "utf8") +
-    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-repo-code-checks.yml"), "utf8") +
-    fs.readFileSync(path.join(ROOT, ".github/workflows/_run-checks-single.yml"), "utf8");
-  const startMatches = runChecksYml.match(/"start-time-ms":/gu) ?? [];
-  assert.equal(
-    startMatches.length,
-    3,
-    "run-checks, run-repo-code-checks, and run-checks-single must emit start-time-ms",
-  );
-});

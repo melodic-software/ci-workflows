@@ -249,18 +249,6 @@ test("triage still checks every comment for an earlier run", async () => {
   );
 });
 
-test("the agents are told what comments_not_shown means", () => {
-  const capabilities = path.join(__dirname, "../../packages/automation-core/src/capabilities");
-  for (const file of [
-    "work-triage/work-triage.md",
-    "exploration/explore.md",
-    "research/research.md",
-  ]) {
-    const text = fs.readFileSync(path.join(capabilities, file), "utf8");
-    assert.ok(text.includes("`comments_not_shown`"), file);
-  }
-});
-
 test("the work lane escapes the agent's pull request title", async () => {
   const { publishWork } = await import(
     pathToFileURL(path.join(__dirname, "../actions/publish-work-result/publish.mjs")).href
