@@ -52,8 +52,12 @@ function listSearchedFolders(metadata = "") {
 function listLoadedModules(rootDir, file) {
   const program = fs.readFileSync(path.join(rootDir, file), "utf8");
   return [...program.matchAll(MODULE_DIRECTIVE)].flatMap(({ groups: { name, metadata } }) =>
-    listSearchedFolders(metadata).map((folder) =>
-      path.posix.join(path.posix.dirname(file), folder, `${name}.jq`),
+    listSearchedFolders(metadata).flatMap((folder) =>
+      [name, `${name}/${path.posix.basename(name)}`].flatMap((module) =>
+        [".jq", ".json"].map((extension) =>
+          path.posix.join(path.posix.dirname(file), folder, `${module}${extension}`),
+        ),
+      ),
     ),
   );
 }
@@ -79,7 +83,7 @@ function compileWithBaseModules(rootDir, files, { env, base: { ref, pathOf } }) 
   const prefix = repoPrefix(rootDir) ?? "";
   return withBaseTree(rootDir, ref, (baseDir) =>
     files.flatMap((file) =>
-      compileJqFile(baseDir, pathOf(file).slice(prefix.length), env).map((finding) => ({
+      compileJqFile(baseDir, path.posix.relative(prefix, pathOf(file)), env).map((finding) => ({
         ...finding,
         file,
       })),

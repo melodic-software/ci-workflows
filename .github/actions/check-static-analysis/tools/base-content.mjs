@@ -39,7 +39,7 @@ export function withBaseTree(rootDir, baseRef, scan) {
     const res = spawnSync("git", args, { cwd: rootDir, env, encoding: "utf8" });
     if (res.status !== 0) {
       throw new Error(
-        `git ${args[0]} could not copy the base revision ${baseRef}: ${res.error?.message ?? res.stderr.trim()}`,
+        `git ${args.join(" ")} could not copy the base revision ${baseRef}: ${res.error?.message ?? res.stderr.trim()}`,
       );
     }
     return res.stdout;
@@ -47,7 +47,8 @@ export function withBaseTree(rootDir, baseRef, scan) {
   try {
     const rootPrefix = git("rev-parse", "--show-prefix").replace(/\n$/u, "");
     git("read-tree", baseRef);
-    git("checkout-index", "--all", `--prefix=${treeDir}/`);
+    const topFolder = git("rev-parse", "--show-toplevel").replace(/\n$/u, "");
+    git("-C", topFolder, "checkout-index", "--all", `--prefix=${treeDir}/`);
     return scan(path.join(treeDir, rootPrefix));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
