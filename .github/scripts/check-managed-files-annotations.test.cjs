@@ -144,7 +144,7 @@ function pathList(fx, base) {
   return directory;
 }
 
-function runByFileList(fx, base, { truncated = false } = {}) {
+function runByFileList(fx, base, { truncated = false, exitCode = 0 } = {}) {
   const paths = pathList(fx, base);
   const tree = git(
     fx.target,
@@ -165,7 +165,7 @@ function runByFileList(fx, base, { truncated = false } = {}) {
   write(
     outside,
     "bin/gh",
-    `#!/usr/bin/env bash\n[[ $GH_TOKEN == fixture-token ]] && cat "${outside}/tree.json"\n`,
+    `#!/usr/bin/env bash\n[[ $GH_TOKEN == fixture-token ]] && cat "${outside}/tree.json"\nexit ${exitCode}\n`,
     0o755,
   );
   return spawnScript({ ...fx, target: outside }, "run.sh", {
@@ -240,10 +240,20 @@ test("file list: the engine from standards never sees the token", () => {
   assert.doesNotMatch(environment, /fixture-token/u);
 });
 
-test("file list: refuses a copy of the source when the API cuts its answer off", () => {
+test("file list: refuses a copy of the source when the API cuts its answer off or fails", () => {
   const fx = makeFixture();
   commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
   assert.equal(runByFileList(fx, fx.head, { truncated: true }).status, 1);
+  assert.equal(runByFileList(fx, fx.head, { exitCode: 1 }).status, 1);
+});
+
+test("merge queue: judges the merged file, not the copy in the pull request", () => {
+  const fx = makeFixture();
+  commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+  const paths = pathList(fx, fx.head);
+  commitHead(fx, (target) => write(target, MANAGED, `${SOURCE_TEXT}from another pull request\n`));
+  const result = spawnScript(fx, "run-merge-group.sh", { HEAD_REF: "HEAD", PATHS_DIR: paths });
+  assert.equal(result.status, 1, result.stdout);
 });
 
 const FORMS = ".github/ISSUE_TEMPLATE";

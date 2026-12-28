@@ -132,8 +132,10 @@ if git cat-file -e "$HEAD_REF^{commit}" 2>/dev/null; then
   head_is_local=true
 else
   # https://docs.github.com/en/rest/git/trees#get-a-tree
-  head_tree="$(GH_TOKEN="$head_files_token" gh api "repos/$REPOSITORY/git/trees/$HEAD_REF?recursive=1")" ||
+  head_tree="$(GH_TOKEN="$head_files_token" gh api "repos/$REPOSITORY/git/trees/$HEAD_REF?recursive=1")" || {
+    head_tree=""
     echo "::warning::could not read the files of $HEAD_REF, so every managed file counts as edited"
+  }
 fi
 
 edited=()
