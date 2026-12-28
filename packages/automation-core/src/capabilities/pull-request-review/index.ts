@@ -93,6 +93,7 @@ export {
 } from "./incremental-review-types.ts";
 export {
   HOLD_PATH_FLOOR,
+  MERGE_RISK_SIGNALS,
   NEVER_SKIP_SPEC_PATTERNS,
   type ScoreMergeRiskParams,
   type ShouldSkipSpecVerifyParams,

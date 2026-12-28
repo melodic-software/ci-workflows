@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { MERGE_RISK_SIGNALS } from "#automation-core/capabilities/pull-request-review";
 import {
   DEFAULT_STAGE_ROUTING,
   normalizeStageKey,
@@ -64,8 +65,7 @@ function nameFix(name, known, fallback) {
   return closest === undefined ? fallback : `name it "${closest}"`;
 }
 
-function activityProblems(id, activities) {
-  const setting = `capabilities.${id}.activities`;
+function activityProblems(setting, id, activities) {
   const known = [id];
   for (const file of workflows.get(id)) {
     try {
@@ -87,23 +87,15 @@ function activityProblems(id, activities) {
   return problems;
 }
 
+const WORKFLOW_BY_ALIAS = new Map([["ad-hoc", "ad-hoc-agent"]]);
+
 function capabilityProblems(capabilities) {
-  return Object.entries(capabilities).flatMap(([id, { activities }]) => {
-    if (!workflows.has(id)) return [unknownCapability(id)];
-    return activities ? activityProblems(id, activities) : [];
+  return Object.entries(capabilities).flatMap(([name, { activities }]) => {
+    const id = WORKFLOW_BY_ALIAS.get(name) ?? name;
+    if (!workflows.has(id)) return [unknownCapability(name)];
+    return activities ? activityProblems(`capabilities.${name}.activities`, id, activities) : [];
   });
 }
-
-const MERGE_RISK_SIGNALS = [
-  "security-path",
-  "billing",
-  "migration",
-  "concurrency",
-  "ci-workflow",
-  "large-diff",
-  "high-commit-count",
-  "truncated-diff",
-];
 
 function escalationProblems(section, stages) {
   const problems = [];

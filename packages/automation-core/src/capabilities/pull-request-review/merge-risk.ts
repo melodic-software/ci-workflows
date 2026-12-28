@@ -60,6 +60,16 @@ const PATH_RISK_RULES: readonly {
   }),
 ]);
 
+const LARGE_DIFF = "large-diff";
+const MANY_COMMITS = "high-commit-count";
+const TRUNCATED_DIFF = "truncated-diff";
+export const MERGE_RISK_SIGNALS: readonly string[] = Object.freeze([
+  ...PATH_RISK_RULES.map(({ id }) => id),
+  LARGE_DIFF,
+  MANY_COMMITS,
+  TRUNCATED_DIFF,
+]);
+
 const MEDIUM_THRESHOLD = 25;
 const HIGH_THRESHOLD = 55;
 const CRITICAL_THRESHOLD = 80;
@@ -149,7 +159,7 @@ function collectRiskSignals(params: {
   if (totalChangedLines > LARGE_DIFF_LINES || params.files.length > LARGE_DIFF_FILES) {
     signals.push(
       Object.freeze({
-        id: "large-diff",
+        id: LARGE_DIFF,
         weight: 20,
         reason: `large diff (${params.files.length} files, ${totalChangedLines} lines)`,
         matchedPaths: Object.freeze([]),
@@ -159,7 +169,7 @@ function collectRiskSignals(params: {
   if (params.commitsCount > HIGH_COMMIT_COUNT) {
     signals.push(
       Object.freeze({
-        id: "high-commit-count",
+        id: MANY_COMMITS,
         weight: 10,
         reason: `high commit count (${params.commitsCount} commits)`,
         matchedPaths: Object.freeze([]),
@@ -169,7 +179,7 @@ function collectRiskSignals(params: {
   if (params.truncated) {
     signals.push(
       Object.freeze({
-        id: "truncated-diff",
+        id: TRUNCATED_DIFF,
         weight: 60,
         reason: "diff or commit pagination hit GitHub API ceiling (fail-closed escalation)",
         matchedPaths: Object.freeze([]),

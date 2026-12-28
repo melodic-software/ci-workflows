@@ -6,7 +6,10 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { scoreMergeRisk } from "#automation-core/capabilities/pull-request-review";
+import {
+  MERGE_RISK_SIGNALS,
+  scoreMergeRisk,
+} from "#automation-core/capabilities/pull-request-review";
 import { parseAutomationConfig } from "#automation-core/config";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
@@ -305,7 +308,7 @@ const riskSignals = scoreMergeRisk({
   filesTruncated: true,
 }).signals.map(({ id }) => id);
 
-test("merge risk accepts every signal the scorer emits and effort escalation has its own trigger", () => {
+test("merge risk accepts exactly the signals that the scorer emits, and effort escalation has its own trigger", () => {
   const { passed, log } = loadAsLanesDo({
     "automation.json": JSON.stringify({
       schemaVersion: 1,
@@ -318,6 +321,17 @@ test("merge risk accepts every signal the scorer emits and effort escalation has
   });
   assert.ok(passed, log);
   assert.equal(log, "");
+  assert.deepEqual(new Set(riskSignals), new Set(MERGE_RISK_SIGNALS));
+});
+
+test("the older name of the ad-hoc capability still restricts it", () => {
+  const { passed, log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: { "ad-hoc": { enabled: false } },
+    }),
+  });
+  assert.ok(passed, log);
 });
 
 test("unknown triggers fail at their original stage and index even when a later setting wins", () => {
