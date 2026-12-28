@@ -105,6 +105,11 @@ outputs:
       event). Fails closed when a pull request head branch uses the reserved
       `gh-readonly-queue/` namespace or is missing.
     value: ${{ steps.contract.outputs.reserved-branch }}
+  unreadable:
+    description: >-
+      `true` when the check failed because the pull request or its merge queue
+      could not be read; otherwise empty.
+    value: ${{ steps.contract.outputs.unreadable }}
 
 runs:
   using: composite

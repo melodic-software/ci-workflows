@@ -239,6 +239,7 @@ for queue_shape in absent-entry null-queue short-entries short-labels missing-ti
   expect_output 'linkage=skipped'
   expect_output 'hold=skipped'
   expect_log 'merge-queue-unreadable'
+  expect_output 'unreadable=true'
 done
 
 report_contract_tests 'check-contract merge-group'

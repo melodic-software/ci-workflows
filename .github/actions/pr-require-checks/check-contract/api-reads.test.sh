@@ -76,6 +76,7 @@ mv -- "$fixtures/${pull_key}.json" "$fixtures/${pull_key}.json.bak"
 printf '%s\n' 'gh: Not Found (HTTP 404)' >"$fixtures/${pull_key}.err"
 run_case 1
 expect_log "::error::check-contract: could not read pull request ${repository}#${pr_number} (HTTP 404)"
+expect_output 'unreadable=true'
 rm -f -- "$fixtures/${pull_key}.err"
 mv -- "$fixtures/${pull_key}.json.bak" "$fixtures/${pull_key}.json"
 

@@ -25,5 +25,18 @@ for (const [file, job] of [
     assert.equal(runsOn(MERGE_QUEUE_EVENT), true);
     assert.equal(runsOn("pull_request"), false);
     assert.equal(jobs[job].permissions["pull-requests"], "read");
+    assert.deepEqual(JSON.parse(last.with["options-json"]), { "on-unreadable": "warn" });
+
+    const outcomeWhenLateHold = (outcome) =>
+      evaluate(jobs[job].outputs.outcome, {
+        steps: {
+          core_outcome: { outputs: { outcome: "success" } },
+          outcome: { outputs: { outcome: "success" } },
+          late_hold: { outcome },
+        },
+      });
+    assert.equal(outcomeWhenLateHold("failure"), "failure");
+    assert.equal(outcomeWhenLateHold("success"), "success");
+    assert.equal(outcomeWhenLateHold("skipped"), "success");
   });
 }

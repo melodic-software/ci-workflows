@@ -210,6 +210,7 @@ hold_unreadable() {
 fail_pr_unreadable() {
   hold_unreadable "$pr_read"
   emit_output hold "$hold_result"
+  emit_output unreadable true
   exit 1
 }
 # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.

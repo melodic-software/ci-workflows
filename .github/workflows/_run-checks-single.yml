@@ -45,7 +45,7 @@ jobs:
       pull-requests: read
     outputs:
       results: ${{ steps.detect.outputs.results }}
-      outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+      outcome: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && steps.late_hold.outcome != 'failure' && 'success' || 'failure' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -441,3 +441,5 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'merge_group' }}
         timeout-minutes: 3
         uses: $/.github/actions/pr-require-checks/check-pr-contract
+        with:
+          options-json: '{"on-unreadable":"warn"}'

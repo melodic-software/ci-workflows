@@ -21,7 +21,7 @@ if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
   reject "this step's options-json must be a JSON object" 'pass a JSON object in the calling workflow, such as {"linkage-mode":"enforce"}'
 fi
 
-supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"]'
+supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds","on-unreadable"]'
 unknown_keys="$(jq -r --argjson supported "$supported_options" 'keys - $supported | join(", ")' <<<"$options_json")"
 if [[ -n "$unknown_keys" ]]; then
   reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"
@@ -122,6 +122,7 @@ draft="allow"
 exempt_authors=""
 enforce_hold_label="true"
 allow_forks="false"
+on_unreadable="fail"
 
 read_policy_options() {
   local json="$1"
@@ -147,6 +148,7 @@ if [[ -n "${ALLOW_FORKS:-}" ]]; then
 fi
 
 read_policy_options "$options_json"
+read_json_option "$options_json" on-unreadable on_unreadable
 
 exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exempt_authors" '
   reduce ("\($shared),\($added)" | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")) as $author
@@ -176,12 +178,20 @@ case "$allow_forks" in
     ;;
 esac
 
-contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
+case "$on_unreadable" in
+  fail | warn) ;;
+  *)
+    reject "on-unreadable must be fail or warn, got '${on_unreadable}'" "$option_fix"
+    ;;
+esac
+
+contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["on-unreadable"], .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
 
 {
   printf 'draft=%s\n' "$draft"
   printf 'exempt-authors=%s\n' "$exempt_authors"
   printf 'enforce-hold-label=%s\n' "$enforce_hold_label"
   printf 'allow-forks=%s\n' "$allow_forks"
+  printf 'on-unreadable=%s\n' "$on_unreadable"
   printf 'contract-options-json=%s\n' "$contract_options_json"
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"

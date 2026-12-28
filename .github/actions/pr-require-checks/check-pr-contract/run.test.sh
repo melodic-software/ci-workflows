@@ -58,11 +58,16 @@ assert_option "strips handled keys from contract-options-json" contract-options-
 out="$(run_resolve env)"
 assert_option "defaults allow-forks to false" allow-forks false
 assert_option "defaults enforce-hold-label to true" enforce-hold-label true
+assert_option "defaults on-unreadable to fail" on-unreadable fail
 assert_option "exempts the shared authors by default" exempt-authors "dependabot[bot],melodic-standards-sync[bot]"
 
 out="$(run_resolve env EXEMPT_AUTHORS=' custom[bot] , dependabot[bot],,custom[bot]' OPTIONS_JSON='{"enforce-hold-label":false}')"
 assert_option "adds an author once to the shared authors" exempt-authors "dependabot[bot],melodic-standards-sync[bot],custom[bot]"
 assert_option "options-json false turns the hold label off" enforce-hold-label false
+
+out="$(run_resolve env OPTIONS_JSON='{"on-unreadable":"warn"}')"
+assert_option "takes on-unreadable from options-json" on-unreadable warn
+assert_option "keeps on-unreadable out of the contract options" contract-options-json '{}'
 
 option_fix="Fix: correct that value in this step's inputs in the calling workflow. Not a fix: removing this check."
 assert_failure_text "rejects invalid allow-forks value" \
@@ -74,8 +79,11 @@ assert_failure_text "rejects invalid draft value" \
 assert_failure_text "rejects invalid enforce-hold-label value" \
   "::error::check-pr-contract: enforce-hold-label must be true or false, got 'invalid'. $option_fix" \
   run_resolve env ENFORCE_HOLD_LABEL=invalid
+assert_failure_text "rejects invalid on-unreadable value" \
+  "::error::check-pr-contract: on-unreadable must be fail or warn, got 'invalid'. $option_fix" \
+  run_resolve env OPTIONS_JSON='{"on-unreadable":"invalid"}'
 assert_failure_text "rejects unknown option key" \
-  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, issue-ref-pattern, rate-limit-wait-seconds. Not a fix: removing this check." \
+  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, issue-ref-pattern, rate-limit-wait-seconds, on-unreadable. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='{"bogus":true}'
 assert_failure_text "rejects options-json that is not an object" \
   "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: pass a JSON object in the calling workflow, such as {\"linkage-mode\":\"enforce\"}. Not a fix: removing this check." \
@@ -93,6 +101,25 @@ assert_failure_text "a held merge group waits for a person" \
 assert_failure_text "a contract failure without a hold points at each error" \
   "::error::check-pr-contract: $pull_request_url: $contract_text" \
   env CONTRACT_OUTCOME=failure HOLD_RESULT=pass PULL_REQUEST_URL="$pull_request_url" bash "$REPORT"
+
+second_look() {
+  env ON_UNREADABLE=warn CONTRACT_OUTCOME=failure HOLD_RESULT=fail DRAFT_OUTCOME=success PULL_REQUEST_URL="$pull_request_url" "$@" bash "$REPORT"
+}
+out="$(second_look CONTRACT_UNREADABLE=true)"
+[[ "$out" == "::warning::check-pr-contract: $pull_request_url: not checked again"* ]] || {
+  echo "FAIL: a repeated check that cannot read must warn, got: $out" >&2
+  exit 1
+}
+echo "PASS: a repeated check that cannot read warns and passes"
+assert_failure_text "a repeated check still fails on a hold that it read" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=
+assert_failure_text "a check fails by default when it cannot read" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=true ON_UNREADABLE=fail
+assert_failure_text "a repeated check still fails on the draft policy" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=true DRAFT_OUTCOME=failure
 
 report_after_contract() {
   local contract_out="$scratch/contract-out"
