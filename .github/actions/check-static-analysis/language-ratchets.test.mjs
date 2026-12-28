@@ -274,3 +274,15 @@ for (const { tool, extension, code, bad } of LANGUAGES) {
     assert.equal(check({ tool, env: excludingEnv }).ok, true);
   });
 }
+
+test("an unchanged jq program in a checked subfolder fails when its module loses a definition", (t) => {
+  const { dir, check } = change(t, {
+    base: {
+      "app/helpers.jq": "def helper: 1;\n",
+      "app/program.jq": `include "helpers" {"search": "./"}; helper\n`,
+    },
+    edit: { "app/helpers.jq": "def other: 1;\n" },
+  });
+  const { blockingFindings } = check({ tool: "jq", rootDir: path.join(dir, "app") });
+  assert.deepEqual(locate(blockingFindings), [["program.jq", "undefined-name"]]);
+});

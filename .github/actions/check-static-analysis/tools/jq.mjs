@@ -59,9 +59,13 @@ function listLoadedModules(rootDir, file) {
 }
 
 function withProgramsThatLoad({ rootDir, snapshot: { changedAll, renames, repoFiles } }) {
+  const fromRepositoryRoot = (file) => `${repoPrefix(rootDir) ?? ""}${file}`;
   const programs = repoFiles
     .filter((file) => JQ_PATTERN.test(file) && fs.existsSync(path.join(rootDir, file)))
-    .map((file) => ({ file, modules: listLoadedModules(rootDir, file) }));
+    .map((file) => ({
+      file: fromRepositoryRoot(file),
+      modules: listLoadedModules(rootDir, file).map(fromRepositoryRoot),
+    }));
   const affected = new Set([...changedAll, ...renames.keys()]);
   for (const changedFile of affected) {
     for (const { file, modules } of programs) {
