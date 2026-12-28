@@ -215,6 +215,7 @@ runs:
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit'
       shell: bash
       env:
+        HEAD_FILES_TOKEN: ${{ inputs.github-token }}
         REPOSITORY: ${{ inputs.repository }}
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
@@ -238,6 +239,7 @@ runs:
       if: steps.group.outputs.mode == 'hand-edit'
       shell: bash
       env:
+        HEAD_FILES_TOKEN: ${{ inputs.github-token }}
         REPOSITORY: ${{ inputs.repository }}
         BASE_REF: ${{ github.event.merge_group.base_sha }}
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
