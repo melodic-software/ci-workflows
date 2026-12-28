@@ -1,5 +1,4 @@
 export * from "./ad-hoc/index.ts";
-export * from "./ai-review-status/index.ts";
 export * from "./architecture-scanning/index.ts";
 export * from "./code-simplification/index.ts";
 export * from "./code-tidying/index.ts";
