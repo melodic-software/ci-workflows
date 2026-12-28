@@ -30,6 +30,19 @@ const BLOCKED_PASS_VERDICT = Object.freeze({
   "security-review": "fail",
 });
 
+const FINDING_TEXT_FIELDS = new Set(["title", "message", "fix", "suggestion", "remediation"]);
+const PLACEHOLDERS = new Set(["", "placeholder", "todo", "tbd", "na", "fixme"]);
+
+function hasInvalidFindingText(finding: ReviewFindingRecord): boolean {
+  if (typeof finding?.message !== "string") return true;
+  return Object.entries(finding).some(
+    ([field, value]) =>
+      FINDING_TEXT_FIELDS.has(field) &&
+      (typeof value !== "string" ||
+        PLACEHOLDERS.has(value.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, ""))),
+  );
+}
+
 export function normalizeReviewedPath(p: unknown): string {
   return String(p ?? "")
     .trim()
@@ -37,12 +50,15 @@ export function normalizeReviewedPath(p: unknown): string {
     .replaceAll("\\", "/");
 }
 
-function failPartition(reason: string): PartitionValidationResult {
+function failPartition(
+  reason: string,
+  findings: readonly ReviewFindingRecord[] = [],
+): PartitionValidationResult {
   return Object.freeze({
     ok: false,
     verdict: "fail",
     reason,
-    findings: Object.freeze([]),
+    findings: Object.freeze(findings),
   });
 }
 
@@ -101,6 +117,13 @@ export function validatePartitionReviewOutput({
 
   const verdict = String(data.verdict ?? "");
   const findings = Object.freeze(Array.isArray(data.findings) ? data.findings : []);
+  const invalid = findings.findIndex(hasInvalidFindingText);
+  if (invalid !== -1) {
+    return failPartition(
+      `${partitionLabel}: findings[${invalid}] has empty or placeholder text`,
+      findings.filter((finding) => !hasInvalidFindingText(finding)),
+    );
+  }
   if (!Object.hasOwn(STAGE_VERDICT_PRIORITY[stage], verdict) || verdict === "fail") {
     if (stage === "security-review" && verdict === "fail") {
       return Object.freeze({

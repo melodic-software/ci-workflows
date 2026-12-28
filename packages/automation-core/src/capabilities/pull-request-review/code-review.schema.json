@@ -37,7 +37,7 @@
           "path": { "type": "string", "minLength": 1, "maxLength": 256 },
           "line": { "type": "integer", "minimum": 1 },
           "message": { "type": "string", "minLength": 1, "maxLength": 600 },
-          "suggestion": { "type": "string", "maxLength": 600 }
+          "suggestion": { "type": "string", "minLength": 1, "maxLength": 600 }
         }
       }
     },

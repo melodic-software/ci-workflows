@@ -1,27 +1,17 @@
 "use strict";
 
 const { execFileSync } = require("node:child_process");
-const os = require("node:os");
 const path = require("node:path");
 
 const { loadStandardsModuleFromRoot } = require("./load-standards-module.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const CHECKOUT = path.join(__dirname, "../actions/download-standards/checkout.sh");
 
-const STANDARDS_URL = "https://github.com/melodic-software/standards.git";
-
-function readCurrentCommit() {
-  const listing = execFileSync("git", ["ls-remote", STANDARDS_URL, "refs/heads/main"], {
-    encoding: "utf8",
-  });
-  return listing.split("\t", 1)[0];
-}
-
 function checkOutStandards() {
-  const isFolderNewForEachJob = Boolean(process.env.RUNNER_TEMP);
-  const env = isFolderNewForEachJob
+  const env = process.env.RUNNER_TEMP
     ? process.env
-    : { ...process.env, RUNNER_TEMP: os.tmpdir(), STANDARDS_REF: readCurrentCommit() };
+    : { ...process.env, RUNNER_TEMP: makeTemporaryDirectory("standards-"), STANDARDS_DIR: "" };
   return execFileSync("bash", [CHECKOUT], { encoding: "utf8", env }).trim();
 }
 

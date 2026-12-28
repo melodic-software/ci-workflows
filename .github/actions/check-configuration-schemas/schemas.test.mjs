@@ -393,7 +393,7 @@ test("the report says to update the token broker when only it refuses the config
   assert.equal(status, 1);
   assert.match(
     stdout,
-    /^::error [^\n]*token broker[^\n]* Fix: first give the broker the newer rules[^\n]*\n$/u,
+    /^::error [^\n]*token broker[^\n]* Fix: [^\n]*azure-iac[^\n]*shared-files\.json[^\n]*node shared-files\.mjs update[^\n]*\n$/u,
   );
 });
 

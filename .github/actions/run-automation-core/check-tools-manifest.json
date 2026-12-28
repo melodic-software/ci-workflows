@@ -20,6 +20,8 @@
     "ty",
     "hadolint",
     "yamllint",
-    "tombi"
+    "tombi",
+    "gdtoolkit",
+    "sqruff"
   ]
 }

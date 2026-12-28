@@ -44,6 +44,31 @@ function reduceReview(lane: (typeof LANES)[number], change: PartitionReviewPaylo
 }
 
 for (const lane of LANES) {
+  const fix = lane === "code-review" ? "suggestion" : "remediation";
+  const finding = {
+    severity: "warning",
+    message: "The placeholder is visible to users.",
+    [fix]: "表示名を設定する",
+  };
+
+  test(`${lane}: a real warning can mention a placeholder`, () => {
+    assert.equal(reduceReview(lane, { findings: [finding] }).pipelineOutcome, "pass");
+  });
+
+  for (const field of ["title", "message", "fix", fix]) {
+    test(`${lane}: empty or placeholder ${field} fails a passing review`, () => {
+      for (const text of ["placeholder", "", "  ", "…?!", " **ToDo** ", "TBD.", "n/a", "FIXME"]) {
+        const reduced = reduceReview(lane, { findings: [finding, { ...finding, [field]: text }] });
+        assert.equal(reduced.pipelineOutcome, "fail", text);
+        assert.equal(reduced.shouldSetFailed, true);
+        assert.deepEqual(
+          reduced.findingsSummary.map(({ message }) => message),
+          [finding.message],
+        );
+      }
+    });
+  }
+
   test(`${lane}: a complete passing review passes the pipeline`, () => {
     const reduced = reduceReview(lane);
     assert.equal(reduced.pipelineOutcome, "pass");
