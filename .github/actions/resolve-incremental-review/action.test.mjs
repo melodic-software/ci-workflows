@@ -12,7 +12,7 @@ test("incremental review continues when the standards download fails", () => {
   const standards = steps.find(({ id }) => id === "standards");
   const resolve = steps.find(({ id }) => id === "resolve");
   assert.ok(standards["continue-on-error"]);
-  assert.equal(resolve.env.STANDARDS_DIR, "${{ steps.standards.outputs.path }}");
+  assert.equal(resolve.env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
 });
 
 test("an owner release is read even when no incremental review is configured", () => {
