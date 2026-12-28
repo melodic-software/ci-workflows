@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { compareCodeUnits } from "#automation-core/types";
 
+import { isReachedThroughLink, isRealFolder, linkPackages } from "./dependency-links.mjs";
 import { baseFile } from "./git-snapshots.mjs";
 import { withEnclosingFolders } from "./knip-package-roots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
@@ -16,13 +17,18 @@ import {
 } from "./package-policy.mjs";
 import { writeError } from "./step-log.mjs";
 
+export {
+  isReachedThroughLink,
+  isRealFolder,
+  linkInstalledPackages,
+  linkPackageFolders,
+  removeDependencyLinks,
+} from "./dependency-links.mjs";
+
 const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
 const PACKAGE_FILES = ["package.json", "package-lock.json"];
 const INSTALL_BUDGET_MS = 120_000;
 const BUDGET_USED_UP = "the dependency install time budget is used up";
-
-export const isReachedThroughLink = (rootDir, folder) =>
-  fs.realpathSync(path.join(rootDir, folder)) !== path.join(fs.realpathSync(rootDir), folder);
 
 export function touchedNpmPackages(rootDir, changedFiles) {
   const packages = new Set();
@@ -114,56 +120,6 @@ function readRootPackage(rootDir, baseRef, pkg, renames) {
         reason:
           "package-lock.json is not there or lists no packages. Fix: commit the one that npm install writes",
       };
-}
-
-function linkPackages(staged, linkPath) {
-  if (!fs.existsSync(staged)) return { reason: "" };
-  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    fs.unlinkSync(linkPath);
-  }
-  fs.symlinkSync(staged, linkPath, "junction");
-  return { reason: "", links: [linkPath] };
-}
-
-export function linkInstalledPackages(installedDir, targetDir) {
-  fs.mkdirSync(targetDir, { recursive: true });
-  for (const entry of fs.readdirSync(installedDir, { withFileTypes: true })) {
-    const installed = path.join(installedDir, entry.name);
-    const target = path.join(targetDir, entry.name);
-    if (entry.isSymbolicLink()) {
-      fs.symlinkSync(fs.readlinkSync(installed), target);
-    } else if (entry.name.startsWith("@")) {
-      linkInstalledPackages(installed, target);
-    } else {
-      fs.symlinkSync(installed, target);
-    }
-  }
-}
-
-export function isRealFolder(rootDir, folder) {
-  const dir = path.join(rootDir, folder);
-  return (
-    fs.existsSync(dir) && fs.statSync(dir).isDirectory() && !isReachedThroughLink(rootDir, folder)
-  );
-}
-
-export function linkPackageFolders(rootDir, folders) {
-  const links = [];
-  try {
-    for (const { installedDir, folder } of folders) {
-      const target = path.join(rootDir, folder, "node_modules");
-      const isMissing =
-        fs.existsSync(installedDir) && isRealFolder(rootDir, folder) && !fs.existsSync(target);
-      if (!isMissing) continue;
-      fs.rmSync(target, { force: true });
-      links.push(target);
-      linkInstalledPackages(installedDir, target);
-    }
-  } catch (error) {
-    removeDependencyLinks(links);
-    throw error;
-  }
-  return links;
 }
 
 function mapToFormerFolders(pkg, { folderOnBase, baseLockText, headLockText }, renames) {
@@ -345,10 +301,6 @@ function describePackages(stageDir, changed) {
     fs.mkdirSync(path.dirname(manifest), { recursive: true });
     fs.writeFileSync(manifest, JSON.stringify({ ...installed, ...locked }));
   }
-}
-
-export function removeDependencyLinks(links) {
-  for (const link of links) fs.rmSync(link, { force: true, recursive: true });
 }
 
 export function installTouchedPackageDependencies(rootDir, base, changedFiles, env, options = {}) {
