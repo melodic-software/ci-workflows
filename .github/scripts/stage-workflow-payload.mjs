@@ -40,6 +40,7 @@ const CHECKS = [
   "policy-literals",
   "glossary-policy",
   "language-coverage",
+  "shared-files",
   "biome",
   "ruff",
   "knip",
