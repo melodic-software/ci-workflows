@@ -162,12 +162,9 @@ test("a queued PR defers without waiting or failing, emitting PR URL and merge-q
   );
   assert.match(
     summaries[0],
-    /push there that starts a sync of melodic-software\/claude-code-plugins repeats it sooner/u,
+    /skips a public repository while .* its open sync pull request has failed or was cancelled/u,
   );
-  assert.match(
-    summaries[0],
-    /syncs nothing while .* public sync pull request failed or was cancelled/u,
-  );
+  assert.doesNotMatch(summaries[0], /a push there|syncs nothing/u);
   assert.match(summaries[0], /dry-run off and targets melodic-software\/claude-code-plugins\./u);
   assert.doesNotMatch(summaries[0], /private repository|Not a fix for a public one/u);
   assert.ok(infos.some((message) => message.includes(prUrl)));
