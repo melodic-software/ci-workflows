@@ -459,6 +459,9 @@ outputs:
   decision:
     description: Red-main recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
     value: ${{ steps.js.outputs.decision }}
+  evidence:
+    description: Whether the red-main evidence is complete or unknown.
+    value: ${{ steps.js.outputs.evidence }}
   culprit-sha:
     description: Attributed red-main culprit commit SHA, or empty.
     value: ${{ steps.js.outputs.culprit-sha }}

@@ -48,6 +48,7 @@ runs:
 
     - name: Read trusted owners from the job's standards checkout
       id: standards
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Resolve prior verified review state and follow-up plan

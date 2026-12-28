@@ -27,7 +27,7 @@ const LOCAL_REVIEW_LINE =
   "- Next step: this does not block the merge. An agent reviews the diff locally before it merges this pull request.";
 
 const HOLD_RELEASE_LINE =
-  "- Fix the reported issue and push. A newer commit that passes removes the hold label.";
+  "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;

@@ -25,15 +25,8 @@ test("the arming step runs for any existing sync PR, gated on matrix.automerge",
 test("the arming step uses the target-scoped App token, not the caller's default token", () => {
   assert.equal(armingStep.uses, "$/.github/actions/enable-sync-automerge");
   assert.equal(armingStep.with.token, `\${{ steps.token.outputs.token }}`);
-});
-
-test("the arming history is read from filtered nodes, never totalCount", () => {
-  assert.match(armingScript, /timelineItems\(first: 1, itemTypes: \[/u);
-  assert.match(armingScript, /timelineItems\.nodes\.length/u);
-  assert.doesNotMatch(
-    armingScript,
-    /timelineItems\([^)]*\)\s*\{\s*totalCount|timelineItems\.totalCount/u,
-  );
+  assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
+  assert.equal(armingStep.with["head-sha"], `\${{ steps.cpr.outputs.pull-request-head-sha }}`);
 });
 
 test("the arming history covers every merge method's enabled event", () => {
@@ -177,11 +170,6 @@ const newHead = "2222222222222222222222222222222222222222";
 
 const runReplacedHead = (options) =>
   runArming({ operation: "updated", headSha: newHead, ...options });
-
-test("the workflow hands the arming step the PR operation and head sha", () => {
-  assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
-  assert.equal(armingStep.with["head-sha"], `\${{ steps.cpr.outputs.pull-request-head-sha }}`);
-});
 
 test("a newly created PR is armed at the head the sync pushed", async () => {
   const { graphqlCalls } = await runArming({

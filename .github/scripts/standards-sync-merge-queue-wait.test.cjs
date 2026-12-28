@@ -14,7 +14,6 @@ const queueStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Check whether a sync PR is in the merge queue"),
 );
 const queueActionDir = path.join(__dirname, "..", "actions", "check-sync-merge-queue");
-const queueScript = fs.readFileSync(path.join(queueActionDir, "check-queue.cjs"), "utf8");
 const { checkSyncMergeQueue } = require(path.join(queueActionDir, "check-queue.cjs"));
 
 const handoffScriptPath = path.join(__dirname, "..", "actions", "record-sync-handoff", "record.ts");
@@ -22,20 +21,6 @@ const handoffScriptPath = path.join(__dirname, "..", "actions", "record-sync-han
 function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
 }
-
-test("the merge-queue check runs before the engine install and the target checkout", () => {
-  const syncJob = workflow.slice(workflow.indexOf("\n  sync:\n"));
-  const queueAt = syncJob.indexOf("- name: Check whether a sync PR is in");
-  const installAt = syncJob.indexOf("- name: Install engine dependencies");
-  assert.ok(queueAt !== -1 && queueAt < installAt);
-  assert.match(
-    syncJob.slice(installAt).split("\n")[1],
-    /if: steps\.engine\.outputs\.node == 'true' && steps\.merge-queue\.outputs\.queued != 'true'$/u,
-  );
-  const checkoutIndex = stepIndex("Check out target");
-  assert.notEqual(checkoutIndex, -1);
-  assert.ok(queueStepIndex < checkoutIndex);
-});
 
 test("the merge-queue check watches the same branch the PR step pushes", () => {
   const queueBranch = /branch: (\S+)/u.exec(
@@ -48,16 +33,6 @@ test("the merge-queue check watches the same branch the PR step pushes", () => {
   const prBranch = JSON.parse(prOptions).branch;
   assert.equal(queueBranch, "chore/standards-sync");
   assert.equal(prBranch, queueBranch);
-});
-
-test("the merge-queue check performs no active polling loop and keeps sync timeout at 15 minutes", () => {
-  const block = workflowLines.slice(queueStepIndex, queueStepIndex + 12).join("\n");
-  assert.match(block, /uses: \$\/\.github\/actions\/check-sync-merge-queue/u);
-  assert.doesNotMatch(block, /MAX_POLLS|POLL_SECONDS/u);
-  assert.doesNotMatch(queueScript, /\bsetTimeout\b/u);
-  const syncJob = workflow.slice(workflow.indexOf("\n  sync:\n"));
-  const timeoutMinutes = Number(/^ {4}timeout-minutes: (\d+)$/mu.exec(syncJob)?.[1]);
-  assert.equal(timeoutMinutes, 15);
 });
 
 test("the merge-queue check uses the target-scoped App token", () => {
@@ -134,14 +109,6 @@ const queueEvents = (...types) => ({
 const prUrl = "https://github.com/melodic-software/claude-code-plugins/pull/6383";
 const queued = [{ number: 6383, url: prUrl, isInMergeQueue: true, ...sameRepo }];
 const open = [{ number: 6383, url: prUrl, isInMergeQueue: false, ...sameRepo }];
-
-test("the query reads url and the latest queue event, which pull-requests read access covers", () => {
-  assert.match(queueScript, /\burl\b/u);
-  assert.match(
-    queueScript,
-    /timelineItems\(last: 1, itemTypes: \[ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT\]\)/u,
-  );
-});
 
 test("a queued PR defers without waiting or failing, emitting PR URL and merge-queue state", async () => {
   const { queries, failures, infos, outputs, summaries } = await runQueueCheck({

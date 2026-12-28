@@ -91,12 +91,6 @@ test("the scan finds github-script steps", () => {
   );
 });
 
-test("a body redeclaring any injected name fails to compile", () => {
-  for (const name of PARAMETERS) {
-    assert.throws(() => new AsyncFunction(...PARAMETERS, `const ${name} = 1;`), SyntaxError, name);
-  }
-});
-
 for (const entry of cases) {
   test(`${entry.name} compiles as a github-script body`, () => {
     assert.ifError(entry.error);

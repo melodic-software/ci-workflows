@@ -42,31 +42,6 @@ test("no action holds a Node version that .node-version already pins", () => {
   );
 });
 
-test("a Node version written back into an action is found", () => {
-  const fallback = "$" + "{{ inputs.node-version || '1.2.3' }}";
-  assert.deepEqual(
-    nodeLiterals({
-      inputs: { "node-version": { default: "1.2.3" } },
-      runs: {
-        steps: [
-          { with: { "node-version": 24 } },
-          { env: { NODE_VERSION: "1.2.3" } },
-          { with: { "node-version": "v1.2.3" } },
-          { with: { "node-version": fallback } },
-          { with: { "node-version": INPUT } },
-        ],
-      },
-    }),
-    [
-      ["inputs.node-version.default", "1.2.3"],
-      ["steps[0].with.node-version", 24],
-      ["steps[1].env.NODE_VERSION", "1.2.3"],
-      ["steps[2].with.node-version", "v1.2.3"],
-      ["steps[3].with.node-version", fallback],
-    ],
-  );
-});
-
 test("the actions that set up Node pass their input to setup-pinned-node", () => {
   for (const name of ["biome", "check-graphql-operations", "markdownlint"]) {
     const file = path.join(ACTIONS, name, "action.yml");

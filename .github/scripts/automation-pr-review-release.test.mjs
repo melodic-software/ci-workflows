@@ -14,8 +14,8 @@ import { sha256Hex } from "#automation-core/runtime";
 
 import { passFileRefusal, SHARED_REVIEW } from "../actions/_review-verdict/pass-file.mjs";
 import { evaluateVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
-import { STANDARDS_LIST_PATH } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
+import { withEnv } from "../actions/run-automation-core/test-helpers.ts";
 import { withReviewHoldRecord } from "./automation-pr-review-holds.mjs";
 import { resolveIncrementalReviewState } from "./automation-pr-review-state.mjs";
 import { collectOwnerReleaseEvidence } from "./collect-owner-release.mjs";
@@ -23,6 +23,7 @@ import { listAttemptJobs, mockReviewGit, stageReviewContext } from "./review-fil
 import { handlePrPlanStages } from "./stage-pr-policy.mjs";
 import { handlePrReducePayload } from "./stage-pr-verdicts.mjs";
 import { makeTemporaryDirectory } from "./temporary-directories.cjs";
+import { LISTED_PERSON, STANDARDS_DIR } from "./trusted-list-fixture.cjs";
 import { zipOf } from "./zip-fixtures.cjs";
 
 const repo = { owner: "melodic-software", repo: "dotfiles" };
@@ -40,7 +41,7 @@ const prNumber = 2789;
 const runId = 52214490568;
 const attempt = 1;
 const bot = { id: 99, login: "melodic-automation-lanes[bot]", type: "Bot" };
-const owner = { id: 101, login: "owner", type: "User" };
+const owner = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login, type: "User" };
 const command = `/release-hold ${headSha}`;
 const heldAt = "2026-12-25T10:00:00Z";
 const releasedAt = "2026-12-25T12:00:00Z";
@@ -128,19 +129,10 @@ function fixture(t) {
     ...json(policyInputFile),
     files: files.map((filename) => ({ filename })),
   });
-  const trusted = path.join(tmp, STANDARDS_LIST_PATH);
-  fs.mkdirSync(path.dirname(trusted), { recursive: true });
-  save(trusted, { version: 1, actors: [{ id: owner.id, login: owner.login, kind: "human" }] });
-  const previous = process.env.STANDARDS_DIR;
-  process.env.STANDARDS_DIR = tmp;
-  t.after(() => {
-    if (previous === undefined) delete process.env.STANDARDS_DIR;
-    else process.env.STANDARDS_DIR = previous;
-  });
   const env = {
     RUNNER_TEMP: tmp,
     CONTEXT_DIR: ctx,
-    STANDARDS_DIR: tmp,
+    STANDARDS_DIR,
     PR_NUMBER: String(prNumber),
     HEAD_SHA: headSha,
     BASE_SHA: baseSha,
@@ -175,7 +167,7 @@ function fixture(t) {
     });
   };
   const reduce = async (overrides = {}) => {
-    const { outputs } = await executeCommandAsync({
+    const input = {
       command: "reduce-pr-verdicts",
       payload: {
         repository,
@@ -201,7 +193,9 @@ function fixture(t) {
         artifactOutFile: path.join(tmp, "report.md"),
         ...overrides,
       },
-    });
+    };
+    const trust = { STANDARDS_DIR: env.STANDARDS_DIR, TRUSTED_ACTORS_PATH: undefined };
+    const { outputs } = await withEnv(trust, () => executeCommandAsync(input));
     return { ...JSON.parse(outputs["result-json"]), body: read(commentOutFile) };
   };
   const resolve = async (body, state, currentSummary = summary) => {
@@ -235,7 +229,7 @@ function fixture(t) {
     const fallback = handlePrReducePayload(staged);
     return { flags, fallback, replay: json(reduceFile), plan: json(incrementalPlanFile) };
   };
-  return { tmp, reduce, write, resolve, reviewStateOutFile };
+  return { tmp, env, reduce, write, resolve, reviewStateOutFile };
 }
 
 test("old, missing and mismatched proof start a normal review that can clear a rule hold", async (t) => {
@@ -263,6 +257,8 @@ test("old, missing and mismatched proof start a normal review that can clear a r
     const fresh = await reduce({ ownerRelease: (await resolve(held.body)).replay.ownerRelease });
     assert.equal(fresh.pipelineOutcome, hold);
     assert.match(fresh.body, /A new finding/u);
+    if (severity === "warning")
+      assert.match(fresh.body, /Hold: .*security review.*earlier release.*review.*warning/iu);
     assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
     const renewed = await resolve(fresh.body, json(reviewStateOutFile));
     assert.equal(renewed.plan.heldReview.security_review.verdict, escalate);
@@ -282,7 +278,7 @@ test("a rule hold with no escalation offers release without replay", async (t) =
   const held = await reduce();
   assert.equal(held.pipelineOutcome, hold);
   assert.ok(held.body.includes(command));
-  assert.doesNotMatch(held.body, / review=/u);
+  assert.doesNotMatch(held.body, / review=|fix the reported issue/iu);
   const { replay } = await resolve(held.body, json(reviewStateOutFile));
   assert.ok(replay.runCodeReview && replay.runSecurityReview);
   assert.equal((await reduce({ ownerRelease: replay.ownerRelease })).pipelineOutcome, pass);
@@ -324,7 +320,7 @@ for (const [code, security, skipped = false] of [
   [cached, escalate],
 ]) {
   test(`dotfiles#2789 releases code=${code} security=${security} skipPaths=${skipped}`, async (t) => {
-    const { tmp, write, resolve, reduce, reviewStateOutFile } = fixture(t);
+    const { tmp, env, write, resolve, reduce, reviewStateOutFile } = fixture(t);
     if (code !== cached) write("code", code);
     if (security !== skip) write("security", security);
     const partitionSummary = { ...summary, unseen_files: skipped ? [{ ...unseen, skipped }] : [] };
@@ -395,5 +391,10 @@ for (const [code, security, skipped = false] of [
       assert.ok(!blocked.body.includes(command));
       assert.doesNotMatch(blocked.body, / released=/u);
     }
+    env.STANDARDS_DIR = "";
+    const fresh = await resolve(body, state);
+    assert.ok(!fresh.plan.heldReview);
+    assert.ok(fresh.replay.runCodeReview && fresh.replay.runSecurityReview);
+    assert.ok(!(await reduce({ ownerRelease })).ownerReleased);
   });
 }
