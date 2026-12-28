@@ -3,9 +3,11 @@ import process from "node:process";
 
 import { dropSecurityDisclosures } from "#automation-core";
 import {
+  deduplicateHarnessProblems,
   formatHarnessProblemText,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-  isHarnessProblemV1,
+  type HarnessProblemInput,
+  isHarnessProblemInput,
   readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
   sanitizeTelemetryHarnessProblems,
@@ -18,15 +20,15 @@ export { sanitizeHarnessProblemLine };
 
 export const MAX_HARNESS_PROBLEMS = 10;
 
-function collectRawProblemStrings(output: Readonly<Record<string, unknown>>): string[] {
-  const result: string[] = [];
+type RawProblem = string | HarnessProblemInput;
+
+function collectRawProblems(output: Readonly<Record<string, unknown>>): RawProblem[] {
+  const result: RawProblem[] = [];
   for (const list of [output.harness_problems, output.harnessProblems]) {
     if (!Array.isArray(list)) continue;
     for (const item of list) {
-      if (typeof item === "string") {
+      if (typeof item === "string" || isHarnessProblemInput(item)) {
         result.push(item);
-      } else if (isHarnessProblemV1(item)) {
-        result.push(formatHarnessProblemText(item));
       }
     }
   }
@@ -39,8 +41,11 @@ export function readHarnessProblems(
 ): string[] {
   const seen = new Set<string>();
   const problems: string[] = [];
-  for (const raw of collectRawProblemStrings(output)) {
-    const cleaned = sanitizeHarnessProblemLine(raw, maxChars);
+  const unique = deduplicateHarnessProblems(collectRawProblems(output), (summary) =>
+    sanitizeHarnessProblemLine(summary, maxChars),
+  );
+  for (const raw of unique) {
+    const cleaned = sanitizeHarnessProblemLine(formatHarnessProblemText(raw), maxChars);
     if (cleaned !== "" && !seen.has(cleaned)) {
       seen.add(cleaned);
       problems.push(cleaned);
@@ -55,7 +60,7 @@ export function readHarnessProblems(
 function readSupplementaryRunResultProblems(
   primaryFile: string,
   runResultFile: string,
-): readonly string[] {
+): readonly RawProblem[] {
   if (runResultFile === "" || runResultFile === primaryFile || !existsSync(runResultFile)) {
     return [];
   }
@@ -64,23 +69,19 @@ function readSupplementaryRunResultProblems(
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       return [];
     }
-    return collectRawProblemStrings(parsed as Readonly<Record<string, unknown>>);
+    return collectRawProblems(parsed as Readonly<Record<string, unknown>>);
   } catch {
     return [];
   }
 }
 
-function readMidRunSinkProblems(workspaceDir: string): readonly string[] {
+function readMidRunSinkProblems(workspaceDir: string): readonly RawProblem[] {
   const fromWorkspace = workspaceDir
-    ? readHarnessProblemsJsonlFile(workspaceDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH).map(
-        formatHarnessProblemText,
-      )
+    ? readHarnessProblemsJsonlFile(workspaceDir, HARNESS_PROBLEMS_SINK_RELATIVE_PATH)
     : [];
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
   const fromRunnerTemp = runnerTemp
-    ? readHarnessProblemsJsonlFile(runnerTemp, "check-tools-harness-problems.jsonl").map(
-        formatHarnessProblemText,
-      )
+    ? readHarnessProblemsJsonlFile(runnerTemp, "check-tools-harness-problems.jsonl")
     : [];
   return [...fromRunnerTemp, ...fromWorkspace];
 }
@@ -93,7 +94,7 @@ function escapeMarkdown(text: string): string {
 
 function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const primary = collectRawProblemStrings(payload);
+  const primary = collectRawProblems(payload);
   const runResultFile = (process.env.AUTOMATION_RUN_RESULT_FILE ?? "").trim();
   const supplemental = readSupplementaryRunResultProblems(ctx.payloadFile, runResultFile);
   const hasRunResult = runResultFile !== "" || Array.isArray(payload.harnessProblems);
@@ -102,7 +103,7 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   const isScan = stage === "architecture-scanning";
   const collected = readHarnessProblems(
     {
-      harnessProblems: [...primary, ...supplemental, ...midRunSink],
+      harnessProblems: [...supplemental, ...primary, ...midRunSink],
     },
     isScan ? Number.MAX_SAFE_INTEGER : undefined,
   );

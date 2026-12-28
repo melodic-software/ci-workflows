@@ -235,7 +235,7 @@ jobs:
           pr-number: ${{ needs.resolve-pr-context.outputs.pr-number || inputs.pr-number }}
           mint-skip-status: ${{ steps.mint.outputs.skip-status }}
           traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON(needs.verify-spec.outputs.partition-outcomes || format('spec-verify,{0},{1},{2},', needs.verify-spec.outputs.outcome || needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class))) }}
+          options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON((needs.verify-spec.outputs.outcome != '' && needs.verify-spec.outputs.partition-outcomes) || format('spec-verify,{0},{1},{2},', needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class))) }}
 
       - name: Revoke review verdict lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

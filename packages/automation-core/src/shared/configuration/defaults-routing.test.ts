@@ -9,7 +9,7 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push clean
   ]);
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort, "xhigh");
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
-  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, false);
+  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, undefined);
   assert.deepEqual(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn, [
     "deterministic-failure",
   ]);

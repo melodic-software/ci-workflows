@@ -163,7 +163,7 @@ export function resolveStageRuntimeSettings(params: {
     prePushSimplify:
       params.stageExec?.prePushSimplify ??
       (params.canonicalStage === "work-implementation" &&
-        params.config.simplification.trigger === "pre-review"),
+        params.config.implementation.inlineRefine.enabled),
     activeAuthorCooldownMinutes:
       params.stageExec?.activeAuthorCooldownMinutes ??
       params.stagePolicy?.activeAuthorCooldownMinutes,

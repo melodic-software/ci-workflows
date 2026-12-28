@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import { resolveWorkflowOptions } from "#actions/resolve-workflow-options/resolve.ts";
 import { executeCommandAsync } from "#actions/run-automation-core/cli.ts";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
+import { loadConfig } from "#automation-core/config";
 import workflowYaml from "#scripts/workflow-yaml";
 
 import { LANES, laneSettings } from "./lanes.mjs";
@@ -106,6 +108,52 @@ test("standards gives its two review lanes more turns", () => {
     LANES.map((lane) => laneSettings(lane, "standards").maxTurns),
     [50, 50, laneSettings("merge-risk-classifier", "ci-workflows").maxTurns],
   );
+});
+
+function historicalRepo(t, config) {
+  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "live-lanes-"));
+  t.after(() => fs.rmSync(repoDir, { recursive: true, force: true }));
+  const text = typeof config === "string" ? config : JSON.stringify(config);
+  fs.writeFileSync(path.join(repoDir, "automation.json"), text);
+  return repoDir;
+}
+
+const LEGACY_CONFIG = {
+  schemaVersion: 1,
+  checks: { tools: ["vulture"] },
+  execution: { harnesses: ["codex-cli"] },
+};
+const maxTurnsAt = (repoDir) => laneSettings("code-review", "demo", { repoDir }).maxTurns;
+
+test("a historical config with retired keys still gives its turn budget", (t) => {
+  assert.throws(() => loadConfig(LEGACY_CONFIG));
+  const stages = { "code-review": { maxTurns: 42 } };
+  const execution = { ...LEGACY_CONFIG.execution, stages };
+  for (const config of [
+    { ...LEGACY_CONFIG, stages },
+    { ...LEGACY_CONFIG, execution },
+    { ...LEGACY_CONFIG, execution, stages: { "code-review": { enabled: true } } },
+  ]) {
+    assert.equal(maxTurnsAt(historicalRepo(t, config)), 42, JSON.stringify(config));
+  }
+});
+
+test("a historical config without a usable turn budget gives the lane default", (t) => {
+  const { maxTurns } = laneSettings("code-review", "demo");
+  const withTurns = (value) => ({
+    ...LEGACY_CONFIG,
+    stages: { "code-review": { maxTurns: value } },
+  });
+  for (const config of [
+    LEGACY_CONFIG,
+    withTurns(0),
+    withTurns(1.5),
+    withTurns("42"),
+    "{",
+    "null",
+  ]) {
+    assert.equal(maxTurnsAt(historicalRepo(t, config)), maxTurns, JSON.stringify(config));
+  }
 });
 
 test("an unknown lane is refused", () => {

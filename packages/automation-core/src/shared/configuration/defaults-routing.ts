@@ -55,7 +55,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 80,
-    prePushSimplify: false,
     prompt: "packages/automation-core/src/capabilities/work-implementation/implement.md",
     schema: "packages/automation-core/src/capabilities/work-implementation/implement.schema.json",
   }),

@@ -98,6 +98,37 @@ test("architecture telemetry has no raw text fallback even if filtering fails", 
   }
 });
 
+for (const [file, jobId, stepId, countKey, legJob] of [
+  [
+    "ad-hoc-agent.yml",
+    "publish-ad-hoc-result",
+    "publish",
+    "harness-problems-count",
+    "run-ad-hoc-agent",
+  ],
+  ["scan-architecture.yml", "publish-proposals", "filter", "harness-problems", "run-scan"],
+]) {
+  test(`${file} telemetry uses the leg's problem count when its own step counted none`, () => {
+    const { steps } = workflow(file).jobs[jobId];
+    const options = steps.find(({ id }) => id === "emit-telemetry").with["options-json"];
+    for (const [counted, leg, expected] of [
+      ["", "7", "7"],
+      ["0", "7", "7"],
+      ["3", "7", "3"],
+      ["0", "", "0"],
+      ["", "", "0"],
+    ]) {
+      const result = JSON.parse(
+        evaluate(options, {
+          needs: { [legJob]: { outputs: { "harness-problems": leg } } },
+          steps: { [stepId]: { outputs: { [countKey]: counted } } },
+        }),
+      );
+      assert.equal(result["harness-problems"], expected, `${counted || "empty"}, leg ${leg}`);
+    }
+  });
+}
+
 test("partitioned stage always selects both problem fields from the winning leg", () => {
   const { outputs } = workflow("_partitioned-agent-stage.yml").on.workflow_call;
   const primary = { "harness-problems": "1", "harness-problems-json": '["primary"]' };

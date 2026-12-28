@@ -23,6 +23,7 @@ import {
 } from "#shared/runtime/schema-documents.fixture.ts";
 
 import {
+  DEFAULT_STAGE_ROUTING,
   EFFORT_ESCALATION,
   loadConfig,
   PRE_SANDBOX_ALLOWED_STAGES,
@@ -93,6 +94,8 @@ test("the loader reads no setting that the schema lacks", () => {
   assert.deepEqual([...unknown], []);
 });
 
+const EFFORT_STAGES = Object.keys(DEFAULT_STAGE_ROUTING);
+
 const ACCEPTED: Readonly<Record<string, object>> = {
   "version 1": VERSION_1,
   "a list of tools": { ...VERSION_1, checks: { tools: ["biome"] } },
@@ -141,10 +144,7 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     execution: {
       stages: Object.fromEntries(
-        ["triage", "research", "exploration", "code-review"].map((id, index) => [
-          id,
-          { effort: EFFORT_ESCALATION[index] },
-        ]),
+        EFFORT_ESCALATION.map((effort, index) => [EFFORT_STAGES[index], { effort }]),
       ),
     },
   },
@@ -340,10 +340,11 @@ test("a stage override keeps the inherited profile fields that it does not name"
 
 test("inline refinement and the highest effort reach the resolved config", () => {
   const config = loadConfig({
-    ...executionStage({ effort: "xhigh" }),
+    ...executionStage({ effort: "max" }),
     implementation: { inlineRefine: { enabled: true } },
   });
   assert.equal(config.implementation.inlineRefine.enabled, true);
-  assert.equal(config.execution.stages["code-review"]?.effort, "xhigh");
+  assert.equal(EFFORT_ESCALATION.at(-1), "max");
+  assert.equal(config.execution.stages["code-review"]?.effort, "max");
   assert.equal(loadConfig().implementation.inlineRefine.enabled, false);
 });

@@ -8,7 +8,7 @@ import {
 import {
   deriveTraceContext,
   formatHarnessProblemText,
-  isHarnessProblemV1,
+  isHarnessProblemInput,
   parseTraceparent,
   sanitizeClosedToken,
   sanitizeCredentialName,
@@ -27,7 +27,7 @@ function extractHarnessProblems(rec: Readonly<Record<string, unknown>>): {
         .map((item) =>
           typeof item === "string"
             ? item
-            : isHarnessProblemV1(item)
+            : isHarnessProblemInput(item)
               ? formatHarnessProblemText(item)
               : "",
         )

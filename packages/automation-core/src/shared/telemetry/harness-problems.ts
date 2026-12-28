@@ -20,6 +20,7 @@ export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH = ".automation-context/harness-
 const VALID_CATEGORIES: ReadonlySet<string> = new Set(HARNESS_PROBLEM_CATEGORIES);
 const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
+const INVISIBLE_RE = /[\p{Cf}\p{Variation_Selector}]+/gu;
 const INVISIBLE_MARK = "\uFEFF";
 const SPLIT_TOKEN_RE = /\[REDACTED\][^\s@"'\\[]*(?:\uFEFF[^\s@"'\\]+)+/gu;
 const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s"'`<>()[\]]|\[REDACTED\]|\[[0-9a-fA-F:]+\])+/giu;
@@ -109,6 +110,12 @@ function normalizeCategory(raw: unknown): HarnessProblemCategory {
   return "other";
 }
 
+function scrubToolName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const visible = stripControlCharacters(raw).replace(INVISIBLE_RE, "");
+  return scrubPrivateTelemetryDetails(redactSensitiveTokens(visible));
+}
+
 function sanitizeShortMeta(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const cleaned = redactSensitiveTokens(stripControlCharacters(raw))
@@ -118,27 +125,26 @@ function sanitizeShortMeta(raw: unknown): string | undefined {
   return cleaned === "" ? undefined : cleaned;
 }
 
-export function isHarnessProblemV1(value: unknown): value is HarnessProblemV1 {
+export type HarnessProblemInput = { readonly summary: string } & {
+  readonly [K in Exclude<keyof HarnessProblemV1, "summary">]?: unknown;
+};
+
+export function isHarnessProblemInput(value: unknown): value is HarnessProblemInput {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
-  const rec = value as Record<string, unknown>;
-  return (
-    typeof rec.summary === "string" &&
-    rec.summary.trim() !== "" &&
-    (rec.category === undefined ||
-      (typeof rec.category === "string" && VALID_CATEGORIES.has(rec.category.trim().toLowerCase())))
-  );
+  const { summary } = value as Record<string, unknown>;
+  return typeof summary === "string" && summary.trim() !== "";
 }
 
-export function sanitizeHarnessProblemV1(entry: HarnessProblemV1): HarnessProblemV1 | null {
+export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessProblemV1 | null {
   const summary = redactSensitiveTokens(stripControlCharacters(entry.summary))
     .trim()
     .slice(0, MAX_HARNESS_PROBLEM_LEN);
   if (summary === "") {
     return null;
   }
-  const tool = sanitizeShortMeta(entry.tool);
+  const tool = sanitizeShortMeta(scrubToolName(entry.tool));
   const runId = sanitizeShortMeta(entry.runId);
   const stage = sanitizeShortMeta(entry.stage);
   const recordedAt =
@@ -156,11 +162,12 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemV1): HarnessProble
   });
 }
 
-export function formatHarnessProblemText(entry: HarnessProblemEntry): string {
+export function formatHarnessProblemText(entry: string | HarnessProblemInput): string {
   if (typeof entry === "string") {
     return entry;
   }
-  const qualifiers = [entry.category, ...(entry.tool ? [entry.tool] : [])].join("/");
+  const tool = scrubToolName(entry.tool);
+  const qualifiers = [normalizeCategory(entry.category), ...(tool ? [tool] : [])].join("/");
   const silentSuffix = entry.silentFailure ? ":silent" : "";
   return `[${qualifiers}${silentSuffix}] ${entry.summary}`;
 }
@@ -290,7 +297,7 @@ function sanitizeOneHarnessProblem(raw: HarnessProblemEntry): HarnessProblemEntr
     const cleaned = redactSensitiveTokens(stripControlCharacters(raw)).trim();
     return cleaned === "" ? null : cleaned.slice(0, MAX_HARNESS_PROBLEM_LEN);
   }
-  return isHarnessProblemV1(raw) ? sanitizeHarnessProblemV1(raw) : null;
+  return isHarnessProblemInput(raw) ? sanitizeHarnessProblemV1(raw) : null;
 }
 
 export function sanitizeHarnessProblems(
@@ -316,9 +323,7 @@ export function sanitizeHarnessProblemLine(
   item: string,
   maxChars = MAX_HARNESS_PROBLEM_LEN,
 ): string {
-  const marked = item
-    .replace(/[\p{Cf}\p{Variation_Selector}]+/gu, INVISIBLE_MARK)
-    .replace(/\p{Cc}/gu, " ");
+  const marked = item.replace(INVISIBLE_RE, INVISIBLE_MARK).replace(/\p{Cc}/gu, " ");
   const joined = redactShortAndSensitiveTokens(marked)
     .replace(SPLIT_TOKEN_RE, "[REDACTED]")
     .replaceAll(INVISIBLE_MARK, "");
@@ -338,7 +343,7 @@ export function sanitizeTelemetryHarnessProblems(
   const seen = new Set<string>();
   const sanitized: string[] = [];
   for (const raw of problems) {
-    if (typeof raw !== "string" && !isHarnessProblemV1(raw)) continue;
+    if (typeof raw !== "string" && !isHarnessProblemInput(raw)) continue;
     const rawText = formatHarnessProblemText(raw);
     const base = sanitizeHarnessProblemLine(rawText, Number.MAX_SAFE_INTEGER);
     const cleaned = scrubPrivateTelemetryDetails(base)

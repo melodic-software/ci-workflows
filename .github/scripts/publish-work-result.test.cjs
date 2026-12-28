@@ -272,32 +272,60 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   assert.equal(admitted.eligible, true, admitted.reason);
 });
 
-test("publishWork merges upstream and artifact harness problems without under-counting above 5", async () => {
-  const repoRoot = path.resolve(__dirname, "../..");
-  const { publishWork } = await import(
-    path.join(repoRoot, ".github/actions/publish-work-result/publish.mjs")
-  );
-  const outputs = {};
-  const core = {
-    setOutput: (k, v) => {
-      outputs[k] = v;
-    },
-    info: () => {},
-    warning: () => {},
-  };
-  const summaryFile = path.join(makeTemporaryDirectory("work-summary-"), "summary.json");
-  await publishWork({
-    github: issueClient({ options: ["ready"], comments: [], posted: [] }),
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
-    core,
-    env: {
-      SELECTED_ISSUE: "8",
-      SUMMARY_PAYLOAD: summaryFile,
+for (const [name, upstream, count, problems] of [
+  [
+    "adds only the unique artifact entry",
+    { HARNESS_PROBLEMS: "2", HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2"]) },
+    3,
+    ["p1", "p2", "artifact only"],
+  ],
+  [
+    "keeps an upstream count above the 5 listed entries",
+    {
       HARNESS_PROBLEMS: "8",
       HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2", "p3", "p4", "p5"]),
     },
+    8,
+    ["p1", "p2", "p3", "p4", "p5"],
+  ],
+]) {
+  test(`publishWork merges upstream and artifact harness problems: ${name}`, async () => {
+    const repoRoot = path.resolve(__dirname, "../..");
+    const { publishWork } = await import(
+      path.join(repoRoot, ".github/actions/publish-work-result/publish.mjs")
+    );
+    const outputs = {};
+    const core = {
+      setOutput: (k, v) => {
+        outputs[k] = v;
+      },
+      info: () => {},
+      warning: () => {},
+    };
+    const dir = makeTemporaryDirectory("work-summary-");
+    const summaryFile = path.join(dir, "summary.json");
+    fs.writeFileSync(
+      path.join(dir, "structured-output.json"),
+      JSON.stringify({
+        status: "blocked",
+        summary: "Blocked.",
+        harness_problems: ["p2", "artifact only"],
+      }),
+    );
+    await publishWork({
+      github: issueClient({ options: ["ready"], comments: [], posted: [] }),
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
+      core,
+      env: {
+        SELECTED_ISSUE: "8",
+        SUMMARY_PAYLOAD: summaryFile,
+        ARTIFACT_NAME: "structured-output.json",
+        OUTPUT_DIR: dir,
+        ...upstream,
+      },
+    });
+    assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, count);
+    assert.equal(outputs["harness-problems"], String(count));
+    assert.deepEqual(JSON.parse(outputs["harness-problems-json"]), problems);
   });
-  assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, 8);
-  assert.equal(outputs["harness-problems"], "8");
-  assert.equal(JSON.parse(outputs["harness-problems-json"]).length, 5);
-});
+}

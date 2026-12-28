@@ -4,6 +4,7 @@ import process from "node:process";
 import {
   type AnnotatedReviewThread,
   evaluateAutoResolvableThreads,
+  isUnblockVerificationRejected,
   normalizeEmDashes,
   sanitizeMultilineText,
   TRUSTED_AUTOMATION_BOT_LOGINS,
@@ -171,7 +172,12 @@ function validateThreadOutputAgainstContext(params: {
   if (!params.hasPatch && Array.isArray(changedFiles) && changedFiles.length > 0) {
     return skippedValidation("changes-without-patch");
   }
-  if (params.hasPatch && !isExplicitTrue(params.outputObj.verification_passed)) {
+  if (
+    isUnblockVerificationRejected({
+      verificationPassed: params.outputObj.verification_passed,
+      hasPatch: params.hasPatch,
+    })
+  ) {
     return skippedValidation("verification-not-passed");
   }
   const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { PASSING_STAGES, SHA_A, SHA_MG } from "./ai-review-status-precedence.fixture.ts";
+import { PASSING_STAGES, SHA_A, SHA_MG } from "./ai-review-status.fixture.ts";
 import { evaluateAiReviewStatus } from "./index.ts";
 
 describe("ai-review-status: hardened precedence and fail-closed invariants", () => {

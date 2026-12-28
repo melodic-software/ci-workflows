@@ -8,8 +8,10 @@ import type {
 } from "#shared/kernel/index.ts";
 import {
   buildRunResult,
+  deduplicateHarnessProblems,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-  isHarnessProblemV1,
+  type HarnessProblemInput,
+  isHarnessProblemInput,
   readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemV1,
 } from "#shared/telemetry/index.ts";
@@ -139,9 +141,8 @@ function sanitizeStructuredProblemEntry(
     const scrubbed = scrubCredentials(entry, secretsToScrub).trim();
     return scrubbed === "" ? null : scrubbed;
   }
-  if (!isHarnessProblemV1(entry)) return null;
-  const scrubbed = scrubProblemEntry(entry, secretsToScrub);
-  return typeof scrubbed === "string" ? null : sanitizeHarnessProblemV1(scrubbed);
+  if (!isHarnessProblemInput(entry)) return null;
+  return sanitizeHarnessProblemV1({ ...entry, ...scrubProblemFields(entry, secretsToScrub) });
 }
 
 function readStructuredHarnessProblems(
@@ -158,48 +159,35 @@ function readStructuredHarnessProblems(
   return entries;
 }
 
-function scrubProblemEntry(
-  entry: HarnessProblemEntry,
+interface TrustedProblemMeta {
+  readonly runId?: string | undefined;
+  readonly stage?: string | undefined;
+}
+
+function scrubProblemFields(
+  entry: HarnessProblemInput,
   secretsToScrub: readonly string[],
-  trustedMeta?: { readonly runId?: string | undefined; readonly stage?: string | undefined },
-): HarnessProblemEntry {
-  if (typeof entry === "string") {
-    return scrubCredentials(entry, secretsToScrub);
-  }
+  trustedMeta?: TrustedProblemMeta,
+) {
   const scrubField = (value: unknown) =>
     typeof value === "string" ? scrubCredentials(value, secretsToScrub) : undefined;
-  return Object.freeze({
-    ...entry,
+  return {
     summary: scrubCredentials(entry.summary, secretsToScrub),
     tool: scrubField(entry.tool),
     runId: scrubField(trustedMeta?.runId ?? entry.runId),
     stage: scrubField(trustedMeta?.stage ?? entry.stage),
     recordedAt: scrubField(entry.recordedAt),
-  });
+  };
 }
 
-function problemDedupeKey(entry: HarnessProblemEntry): string {
-  const summary = typeof entry === "string" ? entry : entry.summary;
-  return summary.trim().replace(/\s+/gu, " ").toLowerCase();
-}
-
-function deduplicateProblems(
-  entries: readonly HarnessProblemEntry[],
-): readonly HarnessProblemEntry[] {
-  const indexByKey = new Map<string, number>();
-  const unique: HarnessProblemEntry[] = [];
-  for (const entry of entries) {
-    const key = problemDedupeKey(entry);
-    if (key === "") continue;
-    const existingIdx = indexByKey.get(key);
-    if (existingIdx === undefined) {
-      indexByKey.set(key, unique.length);
-      unique.push(entry);
-    } else if (typeof unique[existingIdx] === "string" && typeof entry !== "string") {
-      unique[existingIdx] = entry;
-    }
-  }
-  return Object.freeze(unique);
+function scrubProblemEntry(
+  entry: HarnessProblemEntry,
+  secretsToScrub: readonly string[],
+  trustedMeta?: TrustedProblemMeta,
+): HarnessProblemEntry {
+  return typeof entry === "string"
+    ? scrubCredentials(entry, secretsToScrub)
+    : Object.freeze({ ...entry, ...scrubProblemFields(entry, secretsToScrub, trustedMeta) });
 }
 
 function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
@@ -266,7 +254,7 @@ function collectScrubbedProblems(
     ...readStructuredHarnessProblems(structuredProblemSource, ctx.secretsToScrub),
     ...(ctx.parsedStream?.harnessProblems ?? []),
   ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub, trustedMeta));
-  return deduplicateProblems([...deterministic, ...agentReported]);
+  return deduplicateHarnessProblems([...deterministic, ...agentReported]);
 }
 
 function optionalField<K extends string, V>(key: K, value: V | undefined): Record<K, V> | object {

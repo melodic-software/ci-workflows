@@ -23,11 +23,11 @@ export function partitionFindings(partitions) {
   return partitions.flatMap((partition) => partition.structuredOutput?.findings ?? []);
 }
 
-function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutput }) {
+function reviewPartition(lane, headSha, { manifest, structuredOutput }) {
   const check = (data) =>
     validatePartitionReviewOutput({
       stage: lane,
-      partition: { partitionId },
+      partition: { partitionId: manifest.partition_id },
       entry: { data: { ...structuredOutput, ...data } },
       headSha,
       expectedCoverageMode: manifest.coverage_mode,
@@ -35,7 +35,7 @@ function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutpu
   const bindingAlone = check({ verdict: "pass", findings: [] });
   const verdictAlone = check({
     head_sha: headSha,
-    partition_id: partitionId,
+    partition_id: manifest.partition_id,
     coverage_mode: manifest.coverage_mode,
   });
   return {

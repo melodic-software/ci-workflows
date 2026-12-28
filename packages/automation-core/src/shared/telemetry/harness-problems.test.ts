@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  deduplicateHarnessProblems,
+  formatHarnessProblemText,
+  isHarnessProblemInput,
+  sanitizeHarnessProblems,
+  sanitizeHarnessProblemV1,
+  sanitizeTelemetryHarnessProblems,
+} from "./index.ts";
+
+const PRIVATE_PATH = "/home/runner/work/private-repo/secret.ts";
+
+test("an absolute path in tool is redacted on every output path", () => {
+  const entry = { category: "tool-error", tool: PRIVATE_PATH, summary: "read failed" } as const;
+  const expected = "[tool-error/[REDACTED_PATH]] read failed";
+  assert.equal(formatHarnessProblemText(entry), expected);
+  assert.deepEqual(sanitizeTelemetryHarnessProblems([entry]), [expected]);
+  assert.equal(sanitizeHarnessProblemV1(entry)?.tool, "[REDACTED_PATH]");
+  assert.deepEqual(sanitizeTelemetryHarnessProblems(sanitizeHarnessProblems([entry])), [expected]);
+});
+
+test("a path in tool that an invisible character splits is redacted", () => {
+  const entry = {
+    category: "tool-error",
+    tool: PRIVATE_PATH.replace("home", "ho\u200Bme"),
+    summary: "read failed",
+  } as const;
+  const expected = "[tool-error/[REDACTED_PATH]] read failed";
+  assert.deepEqual(sanitizeTelemetryHarnessProblems([entry]), [expected]);
+  assert.equal(sanitizeHarnessProblemV1(entry)?.tool, "[REDACTED_PATH]");
+});
+
+test("a tool path is redacted before the tool is cut to its length limit", () => {
+  const tool = `${"t".repeat(70)} ${PRIVATE_PATH}`;
+  const cut = sanitizeHarnessProblemV1({ category: "tool-error", tool, summary: "x" })?.tool ?? "";
+  assert.ok(cut.length <= 80);
+  assert.doesNotMatch(cut, /home|runner/u);
+});
+
+test("an ordinary tool name keeps the category/tool format", () => {
+  const entry = { category: "tool-error", tool: "Read", summary: "missing file" } as const;
+  assert.equal(formatHarnessProblemText(entry), "[tool-error/Read] missing file");
+});
+
+test("an entry with a missing or unknown category is formatted as other", () => {
+  for (const [entry, expected] of [
+    [{ summary: "x" }, "[other] x"],
+    [{ summary: "x", tool: "Read" }, "[other/Read] x"],
+    [{ summary: "x", category: "made-up", silentFailure: true }, "[other:silent] x"],
+  ] as const) {
+    assert.ok(isHarnessProblemInput(entry));
+    assert.equal(formatHarnessProblemText(entry), expected);
+    assert.equal(sanitizeHarnessProblemV1(entry)?.category, "other");
+  }
+});
+
+test("deduplication compares summaries and keeps the entry with the most detail", () => {
+  const entry = { category: "tool-error", tool: "Read", summary: "File  missing" } as const;
+  const formatted = "[tool-error/Read] file missing";
+  const redacted = "[tool-error/[REDACTED_PATH]:silent] file missing";
+  assert.deepEqual(deduplicateHarnessProblems(["file missing", entry, formatted]), [entry]);
+  assert.deepEqual(deduplicateHarnessProblems([entry, "file missing"]), [entry]);
+  assert.deepEqual(deduplicateHarnessProblems(["a", "file missing", redacted]), ["a", redacted]);
+});
+
+test("deduplication keeps a bracket that is not a problem category", () => {
+  const entries = ["[error] file missing", "file missing", "[REDACTED_PATH] file missing"];
+  assert.deepEqual(deduplicateHarnessProblems(entries), entries);
+});

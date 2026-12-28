@@ -44,6 +44,24 @@ const bundledFile = (relativePath) =>
     relativePath,
   );
 
+function readConfiguredMaxTurns(configPath, lane) {
+  const jsonText = fs.readFileSync(configPath, "utf8");
+  try {
+    return loadConfig({ jsonText }).execution.stages[lane]?.maxTurns;
+  } catch {
+    return readMaxTurnsWithoutSchema(jsonText, lane);
+  }
+}
+
+function readMaxTurnsWithoutSchema(jsonText, lane) {
+  try {
+    const config = JSON.parse(jsonText);
+    return config?.execution?.stages?.[lane]?.maxTurns ?? config?.stages?.[lane]?.maxTurns;
+  } catch {
+    return undefined;
+  }
+}
+
 function readRepoAutomationMaxTurns(lane, repo, repoDir) {
   const candidates = [
     ...(repoDir ? [path.join(repoDir, "automation.json")] : []),
@@ -51,9 +69,8 @@ function readRepoAutomationMaxTurns(lane, repo, repoDir) {
   ];
   for (const configPath of candidates) {
     if (!fs.existsSync(configPath)) continue;
-    const config = loadConfig({ jsonText: fs.readFileSync(configPath, "utf8") });
-    const stageMax = config.execution.stages[lane]?.maxTurns;
-    if (typeof stageMax === "number" && stageMax >= 1) {
+    const stageMax = readConfiguredMaxTurns(configPath, lane);
+    if (Number.isSafeInteger(stageMax) && stageMax >= 1) {
       return stageMax;
     }
   }
