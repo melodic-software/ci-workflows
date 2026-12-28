@@ -328,6 +328,7 @@ expected_defaults='draft=allow
 exempt-authors=dependabot[bot],melodic-standards-sync[bot]
 enforce-hold-label=true
 allow-forks=false
+on-unreadable=fail
 contract-options-json={}'
 assert_eq "a repository without prContract gets every shared default" "$expected_defaults" "$(grep -v '^api-calls ' <<<"$out")"
 
