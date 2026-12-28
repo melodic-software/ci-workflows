@@ -208,7 +208,6 @@ function resolveReviewArtifact(params: {
   return pass.artifact || !nonPass.artifact ? pass : nonPass;
 }
 
-/** Whether only the Resolve PR Context check run, and not any check run, proves the run. */
 export function needsResolveContextCheck(params: {
   readonly run: PriorWorkflowRunRecord;
   readonly prNumber: number;

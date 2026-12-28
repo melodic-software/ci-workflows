@@ -526,6 +526,31 @@ function verifyPassingCommentIfConfigured({
   return commentEval.provenance;
 }
 
+function assertExemptRunNotHeld({ gh, options, run, prNumber, headSha, verdictCheck, runUrl }) {
+  const artifacts = listRunArtifacts(gh, options, run.id);
+  if (
+    artifacts.some(
+      (a) => !a.expired && String(a.name ?? "").startsWith("automation-review-nonpass-state-"),
+    )
+  ) {
+    throw new Error(`review run (${runUrl}) ended in non-pass state`);
+  }
+  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
+    return;
+  }
+  const commentEval = readVerdictComment({
+    gh,
+    options,
+    prNumber,
+    headSha,
+    verdictCheck,
+    exempt: true,
+  });
+  if (commentEval.status !== "missing" && commentEval.status !== "valid") {
+    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
+  }
+}
+
 function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha, exemption }) {
   if (verdictCheck.status !== "completed" || verdictCheck.conclusion !== "success") {
     return null;
@@ -549,6 +574,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     exempt: exemption.exempt,
   });
   if (tel.status === "missing" && exemption.exempt) {
+    assertExemptRunNotHeld({ gh, options, run, prNumber, headSha, verdictCheck, runUrl });
     return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {

@@ -265,7 +265,6 @@ export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reaso
   );
 }
 
-/** Add the label that keeps a held pull request out of the merge queue. Throws when it cannot. */
 export async function applyReviewHold({ headSha, livePr, ...target }) {
   const { github, repo, core, prNum } = target;
   const hold = { sha: headSha, labelEventId: "" };

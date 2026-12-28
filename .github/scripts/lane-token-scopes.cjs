@@ -54,6 +54,32 @@ function definingFile(file, exported) {
   return file;
 }
 
+const RELATIVE_IMPORT = /(?:from|require\()\s*["'](\.[^"']+)["']/gu;
+
+function resolveRelativeSource(fromFile, specifier) {
+  const base = path.resolve(path.dirname(fromFile), specifier);
+  for (const candidate of [base, `${base}.mjs`, `${base}.cjs`, `${base}.js`, `${base}.ts`]) {
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function collectModuleTreeSource(entryFile, visited = new Set()) {
+  const resolved = path.resolve(entryFile);
+  if (visited.has(resolved) || !SOURCE_FILE.test(resolved) || TEST_FILE.test(resolved)) {
+    return "";
+  }
+  visited.add(resolved);
+  const source = fs.readFileSync(resolved, "utf8");
+  const imported = [...source.matchAll(RELATIVE_IMPORT)]
+    .map(([, specifier]) => resolveRelativeSource(resolved, specifier))
+    .filter(Boolean)
+    .map((child) => collectModuleTreeSource(child, visited));
+  return [source, ...imported].join("\n");
+}
+
 function operationSource(operation) {
   const directory = path.join(ACTIONS_DIR, SCRIPT_ACTION);
   const dispatch = fs.readFileSync(path.join(directory, "dispatch.mjs"), "utf8");
@@ -65,7 +91,7 @@ function operationSource(operation) {
   const [, module] =
     new RegExp(`const ${loader} = \\(\\) => import\\("([^"]+)"\\)`, "u").exec(dispatch) ?? [];
   if (!module) throw new Error(`dispatch.mjs has no module for the operation '${operation}'`);
-  return fs.readFileSync(definingFile(path.resolve(directory, module), exported), "utf8");
+  return collectModuleTreeSource(definingFile(path.resolve(directory, module), exported));
 }
 
 const localAction = (step) => LOCAL_ACTION.exec(step.uses ?? "")?.[1];

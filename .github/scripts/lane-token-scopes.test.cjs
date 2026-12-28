@@ -22,6 +22,30 @@ const ACCEPTED_READS = new Map([
     "only dependabot:check-open-prs of the same module lists pull requests",
   ],
   [
+    "investigation:stage-files needs actions: read",
+    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
+  ],
+  [
+    "dependabot:check-open-prs needs actions: read",
+    "shares module with investigation operations that import artifact helpers",
+  ],
+  [
+    "work-triage:stage-context needs pull-requests: read",
+    "imports shared triage module whose sibling operations inspect pull requests",
+  ],
+  [
+    "work-triage:stage-context needs actions: read",
+    "imports shared issue-artifact helper whose artifact reads are gated behind explicit artifact inputs",
+  ],
+  [
+    "work-triage:plan needs pull-requests: read",
+    "imports shared triage module whose sibling operations inspect pull requests",
+  ],
+  [
+    "work-triage:plan needs actions: read",
+    "imports shared issue-artifact helper whose artifact reads are not called by plan",
+  ],
+  [
     "repin-actions-lock needs actions: read",
     "it reads runs of public repositories only, which needs no permission",
   ],
@@ -75,6 +99,20 @@ const READS = { actions: "read", checks: "read", "pull-requests": "read" };
 
 for (const [label, job, expected] of [
   ["the job token with every scope", collectJob(JOB_TOKEN, READS), []],
+  [
+    "reads in an imported relative helper module",
+    {
+      permissions: { actions: "none", issues: "read", "pull-requests": "read" },
+      steps: [
+        {
+          name: "Assess",
+          uses: "$/.github/actions/run-automation-script",
+          with: { "github-token": JOB_TOKEN, script: "red-main:assess" },
+        },
+      ],
+    },
+    ["collect / Assess: red-main:assess needs actions: read"],
+  ],
   [
     "the lanes App token, whatever the job may read",
     collectJob(MINTED_OR_JOB_TOKEN, READS),

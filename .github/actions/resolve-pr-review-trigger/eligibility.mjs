@@ -16,7 +16,6 @@ const PAGE_SIZE = 100;
 
 const stop = (reason) => ({ proceed: false, reason });
 
-/** Stop a review that could only publish to a closed or merged pull request. */
 export function stopIfNotOpen(pr) {
   return pr.state === "open" ? null : stop("pull-request-not-open");
 }

@@ -20,7 +20,14 @@ describe("require-review-verdict when a review run finished green with outcome=h
   const BOT_OPTIONS = { "verdict-bot-login": "review-bot[bot]", "verdict-bot-id": 42 };
   const PASS_TELEMETRY = {};
 
-  function makeHeldGh({ event = "pull_request", comment = holdMeta(SHA_A), telemetry }) {
+  function makeHeldGh({
+    event = "pull_request",
+    comment = holdMeta(SHA_A),
+    telemetry,
+    includeTelemetryArtifact = true,
+    includeNonPassArtifact = true,
+    authorLogin = "alice",
+  }) {
     const actor = { type: "User", id: 666 };
     const isDispatched = event === "workflow_dispatch";
     const run = makeReviewRun(100, {
@@ -32,17 +39,21 @@ describe("require-review-verdict when a review run finished green with outcome=h
       makeVerdictCheck(301, { name: "Verify Trigger / Verify Trigger" }),
     ];
     const artifacts = [
-      makeVerdictArtifact(100, 9),
+      ...(includeTelemetryArtifact ? [makeVerdictArtifact(100, 9)] : []),
       { ...makeVerdictArtifact(100, 9), id: 401, name: "automation-pr-context-9-1" },
-      {
-        ...makeVerdictArtifact(100, 9),
-        id: 402,
-        name: "automation-review-nonpass-state-9-100-1",
-      },
+      ...(includeNonPassArtifact
+        ? [
+            {
+              ...makeVerdictArtifact(100, 9),
+              id: 402,
+              name: "automation-review-nonpass-state-9-100-1",
+            },
+          ]
+        : []),
     ];
     const pullRequest = {
       head: { sha: SHA_A, repo: { full_name: "acme/app" } },
-      user: { login: "alice" },
+      user: { login: authorLogin },
     };
     const routes = [
       ["event=workflow_dispatch", { workflow_runs: isDispatched ? [run] : [] }],
@@ -131,6 +142,23 @@ describe("require-review-verdict when a review run finished green with outcome=h
       "a hand-started run without a configured verdict bot",
       { event: "workflow_dispatch", telemetry: HOLD_TELEMETRY },
       /verdict comment status: missing/u,
+    ],
+    [
+      "an exempt run with missing telemetry when non-pass artifact exists",
+      {
+        includeTelemetryArtifact: false,
+        options: { exempt: true, "exempt-label": "test-exempt" },
+      },
+      /ended in non-pass state/u,
+    ],
+    [
+      "an exempt run with missing telemetry and hold verdict comment",
+      {
+        includeTelemetryArtifact: false,
+        includeNonPassArtifact: false,
+        options: { ...BOT_OPTIONS, exempt: true, "exempt-label": "test-exempt" },
+      },
+      /verdict comment invalid: not_pass/u,
     ],
   ]) {
     test(`refuses ${label}`, () => {
