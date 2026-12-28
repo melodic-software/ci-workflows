@@ -5,7 +5,7 @@ import { parseJqCompileFindings } from "#automation-core/checks";
 
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { JQ_PATTERN } from "./git-snapshots.mjs";
+import { JQ_PATTERN, repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { requireOnPath } from "./pinned-tool.mjs";
 
@@ -49,11 +49,11 @@ function listLoadedModules(rootDir, file) {
   );
 }
 
-function withProgramsThatLoad(changedAll, { rootDir, repoFiles }) {
+function withProgramsThatLoad({ rootDir, snapshot: { changedAll, renames, repoFiles } }) {
   const programs = repoFiles
     .filter((file) => JQ_PATTERN.test(file) && fs.existsSync(path.join(rootDir, file)))
     .map((file) => ({ file, modules: listLoadedModules(rootDir, file) }));
-  const affected = new Set(changedAll);
+  const affected = new Set([...changedAll, ...renames.keys()]);
   for (const changedFile of affected) {
     for (const { file, modules } of programs) {
       if (modules.includes(changedFile)) affected.add(file);
@@ -62,11 +62,22 @@ function withProgramsThatLoad(changedAll, { rootDir, repoFiles }) {
   return [...affected];
 }
 
+function compileWithBaseModules(rootDir, files, { env, base: { ref, pathOf } }) {
+  const prefix = repoPrefix(rootDir) ?? "";
+  return withBaseTree(rootDir, ref, (baseDir) =>
+    files.flatMap((file) =>
+      compileJqFile(baseDir, pathOf(file).slice(prefix.length), env).map((finding) => ({
+        ...finding,
+        file,
+      })),
+    ),
+  );
+}
+
 export function checkJq(ctx) {
   const { rootDir, env, mode, maxFindings } = ctx;
-  const { changedAll, repoFiles } = ctx.snapshot;
-  const snapshot = changedAll
-    ? { ...ctx.snapshot, changedAll: withProgramsThatLoad(changedAll, { rootDir, repoFiles }) }
+  const snapshot = ctx.snapshot.changedAll
+    ? { ...ctx.snapshot, changedAll: withProgramsThatLoad(ctx) }
     : ctx.snapshot;
   return runFileScopedRatchet({
     tool: "jq",
@@ -77,9 +88,10 @@ export function checkJq(ctx) {
     filePattern: JQ_PATTERN,
     heldToBase: everyFinding,
     emptyMessage: "No jq files found",
-    scanDir: (cwd, targets) => {
+    scanDir: (cwd, targets, base) => {
       if (targets.length === 0) return [];
       requireOnPath(JQ, env, HOW_TO_INSTALL_JQ);
+      if (base) return compileWithBaseModules(cwd, targets, { env, base });
       return targets.flatMap((file) => compileJqFile(cwd, file, env));
     },
   });

@@ -211,6 +211,27 @@ for (const mode of ["auto", "enforcing"]) {
   });
 }
 
+const MODULE_REMOVALS = [
+  ["is deleted", { remove: ["helpers.jq"] }],
+  ["is renamed", { rename: [["helpers.jq", "moved.jq"]] }],
+];
+
+for (const mode of ["auto", "enforcing"]) {
+  for (const [how, removal] of MODULE_REMOVALS) {
+    test(`${mode} fails an unchanged jq program whose module ${how}`, (t) => {
+      const { check } = change(t, {
+        base: {
+          "helpers.jq": "def helper: 1;\n",
+          "program.jq": `${loadModule("helpers", "./")} helper\n`,
+        },
+        ...removal,
+      });
+      const { blockingFindings } = check({ tool: "jq", mode });
+      assert.deepEqual(locate(blockingFindings), [["program.jq", "undefined-name"]]);
+    });
+  }
+}
+
 test("a jq fragment that already lacks its helpers fails once its own syntax breaks", (t) => {
   const { check } = change(t, {
     base: { "fragment.jq": "helper\n" },

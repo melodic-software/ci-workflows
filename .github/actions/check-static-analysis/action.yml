@@ -7,6 +7,8 @@ description: >-
   shrinking-ratchet enforcement via `@melodic-software/automation-core`. `ty`
   resolves third-party imports from the wheels of a hash-pinned
   `requirements.txt` beside the scanned file, which are unpacked but never run.
+  The settings files of `knip` and `gdscript` can run code of the pull request,
+  so call this action only in a job that holds no secret and no write token.
 
 inputs:
   tool:
