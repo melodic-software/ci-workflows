@@ -283,6 +283,9 @@ test("a line that moves to a similar group, copy, or matrix entry stays held", a
   const softGroup = steps(
     `      - ${soft}\n        ${groupName}\n        parallel:\n          - run: ${testCommand}\n`,
   );
+  const memberSoft = `\n            ${soft}`;
+  const conditionalGroup = (member) =>
+    group(`${testCommand}${member}`, "if: github.event_name == 'push'");
   const matrix = (body) =>
     `on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        include:\n${body}`;
   const cases = {
@@ -299,6 +302,11 @@ test("a line that moves to a similar group, copy, or matrix entry stays held", a
     "a parallel group with a new condition": [
       softGroup,
       steps(group(testCommand, groupName, "if: github.event_name == 'push'", soft)),
+      SOFT_FAIL,
+    ],
+    "the same step in a parallel group with another condition": [
+      steps(`${conditionalGroup(memberSoft)}${group(testCommand)}`),
+      steps(`${conditionalGroup("")}${group(`${testCommand}${memberSoft}`)}`),
       SOFT_FAIL,
     ],
     "a second copy of the same step": [

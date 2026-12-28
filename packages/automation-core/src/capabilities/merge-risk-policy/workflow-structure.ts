@@ -5,6 +5,7 @@ type YamlMapping = Readonly<Record<string, unknown>>;
 interface FlatStep {
   readonly entry: YamlMapping;
   readonly step: YamlMapping;
+  readonly group: YamlMapping;
 }
 
 interface KeyedStep {
@@ -31,12 +32,13 @@ export function asList(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function flattenSteps(steps: unknown): readonly FlatStep[] {
+function flattenSteps(steps: unknown, group: YamlMapping = {}): readonly FlatStep[] {
   return asList(steps).flatMap((item) => {
     const entry = asMapping(item);
     const { [PARALLEL_KEY]: grouped, ...step } = entry;
-    const own = grouped === undefined || Object.keys(step).length > 0 ? [{ entry, step }] : [];
-    return [...own, ...flattenSteps(grouped)];
+    const own =
+      grouped === undefined || Object.keys(step).length > 0 ? [{ entry, step, group }] : [];
+    return [...own, ...flattenSteps(grouped, step)];
   });
 }
 
@@ -52,10 +54,10 @@ function identifyStep(entry: YamlMapping): string {
 function keySteps(steps: unknown): readonly KeyedStep[] {
   const flattened = flattenSteps(steps);
   const identities = flattened.map(({ entry }) => identifyStep(entry));
-  return flattened.map(({ entry, step }, index) => {
+  return flattened.map(({ entry, step, group }, index) => {
     const identity = identities[index] ?? "";
     const isUnique = identities.indexOf(identity) === identities.lastIndexOf(identity);
-    return { key: isUnique ? identity : JSON.stringify(entry), step };
+    return { key: isUnique ? identity : JSON.stringify([group, entry]), step };
   });
 }
 
