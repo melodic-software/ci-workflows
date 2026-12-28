@@ -7,4 +7,11 @@ function httpStatus(error) {
   return isRequestError && typeof error.status === "number" ? error.status : undefined;
 }
 
-module.exports = { httpStatus };
+/** @param {unknown} error */
+function errorMessage(error) {
+  return typeof error === "object" && error !== null && "message" in error
+    ? String(error.message)
+    : "unknown error";
+}
+
+module.exports = { errorMessage, httpStatus };

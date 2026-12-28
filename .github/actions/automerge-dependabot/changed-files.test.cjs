@@ -4,7 +4,10 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
 const { DEPENDENCY_FILES, fileRefusal } = require("./changed-files.cjs");
-const { PACKAGE_ECOSYSTEMS, normalizePolicyEcosystem } = require("./gate.cjs");
+const {
+  PACKAGE_ECOSYSTEMS,
+  normalizePolicyEcosystem,
+} = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 
 const refusal = (ecosystem, ...names) =>
   fileRefusal(

@@ -9,6 +9,7 @@ const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 const { fileRefusal } = require("./changed-files.cjs");
+const { GATE_STATES, MERGE_OUTCOMES } = require("./constants.cjs");
 const {
   listPrComments,
   readBasePolicy,
@@ -27,7 +28,7 @@ const {
   skipReason,
 } = require("./queue.cjs");
 
-/** @import { ActionCore, FleetEnvironment, GitHubClient, JobClients, JudgeContext, ListedPath, Log, MergeOutcome, MergePlan, MergePolicy, PlannedPull, PullComment, PullFacts, PullRequest, RepositoryRef, RepositoryTarget, StepOptions, Verdict } from "./types.ts" */
+/** @import { ActionCore, Failure, FleetEnvironment, GitHubClient, JobClients, JudgeContext, ListedPath, Log, MergeOutcome, MergePlan, MergePolicy, PlannedPull, PullComment, PullFacts, PullRequest, RepositoryRef, RepositoryTarget, StepOptions, Verdict } from "./types.ts" */
 /** @typedef {{ planned: PlannedPull, writer: GitHubClient }} PlannedWrite */
 
 const REPOSITORY = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/u;
@@ -64,7 +65,7 @@ async function read(operation, fn) {
 const listOpenPulls = (github, repo) =>
   github.paginate(github.rest.pulls.list, {
     ...repo,
-    state: "open",
+    state: GATE_STATES.OPEN,
     per_page: 100,
   });
 
@@ -144,7 +145,7 @@ async function readPolicy({ github, repo, branch, readStandards, env }) {
     env,
     readStandards,
   });
-  if (policy.failure) return { strategy, failure: policy.failure };
+  if ("failure" in policy) return { strategy, failure: policy.failure };
   return {
     strategy,
     actorsFile: policy.actorsFile,
@@ -169,7 +170,7 @@ function readTrustedIds(actorsFile) {
 
 /** @param {{ pulls: PullRequest[], policy: MergePolicy, sessions: boolean }} options */
 function selectCandidates({ pulls, policy, sessions }) {
-  if (!sessions || policy.failure) return pulls.filter(isDependabot);
+  if (!sessions || "failure" in policy) return pulls.filter(isDependabot);
   const trusted = readTrustedIds(policy.actorsFile);
   return pulls.filter((pull) => {
     if (isDependabot(pull)) return true;
@@ -189,7 +190,7 @@ function armedByOther(pr, appSlug) {
 const armedByBot = (pr, appSlug) =>
   isDependabot(pr) && Boolean(pr.auto_merge) && !armedByOther(pr, appSlug);
 
-/** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<string>} */
+/** @param {JudgeContext & { pr: PullRequest, policy: Exclude<MergePolicy, Failure> }} target @returns {Promise<string>} */
 function gateReason({ pr, policy, prove, github, repo }) {
   const proveReview = prove(pr, policy.actorsFile);
   return isDependabot(pr)
@@ -243,13 +244,13 @@ async function judgePaths({ github, repo, branch, rules, pr, facts }) {
 /** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<Verdict>} */
 async function judgePull({ pr, ...target }) {
   const { github, repo, branch, policy, appSlug, sleep } = target;
-  if (policy.failure) return { reason: policy.failure, refused: true };
+  if ("failure" in policy) return { reason: policy.failure, refused: true };
   const facts = await readPullFacts({ github, repo, pr, sleep });
   const hold = holdReason(facts, { branch, pr }) || armedByOther(pr, appSlug);
   if (hold && !armedByBot(pr, appSlug)) return { reason: hold };
   const held = labelReason(facts);
   if (held) return { reason: held, refused: true };
-  const refusal = await gateReason({ pr, ...target });
+  const refusal = await gateReason({ pr, ...target, policy });
   if (refusal) return { reason: refusal, refused: true };
   const verdict = await judgePaths({ ...target, pr, facts });
   return hold && !verdict.refused ? { reason: hold } : verdict;
@@ -358,7 +359,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
     readStandards,
     createProver,
   });
-  if (policy.failure) {
+  if ("failure" in policy) {
     core.warning(
       `${repository}: no pull request can merge: ${isPublic ? policy.failure : "its rules or its Dependabot policy do not allow it"}.`,
     );
@@ -440,7 +441,7 @@ async function mergePlanned({ planned, writer, ...target }) {
     : verdict.reason;
   if (reason) {
     log.notice(`#${pr.number} left alone after all: ${reason}.`);
-    return "skipped";
+    return MERGE_OUTCOMES.SKIPPED;
   }
   return mergePull({
     ops: createQueueOps(writer),
