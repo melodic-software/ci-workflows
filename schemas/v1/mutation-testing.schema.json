@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/mutation-testing.schema.json",
   "title": "Mutation Testing Configuration v1",
-  "description": "Reusable mutation-testing configuration definitions referenced from automation.schema.json.",
+  "description": "Mutation-testing configuration referenced from automation.schema.json. Diff-scoped surviving mutant counts are advisory diagnostics only and never enforced via numeric kill-rate thresholds.",
   "type": "object",
   "additionalProperties": false,
   "properties": {

@@ -63,11 +63,8 @@ export interface BaseSettings {
 
 export type SettingsFromLayer = (layer: Readonly<Record<string, unknown>>) => Settings;
 
-export const POLICY_DOC =
-  "https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md";
-export const SETTINGS_GUIDE = `${POLICY_DOC}#a-change-cannot-loosen-its-own-checks`;
-export const BROKEN_CHECK_GUIDE = `${POLICY_DOC}#when-a-check-itself-is-broken`;
-const REPAIR_ADVICE = `Fix: correct that file, in this change or another. If a check that this turns on, or whose exclusions it drops, then fails on code the repair does not touch, an organization owner merges the repair: ${BROKEN_CHECK_GUIDE}. Not a fix: deleting the file.`;
+const REPAIR_ADVICE =
+  "Fix: correct that file, in this change or another. If a check that this turns on, or whose exclusions it drops, then fails on code the repair does not touch, an organization owner merges the repair past ci-status and files a break-glass issue within 24 hours. Not a fix: deleting the file.";
 
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

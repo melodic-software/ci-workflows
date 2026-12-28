@@ -17,8 +17,8 @@ import {
 } from "#shared/code-hosting/verified-commit.ts";
 import { CAPABILITY_METADATA, isCapabilityId } from "#shared/kernel/index.ts";
 
-import { buildCapabilityMap } from "../scripts/generate-capability-map.ts";
 import { validatePrompts } from "../scripts/validate-prompts.ts";
+import { readCapabilityManifests } from "./capability-manifests.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const DRAFT_07_SCHEMA = "http://json-schema.org/draft-07/schema#";
@@ -84,10 +84,10 @@ test("repository capability prompts and outputSchemas pass validation", () => {
   assert.deepEqual(result.errors, []);
 });
 
-const map = buildCapabilityMap({ repoRoot: REPO_ROOT });
+const manifests = readCapabilityManifests(REPO_ROOT);
 
 test("mutation testing treats repository content as data in both modes", () => {
-  const entry = map.entries.find(({ stage }) => stage === "mutation-testing");
+  const entry = manifests.find(({ stage }) => stage === "mutation-testing");
   assert.ok(entry);
   const prompt = readFileSync(path.join(REPO_ROOT, entry.promptPath), "utf8");
   assert.match(
@@ -97,7 +97,7 @@ test("mutation testing treats repository content as data in both modes", () => {
   assert.match(prompt, /Leave the unused array/u);
 });
 
-for (const { stage, allowedEffects, promptPath } of map.entries) {
+for (const { stage, allowedEffects, promptPath } of manifests) {
   if (!allowedEffects.includes("branch-push")) continue;
   test(`${stage} warns about whole-patch rejection before editing`, async () => {
     await withTempRoot("publisher-prompt-", async (dir, outputDir) => {
@@ -157,20 +157,14 @@ test("validatePrompts allows schema references alongside a single JSON output di
   assert.equal(result.ok, true, result.errors.join("\n"));
 });
 
-test("docs/automation-capability-map.md stays in sync with manifests and kernel metadata including ad-hoc-agent parity", () => {
-  const committed = readFileSync(
-    path.join(REPO_ROOT, "docs", "automation-capability-map.md"),
-    "utf8",
-  );
-  assert.equal(committed, map.markdown);
-
-  const adHoc = map.entries.find((entry) => entry.capability === "ad-hoc");
-  assert.ok(adHoc, "expected ad-hoc entry in capability map");
-  assert.equal(adHoc.workflowKey, "ad-hoc-agent");
+test("capability manifests stay in sync with kernel metadata including ad-hoc-agent parity", () => {
+  const adHoc = manifests.find((entry) => entry.capability === "ad-hoc");
+  assert.ok(adHoc, "expected an ad-hoc manifest");
+  assert.equal(CAPABILITY_METADATA["ad-hoc"].workflowFile, "ad-hoc-agent.yml");
   assert.deepEqual(adHoc.allowedEffects, CAPABILITY_METADATA["ad-hoc"].allowedEffects);
   assert.ok(adHoc.allowedEffects.includes("label"));
 
-  for (const entry of map.entries) {
+  for (const entry of manifests) {
     assert.ok(isCapabilityId(entry.capability), `unknown capability ${entry.capability}`);
     const kernelEffects = new Set(CAPABILITY_METADATA[entry.capability].allowedEffects);
     for (const effect of entry.allowedEffects) {

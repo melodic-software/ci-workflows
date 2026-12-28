@@ -2,7 +2,6 @@ import process from "node:process";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import type { RemovedConfig } from "./check-detection.ts";
-import { BROKEN_CHECK_GUIDE, POLICY_DOC, SETTINGS_GUIDE } from "./settings-resolution.ts";
 import { describeUnexplainedSwitches } from "./unexplained-switches.ts";
 
 export interface ResolvedRunChecks {
@@ -52,7 +51,7 @@ export function reportBaseSettings(resolved: ResolvedRunChecks): void {
   if (resolved.keptFromBase.length === 0) return;
   annotate(
     "notice",
-    `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. If you mean to change a setting, merge that edit on its own first, with any old exclusion kept beside the new one: ${SETTINGS_GUIDE}. Not a fix: setting the same options in the caller workflow. If a check itself is broken: ${BROKEN_CHECK_GUIDE}`,
+    `this change loosens or replaces check settings from ${resolved.baseSource}. Until it merges, these apply: ${resolved.keptFromBase.join("; ")}. Fix: correct what those checks report. If you mean to change a setting, merge that edit on its own first, keeping any old exclusion beside the new one (for a moved file, add the new exclusion first, then move the file, then remove the old one). Not a fix: setting the same options in the caller workflow. If a check itself is broken, follow https://github.com/melodic-software/ci-workflows#when-a-check-is-broken.`,
   );
 }
 
@@ -68,7 +67,7 @@ export function reportRemovedConfigs(removedConfigs: readonly RemovedConfig[]): 
     }
     annotate(
       "error",
-      `${removal}, so ${check} would stop checking code that is still here, such as ${input}. Fix: restore ${file}, or update this branch if the base branch gained ${file} later. If the check must end, first merge a change that keeps ${file} and sets checks.runChecks.${setting} in automation.json to {"enabled": false, "reason": "<category>: <why>: <link to the evidence>"}, with a category from ${POLICY_DOC}; then remove ${file}. Not a fix: keeping ${file} under another name, or switching ${check} off in this change.`,
+      `${removal}, so ${check} would stop checking code that is still here, such as ${input}. Fix: restore ${file}, or update this branch if the base branch gained ${file} later. If the check must end, first merge a change that keeps ${file} and sets checks.runChecks.${setting} in automation.json to {"enabled": false, "reason": "<category>: <why>: <link to the evidence>"} (category: outside-limit, false-positive, or owner-keep; see schemas/v1/automation.schema.json); then remove ${file}. Not a fix: keeping ${file} under another name, or switching ${check} off in this change.`,
     );
     process.exitCode = 1;
   }

@@ -75,7 +75,7 @@ node evals/pr-review/live/run.mjs --lane code-review --reps 1 --mode oracle --ou
 
 ### Try review sections of a repository
 
-A repository can change the prompts in its own `docs/review/<stage>.md` ("Review prompt sections" in the [automation policy](../../docs/automation-policy.md)). To measure such a file before it is merged there, put it on a branch of this repository as `live/overrides/<repo>/<stage>.md` and start the workflow with `--ref`.
+A repository can change the prompts in its own `docs/review/<stage>.md` (format in [prompt-sections.ts](../../packages/automation-core/src/shared/presentation/prompt-sections.ts)). To measure such a file before it is merged there, put it on a branch of this repository as `live/overrides/<repo>/<stage>.md` and start the workflow with `--ref`.
 
 - In every case of that repository the file replaces the repository's own one, as if it were on the default branch. The prompt is built by the production code. Cases of other repositories do not change.
 - The reviewer's checkout does not hold the file. It gets only the finished prompt.

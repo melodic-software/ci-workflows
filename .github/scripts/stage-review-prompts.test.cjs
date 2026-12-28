@@ -126,7 +126,7 @@ for (const [name, content, problem] of [
       ({ message }) => {
         assert.match(message, problem);
         assert.match(message, /code-review prompt .* docs\/review\/code-review\.md: .* Fix: /u);
-        assert.match(message, /When a check itself is broken/u);
+        assert.match(message, /merge the repair past ci-status/u);
         return true;
       },
     );

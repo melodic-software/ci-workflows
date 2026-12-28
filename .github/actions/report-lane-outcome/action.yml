@@ -27,7 +27,7 @@ description: >-
   With `lane-id` and a credential it maps to a kind, every annotation, a
   success notice included, carries the lane-outcome record after its
   first sentence: the marker `lane-outcome ` and one JSON object
-  (docs/lane-outcome.md) holding the class, credential, fallback reason,
+  (schemas/lane-outcome.v1.schema.json) holding the class, credential, fallback reason,
   turns, turn cap, models, resets and API error facts, each checked
   against a closed pattern. Without a record it writes the sentence
   alone, and adds a warning naming what is missing only when lane-id is
@@ -67,7 +67,7 @@ inputs:
   lane-id:
     description: >-
       The lane's stable machine id for the lane-outcome record, e.g.
-      intake-triage; its rule is `lane` in docs/lane-outcome.md.
+      intake-triage; its rule is `lane` in schemas/lane-outcome.v1.schema.json.
     required: false
     default: ""
   credential:
@@ -104,7 +104,7 @@ outputs:
     value: ${{ steps.outcome.outputs.review_ran }}
   failure-class:
     description: >-
-      One class from docs/lane-outcome.md "Failure classes", or the
+      One `class` from schemas/lane-outcome.v1.schema.json, or the
       caller's known-failure-class as given (empty on a genuine success;
       skipped-validation when the action skipped itself; incomplete, or
       the completion-class given, when require-completion found no
@@ -124,7 +124,7 @@ outputs:
     description: >-
       The lane-outcome record this step wrote after the `lane-outcome `
       marker, as the same one JSON object without the marker
-      (docs/lane-outcome.md); empty when no record was written.
+      (schemas/lane-outcome.v1.schema.json); empty when no record was written.
     value: ${{ steps.outcome.outputs.record }}
   duration-ms:
     description: >-
