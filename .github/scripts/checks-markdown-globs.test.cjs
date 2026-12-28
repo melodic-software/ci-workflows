@@ -735,6 +735,7 @@ test("the workflow outcome is success when both split jobs pass or the single jo
         "run-checks": main,
         "run-repo-code-checks": repoCode,
         "run-checks-single": single,
+        "check-late-hold": skipped,
       }),
       expected,
       JSON.stringify([main, repoCode, single]),
