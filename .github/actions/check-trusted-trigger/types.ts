@@ -3,10 +3,27 @@ import type {
   PriorWorkflowRunRecord,
 } from "#automation-core/capabilities/pull-request-review";
 
-import type { PullRequest, ReviewRun, Sleep } from "../automerge-dependabot/types.ts";
+export interface User {
+  readonly id?: number;
+  readonly login?: string;
+  readonly type?: string;
+}
 
-export type { Sleep };
-export type Account = PullRequest["user"] | undefined;
+export interface ReviewRun {
+  readonly id: number;
+  readonly run_attempt?: number;
+  readonly path: string;
+  readonly event: string;
+  readonly display_title: string;
+  readonly head_branch: string | null;
+  readonly head_repository: { readonly full_name: string } | null;
+  readonly actor: User | null;
+  readonly conclusion: string | null;
+  readonly referenced_workflows?: readonly { readonly path: string }[] | null;
+}
+
+export type Sleep = (milliseconds: number) => Promise<unknown>;
+export type Account = User | null | undefined;
 export type ActorIds = ReadonlySet<number | undefined>;
 export type AccountIdentity = { id: number | undefined; association?: string | undefined };
 export interface TrustedList {
@@ -20,7 +37,7 @@ type Branch = { ref: string; sha: string };
 export interface TriggerPull {
   number: number;
   state: "open" | "closed";
-  user: PullRequest["user"];
+  user: User | null;
   head: Branch & { repo: Repository | null };
   base: Branch & { repo?: Partial<Repository> };
   draft?: boolean;
@@ -64,7 +81,7 @@ interface FieldOption {
 }
 type IssueField = FieldOption & { __typename?: string; options?: FieldOption[] };
 export type PullDetails = Partial<Pick<TriggerPull, "head" | "base" | "number" | "user" | "stack">>;
-export type GitHubResponse = PullDetails &
+type GitHubResponse = PullDetails &
   Partial<WorkflowRun & Jobs> &
   AutomationConfig & {
     ref?: string;
@@ -93,7 +110,7 @@ export interface IssueFilter {
   appFieldName: FieldName | null;
   appFieldConfig: string;
 }
-export interface RunRequest {
+interface RunRequest {
   github: GitHub;
   repository: string;
   runId: string;

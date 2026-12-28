@@ -19,10 +19,10 @@ export type ReadAll = <Item extends ChangedFile | PullComment | PullCommit>(
 ) => Promise<Item[]>;
 export type Reader = { request: Request; repository: string };
 export type RunReader = Reader & { workflowRun: WorkflowRun };
-export type Repository = Pick<Reader, "repository"> & { repositoryId: string };
+type Repository = Pick<Reader, "repository"> & { repositoryId: string };
 export type BotBranch = { senderLogin: string; authorLogin: string; headRef: string };
 export type Stop = { proceed: false; reason: string; accountId?: number | undefined };
-export type Proceed = {
+type Proceed = {
   proceed: true;
   reason: string;
   prNumber: string;
@@ -55,7 +55,7 @@ export interface Options extends Repository {
   runId: number;
   hasPassedReview: () => boolean;
 }
-export type ReviewRequest = Reader & Pick<Options, "payload" | "runId">;
+type ReviewRequest = Reader & Pick<Options, "payload" | "runId">;
 export type DependabotPull = TriggerPull & PullRequest;
 export type DependabotRequest = ReviewRequest &
   Pick<Options, "policyText" | "isDependabotReviewEnabled"> & {
