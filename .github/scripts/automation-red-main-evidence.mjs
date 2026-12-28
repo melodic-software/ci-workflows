@@ -117,35 +117,45 @@ async function exactRun({ github, repo }, runId, attempt) {
   }
 }
 
-export async function findTrigger(scope, { runId, attempt, headSha, automatic }) {
-  if (
-    (automatic && (!runId || !attempt || !scope.workflowId)) ||
-    (runId !== 0 && !positiveId(runId)) ||
-    (attempt !== 0 && (!runId || !positiveId(attempt))) ||
-    (scope.workflowId !== 0 && !positiveId(scope.workflowId))
-  ) {
-    return { refused: true };
+function matchesRequestedRun(run, { runId, attempt, headSha }) {
+  return (
+    (!headSha || run.head_sha === headSha) &&
+    (!runId || run.id === runId) &&
+    (!attempt || run.run_attempt === attempt)
+  );
+}
+
+function validTriggerIds({ workflowId }, { runId, attempt, headSha, automatic }) {
+  const ids = [runId, attempt, workflowId];
+  if (automatic) return Boolean(headSha) && ids.every(positiveId);
+  if (!runId && (!headSha || attempt)) return false;
+  return ids.every((id) => id === 0 || positiveId(id));
+}
+
+export async function findTrigger(scope, inputs) {
+  const { runId, attempt, headSha } = inputs;
+  if (headSha !== undefined && !SHA_PATTERN.test(headSha)) {
+    return { refused: "head-sha is missing or invalid" };
+  }
+  if (!validTriggerIds(scope, inputs)) {
+    return { refused: "unknown: invalid triggering run or attempt" };
   }
   let targetRun = runId ? await exactRun(scope, runId, attempt) : null;
   if (!targetRun) {
+    if (!headSha) return { refused: "unknown: requested run unavailable" };
     const matches = await gateRuns(scope, { head_sha: headSha });
-    targetRun = matches?.find(
-      (run) =>
-        run.head_sha === headSha &&
-        (!runId || run.id === runId) &&
-        (!attempt || run.run_attempt === attempt),
-    );
+    targetRun = matches?.find((run) => matchesRequestedRun(run, inputs));
   }
   if (!targetRun) return { targetRun: null };
   if (
     !matchesGate(targetRun, scope) ||
-    targetRun.head_sha !== headSha ||
-    (runId && targetRun.id !== runId) ||
-    (attempt && targetRun.run_attempt !== attempt) ||
+    typeof targetRun.head_sha !== "string" ||
+    !SHA_PATTERN.test(targetRun.head_sha) ||
+    !matchesRequestedRun(targetRun, inputs) ||
     !positiveId(targetRun.run_attempt) ||
     !positiveId(targetRun.workflow_id)
   ) {
-    return { refused: true };
+    return { refused: "unknown: triggering run identity mismatch" };
   }
   return { targetRun };
 }

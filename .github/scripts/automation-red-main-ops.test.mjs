@@ -137,6 +137,7 @@ function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
 
 async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, override, env }) {
   const outputs = {};
+  const warnings = [];
   const { github, created, pullPages, calls } = fakeGithub(runs, { openIssues, pulls });
   override?.(github.rest.actions);
   await assessRedMainRecovery({
@@ -144,6 +145,7 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, 
     context: { repo: REPO },
     core: {
       notice() {},
+      warning: (message) => warnings.push(message),
       setOutput: (name, value) => {
         outputs[name] = value;
       },
@@ -162,7 +164,7 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, 
       ...env,
     },
   });
-  return { outputs, created, issue: created[0]?.body, pullPages, calls };
+  return { outputs, created, issue: created[0]?.body, pullPages, calls, warnings };
 }
 
 async function assessSingleCulprit({
@@ -442,6 +444,89 @@ test("an unavailable attempt cannot borrow a different failure at the same SHA",
   assert.match(issue, /unknown/u);
   assert.doesNotMatch(issue, /example.org\/other/u);
   assert.ok(calls.some(([kind, , sha]) => kind === "list" && sha === red));
+});
+
+const MANUAL_DISPATCH = {
+  GITHUB_EVENT_NAME: "workflow_dispatch",
+  RUN_ATTEMPT: "",
+  WORKFLOW_ID: "",
+  HEAD_SHA: "",
+};
+
+test("a run-ID-only dispatch attributes the verified older commit after main advances", async () => {
+  const {
+    dir,
+    shas: [green, red, tip],
+  } = repositoryWithCommits(3);
+  const failed = run("push", red, "failure", 9);
+  const { outputs, calls, issue, warnings } = await assess({
+    dir,
+    failed,
+    runs: [failed, run("push", green, "success", 1)],
+    env: { ...MANUAL_DISPATCH, GITHUB_SHA: tip },
+  });
+  assert.equal(outputs["culprit-sha"], red);
+  assert.deepEqual(calls[0], ["run", failed.id]);
+  assert.ok(issue.startsWith(`<!-- red-main-demotion sha=${red} -->`));
+  assert.deepEqual(warnings, []);
+});
+
+test("an explicit dispatch SHA must match the run even when it equals the dispatch tip", async () => {
+  const {
+    dir,
+    shas: [red, tip],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  const { outputs, created, warnings } = await assess({
+    dir,
+    failed,
+    runs: [failed],
+    env: { ...MANUAL_DISPATCH, HEAD_SHA: tip, GITHUB_SHA: tip },
+  });
+  assert.equal(outputs["should-revert"], "false");
+  assert.deepEqual(created, []);
+  assert.match(outputs.reason, /identity mismatch/u);
+  assert.deepEqual(warnings, [`Red-main recovery refused: ${outputs.reason}.`]);
+});
+
+test("a run-ID-only dispatch refuses missing or invalid runs without using the dispatch SHA", async () => {
+  const {
+    dir,
+    shas: [red, tip],
+  } = repositoryWithCommits(2);
+  const failed = run("push", red, "failure", 9);
+  for (const runs of [
+    [],
+    [{ ...failed, head_sha: "bad" }],
+    [{ ...failed, head_branch: "feature" }],
+  ]) {
+    const { outputs, created, calls, warnings } = await assess({
+      dir,
+      failed,
+      runs,
+      env: { ...MANUAL_DISPATCH, GITHUB_SHA: tip },
+    });
+    assert.deepEqual(calls, [["run", failed.id]]);
+    assert.deepEqual(created, []);
+    assert.equal(outputs["should-revert"], "false");
+    assert.equal(outputs.evidence, "unknown");
+    assert.deepEqual(warnings, [`Red-main recovery refused: ${outputs.reason}.`]);
+  }
+});
+
+test("a dispatch without run ID or explicit SHA looks up the dispatch tip", async () => {
+  const {
+    dir,
+    shas: [tip],
+  } = repositoryWithCommits(1);
+  const failed = run("push", tip, "failure", 9);
+  const { calls } = await assess({
+    dir,
+    failed,
+    runs: [failed],
+    env: { ...MANUAL_DISPATCH, RUN_ID: "", GITHUB_SHA: tip },
+  });
+  assert.deepEqual(calls[0], ["list", "pr-require-checks.yml", tip]);
 });
 
 test("manual SHA lookup filters the gate path before consulting its history", async () => {

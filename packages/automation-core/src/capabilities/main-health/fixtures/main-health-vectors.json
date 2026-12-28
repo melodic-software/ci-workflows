@@ -1,17 +1,17 @@
 [
   {
-    "name": "game-studio PR 120 exact landed group",
+    "name": "exact landed group",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -19,18 +19,18 @@
     "health": "queue_validated"
   },
   {
-    "name": "claude-code-plugins failed candidate",
+    "name": "failed queue candidate",
     "input": {
-      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "landed": false,
       "runs": [
         {
-          "id": 52195822927,
+          "id": 12,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T00:47:01Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -40,16 +40,16 @@
   {
     "name": "unlanded pass",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": false,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -59,16 +59,16 @@
   {
     "name": "different SHA",
     "input": {
-      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -78,16 +78,16 @@
   {
     "name": "failed queue alone cannot demote a landing",
     "input": {
-      "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "landed": true,
       "runs": [
         {
-          "id": 52195822927,
+          "id": 12,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T00:47:01Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -97,7 +97,7 @@
   {
     "name": "no evidence",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": []
     },
@@ -107,16 +107,16 @@
   {
     "name": "owner bypass cannot inherit queue evidence",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ],
       "bypassed": true
@@ -127,16 +127,16 @@
   {
     "name": "verified main push covers a bypass",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "push",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ],
       "bypassed": true
@@ -145,26 +145,26 @@
     "health": "tested_on_main"
   },
   {
-    "name": "schedule after queue",
+    "name": "scheduled main failure after queue success",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -174,16 +174,16 @@
   {
     "name": "main timeout",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "push",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "timed_out",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -193,16 +193,16 @@
   {
     "name": "startup failure",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "startup_failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -212,19 +212,19 @@
   {
     "name": "moved tip",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ],
-      "tipSha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c"
+      "tipSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     "landing": "superseded",
     "health": "superseded"
@@ -232,21 +232,21 @@
   {
     "name": "overdue cron",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ],
       "cron": {
-        "expectedAt": "2026-12-29T01:00:00Z",
-        "observedAt": "2026-12-28T01:00:00Z"
+        "expectedAt": "2026-01-02T01:00:00Z",
+        "observedAt": "2026-01-01T01:00:00Z"
       }
     },
     "landing": "queue_validated",
@@ -255,11 +255,11 @@
   {
     "name": "missing cron",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [],
       "cron": {
-        "expectedAt": "2026-12-29T01:00:00Z"
+        "expectedAt": "2026-01-02T01:00:00Z"
       }
     },
     "landing": "unverified",
@@ -268,21 +268,21 @@
   {
     "name": "stale cannot erase failure",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ],
       "cron": {
-        "expectedAt": "2026-12-29T01:00:00Z",
-        "observedAt": "2026-12-28T01:00:00Z"
+        "expectedAt": "2026-01-02T01:00:00Z",
+        "observedAt": "2026-01-01T01:00:00Z"
       }
     },
     "landing": "unverified",
@@ -291,32 +291,32 @@
   {
     "name": "success after rerun with duplicate delivery",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
           "id": 21,
           "attempt": 2,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T02:00:00Z"
+          "completedAt": "2026-01-01T02:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -326,24 +326,24 @@
   {
     "name": "conflicting attempt",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -353,24 +353,24 @@
   {
     "name": "untrusted events",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "pull_request",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "workflow_dispatch",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -380,24 +380,24 @@
   {
     "name": "unrelated main failure",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "0462a873c1b6d53eacf469dab3d340bbbe754d5c",
+          "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -407,16 +407,16 @@
   {
     "name": "cancellation",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "cancelled",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -435,7 +435,7 @@
           "event": "schedule",
           "sha": "",
           "conclusion": "success",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -445,24 +445,24 @@
   {
     "name": "earlier green cannot mask a newer red",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 20,
           "attempt": 1,
           "event": "push",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:00:00Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         }
       ]
     },
@@ -472,32 +472,32 @@
   {
     "name": "conflicting main attempt prevents a false queue green",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "failure",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
           "id": 21,
           "attempt": 1,
           "event": "schedule",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T01:00:00Z"
+          "completedAt": "2026-01-01T01:00:00Z"
         },
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ]
     },
@@ -507,21 +507,193 @@
   {
     "name": "invalid current tip is missing evidence",
     "input": {
-      "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "landed": true,
       "runs": [
         {
-          "id": 52195700408,
+          "id": 11,
           "attempt": 1,
           "event": "merge_group",
-          "sha": "a33cd5c5ffdd58de252a18766b1c64f0340a3a96",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "conclusion": "success",
-          "completedAt": "2026-12-28T00:41:03Z"
+          "completedAt": "2026-01-01T00:00:00Z"
         }
       ],
       "tipSha": ""
     },
     "landing": "unverified",
+    "health": "unverified"
+  },
+  {
+    "name": "cancelled rerun preserves main failure after queue success",
+    "input": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landed": true,
+      "runs": [
+        {
+          "id": 11,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "failure",
+          "completedAt": "2026-01-01T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 2,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "cancelled",
+          "completedAt": "2026-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "main_failed"
+  },
+  {
+    "name": "successful rerun clears main failure after queue success",
+    "input": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landed": true,
+      "runs": [
+        {
+          "id": 11,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "failure",
+          "completedAt": "2026-01-01T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 2,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "tested_on_main"
+  },
+  {
+    "name": "inconclusive reruns preserve the last main success",
+    "input": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landed": true,
+      "runs": [
+        {
+          "id": 11,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "failure",
+          "completedAt": "2026-01-01T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 2,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T02:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 3,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "skipped",
+          "completedAt": "2026-01-01T03:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 4,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "neutral",
+          "completedAt": "2026-01-01T04:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "tested_on_main"
+  },
+  {
+    "name": "conflicting inconclusive rerun",
+    "input": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landed": true,
+      "runs": [
+        {
+          "id": 11,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 1,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "failure",
+          "completedAt": "2026-01-01T01:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 2,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T02:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 3,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "skipped",
+          "completedAt": "2026-01-01T03:00:00Z"
+        },
+        {
+          "id": 21,
+          "attempt": 3,
+          "event": "schedule",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "neutral",
+          "completedAt": "2026-01-01T03:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
     "health": "unverified"
   }
 ]

@@ -34,27 +34,30 @@ export interface MainLanding {
   readonly cron?: { readonly expectedAt: string; readonly observedAt?: string };
 }
 
+function validAttempt(run: MainCheck, previous?: MainCheck): boolean {
+  return (
+    Number.isSafeInteger(run.id) &&
+    run.id > 0 &&
+    Number.isSafeInteger(run.attempt) &&
+    run.attempt > 0 &&
+    Number.isFinite(Date.parse(run.completedAt)) &&
+    (!previous ||
+      (previous.conclusion === run.conclusion &&
+        previous.completedAt === run.completedAt &&
+        previous.event === run.event))
+  );
+}
+
 function latestCheck(input: MainLanding, events: readonly string[]) {
   const attempts = new Map<string, MainCheck>();
   let latest: MainCheck | undefined;
   for (const run of input.runs) {
     if (!events.includes(run.event) || run.sha !== input.sha || !run.conclusion) continue;
     const key = `${run.id}:${run.attempt}`;
-    const previous = attempts.get(key);
-    if (
-      !Number.isSafeInteger(run.id) ||
-      run.id < 1 ||
-      !Number.isSafeInteger(run.attempt) ||
-      run.attempt < 1 ||
-      !Number.isFinite(Date.parse(run.completedAt)) ||
-      (previous &&
-        (previous.conclusion !== run.conclusion ||
-          previous.completedAt !== run.completedAt ||
-          previous.event !== run.event))
-    ) {
-      return { valid: false } as const;
-    }
+    if (!validAttempt(run, attempts.get(key))) return { valid: false } as const;
     attempts.set(key, run);
+    const decisive = run.conclusion === PASS || isFailedRunConclusion(run.conclusion);
+    if (run.event !== QUEUE_EVENT && !decisive) continue;
     if (!latest || compareCompletions(run, latest) > 0) latest = run;
   }
   return { valid: true, conclusion: latest?.conclusion } as const;

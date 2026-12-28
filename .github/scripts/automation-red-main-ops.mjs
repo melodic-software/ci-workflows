@@ -293,6 +293,15 @@ async function evaluateCulpritPlan({
   return { decisionResult, plan, culpritPrNumber };
 }
 
+function requestedHeadSha(env) {
+  if (env.GITHUB_EVENT_NAME === "workflow_dispatch" && !env.HEAD_SHA) {
+    return env.RUN_ID ? undefined : env.GITHUB_SHA || "";
+  }
+  return String(env.HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+}
+
 function parseAssessInputs(env) {
   const options = JSON.parse(String(env.OPTIONS_JSON || "{}") || "{}");
   const config = resolveRedMainRecoveryConfig({
@@ -305,9 +314,7 @@ function parseAssessInputs(env) {
     automatic: env.GITHUB_EVENT_NAME === "workflow_run",
     runId: Number(env.RUN_ID || 0),
     attempt: Number(env.RUN_ATTEMPT || 0),
-    headSha: String(env.HEAD_SHA || "")
-      .trim()
-      .toLowerCase(),
+    headSha: requestedHeadSha(env),
     config,
     canPushRevert: Boolean(env.BROKER_URL && env.BROKER_AUDIENCE),
   };
@@ -393,22 +400,15 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     return;
   }
   const inputs = parseAssessInputs(env);
-  const { repoDir, branch, workflowName, headSha, config, canPushRevert } = inputs;
-  if (!SHA40_RE.test(headSha)) {
-    core.setOutput("should-revert", "false");
-    core.setOutput("decision", "none");
-    core.setOutput("reason", "head-sha is missing or invalid");
-    core.setOutput("evidence", EVIDENCE.UNKNOWN);
-    return;
-  }
-
+  const { repoDir, branch, workflowName, config, canPushRevert } = inputs;
   const scope = { github, repo: context.repo, branch, workflowName, workflowId: inputs.workflowId };
   const { refused, targetRun } = await findTrigger(scope, inputs);
   if (refused) {
+    core.warning(`Red-main recovery refused: ${refused}.`);
     core.setOutput("evidence", EVIDENCE.UNKNOWN);
     core.setOutput("decision", "none");
     core.setOutput("should-revert", "false");
-    core.setOutput("reason", "unknown: triggering run identity mismatch");
+    core.setOutput("reason", refused);
     return;
   }
   if (targetRun?.conclusion && !isFailedRunConclusion(targetRun.conclusion)) {
@@ -420,6 +420,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("reason", reason);
     return;
   }
+  const headSha = targetRun?.head_sha ?? inputs.headSha;
   const gate = { ...scope, workflowId: targetRun?.workflow_id };
   const targetEvidence = await attemptEvidence(gate, targetRun);
   const headChecks = targetEvidence?.failingChecks ?? [];
@@ -431,7 +432,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
   });
   const { commits, attribution } = await resolveRedMainAttribution(
     gate,
-    inputs,
+    { repoDir, headSha, config },
     targetRun,
     targetEvidence,
   );

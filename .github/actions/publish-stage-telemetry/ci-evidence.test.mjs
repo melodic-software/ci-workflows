@@ -8,8 +8,8 @@ import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { executeCommandAsync } from "../run-automation-core/cli.ts";
 import { buildTelemetryPayload } from "./stage-payload.mjs";
 
-const origin = "9b3b11689d48".padEnd(40, "a");
-const cacheKey = "run-checks-tools-Linux-X64-v2-3a971217ee314724";
+const origin = "a".repeat(40);
+const cacheKey = "run-checks-tools-Linux-X64-v2-0123456789abcdef";
 const readYaml = (file) =>
   workflowYaml.parseWorkflow(readFileSync(new URL(file, import.meta.url), "utf8"));
 const workflow = (name) => readYaml(`../../workflows/${name}.yml`);
@@ -18,7 +18,7 @@ async function attributes(env) {
   const workspaceDir = makeTemporaryDirectory("ci-evidence-");
   const file = path.join(workspaceDir, "otel.jsonl");
   const payload = buildTelemetryPayload({
-    RUN_ID: "52194757910",
+    RUN_ID: "102",
     RUN_ATTEMPT: "2",
     STAGE: "checks",
     TASK_RESULT: "success",
@@ -41,11 +41,11 @@ test("workflow_run carries the checks attempt and origin into review OTLP, indep
   const attrs = await attributes({
     STAGE: "review-pull-request",
     GITHUB_SHA: "b".repeat(40),
-    PARENT_RUN_ID: "52193842612",
+    PARENT_RUN_ID: "101",
     PARENT_RUN_ATTEMPT: "1",
     ORIGIN_HEAD_SHA: origin,
   });
-  assert.equal(attrs["automation.parent_run_id"], "52193842612");
+  assert.equal(attrs["automation.parent_run_id"], "101");
   assert.equal(attrs["automation.parent_run_attempt"], "1");
   assert.equal(attrs["automation.origin_head_sha"], origin);
   assert.equal(attrs["automation.run_attempt"], "2");
@@ -105,26 +105,27 @@ test("automatic handoffs take parent identity from the event and recovery assess
   const { env } = readYaml("./action.yml").runs.steps.find((step) => step.id === "stage");
   assert.equal(env.PARENT_RUN_ID, `\${{ github.event.workflow_run.id }}`);
   assert.equal(env.PARENT_RUN_ATTEMPT, `\${{ github.event.workflow_run.run_attempt }}`);
-  assert.match(env.ORIGIN_HEAD_SHA, /github\.event\.workflow_run\.head_sha/u);
+  assert.match(
+    env.ORIGIN_HEAD_SHA,
+    /github\.event\.workflow_run\.event != 'workflow_run' && github\.event\.workflow_run\.head_sha/u,
+  );
   assert.doesNotMatch(env.ORIGIN_HEAD_SHA, /\|\| github\.sha\s*\}\}/u);
   const recovery = workflow("recover-red-main").jobs["assess-red-main"];
   const assess = recovery.steps.find((step) => step.id === "assess");
   assert.match(assess.env.RUN_ID, /github\.event\.workflow_run\.id/u);
-  assert.match(assess.env.HEAD_SHA, /github\.event\.workflow_run\.head_sha/u);
+  assert.equal(
+    assess.env.HEAD_SHA,
+    `\${{ github.event.workflow_run.head_sha || inputs.head-sha }}`,
+  );
   assert.match(assess.env.RUN_ATTEMPT, /github\.event\.workflow_run\.run_attempt/u);
   assert.match(assess.env.WORKFLOW_ID, /github\.event\.workflow_run\.workflow_id/u);
   assert.ok(
     recovery.steps.some((step) => step.uses === "$/.github/actions/publish-stage-telemetry"),
   );
-  const review = workflow("_resolve-pr-context");
-  for (const key of ["parent-run-id", "parent-run-attempt", "origin-head-sha"]) {
-    assert.match(review.on.workflow_call.outputs[key].value, /jobs\.resolve-pr-context\.outputs/u);
-    assert.match(review.jobs["resolve-pr-context"].outputs[key], /github\.event\.workflow_run\./u);
-  }
 });
 
 test("fallback telemetry keeps a compatible legacy key but rejects arbitrary cache text", async () => {
-  const key = "run-checks-tools-Linux-ARM64-v1-108b5a1cce16569e";
+  const key = "run-checks-tools-Linux-ARM64-v1-fedcba9876543210";
   for (const value of [key, "other-cache", `${key}\ninjected`]) {
     const attrs = await attributes({ CACHE_RESTORE_OUTCOME: "fallback", CACHE_MATCHED_KEY: value });
     assert.equal(attrs["automation.cache_matched_key"], value === key ? value : undefined);

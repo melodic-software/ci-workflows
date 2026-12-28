@@ -120,7 +120,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha || inputs.head-sha || github.sha }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || inputs.head-sha }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           OPTIONS_JSON: ${{ inputs.options-json }}
