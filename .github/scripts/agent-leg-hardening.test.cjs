@@ -484,11 +484,9 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
     "cat",
   ]);
   const record = path.join(root, "uv-env");
-  const gdlint = `#!/bin/sh\necho ${TOOL_PINS.gdscript.version}\n`;
-  fs.writeFileSync(path.join(fakeBin, "gdlint"), gdlint, { mode: 0o755 });
   fs.writeFileSync(
     path.join(fakeBin, "uv"),
-    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_BIN_DIR" "$4" >>"${record}"\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_BIN_DIR" "$4" >>"${record}"\ncase "$4" in gdtoolkit*) printf '#!/bin/sh\\necho ${TOOL_PINS.gdscript.version}\\n' >"$UV_TOOL_BIN_DIR/gdlint" && chmod +x "$UV_TOOL_BIN_DIR/gdlint" ;; esac\n`,
     { mode: 0o755 },
   );
   const githubPath = path.join(root, "github-path");
