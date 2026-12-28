@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,6 @@ const MAX_JSON_OUTPUT_DIRECTIVES = 1;
 export const SOFT_BUDGET_BYTES = 3072;
 export const MAX_HARD_BYTES = 16384;
 export const MIN_BUDGET_BYTES = 256;
-export const MAX_README_BYTES = 5120;
 
 export const ALLOWED_SCHEMA_URIS = new Set(["http://json-schema.org/draft-07/schema#"]);
 
@@ -217,18 +216,8 @@ function validateCapabilityDir(
   errors: string[],
   warnings: string[],
 ): number {
-  const readmePath = path.join(dir, "README.md");
-  if (existsSync(readmePath)) {
-    const readmeSize = statSync(readmePath).size;
-    if (readmeSize >= MAX_README_BYTES) {
-      errors.push(
-        `${path.relative(repoRoot, readmePath)}: ${readmeSize} bytes exceeds ${MAX_README_BYTES}-byte (<5KB) cap`,
-      );
-    }
-  }
-
   const entries = readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && e.name.endsWith(".md") && e.name !== "README.md")
+    .filter((e) => e.isFile() && e.name.endsWith(".md"))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   for (const entry of entries) {

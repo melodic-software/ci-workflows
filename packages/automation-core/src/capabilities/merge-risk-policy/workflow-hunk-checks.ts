@@ -77,6 +77,10 @@ function readPinKey(action: string, ref: string): string | null {
   return isUnpinned ? null : `${owner}/${name}@${ref}`;
 }
 
+/**
+ * Finds an action without a pinned commit. `actions.lock` covers steps only, so a reusable workflow
+ * called by branch or tag never counts as pinned.
+ */
 export function findNewUnpinnedAction(
   hunk: DiffHunkSample,
   pinnedFirstPartyActions: readonly string[] = [],
@@ -218,6 +222,10 @@ function findWeakenedOrRemovedIfCondition(hunk: DiffHunkSample): HunkLineMatch |
   );
 }
 
+/**
+ * Finds removed or changed `permissions` and `if` lines. It compares them as text: a harmless rewrite
+ * is found too, and a gate that moves to another job in the same diff counts as kept.
+ */
 export function findNetRemovedWorkflowControl(hunk: DiffHunkSample): HunkLineMatch | null {
   const removedPermissions = indexTexts(hunk.removedLines, readPermissionsLine);
   const addedPermissions = indexTexts(hunk.addedLines, readPermissionsLine);
