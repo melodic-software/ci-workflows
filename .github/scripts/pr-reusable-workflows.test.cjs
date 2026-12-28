@@ -9,6 +9,7 @@ const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
+const REVIEW_OUTPUTS = ["proceed", "reason", "pr-number", "head-sha", "pr-author", "head-ref"];
 
 const PR_REUSABLE_WORKFLOWS = [
   {
@@ -36,7 +37,7 @@ const PR_REUSABLE_WORKFLOWS = [
     file: "pr-review-resolve-trigger.yml",
     jobId: "resolve-review-trigger",
     uses: "$/.github/actions/resolve-pr-review-trigger",
-    outputs: ["proceed", "reason", "pr-number", "head-sha", "pr-author", "head-ref"],
+    outputs: [...REVIEW_OUTPUTS, "traceparent"],
     emptyLock: true,
   },
   {
@@ -116,7 +117,16 @@ const PR_RUN = {
   conclusion: "success",
 };
 
-function startedJobs({ eventName, proceed = "", run, enabled = "true" }) {
+function startedJobs({
+  eventName,
+  proceed = "",
+  run,
+  enabled = "true",
+  ref,
+  defaultBranch,
+  lanesEnabled = "true",
+  repoEnabled = "true",
+}) {
   const event = run
     ? {
         workflow_run: {
@@ -127,12 +137,13 @@ function startedJobs({ eventName, proceed = "", run, enabled = "true" }) {
         },
       }
     : {};
+  if (defaultBranch !== undefined) event.repository = { default_branch: defaultBranch };
   const contexts = {
-    github: { event_name: eventName, repository: "o/r", event },
+    github: { event_name: eventName, repository: "o/r", ref, event },
     inputs: { "verify-proceed": proceed },
     vars: {
-      AUTOMATION_LANES_ENABLED: "true",
-      AUTOMATION_LANES_REPO_ENABLED: "true",
+      AUTOMATION_LANES_ENABLED: lanesEnabled,
+      AUTOMATION_LANES_REPO_ENABLED: repoEnabled,
       DEPENDABOT_REVIEW_ENABLED: enabled,
     },
   };
@@ -140,6 +151,11 @@ function startedJobs({ eventName, proceed = "", run, enabled = "true" }) {
 }
 
 test("each trigger starts only its own resolve job, and any other run starts no runner", () => {
+  const defaultDispatch = {
+    eventName: "workflow_dispatch",
+    ref: "refs/heads/main",
+    defaultBranch: "main",
+  };
   const cases = [
     [{ eventName: "pull_request" }, ["resolve-review-trigger"]],
     [{ eventName: "workflow_dispatch", proceed: "true" }, ["resolve-review-trigger"]],
@@ -156,6 +172,12 @@ test("each trigger starts only its own resolve job, and any other run starts no 
     [{ eventName: "workflow_run", run: { ...PR_RUN, conclusion: "" } }, []],
     [{ eventName: "workflow_run", run: { ...PR_RUN, event: "merge_group" } }, []],
     [{ eventName: "workflow_run", run: { ...PR_RUN, event: "schedule" } }, []],
+    [{ ...defaultDispatch, ref: "refs/heads/feat" }, []],
+    [{ ...defaultDispatch, proceed: "false" }, []],
+    [{ ...defaultDispatch, proceed: "true" }, ["resolve-review-trigger"]],
+    [{ ...defaultDispatch, lanesEnabled: "false" }, []],
+    [{ ...defaultDispatch, repoEnabled: "false" }, []],
+    [defaultDispatch, ["resolve-dispatch-review"]],
   ];
   for (const [input, expected] of cases) {
     assert.deepEqual(startedJobs(input), expected, JSON.stringify(input));
@@ -184,17 +206,61 @@ test("resolve jobs hold only read permissions needed for trigger gating, and Dep
   });
 });
 
+test("resolve-dispatch-review checks human trust and lane switches before resolving the PR", () => {
+  const job = TRIGGER.jobs["resolve-dispatch-review"];
+  assert.ok(job, "missing resolve-dispatch-review job");
+  assert.deepEqual(job.permissions, {
+    actions: "read",
+    "pull-requests": "read",
+  });
+  assert.equal(job["cache-mode"], "none");
+  assert.equal(job.env.API_BUDGET_TOKEN, "github-token");
+  assert.deepEqual(
+    job.steps.map((step) => step.uses),
+    [
+      "$/.github/actions/setup-pinned-node",
+      "$/.github/actions/download-standards",
+      "$/.github/actions/check-trusted-trigger",
+      "$/.github/actions/check-kill-switch",
+      "$/.github/actions/resolve-pr-review-trigger",
+      "$/.github/actions/report-api-budget",
+    ],
+  );
+  const [setup, , gate, switches, resolve] = job.steps;
+  assert.equal(setup.if, `\${{ !cancelled() && runner.environment == 'self-hosted' }}`);
+  assert.equal(gate.id, "gate");
+  assert.equal(gate.env.REQUIRE_PR, "false");
+  assert.equal(gate.env.REQUIRE_KIND, "human");
+  assert.equal(gate.with["options-json"], '{"config-path":""}');
+  assert.equal(switches.id, "switches");
+  assert.equal(resolve.if, `\${{ steps.switches.outputs.proceed == 'true' }}`);
+  assert.equal(resolve.with["verify-proceed"], `\${{ steps.switches.outputs.proceed }}`);
+
+  const steps = {
+    gate: { outputs: { traceparent: "trace" } },
+    switches: { outputs: { proceed: "false", reason: "untrusted-actor" } },
+  };
+  assert.equal(evaluate(resolve.if, { steps }), false);
+  assert.equal(evaluate(job.outputs.proceed, { steps }), "false");
+  assert.equal(evaluate(job.outputs.reason, { steps }), "untrusted-actor");
+  assert.equal(evaluate(job.outputs.traceparent, { steps }), "trace");
+});
+
 test("the outputs come from whichever resolve job ran", () => {
-  for (const [name, { value }] of Object.entries(TRIGGER.on.workflow_call.outputs)) {
+  const { outputs } = TRIGGER.on.workflow_call;
+  for (const name of REVIEW_OUTPUTS) {
     for (const id of [
       "resolve-review-trigger",
       "resolve-workflow-run-review",
       "resolve-dependabot-review",
+      "resolve-dispatch-review",
     ]) {
       const jobs = { [id]: { outputs: { [name]: "x" } } };
-      assert.equal(evaluate(value, { jobs }), "x", `${id}: ${name}`);
+      assert.equal(evaluate(outputs[name].value, { jobs }), "x", `${id}: ${name}`);
     }
   }
+  const jobs = { "resolve-dispatch-review": { outputs: { traceparent: "trace" } } };
+  assert.equal(evaluate(outputs.traceparent.value, { jobs }), "trace");
 });
 
 test("triage-work-item.yml exposes direct investigation handoff outputs for collapsed triage callers", () => {
