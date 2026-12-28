@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import { parseAstGrepJsonFindings } from "#automation-core/checks";
+import workflowYaml from "#scripts/workflow-yaml";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { AST_GREP_PATTERN } from "./git-snapshots.mjs";
@@ -12,7 +16,32 @@ export const AST_GREP = {
   version: PINNED_AST_GREP_VERSION,
 };
 
-const isPositiveConditionFirst = ({ code }) => code.startsWith("positive-condition-first-");
+const AST_GREP_DIR = "components/ast-grep";
+const YAML_DOCUMENT_MARKER = /^(?:---|\.\.\.)(?=\s|$)/mu;
+const REPORT = "report";
+const NEW_ONLY = "new-only";
+const fallbackGateForLegacyStandards = (code) =>
+  code.startsWith("positive-condition-first-") ? NEW_ONLY : undefined;
+
+function readRuleGates(standardsDir) {
+  const gates = new Map();
+  const files = fs.globSync(`${AST_GREP_DIR}/rules/**/*.{yaml,yml}`, { cwd: standardsDir });
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(standardsDir, file), "utf8");
+    for (const document of source.split(YAML_DOCUMENT_MARKER)) {
+      const rule = workflowYaml.parseWorkflow(document);
+      const gate = rule?.metadata?.gate;
+      if (gate === undefined) continue;
+      if (gate !== REPORT && gate !== NEW_ONLY) {
+        throw new Error(
+          `${file} has invalid metadata.gate ${JSON.stringify(gate)} for ${rule.id}. Set it to ${REPORT} or ${NEW_ONLY}.`,
+        );
+      }
+      gates.set(rule.id, gate);
+    }
+  }
+  return gates;
+}
 
 function runAstGrep(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
@@ -32,6 +61,7 @@ function runAstGrep(cwd, targets, inv, env) {
 export function checkAstGrep(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   let inv = null;
+  const gateFor = ({ code }) => inv.gates.get(code) ?? fallbackGateForLegacyStandards(code);
   return runFileScopedRatchet({
     tool: "ast-grep",
     rootDir,
@@ -39,17 +69,19 @@ export function checkAstGrep(ctx) {
     maxFindings,
     snapshot,
     filePattern: AST_GREP_PATTERN,
-    heldToBase: isPositiveConditionFirst,
+    heldToBase: (finding) => gateFor(finding) === NEW_ONLY,
+    reportOnly: (finding) => gateFor(finding) === REPORT,
     emptyMessage: "No files in a language with ast-grep rules",
     scanDir: (cwd, targets) => {
       if (!inv) {
         const configPath = requireStandardsConfig(
           "ast-grep",
           standardsDir,
-          "components/ast-grep/sgconfig.yaml",
+          `${AST_GREP_DIR}/sgconfig.yaml`,
         );
+        const gates = readRuleGates(standardsDir);
         const cmd = resolveTrustedNpmBinary(AST_GREP, env);
-        inv = { cmd, configPath };
+        inv = { cmd, configPath, gates };
       }
       return runAstGrep(cwd, targets, inv, env);
     },

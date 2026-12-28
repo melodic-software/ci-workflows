@@ -276,7 +276,7 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
       GITHUB_WORKSPACE: workspace,
       CONTEXT_DIR: skippedContextDir,
     },
-    countOpenPrs: async () => ({ repositoryCount: 1, capabilityCount: 1 }),
+    countOpenPrs: async () => 1,
     resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
   });
   assert.equal(skipped.outputs["should-run"], "false");

@@ -3,6 +3,7 @@ import { compareCodeUnits } from "#shared/kernel/index.ts";
 import {
   type AdHocCapability,
   type AdHocMode,
+  isAdHocPrMode,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
 } from "./ad-hoc-context.ts";
 import {
@@ -61,7 +62,7 @@ function buildCapabilityParameterBindings(
   capability: AdHocCapability,
   mode: AdHocMode,
 ): readonly string[] {
-  const isReadonly = mode === "readonly";
+  const isReadonly = !isAdHocPrMode(mode);
   if (capability === "simplify-code") {
     return [
       `- \`DELIVERY_MODE\`: \`${isReadonly ? "read-only" : "ask-before-commit"}\``,

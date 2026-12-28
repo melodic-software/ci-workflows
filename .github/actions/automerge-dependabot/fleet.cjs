@@ -11,6 +11,7 @@ const { describeApiFailure } = require(
 const { fileRefusal } = require("./changed-files.cjs");
 const { GATE_STATES, MERGE_OUTCOMES } = require("./constants.cjs");
 const {
+  failureReason,
   listPrComments,
   readBasePolicy,
   readStandardsPolicy,
@@ -92,7 +93,7 @@ function parseRepositories(text, owner) {
 async function listTargets({ github, core, env }) {
   const listed = parseRepositories(env.REPOSITORIES, env.OWNER);
   if ("failure" in listed) {
-    core.setFailed(listed.failure);
+    core.setFailed(failureReason(listed.failure));
     return;
   }
   const sessions = env.SESSION_PULL_REQUESTS === "true";
@@ -145,7 +146,7 @@ async function readPolicy({ github, repo, branch, readStandards, env }) {
     env,
     readStandards,
   });
-  if ("failure" in policy) return { strategy, failure: policy.failure };
+  if ("failure" in policy) return { strategy, failure: failureReason(policy.failure) };
   return {
     strategy,
     actorsFile: policy.actorsFile,
@@ -218,11 +219,11 @@ async function readChanges({ github, repo, branch, headSha, changedFiles }) {
 
 /** @param {JudgeContext & { pr: PullRequest, facts: PullFacts }} target @returns {Promise<Verdict>} */
 async function judgePaths({ github, repo, branch, rules, pr, facts }) {
-  if ("failure" in rules) return { reason: rules.failure };
+  if ("failure" in rules) return { reason: failureReason(rules.failure) };
   const { changedFiles } = facts;
   const target = { github, repo, branch, headSha: pr.head.sha };
   const changes = await readChanges({ ...target, changedFiles });
-  if ("failure" in changes) return { reason: changes.failure };
+  if ("failure" in changes) return { reason: failureReason(changes.failure) };
   const listed = await findListedPath({ ...target, ...changes, rules });
   if (listed) {
     return {
@@ -244,7 +245,7 @@ async function judgePaths({ github, repo, branch, rules, pr, facts }) {
 /** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<Verdict>} */
 async function judgePull({ pr, ...target }) {
   const { github, repo, branch, policy, appSlug, sleep } = target;
-  if ("failure" in policy) return { reason: policy.failure, refused: true };
+  if ("failure" in policy) return { reason: failureReason(policy.failure), refused: true };
   const facts = await readPullFacts({ github, repo, pr, sleep });
   const hold = holdReason(facts, { branch, pr }) || armedByOther(pr, appSlug);
   if (hold && !armedByBot(pr, appSlug)) return { reason: hold };
@@ -286,8 +287,9 @@ async function planPull({ plan, pr, dryRun, log, ...target }) {
   if (verdict.listed && !(await hasListedPathComment({ pr, ...target }))) {
     plan.comments.push({ number, ...verdict.listed });
   }
-  log.notice(`#${number} left alone: ${verdict.reason}.`);
-  plan.unreadable ||= verdict.reason.endsWith(UNREADABLE_REVIEWS);
+  const reason = failureReason(verdict.reason);
+  log.notice(`#${number} left alone: ${reason}.`);
+  plan.unreadable ||= reason.endsWith(UNREADABLE_REVIEWS);
   plan.counts.skipped += 1;
   if (verdict.refused && armedByBot(pr, target.appSlug)) {
     if (dryRun) {
@@ -361,7 +363,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
   });
   if ("failure" in policy) {
     core.warning(
-      `${repository}: no pull request can merge: ${isPublic ? policy.failure : "its rules or its Dependabot policy do not allow it"}.`,
+      `${repository}: no pull request can merge: ${isPublic ? failureReason(policy.failure) : "its rules or its Dependabot policy do not allow it"}.`,
     );
   }
   const pulls = selectCandidates({
@@ -370,7 +372,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
     sessions: env.SESSION_PULL_REQUESTS === "true",
   });
   if ("failure" in rules && pulls.length > 0) {
-    core.warning(`${repository}: no pull request can merge: ${rules.failure}.`);
+    core.warning(`${repository}: no pull request can merge: ${failureReason(rules.failure)}.`);
   }
   /** @type {MergePlan} */
   const plan = {
@@ -438,7 +440,7 @@ async function mergePlanned({ planned, writer, ...target }) {
         branch,
         pr,
       })
-    : verdict.reason;
+    : failureReason(verdict.reason);
   if (reason) {
     log.notice(`#${pr.number} left alone after all: ${reason}.`);
     return MERGE_OUTCOMES.SKIPPED;

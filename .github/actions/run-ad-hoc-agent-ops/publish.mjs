@@ -1,76 +1,20 @@
 #!/usr/bin/env node
 
-import {
-  appendFileSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
-  evaluateAdHocResult,
   isAdHocPrMode,
   parseIssueArtifactRef,
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
-import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
+
+import { evaluateReport, recordPublishFailure } from "./report.mjs";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
-
-function findArtifact(dirOrFile, accepts) {
-  if (!dirOrFile || !existsSync(dirOrFile)) return "";
-  if (statSync(dirOrFile).isFile()) return accepts(dirOrFile, true) ? dirOrFile : "";
-  const entries = readdirSync(dirOrFile, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
-  for (const entry of entries) {
-    const candidate = path.join(dirOrFile, entry.name);
-    if (entry.isFile() && accepts(candidate, false)) return candidate;
-  }
-  return "";
-}
-
-function readStructuredOutput(outputPath) {
-  const file = findArtifact(outputPath, (file, explicit) => explicit || file.endsWith(".json"));
-  if (!file) return null;
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function parseExcludePathsJson(raw) {
-  if (!raw?.trim()) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function resolvePushStatus(env, mode) {
-  if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
-  if (env.PUSHED === "true") {
-    const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
-    const mintSkipped = (env.MINT_SKIP_STATUS ?? "").trim() !== "";
-    if (operation !== "publish" || mintSkipped) return "pr-mint-skipped";
-    return "pushed";
-  }
-  if (env.PUSH_RESULT === "failure" || env.PUSH_RESULT === "cancelled") return "failed";
-  return "not-pushed";
-}
 
 function parseHoldEnv(env) {
   const raw = (env.HOLD_INPUT || env.HOLD || "").trim().toLowerCase();
@@ -350,34 +294,20 @@ export async function ensureDraftPullRequest({
   return { number: pr.number, url: pr.url };
 }
 
-function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
-  mkdirSync(reportDir, { recursive: true });
-  writeFileSync(
-    path.join(reportDir, "result.json"),
-    `${JSON.stringify(evaluation.resultJson, null, 2)}\n`,
-  );
-  writeFileSync(path.join(reportDir, "report.md"), evaluation.reportMarkdown);
-  if (patchFile !== "" && env.PUSHED === "true") {
-    copyFileSync(patchFile, path.join(reportDir, "changes.patch"));
-  }
-  if (env.WRITE_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `${evaluation.reportMarkdown}\n`);
-  }
-}
-
-async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, openDraftPr }) {
+async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title, openDraftPr }) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
     isAdHocPrMode(mode) &&
     env.PUSHED === "true" &&
     evaluation.shouldPublishPr;
   if (!shouldOpen) return { number: "", url: "" };
-  const runId = env.GITHUB_RUN_ID ?? env.RUN_ID ?? "run";
+  const runId = env.GITHUB_RUN_ID ?? env.RUN_ID;
   const relatedIssueRef = resolveRelatedIssueRef(env);
   const prBody = renderAdHocPrBody({
     capability,
     mode,
     hold,
+    runId,
     output: evaluation.output,
     benchmarkGate: evaluation.benchmarkGate,
     ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),
@@ -386,7 +316,7 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, openD
     apiUrl: (env.GITHUB_API_URL ?? "https://api.github.com").trim(),
     token: (env.GH_TOKEN ?? "").trim(),
     repository: (env.GITHUB_REPOSITORY ?? "").trim(),
-    title: `chore(ad-hoc): ${capability} (${runId})`,
+    title: title || `chore(ad-hoc): ${capability} (${runId ?? "run"})`,
     body: prBody,
     headBranch: (env.TARGET_BRANCH ?? "").trim(),
     baseBranch: (env.BASE_BRANCH ?? "main").trim(),
@@ -395,87 +325,11 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, openD
   });
 }
 
-function buildBaseOutputs(evaluation, reportDir) {
-  const taskResult =
-    evaluation.outcome === "failed"
-      ? "failure"
-      : evaluation.outcome === "skipped"
-        ? "skipped"
-        : "success";
-  const sanitizedProblems = sanitizeTelemetryHarnessProblems(evaluation.harnessProblems) ?? [];
-  return {
-    outcome: evaluation.outcome,
-    "task-result": taskResult,
-    "should-publish": String(evaluation.shouldPublishPr),
-    "publish-blocked-reason": evaluation.publishBlockedReason,
-    "harness-problems-count": String(evaluation.harnessProblems.length),
-    "harness-problems-json":
-      sanitizedProblems.length === 0 ? "" : JSON.stringify(sanitizedProblems),
-    "report-dir": reportDir,
-  };
-}
-
-function recordPublishFailure({ reportDir, evaluation, env, error }) {
-  const detail = error instanceof Error ? error.message : String(error);
-  const partialPr = error && typeof error === "object" ? error.pr : null;
-  const partialOutputs = partialPr?.number
-    ? { "pr-number": partialPr.number, "pr-url": partialPr.url || "" }
-    : {};
-  const partialFields = partialPr?.number
-    ? { prNumber: partialPr.number, prUrl: partialPr.url || "" }
-    : {};
-  const failedReason = `PR creation failed: ${detail}`;
-  const failedResult = {
-    ...evaluation.resultJson,
-    outcome: "failed",
-    shouldPublishPr: false,
-    publishBlockedReason: failedReason,
-    ...partialFields,
-  };
-  writeFileSync(path.join(reportDir, "result.json"), `${JSON.stringify(failedResult, null, 2)}\n`);
-  appendFileSync(path.join(reportDir, "report.md"), `\n> **Publish Error:** ${failedReason}\n`);
-  if (env.GITHUB_OUTPUT) {
-    writeGithubOutputs(
-      {
-        outcome: "failed",
-        "task-result": "failure",
-        "should-publish": "false",
-        "publish-blocked-reason": failedReason,
-        ...partialOutputs,
-      },
-      env.GITHUB_OUTPUT,
-    );
-  }
-}
-
 export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
-  const patchFile = findArtifact(env.PATCH_PATH, (file) => statSync(file).size > 0);
-  const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
-  const reportDir = (
-    env.REPORT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-report")
-  ).trim();
-
-  const evaluation = evaluateAdHocResult({
-    capability,
-    mode,
-    hold,
-    rawOutput: readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? ""),
-    hasNonEmptyPatch: patchFile !== "",
-    patchText,
-    excludePaths: parseExcludePathsJson(env.EXCLUDE_PATHS_JSON),
-    agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
-    openPrLimitReached: env.OPEN_PR_LIMIT_REACHED === "true",
-    pushStatus: resolvePushStatus(env, mode),
-  });
-
-  writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const baseOutputs = buildBaseOutputs(evaluation, reportDir);
-  if (env.GITHUB_OUTPUT) {
-    writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);
-  }
+  const { evaluation, baseOutputs, reportDir } = evaluateReport({ env, capability, mode, hold });
 
   let pr;
   try {
@@ -485,6 +339,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       mode,
       hold,
       evaluation,
+      title: baseOutputs["pr-title"],
       openDraftPr,
     });
   } catch (error) {

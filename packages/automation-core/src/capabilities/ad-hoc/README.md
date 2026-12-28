@@ -14,9 +14,10 @@ Parameterized capability for owner-dispatched and scheduled cloud runs (`ad-hoc-
 
 ## Modes
 
-- `readonly`: emits canonical `result.json` + `report.md` artifacts; creates zero branches, issues, or PRs.
-- `draft-pr`: opens a Draft PR only when a verified patch clears all policy and benchmark gates.
-- `pr`: opens a ready-for-review PR (applying `needs-human` hold when requested or when external context is attached).
+- `readonly`: emits canonical `result.json` + `report.md` artifacts with no shell tool; creates zero branches, issues, or PRs.
+- `verify`: installs locked packages, runs verification commands inside a zero-egress sandbox (`readonly-verify` tool profile), and emits only `result.json` + `report.md` (zero edits, zero patch export, zero PRs). Repositories can opt out with `capabilities["ad-hoc-agent"].allowVerifyShell: false` in `automation.json`.
+- `draft-pr`: opens a Draft PR only when a verified patch clears all policy and benchmark gates. Non-`perf-hill-climb` `draft-pr` runs execute concurrently (`perf-hill-climb` stays serialized per base branch to enforce `max_open_prs: 1`); open-PR admission caps are checked at preparation and are best-effort across concurrent `draft-pr` runs.
+- `pr`: opens a ready-for-review PR (applying `needs-human` hold when requested or when external context is attached), serialized per capability and base branch.
 
 ## Upstream capability prompts
 

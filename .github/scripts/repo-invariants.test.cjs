@@ -247,7 +247,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "language_coverage",
         "osv_scanner",
       ],
-      "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
+      "run-repo-code-checks": ["shared_files", "psscriptanalyzer", "static_analysis"],
       "run-checks-single": [
         "comment_lint",
         "max_file_lines",
@@ -257,6 +257,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "glossary_policy",
         "language_coverage",
         "osv_scanner",
+        "shared_files",
         "psscriptanalyzer",
         "static_analysis",
       ],

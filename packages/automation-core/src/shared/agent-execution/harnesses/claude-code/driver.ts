@@ -27,21 +27,30 @@ import {
   verifyClaudeManagedSettings,
 } from "./managed-settings.ts";
 import {
+  assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
   containsPath,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
+  resolveClaudeAllowedDomains,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
-import { applyClaudeToolProfile, CLAUDE_MUTATING_TOOLS, resolveClaudeTools } from "./tools.ts";
+import {
+  applyClaudeToolProfile,
+  CLAUDE_MUTATING_TOOLS,
+  CLAUDE_SHELL,
+  resolveClaudeTools,
+} from "./tools.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
-const RESTRICTED_REMOVED_TOOLS = Object.freeze(["Bash", "PowerShell", "WebFetch"]);
+const RESTRICTED_REMOVED_TOOLS = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+const READ_BLOCK_SHELL_HINT =
+  "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
 
 function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   const { invocation } = input;
@@ -59,18 +68,6 @@ function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
       `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: --restricted removes them unless --tools lists them, so the agent would run without them`,
     );
   }
-}
-
-function assertRunnerTempReadBlocked(): void {
-  const env = process.env;
-  const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
-  if (runnerTemp === "" ? env.GITHUB_ACTIONS !== "true" : underReadBlockedRoot(runnerTemp)) {
-    return;
-  }
-  throw new SecurityGuardError(
-    "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
-    `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
-  );
 }
 
 function resolveExternalPluginCandidates(
@@ -176,15 +173,14 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  if (invocation.tools !== undefined) {
-    if (invocation.tools.length === 0) {
-      args.push("--tools", "");
-    } else {
-      const tools = resolveClaudeTools(invocation.tools);
-      if (tools.length > 0) {
-        args.push("--tools", tools.join(","));
-      }
-    }
+  const tools = resolveClaudeTools(invocation.tools ?? []);
+  const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
+  if (invocation.tools?.length === 0 || tools.length > 0) {
+    args.push("--tools", tools.join(","));
+  }
+  const hasShell = tools.includes(CLAUDE_SHELL) && !disallowed.includes(CLAUDE_SHELL);
+  if (invocation.blockOutsideReads && hasShell) {
+    args.push("--append-system-prompt", READ_BLOCK_SHELL_HINT);
   }
   const allowedTools = [
     ...new Set([...resolveClaudeTools(invocation.allowedTools), ...extraAllowedTools]),
@@ -192,8 +188,7 @@ function pushOptionalClaudeFlags(
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
-  if (invocation.disallowedTools !== undefined && invocation.disallowedTools.length > 0) {
-    const disallowed = resolveClaudeTools(invocation.disallowedTools);
+  if (disallowed.length > 0) {
     args.push("--disallowedTools", disallowed.join(","));
   }
   if (invocation.pluginDirs !== undefined) {
@@ -271,9 +266,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "home/.claude/manifest.json",
         JSON.stringify(subset, null, 2),
       );
-      const allowedDomains = [
-        ...new Set(["github.com", "api.github.com", ...invocation.sandbox.allowNetworkHosts]),
-      ];
+      const allowedDomains = resolveClaudeAllowedDomains(
+        invocation.toolProfile,
+        invocation.sandbox.allowNetworkHosts,
+      );
       const { mcpEntries, extraAllowedTools, harnessProblemsSinkPath } =
         buildProblemReportingMcpConfig({
           enabled: Boolean(input.enableProblemReportingMcp),

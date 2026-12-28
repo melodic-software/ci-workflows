@@ -33,7 +33,6 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
     repository: "melodic-software/ci-workflows",
     capability: "perf-hill-climb",
     limit: 1,
-    highWater: 150,
     fetchImpl: async (url) => {
       pages.push(url);
       return {
@@ -43,7 +42,7 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
     },
   });
   assert.equal(pages.length, 2);
-  assert.deepEqual(count, { repositoryCount: 100, capabilityCount: 1 });
+  assert.equal(count, 1);
 });
 
 test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap check without broker", async () => {
@@ -55,7 +54,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
   let called = 0;
   const countOpenPrs = async () => {
     called += 1;
-    return { repositoryCount: 1, capabilityCount: 1 };
+    return 1;
   };
   const skipped = await runPrepare({
     env: {
@@ -253,4 +252,48 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
     }),
     /allowedPrefetchHosts/u,
   );
+});
+
+test("runPrepare permits verify mode without broker grants and honors ALLOW_VERIFY_SHELL=false opt-out", async () => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const allowed = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/azure-iac",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "custom",
+      MODE: "verify",
+      TASK_INSTRUCTIONS: "Run unit tests and report.",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "423",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: makeTemporaryDirectory("adhoc-verify-ok-"),
+    },
+    resolveBaseSha: async () => "a".repeat(40),
+  });
+  assert.equal(allowed.outputs["should-run"], "true");
+  assert.equal(allowed.outputs["can-publish"], "false");
+  assert.equal(allowed.outputs.mode, "verify");
+
+  const refused = await runPrepare({
+    env: {
+      GITHUB_REPOSITORY: "melodic-software/azure-iac",
+      EVENT_NAME: "workflow_dispatch",
+      CAPABILITY: "custom",
+      MODE: "verify",
+      TASK_INSTRUCTIONS: "Run unit tests and report.",
+      ALLOW_VERIFY_SHELL: "false",
+      BASE_BRANCH: "main",
+      DEFAULT_BRANCH: "main",
+      HEAD_SHA: "a".repeat(40),
+      GITHUB_RUN_ID: "424",
+      GITHUB_RUN_ATTEMPT: "1",
+      CONTEXT_DIR: makeTemporaryDirectory("adhoc-verify-denied-"),
+    },
+    resolveBaseSha: async () => "a".repeat(40),
+  });
+  assert.equal(refused.outputs["should-run"], "false");
+  assert.equal(refused.outputs["can-publish"], "false");
+  assert.match(refused.outputs["skip-reason"], /^verify-shell-disabled:/u);
 });

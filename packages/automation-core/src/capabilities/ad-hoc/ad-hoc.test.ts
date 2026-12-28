@@ -16,6 +16,7 @@ import {
   parseExcludePaths,
   parseIssueArtifactRef,
   prepareAdHocContext,
+  renderAdHocPrBody,
 } from "./index.ts";
 
 test("prepareAdHocContext accepts all 7 canonical capabilities, mixed-case base branches, and enforces event/mode/input rules", () => {
@@ -223,6 +224,48 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
       }),
     { code: "READ_ONLY_CAPABILITY_VIOLATION" },
   );
+});
+
+test("reports and PR bodies distinguish unrun verification from a failed command", () => {
+  const context = { capability: "custom", mode: "readonly" } as const;
+  for (const [command, passed, expected] of [
+    ["", false, "`not run`"],
+    ["npm test", false, "`npm test` (`fail`)"],
+    ["npm test", true, "`npm test` (`pass`)"],
+  ] as const) {
+    const { output, reportMarkdown, outcome } = evaluateAdHocResult({
+      ...context,
+      agentOutcome: "success",
+      hasNonEmptyPatch: false,
+      rawOutput: {
+        status: "clean",
+        summary: "Checked the parser.",
+        verification_command: command,
+        verification_passed: passed,
+      },
+    });
+    assert.equal(outcome, "clean");
+    assert.ok(reportMarkdown.includes(`**Verification:** ${expected}`), reportMarkdown);
+    assert.ok(renderAdHocPrBody({ ...context, output }).includes(`- ${expected}`));
+  }
+});
+
+test("a draft cannot publish without a verification command, even with a claimed pass", () => {
+  for (const passed of [false, true]) {
+    const result = evaluateAdHocResult({
+      capability: "custom",
+      mode: "draft-pr",
+      agentOutcome: "success",
+      hasNonEmptyPatch: true,
+      rawOutput: {
+        status: "changes-proposed",
+        summary: "Changed the parser.",
+        verification_command: "   ",
+        verification_passed: passed,
+      },
+    });
+    assert.equal(result.shouldPublishPr, false);
+  }
 });
 
 test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block patches touching exclude_paths", () => {

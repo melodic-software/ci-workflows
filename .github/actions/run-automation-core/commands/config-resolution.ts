@@ -260,6 +260,9 @@ export function buildResolvedConfigOutputs(params: {
     "ad-hoc-allowed-prefetch-hosts": JSON.stringify(
       params.config.capabilities["ad-hoc-agent"]?.allowedPrefetchHosts ?? [],
     ),
+    "ad-hoc-allow-verify-shell": String(
+      params.config.capabilities["ad-hoc-agent"]?.allowVerifyShell ?? true,
+    ),
     "simplify-trigger": params.config.simplification.trigger,
     "simplify-every-merges": String(params.config.simplification.everyMerges),
     "simplify-interval-hours": String(params.config.simplification.intervalHours),

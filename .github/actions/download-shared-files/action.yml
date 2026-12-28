@@ -1,0 +1,28 @@
+name: Download Shared Files
+description: >-
+  Fetch the files that each tracked `shared-files.json` names from their home
+  repositories, so that type checks and linters see the same files as a
+  developer. The tool comes from melodic-software/standards
+  (components/shared-files) and not from the checked repository, which gives
+  only the list. A repository without a list needs nothing and downloads
+  nothing. No login is used, so every home must be public.
+
+runs:
+  using: composite
+  steps:
+    - name: Find lists of shared files
+      id: lists
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/run.sh" find
+
+    - name: Resolve standards checkout for the fetch tool
+      id: standards
+      if: ${{ steps.lists.outputs.found == 'true' }}
+      uses: $/.github/actions/download-standards
+
+    - name: Fetch shared files
+      if: ${{ steps.lists.outputs.found == 'true' }}
+      shell: bash
+      env:
+        STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" fetch

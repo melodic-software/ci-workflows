@@ -54,6 +54,13 @@ const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
 const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
 
+/** @param {string | null | undefined} failure @returns {string} */
+function failureReason(failure) {
+  return typeof failure === "string" && failure.length > 0
+    ? failure
+    : GATE_REASONS.NO_FAILURE_REASON;
+}
+
 /** @param {PullRequest} pr @param {DependencyUpdate[]} updates */
 function metadataMismatch(pr, updates) {
   const mismatch = findMetadataMismatch(pr, updates);
@@ -324,7 +331,7 @@ function parseVerdictAuthorsInput(configured) {
 /** @param {unknown} configured */
 function resolveVerdictAuthors(configured) {
   const parsed = parseVerdictAuthorsInput(configured);
-  if ("failure" in parsed) throw new Error(parsed.failure);
+  if ("failure" in parsed) throw new Error(failureReason(parsed.failure));
   return parsed.authors;
 }
 
@@ -414,9 +421,9 @@ async function gateFailure({
     return "the review-only-dependencies input is not a JSON array of names";
   }
   const parsed = parseVerdictAuthorsInput(inputs.verdictAuthors);
-  if ("failure" in parsed) return parsed.failure;
+  if ("failure" in parsed) return failureReason(parsed.failure);
   const publishers = readAllowlist(inputs);
-  if ("failure" in publishers) return publishers.failure;
+  if ("failure" in publishers) return failureReason(publishers.failure);
   const changedFilePaths = await resolveChangedFilePaths(inputs, listFiles);
   const effectiveInputs = changedFilePaths.length > 0 ? { ...inputs, changedFilePaths } : inputs;
   /** @type {string[]} */
@@ -492,14 +499,14 @@ async function readBasePolicy({ github, context, pr, env, readStandards }) {
     : await readConfig(SOURCE_CONTROL_PATH);
   if ("failure" in config) return config;
   const named = standardsNamed(config.content);
-  return named.failure ? { failure: named.failure } : readStandards(env);
+  return "failure" in named ? { failure: failureReason(named.failure) } : readStandards(env);
 }
 
 /** @param {Pick<GateEvent, "github" | "context" | "core"> & { pr: PullRequest, reason: string }} outcome */
 async function applyGateOutcome({ github, context, core, pr, reason }) {
   const ops = createMergeOps(github);
-  if (reason) {
-    core.notice(`Auto-merge not armed: ${reason}.`);
+  if (reason !== "") {
+    core.notice(`Auto-merge not armed: ${failureReason(reason)}.`);
     if (pr.auto_merge) {
       await ops.disarm(pr.node_id);
       core.notice("Disarmed the auto-merge armed on an earlier head.");
@@ -574,13 +581,13 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     env,
     readStandards,
   });
-  if ("failure" in policy) return policy.failure;
+  if ("failure" in policy) return failureReason(policy.failure);
   const resolved = resolvePolicyInputs(
     callerInputs(env),
     policy.text,
     `${context.repo.owner}/${context.repo.repo}`,
   );
-  if ("failure" in resolved) return resolved.failure;
+  if ("failure" in resolved) return failureReason(resolved.failure);
   return gateFailure({
     pr,
     updates,
@@ -705,6 +712,7 @@ module.exports = {
   TRUSTED_ACTORS_PATH,
   WEB_FLOW_ID,
   callerInputs,
+  failureReason,
   gateFailure,
   listPrChangedFilePaths,
   listPrComments,

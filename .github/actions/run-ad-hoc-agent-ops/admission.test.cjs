@@ -12,13 +12,13 @@ const { LANE, PUSH_ALLOWED, writableCheckout } = require("./admission-fixtures.c
 
 const REPOSITORY = "owner/project";
 const READ_ONLY = { enabled: true, allowedEffects: ["read-only"] };
-const CAP_DISABLED = { enabled: false, highWater: 1 };
 const MATCH = { head: { repo: { full_name: REPOSITORY }, ref: "automation/ad-hoc-tidy-code-1" } };
 const FORK = {
   head: { ...MATCH.head, repo: { full_name: "fork/project" } },
   user: { login: "contributor", type: "User" },
   author_association: "MEMBER",
 };
+const PULLS_OVER_ONE_PAGE = 101;
 const OTHER = { head: { repo: MATCH.head.repo, ref: "feature" } };
 
 async function prepare(t, { config, mode = "pr", pulls = [], options = {}, env = {} }) {
@@ -75,25 +75,21 @@ function assertRefused({ outputs, context, summary }, reason) {
 }
 
 for (const mode of ["draft-pr", "pr"]) {
-  test(`${mode} counts every open PR at highWater even with enabled omitted`, async (t) => {
+  test(`${mode} runs beside a backlog that other tools opened`, async (t) => {
     const result = await prepare(t, {
       mode,
-      config: { workAdmission: { highWater: 2 } },
-      pulls: [OTHER, FORK],
-      options: {
-        "max-open-prs": 5,
-        "config-path": "other.json",
-        workAdmission: { enabled: false },
-      },
+      config: { workAdmission: { enabled: true, highWater: 1 } },
+      pulls: Array(PULLS_OVER_ONE_PAGE).fill(OTHER),
+      options: { "max-open-prs": 1 },
     });
-    assertRefused(result, /workAdmission.highWater.*2\/2/u);
-    assert.equal(result.calls, 1);
+    assert.equal(result.outputs["can-publish"], "true");
+    assert.equal(result.calls, 2);
   });
 
-  test(`${mode} checks the push grant before listing PRs even when admission is off`, async (t) => {
+  test(`${mode} checks the push grant before listing PRs`, async (t) => {
     const result = await prepare(t, {
       mode,
-      config: { capabilities: { [LANE]: READ_ONLY }, workAdmission: CAP_DISABLED },
+      config: { capabilities: { [LANE]: READ_ONLY } },
       env: { BASE_BRANCH: "release" },
       options: { capabilities: { [LANE]: PUSH_ALLOWED } },
     });
@@ -113,58 +109,20 @@ for (const [name, grant] of Object.entries({
   });
 }
 
-test("the repository cap uses the parser default without a workAdmission section", async (t) => {
-  assertRefused(await prepare(t, { pulls: [OTHER, OTHER, FORK] }), /workAdmission.highWater/u);
-});
-
-test("a second page reaches the repository limit with no matching capability PRs", async (t) => {
-  const result = await prepare(t, {
-    config: { workAdmission: { enabled: true, highWater: 101 } },
-    pulls: Array(101).fill(OTHER),
-  });
-  assertRefused(result, /101\/101/u);
-  assert.equal(result.calls, 2);
-});
-
-test("below highWater, unrelated PRs do not consume max-open-prs", async (t) => {
-  const result = await prepare(t, {
-    config: { workAdmission: { highWater: 3 } },
-    pulls: [FORK, OTHER],
-    options: { "max-open-prs": 1 },
-  });
-  assert.equal(result.outputs["can-publish"], "true");
-  assert.equal(result.calls, 1);
-});
-
-test("open PRs from outsiders' forks do not use up the repository limit", async (t) => {
-  const config = { workAdmission: { highWater: 2 } };
-  const outside = { ...FORK, author_association: "NONE" };
-  const result = await prepare(t, { config, pulls: [outside, outside, OTHER] });
-  assert.equal(result.outputs["can-publish"], "true");
-  assert.equal(result.calls, 1);
-});
-
-test("explicit false disables the repository cap", async (t) => {
-  const result = await prepare(t, {
-    config: { workAdmission: CAP_DISABLED },
-    pulls: [OTHER, FORK],
-  });
-  assert.equal(result.outputs["can-publish"], "true");
-});
-
-test("explicit false leaves the per-capability cap in force", async (t) => {
-  const result = await prepare(t, {
-    config: { workAdmission: CAP_DISABLED },
-    pulls: [MATCH],
-    options: { "max-open-prs": 1 },
-  });
+test("open cloud PRs of the same capability stop the next run at max-open-prs", async (t) => {
+  const result = await prepare(t, { pulls: [OTHER, MATCH], options: { "max-open-prs": 1 } });
   assertRefused(result, /open-pr-limit-reached \(1\/1\)/u);
+});
+
+test("a fork cannot use up the cloud limit with a matching branch name", async (t) => {
+  const result = await prepare(t, { pulls: [FORK], options: { "max-open-prs": 1 } });
+  assert.equal(result.outputs["can-publish"], "true");
 });
 
 test("readonly needs neither push authorization nor a PR count", async (t) => {
   const result = await prepare(t, {
     mode: "readonly",
-    config: { capabilities: { [LANE]: READ_ONLY }, workAdmission: { highWater: 1 } },
+    config: { capabilities: { [LANE]: READ_ONLY } },
     env: { BROKER_URL: "" },
     pulls: [MATCH],
   });

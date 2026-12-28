@@ -185,6 +185,10 @@
         "push-red-main-revert": { "enabled": true, "effect": "branch-push" },
         "open-red-main-revert-pr": { "enabled": true, "effect": "pull-request-write" }
       }
+    },
+    "ad-hoc-agent": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "branch-push", "pull-request-write"]
     }
   }
 }

@@ -1,7 +1,8 @@
 // @ts-check
 "use strict";
 
-const DEPENDABOT_ID = 49699333;
+const { DEPENDABOT_ID } = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
+
 const REVIEW_WORKFLOW_FILE = "on-pull-request-review.yml";
 const DEPENDABOT_REVIEW_TITLE = "Dependabot review ";
 const MERGE_STRATEGIES = Object.freeze({
@@ -39,6 +40,7 @@ const GATE_STATES = Object.freeze({
 const GATE_REASONS = Object.freeze({
   NOT_DEPENDABOT: "the PR author is not Dependabot",
   NO_METADATA: "its head commit carries no readable Dependabot metadata",
+  NO_FAILURE_REASON: "a merge check failed without a reason",
 });
 
 module.exports = {

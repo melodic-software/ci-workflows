@@ -18,6 +18,7 @@ const {
   AUTOMATION_CONFIG_PATH,
   SOURCE_CONTROL_PATH,
   callerInputs,
+  failureReason,
   gateFailure,
   hasAutomationStandardsRepository,
   listPrChangedFilePaths,
@@ -58,7 +59,7 @@ function readWorkspacePolicy(workspace, readStandards) {
     : readOptionalWorkspaceFile(workspace, SOURCE_CONTROL_PATH);
   if ("failure" in config) return config;
   const named = standardsNamed(config.content);
-  return named.failure ? { failure: named.failure } : readStandards();
+  return "failure" in named ? { failure: failureReason(named.failure) } : readStandards();
 }
 
 /** @param {string} workspace @param {string | undefined} lockfile @returns {{ names?: string[] } | Failure} */
@@ -235,12 +236,11 @@ function logMergeSuccess(core, pr, strategyName, outcome) {
   core.info(`${verb} #${pr.number} at ${pr.head.sha} (${strategyName}).`);
 }
 
-/** @param {{ prQuery: PullQuery, pr: PullRequest, inputs: GateInputs, policyFailure?: string, proveReview?: ProveReview }} options */
+/** @param {{ prQuery: PullQuery, pr: PullRequest, inputs: GateInputs, proveReview?: ProveReview }} options */
 async function skipReason({
   prQuery,
   pr,
   inputs,
-  policyFailure = "",
   proveReview = () =>
     proveDependabotReview({
       github: prQuery.github,
@@ -248,7 +248,6 @@ async function skipReason({
       pr,
     }),
 }) {
-  if (policyFailure) return policyFailure;
   const commits = await listPrCommits(prQuery);
   const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head.ref);
   if (updates === null) return GATE_REASONS.NO_METADATA;
@@ -265,7 +264,7 @@ async function skipReason({
 
 /** @param {{ ops: MergeOps, core: Log, pr: PullRequest, reason: string }} target @returns {Promise<MergeOutcome>} */
 async function refusePull({ ops, core, pr, reason }) {
-  core.notice(`#${pr.number} left alone: ${reason}.`);
+  core.notice(`#${pr.number} left alone: ${failureReason(reason)}.`);
   if (pr.auto_merge) {
     try {
       await ops.disarm(pr.node_id);
@@ -297,8 +296,10 @@ async function queueOne({ github, app, repo, core, pr, policy, appSlug }) {
   const ops = createMergeOps(app);
   const prQuery = { github, context: { repo }, pullNumber: pr.number };
   const reason =
-    "failure" in policy ? policy.failure : await skipReason({ prQuery, pr, inputs: policy.inputs });
-  if (reason) return refusePull({ ops, core, pr, reason });
+    "failure" in policy
+      ? failureReason(policy.failure)
+      : await skipReason({ prQuery, pr, inputs: policy.inputs });
+  if (reason !== "") return refusePull({ ops, core, pr, reason });
   const ci = await latestCiStatus(github, repo, pr.head.sha);
   if (ci?.status !== GATE_STATES.COMPLETED || ci.conclusion !== CHECK_CONCLUSIONS.SUCCESS) {
     if (ci?.status === GATE_STATES.COMPLETED && FAILED_CI_CONCLUSIONS.has(ci.conclusion)) {

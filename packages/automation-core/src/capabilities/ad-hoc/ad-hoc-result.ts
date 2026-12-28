@@ -259,11 +259,11 @@ function resolveDraftPublishOutcome(
       publishBlockedReason: "exported patch is empty",
     };
   }
-  if (!output.verification_passed) {
+  if (!output.verification_command || !output.verification_passed) {
     return {
       outcome: "failed",
       shouldPublishPr: false,
-      publishBlockedReason: "verification_passed is false",
+      publishBlockedReason: "a verification_command and verification_passed=true are required",
     };
   }
   if (!benchmarkGate.passed) {
@@ -328,8 +328,13 @@ function resolveOutcomeAndPublish(
         : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
     return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
   }
-  if (input.mode === "readonly") {
-    const outcome = output.status === "changes-proposed" ? "findings-reported" : output.status;
+  if (!isAdHocPrMode(input.mode)) {
+    const unverifiedClean =
+      input.mode === "verify" &&
+      output.status === "clean" &&
+      (!output.verification_passed || output.verification_command.trim() === "");
+    const outcome =
+      output.status === "changes-proposed" || unverifiedClean ? "findings-reported" : output.status;
     return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
   }
   if (output.status !== "changes-proposed") {
