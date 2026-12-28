@@ -2,7 +2,7 @@
 
 ## Objective
 
-Classify whether a pull request requires human owner sign-off across the four resolved policy axes (**Risk**, **Architecture**, **Decisions**, **Break-glass**) and determine whether follow-up commits changed PR intent or scope since prior approval.
+Decide whether a pull request requires human owner sign-off and whether follow-up commits changed its intent or scope since prior approval.
 
 ## Inputs
 

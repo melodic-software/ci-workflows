@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -312,12 +313,6 @@ for (const [name, list, error] of [
   });
 }
 
-test("the closing step reads who opened the pull request by account id", async () => {
-  const source = fs.readFileSync(path.join(__dirname, "automation-unblock-threads.mjs"), "utf8");
-  const [, fields] = /\bpullRequest \{([\s\S]*?)repository \{/u.exec(source);
-  assert.match(fields, /author \{ __typename \.\.\. on User \{ databaseId \} \}/u);
-});
-
 for (const body of [
   "**CRITICAL — the token is logged**",
   "**CRITICAL: the token is logged**",
@@ -405,125 +400,99 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
   assert.equal(run.warnings.length, 1);
 });
 
-test("threads are closed in the shared push-unblock control job using one unblock token", () => {
-  const wf = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  );
-  const { jobs } = wf;
-  assert.equal(jobs["close-threads"], undefined);
-  assert.equal(wf.concurrency?.queue, undefined);
+const { jobs } = parseWorkflow(
+  fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+);
+
+test("the job that runs the patched repository code before the push holds read access only", () => {
   const verifyJob = jobs["verify-unblock"];
-  assert.ok(verifyJob, "verify-unblock job must exist to isolate pre-push repo code execution");
-  assert.deepEqual(verifyJob.needs, ["resolve-unblock", "unblock-pr"]);
+  assert.ok(verifyJob.steps.some(({ uses }) => uses === "$/.github/actions/verify-unblock-patch"));
   assert.deepEqual(verifyJob.permissions, { contents: "read" });
-  assert.equal(verifyJob.permissions["id-token"], undefined);
-  assert.ok(
-    verifyJob.steps.some(
-      (candidate) => candidate.uses === "$/.github/actions/verify-unblock-patch",
-    ),
-  );
-
-  const job = jobs["push-unblock"];
-  const hasPatch = "needs.unblock-pr.outputs.patch-artifact != ''";
-  assert.deepEqual(job.needs, ["resolve-unblock", "unblock-pr", "verify-unblock"]);
-  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
-
-  assert.deepEqual(
-    job.steps.map(({ id, uses }) => id ?? uses.split("@")[0]),
-    [
-      "actions/checkout",
-      "$/.github/actions/setup-pinned-node",
-      "actions/download-artifact",
-      "actions/download-artifact",
-      "actions/download-artifact",
-      "validate-threads",
-      "mint",
-      "merge-queue-guard",
-      "push",
-      "rearm-auto-merge",
-      "standards",
-      "resolve-threads",
-      "$/.github/actions/delete-lane-token",
-    ],
-  );
-  assert.deepEqual(
-    [job, ...job.steps].map((part) => part["continue-on-error"] ?? false),
-    [...Array(job.steps.length).fill(false), true],
-  );
-
-  const step = (id) => job.steps.find((candidate) => candidate.id === id);
-  const threads = "steps.validate-threads.outputs.validated-threads-json";
-  const hasThreads = `${threads} != '' && ${threads} != '[]'`;
-  const patchPushedOrAbsent = `(needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true')`;
-  assert.equal(
-    jobs["resolve-unblock"].outputs["has-broker"],
-    `\${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}`,
-  );
-  assert.equal(
-    step("mint").if,
-    `\${{ needs.resolve-unblock.outputs.has-broker == 'true' && (needs.verify-unblock.outputs.verified == 'true' || steps.validate-threads.outputs.has-thread-only-work == 'true') }}`,
-  );
-  assert.equal(step("mint").with.lane, "unblock-pull-request");
-  assert.equal(step("mint").with.activity, "unblock");
-  assert.equal(step("standards").uses, "$/.github/actions/download-standards");
-  assert.equal(step("standards").with, undefined);
-  assert.equal(step("standards").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
-  assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
-  assert.equal(job.steps.at(-1).if, `\${{ always() && steps.mint.outputs.token != '' }}`);
-  assert.equal(step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH, `\${{ ${hasPatch} }}`);
-  const { env } = step("resolve-threads");
-  assert.equal(env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
-  assert.equal(env.PR_NUMBER, `\${{ needs.resolve-unblock.outputs.pr-number }}`);
-  assert.equal(
-    env.UNBLOCK_CONTEXT_FILE,
-    step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
-  );
-  assert.equal(
-    env.EXPECTED_HEAD_SHA,
-    `\${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
-  );
+  assert.ok(jobs["push-unblock"].needs.includes("verify-unblock"));
+  assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
 });
 
-test("the combined push-unblock job passes thread-closing results to publish-unblock", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+test("publish reports explicit closing failures and failed or cancelled thread-only pushes", () => {
+  const publish = jobs["publish-unblock"].steps.find(
+    ({ uses }) => uses === "$/.github/actions/publish-unblock-result",
   );
-  const publishCaller = jobs["publish-unblock"];
-  assert.deepEqual(publishCaller.needs, [
-    "resolve-unblock",
-    "unblock-pr",
-    "verify-unblock",
-    "push-unblock",
-  ]);
-  const callerText = JSON.stringify(publishCaller);
-  assert.ok(!callerText.includes("close-threads"));
-  for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
-    assert.equal(
-      jobs["push-unblock"].outputs[name],
-      `\${{ steps.resolve-threads.outputs.${name} }}`,
-    );
+  for (const [closingFailed, result, patch, expected] of [
+    ["true", "success", "unblock.patch", true],
+    ["", "failure", "", true],
+    ["", "cancelled", "", true],
+    ["", "failure", "unblock.patch", false],
+    ["", "cancelled", "unblock.patch", false],
+    ["false", "success", "", false],
+  ]) {
+    const needs = {
+      "push-unblock": { result, outputs: { "closing-failed": closingFailed } },
+      "unblock-pr": { outputs: { "patch-artifact": patch } },
+    };
+    const options = JSON.parse(evaluate(publish.with["options-json"], { needs }));
+    assert.equal(options["closing-failed"], expected, JSON.stringify(needs));
   }
-  assert.ok(
-    publishCaller.steps
-      .find(({ id }) => id === "publish")
-      .with["options-json"].includes(
-        "needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))",
-      ),
-  );
-  const publishSteps = parseWorkflow(
+  const action = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../actions/publish-unblock-result/action.yml"), "utf8"),
-  ).runs.steps;
-  const envOf = (script) => publishSteps.find((step) => step.with?.script === script).env;
-  assert.equal(
-    envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
-    `\${{ steps.opts.outputs.resolved-threads-json }}`,
   );
-  assert.equal(
-    envOf("unblock:stage-publish").RESOLVED_THREAD_COUNT,
-    `\${{ steps.opts.outputs.resolved-thread-count || '0' }}`,
-  );
-  assert.equal(
-    publishSteps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
-    `\${{ steps.opts.outputs.closing-failed }}`,
-  );
+  const stage = action.runs.steps.find(({ id }) => id === "stage-publish");
+  assert.equal(stage.env.CLOSING_FAILED, `\${{ steps.opts.outputs.closing-failed }}`);
+});
+
+test("only verified patches reach push and thread resolution waits for any patch to land", () => {
+  const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
+  const digest = "verified-patch-digest";
+  const pushedHead = "b".repeat(40);
+  const validated = JSON.stringify([{ id: "PRRT_1", reply: "Fixed" }]);
+  const pushSteps = ["mint", "merge-queue-guard", "push"];
+  const threadSteps = ["standards", "resolve-threads"];
+  const guarded = [...pushSteps, ...threadSteps];
+  for (const [scenario, expected, expectedHead] of [
+    [{ verified: "" }, []],
+    [{ verified: "false" }, []],
+    [{ patch: "" }, ["mint", ...threadSteps], HEAD],
+    [{ verified: "true", queued: true }, ["mint", "merge-queue-guard"]],
+    [{ verified: "true", pushed: "false" }, pushSteps],
+    [{ verified: "true", pushed: "true" }, guarded, pushedHead],
+    [{ verified: "true", pushed: "true", threads: "[]" }, pushSteps],
+    [{ verified: "true", pushed: "true", threads: "" }, pushSteps],
+  ]) {
+    const {
+      verified = "false",
+      patch = "unblock.patch",
+      queued = false,
+      pushed = "",
+      threads = validated,
+    } = scenario;
+    const context = {
+      needs: {
+        "resolve-unblock": { outputs: { "has-broker": "true", "head-sha": HEAD } },
+        "unblock-pr": { outputs: { "patch-artifact": patch } },
+        "verify-unblock": { outputs: { verified, "patch-sha256": digest } },
+      },
+      steps: {
+        "validate-threads": {
+          outputs: {
+            "has-thread-only-work": String(!patch && threads === validated),
+            "validated-threads-json": threads,
+          },
+        },
+        "merge-queue-guard": { outputs: { "in-merge-queue": String(queued) } },
+        push: { outputs: { pushed, "head-sha": pushed === "true" ? pushedHead : "" } },
+      },
+    };
+    assert.deepEqual(
+      guarded.filter((id) => evaluate(step(id).if, context)),
+      expected,
+      JSON.stringify(scenario),
+    );
+    if (expected.includes("push")) {
+      const options = JSON.parse(evaluate(step("push").with["options-json"], context));
+      assert.equal(options["expected-patch-sha256"], digest);
+    }
+    if (expected.includes("resolve-threads")) {
+      const { env } = step("resolve-threads");
+      assert.equal(evaluate(env.EXPECTED_HEAD_SHA, context), expectedHead);
+      assert.equal(evaluate(env.VALIDATED_THREADS_JSON, context), validated);
+    }
+  }
 });

@@ -26,6 +26,7 @@ export {
 } from "./diff-partitioning/index.ts";
 export * from "./exploration/index.ts";
 export * from "./feedback-ingress/index.ts";
+export * from "./main-health/index.ts";
 export * from "./merge-risk-classifier/index.ts";
 export * from "./merge-risk-policy/index.ts";
 export * from "./mutation-testing/index.ts";

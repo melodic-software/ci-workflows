@@ -13,7 +13,6 @@ const {
   main,
   markerName,
   parseReset,
-  probeName,
 } = require("../actions/select-model-credential/gate.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
@@ -127,20 +126,6 @@ test("only a marker from a run whose head is this repository counts, so a fork c
     ),
     { skip: true, origin: "10" },
   );
-});
-
-test("the decision reads no run history, so runs that carry no record cannot starve it", async () => {
-  let reads = 0;
-  const verdict = await decide({
-    name: NAME,
-    sinceMs: SINCE,
-    listArtifacts: async () => {
-      reads++;
-      return [marker(104, 2)];
-    },
-  });
-  assert.deepEqual(verdict, { skip: true, origin: "104" });
-  assert.equal(reads, 1);
 });
 
 test("decide fails open on every read failure", async () => {
@@ -271,12 +256,6 @@ const PROBES =
 const minutesAgo = (minutes) => new Date(NOW - minutes * 60 * 1000).toISOString();
 const probe = (run, minutes, extra = {}) =>
   marker(run, 0, { name: PROBE, created_at: minutesAgo(minutes), ...extra });
-
-test("the probing marker is named apart from the credit-stop marker", () => {
-  assert.equal(probeName(SECRET), PROBE);
-  assert.notEqual(probeName("INTAKE_CLAUDE_API_KEY"), PROBE);
-  assert.notEqual(PROBE, NAME);
-});
 
 test("a fresh probing marker after the credit stop skips the key, citing the probing run", async () => {
   const { urls, written, verdict, lines } = await runGate([

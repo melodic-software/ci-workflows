@@ -25,4 +25,4 @@ Execute the requested capability within `mode` and `exclude_paths`.
    - `perf-hill-climb`: benchmark baseline vs candidate (`samples >= 5`), report `baseline_median_ms`, `candidate_median_ms`, `baseline_p95_ms`, `candidate_p95_ms`, `improvement_pct`, and `sigma_separation`. Edit only when tests pass, speedup clears `>= 10%`, and separation is `>= 3` sigma; else revert and emit `status: "clean"`.
    - `custom`: follow `task_instructions` within these rules.
 6. Emit `harness_problems` (`[]` when clean; concise entries if tooling/context broke, and record mid-run via `.automation-context/harness-problems.jsonl` in write modes or `report_harness_problem` in readonly mode).
-7. Return only JSON.
+7. Return one valid JSON object matching the output schema with no surrounding prose.

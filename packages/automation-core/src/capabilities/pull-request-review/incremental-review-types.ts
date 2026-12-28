@@ -1,3 +1,4 @@
+import { FIRST_PARTY_WORKFLOW_REFS } from "#shared/code-hosting/index.ts";
 import type {
   IncrementalFollowUpMode,
   MergeRiskTier,
@@ -13,13 +14,13 @@ export const REVIEW_CALLER_FILE = "on-pull-request-review.yml";
 export const REVIEW_CALLER_PATH = `.github/workflows/${REVIEW_CALLER_FILE}`;
 export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
-export const REVIEW_WORKFLOW_BRANCH = "main";
+export const REVIEW_WORKFLOW_BRANCH = FIRST_PARTY_WORKFLOW_REFS.branch;
 
 export function buildCanonicalReviewWorkflowRef(
   workflowsRepository: string,
-  branch = REVIEW_WORKFLOW_BRANCH,
+  ref: string = REVIEW_WORKFLOW_BRANCH,
 ): string {
-  return `${workflowsRepository}/${REVIEW_WORKFLOW_PATH}@${branch}`;
+  return `${workflowsRepository}/${REVIEW_WORKFLOW_PATH}@${ref}`;
 }
 
 export interface PriorReviewRunWorkflowOptions {

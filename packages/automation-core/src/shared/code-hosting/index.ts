@@ -88,3 +88,9 @@ export {
   SYMLINK_MODE,
   validateStagedEntries,
 } from "./verified-commit.ts";
+export {
+  CI_WORKFLOWS_REPOSITORY,
+  FIRST_PARTY_WORKFLOW_REFS,
+  sharedWorkflowPath,
+} from "./workflow-refs.ts";
+export { isFailedRunConclusion } from "./workflow-run.ts";

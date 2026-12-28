@@ -6,8 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { prepareStagedChanges } from "../publish-verified-commit/staging.mjs";
 import { verifyUnblockPatch } from "./run.mjs";
+
+Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 
 function makeGitRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "verify-unblock-patch-"));

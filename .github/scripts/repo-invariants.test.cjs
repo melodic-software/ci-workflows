@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { sharedWorkflowPath } = require("#automation-core/code-hosting");
 const { readAssignments } = require("./actions-expression.cjs");
 const {
   ACTIONS_DIR,
@@ -27,8 +28,6 @@ const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const FIXTURES_DIR = path.join(REPO_ROOT, "fixtures");
 
 const FULL_SHA_REF = /@[0-9a-f]{40}$/u;
-const FIRST_PARTY_REUSABLE_MAIN =
-  /^melodic-software\/ci-workflows\/\.github\/workflows\/[^@]+@main$/u;
 const ADVISORY_LANE_PATTERN = /(?:^|[-/])(?:review-pull-request|claude|review)(?:[-/]|$)/iu;
 const CANONICAL_GUARD_DIRS = new Map([
   ["check-heading-cites.sh", ".github/actions/check-markdown-references"],
@@ -74,12 +73,7 @@ function actionTexts({ uses }) {
 }
 
 function isPinnedUses(ref) {
-  return (
-    ref.startsWith("./") ||
-    ref.startsWith("$/") ||
-    FULL_SHA_REF.test(ref) ||
-    FIRST_PARTY_REUSABLE_MAIN.test(ref)
-  );
+  return ref.startsWith("./") || ref.startsWith("$/") || FULL_SHA_REF.test(ref);
 }
 
 // https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#concurrency
@@ -349,7 +343,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   );
 });
 
-test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
+test("external uses require a commit pin except for approved shared workflow calls", () => {
   const workflowFiles = listWorkflowFiles();
   const actionFiles = listActionFiles();
   assert.ok(workflowFiles.length > 0, "expected at least one workflow file");
@@ -360,7 +354,10 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (job.uses) {
         const ref = String(job.uses);
-        assert.equal(isPinnedUses(ref), true, `${rel}#${jobId} uses unpinned ref "${ref}"`);
+        assert.ok(
+          isPinnedUses(ref) || sharedWorkflowPath(ref),
+          `${rel}#${jobId} uses unpinned ref "${ref}"`,
+        );
       }
       const steps = flattenSteps(job.steps);
       for (const step of steps) {
@@ -807,6 +804,7 @@ test("the central merge job leaves the script modules that decide on review reus
     ".github/scripts/git-auth-env.mjs",
     ".github/scripts/load-standards-module.cjs",
     ".github/scripts/pr-git.mjs",
+    ".github/scripts/workflow-commands.cjs",
     ".github/scripts/workflow-yaml.cjs",
   ];
   assert.deepEqual(unlisted, new Set(usedFarBeyondReviews));

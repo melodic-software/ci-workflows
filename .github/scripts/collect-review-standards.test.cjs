@@ -13,14 +13,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
-const REVIEW_PROMPTS_DIR = path.join(
-  REPO_ROOT,
-  "packages",
-  "automation-core",
-  "src",
-  "capabilities",
-  "pull-request-review",
-);
 const COLLECT_CLI = path.join(ACTIONS_DIR, "collect-review-standards", "collect.mjs");
 const NAMED_SH = path.join(ACTIONS_DIR, "download-standards", "named.sh");
 
@@ -56,145 +48,42 @@ function runCollectCli(subcommand, { cwd, env }) {
   });
 }
 
-test("review-pull-request.yml wires collect-review-standards fail-closed before the policy digest and preserves sandboxing", () => {
-  const workflow = readYaml(path.join(WORKFLOWS_DIR, "review-pull-request.yml"));
-  assert.equal(
-    workflow.jobs["resolve-pr-context"].uses,
-    "$/" + ".github/workflows/_resolve-pr-context.yml",
-  );
-  const resolveSteps = readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml")).jobs[
-    "resolve-pr-context"
-  ].steps;
+test("review criteria are staged fail-closed before the policy digest", () => {
+  const usesOf = (steps) =>
+    steps.map(({ uses }) => String(uses ?? "").replace("$/.github/actions/", ""));
   const stepsOf = (name) => readYaml(path.join(ACTIONS_DIR, name, "action.yml")).runs.steps;
-  const callOf = (steps, name) => {
-    const index = steps.findIndex((step) => step.uses === `$/.github/actions/${name}`);
-    assert.ok(index >= 0, `missing a step that uses ${name}`);
-    return { index, step: steps[index] };
-  };
-  const action = readYaml(path.join(ACTIONS_DIR, "collect-review-standards", "action.yml"));
-
-  const collectContext = callOf(resolveSteps, "collect-pr-review-context");
-  const resolveIncremental = callOf(resolveSteps, "resolve-incremental-review");
-  const publishContext = callOf(resolveSteps, "publish-pr-context");
-  assert.ok(
-    collectContext.index < resolveIncremental.index,
-    "org-review.md must be staged before resolve-incremental-review computes the policy digest",
+  const order = usesOf(
+    readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml")).jobs["resolve-pr-context"].steps,
   );
-  assert.ok(resolveIncremental.index < publishContext.index);
-  assert.equal(
-    collectContext.step.with["stage-owner-threat-model"],
-    `\${{ steps.cred.outputs.all-ai-disabled != 'true' }}`,
-  );
-  assert.equal(
-    publishContext.step.with["is-dependabot"],
-    `\${{ steps.fetch.outputs.is-dependabot }}`,
-  );
-  assert.equal(
-    publishContext.step.with["all-ai-disabled"],
-    `\${{ steps.cred.outputs.all-ai-disabled }}`,
-  );
-
-  const contextSteps = stepsOf("collect-pr-review-context");
-  const partitionIdx = contextSteps.findIndex((step) => step.id === "partition");
-  const { index: criteriaIdx, step: criteriaStep } = callOf(
-    contextSteps,
-    "collect-review-standards",
-  );
-  assert.ok(partitionIdx >= 0 && partitionIdx < criteriaIdx, "the target directories must exist");
-  assert.equal(criteriaStep.if, `\${{ inputs.stage-owner-threat-model == 'true' }}`);
-  assert.equal(criteriaStep.with["stage-review"], undefined);
-  assert.equal(action.inputs["stage-review"].default, "true");
-  assert.deepEqual(criteriaStep.with["target-dirs"].trim().split(/\r?\n/u), [
-    `\${{ runner.temp }}/pr-context`,
-    `\${{ runner.temp }}/pr-partitions`,
-  ]);
-  assert.notEqual(criteriaStep["continue-on-error"], true);
-
-  const publishSteps = stepsOf("publish-pr-context");
-  const { index: optInIndex, step: optInStep } = callOf(publishSteps, "collect-review-standards");
-  assert.equal(optInStep.id, "standards");
-  assert.equal(optInStep.if, `\${{ inputs.is-dependabot == 'true' }}`);
-  assert.equal(optInStep.with["stage-review"], "false");
-  assert.notEqual(optInStep["continue-on-error"], true);
-  const dependabotIdx = publishSteps.findIndex((step) => step.name === "Stage Dependabot payload");
-  assert.ok(dependabotIdx > optInIndex);
-  const dependabotEnv = publishSteps[dependabotIdx].env;
-  assert.equal(dependabotEnv.STANDARDS_OPT_IN, `\${{ steps.standards.outputs.opted-in }}`);
-  assert.equal(dependabotEnv.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
-
-  assert.match(
-    String(workflow.jobs["review-code"]?.with?.["options-json"] ?? ""),
-    /"block-outside-reads":true/u,
-  );
-  assert.match(
-    String(workflow.jobs["review-security"]?.with?.["options-json"] ?? ""),
-    /"block-outside-reads":true/u,
-  );
-
-  assert.ok(
-    Object.keys(action.inputs ?? {}).length <= 7,
-    "collect-review-standards must stay within maxActionInputs (7)",
-  );
-  const actionSteps = action.runs.steps;
-  const ensureNodeIdx = actionSteps.findIndex((step) => step.name === "Ensure Node is available");
-  const optInIdx = actionSteps.findIndex((step) => step.id === "opt-in");
-  const downloadStep = actionSteps.find(
-    (step) => step.uses === "$/.github/actions/download-standards",
-  );
-  assert.ok(ensureNodeIdx >= 0 && ensureNodeIdx < optInIdx);
-  assert.ok(downloadStep, "collect-review-standards must invoke download-standards");
-  assert.notEqual(downloadStep["continue-on-error"], true);
-  assert.match(String(downloadStep.if ?? ""), /steps\.opt-in\.outputs\.opted-in == 'true'/u);
-});
-
-test("review prompts reference org-review.md within manifest caps and exclude spec-verify", () => {
-  const codePrompt = fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "code-review.md"), "utf8");
-  const codeManifest = JSON.parse(
-    fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "code-review.manifest.json"), "utf8"),
-  );
-  const securityPrompt = fs.readFileSync(
-    path.join(REVIEW_PROMPTS_DIR, "security-review.md"),
-    "utf8",
-  );
-  const securityManifest = JSON.parse(
-    fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "security-review.manifest.json"), "utf8"),
-  );
-  const specPrompt = fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "spec-verify.md"), "utf8");
-
-  assert.equal(codeManifest.maxBytes, 2560);
-  assert.ok(
-    Buffer.byteLength(codePrompt, "utf8") <= codeManifest.maxBytes,
-    "code-review.md must stay within code-review.manifest.json maxBytes",
-  );
-  assert.ok(
-    codePrompt.includes(".automation-context/org-review.md"),
-    "code-review.md must reference .automation-context/org-review.md",
-  );
-  assert.ok(
-    codePrompt.includes(".automation-context/glossary.md"),
-    "code-review.md must reference .automation-context/glossary.md",
-  );
-  assert.equal(
-    codePrompt.includes("When `AGENTS.md`, `CLAUDE.md`, or a rules file"),
-    false,
-    "code-review.md must not retain duplicated Rule 7 ownership boilerplate",
-  );
-
-  assert.equal(securityManifest.maxBytes, 3072);
-  assert.ok(
-    Buffer.byteLength(securityPrompt, "utf8") <= securityManifest.maxBytes,
-    "security-review.md must stay within security-review.manifest.json maxBytes",
-  );
-  assert.ok(
-    securityPrompt.includes(".automation-context/org-review.md"),
-    "security-review.md must reference .automation-context/org-review.md",
-  );
-
-  assert.equal(
-    specPrompt.includes("org-review.md"),
-    false,
-    "spec-verify.md must not reference org-review.md",
-  );
+  const collectAt = order.indexOf("collect-pr-review-context");
+  assert.ok(collectAt >= 0 && collectAt < order.indexOf("resolve-incremental-review"));
+  for (const [caller, callee] of [
+    ["collect-pr-review-context", "collect-review-standards"],
+    ["publish-pr-context", "collect-review-standards"],
+    ["collect-review-standards", "download-standards"],
+  ]) {
+    const steps = stepsOf(caller);
+    const step = steps[usesOf(steps).indexOf(callee)];
+    assert.ok(step, `${caller} must use ${callee}`);
+    assert.notEqual(step["continue-on-error"], true, `${caller} must fail when ${callee} fails`);
+    if (caller === "collect-pr-review-context") {
+      const partitionAt = steps.findIndex(({ id }) => id === "partition");
+      assert.ok(partitionAt >= 0 && partitionAt < steps.indexOf(step));
+      assert.deepEqual(step.with["target-dirs"].trim().split("\n"), [
+        `\${{ runner.temp }}/pr-context`,
+        `\${{ runner.temp }}/pr-partitions`,
+      ]);
+    }
+    if (caller === "publish-pr-context") {
+      const payload = steps.find(
+        (candidate) => candidate.with?.script === "stage-workflow-payload:dependabot-tier-payload",
+      );
+      assert.equal(step.id, "standards");
+      assert.ok(steps.indexOf(payload) > steps.indexOf(step));
+      assert.equal(payload.env.STANDARDS_OPT_IN, `\${{ steps.standards.outputs.opted-in }}`);
+      assert.equal(payload.env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
+    }
+  }
 });
 
 test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external repos, and YAML edge cases", async () => {

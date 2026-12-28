@@ -97,18 +97,6 @@ test("mutation testing treats repository content as data in both modes", () => {
   assert.match(prompt, /Leave the unused array/u);
 });
 
-test("capability prompts omit schema-only Output sections", () => {
-  const duplicates = map.entries.filter(({ promptPath }) =>
-    /^## Output\s+(?:Emit|Return) (?:valid|one) JSON .*schema[^.]*\.\s*$/mu.test(
-      readFileSync(path.join(REPO_ROOT, promptPath), "utf8"),
-    ),
-  );
-  assert.deepEqual(
-    duplicates.map(({ stage }) => stage),
-    [],
-  );
-});
-
 for (const { stage, allowedEffects, promptPath } of map.entries) {
   if (!allowedEffects.includes("branch-push")) continue;
   test(`${stage} warns about whole-patch rejection before editing`, async () => {
@@ -146,6 +134,27 @@ for (const { stage, allowedEffects, promptPath } of map.entries) {
 test("prompt byte budgets count the publisher paths sent to the agent", () => {
   const result = validateFixture({ promptContent: `${"a".repeat(480)}{{publisher_path_rule}}` });
   assert.match(result.warnings.join("\n"), /exceeds soft budget/u);
+});
+
+test("validatePrompts rejects repeated JSON output directives within a prompt", () => {
+  const output = "Emit one JSON object matching the supplied output schema.";
+  for (const promptContent of [
+    `## Rules\n\n1. ${output}\n\n## Output\n\n${output}`,
+    `## Rules\n\n1. Return valid JSON matching \`demo.schema.json\`.\n\n## Output\n\n${output}`,
+    `Return a single JSON object that matches the output schema.\n\n## Output\n\n${output}`,
+    `## Output\n\n${output} emit one JSON\nobject matching the supplied output schema.`,
+  ]) {
+    assertRejected(validateFixture({ promptContent }), "demo.md", "keep only one JSON output");
+  }
+});
+
+test("validatePrompts allows schema references alongside a single JSON output directive", () => {
+  const result = validateFixture({
+    promptContent:
+      "Read the JSON input schema. Return JSON examples. Check the schema keys.\n" +
+      "Report `harness_problems` when blocked. Return only one JSON object matching the schema.",
+  });
+  assert.equal(result.ok, true, result.errors.join("\n"));
 });
 
 test("docs/automation-capability-map.md stays in sync with manifests and kernel metadata including ad-hoc-agent parity", () => {

@@ -3,12 +3,17 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
+const {
+  CI_WORKFLOWS_REPOSITORY: repository,
+  FIRST_PARTY_WORKFLOW_REFS,
+} = require("#automation-core/code-hosting");
 const { newBreaks } = require("./caller-breaks.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const repository = "melodic-software/ci-workflows";
+const { branch, tag } = FIRST_PARTY_WORKFLOW_REFS;
 const FLOW = ".github/workflows/flow.yml";
 const INNER = ".github/workflows/_inner.yml";
+const workflowUse = (ref) => `${repository}/${FLOW}@${ref}`;
 
 const reusable = ({ call = {}, job = {}, ...rest } = {}) => ({
   on: { workflow_call: call },
@@ -17,10 +22,9 @@ const reusable = ({ call = {}, job = {}, ...rest } = {}) => ({
 });
 
 function breaks({ before, after, job = {}, document = {}, rules = [] }) {
-  const uses = `${repository}/${FLOW}@main`;
   const caller = {
     permissions: {},
-    jobs: { call: { name: "Call", uses, ...job } },
+    jobs: { call: { name: "Call", uses: workflowUse(branch), ...job } },
     ...document,
   };
   const tree = (files) =>
@@ -122,7 +126,7 @@ test("an output that a caller reads must exist", () => {
   const reads = (value) => ({
     document: {
       jobs: {
-        call: { uses: `${repository}/${FLOW}@main` },
+        call: { uses: workflowUse(branch) },
         next: { needs: "call", if: value },
       },
     },
@@ -135,6 +139,19 @@ test("an output that a caller reads must exist", () => {
     expectBreak({ ...change, ...reads(value) }, "it has no output 'sha'");
   }
   assert.deepEqual(breaks({ ...change, ...reads("needs.recall.outputs.sha") }), []);
+});
+
+test("only supported shared workflow refs track changes to the called file", () => {
+  const change = (uses) => ({ before: reusable(), after: null, job: { uses } });
+  for (const ref of [branch, tag]) {
+    expectBreak(change(workflowUse(ref)), "the file is gone");
+  }
+  for (const ref of ["v2", "bad-tag", "feature", "refs/heads/v1", "refs/tags/main"]) {
+    assert.deepEqual(breaks(change(workflowUse(ref))), [], ref);
+  }
+  assert.deepEqual(breaks(change(`other/ci-workflows/${FLOW}@${tag}`)), []);
+  const document = { jobs: { job: { steps: [{ uses: workflowUse(tag) }] } } };
+  assert.deepEqual(breaks({ before: reusable(), after: null, document }), []);
 });
 
 test("a called file must stay, and must stay callable", () => {
@@ -172,14 +189,16 @@ test("a caller that was already broken does not stop an unrelated change", () =>
 
 test("steps of a job, a parallel block and a composite action are callers too", () => {
   const action = ".github/actions/greet/action.yml";
-  const use = `uses: ${repository}/.github/actions/greet@main\n`;
+  const actionUse = (ref) => `uses: ${repository}/.github/actions/greet@${ref}\n`;
+  const use = actionUse(branch);
   const read = `run: echo \${{ steps.g.outputs.text }}`;
   const workflow = (steps) => parseWorkflow(`on: push\njobs:\n  j:\n    steps:\n${steps}`);
   const callers = {
     plain: workflow(`      - id: g\n        ${use}      - ${read}\n`),
     parallel: workflow(`      - parallel:\n          - id: g\n            ${use}      - ${read}\n`),
     composite: parseWorkflow(`runs:\n  steps:\n    - id: g\n      ${use}    - ${read}\n`),
-    pinned: workflow(`      - id: g\n        ${use.replace("@main", "@0123abc")}      - ${read}\n`),
+    pinned: workflow(`      - id: g\n        ${actionUse("0123abc")}      - ${read}\n`),
+    tagged: workflow(`      - id: g\n        ${actionUse(tag)}      - ${read}\n`),
   };
   const inputs = { style: { required: true, default: "plain" } };
   const [message, ...rest] = newBreaks({

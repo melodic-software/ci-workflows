@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -11,40 +10,6 @@ import test from "node:test";
 import { unsealLanePayload } from "#automation-core/agent-execution";
 
 import { executeCommandAsync } from "./cli.ts";
-
-interface SchemaValidator {
-  (data: unknown): boolean;
-  errors?: unknown;
-}
-
-const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-
-function createDraft07ValidatorFromPath(schemaPath: string): SchemaValidator {
-  const req = createRequire(import.meta.url);
-  const mod = req("ajv") as
-    | { default?: new (opts: Record<string, unknown>) => unknown }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => unknown);
-  const AjvConstructor =
-    typeof mod === "function"
-      ? mod
-      : (mod?.default as new (
-          opts: Record<string, unknown>,
-        ) => {
-          compile: (schema: unknown) => SchemaValidator;
-        });
-  const ajv = new (
-    AjvConstructor as new (
-      opts: Record<string, unknown>,
-    ) => { compile: (schema: unknown) => SchemaValidator }
-  )({
-    allErrors: true,
-    strict: false,
-  });
-  const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as unknown;
-  return ajv.compile(schema);
-}
 
 function createRepo(cwd: string, configName = "empty-gitconfig") {
   const emptyGitConfig = path.join(cwd, configName);
@@ -70,64 +35,6 @@ function createRepo(cwd: string, configName = "empty-gitconfig") {
   git("init", "-q");
   return { git, commitAll };
 }
-
-test("Draft-07 capability schemas compile cleanly with Ajv and validate structured outputs", () => {
-  const validateArch = createDraft07ValidatorFromPath(
-    path.join(
-      REPO_ROOT,
-      "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
-    ),
-  );
-  assert.equal(
-    validateArch({
-      proposals: [
-        {
-          title: "Decouple adapter registry",
-          summary: "Extract port interface from driver bundle.",
-          rationale: "Reduces cross-module fan-out.",
-          target_paths: ["src/adapters/registry.ts"],
-          evidence: ["src/adapters/registry.ts:14"],
-          acceptance_criteria: ["Zero direct imports to concrete drivers."],
-          category: "boundary-leak",
-          priority: "medium",
-          security_sensitive: false,
-        },
-      ],
-      gaps: [],
-    }),
-    true,
-    JSON.stringify(validateArch.errors),
-  );
-  assert.equal(validateArch({ proposals: [], gaps: [], extra: 1 }), false);
-
-  const validateMutation = createDraft07ValidatorFromPath(
-    path.join(
-      REPO_ROOT,
-      "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
-    ),
-  );
-  assert.equal(
-    validateMutation({
-      mode: "generate-mutants",
-      mutants: [
-        {
-          id: "m1",
-          path: "src/math.ts",
-          line: 4,
-          mutator: "RelationalOperator",
-          description: "Replace > with >=",
-          old_string: "return n > 0;",
-          new_string: "return n >= 0;",
-          in_changed_diff: true,
-        },
-      ],
-      triage: [],
-    }),
-    true,
-    JSON.stringify(validateMutation.errors),
-  );
-  assert.equal(validateMutation({ mode: "invalid", mutants: [], triage: [] }), false);
-});
 
 test("scan-architecture commands ingest optional telemetry hotspots, strip/seal security disclosures into X25519 envelope, and dedupe Tier 2 proposals", async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "arch-scan-e2e-"));

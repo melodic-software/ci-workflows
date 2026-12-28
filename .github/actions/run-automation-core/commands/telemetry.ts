@@ -30,6 +30,7 @@ import {
 } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { ciSpanAttributes } from "./ci-span-attributes.ts";
 import { readOptionalPayload } from "./shared.ts";
 import {
   normalizeExtraKpiSample,
@@ -167,7 +168,7 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
     startTimeUnixNano: startNs,
     endTimeUnixNano: endNs,
     statusCode: taskResult === "failure" ? "ERROR" : "OK",
-    attributes: attrs,
+    attributes: { ...attrs, ...ciSpanAttributes(payload, runAttempt) },
   });
 
   const recordedAt = new Date(endMs).toISOString();

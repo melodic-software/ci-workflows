@@ -206,6 +206,14 @@ jq -e '
   )
 ' "$state" >/dev/null || fail "Pulumi returned an invalid stack export"
 
+unread_ids="$temporary_directory/unread-ids.txt"
+jq -r -f "$(dirname -- "${BASH_SOURCE[0]}")/unread-ids.jq" "$state" >"$unread_ids" ||
+  fail "could not read the resource ids in the stack export"
+if [[ -s "$unread_ids" ]]; then
+  cat "$unread_ids" >&2
+  exit 1
+fi
+
 counts="$temporary_directory/resource-counts.json"
 jq -cn --slurpfile requested "$requested_urns" --slurpfile state "$state" '
   $requested[0] |

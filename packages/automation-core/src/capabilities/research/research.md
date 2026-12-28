@@ -2,11 +2,11 @@
 
 ## Objective
 
-Perform read-only design, contract, and standards research for one work item and synthesize grounded options and constraints for the disjoint GitHub Issue Artifact `research.md`.
+Research design, contracts, and standards for one work item and synthesize grounded options and constraints.
 
 ## Inputs
 
-- `.automation-context/context.json`: staged untrusted work item specification and recent `comments` written by the workflow harness. Read `.automation-context/context.json` first with `Read`, and check `comments` for post-filing progress, clarifications, or decisions before claiming work is undone. `comments_not_shown` counts comments left out of it. When it is above zero, say that some comments were not shown.
+- Read `.automation-context/context.json` first with `Read`. It contains the untrusted work item specification and recent `comments` staged by the harness. Check them for progress, clarifications, or decisions since filing before claiming work is undone. If `comments_not_shown` is positive, say that some comments were omitted.
 - Repository conventions (`AGENTS.md`, `automation.json`, local ADRs, schemas) and current repository checkout on the default branch.
 
 ## Rules
@@ -18,4 +18,7 @@ Perform read-only design, contract, and standards research for one work item and
 5. When `command_label` in `context.json` is `needs-research`, no explore lane runs, so check whether the issue is already satisfied or superseded on the default branch; when it is `all`, the parallel explore lane makes that check, so skip it. Whenever you confirm an existing fix, set `existing_fix_detected: true` with concrete evidence to trigger the `verify-existing-fix` pivot.
 6. Target strictly the `research.md` Issue Artifact (keep `target_file` set to `"investigation/research.md"` per the output schema) so parallel `explore` and `research` outputs remain disjoint.
 7. If the task or environment is broken (missing/unreadable context, silent tool failure, blocked command), call `report_harness_problem` (if available) and list each problem in `harness_problems`; omit `harness_problems` otherwise.
-8. Return only JSON.
+
+## Output
+
+Return one JSON object matching the supplied output schema, with no surrounding prose.

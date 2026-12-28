@@ -236,7 +236,7 @@ run_slow_case() {
 }
 
 deepen_clone() {
-  (cd "$1" && FULL_BLOBS="$2" REPO_VISIBILITY=public \
+  (cd "$1" && FULL_BLOBS="$2" REPO_VISIBILITY="${3-public}" \
     bash "$action_dir/../download-full-history/deepen.sh" >/dev/null 2>&1)
 }
 
@@ -253,6 +253,14 @@ run_slow_case 'slow directory scan names its cause' dir "$temporary_directory" '
 run_slow_case 'slow scan of a complete clone names its cause' git "$full_repository" 'take large generated files'
 
 git -C "$full_repository" config uploadpack.allowFilter true
+for visibility in private ''; do
+  clone="$temporary_directory/clone-${visibility:-default}"
+  git clone -q --depth 1 "file://$full_repository" "$clone"
+  deepen_clone "$clone" false "$visibility"
+  assert_missing_blobs "$clone" 0
+  echo "ok: ${visibility:-default} visibility keeps every blob when deepening"
+done
+
 partial_clone="$temporary_directory/partial-clone"
 git clone -q --depth 1 "file://$full_repository" "$partial_clone"
 deepen_clone "$partial_clone" false
@@ -354,8 +362,13 @@ cat >"$temporary_directory/history-report.json" <<'JSON'
 [{"RuleID":"test-rule","File":"src/a b.js","StartLine":7,"Commit":"0123456789abcdef0123456789abcdef01234567","Date":"2026-01-02T03:04:05Z","Email":"ci-test@example.invalid","Message":"raw-test-secret","Match":"raw-test-secret","Secret":"raw-test-secret"}]
 JSON
 run_report_only_case 'report-only passes on a finding and names its place' 0 report-only-finding \
-  '| `test-rule` | [`src/a b.js:7`](https://github.com/owner/private/blob/0123456789abcdef0123456789abcdef01234567/src/a%20b.js#L7) | 2026-01-02 |'
-printf 'def plural($count; $one; $many): "forged"; def code: "forged"; def place($commit; $path; $line): "forged"; def rows($max): "forged";\n' >"$temporary_directory/findings.jq"
+  "| \`test-rule\` | [\`src/a b.js:7\`](https://github.com/owner/private/blob/0123456789abcdef0123456789abcdef01234567/src/a%20b.js#L7) | 2026-01-02 |"
+cat >"$temporary_directory/findings.jq" <<'JQ'
+def plural($count; $one; $many): "forged";
+def code: "forged";
+def place($commit; $path; $line): "forged";
+def rows($max): "forged";
+JQ
 cd -- "$temporary_directory"
 run_report_only_case 'report-only ignores a jq module in the working directory' 0 report-only-finding '| 2026-01-02 |'
 cd -- "$OLDPWD"

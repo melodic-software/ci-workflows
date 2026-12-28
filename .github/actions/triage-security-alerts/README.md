@@ -49,6 +49,9 @@ The [private scanner](../../workflows/maintenance-scan-secrets-and-code.yml)
 exports one placeholder per finding, a completeness flag and a digest of the
 sorted finding identities. Open the scan summary for rules and locations.
 Until the first successful scan with this export, triage reports Opengrep as degraded.
+The [triage SARIF](../scan-code/triage.jq) stays complete with only non-fatal
+per-file Opengrep `PartialParsing` warnings; any other error marks it
+incomplete.
 An incomplete scan cannot establish that all findings have cleared.
 
 The [CLI defaults](cli.ts) bound REST requests across both phases.

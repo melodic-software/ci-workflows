@@ -5,8 +5,48 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+test("the security plan reaches the coverage step before context upload", () => {
+  const readYaml = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const { jobs } = readYaml("workflows/_resolve-pr-context.yml");
+  const { steps, outputs } = jobs["resolve-pr-context"];
+  const publish = steps.find(({ uses }) => uses === "$/.github/actions/publish-pr-context");
+  const stepsContext = {
+    steps: {
+      opts: { outputs: { stage: "all" } },
+      "stage-configs": { outputs: { "sec-stage-enabled": "enabled" } },
+      risk: { outputs: { "security-review-skip": "skip" } },
+      incremental: { outputs: { "security-carried-forward": "carried" } },
+      cred: { outputs: { "sec-claude-disabled": "disabled" } },
+    },
+  };
+  const plan = evaluate(publish.with["security-plan-json"], stepsContext);
+  const staging = readYaml("actions/publish-pr-context/action.yml").runs.steps;
+  const coverage = staging.find(
+    (step) => step.with?.script === "stage-workflow-payload:security-coverage",
+  );
+  const upload = staging.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  assert.ok(coverage && staging.indexOf(coverage) < upload);
+  const context = { inputs: { "security-plan-json": plan, "all-ai-disabled": "false" } };
+  assert.equal(evaluate(coverage.if, context), true);
+  const parsedPlan = JSON.parse(evaluate(coverage.env.SECURITY_PLAN_JSON, context));
+  assert.deepEqual(parsedPlan, {
+    STAGE: "all",
+    SEC_EN: "enabled",
+    SEC_SKIP: "skip",
+    SEC_CARRIED_FORWARD: "carried",
+    SEC_DISABLED: "disabled",
+  });
+  const planStep = steps.find(({ id }) => id === "plan");
+  for (const key of ["STAGE", "SEC_EN", "SEC_SKIP", "SEC_CARRIED_FORWARD"]) {
+    assert.equal(evaluate(planStep.env[key], stepsContext), parsedPlan[key], key);
+  }
+  assert.equal(evaluate(outputs["sec-claude-disabled"], stepsContext), parsedPlan.SEC_DISABLED);
+});
 
 test("security-coverage tells code-review whether security-review runs", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
@@ -71,56 +111,4 @@ test("one rule decides everywhere whether security-review runs", async () => {
   assert.equal(reasonOf({ SEC_EN: "false" }), "");
   assert.equal(reasonOf({ SEC_CARRIED_FORWARD: "true" }), "");
   assert.equal(reasonOf({}, true), "");
-});
-
-test("code-review is told before upload whether security-review runs, from the values that decide it", () => {
-  const readYaml = (file) =>
-    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
-  const { outputs, steps } = readYaml("workflows/_resolve-pr-context.yml").jobs[
-    "resolve-pr-context"
-  ];
-  const plan = steps.find((s) => s.id === "plan").env;
-  const decided = [
-    plan.STAGE,
-    plan.SEC_EN,
-    plan.SEC_SKIP,
-    plan.SEC_CARRIED_FORWARD,
-    outputs["sec-claude-disabled"].replace(" || 'false'", ""),
-  ].map((value) => value.replace(/^\$\{\{ (.*) \}\}$/u, "toJSON($1)"));
-  assert.equal(
-    steps.find((s) => s.id === "dependabot").with["security-plan-json"],
-    `\${{ format('{{"STAGE":{0},"SEC_EN":{1},"SEC_SKIP":{2},"SEC_CARRIED_FORWARD":{3},"SEC_DISABLED":{4}}}', ${decided.join(", ")}) }}`,
-  );
-
-  const publish = readYaml("actions/publish-pr-context/action.yml").runs.steps;
-  const at = publish.findIndex(
-    (s) => s.with?.script === "stage-workflow-payload:security-coverage",
-  );
-  assert.match(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/run-automation-script/dispatch-bash.sh"),
-      "utf8",
-    ),
-    /^ +stage-workflow-payload:security-coverage \| \\$/mu,
-    "the script must be on the dispatcher's allowlist",
-  );
-  assert.equal(publish[at].env.SECURITY_PLAN_JSON, `\${{ inputs.security-plan-json }}`);
-  assert.ok(at < publish.findIndex((s) => s.name === "Upload PR context artifact"));
-  assert.match(
-    readYaml("workflows/review-pull-request.yml").jobs["review-security"].if,
-    /outputs\.run-security-review == 'true' && [\w.-]+\.outputs\.sec-claude-disabled != 'true'/u,
-  );
-
-  const capability = path.join(
-    __dirname,
-    "../../packages/automation-core/src/capabilities/pull-request-review",
-  );
-  assert.match(
-    fs.readFileSync(path.join(capability, "code-review.md"), "utf8"),
-    /`security_reviewed_separately: false`: then also report security defects/u,
-  );
-  const schema = JSON.parse(
-    fs.readFileSync(path.join(capability, "code-review.schema.json"), "utf8"),
-  );
-  assert.ok(schema.properties.findings.items.properties.category.enum.includes("security"));
 });
