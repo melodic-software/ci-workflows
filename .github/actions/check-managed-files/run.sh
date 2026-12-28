@@ -132,10 +132,17 @@ if git cat-file -e "$HEAD_REF^{commit}" 2>/dev/null; then
   head_is_local=true
 else
   # https://docs.github.com/en/rest/git/trees#get-a-tree
-  head_tree="$(GH_TOKEN="$head_files_token" gh api "repos/$REPOSITORY/git/trees/$HEAD_REF?recursive=1")" || {
+  problem="GitHub did not answer"
+  for delay in 1 3 0; do
+    head_tree="$(GH_TOKEN="$head_files_token" gh api "repos/$REPOSITORY/git/trees/$HEAD_REF?recursive=1")" && break
     head_tree=""
-    echo "::warning::could not read the files of $HEAD_REF, so every managed file counts as edited"
-  }
+    sleep "$delay"
+  done
+  if [[ -n "$head_tree" && "$(jq '.truncated == false' <<<"$head_tree")" != true ]]; then
+    head_tree="" problem="GitHub cut the list off"
+  fi
+  [[ -n "$head_tree" ]] ||
+    echo "::warning::could not read the files of $HEAD_REF ($problem), so every managed file counts as edited"
 fi
 
 edited=()
@@ -143,7 +150,7 @@ for path in "${hits[@]}"; do
   if [[ "$head_is_local" == true ]]; then
     entry="$(git ls-tree --full-tree --format='%(objectmode) %(objectname)' "$HEAD_REF" -- "$path")"
   else
-    entry="$(jq -r --arg path "$path" 'select(.truncated == false) | .tree[] | select(.path == $path) | "\(.mode) \(.sha)"' <<<"$head_tree")" || entry=""
+    entry="$(jq -r --arg path "$path" '.tree[] | select(.path == $path) | "\(.mode) \(.sha)"' <<<"$head_tree")" || entry=""
   fi
   source="$STANDARDS_ROOT/${source_of[$path]:-}"
   if [[ -n "$entry" && -f "$source" && "$entry" == "${mode_of[$path]:-} $(git hash-object --no-filters -- "$source")" ]]; then

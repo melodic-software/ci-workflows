@@ -144,7 +144,7 @@ function pathList(fx, base) {
   return directory;
 }
 
-function runByFileList(fx, base, { truncated = false, exitCode = 0 } = {}) {
+function runByFileList(fx, base, { truncated = false, failures = 0 } = {}) {
   const paths = pathList(fx, base);
   const tree = git(
     fx.target,
@@ -165,9 +165,14 @@ function runByFileList(fx, base, { truncated = false, exitCode = 0 } = {}) {
   write(
     outside,
     "bin/gh",
-    `#!/usr/bin/env bash\n[[ $GH_TOKEN == fixture-token ]] && cat "${outside}/tree.json"\nexit ${exitCode}\n`,
+    `#!/usr/bin/env bash
+[[ $GH_TOKEN == fixture-token ]] && cat "${outside}/tree.json"
+echo call >>"${outside}/calls"
+(($(wc -l <"${outside}/calls") > ${failures}))
+`,
     0o755,
   );
+  write(outside, "bin/sleep", "#!/usr/bin/env bash\n", 0o755);
   return spawnScript({ ...fx, target: outside }, "run.sh", {
     HEAD_REF: git(fx.target, "rev-parse", "HEAD"),
     CHANGED_PATHS_FILE: path.join(paths, "pr-7"),
@@ -240,12 +245,27 @@ test("file list: the engine from standards never sees the token", () => {
   assert.doesNotMatch(environment, /fixture-token/u);
 });
 
-test("file list: refuses a copy of the source when the API cuts its answer off or fails", () => {
+test("file list: reads the head commit again after a failed call", () => {
   const fx = makeFixture();
   commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
-  assert.equal(runByFileList(fx, fx.head, { truncated: true }).status, 1);
-  assert.equal(runByFileList(fx, fx.head, { exitCode: 1 }).status, 1);
+  const result = runByFileList(fx, fx.head, { failures: 2 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /::warning::/u);
 });
+
+for (const [problem, options] of [
+  ["GitHub did not answer", { failures: 3 }],
+  ["GitHub cut the list off", { truncated: true }],
+]) {
+  test(`file list: refuses a copy of the source and says that ${problem}`, () => {
+    const fx = makeFixture();
+    commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+    const result = runByFileList(fx, fx.head, options);
+    assert.equal(result.status, 1);
+    assert.ok(result.stdout.includes(`(${problem}), so every managed file counts as edited`));
+    assert.match(result.stderr, /- managed\/config\.txt \(source/u);
+  });
+}
 
 test("merge queue: judges the merged file, not the copy in the pull request", () => {
   const fx = makeFixture();
