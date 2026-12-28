@@ -4,6 +4,9 @@ import { CI_WORKFLOWS_REPOSITORY, FIRST_PARTY_WORKFLOW_REFS } from "#automation-
 
 import { SHARED_VERIFY } from "./pass-file.mjs";
 
+/** @import { CheckReader, ReviewCheck } from "./types.ts" */
+/** @import { matchesReferencedWorkflow } from "./pass-file.mjs" */
+
 const DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK = "Verify Trigger / Verify Trigger";
 
 const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
@@ -60,9 +63,9 @@ export function parseDispatchTriggerOptions(parsed) {
 }
 
 /**
- * @param {{ referenced_workflows?: Array<{ path?: string; ref?: string }> }} run
+ * @param {Parameters<typeof matchesReferencedWorkflow>[0]} run
  * @param {{ referencedVerifyWorkflows?: readonly string[]; referencedVerifyWorkflow?: string }} options
- * @param {(run: unknown, requiredRef: string) => boolean} matchesRef
+ * @param {typeof matchesReferencedWorkflow} matchesRef
  * @returns {boolean}
  */
 export function matchesVerifyWorkflow(run, options, matchesRef) {
@@ -76,10 +79,9 @@ export function matchesVerifyWorkflow(run, options, matchesRef) {
 }
 
 /**
- * @template {{ status?: string; conclusion?: string }} TCheck
- * @param {(name: string) => TCheck | null} readCheck
+ * @param {CheckReader} readCheck
  * @param {{ verifyTriggerCheckNames?: readonly string[]; verifyTriggerCheckName?: string }} options
- * @returns {TCheck | null}
+ * @returns {ReviewCheck | null}
  */
 export function readVerifyTriggerCheck(readCheck, options) {
   const names =
@@ -88,7 +90,7 @@ export function readVerifyTriggerCheck(readCheck, options) {
       : options.verifyTriggerCheckName
         ? [options.verifyTriggerCheckName]
         : [];
-  /** @type {TCheck | null} */
+  /** @type {ReviewCheck | null} */
   let fallback = null;
   for (const name of names) {
     const check = readCheck(name);

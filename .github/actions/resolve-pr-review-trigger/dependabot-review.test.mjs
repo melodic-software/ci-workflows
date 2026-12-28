@@ -110,6 +110,35 @@ async function resolve({
 }
 const reasonOf = async (scenario) => (await resolve(scenario)).decision.reason;
 
+test("an empty policy failure stops the review before reading commits", async (t) => {
+  const gate = require("../automerge-dependabot/gate.cjs");
+  t.mock.method(gate, "resolvePolicyInputs", () => ({ failure: "" }));
+  const { resolveDependabotReview: review } = await import("./dependabot-review.mjs?empty-failure");
+  const routes = [];
+  await assert.rejects(
+    review({
+      request: async (route) => {
+        routes.push(route);
+        return { json: async () => [pull()] };
+      },
+      repository: REPO,
+      payload: {
+        workflow_run: {
+          event: "pull_request",
+          actor: { id: DEPENDABOT_ID },
+          head_branch: BRANCH,
+          head_sha: HEAD,
+        },
+      },
+      validate: () => ({ proceed: true }),
+      policyText: POLICY,
+      isDependabotReviewEnabled: true,
+    }),
+    /Dependabot policy:/u,
+  );
+  assert.equal(routes.length, 1);
+});
+
 test("a Dependabot update that the policy sends to an AI review gets one at its head", async () => {
   const { decision, routes } = await resolve();
   assert.deepEqual(decision, {

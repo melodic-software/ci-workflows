@@ -18,33 +18,6 @@ const MERGE_GATE_FOLDERS = [
   ".github/actions/reconcile-auto-merge",
   ".github/actions/resolve-pr-review-trigger",
 ];
-const NOT_CHECKED_YET = [
-  ".github/actions/_review-verdict/gh-client.mjs",
-  ".github/actions/_review-verdict/merge-group-exit.mjs",
-  ".github/actions/_review-verdict/merge-queue.mjs",
-  ".github/actions/_review-verdict/pass-file.mjs",
-  ".github/actions/_review-verdict/review-wait.mjs",
-  ".github/actions/_review-verdict/review-walkback.mjs",
-  ".github/actions/_review-verdict/verdict-schema.mjs",
-  ".github/actions/_review-verdict/verify-verdict.mjs",
-  ".github/actions/check-trusted-trigger/actor-gate.mjs",
-  ".github/actions/check-trusted-trigger/app-field.mjs",
-  ".github/actions/check-trusted-trigger/check-trusted-trigger.mjs",
-  ".github/actions/check-trusted-trigger/github-client.mjs",
-  ".github/actions/check-trusted-trigger/print-line.mjs",
-  ".github/actions/check-trusted-trigger/pull-checks.mjs",
-  ".github/actions/check-trusted-trigger/trusted-actors.mjs",
-  ".github/actions/check-trusted-trigger/trusted-workflow-run.mjs",
-  ".github/actions/reconcile-auto-merge/dependabot.mjs",
-  ".github/actions/reconcile-auto-merge/reconcile.mjs",
-  ".github/actions/reconcile-auto-merge/stale-hold-diagnostic.mjs",
-  ".github/actions/resolve-pr-review-trigger/dependabot-review.mjs",
-  ".github/actions/resolve-pr-review-trigger/eligibility.mjs",
-  ".github/actions/resolve-pr-review-trigger/passed-review.mjs",
-  ".github/actions/resolve-pr-review-trigger/resolve.mjs",
-  ".github/actions/resolve-pr-review-trigger/standards-sync-review.mjs",
-  ".github/actions/resolve-pr-review-trigger/workflow-run-review.mjs",
-];
 
 const mergeGateFiles = MERGE_GATE_FOLDERS.flatMap((folder) =>
   fs
@@ -55,25 +28,26 @@ const mergeGateFiles = MERGE_GATE_FOLDERS.flatMap((folder) =>
 const isTypeChecked = (file) =>
   STARTS_TYPE_CHECKED.test(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
 
-test("every merge-gate file is type-checked or named as not checked yet", () => {
+test("every merge-gate file is type-checked", () => {
   assert.deepEqual(
     mergeGateFiles.filter((file) => !isTypeChecked(file)),
-    NOT_CHECKED_YET,
-    `A new merge-gate file starts with ${TYPE_CHECK_COMMENT}, and a file that gets it leaves NOT_CHECKED_YET.`,
+    [],
+    `Start each merge-gate file with ${TYPE_CHECK_COMMENT}.`,
   );
 });
 
-test("the project that CI type-checks reads every checked merge-gate file", () => {
+test("the project that CI type-checks reads every merge-gate file", () => {
   const tsc = path.join(REPO_ROOT, "node_modules", ".bin", "tsc");
   const listing = execFileSync(tsc, ["--listFilesOnly", "-p", "tsconfig.json"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
   });
   const project = new Set(
     listing.split(/\r?\n/u).map((file) => path.relative(REPO_ROOT, file).replaceAll("\\", "/")),
   );
   assert.deepEqual(
-    mergeGateFiles.filter((file) => isTypeChecked(file) && !project.has(file)),
+    mergeGateFiles.filter((file) => !project.has(file)),
     [],
     "Add the folder of the file to include in tsconfig.json.",
   );

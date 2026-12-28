@@ -1,7 +1,12 @@
+// @ts-check
 import { isPositiveInt } from "./merge-queue.mjs";
+
+/** @import { ReviewCheck, Published, RunReaders, RunOrder, Candidate, Resolution, Options } from "./types.ts" */
+/** @import { WorkflowRun } from "../check-trusted-trigger/types.ts" */
 
 const MAX_WALKBACK_RUNS = 20;
 
+/** @param {{ run: WorkflowRun, verdictCheck: ReviewCheck | null, hasPublishedOutcome: Published | undefined }} params */
 function isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome }) {
   if ((run.run_attempt ?? 1) !== 1 || typeof hasPublishedOutcome !== "function") {
     return false;
@@ -13,6 +18,7 @@ function isVerdictlessCancelled({ run, verdictCheck, hasPublishedOutcome }) {
   return checkAllowsWalkback && !hasPublishedOutcome(run, verdictCheck);
 }
 
+/** @param {RunReaders & { run: WorkflowRun }} params @returns {Candidate} */
 function inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run }) {
   if (run.status !== "completed") {
     return { kind: "blocked", run, verdictCheck: null };
@@ -35,6 +41,7 @@ function inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run }) {
   return { kind: "verdict", run, verdictCheck };
 }
 
+/** @param {WorkflowRun[]} nonSkipped @param {WorkflowRun} latest @param {RunOrder} isAfter */
 function olderCandidateRuns(nonSkipped, latest, isAfter) {
   if (!isPositiveInt(latest.id)) return [];
   return nonSkipped
@@ -42,6 +49,10 @@ function olderCandidateRuns(nonSkipped, latest, isAfter) {
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 }
 
+/**
+ * @param {RunReaders & { latest: WorkflowRun, nonSkipped: WorkflowRun[], isAfter: RunOrder }} params
+ * @returns {Resolution}
+ */
 export function resolveVerdictCandidate({
   latestCheckRun,
   hasPublishedOutcome,
@@ -79,6 +90,7 @@ export function resolveVerdictCandidate({
   };
 }
 
+/** @param {Pick<Options, "verdictCheckName"> & { headSha: string, resolved: Resolution }} params */
 export function formatReviewFailure({ headSha, verdictCheckName, resolved }) {
   const runUrl = String(resolved.run.html_url ?? resolved.run.id);
   if (resolved.kind === "invalid_suite") {

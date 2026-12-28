@@ -1,8 +1,12 @@
+// @ts-check
 import { readFileSync } from "node:fs";
 
 import { isFault } from "./github-client.mjs";
 import { printLine } from "./print-line.mjs";
 import { isPlainObject, Stop, splitTokens } from "./pull-checks.mjs";
+
+/** @import { FieldConfig, FieldDocument, FieldName, FieldId } from "./types.ts" */
+/** @import { GitHub, TriggerEvent } from "./types.ts" */
 
 const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
 
@@ -24,10 +28,12 @@ const ISSUE_FIELDS_QUERY = `query($owner: String!, $name: String!) {
   }
 }`;
 
+/** @param {unknown} appLabel */
 export function parseAppLabels(appLabel) {
   return splitTokens(String(appLabel ?? ""));
 }
 
+/** @param {FieldConfig | null | undefined} status @param {string} optionName */
 function resolveFieldEntry(status, optionName) {
   const rawFieldId = String(status?.["field-id"] ?? "");
   const fieldId = NUMERIC_ID.test(rawFieldId) ? rawFieldId : null;
@@ -44,6 +50,7 @@ function resolveFieldEntry(status, optionName) {
   return { id: fieldId, option: optionId };
 }
 
+/** @param {string} raw */
 function unquoteYamlKey(raw) {
   const trimmed = raw.trim();
   if (
@@ -55,6 +62,7 @@ function unquoteYamlKey(raw) {
   return trimmed;
 }
 
+/** @param {string} text @param {FieldName} appFieldName */
 function parseYamlFieldConfig(text, appFieldName) {
   const targets = new Set([appFieldName.name]);
   if (appFieldName.name === "Work status") targets.add("issue-status");
@@ -70,8 +78,8 @@ function parseYamlFieldConfig(text, appFieldName) {
     const indent = line.search(/\S/);
     if (sectionIndent === -1) {
       const hdr = /^(\s*)(.+?):\s*$/.exec(line);
-      if (hdr && targets.has(unquoteYamlKey(hdr[2]))) {
-        sectionIndent = hdr[1].length;
+      if (hdr && targets.has(unquoteYamlKey(hdr[2] ?? ""))) {
+        sectionIndent = (hdr[1] ?? "").length;
       }
       continue;
     }
@@ -93,7 +101,7 @@ function parseYamlFieldConfig(text, appFieldName) {
     }
     if (inOptions) {
       const opt = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*(.+?)\s*$/.exec(line);
-      if (opt && unquoteYamlKey(opt[2]) === appFieldName.option) {
+      if (opt && unquoteYamlKey(opt[2] ?? "") === appFieldName.option) {
         optionId = opt[1];
       }
     }
@@ -105,6 +113,7 @@ function parseYamlFieldConfig(text, appFieldName) {
   return { id: fieldId, option: optionId };
 }
 
+/** @param {string} configPath @param {FieldName} appFieldName */
 export function resolveAppFieldFromConfig(configPath, appFieldName) {
   if (!configPath || !appFieldName?.name || !appFieldName?.option) {
     throw new Stop("list-unreadable");
@@ -116,6 +125,7 @@ export function resolveAppFieldFromConfig(configPath, appFieldName) {
     throw new Stop("list-unreadable");
   }
   if (configPath.endsWith(".json")) {
+    /** @type {FieldDocument | null} */
     let doc;
     try {
       doc = JSON.parse(text);
@@ -131,6 +141,7 @@ export function resolveAppFieldFromConfig(configPath, appFieldName) {
   return parseYamlFieldConfig(text, appFieldName);
 }
 
+/** @param {GitHub} github @param {string} repository @param {FieldName} appFieldName */
 export async function resolveAppFieldFromGraphQL(github, repository, appFieldName) {
   const [owner, name] = repository.split("/");
   if (!owner || !name) {
@@ -163,10 +174,11 @@ export async function resolveAppFieldFromGraphQL(github, repository, appFieldNam
   return { id: fieldId, option: optionId };
 }
 
+/** @param {TriggerEvent} event @param {string} appLabel @param {FieldId | null} appField */
 export function appTrigger(event, appLabel, appField) {
   const labels = parseAppLabels(appLabel);
-  if (labels.length > 0 && event.action === "labeled" && labels.includes(event.label?.name)) {
-    return event.label.name;
+  if (labels.length > 0 && event.action === "labeled" && labels.includes(event.label?.name ?? "")) {
+    return event.label?.name;
   }
   if (
     appField !== null &&

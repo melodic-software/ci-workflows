@@ -1,6 +1,7 @@
 // @ts-check
 import { isPlainObject } from "./merge-queue.mjs";
 
+/** @import { Options, TelemetryRequest } from "./types.ts" */
 /** @typedef {{ runId: string, runAttempt: string, pr: string, repository: string }} ExpectedRun */
 /** @typedef {{ key?: string, value?: { stringValue?: string } }} SpanAttribute */
 /** @typedef {{ status?: { code?: number }, attributes?: SpanAttribute[] }} Span */
@@ -149,4 +150,61 @@ export function parseTelemetryVerdict(params) {
     valid: true,
     baseRef: uniqueBases.length === 1 ? uniqueBases[0] : "~several",
   };
+}
+
+/** @param {number} prNumber @param {number} runId @param {number} runAttempt */
+export const otelArtifactName = (prNumber, runId, runAttempt) =>
+  `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
+
+/** @param {TelemetryRequest} params */
+export function verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber, exempt }) {
+  const runId = run.id;
+  const runAttempt = run.run_attempt ?? 1;
+  const expectedName = otelArtifactName(prNumber, runId, runAttempt);
+  const suffix = `-${runId}-${runAttempt}`;
+  const other = artifacts.some(
+    (a) =>
+      String(a.name ?? "").startsWith("automation-otel-review-") &&
+      String(a.name ?? "").endsWith(suffix) &&
+      a.name !== expectedName,
+  );
+  if (other) {
+    throw new Error(
+      `review run ${run.html_url ?? runId} holds the review record of another pull request`,
+    );
+  }
+  const otelArtifact = artifacts
+    .filter((a) => a.name === expectedName && !a.expired)
+    .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
+    .at(-1);
+  if (!otelArtifact) return { status: "missing", baseRef: "" };
+
+  const telemetryJsonl = gh.readArtifactFile(
+    options.repository,
+    otelArtifact.id,
+    "telemetry.jsonl",
+  );
+  const rollupJsonl = gh.readArtifactFile(options.repository, otelArtifact.id, "rollup.jsonl");
+  const parsed = parseTelemetryVerdict({
+    telemetryJsonl,
+    rollupJsonl,
+    runId,
+    runAttempt,
+    prNumber,
+    repository: options.repository,
+    exempt,
+  });
+  return {
+    status: parsed.valid ? "valid" : "invalid",
+    baseRef: parsed.baseRef,
+  };
+}
+
+/** @param {Options} options @param {string | number} runUrl @param {string | undefined} baseRef */
+export function assertReviewedBase(options, runUrl, baseRef) {
+  if (options.baseRef && baseRef !== options.baseRef) {
+    throw new Error(
+      `review run (${runUrl}) reviewed base '${baseRef || "missing"}' instead of '${options.baseRef}'`,
+    );
+  }
 }

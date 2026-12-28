@@ -1,9 +1,14 @@
+// @ts-check
 import { createRequire } from "node:module";
 import process from "node:process";
 
 import { isPostContextReviewJob } from "#automation-core/code-hosting";
 
 import { readAll } from "./eligibility.mjs";
+
+/** @import { Decision, Stop, Reader, RunReader, DependabotPull, DependabotRequest } from "./types.ts" */
+/** @import { WorkflowRun, Jobs, Runs, Job } from "../check-trusted-trigger/types.ts" */
+/** @import { PullCommit, PullComment } from "../automerge-dependabot/types.ts" */
 
 const require = createRequire(import.meta.url);
 const {
@@ -20,13 +25,17 @@ const PAGE_SIZE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DAILY_HEAD_LIMIT = 30;
 
+/** @param {string} reason @returns {Stop} */
 const stop = (reason) => ({ proceed: false, reason });
+/** @param {string} text */
 const warn = (text) => process.stdout.write(`::warning::${text}\n`);
 
+/** @param {RunReader} params */
 async function findPullRequest({ request, repository, workflowRun }) {
   const [owner] = repository.split("/");
   const head = encodeURIComponent(`${owner}:${workflowRun.head_branch}`);
   const response = await request(`/repos/${repository}/pulls?state=open&head=${head}`);
+  /** @type {DependabotPull[]} */
   const pulls = await response.json();
   return pulls.find(
     (pr) =>
@@ -36,14 +45,17 @@ async function findPullRequest({ request, repository, workflowRun }) {
   );
 }
 
+/** @param {Reader & { pr: DependabotPull, policyText: string }} params */
 async function readReviewNeed({ request, repository, pr, policyText }) {
-  const { inputs, failure } = resolvePolicyInputs(
+  const policy = resolvePolicyInputs(
     { publisherAllowlist: "", packageAutoMerge: "true", reviewOnly: "[]" },
     policyText,
     repository,
   );
-  if (failure) throw new Error(`Dependabot policy: ${failure}`);
+  if ("failure" in policy) throw new Error(`Dependabot policy: ${policy.failure}`);
+  /** @type {PullCommit[]} */
   const commits = await readAll(request, `/repos/${repository}/pulls/${pr.number}/commits`);
+  /** @type {PullComment[] | null} */
   let comments = null;
   const left = await gateFailure({
     pr,
@@ -55,27 +67,32 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
     },
     listFiles: () => readAll(request, `/repos/${repository}/pulls/${pr.number}/files`),
     proveReview: async () => "its review has not started",
-    inputs,
+    inputs: policy.inputs,
   });
   return { comments, left };
 }
 
+/** @param {Job} job */
 function isPostTriggerReviewJob(job) {
   return isPostContextReviewJob(String(job?.name ?? "")) && job?.conclusion !== "skipped";
 }
 
+/** @param {Reader & { run: WorkflowRun }} params */
 async function hasStartedReview({ request, repository, run }) {
   if (run.status !== "completed") return true;
   const response = await request(
     `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=${PAGE_SIZE}`,
   );
+  /** @type {Jobs} */
   const { jobs } = await response.json();
   return jobs.some(isPostTriggerReviewJob);
 }
 
+/** @param {Reader & { runs: WorkflowRun[] }} params */
 async function isBelowDailyLimit({ request, repository, runs }) {
   const heads = new Set(runs.map((run) => run.display_title));
   if (heads.size < DAILY_HEAD_LIMIT) return true;
+  /** @type {Set<string>} */
   const reviewed = new Set();
   for (const run of runs) {
     if (reviewed.has(run.display_title)) continue;
@@ -85,11 +102,13 @@ async function isBelowDailyLimit({ request, repository, runs }) {
   return true;
 }
 
+/** @param {RunReader & { runId: number, now: number }} params */
 async function findSpentReview({ request, repository, workflowRun, runId, now }) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
     `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?event=workflow_run&actor=dependabot%5Bbot%5D&created=${encodeURIComponent(`>=${since}`)}&per_page=${PAGE_SIZE}`,
   );
+  /** @type {Runs} */
   const { total_count: total, workflow_runs: runs } = await response.json();
   const earlier = runs.filter(({ id, actor }) => id < runId && actor?.id === DEPENDABOT_ID);
   const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
@@ -105,6 +124,7 @@ async function findSpentReview({ request, repository, workflowRun, runId, now })
   return "daily-limit";
 }
 
+/** @param {DependabotRequest} params @returns {Promise<Decision>} */
 export async function resolveDependabotReview({
   request,
   repository,

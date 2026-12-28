@@ -1,3 +1,4 @@
+// @ts-check
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -25,14 +26,20 @@ import {
   Stop,
   trustedBaseSha,
 } from "./pull-checks.mjs";
+import { TRIGGER_OPTION_SPECS } from "./trigger-options.mjs";
 import { loadTrustedList, trustedListPath } from "./trusted-actors.mjs";
 
 export { loadTrustedList, parseDeniedIds, REPOSITORY, Stop };
 
+/** @import { Dependencies, GitHub, Sleep, TriggerEvent, TriggerOptions } from "./types.ts" */
+/** @import { AutomationConfig, Options, ReadPublicOption, TrustedList } from "./types.ts" */
+
 const ENV_ID = /^[1-9][0-9]{0,14}$/;
 export const FAULT_REASON = "read-fault";
+/** @type {Sleep} */
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** @param {TriggerOptions} params */
 export async function evaluateTrigger({
   eventName,
   event,
@@ -130,99 +137,23 @@ export async function evaluateTrigger({
     "head-ref": pull.head.ref,
     "head-sha": pull.head.sha,
     "base-sha": baseSha,
-    "pr-base-sha": pull.base.sha,
+    "pr-base-sha": pull.base?.sha,
   };
 }
 
-const TRIGGER_OPTION_SPECS = [
-  {
-    key: "event-name",
-    envVar: "EVENT_NAME",
-    defaultEnvVar: "OPT_DEFAULT_EVENT_NAME",
-  },
-  {
-    key: "event-path",
-    envVar: "EVENT_PATH",
-    defaultEnvVar: "OPT_DEFAULT_EVENT_PATH",
-  },
-  { key: "standards-path", envVar: "STANDARDS_DIR", defaultValue: "" },
-  { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
-  { key: "denied-actor-ids", envVar: "DENIED_ACTOR_IDS", defaultValue: "" },
-  { key: "lanes-app-id", envVar: "LANES_APP_ID", defaultValue: "" },
-  { key: "require-kind", envVar: "REQUIRE_KIND", defaultValue: "" },
-  { key: "app-label", envVar: "APP_LABEL", defaultValue: "" },
-  { key: "app-field-id", envVar: "APP_FIELD_ID", defaultValue: "" },
-  { key: "app-field-option", envVar: "APP_FIELD_OPTION", defaultValue: "" },
-  { key: "app-field-name", envVar: "APP_FIELD_NAME", defaultValue: "" },
-  {
-    key: "app-field-option-name",
-    envVar: "APP_FIELD_OPTION_NAME",
-    defaultValue: "",
-  },
-  { key: "app-field-config", envVar: "APP_FIELD_CONFIG", defaultValue: "" },
-  { key: "bot-sender-ids", envVar: "BOT_SENDER_IDS", defaultValue: "" },
-  {
-    key: "trusted-workflow-run-path",
-    envVar: "TRUSTED_WORKFLOW_RUN_PATH",
-    defaultValue: "",
-  },
-  {
-    key: "trusted-workflow-run-job",
-    envVar: "TRUSTED_WORKFLOW_RUN_JOB",
-    defaultValue: "",
-  },
-  {
-    key: "trusted-workflow-run-conclusions",
-    envVar: "TRUSTED_WORKFLOW_RUN_CONCLUSIONS",
-    defaultValue: "success",
-  },
-  {
-    key: "trusted-workflow-run-events",
-    envVar: "TRUSTED_WORKFLOW_RUN_EVENTS",
-    defaultValue: "",
-  },
-  { key: "allow-schedule", envVar: "ALLOW_SCHEDULE", defaultValue: "false" },
-  {
-    key: "ref",
-    envVar: "TRIGGER_REF",
-    defaultEnvVar: "OPT_DEFAULT_TRIGGER_REF",
-  },
-  {
-    key: "sha",
-    envVar: "TRIGGER_SHA",
-    defaultEnvVar: "OPT_DEFAULT_TRIGGER_SHA",
-  },
-  { key: "issue-author", envVar: "ISSUE_AUTHOR", defaultValue: "" },
-  { key: "fault-reason", envVar: "FAULT_REASON", defaultValue: "" },
-  { key: "require-pr", envVar: "REQUIRE_PR", defaultValue: "true" },
-  { key: "switch-name", envVar: "VERIFY_TRIGGER_SWITCH_NAME", defaultValue: "" },
-  {
-    key: "switch-expected-value",
-    envVar: "VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE",
-    defaultValue: "",
-  },
-  {
-    key: "config-path",
-    envVar: "AUTOMATION_CONFIG_PATH",
-    defaultValue: "automation.json",
-  },
-  {
-    key: "traceparent",
-    envVar: "VERIFY_TRIGGER_TRACEPARENT",
-    defaultValue: "",
-  },
-];
-
+/** @param {string} name */
 function camelToKebab(name) {
   return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
 }
 
+/** @param {AutomationConfig | null} doc */
 function extractAutomationTriggerDefaults(doc) {
   const section =
     doc?.triggers ?? doc?.verifyTrigger ?? doc?.capabilities?.["verify-trigger"]?.options;
   if (!isPlainObject(section)) {
     return {};
   }
+  /** @type {Options} */
   const out = {};
   for (const [k, v] of Object.entries(section)) {
     if (v === undefined || v === null) continue;
@@ -237,12 +168,14 @@ function extractAutomationTriggerDefaults(doc) {
 
 const DEFAULT_AUTOMATION_CONFIG_PATH = "automation.json";
 
+/** @param {NodeJS.ProcessEnv} env */
 function resolveConfigPathFromEnv(env) {
   const explicit = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
   if (explicit !== "") return explicit;
   const rawOptions = (env.OPTIONS_JSON ?? "").trim();
   if (rawOptions !== "" && rawOptions !== "{}") {
     try {
+      /** @type {Options | null} */
       const parsed = JSON.parse(rawOptions);
       if (parsed && typeof parsed === "object" && typeof parsed["config-path"] === "string") {
         return parsed["config-path"].trim();
@@ -254,6 +187,7 @@ function resolveConfigPathFromEnv(env) {
   return DEFAULT_AUTOMATION_CONFIG_PATH;
 }
 
+/** @param {NodeJS.ProcessEnv} env */
 export function loadAutomationTriggerDefaults(env) {
   const configPath = resolveConfigPathFromEnv(env);
   if (configPath === "") return {};
@@ -272,6 +206,7 @@ export function loadAutomationTriggerDefaults(env) {
   }
 }
 
+/** @param {NodeJS.ProcessEnv} env @param {TriggerEvent} event @param {GitHub} github */
 async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   const configPath = resolveConfigPathFromEnv(env);
   if (configPath === "" || configPath.includes("..") || configPath.startsWith("/")) {
@@ -294,6 +229,7 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
       undefined,
       { Accept: "application/vnd.github.raw+json" },
     );
+    /** @type {AutomationConfig | null} */
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     return extractAutomationTriggerDefaults(parsed);
   } catch {
@@ -301,6 +237,7 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   }
 }
 
+/** @type {ReadPublicOption} */
 function readPublicOption(explicitValue, key, overlay, fallback) {
   const explicit = (explicitValue ?? "").trim();
   if (explicit !== "") return explicit;
@@ -318,6 +255,7 @@ function readPublicOption(explicitValue, key, overlay, fallback) {
   return "";
 }
 
+/** @param {NodeJS.ProcessEnv} rawEnv @param {Options} [fallbackOptions] */
 function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
   const overlay = loadOptionsOverlay({
     env: {
@@ -336,6 +274,7 @@ function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
   return name !== "" && option !== "" ? { name, option } : null;
 }
 
+/** @param {NodeJS.ProcessEnv} rawEnv @param {Options} [remoteFallback] */
 export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   const localFallback = loadAutomationTriggerDefaults(rawEnv);
   const fallbackOptions = Object.keys(localFallback).length > 0 ? localFallback : remoteFallback;
@@ -347,6 +286,7 @@ export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   });
 }
 
+/** @param {Dependencies} [options] */
 export async function main({
   env: rawEnv = process.env,
   github,
@@ -361,12 +301,14 @@ export async function main({
     } catch {
       throw new Stop("list-unreadable");
     }
+    /** @type {TriggerEvent} */
     let event;
     try {
-      event = JSON.parse(readFileSync(env.EVENT_PATH, "utf8"));
+      event = JSON.parse(readFileSync(env.EVENT_PATH ?? "", "utf8"));
     } catch {
       throw new Stop("no-pr");
     }
+    /** @type {GitHub} */
     const client =
       github ??
       createGitHub({
@@ -384,6 +326,7 @@ export async function main({
     const effectiveDefaults =
       Object.keys(localDefaults).length > 0 ? localDefaults : remoteDefaults;
     const appFieldName = resolveAppFieldName(rawEnv, effectiveDefaults);
+    /** @type {TrustedList} */
     let list;
     let deniedIds;
     let botSenderIds;
@@ -407,7 +350,7 @@ export async function main({
       appLabel: env.APP_LABEL ?? "",
       appField:
         ENV_ID.test(env.APP_FIELD_ID ?? "") && ENV_ID.test(env.APP_FIELD_OPTION ?? "")
-          ? { id: env.APP_FIELD_ID, option: env.APP_FIELD_OPTION }
+          ? { id: env.APP_FIELD_ID ?? "", option: env.APP_FIELD_OPTION ?? "" }
           : null,
       appFieldName,
       appFieldConfig: (env.APP_FIELD_CONFIG ?? "").trim(),
@@ -430,7 +373,8 @@ export async function main({
   } catch (error) {
     const stop = error instanceof Stop;
     if (!stop) {
-      printLine(`check-trusted-trigger: unexpected ${error?.name ?? "error"}; stopping`);
+      const name = isPlainObject(error) ? error.name : undefined;
+      printLine(`check-trusted-trigger: unexpected ${name ?? "error"}; stopping`);
     }
     const fault = stop ? error.fault : isFault(error);
     result = stopped(
