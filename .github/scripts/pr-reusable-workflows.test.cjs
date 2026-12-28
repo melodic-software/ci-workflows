@@ -119,7 +119,6 @@ const PR_RUN = {
 
 function startedJobs({
   eventName,
-  proceed = "",
   run,
   enabled = "true",
   ref,
@@ -140,7 +139,6 @@ function startedJobs({
   if (defaultBranch !== undefined) event.repository = { default_branch: defaultBranch };
   const contexts = {
     github: { event_name: eventName, repository: "o/r", ref, event },
-    inputs: { "verify-proceed": proceed },
     vars: {
       AUTOMATION_LANES_ENABLED: lanesEnabled,
       AUTOMATION_LANES_REPO_ENABLED: repoEnabled,
@@ -150,6 +148,13 @@ function startedJobs({
   return Object.keys(TRIGGER.jobs).filter((id) => evaluate(TRIGGER.jobs[id].if, contexts));
 }
 
+test("review callers supply PR details and ready policy only", () => {
+  assert.deepEqual(
+    new Set(Object.keys(TRIGGER.on.workflow_call.inputs)),
+    new Set(["pr-number", "head-sha", "require-checks-for-ready"]),
+  );
+});
+
 test("each trigger starts only its own resolve job, and any other run starts no runner", () => {
   const defaultDispatch = {
     eventName: "workflow_dispatch",
@@ -158,7 +163,6 @@ test("each trigger starts only its own resolve job, and any other run starts no 
   };
   const cases = [
     [{ eventName: "pull_request" }, ["resolve-review-trigger"]],
-    [{ eventName: "workflow_dispatch", proceed: "true" }, ["resolve-review-trigger"]],
     [{ eventName: "workflow_dispatch" }, []],
     [{ eventName: "workflow_run", run: DEPENDABOT_RUN }, ["resolve-dependabot-review"]],
     [
@@ -173,8 +177,7 @@ test("each trigger starts only its own resolve job, and any other run starts no 
     [{ eventName: "workflow_run", run: { ...PR_RUN, event: "merge_group" } }, []],
     [{ eventName: "workflow_run", run: { ...PR_RUN, event: "schedule" } }, []],
     [{ ...defaultDispatch, ref: "refs/heads/feat" }, []],
-    [{ ...defaultDispatch, proceed: "false" }, []],
-    [{ ...defaultDispatch, proceed: "true" }, ["resolve-review-trigger"]],
+    [{ ...defaultDispatch, eventName: "push" }, []],
     [{ ...defaultDispatch, lanesEnabled: "false" }, []],
     [{ ...defaultDispatch, repoEnabled: "false" }, []],
     [defaultDispatch, ["resolve-dispatch-review"]],
@@ -190,13 +193,14 @@ test("resolve jobs hold only read permissions needed for trigger gating, and Dep
     "resolve-workflow-run-review": workflowRunReview,
     "resolve-dependabot-review": dependabot,
   } = TRIGGER.jobs;
-  assert.deepEqual(review.permissions, { actions: "read", "pull-requests": "read" });
-  assert.deepEqual(workflowRunReview.permissions, { actions: "read", "pull-requests": "read" });
-  assert.equal(workflowRunReview.steps.length, 1);
-  assert.deepEqual(workflowRunReview.steps[0].with, {
-    "event-name": `\${{ github.event_name }}`,
-    token: `\${{ github.token }}`,
-  });
+  for (const job of [review, workflowRunReview]) {
+    assert.deepEqual(job.permissions, { actions: "read", "pull-requests": "read" });
+    assert.equal(job.steps.length, 1);
+    assert.deepEqual(job.steps[0].with, {
+      "event-name": `\${{ github.event_name }}`,
+      token: `\${{ github.token }}`,
+    });
+  }
   assert.deepEqual(dependabot.permissions, { actions: "read", "pull-requests": "read" });
   assert.equal(dependabot.steps.length, 1);
   assert.deepEqual(dependabot.steps[0].with, {
@@ -233,8 +237,24 @@ test("resolve-dispatch-review checks human trust and lane switches before resolv
   assert.equal(gate.env.REQUIRE_KIND, "human");
   assert.equal(gate.with["options-json"], '{"config-path":""}');
   assert.equal(switches.id, "switches");
+  for (const [outputs, proceed, reason] of [
+    [{ proceed: "true", reason: "ok" }, "true", "ok"],
+    [{ proceed: "false", reason: "untrusted-actor" }, "false", "untrusted-actor"],
+    [{ proceed: "", reason: "" }, "false", "trigger-not-verified"],
+    [{}, "false", "trigger-not-verified"],
+  ]) {
+    const steps = { gate: { outputs } };
+    assert.equal(evaluate(switches.with["gate-proceed"], { steps }), proceed);
+    assert.equal(evaluate(switches.with["gate-reason"], { steps }), reason);
+  }
   assert.equal(resolve.if, `\${{ steps.switches.outputs.proceed == 'true' }}`);
-  assert.equal(resolve.with["verify-proceed"], `\${{ steps.switches.outputs.proceed }}`);
+  assert.deepEqual(resolve.with, {
+    "event-name": `\${{ github.event_name }}`,
+    "verify-proceed": `\${{ steps.switches.outputs.proceed }}`,
+    "pr-number": `\${{ inputs.pr-number }}`,
+    "head-sha": `\${{ inputs.head-sha }}`,
+    token: `\${{ github.token }}`,
+  });
 
   const steps = {
     gate: { outputs: { traceparent: "trace" } },
