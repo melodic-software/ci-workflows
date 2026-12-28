@@ -159,6 +159,7 @@ jobs:
               .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
+              packages/automation-core/src/shared/code-hosting/**
               vendor/yaml.min.cjs
             caller-settings:
               .github/workflows/pr-require-checks.yml

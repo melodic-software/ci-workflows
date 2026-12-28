@@ -6,10 +6,12 @@ import { assertExemptRunNotHeld, verifyPassingCommentIfConfigured } from "./exem
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
+  matchesReferencedWorkflow,
   PASS_FILE_MEMBER,
   passFileName,
   passFileRefusal,
   SHARED_REVIEW,
+  SHARED_VERIFY,
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
@@ -44,12 +46,6 @@ function flattenFieldPages(pages, field) {
   return pages.flatMap((page) =>
     isPlainObject(page) && Array.isArray(page[field]) ? page[field] : [],
   );
-}
-
-function matchesReferencedWorkflow(run, requiredRef) {
-  if (!requiredRef) return true;
-  const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
-  return refs.some((w) => w.path === requiredRef);
 }
 
 const listOwnJobs = (gh, repo, run) =>
@@ -831,8 +827,7 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
 
 const REVIEW_WORKFLOWS = {
   "referenced-review-workflow": SHARED_REVIEW,
-  "referenced-verify-workflow":
-    "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
+  "referenced-verify-workflow": SHARED_VERIFY,
 };
 
 const markFailure =
