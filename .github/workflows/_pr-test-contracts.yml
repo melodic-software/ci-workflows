@@ -425,6 +425,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Check the tracked fixture
         uses: $/.github/actions/check-lua
       - name: Test the action with the real tools
