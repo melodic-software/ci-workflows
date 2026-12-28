@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { type Source, sources } from "./alerts.ts";
 import { BudgetStop, GitHub, RequestError } from "./github.ts";
-import { publicSecret } from "./issues.ts";
 import { Incomplete, identifier, repositoryName } from "./safety.ts";
 import { apply, type Change, collect, type Report } from "./triage.ts";
 
@@ -67,77 +66,65 @@ const warnings = {
   halted: "Security triage stopped at a request or quota budget. Retry after quota recovery.",
   conflict:
     "Security triage found a marker conflict. Check the recurring label and duplicate trackers.",
-  suppressed: "Public secret alerts were suppressed. Check the GitHub Security tab privately.",
-  failed: "Security triage failed. Check the step summary and App permissions.",
+  failed:
+    "Security triage could not apply all changes. Check the step summary and App permissions.",
 };
 
-function telemetry(phase: string, dryRun: boolean, log: Log) {
-  const counts: Record<string, number> = {};
-  const rows: string[] = [];
-  const report: Report = (action, source, index, reason = "") => {
-    counts[action] = (counts[action] ?? 0) + 1;
-    if (action === publicSecret.action) return;
-    log(JSON.stringify({ phase, dryRun, index, source, action, reason }));
-    if (action !== "unchanged")
-      rows.push(`| ${index || "org"} | ${source} | ${action} | ${reason} |`);
+function telemetry(phase: "plan" | "apply", log: Log) {
+  const totals = { create: 0, update: 0, close: 0, noop: 0, skip: 0, conflict: 0 };
+  const degraded = new Set<Source | "inventory">();
+  const status = { budget_stopped: false, failed_writes: 0 };
+  const report: Report = (...[action, source]) => {
+    if (action === "degraded") degraded.add(source);
+    else if (action === "failed") status.failed_writes++;
+    else totals[action]++;
   };
-  function annotate() {
-    for (const [action, message] of Object.entries(warnings)) {
-      if (counts[action]) log(`::warning::${message}`);
-    }
-    if (counts.suppressed) {
-      log(JSON.stringify({ phase, dryRun, ...publicSecret, count: counts.suppressed }));
-      rows.push(`| org | secret-scanning | ${publicSecret.action} | ${publicSecret.reason} |`);
-      rows.push("", warnings.suppressed);
-    }
+  function failure(error: unknown) {
+    if (error instanceof BudgetStop) status.budget_stopped = true;
+    else if (error instanceof RequestError || error instanceof Incomplete) {
+      if (!degraded.size) degraded.add("inventory");
+    } else log("::error::Security triage failed. Check the configuration and App permissions.");
   }
-  return { counts, rows, report, annotate };
-}
-
-function failure(error: unknown, report: Report) {
-  if (error instanceof BudgetStop) report("halted", "inventory", 0, error.message);
-  else if (error instanceof RequestError || error instanceof Incomplete)
-    report("degraded", "inventory", 0, error.message);
-  else report("failed", "inventory", 0, "check-inputs-permissions-or-response");
+  function summarize() {
+    if (degraded.size) log(`::warning::${warnings.degraded}`);
+    if (status.budget_stopped) log(`::warning::${warnings.halted}`);
+    if (totals.conflict) log(`::warning::${warnings.conflict}`);
+    if (status.failed_writes) log(`::warning::${warnings.failed}`);
+    return JSON.stringify({
+      [phase === "plan" ? "planned" : "applied"]: totals,
+      degraded_sources: [...degraded].sort((a, b) => a.localeCompare(b)),
+      ...status,
+    });
+  }
+  return { report, failure, summarize, status };
 }
 
 export async function run(env: NodeJS.ProcessEnv, request: typeof fetch, log: Log) {
   const phase = env.PHASE === "apply" ? "apply" : "plan";
   const dryRun = env.DRY_RUN !== "false";
-  const { counts, rows, report, annotate } = telemetry(phase, dryRun, log);
-  let github: GitHub | undefined;
+  const metrics = telemetry(phase, log);
   let exit = 0;
   try {
     if (phase === "apply" && dryRun) throw new Error("dry-run");
     const { path, token, limits, output, plan } = configuration(env);
-    github = new GitHub(token, limits, request, plan.used);
-    if (phase === "apply") await apply(github, plan.changes, report);
+    const github = new GitHub(token, limits, request, plan.used);
+    if (phase === "apply") await apply(github, plan.changes, metrics.report);
     else {
-      const changes = await collect(github, scope(env), report);
+      const changes = await collect(github, scope(env), metrics.report);
       if (changes.length && !dryRun) store(path, { changes, used: github.used }, output, log);
     }
   } catch (error) {
-    failure(error, report);
+    metrics.failure(error);
     exit = 1;
   }
-  annotate();
-  const summary = { phase, dryRun, counts, requests: github?.used, remaining: github?.remaining };
-  log(JSON.stringify(summary));
+  const summary = metrics.summarize();
+  log(summary);
   if (env.GITHUB_STEP_SUMMARY)
     appendFileSync(
       env.GITHUB_STEP_SUMMARY,
-      [
-        `## Security triage ${phase}${dryRun ? " (dry run)" : ""}`,
-        "",
-        `\x60${JSON.stringify(summary)}\x60`,
-        "",
-        "| Repository index | Source | Action | Reason |",
-        "| --- | --- | --- | --- |",
-        ...rows,
-        "",
-      ].join("\n"),
+      `## Security triage ${phase}${dryRun ? " (dry run)" : ""}\n\n\x60${summary}\x60\n`,
     );
-  return counts.failed ? 1 : exit;
+  return metrics.status.failed_writes ? 1 : exit;
 }
 
 if (import.meta.main)

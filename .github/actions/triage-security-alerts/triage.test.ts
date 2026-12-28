@@ -38,7 +38,8 @@ test("manual dry run uses only the selected repo and source and never publishes 
   assert.equal(await f.plan({ DRY_RUN: "true", REPO: "private" }), 0);
   assert.equal(f.output(), "");
   assert.equal(f.writes.length, 0);
-  assert.match(f.summary(), /dry run[\s\S]*secret-scanning \| create/u);
+  assert.match(f.summary(), /dry run[\s\S]*"planned":\{"create":1/u);
+  assert.doesNotMatch(JSON.stringify([f.log, f.summary()]), /index|company|private|secret|\|/iu);
   assert.equal(f.reads.length, 4);
 });
 test("confirmed empty feed closes before commenting, while 403 and 404 leave other sources intact", async (t) => {
@@ -61,8 +62,8 @@ test("confirmed empty feed closes before commenting, while 403 and 404 leave oth
   );
   assert.match(String(f.writes[1]?.body.body), /resolved or dismissed/u);
   assert.equal(f.writes[0]?.body.state, "closed");
-  assert.match(f.summary(), /http-403[\s\S]*http-404/u);
-  assert.doesNotMatch(f.summary(), /unsafe/u);
+  assert.match(f.summary(), /"degraded_sources":\["codeql","secret-scanning"\]/u);
+  assert.doesNotMatch(f.summary(), /unsafe|http-|index|company|private|\|/u);
 });
 test("private scan can reconcile without paid code scanning", async (t) => {
   const f = fixture(t, "opengrep", {
@@ -84,13 +85,13 @@ test("an untrusted run cannot clear the private issue", async (t) => {
   });
   assert.equal(await f.plan(), 1);
   assert.equal(f.output(), "");
-  assert.match(f.summary(), /unverified-scan/u);
+  assert.match(f.summary(), /"degraded_sources":\["opengrep"\]/u);
   assert.ok(!f.reads.includes("/report"));
 });
 test("budget stops discard plans and invalid inputs cannot broaden the scope", async (t) => {
   const f = fixture(t);
   assert.equal(await f.plan({ TRIAGE_MAX_REQUESTS: "2" }), 1);
-  assert.match(f.summary(), /request-cap/u);
+  assert.match(f.summary(), /"budget_stopped":true/u);
   assert.equal(f.reads.length, 2);
   assert.equal(await f.plan({ REPO: "other/project" }), 1);
   assert.equal(await f.plan({ SOURCES: "@unsafe" }), 1);
@@ -124,13 +125,13 @@ test("missing or expired evidence cannot replace an issue that includes private 
   });
   assert.equal(await f.plan(), 1);
   assert.equal(f.output(), "");
-  assert.match(f.summary(), /invalid-artifact/u);
+  assert.match(f.summary(), /"degraded_sources":\["opengrep"\]/u);
 });
 
 test("empty partial scans preserve private findings without hiding new API alerts", async (t) => {
   const fresh = fixture(t, "opengrep", {}, 0, false);
   assert.equal(await fresh.plan(), 0);
-  assert.match(fresh.summary(), /partial-scan[\s\S]*opengrep \| create/u);
+  assert.match(fresh.summary(), /"create":1[\s\S]*"degraded_sources":\["opengrep"\]/u);
   assert.equal(await fresh.apply(), 0);
   assert.match(String(fresh.writes[0]?.body.body), /Alert 94/u);
 
@@ -139,7 +140,7 @@ test("empty partial scans preserve private findings without hiding new API alert
   const existing = fixture(t, "opengrep", { [issuePath]: [prior] }, 0, false);
   assert.equal(await existing.plan(), 0);
   assert.equal(existing.output(), "");
-  assert.match(existing.summary(), /"unchanged":1[\s\S]*partial-scan/u);
+  assert.match(existing.summary(), /"noop":1[\s\S]*"degraded_sources":\["opengrep"\]/u);
 });
 
 test("an installation below the floor stops before the first chargeable request", async (t) => {
@@ -148,11 +149,11 @@ test("an installation below the floor stops before the first chargeable request"
   });
   assert.equal(await f.plan({ TRIAGE_MIN_REMAINING: "50" }), 1);
   assert.deepEqual(f.reads, ["/rate_limit"]);
-  assert.match(f.summary(), /quota-floor/u);
+  assert.match(f.summary(), /"budget_stopped":true/u);
   assert.equal(f.output(), "");
 });
 
-test("public secrets produce only an aggregate warning, leaving stale trackers and other feeds alone", async (t) => {
+test("public secret checks leave stale trackers and other feeds alone", async (t) => {
   for (const issues of [[], [issue("secret-scanning")]]) {
     const f = fixture(t, "codeql,secret-scanning,dependabot", {
       "/installation/repositories": { repositories: [{ ...repository, private: false }] },
@@ -167,18 +168,17 @@ test("public secrets produce only an aggregate warning, leaving stale trackers a
       f.writes.map(({ body }) => body.title),
       ["Review open CodeQL findings", "Review open Dependabot findings"],
     );
-    assert.match(f.summary(), /"suppressed":1/u);
-    assert.match(f.summary(), /public-secret-suppressed/u);
-    assert.doesNotMatch(f.summary(), /\| 1 \| secret-scanning/u);
-    assert.ok(f.log.some((line) => /^::warning::.*Security tab privately/u.test(line)));
+    assert.match(f.summary(), /"skip":1/u);
+    assert.doesNotMatch(JSON.stringify([f.log, f.summary()]), /secret|suppress|::warning::/iu);
     assert.doesNotMatch(
       JSON.stringify([f.log, f.summary(), f.writes]),
-      /aws_secret|active|unsafe/u,
+      /aws_secret|active|unsafe|Alert 93|\/93/u,
     );
   }
 });
 
-test("public-only secret results never mint a writer, including stale open trackers with no alerts", async (t) => {
+test("public secret checks report the same generic skip with or without alerts", async (t) => {
+  const results = [];
   for (const alerts of [[alert], []]) {
     const f = fixture(t, "secret-scanning", {
       "/installation/repositories": { repositories: [{ ...repository, private: false }] },
@@ -188,24 +188,81 @@ test("public-only secret results never mint a writer, including stale open track
     assert.equal(await f.plan(), 0);
     assert.equal(f.output(), "");
     assert.equal(f.reads.includes(`${api}/secret-scanning/alerts`), false);
-    assert.equal(
-      f.log.some((line) => line.startsWith("::warning::")),
-      alerts.length > 0,
-    );
+    results.push([f.log, f.summary()]);
   }
+  assert.deepEqual(results[0], results[1]);
+  assert.match(JSON.stringify(results[0]), /skip/u);
+  assert.doesNotMatch(
+    JSON.stringify(results[0]),
+    /secret|suppress|::warning::|index|company|private/iu,
+  );
+});
+
+test("a public skip cannot hide failure of every eligible source", async (t) => {
+  const second = { ...repository, full_name: "company/second", private: false };
+  const f = fixture(t, "secret-scanning", {
+    "/installation/repositories": { repositories: [repository, second] },
+    [`${org}/secret-scanning/alerts`]: new Response("unsafe", { status: 403, headers }),
+  });
+  assert.equal(await f.plan(), 1);
+  assert.equal(f.output(), "");
+  assert.match(f.summary(), /"skip":2/u);
+  assert.match(f.summary(), /"degraded_sources":\["secret-scanning"\]/u);
+  assert.doesNotMatch(
+    JSON.stringify([f.log, f.summary()]),
+    /unsafe|company|private|second|suppress/iu,
+  );
+});
+
+test("private tracker details never reach a repository that becomes public before apply", async (t) => {
+  const f = fixture(t, "codeql,dependabot,opengrep", {
+    [api]: { ...repository, private: false },
+    [issuePath]: [issue("dependabot")],
+  });
+  assert.equal(await f.plan(), 0);
+  assert.equal(await f.apply(), 0);
+  assert.deepEqual(f.writes, []);
+  assert.match(f.summary(), /"applied":\{[^}]*"skip":3/u);
+  assert.doesNotMatch(f.summary(), /secret|suppress|company|private/iu);
+});
+
+test("a public tracker closes with a safe body after the repository confirms zero alerts", async (t) => {
+  const prior = issue("dependabot");
+  prior.body += "\n[Alert 731](https://unsafe) critical";
+  const f = fixture(t, "dependabot", {
+    "/installation/repositories": { repositories: [{ ...repository, private: false }] },
+    [issuePath]: [prior],
+    [`${org}/dependabot/alerts`]: [],
+    [`${api}/dependabot/alerts`]: [],
+  });
+  assert.equal(await f.plan(), 0);
+  assert.ok(f.reads.includes(`${api}/dependabot/alerts`));
+  assert.equal(await f.apply(), 0);
+  const close = f.writes[0];
+  assert.equal(close?.method, "PATCH");
+  assert.equal(close.body.state, "closed");
+  assert.match(String(close.body.body), /security-triage:v1[\s\S]*\/security\/dependabot\)/u);
+  assert.doesNotMatch(String(close.body.body), /731|critical|unsafe/iu);
 });
 
 test("a secret issue update rechecks visibility at apply and fails closed on missing metadata", async (t) => {
-  for (const visibility of [true, false, undefined]) {
+  for (const [visibility, exit, writes] of [
+    [true, 0, 1],
+    [false, 0, 0],
+    [undefined, 1, 0],
+  ] as const) {
     const f = fixture(t, "secret-scanning", {
       [issuePath]: [issue("secret-scanning")],
       [api]: { ...repository, private: visibility },
     });
     assert.equal(await f.plan(), 0);
-    assert.equal(await f.apply(), visibility === undefined ? 1 : 0);
-    assert.equal(f.writes.length, visibility ? 1 : 0);
+    assert.equal(await f.apply(), exit);
+    assert.equal(f.writes.length, writes);
     if (visibility) assert.equal(f.writes[0]?.method, "PATCH");
-    else if (visibility !== undefined) assert.match(f.summary(), /public-secret-suppressed/u);
+    else if (visibility !== undefined) {
+      assert.match(f.summary(), /"applied":\{[^}]*"skip":1/u);
+      assert.doesNotMatch(JSON.stringify([f.log, f.summary()]), /secret|suppress|::warning::/iu);
+    }
   }
 });
 
@@ -223,7 +280,7 @@ test("valid long and hyphenated API names survive inventory and alert grouping",
   assert.match(f.summary(), /"create":5/u);
 });
 
-test("malformed rows degrade individually and retain the original one-based inventory index", async (t) => {
+test("malformed rows degrade once per source without identifying affected targets", async (t) => {
   const f = fixture(t, "dependabot", {
     "/installation/repositories": {
       repositories: [
@@ -239,17 +296,14 @@ test("malformed rows degrade individually and retain the original one-based inve
     [issuePath]: [null, { ...issue("dependabot"), labels: [{}] }, issue("dependabot")],
   });
   assert.equal(await f.plan(), 0);
-  assert.match(f.summary(), /\| 1 \| inventory \| degraded/u);
-  assert.match(f.summary(), /\| 3 \| inventory \| degraded/u);
-  assert.match(f.summary(), /\| 4 \| inventory \| degraded/u);
-  assert.match(f.summary(), /\| 5 \| inventory \| degraded/u);
-  assert.match(f.summary(), /\| 6 \| inventory \| degraded/u);
-  assert.match(f.summary(), /\| 6 \| dependabot \| update/u);
+  assert.match(f.summary(), /"degraded_sources":\["dependabot","inventory"\]/u);
+  assert.match(f.summary(), /"update":1/u);
+  assert.doesNotMatch(f.summary(), /\||index|company|private|foreign|invalid-/iu);
   assert.equal(await f.apply(), 0);
   assert.equal(f.writes[0]?.method, "PATCH");
 });
 
-test("manual filtering retains the original inventory position", async (t) => {
+test("manual filtering never discloses the inventory position", async (t) => {
   const f = fixture(t, "dependabot", {
     "/installation/repositories": {
       repositories: [{ ...repository, full_name: "company/other" }, repository],
@@ -257,7 +311,9 @@ test("manual filtering retains the original inventory position", async (t) => {
     [`${api}/dependabot/alerts`]: [alert],
   });
   assert.equal(await f.plan({ REPO: repo }), 0);
-  assert.match(f.summary(), /\| 2 \| dependabot \| create/u);
+  assert.equal(f.output(), "repositories=private\n");
+  assert.match(f.summary(), /"create":1/u);
+  assert.doesNotMatch(f.summary(), /\||index|company|private|dependabot|other/iu);
 });
 
 test("unknown issue rows prevent duplicate creation without blocking the next repository", async (t) => {
@@ -270,11 +326,12 @@ test("unknown issue rows prevent duplicate creation without blocking the next re
   });
   assert.equal(await f.plan(), 0);
   assert.equal(f.output(), "repositories=second\n");
-  assert.match(f.summary(), /invalid-id[\s\S]*\| 2 \| dependabot \| create/u);
+  assert.match(f.summary(), /"create":1[\s\S]*"skip":1/u);
+  assert.match(f.summary(), /"degraded_sources":\["inventory"\]/u);
   assert.doesNotMatch(f.summary(), /unsafe|company/u);
 });
 
-test("a public repository and a private one sharing a feed disclose only a suppression total", async (t) => {
+test("a mixed secret feed reports only generic actions and writes only to the private repo", async (t) => {
   const second = { ...repository, full_name: "company/second", private: false };
   const f = fixture(t, "secret-scanning", {
     "/installation/repositories": { repositories: [repository, second] },
@@ -288,16 +345,13 @@ test("a public repository and a private one sharing a feed disclose only a suppr
   assert.equal(await f.apply(), 0);
   assert.equal(f.writes.length, 1);
   assert.equal(f.writes[0]?.path, issuePath);
-  assert.doesNotMatch(JSON.stringify([f.log, f.summary()]), /second|active|unsafe/u);
-  const suppressions = f.log.filter((line) => line.includes("public-secret-suppressed"));
-  assert.equal(suppressions.length, 1);
-  assert.deepEqual(JSON.parse(suppressions[0] ?? ""), {
-    phase: "plan",
-    dryRun: false,
-    action: "suppressed",
-    reason: "public-secret-suppressed",
-    count: 1,
-  });
+  assert.match(f.summary(), /"planned":\{"create":1,[^}]*"skip":1/u);
+  assert.match(f.summary(), /"applied":\{"create":1,[^}]*"skip":0/u);
+  const output = f.log.filter((line) => !line.startsWith("::add-mask::"));
+  assert.doesNotMatch(
+    JSON.stringify([output, f.summary()]),
+    /company|private|second|active|unsafe|index|\||secret|suppress|::warning::/iu,
+  );
 });
 
 test("a malformed alert cannot clear its tracker or discard a sibling repository's feed", async (t) => {
@@ -314,6 +368,6 @@ test("a malformed alert cannot clear its tracker or discard a sibling repository
   });
   assert.equal(await f.plan(), 0);
   assert.equal(f.output(), "repositories=second\n");
-  assert.match(f.summary(), /\| 1 \| dependabot \| degraded \| invalid-id/u);
-  assert.doesNotMatch(f.summary(), /\| close \|/u);
+  assert.match(f.summary(), /"degraded_sources":\["dependabot"\]/u);
+  assert.match(f.summary(), /"close":0/u);
 });

@@ -24,18 +24,21 @@ interface Snapshot extends Identity {
   alerts: Alert[];
   scan?: Scan | undefined;
 }
-export function canTrack(source: Source, isPrivate: boolean) {
-  return source !== "secret-scanning" || (typeof isPrivate === "boolean" && isPrivate);
+function confirmedPrivate(value: unknown) {
+  return typeof value === "boolean" && value;
 }
 
-export const publicSecret = { action: "suppressed", reason: "public-secret-suppressed" } as const;
+export function canTrack(source: Source, isPrivate: boolean) {
+  return source !== "secret-scanning" || confirmedPrivate(isPrivate);
+}
+
 export type Decision =
-  | typeof publicSecret
+  | { action: "skip" }
   | { action: "conflict" }
-  | { action: "unchanged" }
+  | { action: "noop" }
   | { action: "create"; title: string; body: string }
   | { action: "update"; number: number; body: string }
-  | { action: "close"; number: number };
+  | { action: "close"; number: number; body?: string };
 
 const markerPrefix = "<!-- security-triage:v1 ";
 const marker = ({ repo, source }: Identity) =>
@@ -73,7 +76,14 @@ export function previousEvidence(identity: Identity, issues: Issue[]) {
   };
 }
 
-function render(snapshot: Snapshot) {
+function publicBody(snapshot: Snapshot) {
+  const message = snapshot.alerts.length
+    ? "Open post-merge security alerts require maintainer triage in the repository"
+    : "See the repository";
+  return `${marker(snapshot)}\n\n${message} [Security tab](${evidenceLinks(snapshot).alerts}).`;
+}
+
+function privateBody(snapshot: Snapshot) {
   const { source, alerts, scan } = snapshot;
   const { name } = sources[source];
   const { alerts: url, scan: scanUrl } = evidenceLinks(snapshot);
@@ -113,23 +123,28 @@ function render(snapshot: Snapshot) {
 }
 
 export function plan(snapshot: Snapshot): Decision {
-  if (!canTrack(snapshot.source, snapshot.private))
-    return snapshot.alerts.length ? publicSecret : { action: "unchanged" };
+  if (!canTrack(snapshot.source, snapshot.private)) return { action: "skip" };
   const matchesFound = snapshot.issues.filter((issue) => matches(snapshot, issue));
   const [issue] = matchesFound;
   if (matchesFound.length > 1 || (issue && !issue.labels.some((label) => label.name === recurring)))
     return { action: "conflict" };
   if (snapshot.scan && !snapshot.scan.complete && !snapshot.scan.count) {
     if (!snapshot.alerts.length || previousEvidence(snapshot, snapshot.issues).scan)
-      return { action: "unchanged" };
+      return { action: "noop" };
   }
-  if (!snapshot.alerts.length && !snapshot.scan?.count)
-    return issue ? { action: "close", number: identifier(issue.number) } : { action: "unchanged" };
+  if (!snapshot.alerts.length && !snapshot.scan?.count) {
+    if (!issue) return { action: "noop" };
+    return {
+      action: "close",
+      number: identifier(issue.number),
+      ...(confirmedPrivate(snapshot.private) ? {} : { body: publicBody(snapshot) }),
+    };
+  }
   return upsert(snapshot, issue);
 }
 
 function upsert(snapshot: Snapshot, issue: Issue | undefined): Decision {
-  const body = render(snapshot);
+  const body = confirmedPrivate(snapshot.private) ? privateBody(snapshot) : publicBody(snapshot);
   if (!issue)
     return {
       action: "create",
@@ -137,6 +152,6 @@ function upsert(snapshot: Snapshot, issue: Issue | undefined): Decision {
       body,
     };
   return issue.body?.replaceAll("\r\n", "\n") === body
-    ? { action: "unchanged" }
+    ? { action: "noop" }
     : { action: "update", number: identifier(issue.number), body };
 }

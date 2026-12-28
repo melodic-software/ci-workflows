@@ -24,6 +24,56 @@ const existing: Issue = {
   user: { login: bot, type: "Bot" },
 };
 const decide = (issues: Issue[], alerts = secret) => plan({ ...base, issues, alerts });
+
+for (const [source, feed] of [
+  ["codeql", "code-scanning"],
+  ["dependabot", "dependabot"],
+  ["opengrep", "code-scanning"],
+] as const) {
+  const url = `https://github.com/company/project/security/${feed}`;
+  const alerts = ["critical", "high", "medium", "low"].flatMap((severity, offset) =>
+    normalize(feed, {
+      ...payload,
+      number: 731 + offset,
+      tool: { name: source },
+      security_advisory: { severity },
+      rule: { severity },
+      secret: "unsafe-secret",
+      snippet: "unsafe-snippet",
+      html_url: "https://unsafe",
+    }),
+  );
+  const snapshot = { ...base, source, alerts, issues: [] };
+
+  test(`public ${source} tracker discloses only the marker and Security tab link`, () => {
+    const target = { ...snapshot, private: false };
+    const first = plan(target);
+    assert.equal(first.action, "create");
+    assert.doesNotMatch(first.body, /\(4\)|73[1-4]|critical|high|medium|low|unsafe/iu);
+    assert.equal(
+      first.body,
+      `<!-- security-triage:v1 repo=company/project source=${source} -->\n\n` +
+        `Open post-merge security alerts require maintainer triage in the repository [Security tab](${url}).`,
+    );
+    const issues = [{ ...existing, body: first.body }];
+    assert.equal(plan({ ...target, issues, alerts: alerts.slice(1) }).action, "noop");
+    assert.equal(plan({ ...target, issues, alerts: [] }).action, "close");
+    const legacy = [{ ...existing, body: `${first.body}\nAlert 731 critical` }];
+    const update = plan({ ...target, issues: legacy });
+    assert.equal(update.action, "update");
+    assert.equal(update.body, first.body);
+  });
+
+  test(`private ${source} tracker keeps canonical alert links and severities without raw data`, () => {
+    const first = plan(snapshot);
+    assert.equal(first.action, "create");
+    assert.ok(first.body.includes(`](${url}) (4)`));
+    assert.ok(first.body.includes(`[Alert 731](${url}/731) critical`));
+    assert.ok(first.body.includes(`[Alert 732](${url}/732) high`));
+    assert.doesNotMatch(first.body, /unsafe/u);
+  });
+}
+
 test("only a single exact marker on an open app issue identifies the target", () => {
   const first = decide([]);
   assert.equal(first.action, "create");
@@ -53,11 +103,11 @@ test("update in place only on changed normalized content, close only a matching 
   assert.equal(update.number, 12);
   assert.equal(
     decide([{ ...existing, body: update.body }], [...second, ...secret, ...secret]).action,
-    "unchanged",
+    "noop",
   );
   assert.equal(decide([{ ...existing, body: update.body }]).action, "update");
   assert.equal(decide([existing], []).action, "close");
-  assert.equal(decide([], []).action, "unchanged");
+  assert.equal(decide([], []).action, "noop");
 });
 test("secret metadata is closed over safe values even for hostile payloads", () => {
   const attack = "<!-- --> @team ![x](https://evil)\r\n::error::\u0000";
@@ -123,17 +173,11 @@ test("private SARIF accepts only Opengrep and explicit results, omitting all res
     assert.throws(() => report(invalid));
 });
 
-test("public secret alerts are suppressed before issue creation, updates, conflicts or closure", () => {
+test("public secret checks skip before issue creation, updates, conflicts or closure", () => {
   for (const issues of [[], [existing], [existing, existing]]) {
-    assert.deepEqual(plan({ ...base, private: false, issues, alerts: secret }), {
-      action: "suppressed",
-      reason: "public-secret-suppressed",
-    });
+    for (const alerts of [secret, []])
+      assert.deepEqual(plan({ ...base, private: false, issues, alerts }), { action: "skip" });
   }
-  assert.equal(
-    plan({ ...base, private: false, issues: [existing], alerts: [] }).action,
-    "unchanged",
-  );
   assert.equal(decide([]).action, "create");
   assert.equal(decide([existing]).action, "update");
 });
@@ -143,10 +187,7 @@ test("acceptance criteria are plain bullets and remain stable across line ending
   assert.equal(first.action, "create");
   assert.match(first.body, /## Acceptance criteria\n\n- Resolve/u);
   assert.doesNotMatch(first.body, /- \[[ x]\]/u);
-  assert.equal(
-    decide([{ ...existing, body: first.body.replaceAll("\n", "\r\n") }]).action,
-    "unchanged",
-  );
+  assert.equal(decide([{ ...existing, body: first.body.replaceAll("\n", "\r\n") }]).action, "noop");
 });
 
 test("hyphen runs are escaped only in the marker and remain matchable on the next run", () => {
@@ -157,6 +198,6 @@ test("hyphen runs are escaped only in the marker and remain matchable on the nex
   assert.doesNotMatch(first.body.split("\n")[0]?.slice(4, -3) ?? "", /--/u);
   assert.ok(first.body.includes(`https://github.com/${repo}/security/`));
   const issues = [{ ...existing, body: first.body }];
-  assert.equal(plan({ ...snapshot, issues }).action, "unchanged");
+  assert.equal(plan({ ...snapshot, issues }).action, "noop");
   assert.equal(plan({ ...snapshot, issues, alerts: [] }).action, "close");
 });

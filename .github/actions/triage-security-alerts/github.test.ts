@@ -60,7 +60,15 @@ test("reserve the entire close and honor both run and remaining quota limits", a
     await assert.rejects(
       apply(
         github,
-        [{ source: "dependabot", repo: "company/demo", action: "close", number: 12, index: 1 }],
+        [
+          {
+            source: "dependabot",
+            repo: "company/demo",
+            action: "close",
+            number: 12,
+            private: false,
+          },
+        ],
         () => {},
       ),
       BudgetStop,
@@ -199,20 +207,14 @@ test("a broken response stream cannot hide a 5xx, block retry, or stop later wri
     action: "create",
     source: "codeql",
     repo: "company/demo",
+    private: false,
     title: "CodeQL",
     body: "issue",
   } as const;
   const reports: unknown[] = [];
-  await apply(
-    writer,
-    [
-      { ...change, index: 1 },
-      { ...change, repo: "company/next", index: 2 },
-    ],
-    (...args) => reports.push(args),
+  await apply(writer, [change, { ...change, repo: "company/next" }], (...args) =>
+    reports.push(args),
   );
-  assert.deepEqual(reports, [
-    ["failed", "codeql", 1, "http-502"],
-    ["create", "codeql", 2],
-  ]);
+  assert.equal(writer.used, 3);
+  assert.deepEqual(reports, [["failed"], ["create"]]);
 });
