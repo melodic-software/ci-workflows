@@ -237,4 +237,85 @@ describe("require-review-verdict when a review run finished green with outcome=h
     assert.equal(runVerify(false).verdict, "exempt");
     assert.throws(() => runVerify(true), /no pass artifact or configured verdict bot/u);
   });
+
+  test("a newer passing workflow_dispatch run supersedes a green held pull_request run, but an older one cannot", () => {
+    const actor = { type: "User", id: 666 };
+    const makePairGh = (dispatchRunId) => {
+      const heldPrRun = makeReviewRun(100, { event: "pull_request" });
+      const passDispatchRun = makeReviewRun(dispatchRunId, {
+        event: "workflow_dispatch",
+        head_branch: "main",
+        actor,
+        triggering_actor: actor,
+      });
+      const routes = [
+        ["event=workflow_dispatch", { workflow_runs: [passDispatchRun] }],
+        [`head_sha=${SHA_A}`, { workflow_runs: [heldPrRun] }],
+        ["check-suites/200/", { check_runs: [makeVerdictCheck(300)] }],
+        [
+          `check-suites/${dispatchRunId + 100}/`,
+          {
+            check_runs: [
+              makeVerdictCheck(310),
+              makeVerdictCheck(311, { name: "Verify Trigger / Verify Trigger" }),
+            ],
+          },
+        ],
+        [
+          "runs/100/artifacts",
+          {
+            artifacts: [
+              makeVerdictArtifact(100, 9),
+              {
+                ...makeVerdictArtifact(100, 9),
+                id: 402,
+                name: "automation-review-nonpass-state-9-100-1",
+              },
+            ],
+          },
+        ],
+        [
+          `runs/${dispatchRunId}/artifacts`,
+          {
+            artifacts: [
+              makeVerdictArtifact(dispatchRunId, 9),
+              {
+                ...makeVerdictArtifact(dispatchRunId, 9),
+                id: dispatchRunId + 401,
+                name: "automation-pr-context-9-1",
+              },
+            ],
+          },
+        ],
+        ["issues/9/comments", [makeVerdictComment(500, passMeta(SHA_A))]],
+        [
+          "pulls/9",
+          { head: { sha: SHA_A, repo: { full_name: "acme/app" } }, user: { login: "alice" } },
+        ],
+      ];
+      return {
+        rest: (endpoint) => routes.find(([part]) => endpoint.includes(part))?.[1] ?? [],
+        readArtifactFile: (_repo, id, member) => {
+          if (member === "partition-summary.json") {
+            return JSON.stringify({ pr_number: 9, head_sha: SHA_A, base_ref: "main" });
+          }
+          if (member !== "telemetry.jsonl") return "";
+          return id === 400
+            ? makeTelemetry({ runId: 100, attempt: 1, pr: 9, repo: "acme/app", ...HOLD_TELEMETRY })
+            : makeTelemetry({ runId: dispatchRunId, attempt: 1, pr: 9, repo: "acme/app" });
+        },
+        sleep() {},
+      };
+    };
+    const verifyPair = (dispatchRunId) =>
+      verifyReviewVerdict({
+        gh: makePairGh(dispatchRunId),
+        eventName: "pull_request",
+        prNumber: 9,
+        headSha: SHA_A,
+        options: reviewOptions(BOT_OPTIONS),
+      });
+    assert.equal(verifyPair(101).verdict, "pass");
+    assert.throws(() => verifyPair(99), /telemetry artifact status: invalid/u);
+  });
 });

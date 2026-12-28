@@ -14,70 +14,82 @@ const JOB_TOKEN = `\${{ github.token }}`;
 
 const ACCEPTED_READS = new Map([
   [
-    "check-trusted-trigger needs pull-requests: read",
-    "verify-trigger.yml sets REQUIRE_PR to false, so it never looks up a pull request",
-  ],
-  [
-    "investigation:stage-files needs pull-requests: read",
-    "only dependabot:check-open-prs of the same module lists pull requests",
-  ],
-  [
-    "investigation:stage-files needs actions: read",
-    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
-  ],
-  [
-    "dependabot:check-open-prs needs actions: read",
-    "shares module with investigation operations that import artifact helpers",
-  ],
-  [
-    "work-triage:stage-context needs pull-requests: read",
-    "imports shared triage module whose sibling operations inspect pull requests",
-  ],
-  [
-    "work-triage:stage-context needs actions: read",
-    "imports shared issue-artifact helper whose artifact reads are gated behind explicit artifact inputs",
-  ],
-  [
-    "work-triage:plan needs pull-requests: read",
-    "imports shared triage module whose sibling operations inspect pull requests",
-  ],
-  [
-    "work-triage:plan needs actions: read",
-    "imports shared issue-artifact helper whose artifact reads are not called by plan",
-  ],
-  [
-    "run-ad-hoc-agent-ops needs actions: read",
+    "ad-hoc-agent.yml: resolve-ad-hoc / Prepare bounded ad-hoc context: run-ad-hoc-agent-ops needs actions: read",
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
   ],
   [
-    "resolve-pr-review-trigger needs checks: read",
+    "explore.yml: publish-investigation / Publish investigation: investigation:stage-files needs pull-requests: read",
+    "only dependabot:check-open-prs of the same module lists pull requests",
+  ],
+  [
+    "explore.yml: publish-investigation / Publish investigation: investigation:stage-files needs actions: read",
+    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
+  ],
+  [
+    "pr-automerge-dependabot-queue.yml: check-preflight / Check for open Dependabot pull requests: dependabot:check-open-prs needs actions: read",
+    "shares module with investigation operations that import artifact helpers",
+  ],
+  [
+    "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
     "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
   ],
   [
-    "repin-actions-lock needs actions: read",
+    "pr-review-resolve-trigger.yml: resolve-workflow-run-review / Resolve the pull request whose checks passed: resolve-pr-review-trigger needs checks: read",
+    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+  ],
+  [
+    "pr-review-resolve-trigger.yml: resolve-dependabot-review / Resolve the update that Dependabot pushed: resolve-pr-review-trigger needs checks: read",
+    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+  ],
+  [
+    "research.yml: publish-investigation / Publish investigation: investigation:stage-files needs pull-requests: read",
+    "only dependabot:check-open-prs of the same module lists pull requests",
+  ],
+  [
+    "research.yml: publish-investigation / Publish investigation: investigation:stage-files needs actions: read",
+    "imports shared issue-artifact helper whose artifact download path is unused when staging files",
+  ],
+  [
+    "sync-standards.yml: sync / Advance the target's ci-workflows lock: repin-actions-lock needs actions: read",
     "it reads runs of public repositories only, which needs no permission",
   ],
   [
-    "unblock:publish-update needs checks: read",
+    "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs pull-requests: read",
+    "imports shared triage module whose sibling operations inspect pull requests",
+  ],
+  [
+    "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs actions: read",
+    "imports shared issue-artifact helper whose artifact reads are gated behind explicit artifact inputs",
+  ],
+  [
+    "triage-work-item.yml: resolve-config / Plan triage jobs: work-triage:plan needs pull-requests: read",
+    "imports shared triage module whose sibling operations inspect pull requests",
+  ],
+  [
+    "triage-work-item.yml: resolve-config / Plan triage jobs: work-triage:plan needs actions: read",
+    "imports shared issue-artifact helper whose artifact reads are not called by plan",
+  ],
+  [
+    "unblock-pull-request.yml: publish-unblock / Publish unblock result: unblock:publish-update needs checks: read",
     "a refused read only logs a warning, and the escalation goes ahead",
   ],
+  [
+    "verify-trigger.yml: verify-trigger / Check trusted trigger: check-trusted-trigger needs pull-requests: read",
+    "verify-trigger.yml sets REQUIRE_PR to false, so it never looks up a pull request",
+  ],
 ]);
-
-const readerOf = (finding) => finding.slice(finding.indexOf(": ") + 2);
 
 const findings = fs.readdirSync(WORKFLOWS_DIR).flatMap((file) => {
   const { jobs, permissions } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8"),
   );
   return Object.entries(jobs ?? {}).flatMap(([id, job]) =>
-    uncoveredReads(id, { permissions, ...job }).map((finding) => ({ file, finding })),
+    uncoveredReads(id, { permissions, ...job }).map((finding) => `${file}: ${finding}`),
   );
 });
 
 test("every API read of a workflow step is covered by the permissions of the token it uses", () => {
-  const uncovered = findings
-    .filter(({ finding }) => !ACCEPTED_READS.has(readerOf(finding)))
-    .map(({ file, finding }) => `${file}: ${finding}`);
+  const uncovered = findings.filter((entry) => !ACCEPTED_READS.has(entry));
   assert.deepEqual(
     uncovered,
     [],
@@ -86,9 +98,9 @@ test("every API read of a workflow step is covered by the permissions of the tok
 });
 
 test("every accepted read still exists", () => {
-  const found = new Set(findings.map(({ finding }) => readerOf(finding)));
+  const found = new Set(findings);
   assert.deepEqual(
-    [...ACCEPTED_READS.keys()].filter((reader) => !found.has(reader)),
+    [...ACCEPTED_READS.keys()].filter((entry) => !found.has(entry)),
     [],
   );
 });

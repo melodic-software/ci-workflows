@@ -630,11 +630,24 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       isNewer,
       exempt: exemption.exempt,
     });
+  const evaluateOwnOrNewerHand = () => {
+    try {
+      return evaluateOwn();
+    } catch (ownError) {
+      const blockingId = Math.max(
+        Number(resolved.blockingPrId ?? 0),
+        Number(resolved.run?.id ?? 0),
+      );
+      const hand = evaluateByHand((run) => run.id > blockingId);
+      if (hand) return hand;
+      throw ownError;
+    }
+  };
   const result = options.passFileOnly
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
       ) ?? evaluateOwn())
-    : (evaluateOwn() ??
+    : (evaluateOwnOrNewerHand() ??
       (isExemptWithoutVerdict(exemption, resolved, latest)
         ? exemptResult(exemption, latest)
         : evaluateByHand((run) => run.id > resolved.blockingPrId)));
