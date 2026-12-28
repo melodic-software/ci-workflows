@@ -8,7 +8,6 @@ import { calculateBackoffMs } from "#automation-core/runtime";
 import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
-import { laneSettings } from "./lanes.mjs";
 import { LIMIT_STOPS, sumUsage } from "./summary.mjs";
 import { syntheticReply } from "./synthetic.mjs";
 
@@ -146,7 +145,7 @@ class LaneRun {
     );
   }
 
-  async reviewPartition(run, { partitionId, workingDir, manifest }) {
+  async reviewPartition(run, { partitionId, workingDir, manifest }, settings) {
     const { lane, mode } = this.options;
     if (mode !== "live") {
       const { caseDef } = run;
@@ -156,7 +155,7 @@ class LaneRun {
     const step = `partition-${partitionId}`;
     const result = await this.invoke(run, step, {
       settings: {
-        ...laneSettings(lane, run.caseDef.repo),
+        ...settings,
         promptPath: path.join(workingDir, stagedPromptPath(lane)),
       },
       partition: { workingDir },
@@ -208,7 +207,7 @@ class LaneRun {
     if (staged.failureClass) return this.lostRow(base, staged.failureClass);
 
     const partitions = await Promise.all(
-      staged.partitions.map((partition) => this.reviewPartition(run, partition)),
+      staged.partitions.map((partition) => this.reviewPartition(run, partition, staged.settings)),
     );
     const lost = partitions
       .map((partition) => partition.failureClass)

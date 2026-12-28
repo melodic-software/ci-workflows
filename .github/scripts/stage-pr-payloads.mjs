@@ -2,7 +2,6 @@ import process from "node:process";
 
 import {
   handleDiffSelectPaths,
-  handlePrOverlapPayload,
   handlePrPartitionPayload,
   readJson,
 } from "./stage-pr-diff-files.mjs";
@@ -32,7 +31,6 @@ const PAYLOAD_HANDLERS = {
   "pr-plan-stages": handlePrPlanStages,
   "pr-reduce-payload": handlePrReducePayload,
   "pr-verdict-comment-payload": handlePrVerdictCommentPayload,
-  "pr-overlap-payload": handlePrOverlapPayload,
 };
 
 export function runPrPayloadAction(kind, env = process.env) {

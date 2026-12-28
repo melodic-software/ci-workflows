@@ -26,6 +26,7 @@ function reviewOutput(lane, { headSha, defect }, manifest, reports) {
   return {
     verdict: reports ? blockedVerdict : "pass",
     head_sha: headSha,
+    partition_id: manifest.partition_id,
     coverage_mode: manifest.coverage_mode,
     files_reviewed: manifest.required_files_reviewed,
     summary: "synthetic",

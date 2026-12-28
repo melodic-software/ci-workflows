@@ -75,6 +75,9 @@ outputs:
   harness-problems-count:
     description: Count of reported harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-count }}
+  harness-problems-json:
+    description: Bounded JSON array of redacted harness problems persisted in result.json.
+    value: ${{ steps.run.outputs.harness-problems-json }}
   report-dir:
     description: Local directory containing canonical `result.json` and `report.md` artifacts.
     value: ${{ steps.run.outputs.report-dir }}

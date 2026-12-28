@@ -67,7 +67,6 @@ runs:
 
     - name: Report harness problems
       id: harness-problems
-      if: ${{ inputs.structured-output-file != '' || inputs.run-result-file != '' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-core
       env:

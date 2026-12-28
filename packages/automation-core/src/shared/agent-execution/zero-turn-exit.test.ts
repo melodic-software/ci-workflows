@@ -80,7 +80,9 @@ test("a non-zero exit before the first turn records the first stderr error line"
   assert.equal(report.runResult.failureClass, "shell-failed");
   assert.equal(report.outcome.turnsUsed, 0);
   const problems = report.outcome.harnessProblems ?? [];
-  const line = problems.find((p) => p.startsWith("harness exited"));
+  const line = problems.find(
+    (p): p is string => typeof p === "string" && p.startsWith("harness exited"),
+  );
   assert.ok(line, JSON.stringify(problems));
   assert.match(
     line,
@@ -97,7 +99,9 @@ test("the recorded stderr line is bounded so the persisted problem keeps it", as
     stderr: `Error: ${"x".repeat(1000)}`,
     stdout: "",
   });
-  const line = (report.runResult.harnessProblems ?? []).find((p) => p.startsWith("harness exited"));
+  const line = (report.runResult.harnessProblems ?? []).find(
+    (p): p is string => typeof p === "string" && p.startsWith("harness exited"),
+  );
   assert.ok(line);
   assert.equal(line.length < 300, true);
   assert.ok(line.endsWith("x"));
@@ -110,7 +114,9 @@ test("a timeout or a clean exit with no turns adds no zero-turn problem", async 
   ]) {
     const report = await runWith(response);
     assert.equal(
-      (report.outcome.harnessProblems ?? []).some((p) => p.startsWith("harness exited")),
+      (report.outcome.harnessProblems ?? []).some(
+        (p) => typeof p === "string" && p.startsWith("harness exited"),
+      ),
       false,
     );
   }
@@ -137,7 +143,9 @@ test("a non-zero exit after turns adds no zero-turn problem", async () => {
   });
   assert.equal(report.outcome.turnsUsed, 3);
   assert.equal(
-    (report.outcome.harnessProblems ?? []).some((p) => p.startsWith("harness exited")),
+    (report.outcome.harnessProblems ?? []).some(
+      (p) => typeof p === "string" && p.startsWith("harness exited"),
+    ),
     false,
   );
 });

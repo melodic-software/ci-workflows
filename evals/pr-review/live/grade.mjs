@@ -23,25 +23,24 @@ export function partitionFindings(partitions) {
   return partitions.flatMap((partition) => partition.structuredOutput?.findings ?? []);
 }
 
-function reviewPartition(lane, headSha, { partitionId, manifest, structuredOutput }) {
-  const required = manifest.required_files_reviewed;
+function reviewPartition(lane, headSha, { manifest, structuredOutput }) {
   const check = (data) =>
     validatePartitionReviewOutput({
       stage: lane,
-      partition: { partitionId, requiredFilesReviewed: required },
+      partition: { partitionId: manifest.partition_id },
       entry: { data: { ...structuredOutput, ...data } },
       headSha,
       expectedCoverageMode: manifest.coverage_mode,
     });
-  const coverageAlone = check({ verdict: "pass", findings: [] });
+  const bindingAlone = check({ verdict: "pass", findings: [] });
   const verdictAlone = check({
     head_sha: headSha,
+    partition_id: manifest.partition_id,
     coverage_mode: manifest.coverage_mode,
-    files_reviewed: required,
   });
   return {
     blocked: verdictAlone.verdict !== "pass",
-    coverageMiss: coverageAlone.ok ? [] : [coverageAlone.reason],
+    coverageMiss: bindingAlone.ok ? [] : [bindingAlone.reason],
   };
 }
 

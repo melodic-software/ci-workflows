@@ -12,6 +12,22 @@ export interface TelemetrySampleExtended extends KpiRunSample {
   readonly handoffReason?: string | undefined;
   readonly fallbackReason?: string | undefined;
   readonly timestampIso?: string | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
+  readonly harnessProblemsCount?: number | undefined;
+}
+
+export interface TelemetryHarnessProblemGroup {
+  readonly fingerprint: string;
+  readonly stageId: string;
+  readonly summary: string;
+  readonly count: number;
+}
+
+export interface TelemetryHarnessProblemsSummary {
+  readonly totalCount: number;
+  readonly affectedRuns: number;
+  readonly byStage: Readonly<Record<string, number>>;
+  readonly topProblems: readonly TelemetryHarnessProblemGroup[];
 }
 
 export interface TelemetryStageKpi {
@@ -31,6 +47,7 @@ export interface TelemetryStageKpi {
   readonly authStops: number;
   readonly maxTurnsStops: number;
   readonly timeoutStops: number;
+  readonly harnessProblemsCount?: number | undefined;
 }
 
 export interface TelemetryRemediationRecommendation {
@@ -90,6 +107,7 @@ export interface TelemetrySummaryV1 {
   readonly dora: TelemetrySummaryDora;
   readonly rework: TelemetrySummaryRework;
   readonly semanticClassifierCalibration?: SemanticClassifierCalibrationSummary | undefined;
+  readonly harnessProblems?: TelemetryHarnessProblemsSummary | undefined;
   readonly stages: readonly TelemetryStageKpi[];
   readonly remediations: readonly TelemetryRemediationRecommendation[];
 }

@@ -211,14 +211,22 @@ function main() {
       skippedReason: "",
     };
   }
+  let harnessProblemsJson = "";
   if (result.verified && Array.isArray(result.executedSteps) && result.executedSteps.length === 0) {
     const notice = result.skippedReason || "no pre-push verification command available";
     process.stdout.write(`::notice::verify-unblock-patch: ${notice}\n`);
+    harnessProblemsJson = JSON.stringify([
+      `[silent-degradation/verify-unblock-patch:silent] verify-unblock-patch skipped all checks: ${notice}`.slice(
+        0,
+        300,
+      ),
+    ]);
   }
   writeCoreGithubOutputs({
     verified: String(result.verified),
     "patch-sha256": result.patchSha256,
     "rejected-reason": String(result.rejectedReason).replace(/[\r\n]+/gu, " "),
+    "harness-problems-json": harnessProblemsJson,
   });
 }
 

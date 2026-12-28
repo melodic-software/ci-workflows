@@ -64,6 +64,24 @@ function buildCalibrationTableMarkdown(summary: TelemetrySummaryV1): string {
   ].join("\n");
 }
 
+function buildHarnessProblemsTableMarkdown(summary: TelemetrySummaryV1): string {
+  const hp = summary.harnessProblems;
+  if (!hp || hp.totalCount <= 0) {
+    return "";
+  }
+  const header = `Harness Problems: ${hp.totalCount} reported across ${hp.affectedRuns} run(s)`;
+  if (hp.topProblems.length === 0) {
+    return header;
+  }
+  const rows = hp.topProblems
+    .slice(0, 10)
+    .map(
+      (entry) =>
+        `| ${escapeMarkdownTableCell(entry.stageId)} | ${entry.count} | ${escapeMarkdownTableCell(entry.summary)} |`,
+    );
+  return [header, "", "| Stage | Runs | Problem |", "| --- | ---: | --- |", ...rows].join("\n");
+}
+
 function buildRemediationsLines(summary: TelemetrySummaryV1): readonly string[] {
   if (summary.remediations.length === 0) {
     return ["No deterministic remediation thresholds exceeded."];
@@ -94,9 +112,13 @@ export function renderTelemetrySummaryReport(
     ...(otelCoverageLine === "" ? [] : [otelCoverageLine]),
   ].join("\n");
   const calibrationTable = buildCalibrationTableMarkdown(summary);
+  const harnessProblemsTable = buildHarnessProblemsTableMarkdown(summary);
   const detailsSections = [overview, "", buildStageTableMarkdown(summary)];
   if (calibrationTable !== "") {
     detailsSections.push("", calibrationTable);
+  }
+  if (harnessProblemsTable !== "") {
+    detailsSections.push("", harnessProblemsTable);
   }
   const detailsBody = detailsSections.join("\n");
   return normalizeEmDashes(

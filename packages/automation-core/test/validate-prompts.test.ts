@@ -123,7 +123,7 @@ test("validatePrompts rejects Draft 2020-12, Draft-04 and unknown $schema declar
   }
 });
 
-test("validatePrompts rejects BiDi Unicode characters and byte-budget overflows", () => {
+test("validatePrompts rejects BiDi Unicode characters and emits soft warnings on byte-budget overflows", () => {
   const bidi = validateFixture({
     promptContent: "Safe prefix\u202Eunsafe suffix.\n",
   });
@@ -133,7 +133,18 @@ test("validatePrompts rejects BiDi Unicode characters and byte-budget overflows"
     promptContent: "x".repeat(600),
     manifestOverrides: { maxBytes: 512 },
   });
-  assertRejected(overBudget, "exceeds budget");
+  assert.equal(overBudget.ok, true);
+  assert.equal(overBudget.errors.length, 0);
+  assert.ok(
+    overBudget.warnings.some((warn) => warn.includes("exceeds soft budget")),
+    overBudget.warnings.join("\n"),
+  );
+
+  const overHardCap = validateFixture({
+    promptContent: "x".repeat(16385),
+    manifestOverrides: { maxBytes: 3072 },
+  });
+  assertRejected(overHardCap, "exceeds hard cap of 16384 bytes");
 });
 
 test("validatePrompts rejects sections that are malformed or not in the prompt", () => {

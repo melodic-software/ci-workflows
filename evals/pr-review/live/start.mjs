@@ -77,11 +77,14 @@ function settingsOfCaseRepos(lane, { laneSettings }) {
   });
 }
 
-function withoutPartsThatDifferInEachRun(text, dir) {
+function withoutPartsThatDifferInEachRun(text, dir, root) {
   return text
     .replaceAll(dir, "")
+    .replaceAll(root, "")
     .replace(/automation-harness-\w+/gu, "")
-    .replace(/(?<=_at=)[^\s,]+Z/gu, "");
+    .replace(/(?<=_at=)[^\s,]+Z/gu, "")
+    .replace(/"AUTOMATION_DEADLINE_EPOCH_MS":"\d+"/gu, '"AUTOMATION_DEADLINE_EPOCH_MS":""')
+    .replace(/run-\d+-\d+/gu, "run-id");
 }
 
 async function recordStart(root, lane, dir) {
@@ -111,7 +114,7 @@ async function recordStart(root, lane, dir) {
   if (!fs.existsSync(file)) {
     throw new Error(`The adapter did not start the reviewer of ${lane}: ${failureClass}`);
   }
-  const start = withoutPartsThatDifferInEachRun(fs.readFileSync(file, "utf8"), dir);
+  const start = withoutPartsThatDifferInEachRun(fs.readFileSync(file, "utf8"), dir, root);
   return JSON.stringify([start, settingsOfCaseRepos(lane, lanes)]);
 }
 

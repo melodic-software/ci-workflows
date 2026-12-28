@@ -1,3 +1,4 @@
+import { filtersSecurityDisclosures } from "#shared/presentation/index.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -25,6 +26,24 @@ function recordExportProblem(ctx: ExecutionContext, error: unknown): void {
   });
 }
 
+async function exportSpan(
+  ctx: ExecutionContext,
+  payload: ReturnType<typeof buildOtlpSpanRecord>,
+): Promise<void> {
+  if (ctx.otlpEndpoint !== undefined && ctx.otlpEndpoint.trim() !== "") {
+    try {
+      const { ok, status: httpStatus } = await exportOtlpPayload({
+        endpoint: ctx.otlpEndpoint,
+        payload,
+        allowInsecureLocalHttp: ctx.allowInsecureLocalHttp,
+      });
+      if (!ok) throw new Error(`OTLP endpoint answered HTTP ${httpStatus}`);
+    } catch (error) {
+      recordExportProblem(ctx, error);
+    }
+  }
+}
+
 export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   await next();
 
@@ -40,6 +59,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   const status = ctx.runResult?.status ?? "pass";
   const stopReason = ctx.runResult?.stopReason ?? ctx.outcome?.stopReason ?? "completed";
 
+  const problems = ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems;
   const attrs = buildAutomationSpanAttributes({
     capability: ctx.capability,
     stage: ctx.stage,
@@ -64,7 +84,8 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
-    harnessProblemsCount: (ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems)?.length,
+    harnessProblems: filtersSecurityDisclosures(ctx.stage) ? undefined : problems,
+    harnessProblemsCount: problems?.length,
   });
 
   const payload = buildOtlpSpanRecord({
@@ -84,16 +105,5 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   }
   updateRunResult(ctx, { artifacts: { otelPath: otelFile } });
 
-  if (ctx.otlpEndpoint !== undefined && ctx.otlpEndpoint.trim() !== "") {
-    try {
-      const { ok, status: httpStatus } = await exportOtlpPayload({
-        endpoint: ctx.otlpEndpoint,
-        payload,
-        allowInsecureLocalHttp: ctx.allowInsecureLocalHttp,
-      });
-      if (!ok) throw new Error(`OTLP endpoint answered HTTP ${httpStatus}`);
-    } catch (error) {
-      recordExportProblem(ctx, error);
-    }
-  }
+  await exportSpan(ctx, payload);
 };

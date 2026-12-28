@@ -20,7 +20,7 @@ The job that posts an unblock escalation takes the hold status and reason from t
 
 `check-policy-ratchets` runs the ratchet engine in `components/policy-ratchets` of `melodic-software/standards`. The defaults are in its `policy.json`; `checks.ratchets` in `automation.json` needs only the values that differ. The ratchets keep code health metrics from getting worse than the base branch (`mode: auto`), or fail on every finding (`mode: enforcing`):
 
-- **Context Budgets (`contextBudgetsKb`)**: Caps in KB on `AGENTS.md`, progressive-disclosure spokes, and prompts. `validate:prompts` separately caps each prompt manifest's `maxBytes` at `3072`.
+- **Context Budgets (`contextBudgetsKb`)**: Caps in KB on `AGENTS.md`, progressive-disclosure spokes, and prompts. For prompts with a manifest, `3072` bytes is a soft target: `validate:prompts` warns when a manifest's `maxBytes` is above it or when a prompt is larger than its own `maxBytes`. `16384` bytes is the enforced hard cap.
 - **Workflow Hygiene (`maxInlineRunLines`, `maxInlineScriptLines`)**: Bounds multi-line shell and `actions/github-script` blocks so CI logic lives in tested modules.
 - **Complexity & Structure (`maxParams`, `noDeepParentTraversal`)**: Caps parameter counts and bans `3+` level `../` parent traversals.
 - **Test Integrity (`cantFailTests`)**: Flags zero-assertion, tautological, conditional-only, mock-only oracle, and focused `.only` test patterns across TS/JS, Python, C#, Go, Bash, and PowerShell.

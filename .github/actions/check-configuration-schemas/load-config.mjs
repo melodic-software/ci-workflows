@@ -38,6 +38,10 @@ for (const file of configFiles()) {
     sourcePath: file,
   });
   if (outcome.ok) {
+    for (const warning of outcome.warnings) {
+      const msg = `${warning.path}: ${warning.message}`;
+      process.stdout.write(`::warning file=${escapeProperty(file)}::${escapeData(msg)}\n`);
+    }
     for (const id of Object.keys(outcome.config.capabilities)) {
       if (!workflowNames.includes(id)) warnAboutUnknownCapability(file, id);
     }

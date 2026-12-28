@@ -43,6 +43,7 @@ function makePartitionArtifacts(tmpDir) {
   );
   const passVerdict = JSON.stringify({
     head_sha: HEAD_SHA,
+    partition_id: "partition-01",
     coverage_mode: "full",
     files_reviewed: ["automation.json"],
     verdict: "pass",

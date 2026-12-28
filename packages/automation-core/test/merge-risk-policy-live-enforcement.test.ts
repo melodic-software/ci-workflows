@@ -88,6 +88,7 @@ function runPipelineWithPolicy(params: {
         leg: "primary",
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: files,
           verdict: "pass",
@@ -100,6 +101,7 @@ function runPipelineWithPolicy(params: {
         leg: "primary",
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: files,
           verdict: secVerdict,
@@ -292,6 +294,7 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
           leg: "primary",
           data: {
             head_sha: HEAD_SHA,
+            partition_id: "p1",
             coverage_mode: "full",
             files_reviewed: [file],
             verdict: "pass",
@@ -304,6 +307,7 @@ test("live reducePrPipelineVerdicts allows clean verified Dependabot workflow bu
           leg: "primary",
           data: {
             head_sha: HEAD_SHA,
+            partition_id: "p1",
             coverage_mode: "full",
             files_reviewed: [file],
             verdict: "pass",
@@ -379,6 +383,7 @@ test("live reducePrPipelineVerdicts fails without sticky needs-human when securi
         leg: "primary",
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: ["src/app.ts"],
           verdict: "pass",
@@ -417,6 +422,7 @@ test("live reducePrPipelineVerdicts preserves break-glass semantic-classifier ad
         leg: "primary",
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: ["src/app.ts"],
           verdict: "pass",
@@ -429,6 +435,7 @@ test("live reducePrPipelineVerdicts preserves break-glass semantic-classifier ad
         leg: "primary",
         data: {
           head_sha: HEAD_SHA,
+          partition_id: "p1",
           coverage_mode: "full",
           files_reviewed: ["src/app.ts"],
           verdict: "pass",

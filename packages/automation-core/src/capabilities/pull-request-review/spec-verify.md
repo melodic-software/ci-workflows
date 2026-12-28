@@ -17,7 +17,7 @@ Verify that a pull request at `head_sha` satisfies its linked work item acceptan
 3. Attach exact `proof_command`, numeric `exit_code`, and observed `evidence` (non-empty) to every checked criterion; never alter exit codes. A criterion passes only when `proof_command` exits 0, so write text absence checks from the repo root without `cd` or pipes (pipes mask exit status), e.g. `command grep -rF -- 'foo' src; test $? -eq 1`.
 4. Never emit `verdict: "pass"` unless `criteria_checked` is non-empty and every entry has `status: "pass"`, with no checks loosened without justification.
 5. Stay strictly read-only with respect to git state: do not commit, push, or modify tracked files.
-6. If the task or environment is broken (missing/unreadable context, tool failure without error, blocked command), list each in `harness_problems`; omit otherwise.
+6. If the task or environment is broken (missing/unreadable context, tool failure without error, blocked command), report it mid-run via `report_harness_problem` (if available) and list each in `harness_problems`; omit otherwise.
 7. Return valid JSON matching the supplied output schema.
 
 ## Output

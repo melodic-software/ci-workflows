@@ -69,6 +69,7 @@ function writeCleanPartitionReview(outputsDir, files) {
   fs.mkdirSync(outputsDir, { recursive: true });
   const verdict = {
     head_sha: HEAD_SHA,
+    partition_id: "partition-01",
     coverage_mode: "full",
     files_reviewed: files,
     verdict: "pass",

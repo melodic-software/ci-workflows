@@ -95,6 +95,12 @@ on:
       otel-artifact:
         description: Artifact name holding correlated OTel and `lifecycle-event.v1.jsonl` telemetry.
         value: ${{ jobs.run-agent.outputs.otel-artifact }}
+      harness-problems:
+        description: Count of harness problems reported by the stage or mid-run sink.
+        value: ${{ jobs.run-agent.outputs.harness-problems }}
+      harness-problems-json:
+        description: JSON array of bounded, redacted harness problems reported by the stage.
+        value: ${{ jobs.run-agent.outputs.harness-problems-json }}
 
 permissions:
   contents: read
@@ -124,6 +130,8 @@ jobs:
       patch-kind: ${{ steps.export-patch.outputs.patch-kind }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
+      harness-problems: ${{ steps.publish-output.outputs.harness-problems || '0' }}
+      harness-problems-json: ${{ steps.publish-output.outputs.harness-problems-json }}
     steps:
       - name: Resolve workflow options
         id: opts
@@ -310,6 +318,7 @@ jobs:
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
           AUTOMATION_INVOKE_MODEL: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && steps.prepare.outputs.model || steps.opts.outputs.model }}
+          AUTOMATION_INVOKE_MODEL_LEVEL: ${{ steps.opts.outputs.model-level }}
           AUTOMATION_INVOKE_EFFORT: ${{ steps.opts.outputs.effort }}
           AUTOMATION_INVOKE_MAX_TURNS: ${{ steps.opts.outputs.max-turns }}
           AUTOMATION_INVOKE_TIMEOUT_MINUTES: ${{ steps.opts.outputs.timeout-minutes }}

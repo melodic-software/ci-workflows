@@ -69,6 +69,10 @@ export function legFailureToken(leg: StageLegOutcomeInput): string {
   return String(leg.failureClass || leg.laneClass || "").trim();
 }
 
+export function isFailedLeg(leg: StageLegOutcomeInput): boolean {
+  return leg.result === "failure" || leg.result === "cancelled";
+}
+
 function isStrictFalse(value: boolean | null | undefined): boolean {
   return typeof value === "boolean" && !value;
 }
@@ -89,7 +93,7 @@ function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
   const nonQuota = executedLegs.find(
-    (leg) => leg.result === "failure" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+    (leg) => isFailedLeg(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
   if (nonQuota) {
     return ineligible(`non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`);
@@ -132,6 +136,37 @@ function checkFailedLegsEligibility(
   return eligible(unique.join("+"), `Claude hit ${unique.join("/")}`);
 }
 
+function checkSinglePartitionEligibility(
+  partitionId: string,
+  partitionFailureClasses: Readonly<Record<string, string | null>>,
+  executedLegs: readonly StageLegOutcomeInput[],
+): CodexFallbackEligibilityResult {
+  if (Object.hasOwn(partitionFailureClasses, partitionId)) {
+    const token = String(partitionFailureClasses[partitionId] ?? "").trim();
+    if (token !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
+      return ineligible(
+        `partition ${partitionId} failure class '${token}' is not rate-limit/credit-stop`,
+      );
+    }
+    if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
+      return eligible(token, `Claude hit ${token}`);
+    }
+  }
+
+  const failedLegs = executedLegs.filter(isFailedLeg);
+  if (failedLegs.length > 0) return checkFailedLegsEligibility(failedLegs);
+
+  const lastExecuted = executedLegs[executedLegs.length - 1];
+  const lastToken = lastExecuted ? legFailureToken(lastExecuted) : "";
+  if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(lastToken)) {
+    return eligible(lastToken, `Claude hit ${lastToken}`);
+  }
+
+  return ineligible(
+    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+  );
+}
+
 export function evaluateCodexFallbackEligibility(
   params: Pick<
     EvaluateCodexFallbackParams,
@@ -158,38 +193,21 @@ export function evaluateCodexFallbackEligibility(
     (leg) =>
       leg &&
       leg.result !== "skipped" &&
-      (leg.result === "failure" || isStrictTrue(leg.handoff) || legFailureToken(leg) !== ""),
+      (isFailedLeg(leg) || isStrictTrue(leg.handoff) || legFailureToken(leg) !== ""),
   );
 
   if (claudeDisabledByFlag) return checkDisabledEligibility(executedLegs);
+  if (executedLegs.some((leg) => isFailedLeg(leg) && legFailureToken(leg) === "")) {
+    return ineligible("a Claude leg failed without a failure class");
+  }
   if (totalPartitionCount > 1) {
     return checkMultiPartitionEligibility(missingPartitionIds, partitionFailureClasses);
   }
 
-  const singleId = missingPartitionIds[0] ?? "";
-  if (Object.hasOwn(partitionFailureClasses, singleId)) {
-    const token = String(partitionFailureClasses[singleId] ?? "").trim();
-    if (token !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return ineligible(
-        `partition ${singleId} failure class '${token}' is not rate-limit/credit-stop`,
-      );
-    }
-    if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return eligible(token, `Claude hit ${token}`);
-    }
-  }
-
-  const failedLegs = executedLegs.filter((leg) => leg.result === "failure");
-  if (failedLegs.length > 0) return checkFailedLegsEligibility(failedLegs);
-
-  const lastExecuted = executedLegs[executedLegs.length - 1];
-  const lastToken = lastExecuted ? legFailureToken(lastExecuted) : "";
-  if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(lastToken)) {
-    return eligible(lastToken, `Claude hit ${lastToken}`);
-  }
-
-  return ineligible(
-    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+  return checkSinglePartitionEligibility(
+    missingPartitionIds[0] ?? "",
+    partitionFailureClasses,
+    executedLegs,
   );
 }
 

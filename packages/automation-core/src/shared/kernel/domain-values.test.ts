@@ -25,6 +25,7 @@ import {
   EFFORT_LEVELS,
   FAILURE_CLASSES,
   HARNESS_IDS,
+  HARNESS_PROBLEM_CATEGORIES,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
   JUDGED_STAGE_IDS,
@@ -118,6 +119,7 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   assert.deepEqual((runDefs.effort as JsonObject).enum, EFFORT_LEVELS);
   assert.deepEqual((runDefs.stopReason as JsonObject).enum, STOP_REASONS);
   assert.deepEqual((runDefs.failureClass as JsonObject).enum, FAILURE_CLASSES);
+  assert.deepEqual((runDefs.harnessProblemCategory as JsonObject).enum, HARNESS_PROBLEM_CATEGORIES);
   assert.deepEqual((runDefs.remediationKind as JsonObject).enum, REMEDIATION_KINDS);
   assert.deepEqual((runDefs.routingEnforcement as JsonObject).enum, ROUTING_ENFORCEMENTS);
   assert.deepEqual((runDefs.costSource as JsonObject).enum, COST_SOURCES);

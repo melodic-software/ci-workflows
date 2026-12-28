@@ -31,6 +31,7 @@ test("validate-resolved-threads writes the same five outputs on every path", asy
     await run("validate-resolved-threads", {
       output: { verification_passed: false },
       unresolvedThreads: [thread],
+      hasPatch: true,
     }),
     {
       "result-json": '{"accepted":[],"rejected":[],"skippedReason":"verification-not-passed"}',

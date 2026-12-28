@@ -34,7 +34,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
       improvement_pct: 16,
       sigma_separation: 3.8,
     },
-    harness_problems: ["cache miss on warm-up"],
+    harness_problems: Array.from({ length: 8 }, (_, i) => `cache miss ${i}`),
   };
   fs.writeFileSync(structuredFile, JSON.stringify(perfPayload));
 
@@ -51,6 +51,8 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
       GITHUB_OUTPUT: outputFile,
     },
   });
+  assert.equal(blocked.outputs["harness-problems-count"], "8");
+  assert.equal(JSON.parse(blocked.outputs["harness-problems-json"]).length, 5);
   assert.equal(blocked.outputs["should-publish"], "false");
   assert.match(blocked.outputs["publish-blocked-reason"], /hosts\/desk\/wslconfig/u);
   assert.equal(

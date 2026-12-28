@@ -164,7 +164,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   });
 
   const buildRealNonPassState = async (
-    p1FilesReviewed,
+    p1PartitionId,
     p2Verdict,
     p2Findings,
     { securityClaudeDisabled = false, includeSecurityOutputs = true, extraPayload = {} } = {},
@@ -175,8 +175,8 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
       path.join(outDir, "automation-structured-output-code-review-p01-primary-1.json"),
       JSON.stringify({
         head_sha: round1Head,
+        partition_id: p1PartitionId,
         coverage_mode: "partitioned",
-        files_reviewed: p1FilesReviewed,
         verdict: "pass",
         findings: [],
         summary: "p1 ok",
@@ -186,15 +186,15 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
       path.join(outDir, "automation-structured-output-code-review-p02-primary-1.json"),
       JSON.stringify({
         head_sha: round1Head,
+        partition_id: "partition-02",
         coverage_mode: "partitioned",
-        files_reviewed: ["src/b.ts"],
         verdict: p2Verdict,
         findings: p2Findings,
         summary: "p2 result",
       }),
     );
     if (includeSecurityOutputs) {
-      for (const [id, file] of [
+      for (const [id] of [
         ["01", "src/a.ts"],
         ["02", "src/b.ts"],
       ]) {
@@ -202,8 +202,8 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
           path.join(outDir, `automation-structured-output-security-review-p${id}-primary-1.json`),
           JSON.stringify({
             head_sha: round1Head,
+            partition_id: `partition-${id}`,
             coverage_mode: "partitioned",
-            files_reviewed: [file],
             verdict: "pass",
             findings: [],
             summary: "sec ok",
@@ -245,7 +245,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   };
 
   const { reduced: r1Reduced, state: r1NonPassState } = await buildRealNonPassState(
-    ["src/a.ts"],
+    "partition-01",
     "changes-requested",
     [{ severity: "error", path: "src/b.ts", line: 1, message: "Fix b" }],
   );
@@ -401,7 +401,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   assert.equal(stagedFindings.findings[0].message, "Fix b");
 
   const { reduced: invalidReduced, state: invalidPartitionState } = await buildRealNonPassState(
-    [],
+    "partition-99",
     "pass",
     [],
   );
@@ -458,7 +458,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
   }
 
   const { state: consecutiveSecDisabledState } = await buildRealNonPassState(
-    ["src/a.ts"],
+    "partition-01",
     "changes-requested",
     [{ severity: "error", path: "src/b.ts", line: 1, message: "Fix b" }],
     { securityClaudeDisabled: true, includeSecurityOutputs: false },
@@ -490,7 +490,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     })} -->`,
   };
   const { reduced: codexSecReduced, state: codexSecHeldState } = await buildRealNonPassState(
-    ["src/a.ts"],
+    "partition-01",
     "pass",
     [],
     {

@@ -20,7 +20,7 @@ Execute the capability in `.automation-context/context.json` (`simplify-code`, `
    - `simplify-code` / `tidy-code`: behavior-preserving simplification or dead-code removal only.
    - `scan-architecture` / `retro-audit`: evidence-backed findings with file paths and root causes.
    - `doc-ablation`: delete drifting prose restating code while preserving non-obvious invariants.
-   - `perf-hill-climb`: benchmark baseline vs candidate (`samples >= 5`), report `baseline_median_ms`, `candidate_median_ms`, `baseline_p95_ms`, `candidate_p95_ms`, `improvement_pct`, and `sigma_separation`. Edit ONLY when tests pass AND speedup clears `>= 10%` AND `>= 3` sigma; else revert and emit `status: "clean"`.
+   - `perf-hill-climb`: benchmark baseline vs candidate (`samples >= 5`), report `baseline_median_ms`, `candidate_median_ms`, `baseline_p95_ms`, `candidate_p95_ms`, `improvement_pct`, and `sigma_separation`. Edit only when tests pass, speedup clears `>= 10%`, and separation is `>= 3` sigma; else revert and emit `status: "clean"`.
    - `custom`: follow `task_instructions` within these rules.
-6. Emit `harness_problems` (`[]` when clean; concise entries if tooling/context broke).
+6. Emit `harness_problems` (`[]` when clean; concise entries if tooling/context broke, and record mid-run via `.automation-context/harness-problems.jsonl` in write modes or `report_harness_problem` in readonly mode).
 7. Return one valid JSON object matching the output schema with no surrounding prose.
