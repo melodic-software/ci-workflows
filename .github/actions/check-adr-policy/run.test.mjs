@@ -135,22 +135,49 @@ test("enforcing mode passes with zero findings and reports ADR count", () => {
   );
 });
 
-test("checker exiting non-zero without blocking findings fails closed in enforcing mode", () => {
+test("checker exiting non-zero with only warnings fails closed and preserves warnings and notes", () => {
   const payload = JSON.stringify({
     ok: false,
-    stats: { adrCount: 1, findingCount: 0 },
-    findings: [],
-    notes: [],
+    stats: { adrCount: 1, findingCount: 1 },
+    findings: [WARNING_FINDING],
+    notes: ["Skipped retired ADR numbers because the checkout is shallow."],
   });
-  const failingEmpty = [
+  const failingWarnings = [
     `process.stdout.write(${JSON.stringify(payload)});`,
     'process.stderr.write("internal crash");',
     "process.exitCode = 1;",
   ].join("\n");
-  const standards = makeStandards({ [CHECKER]: failingEmpty });
-  const result = runOn(standards, "enforcing");
-  assert.equal(result.ok, false);
-  assert.match(result.result.problem, /exited 1.*internal crash/u);
+  const standards = makeStandards({ [CHECKER]: failingWarnings });
+  const summary = path.join(makeTemporaryDirectory("adr-policy-fail-warn-"), "summary.md");
+  const chunks = [];
+  const originalWrite = process.stdout.write;
+  process.stdout.write = (chunk) => {
+    chunks.push(String(chunk));
+    return true;
+  };
+  let exitCode = -1;
+  try {
+    exitCode = main({
+      MODE: "enforcing",
+      STANDARDS_ROOT: standards,
+      TARGET_ROOT: makeTemporaryDirectory("adr-policy-fail-warn-repo-"),
+      GITHUB_STEP_SUMMARY: summary,
+    });
+  } finally {
+    process.stdout.write = originalWrite;
+  }
+  assert.equal(exitCode, 1);
+  const stdout = chunks.join("");
+  assert.match(stdout, /^::error title=adr-policy::.*exited 1.*internal crash/mu);
+  assert.match(stdout, /^::notice title=adr-policy::Skipped retired ADR numbers/mu);
+  assert.match(
+    stdout,
+    /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy soft-word-limit::/mu,
+  );
+  const summaryText = fs.readFileSync(summary, "utf8");
+  assert.match(summaryText, /exited 1.*internal crash/u);
+  assert.match(summaryText, /Skipped retired ADR numbers/u);
+  assert.match(summaryText, /soft-word-limit/u);
 });
 
 test("enforcing mode blocks an ADR policy error", () => {

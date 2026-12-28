@@ -98,17 +98,16 @@ function formatFindingLine(check, { file, line, rule, message, remediation }) {
 
 function describeResult(result, formatPassedDetail) {
   const { check, findings, problem, stats, notes = [] } = result;
-  if (problem !== undefined) return [onOneLine(`${check}: ${problem}`)];
   const noteLines = notes.map((note) => onOneLine(`${check}: ${note}`));
+  const findingLines = findings.map((finding) => formatFindingLine(check, finding));
+  if (problem !== undefined) {
+    return [onOneLine(`${check}: ${problem}`), ...noteLines, ...findingLines];
+  }
   if (findings.length === 0) {
     const detail = formatPassedDetail ? formatPassedDetail(stats) : "";
     return [`${check}: passed${detail}`, ...noteLines];
   }
-  return [
-    `${check}: ${String(findings.length)} finding(s)`,
-    ...noteLines,
-    ...findings.map((finding) => formatFindingLine(check, finding)),
-  ];
+  return [`${check}: ${String(findings.length)} finding(s)`, ...noteLines, ...findingLines];
 }
 
 function annotationLevel(mode, finding, isBlockingFinding) {
@@ -128,7 +127,6 @@ function emitAnnotations(result, mode, isBlockingFinding) {
     process.stdout.write(
       `::${level} title=${escapeProperty(check)}::${escapeData(onOneLine(problem))}\n`,
     );
-    return;
   }
   for (const finding of findings) {
     const { file, line, rule, message, remediation } = finding;
