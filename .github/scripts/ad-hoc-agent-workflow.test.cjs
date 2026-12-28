@@ -7,9 +7,101 @@ const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.json");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const WORKFLOW_PATH = path.join(REPO_ROOT, ".github", "workflows", "ad-hoc-agent.yml");
+const LANES_ENABLED = { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" };
+
+test("the first runner tier, unblock policy and ad-hoc budget literal agree", async () => {
+  const { ALLOWED_PRIVATE_BUDGET_TIERS } = await import("./automation-unblock-resolve-pr.mjs");
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const primary = tiers[0];
+  assert.equal(primary.kind, "primary-budget");
+  const literal = /vars\.CI_BUDGET_ACTIVE_TIER == '([^']+)'/u.exec(wf.jobs["verify-trigger"].if);
+  assert.equal(literal?.[1], primary.id);
+  assert.deepEqual(ALLOWED_PRIVATE_BUDGET_TIERS, new Set(["", primary.id]));
+});
+
+test("only a set, non-primary tier pauses private runs before the first runner", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const trigger = wf.jobs["verify-trigger"];
+  for (const tier of [undefined, "", ...tiers.map(({ id }) => id), "unknown"]) {
+    for (const isPrivate of [true, false]) {
+      const contexts = {
+        github: { event: { repository: { private: isPrivate } } },
+        vars:
+          tier === undefined ? LANES_ENABLED : { ...LANES_ENABLED, CI_BUDGET_ACTIVE_TIER: tier },
+      };
+      const allowed = !isPrivate || !tier || tier === tiers[0].id;
+      assert.equal(evaluate(trigger.if, contexts), allowed, `private=${isPrivate} tier=${tier}`);
+      if (!allowed) {
+        const jobs = { "verify-trigger": { result: "skipped" } };
+        const { outputs } = wf.on.workflow_call;
+        assert.equal(evaluate(outputs.outcome.value, { ...contexts, jobs }), "refused");
+        assert.match(
+          evaluate(outputs["refusal-reason"].value, { ...contexts, jobs }),
+          /ci-budget-paused.*Fix: .*Not a fix:/u,
+        );
+      }
+    }
+  }
+});
+
+test("disabled automation switches still skip without reporting a budget pause", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  for (const name of Object.keys(LANES_ENABLED)) {
+    const contexts = {
+      github: { event: { repository: { private: false } } },
+      jobs: { "verify-trigger": { result: "skipped" } },
+      vars: { ...LANES_ENABLED, [name]: "false" },
+    };
+    assert.equal(evaluate(wf.jobs["verify-trigger"].if, contexts), false);
+    assert.equal(evaluate(wf.on.workflow_call.outputs.outcome.value, contexts), "skipped");
+    assert.equal(evaluate(wf.on.workflow_call.outputs["refusal-reason"].value, contexts), "");
+  }
+});
+
+test("waiting runs stay queued in their concurrency group", () => {
+  const { concurrency } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  assert.equal(concurrency.queue, "max");
+  assert.equal(concurrency["cancel-in-progress"], false);
+});
+
+test("a refused preparation stops the agent and returns a code and separate reason", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const reason = "push-not-allowed";
+  const steps = {
+    prepare: { outcome: "success", outputs: { "should-run": "false", "skip-reason": reason } },
+  };
+  const outputs = Object.fromEntries(
+    Object.entries(wf.jobs["resolve-ad-hoc"].outputs).map(([key, expression]) => [
+      key,
+      evaluate(expression, { steps }),
+    ]),
+  );
+  const needs = { "resolve-ad-hoc": { outputs }, "stage-context-repos": { result: "skipped" } };
+  for (const job of ["stage-context-repos", "run-ad-hoc-agent", "publish-ad-hoc-result"]) {
+    assert.equal(evaluate(wf.jobs[job].if, { needs }), false);
+  }
+  const { outcome, "refusal-reason": refusal } = wf.on.workflow_call.outputs;
+  assert.equal(evaluate(outcome.value, { jobs: needs }), "refused");
+  assert.equal(evaluate(refusal.value, { jobs: needs }), reason);
+  assert.equal(evaluate(outcome.value, { jobs: {} }), "skipped");
+  assert.equal(evaluate(refusal.value, { jobs: {} }), "");
+  const jobs = { "publish-ad-hoc-result": { outputs: { outcome: "clean" } } };
+  assert.equal(evaluate(outcome.value, { jobs }), "clean");
+  assert.equal(evaluate(refusal.value, { jobs }), "");
+});
+
+test("validation errors cannot pass raw caller text into a refusal", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const steps = {
+    prepare: { outcome: "failure", outputs: { "skip-reason": "invalid caller text" } },
+  };
+  const reason = wf.jobs["resolve-ad-hoc"].outputs["skip-reason"];
+  assert.equal(evaluate(reason, { steps }), "");
+});
 
 test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default-branch policy checkout, and mode-scoped effects", () => {
   const raw = fs.readFileSync(WORKFLOW_PATH, "utf8");
@@ -33,6 +125,11 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   const checkoutStep = plan.steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
   assert.equal(checkoutStep.with.ref, "$" + "{{ github.event.repository.default_branch }}");
   const prepareStep = plan.steps.find((s) => s.id === "prepare");
+  const commit = "a".repeat(40);
+  assert.equal(
+    evaluate(prepareStep.env.HEAD_SHA, { steps: { [checkoutStep.id]: { outputs: { commit } } } }),
+    commit,
+  );
   assert.equal(
     prepareStep.env.ALLOWED_PREFETCH_HOSTS,
     "$" + "{{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}",
@@ -90,6 +187,29 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 });
 
+test("push and report jobs check out the target before downloading agent artifacts", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const action = "download-ad-hoc-artifacts";
+  const file = path.join(REPO_ROOT, ".github", "actions", action, "action.yml");
+  const { runs, inputs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  const [checkout] = runs.steps;
+  assert.match(checkout.uses, /^actions\/checkout@/u);
+  assert.equal(checkout.with["persist-credentials"], false);
+  const defaultRef = inputs["checkout-ref"].default;
+  assert.equal(evaluate(checkout.if, { inputs: { "checkout-ref": defaultRef } }), false);
+  for (const job of ["push-ad-hoc-draft", "publish-ad-hoc-result"]) {
+    const [download] = jobs[job].steps;
+    assert.equal(download.uses, `$/.github/actions/${action}`);
+    for (const head of ["target", ""]) {
+      const needs = { "resolve-ad-hoc": { outputs: { "head-sha": head } } };
+      const ref = evaluate(download.with["checkout-ref"], { needs, github: { sha: "fallback" } });
+      const context = { inputs: { "checkout-ref": ref } };
+      assert.equal(evaluate(checkout.if, context), true);
+      assert.equal(evaluate(checkout.with.ref, context), head || "fallback");
+    }
+  }
+});
+
 test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 7-day report artifact", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const stageReposJob = wf.jobs["stage-context-repos"];
@@ -98,12 +218,17 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   assert.equal(stageReposJob.permissions["id-token"], "write");
   const mintCrossRepo = stageReposJob.steps.find((s) => s.id === "mint");
   assert.equal(mintCrossRepo.with.activity, "cross-repo-read");
-  assert.ok(
-    stageReposJob.steps.some((s) => s.uses === "$/.github/actions/delete-lane-token"),
-    "stage-context-repos must revoke cross-repo read token before agent execution",
-  );
-
   const pushJob = wf.jobs["push-ad-hoc-draft"];
+  const publishJob = wf.jobs["publish-ad-hoc-result"];
+  for (const job of [stageReposJob, pushJob, publishJob]) {
+    const revoke = job.steps.at(-1);
+    assert.equal(revoke.uses, "$/.github/actions/delete-lane-token");
+    assert.equal(revoke.if, "$" + "{{ always() && steps.mint.outputs.token != '' }}");
+    assert.equal(revoke.with.token, "$" + "{{ steps.mint.outputs.token }}");
+    assert.equal(revoke["timeout-minutes"], 1);
+    assert.equal(revoke["continue-on-error"], true);
+  }
+
   assert.match(pushJob.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   const pushEval = pushJob.steps.find((s) => s.id === "evaluate");
   assert.equal(pushEval.uses, "$/.github/actions/run-ad-hoc-agent-ops");
@@ -112,7 +237,6 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
     "$" + "{{ needs.resolve-ad-hoc.outputs.exclude-paths }}",
   );
 
-  const publishJob = wf.jobs["publish-ad-hoc-result"];
   const mintPrStep = publishJob.steps.find((s) => s.id === "mint");
   assert.match(mintPrStep.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   assert.match(mintPrStep.if, /needs\.push-ad-hoc-draft\.outputs\.pushed == 'true'/u);

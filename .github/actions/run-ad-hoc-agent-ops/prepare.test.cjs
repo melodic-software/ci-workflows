@@ -6,9 +6,10 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+const { noOpenPrs, writableCheckout } = require("./admission-fixtures.cjs");
 
-test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", async () => {
-  const { countOpenCapabilityPrs } = await import("./prepare.mjs");
+test("countOpenPullRequests leaves out an outsider's fork across pages", async () => {
+  const { countOpenPullRequests } = await import("./prepare.mjs");
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     head: {
       ref: i === 0 ? "automation/ad-hoc-perf-hill-climb-1" : `feat/other-${i}`,
@@ -26,12 +27,13 @@ test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", asy
     },
   ];
   const pages = [];
-  const count = await countOpenCapabilityPrs({
+  const count = await countOpenPullRequests({
     apiUrl: "https://api.github.com",
     token: "tok",
     repository: "melodic-software/ci-workflows",
     capability: "perf-hill-climb",
     limit: 1,
+    highWater: 150,
     fetchImpl: async (url) => {
       pages.push(url);
       return {
@@ -41,7 +43,7 @@ test("countOpenCapabilityPrs ignores fork PRs and paginates beyond 100 PRs", asy
     },
   });
   assert.equal(pages.length, 2);
-  assert.equal(count, 1);
+  assert.deepEqual(count, { repositoryCount: 100, capabilityCount: 1 });
 });
 
 test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap check without broker", async () => {
@@ -51,8 +53,13 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
   fs.writeFileSync(outputFile, "");
 
   let called = 0;
+  const countOpenPrs = async () => {
+    called += 1;
+    return { repositoryCount: 1, capabilityCount: 1 };
+  };
   const skipped = await runPrepare({
     env: {
+      GITHUB_WORKSPACE: writableCheckout(),
       EVENT_NAME: "schedule",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
@@ -68,10 +75,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
       CONTEXT_DIR: path.join(root, "ctx"),
       GITHUB_OUTPUT: outputFile,
     },
-    countOpenPrs: async () => {
-      called += 1;
-      return 1;
-    },
+    countOpenPrs,
   });
   assert.equal(called, 1);
   assert.equal(skipped.outputs["should-run"], "false");
@@ -91,10 +95,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
       CONTEXT_DIR: noBrokerCtx,
       GITHUB_OUTPUT: outputFile,
     },
-    countOpenPrs: async () => {
-      called += 1;
-      return 1;
-    },
+    countOpenPrs,
   });
   assert.equal(called, 1, "must not query pulls API when no broker is configured");
   assert.equal(noBroker.outputs["should-run"], "false");
@@ -128,6 +129,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
 test("prepare.mjs strictly validates hold option values and rejects malformed truthy/non-boolean values", async () => {
   const { runPrepare } = await import("./prepare.mjs");
   const baseEnv = {
+    GITHUB_WORKSPACE: writableCheckout(),
     GITHUB_REPOSITORY: "melodic-software/ci-workflows",
     EVENT_NAME: "workflow_dispatch",
     CAPABILITY: "simplify-code",
@@ -152,7 +154,7 @@ test("prepare.mjs strictly validates hold option values and rejects malformed tr
     const contextDir = makeTemporaryDirectory("adhoc-hold-ok-");
     const result = await runPrepare({
       env: { ...baseEnv, OPTIONS_JSON: optionsJson, CONTEXT_DIR: contextDir },
-      countOpenPrs: async () => 0,
+      countOpenPrs: noOpenPrs,
       resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
     });
     assert.equal(result.outputs.hold, expectedHold, optionsJson);
@@ -162,7 +164,7 @@ test("prepare.mjs strictly validates hold option values and rejects malformed tr
     await assert.rejects(
       runPrepare({
         env: { ...baseEnv, OPTIONS_JSON: invalid, CONTEXT_DIR: contextDir },
-        countOpenPrs: async () => 0,
+        countOpenPrs: noOpenPrs,
         resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
       }),
       /Invalid hold option/u,

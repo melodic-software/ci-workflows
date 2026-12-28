@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+const { noOpenPrs, writableCheckout } = require("./admission-fixtures.cjs");
 
 test("prepare.mjs stages context.json, exclude-paths, and untrusted-issue-artifact.md via positional gh issue artifact args", async () => {
   const { downloadIssueArtifactText, runPrepare } = await import("./prepare.mjs");
@@ -132,6 +133,7 @@ test("prepare.mjs rejects untrusted issue-artifact-ref provenance and forces hol
   const contextDir = makeTemporaryDirectory("adhoc-ext-hold-");
   const prepared = await runPrepare({
     env: {
+      GITHUB_WORKSPACE: writableCheckout(),
       GITHUB_REPOSITORY: "melodic-software/ci-workflows",
       EVENT_NAME: "workflow_dispatch",
       CAPABILITY: "simplify-code",
@@ -148,7 +150,7 @@ test("prepare.mjs rejects untrusted issue-artifact-ref provenance and forces hol
       GH_TOKEN: "tok",
       CONTEXT_DIR: contextDir,
     },
-    countOpenPrs: async () => 0,
+    countOpenPrs: noOpenPrs,
     resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
     fetchIssueArtifact: () => "Trusted bot research text",
   });
@@ -190,6 +192,7 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
     assert.equal(prepareCapabilityInstructions({ capability: unmapped, mode: "readonly" }), null);
   }
 
+  const workspace = writableCheckout();
   const prContextDir = makeTemporaryDirectory("adhoc-ssot-pr-");
   const prPrepared = await runPrepare({
     env: {
@@ -206,9 +209,10 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
       BROKER_URL: "https://broker.example.test",
       BROKER_AUDIENCE: "melodic-lanes-broker",
       GH_TOKEN: "tok",
+      GITHUB_WORKSPACE: workspace,
       CONTEXT_DIR: prContextDir,
     },
-    countOpenPrs: async () => 0,
+    countOpenPrs: noOpenPrs,
     resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
   });
   assert.equal(
@@ -243,9 +247,10 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
       BROKER_URL: "https://broker.example.test",
       BROKER_AUDIENCE: "melodic-lanes-broker",
       GH_TOKEN: "tok",
+      GITHUB_WORKSPACE: workspace,
       CONTEXT_DIR: draftContextDir,
     },
-    countOpenPrs: async () => 0,
+    countOpenPrs: noOpenPrs,
     resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
   });
   assert.match(
@@ -268,9 +273,10 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
       BROKER_URL: "https://broker.example.test",
       BROKER_AUDIENCE: "melodic-lanes-broker",
       GH_TOKEN: "tok",
+      GITHUB_WORKSPACE: workspace,
       CONTEXT_DIR: skippedContextDir,
     },
-    countOpenPrs: async () => 1,
+    countOpenPrs: async () => ({ repositoryCount: 1, capabilityCount: 1 }),
     resolveBaseSha: async ({ fallbackSha }) => fallbackSha,
   });
   assert.equal(skipped.outputs["should-run"], "false");
