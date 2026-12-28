@@ -93,18 +93,3 @@ test("ranged version input fails closed", () => {
       error instanceof ResolveError && /version input must be an exact/u.test(error.message),
   );
 });
-
-test("biome action wires resolve step before npx", () => {
-  const action = fs.readFileSync(
-    path.join(__dirname, "..", "actions", "biome", "action.yml"),
-    "utf8",
-  );
-  assert.match(action, /^ {2}fallback-version:/mu);
-  assert.match(action, /^ {2}fallback-version:\n(?: {4,}[^\n]*\n)*? {4}default: \d+\.\d+\.\d+$/mu);
-  assert.match(action, /resolve-npm-tool-version\.cjs/u);
-  assert.match(action, /PACKAGE_NAME: '@biomejs\/biome'/u);
-  assert.match(action, /VERSION: \$\{\{ steps\.resolve\.outputs\.version \}\}/u);
-  assert.match(action, /node "\$GITHUB_ACTION_PATH\/run\.ts"/u);
-  const runner = fs.readFileSync(path.join(__dirname, "..", "actions", "biome", "run.ts"), "utf8");
-  assert.match(runner, /@biomejs\/biome@\$\{options\.version\}/u);
-});

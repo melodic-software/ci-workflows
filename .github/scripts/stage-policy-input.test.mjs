@@ -891,6 +891,10 @@ test("the incremental review step reads the policy input that an earlier step st
     (step) => step.with?.script === "pr-review:resolve-incremental-state",
   );
   assert.ok(collect.env.META_FILE && collect.env.RISK_FILE, "both sources of the flags are passed");
+  assert.equal(collect.env.EVENT_BASE_REF, `\${{ github.event.pull_request.base.ref }}`);
+  assert.equal(collect.env.EVENT_BASE_SHA, `\${{ github.event.pull_request.base.sha }}`);
+  assert.equal(collect.env.HEAD_SHA, `\${{ inputs.head-sha }}`);
+  assert.equal(collect.env.DEFAULT_BRANCH, `\${{ github.event.repository.default_branch }}`);
   assert.equal(resolve.env.CONTEXT_DIR, collect.env.CONTEXT_DIR);
   assert.equal("FILES_TRUNCATED" in resolve.env || "COMMITS_TRUNCATED" in resolve.env, false);
   const { steps } = readYaml("workflows/_resolve-pr-context.yml").jobs["resolve-pr-context"];

@@ -140,6 +140,7 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
 
   const combinedTooLong = runGlossaryStage({
     repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({ maxTotalBytes: 8192 }),
       "GLOSSARY.md": "a".repeat(8000),
       "GLOSSARY-MAP.md": "b".repeat(300),
     },
@@ -221,4 +222,152 @@ test("a glossary alone does not fail a run without target directories", async ()
     },
   });
   assert.equal(result.mode, "none");
+});
+
+test("honors .github/glossary-policy.json additionalGlossaryPaths, mapMaxBytes, and maxTotalBytes", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+  const mapBody = `${"m".repeat(10356)}\n`;
+  const extraFiles = {};
+  const extraPaths = [];
+  for (let i = 1; i <= 7; i += 1) {
+    const rel = `contexts/ctx-${i}/GLOSSARY.md`;
+    extraPaths.push(rel);
+    extraFiles[rel] = `${String(i).repeat(4940)}\n`;
+  }
+  const staged = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        additionalGlossaryPaths: extraPaths,
+      }),
+      "GLOSSARY-MAP.md": mapBody,
+      ...extraFiles,
+    },
+    standardsFiles,
+  });
+  assert.ok(staged.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
+  for (const rel of extraPaths) {
+    assert.ok(
+      staged.glossary.includes(`<!-- this repository: ${rel} -->`),
+      `expected ${rel} to be staged`,
+    );
+  }
+  assert.equal(staged.outputs, CRITERIA_OUTPUTS);
+});
+
+test("enforces mapMaxBytes and maxTotalBytes overrides and skips oversized or traversal entries cleanly", () => {
+  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
+  const oversizedMap = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        mapMaxBytes: 100,
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md", "../escape.md"],
+      }),
+      "GLOSSARY-MAP.md": `${"m".repeat(101)}\n`,
+      "contexts/a/GLOSSARY.md": "Context A terms.\n",
+    },
+    standardsFiles,
+  });
+  assert.ok(!oversizedMap.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
+  assert.ok(oversizedMap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
+  assert.match(oversizedMap.stdout, /::notice::.*GLOSSARY-MAP\.md has 102 bytes/u);
+  assert.match(oversizedMap.stdout, /::notice::.*Refusing parent traversal path/u);
+
+  const totalCap = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        maxTotalBytes: 8200,
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
+      }),
+      "GLOSSARY.md": "a".repeat(8000),
+      "contexts/a/GLOSSARY.md": "b".repeat(300),
+    },
+    standardsFiles,
+  });
+  assert.ok(totalCap.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
+  assert.ok(!totalCap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
+  assert.match(
+    totalCap.stdout,
+    /::notice::.*contexts\/a\/GLOSSARY\.md has 300 bytes \(total 8300 bytes\)/u,
+  );
+});
+
+test("uses standards policy.json as base layer, isolates shared glossary from repo limits, and preserves docs/glossary.md fallback", () => {
+  const standardsFiles = {
+    [SHARED_GLOSSARY]: "Shared organization glossary terms.\n",
+    "components/glossary-policy/policy.json": JSON.stringify({
+      maxBytes: 8192,
+      mapMaxBytes: 120,
+      maxTotalBytes: 49152,
+    }),
+  };
+
+  const standardsBaseEnforced = runGlossaryStage({
+    repositoryFiles: { "GLOSSARY-MAP.md": "m".repeat(125) },
+    standardsFiles,
+  });
+  assert.equal(
+    standardsBaseEnforced.glossary,
+    `<!-- melodic-software/standards: ${SHARED_GLOSSARY} -->\n\nShared organization glossary terms.\n`,
+  );
+  assert.match(
+    standardsBaseEnforced.stdout,
+    /::notice::.*GLOSSARY-MAP\.md has 125 bytes, more than the limit of 120/u,
+  );
+
+  const repoOverrideAndInvalidFallback = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        maxBytes: 10,
+        mapMaxBytes: -5,
+        additionalGlossaryPaths: [
+          "../escape.md",
+          "contexts/a/GLOSSARY.md",
+          "bad\n::error::spoofed",
+        ],
+      }),
+      "docs/glossary.md": "Short.\n",
+      "contexts/a/GLOSSARY.md": "Tiny.\n",
+    },
+    standardsFiles,
+  });
+  assert.ok(
+    repoOverrideAndInvalidFallback.glossary.includes(
+      `<!-- melodic-software/standards: ${SHARED_GLOSSARY} -->\n\nShared organization glossary terms.\n`,
+    ),
+    "shared glossary must use base policy unaffected by low repo maxBytes",
+  );
+  assert.ok(
+    repoOverrideAndInvalidFallback.glossary.includes("<!-- this repository: docs/glossary.md -->"),
+    "docs/glossary.md fallback must still run when additionalGlossaryPaths are configured",
+  );
+  assert.ok(
+    repoOverrideAndInvalidFallback.glossary.includes(
+      "<!-- this repository: contexts/a/GLOSSARY.md -->",
+    ),
+    "valid additionalGlossaryPaths must append after docs/glossary.md fallback",
+  );
+  assert.match(
+    repoOverrideAndInvalidFallback.stdout,
+    /::notice::.*invalid mapMaxBytes in glossary policy; using 120/u,
+  );
+  assert.match(
+    repoOverrideAndInvalidFallback.stdout,
+    /::notice::.*ignoring additionalGlossaryPaths entry with control characters/u,
+  );
+  assert.ok(
+    !repoOverrideAndInvalidFallback.stdout.includes("\n::error::spoofed"),
+    "workflow command injection via control characters must be blocked/escaped",
+  );
+
+  const invalidJsonWithNewline = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": "{bad\n::error::injected",
+      "GLOSSARY.md": "Own.\n",
+    },
+    standardsFiles,
+  });
+  assert.ok(
+    !invalidJsonWithNewline.stdout.includes("\n::error::injected"),
+    "JSON parse error messages must be workflow-command escaped",
+  );
 });

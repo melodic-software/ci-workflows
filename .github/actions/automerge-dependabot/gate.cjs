@@ -700,7 +700,6 @@ async function runReviewEvent({ github, context, core, env, readStandards = read
 }
 
 module.exports = {
-  DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
   PRE_AI_PROVENANCES,

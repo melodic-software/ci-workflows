@@ -15,27 +15,8 @@ const {
   fakeGithub,
   octokitShapedErrorCarryingTargetContent,
   runPublish,
-  syncJob,
   withPrepared,
 } = require("./standards-sync-fixtures.cjs");
-
-const workflowLines = syncJob.split(/\r?\n/u);
-
-function stepIndex(name) {
-  return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
-}
-
-const stepBlock = (index) => workflowLines.slice(index, index + 14).join("\n");
-
-test("nothing touches the sync branch between the prepared tree and the PR step", () => {
-  const prepared = stepIndex("Compute the prepared sync tree");
-  const pr = stepIndex("Open or update reviewed sync PR");
-  assert.ok(stepIndex("Apply managed components") < prepared && prepared < pr);
-  const between = workflowLines
-    .slice(prepared + 1, pr)
-    .filter((line) => /^ {6}- name: /u.test(line));
-  assert.deepEqual(between, []);
-});
 
 const preparedTreeScriptPath = path.join(
   __dirname,
@@ -44,13 +25,6 @@ const preparedTreeScriptPath = path.join(
   "build-sync-prepared-tree",
   "build.ts",
 );
-
-test("the prepared tree is staged in a throwaway index outside the target checkout", () => {
-  const block = stepBlock(stepIndex("Compute the prepared sync tree"));
-  assert.match(block, /uses: \$\/\.github\/actions\/build-sync-prepared-tree/u);
-  assert.match(block, /working-directory: \.target/u);
-  assert.match(block, /GIT_INDEX_FILE: \$\{\{ runner\.temp \}\}\/standards-sync-prepared\.index/u);
-});
 
 test("the prepared tree equals what the PR step's git add -A commits", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-tree-"));

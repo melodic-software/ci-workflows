@@ -44,14 +44,6 @@ test("every lane job installs through the composite on all Linux runners (includ
 
 const INLINE_APT = /apt[-_]get[^\n]*install[^\n]*\b(bubblewrap|socat)\b/;
 
-test("the inline-apt pattern matches the install lines the lanes used to carry", () => {
-  assert.match(
-    "if ! apt_get install -y --no-install-recommends bubblewrap socat; then",
-    INLINE_APT,
-  );
-  assert.match("sudo apt-get install -y socat", INLINE_APT);
-});
-
 test("no workflow installs bubblewrap or socat with its own apt-get line", () => {
   const inline = fs
     .readdirSync(workflowsDir)

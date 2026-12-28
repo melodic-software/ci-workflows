@@ -7,7 +7,10 @@ import test from "node:test";
 
 import { compareCodeUnits } from "#automation-core/types";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { executeCommandAsync } from "./cli.ts";
+
+Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 
 function git(cwd: string, args: readonly string[]): string {
   return execFileSync("git", args, {
