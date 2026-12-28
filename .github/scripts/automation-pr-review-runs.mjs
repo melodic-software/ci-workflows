@@ -198,6 +198,7 @@ async function tryLoadPriorState(params) {
     }
   } catch (err) {
     if (isPermissionDeniedError(err)) {
+      releasable = false;
       params.core.warning?.(
         `Incremental PR review requires actions: read and checks: read on github.token (HTTP 403: ${err.message}); falling back fail-closed to full review. Ensure the caller workflow and review-pull-request.yml grant actions: read and checks: read before enabling incremental review.`,
       );

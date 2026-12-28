@@ -109,7 +109,9 @@ function githubFor(comments, state, options) {
       pulls: { listReviews: data([]) },
       checks: { listForRef: data({ check_runs: [check] }) },
       actions: {
-        listWorkflowRunsForRepo: data({ workflow_runs: state ? [run] : [] }),
+        listWorkflowRunsForRepo: options.unreadableRuns
+          ? () => Promise.reject(Object.assign(new Error("Forbidden"), { status: 403 }))
+          : data({ workflow_runs: state ? [run] : [] }),
         listJobsForWorkflowRunAttempt: listAttemptJobs,
         listWorkflowRunArtifacts: data({ artifacts: [{ name, id: 1 }] }),
         downloadArtifact: data(zipOf("review-state.json", JSON.stringify(state ?? {}))),
@@ -246,6 +248,7 @@ for (const [reason, options] of [
   ["a changed base", { baseChanges }],
   ["a dispatched review", { event: "workflow_dispatch" }],
   ["a changed review workflow", { ownCaller: "changed" }],
+  ["runs that may not be read", { unreadableRuns: true }],
 ]) {
   test(`no escalation release for ${reason}`, async (t) => {
     const { resolve, write, reduce, reviewStateOutFile } = fixture(t, options);
@@ -348,7 +351,7 @@ test("a shortened finding binds the comment and points to the whole review", asy
     write("security", verdict);
     const incomplete = await reduce({ partitionSummary: { ...summary, unseen_files: [unseen] } });
     assert.doesNotMatch(incomplete.body, /release-hold|remove.*needs-human/iu);
-    assert.match(incomplete.body, /split|by hand/iu);
+    assert.match(incomplete.body, /split the change/iu);
   }
   const { replay } = await resolve(body, state);
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
