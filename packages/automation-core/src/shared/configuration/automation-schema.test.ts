@@ -233,3 +233,31 @@ test("every repository *.schema.json passes declared meta-schema validation, $re
     );
   }
 });
+
+test("dangling internal and missing sibling $ref targets fail deterministically", () => {
+  const danglingInternal = {
+    $schema: DRAFT_2020_12,
+    type: "object",
+    $defs: {
+      unreferencedEntry: {
+        $ref: "#/$defs/doesNotExist",
+      },
+    },
+  };
+  assert.throws(
+    () => assertAllRefsResolve(danglingInternal, AUTOMATION_SCHEMA_PATH),
+    /unresolved internal \$ref "#\/\$defs\/doesNotExist"/u,
+  );
+
+  const missingSibling = {
+    $schema: DRAFT_2020_12,
+    type: "object",
+    properties: {
+      broken: { $ref: "./nonexistent-sibling.schema.json" },
+    },
+  };
+  assert.throws(
+    () => assertAllRefsResolve(missingSibling, AUTOMATION_SCHEMA_PATH),
+    /unresolved file \$ref "\.\/nonexistent-sibling\.schema\.json"/u,
+  );
+});

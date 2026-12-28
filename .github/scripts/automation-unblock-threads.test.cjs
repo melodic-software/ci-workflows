@@ -412,6 +412,32 @@ test("the job that runs the patched repository code before the push holds read a
   assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
 });
 
+test("publish reports explicit closing failures and failed or cancelled thread-only pushes", () => {
+  const publish = jobs["publish-unblock"].steps.find(
+    ({ uses }) => uses === "$/.github/actions/publish-unblock-result",
+  );
+  for (const [closingFailed, result, patch, expected] of [
+    ["true", "success", "unblock.patch", true],
+    ["", "failure", "", true],
+    ["", "cancelled", "", true],
+    ["", "failure", "unblock.patch", false],
+    ["", "cancelled", "unblock.patch", false],
+    ["false", "success", "", false],
+  ]) {
+    const needs = {
+      "push-unblock": { result, outputs: { "closing-failed": closingFailed } },
+      "unblock-pr": { outputs: { "patch-artifact": patch } },
+    };
+    const options = JSON.parse(evaluate(publish.with["options-json"], { needs }));
+    assert.equal(options["closing-failed"], expected, JSON.stringify(needs));
+  }
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../actions/publish-unblock-result/action.yml"), "utf8"),
+  );
+  const stage = action.runs.steps.find(({ id }) => id === "stage-publish");
+  assert.equal(stage.env.CLOSING_FAILED, `\${{ steps.opts.outputs.closing-failed }}`);
+});
+
 test("only verified patches reach push and thread resolution waits for any patch to land", () => {
   const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
   const digest = "verified-patch-digest";

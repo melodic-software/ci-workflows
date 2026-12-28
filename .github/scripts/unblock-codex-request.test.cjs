@@ -7,6 +7,7 @@ const { test } = require("node:test");
 
 const { collectUnblockContext } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const HEAD = "a".repeat(40);
 const account = (login, databaseId, association, __typename = "User") => ({
@@ -417,6 +418,17 @@ test("a member's new request counts after an earlier Codex review", async () => 
     });
     assert.equal(run.threads, 1, ask);
   }
+});
+
+test("resolve-unblock passes the trusted accounts directory to the collector", () => {
+  const readYaml = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const { steps } = readYaml("workflows/unblock-pull-request.yml").jobs["resolve-unblock"];
+  const collector = steps.find(({ uses }) => uses === "$/.github/actions/collect-unblock-context");
+  assert.equal(collector.with["standards-dir"], `\${{ steps.standards.outputs.path }}`);
+  const action = readYaml("actions/collect-unblock-context/action.yml");
+  const collect = action.runs.steps.find(({ id }) => id === "collect");
+  assert.equal(collect.env.STANDARDS_DIR, `\${{ inputs.standards-dir }}`);
 });
 
 test("a missing trusted list is reported", async () => {

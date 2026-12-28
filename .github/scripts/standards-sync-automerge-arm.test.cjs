@@ -25,6 +25,8 @@ test("the arming step runs for any existing sync PR, gated on matrix.automerge",
 test("the arming step uses the target-scoped App token, not the caller's default token", () => {
   assert.equal(armingStep.uses, "$/.github/actions/enable-sync-automerge");
   assert.equal(armingStep.with.token, `\${{ steps.token.outputs.token }}`);
+  assert.equal(armingStep.with.operation, `\${{ steps.cpr.outputs.pull-request-operation }}`);
+  assert.equal(armingStep.with["head-sha"], `\${{ steps.cpr.outputs.pull-request-head-sha }}`);
 });
 
 test("the arming history covers every merge method's enabled event", () => {

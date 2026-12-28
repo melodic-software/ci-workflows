@@ -66,6 +66,14 @@ test("review criteria are staged fail-closed before the policy digest", () => {
     const step = steps[usesOf(steps).indexOf(callee)];
     assert.ok(step, `${caller} must use ${callee}`);
     assert.notEqual(step["continue-on-error"], true, `${caller} must fail when ${callee} fails`);
+    if (caller === "collect-pr-review-context") {
+      const partitionAt = steps.findIndex(({ id }) => id === "partition");
+      assert.ok(partitionAt >= 0 && partitionAt < steps.indexOf(step));
+      assert.deepEqual(step.with["target-dirs"].trim().split("\n"), [
+        `\${{ runner.temp }}/pr-context`,
+        `\${{ runner.temp }}/pr-partitions`,
+      ]);
+    }
     if (caller === "publish-pr-context") {
       const payload = steps.find(
         (candidate) => candidate.with?.script === "stage-workflow-payload:dependabot-tier-payload",
