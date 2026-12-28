@@ -2,15 +2,17 @@
 
 import { CI_WORKFLOWS_REPOSITORY, FIRST_PARTY_WORKFLOW_REFS } from "#automation-core/code-hosting";
 
+import { SHARED_VERIFY } from "./pass-file.mjs";
+
 const DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK = "Verify Trigger / Verify Trigger";
 
-export const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
+const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
   DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK,
   "Resolve Review Trigger / Resolve Dispatch Review",
 ]);
 
 export const DEFAULT_REFERENCED_VERIFY_WORKFLOWS = Object.freeze([
-  `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/verify-trigger.yml@${FIRST_PARTY_WORKFLOW_REFS.branch}`,
+  SHARED_VERIFY,
   `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/pr-review-resolve-trigger.yml@${FIRST_PARTY_WORKFLOW_REFS.branch}`,
 ]);
 
@@ -20,7 +22,7 @@ export const DEFAULT_REFERENCED_VERIFY_WORKFLOWS = Object.freeze([
  * @param {string} label
  * @returns {string[]}
  */
-export function parseStringOrList(value, fallback, label) {
+function parseStringOrList(value, fallback, label) {
   if (value === undefined || value === null || value === "") return [...fallback];
   if (typeof value === "string") return [value];
   if (Array.isArray(value) && value.every((v) => typeof v === "string" && v.trim() !== "")) {
