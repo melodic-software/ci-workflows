@@ -76,9 +76,9 @@ function describeSyncRepeat(target) {
   return (
     `The next nightly run of ${SYNC_WORKFLOW} ` +
     "in melodic-software/standards that starts after that pull request has left the queue repeats the sync if " +
-    `it is still needed; a push there that starts a sync of ${target} repeats it sooner. The nightly run syncs ` +
-    "nothing while the newest run of a workflow on any open public sync pull request failed or was cancelled; " +
-    "its error then names the pull request to fix. Fix, if the sync cannot wait: when that pull request has " +
+    "it is still needed. The nightly run skips a public repository while the newest run of a workflow on " +
+    "its open sync pull request has failed or was cancelled, and opens an issue in standards that says how " +
+    "to fix it. Fix, if the sync cannot wait: when that pull request has " +
     `left the queue, start the workflow by hand with dry-run off and targets ${target}. Not a fix: editing the ` +
     `synced files in ${target}, because the next sync overwrites them.`
   );
