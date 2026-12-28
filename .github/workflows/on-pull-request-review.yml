@@ -72,7 +72,7 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
-    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main
+    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@v1
     with:
       pr-number: ${{ needs.resolve-review-trigger.outputs.pr-number }}
       head-sha: ${{ needs.resolve-review-trigger.outputs.head-sha }}
