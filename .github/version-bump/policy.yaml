@@ -465,7 +465,7 @@ tools:
     group: python
     line: minor
     file: .github/actions/check-static-analysis/action.yml
-    version: { regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
   python-install-agent-packages:
@@ -474,7 +474,7 @@ tools:
     group: python
     line: minor
     file: .github/actions/install-agent-packages/action.yml
-    version: { regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
   go-install-agent-packages:
@@ -482,7 +482,7 @@ tools:
     trustTier: platform
     line: minor
     file: .github/actions/install-agent-packages/action.yml
-    version: { regex: "^ {8}go-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    version: { regex: '^ {8}go-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: go-dev }
 
   pwsh-stage-runtimes:
@@ -505,5 +505,5 @@ tools:
     group: python
     line: minor
     file: .github/workflows/_pr-test-contracts.yml
-    version: { regex: "^ {14}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$" }
+    version: { regex: '^ {14}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }

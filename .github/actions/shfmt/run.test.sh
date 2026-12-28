@@ -239,9 +239,9 @@ run_action 2 FAKE_STATUS_MATCH='fanout/f50.sh=1' BASH_ENV="$temporary_directory/
 printf 'PASS: a batch whose status could not be written fails the action\n'
 
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
-grep -F "SHFMT_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null
+grep -F 'SHFMT_BATCH_SIZE: "40"' "$action_directory/action.yml" >/dev/null
 grep -F "EXTRA_GLOBS: \${{ inputs.extra-globs }}" "$action_directory/action.yml" >/dev/null
-grep -F "SHFMT_JOBS: '4'" "$action_directory/action.yml" >/dev/null
+grep -F 'SHFMT_JOBS: "4"' "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata pins the fan-out knobs against the caller environment\n'
 
 echo 'All shfmt runner tests passed.'

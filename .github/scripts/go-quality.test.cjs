@@ -60,10 +60,11 @@ test("Go quality exposes only the consumer-owned path contract", () => {
     workflow,
     /^ {6}config:\n {8}description:[^\n]+\n {8}required: true\n {8}type: string$/mu,
   );
-  assert.match(workflow, /^ {6}working-directory:[\s\S]*?default: '\.'/mu);
-  assert.match(workflow, /^ {6}go-version-file:[\s\S]*?default: go\.mod/mu);
+  const { inputs } = parsedWorkflow.on.workflow_call;
+  assert.equal(inputs["working-directory"].default, ".");
+  assert.equal(inputs["go-version-file"].default, "go.mod");
   assert.deepEqual(
-    Object.keys(parsedWorkflow.on.workflow_call.inputs),
+    Object.keys(inputs),
     ["config", "working-directory", "go-version-file"],
     "pr-run-checks-go.yml: on.workflow_call.inputs changed. Fix: restore the inputs, or make the change in the order that `Contract revision lockstep` in standards components/runner-policy/README.md gives, then update this list. Updating only this list is not a fix.",
   );
@@ -145,7 +146,7 @@ test("approved native tests and module hygiene stay blocking", () => {
   assert.equal(occurrences(workflow, /go test -race -count=1 -timeout=10m \.\/\.\.\./gu), 2);
   assert.match(windowsRaceScript, /--print-file-name libsynchronization\.a/u);
   assert.match(workflow, /CC: gcc/u);
-  assert.match(workflow, /CGO_ENABLED: '1'/u);
+  assert.match(workflow, /CGO_ENABLED: "1"/u);
   assert.doesNotMatch(workflow, /go test -count=1/u);
 });
 
