@@ -27,6 +27,7 @@ import {
   verifyClaudeManagedSettings,
 } from "./managed-settings.ts";
 import {
+  assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
   containsPath,
   findRunnerInstallRoot,
@@ -67,18 +68,6 @@ function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
       `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: --restricted removes them unless --tools lists them, so the agent would run without them`,
     );
   }
-}
-
-function assertRunnerTempReadBlocked(): void {
-  const env = process.env;
-  const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
-  if (runnerTemp === "" ? env.GITHUB_ACTIONS !== "true" : underReadBlockedRoot(runnerTemp)) {
-    return;
-  }
-  throw new SecurityGuardError(
-    "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
-    `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
-  );
 }
 
 function resolveExternalPluginCandidates(

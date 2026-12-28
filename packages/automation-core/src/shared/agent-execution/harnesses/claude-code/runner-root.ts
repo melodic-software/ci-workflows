@@ -170,6 +170,18 @@ export function resolveSandboxReadOnlyPaths(
   return Object.freeze(resolved);
 }
 
+export function assertRunnerTempReadBlocked(): void {
+  const env = process.env;
+  const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
+  if (runnerTemp === "" ? env.GITHUB_ACTIONS !== "true" : underReadBlockedRoot(runnerTemp)) {
+    return;
+  }
+  throw new SecurityGuardError(
+    "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
+    `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
+  );
+}
+
 export function resolveClaudeAllowedDomains(
   toolProfile: string | undefined,
   allowNetworkHosts: readonly string[],
