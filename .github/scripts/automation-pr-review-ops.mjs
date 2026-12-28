@@ -420,6 +420,29 @@ function provenanceSuffix(provenance) {
   return provenance ? `, provenance: ${provenance}` : "";
 }
 
+const PIPELINE_PASS = "pass";
+const PIPELINE_HOLD = "hold";
+const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
+
+async function tryApplyReviewHold(target) {
+  try {
+    return { hold: await applyReviewHold(target), holdError: "" };
+  } catch (error) {
+    return { hold: null, holdError: error.message };
+  }
+}
+
+function reportStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
+  if (outcome === PIPELINE_HOLD && hold) {
+    core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
+    return;
+  }
+  const stopReasons = [...(reasons.length > 0 ? reasons : holdReasons), holdError].filter(Boolean);
+  core.setFailed(
+    `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
+  );
+}
+
 export async function publishPrVerdict({ github, context, core, env = process.env }) {
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
@@ -480,7 +503,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   core.setOutput("auto-resolved-threads", String(resolvedCount));
   core.setOutput("pipeline-outcome", outcome);
 
-  const stageStatus = outcome === "pass" ? "pass" : outcome === "hold" ? "hold" : "fail";
+  const stageStatus = [PIPELINE_PASS, PIPELINE_HOLD].includes(outcome) ? outcome : "fail";
   const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
   const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(codeProvenance)})`;
   const secMetric =
@@ -522,10 +545,10 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const prNum = Number(env.PR_NUMBER || "0");
   const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
   const target = { github, repo: context.repo, core, prNum, livePr };
-  const hold =
+  const { hold, holdError } =
     hasPullRequest && reduced.mergeRiskHold
-      ? await applyReviewHold({ ...target, headSha: env.HEAD_SHA })
-      : null;
+      ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
+      : NO_REVIEW_HOLD;
   let loadedComments = null;
   if (hasPullRequest && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
     try {
@@ -546,7 +569,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       if (
         existing ||
         headRef.startsWith("version-bump/") ||
-        outcome !== "pass" ||
+        outcome !== PIPELINE_PASS ||
         summaryFindings.length > 0 ||
         codeProvenance !== "" ||
         secProvenance !== "" ||
@@ -575,11 +598,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     }
   }
 
-  if (reduced.shouldSetFailed || outcome !== "pass") {
-    const stopReasons = reasons.length > 0 ? reasons : holdReasons;
-    core.setFailed(
-      `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
-    );
+  if (reduced.shouldSetFailed || outcome !== PIPELINE_PASS) {
+    reportStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
     return;
   }
 

@@ -9,9 +9,6 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
-export const REVIEW_CALLER_FILE = "on-pull-request-review.yml";
-export const REVIEW_CALLER_PATH = `.github/workflows/${REVIEW_CALLER_FILE}`;
-export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
 export const REVIEW_WORKFLOW_BRANCH = "main";
 

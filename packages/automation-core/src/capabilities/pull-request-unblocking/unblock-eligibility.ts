@@ -1,6 +1,10 @@
 import { DEPENDABOT_USER_LOGIN, normalizeBotBaseLogin } from "#shared/code-hosting/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
-import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
+import {
+  findBlockingPrLabel,
+  hasHumanHoldLabel,
+  PR_STOP_REASONS,
+} from "#shared/work-tracking/index.ts";
 
 export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";
 
@@ -220,7 +224,13 @@ function checkPreconditionBlockers(
   if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
     return rejectUnblock("PR is already in the merge queue");
   }
-  if (hasHumanHoldLabel(input.labels, input.holdLabels)) {
+  const blocking = findBlockingPrLabel(input.labels, "unblock");
+  if (blocking?.stopReason === PR_STOP_REASONS.SESSION_OWNED) {
+    return rejectUnblock(
+      `${blocking.stopReason}: a local session owns this PR; remove '${blocking.label}' to hand it to unblock`,
+    );
+  }
+  if (blocking || hasHumanHoldLabel(input.labels, input.holdLabels)) {
     return rejectUnblock("PR carries human-hold label");
   }
   if (input.snapshot.ownerGatePending) {

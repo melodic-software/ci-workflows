@@ -1,6 +1,4 @@
-import { MERGE_HOLD_LABELS } from "#shared/kernel/index.ts";
-
-const SESSION_OWNED_LABEL = "session-owned";
+import { MERGE_HOLD_LABELS, PR_LABELS } from "./pr-label-policy.ts";
 
 export function hasHumanHoldLabel(
   labels: readonly string[],
@@ -17,5 +15,5 @@ export function hasIssueHoldLabel(
   labels: readonly string[],
   extraHoldLabels: readonly string[] = [],
 ): boolean {
-  return hasHumanHoldLabel(labels, [SESSION_OWNED_LABEL, ...extraHoldLabels]);
+  return hasHumanHoldLabel(labels, [PR_LABELS.SESSION_OWNED, ...extraHoldLabels]);
 }

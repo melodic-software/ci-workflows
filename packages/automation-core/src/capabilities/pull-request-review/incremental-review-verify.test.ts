@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  RESOLVE_CONTEXT_CHECK_NAME,
+  REVIEW_CALLER_FILE,
+  REVIEW_CALLER_PATH,
+} from "#shared/code-hosting/index.ts";
+
+import {
   buildCanonicalReviewWorkflowRef,
   buildReviewNonPassStateArtifactName,
   buildReviewStateArtifactName,
@@ -9,9 +15,6 @@ import {
   extractShaFromDisplayTitle,
   filterWorkflowRunCandidates,
   isBaseBranchReviewEvent,
-  RESOLVE_CONTEXT_CHECK_NAME,
-  REVIEW_CALLER_FILE,
-  REVIEW_CALLER_PATH,
   verifyPriorReviewRun,
 } from "./index.ts";
 import { parseActionsJobUrl } from "./review-run-attribution.ts";
@@ -174,7 +177,12 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     }).valid,
     false,
   );
-  assert.equal(
+  const greenHoldArtifact = {
+    id: 13,
+    name: buildReviewNonPassStateArtifactName(42, 9101, 1),
+    expired: false,
+  };
+  const verifyGreenRun = (artifacts: { id: number; name: string; expired: boolean }[]) =>
     verifyPriorReviewRun({
       repository: repo,
       prNumber: 42,
@@ -183,12 +191,13 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
       run: baseWorkflowRun,
       checkRuns: [resolveCheck(9101)],
       attemptJobs: [resolveJob(9101)],
-      artifacts: [
-        { id: 13, name: buildReviewNonPassStateArtifactName(42, 9101, 1), expired: false },
-      ],
-    }).valid,
-    false,
-  );
+      artifacts,
+    });
+  const greenHold = verifyGreenRun([greenHoldArtifact]);
+  assert.equal(greenHold.valid, true, "a green run that ended on hold keeps its non-pass state");
+  assert.equal(greenHold.artifactKind, "non-pass-state");
+  assert.equal(greenHold.artifactId, greenHoldArtifact.id);
+  assert.equal(verifyGreenRun([{ ...greenHoldArtifact, expired: true }]).valid, false);
 });
 
 test("verifyPriorReviewRun needs the resolve check for a pull_request run that did not pass", () => {

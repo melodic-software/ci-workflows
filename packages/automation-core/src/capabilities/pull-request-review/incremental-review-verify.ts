@@ -1,14 +1,15 @@
+import { REVIEW_CALLER_PATH } from "#shared/code-hosting/index.ts";
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
   buildCanonicalReviewWorkflowRef,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
+  type PriorArtifactRecord,
   type PriorReviewRunWorkflowOptions,
   type PriorReviewStateValidationResult,
   type PriorRunVerificationResult,
   type PriorWorkflowRunRecord,
-  REVIEW_CALLER_PATH,
   REVIEW_STATE_SCHEMA_VERSION,
   REVIEW_WORKFLOW_BRANCH,
   REVIEW_WORKFLOW_PATH,
@@ -184,8 +185,44 @@ export function isPriorReviewRunCandidate(
   );
 }
 
+function resolveReviewArtifact(params: {
+  readonly run: PriorWorkflowRunRecord;
+  readonly prNumber: number;
+  readonly artifacts: readonly PriorArtifactRecord[];
+}): {
+  readonly kind: ReviewArtifactKind;
+  readonly name: string;
+  readonly artifact: PriorArtifactRecord | undefined;
+} {
+  const { run, prNumber, artifacts } = params;
+  const find = (name: string) => artifacts.find((entry) => entry?.name === name && !entry?.expired);
+  const passName = buildReviewStateArtifactName(prNumber, run.id, run.run_attempt);
+  const nonPassName = buildReviewNonPassStateArtifactName(prNumber, run.id, run.run_attempt);
+  const nonPass = {
+    kind: "non-pass-state",
+    name: nonPassName,
+    artifact: find(nonPassName),
+  } as const;
+  if (run.conclusion !== "success") return nonPass;
+  const pass = { kind: "pass-state", name: passName, artifact: find(passName) } as const;
+  return pass.artifact || !nonPass.artifact ? pass : nonPass;
+}
+
+/** Whether only the Resolve PR Context check run, and not any check run, proves the run. */
+export function needsResolveContextCheck(params: {
+  readonly run: PriorWorkflowRunRecord;
+  readonly prNumber: number;
+  readonly baseRef: string;
+  readonly artifacts: readonly PriorArtifactRecord[];
+}): boolean {
+  return (
+    classifyReviewRunOrigin(params.run, params.baseRef) === "base-branch-trusted" ||
+    resolveReviewArtifact(params).kind === "non-pass-state"
+  );
+}
+
 export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVerificationResult {
-  const { repository, prNumber, baseRef, workflowsRepository, run, artifacts } = params;
+  const { repository, prNumber, baseRef, workflowsRepository, run } = params;
   const fail = (reason: string): PriorRunVerificationResult =>
     Object.freeze({
       valid: false,
@@ -200,10 +237,8 @@ export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVeri
   if (idError !== "") return fail(idError);
 
   const origin = classifyReviewRunOrigin(run, baseRef);
-  const artifactKind: ReviewArtifactKind =
-    run.conclusion === "success" ? "pass-state" : "non-pass-state";
-  const requireResolveContextName =
-    origin === "base-branch-trusted" || artifactKind === "non-pass-state";
+  const { kind: artifactKind, name: expectedName, artifact } = resolveReviewArtifact(params);
+  const requireResolveContextName = needsResolveContextCheck(params);
 
   const reviewedHeadSha = readReviewedHeadSha(run, origin);
   if (!SHA_PATTERN.test(reviewedHeadSha)) {
@@ -216,11 +251,6 @@ export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVeri
         : "no passing github-actions check-run verified for prior run attempt",
     );
   }
-  const expectedName =
-    artifactKind === "pass-state"
-      ? buildReviewStateArtifactName(prNumber, run.id, run.run_attempt)
-      : buildReviewNonPassStateArtifactName(prNumber, run.id, run.run_attempt);
-  const artifact = artifacts.find((entry) => entry?.name === expectedName && !entry?.expired);
   if (!artifact || typeof artifact.id !== "number" || artifact.id <= 0) {
     return fail(`missing non-expired artifact ${expectedName}`);
   }

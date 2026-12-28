@@ -492,7 +492,7 @@ test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVe
   assert.equal(verdictOutputs["verify-hold"], "true");
   assert.equal(verdictOutputs["pipeline-outcome"], "hold");
   assert.deepEqual(appliedLabels, [{ issue_number: 77, labels: ["needs-human"] }]);
-  assert.equal(failedMessages.length, 1);
+  assert.deepEqual(failedMessages, []);
 
   const specHoldLabels = [];
   await publishPrVerdict({

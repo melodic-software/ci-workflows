@@ -233,23 +233,23 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   });
 }
 
+/** Add the label that keeps a held pull request out of the merge queue. Throws when it cannot. */
 export async function applyReviewHold({ headSha, livePr, ...target }) {
   const { github, repo, core, prNum } = target;
   const hold = { sha: headSha, labelEventId: "" };
-  if (typeof github?.rest?.issues?.addLabels !== "function") return hold;
   try {
     await github.rest.issues.addLabels({
       ...repo,
       issue_number: prNum,
       labels: [NEEDS_HUMAN_LABEL],
     });
-    core.info?.(`Applied '${NEEDS_HUMAN_LABEL}' hold label on #${prNum}.`);
-  } catch (err) {
-    core.warning?.(
-      `Could not apply '${NEEDS_HUMAN_LABEL}' label on #${prNum}: ${err?.message || String(err)}`,
+  } catch (error) {
+    throw new Error(
+      `Could not add the '${NEEDS_HUMAN_LABEL}' label to #${prNum}: ${error?.message || String(error)}. Fix: add the label by hand, or give the lane token issues: write and run the review again.`,
+      { cause: error },
     );
-    return hold;
   }
+  core.info?.(`Applied '${NEEDS_HUMAN_LABEL}' hold label on #${prNum}.`);
   if (!livePr || findLabel(livePr, NEEDS_HUMAN_LABEL)) return hold;
   const labelEvent = await findLatestAutomationLabelEvent({
     ...target,

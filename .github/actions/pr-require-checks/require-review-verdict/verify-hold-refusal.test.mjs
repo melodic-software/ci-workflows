@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { verifyReviewVerdict } from "./verify.mjs";
+import {
+  HOLD_TELEMETRY,
+  holdMeta,
+  makeReviewRun,
+  makeTelemetry,
+  makeVerdictArtifact,
+  makeVerdictCheck,
+  makeVerdictComment,
+  passMeta,
+  reviewOptions,
+  SHA_A,
+  SHA_B,
+} from "./verify-test-fixtures.mjs";
+
+describe("require-review-verdict when a review run finished green with outcome=hold", () => {
+  const BOT_OPTIONS = { "verdict-bot-login": "review-bot[bot]", "verdict-bot-id": 42 };
+  const PASS_TELEMETRY = {};
+
+  function makeHeldGh({ event = "pull_request", comment = holdMeta(SHA_A), telemetry }) {
+    const actor = { type: "User", id: 666 };
+    const isDispatched = event === "workflow_dispatch";
+    const run = makeReviewRun(100, {
+      event,
+      ...(isDispatched ? { head_branch: "main", actor, triggering_actor: actor } : {}),
+    });
+    const checks = [
+      makeVerdictCheck(300),
+      makeVerdictCheck(301, { name: "Verify Trigger / Verify Trigger" }),
+    ];
+    const artifacts = [
+      makeVerdictArtifact(100, 9),
+      { ...makeVerdictArtifact(100, 9), id: 401, name: "automation-pr-context-9-1" },
+      {
+        ...makeVerdictArtifact(100, 9),
+        id: 402,
+        name: "automation-review-nonpass-state-9-100-1",
+      },
+    ];
+    const pullRequest = {
+      head: { sha: SHA_A, repo: { full_name: "acme/app" } },
+      user: { login: "alice" },
+    };
+    const routes = [
+      ["event=workflow_dispatch", { workflow_runs: isDispatched ? [run] : [] }],
+      [`head_sha=${SHA_A}`, { workflow_runs: isDispatched ? [] : [run] }],
+      ["check-suites/200/", { check_runs: checks }],
+      ["runs/100/artifacts", { artifacts }],
+      ["issues/9/comments", [makeVerdictComment(500, comment)]],
+      ["pulls/9", pullRequest],
+    ];
+    return {
+      queryMergeQueue: () => ({
+        data: {
+          repository: {
+            mergeQueue: {
+              entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: 9 } }] },
+            },
+          },
+        },
+      }),
+      rest: (endpoint) => routes.find(([part]) => endpoint.includes(part))?.[1] ?? [],
+      readArtifactFile: (_repo, _id, member) =>
+        ({
+          "partition-summary.json": JSON.stringify({
+            pr_number: 9,
+            head_sha: SHA_A,
+            base_ref: "main",
+          }),
+          "telemetry.jsonl": makeTelemetry({
+            runId: 100,
+            attempt: 1,
+            pr: 9,
+            repo: "acme/app",
+            ...telemetry,
+          }),
+        })[member] ?? "",
+      sleep() {},
+    };
+  }
+
+  const verifyHeld = ({ eventName = "pull_request", options, ...held }) =>
+    verifyReviewVerdict({
+      gh: makeHeldGh(held),
+      eventName,
+      prNumber: 9,
+      headSha: SHA_A,
+      options: reviewOptions({
+        "github-ref": `refs/heads/gh-readonly-queue/main/pr-9-${SHA_B}`,
+        ...options,
+      }),
+    });
+
+  test("the same run is accepted when it passed, so the fixture can pass the gate", () => {
+    for (const event of ["pull_request", "workflow_dispatch"]) {
+      const passed = {
+        event,
+        comment: passMeta(SHA_A),
+        telemetry: PASS_TELEMETRY,
+        options: BOT_OPTIONS,
+      };
+      assert.equal(verifyHeld(passed).verdict, "pass", event);
+    }
+  });
+
+  for (const [label, held, reason] of [
+    [
+      "a pull request run by its telemetry alone",
+      { telemetry: HOLD_TELEMETRY },
+      /telemetry artifact status: invalid/u,
+    ],
+    [
+      "a pull request run by its verdict comment alone",
+      { telemetry: PASS_TELEMETRY, options: BOT_OPTIONS },
+      /verdict comment invalid: not_pass/u,
+    ],
+    [
+      "a queued pull request",
+      { eventName: "merge_group", telemetry: HOLD_TELEMETRY, options: BOT_OPTIONS },
+      /telemetry artifact status: invalid/u,
+    ],
+    [
+      "a hand-started run",
+      { event: "workflow_dispatch", telemetry: HOLD_TELEMETRY, options: BOT_OPTIONS },
+      /verdict comment status: not_pass/u,
+    ],
+    [
+      "a hand-started run without a configured verdict bot",
+      { event: "workflow_dispatch", telemetry: HOLD_TELEMETRY },
+      /verdict comment status: missing/u,
+    ],
+  ]) {
+    test(`refuses ${label}`, () => {
+      assert.throws(() => verifyHeld(held), reason);
+    });
+  }
+});

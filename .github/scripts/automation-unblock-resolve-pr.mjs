@@ -1,35 +1,29 @@
 import process from "node:process";
 
-import { MERGE_HOLD_LABELS } from "#automation-core/types";
+import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
+import { findBlockingPrLabel } from "#automation-core/work-tracking";
 
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const REVIEW_TITLE_SHA_RE = /^(?:PR|Dependabot) review ([0-9a-f]{40})$/u;
 const REVIEW_TITLE_PR_RE = /^(?:PR|Dependabot) review ([1-9][0-9]*)$/u;
-const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 
-const HOLD_LABELS = new Set([
-  ...MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
-  "do-not-unblock",
-  "no-auto-unblock",
-]);
+const UNRESOLVED = Object.freeze({ prNumber: "", headSha: "", source: "none" });
 
-function hasHoldLabel(pr) {
-  if (!Array.isArray(pr?.labels)) return false;
-  return pr.labels.some((label) => {
-    const name = typeof label === "string" ? label : label?.name;
-    return typeof name === "string" && HOLD_LABELS.has(name.trim().toLowerCase());
-  });
-}
-
-function isEligibleUnblockPullRequest(pr, { fullName, defaultBranch }) {
+function isUnblockTarget(pr, { fullName, defaultBranch }) {
   return (
     pr?.state === "open" &&
     pr?.head?.repo?.full_name === fullName &&
     !pr?.draft &&
-    !hasHoldLabel(pr) &&
     (!defaultBranch || pr?.base?.ref === defaultBranch)
   );
+}
+
+function resolveUnlessHeld(pr, resolved) {
+  const policy = findBlockingPrLabel(pr.labels, "unblock");
+  return policy
+    ? { ...UNRESOLVED, reason: policy.stopReason, skippedPrNumber: pr.number }
+    : resolved;
 }
 
 function isSameRepoWorkflowRun({ workflowRun, env, fullName, repoId }) {
@@ -51,7 +45,7 @@ function resolveTitleTarget({
   headBranch,
   defaultBranch,
 }) {
-  if (workflowPath !== REVIEW_WORKFLOW_PATH) return null;
+  if (workflowPath !== REVIEW_CALLER_PATH) return null;
   const titlePrMatch = REVIEW_TITLE_PR_RE.exec(displayTitle);
   if (titlePrMatch) {
     if (
@@ -91,10 +85,13 @@ async function listOpenPulls(github, params) {
   return all;
 }
 
-function emitResolvedPr(core, { prNumber, headSha, source }) {
-  core.setOutput("pr-number", prNumber);
-  core.setOutput("head-sha", headSha);
-  return { prNumber, headSha, source };
+function emitResolvedPr(core, { skippedPrNumber, ...resolved }) {
+  core.setOutput("pr-number", resolved.prNumber);
+  core.setOutput("head-sha", resolved.headSha);
+  if (resolved.reason) {
+    core.notice(`Unblock skipped pull request #${skippedPrNumber} (${resolved.reason}).`);
+  }
+  return resolved;
 }
 
 async function resolvePrByTitleNumber({
@@ -108,7 +105,7 @@ async function resolvePrByTitleNumber({
   expectedHeadSha,
 }) {
   if (requireHeadMatch && (!expectedHeadBranch || !SHA_RE.test(expectedHeadSha))) {
-    return { prNumber: "", headSha: "", source: "none" };
+    return UNRESOLVED;
   }
   try {
     const { data: pr } = await github.rest.pulls.get({
@@ -119,17 +116,17 @@ async function resolvePrByTitleNumber({
     const headMatches =
       !requireHeadMatch ||
       (pr?.head?.ref === expectedHeadBranch && pr?.head?.sha === expectedHeadSha);
-    if (isEligibleUnblockPullRequest(pr, eligibility) && headMatches) {
-      return {
+    if (isUnblockTarget(pr, eligibility) && headMatches) {
+      return resolveUnlessHeld(pr, {
         prNumber: String(pr.number),
         headSha: String(pr.head?.sha || ""),
         source: "display-title-pr",
-      };
+      });
     }
   } catch (error) {
     if (error?.status !== 404) throw error;
   }
-  return { prNumber: "", headSha: "", source: "none" };
+  return UNRESOLVED;
 }
 
 async function resolvePrByHeadSha({
@@ -142,7 +139,7 @@ async function resolvePrByHeadSha({
   eligibility,
 }) {
   if (!SHA_RE.test(targetSha)) {
-    return { prNumber: "", headSha: "", source: "none" };
+    return UNRESOLVED;
   }
   const useHeadFilter = Boolean(headBranch) && headBranch !== eligibility.defaultBranch;
   const baseParams = { owner, repo, state: "open", per_page: 100 };
@@ -153,12 +150,12 @@ async function resolvePrByHeadSha({
   if (pulls.length === 0 && useHeadFilter) {
     pulls = await listOpenPulls(github, baseParams);
   }
-  const match = pulls.find(
-    (pr) => pr?.head?.sha === targetSha && isEligibleUnblockPullRequest(pr, eligibility),
-  );
-  return match
-    ? { prNumber: String(match.number), headSha: targetSha, source }
-    : { prNumber: "", headSha: "", source: "none" };
+  const outcomes = pulls
+    .filter((pr) => pr?.head?.sha === targetSha && isUnblockTarget(pr, eligibility))
+    .map((pr) =>
+      resolveUnlessHeld(pr, { prNumber: String(pr.number), headSha: targetSha, source }),
+    );
+  return outcomes.find(({ prNumber }) => prNumber !== "") ?? outcomes[0] ?? UNRESOLVED;
 }
 
 function readWorkflowRunMeta(context, env) {
@@ -194,7 +191,7 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
     meta.conclusion !== "failure" ||
     !isSameRepoWorkflowRun({ workflowRun: meta.workflowRun, env, fullName, repoId: meta.repoId })
   ) {
-    return emitResolvedPr(core, { prNumber: "", headSha: "", source: "none" });
+    return emitResolvedPr(core, UNRESOLVED);
   }
   const eligibility = { fullName, defaultBranch: meta.defaultBranch };
   const titleTarget = resolveTitleTarget(meta);

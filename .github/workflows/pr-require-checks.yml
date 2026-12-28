@@ -5,7 +5,7 @@ run-name: >-
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -282,6 +282,7 @@ jobs:
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
           results: ${{ toJSON(needs) }}
+          draft: refuse
           options-json: |
             {
               "earlier-pass-job": "detect-changes",

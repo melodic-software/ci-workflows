@@ -834,6 +834,31 @@ test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE",
   );
 });
 
+test("a green review run that ended on hold never arms, queues, or merges a clean unlabeled PR", async () => {
+  const evaluateOutcome = async (outcome) => {
+    const { outputs } = await evaluateFetchedState({
+      pullRequest: {
+        id: "PR_held",
+        baseRefName: "main",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+        isInMergeQueue: false,
+        autoMergeRequest: null,
+      },
+      env: {
+        PR_NUMBER: "78",
+        MERGE_ENABLED: "true",
+        PIPELINE_OUTCOME: outcome,
+        HEAD_SHA: "d".repeat(40),
+        BASE_REF: "main",
+      },
+    });
+    return ["should-enable", "should-enqueue", "should-merge"].map((name) => outputs[name]);
+  };
+  assert.ok((await evaluateOutcome("pass")).includes("true"));
+  assert.deepEqual(await evaluateOutcome("hold"), ["false", "false", "false"]);
+});
+
 test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merge queue on UNKNOWN mergeability or disabled merge", async () => {
   const headSha = "d".repeat(40);
 

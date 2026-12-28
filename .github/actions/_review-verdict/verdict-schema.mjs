@@ -1,3 +1,5 @@
+import { REVIEW_CALLER_PATH, REVIEW_VERDICT_JOB_NAME } from "#automation-core/code-hosting";
+
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
@@ -100,14 +102,10 @@ function parseWaitOptions(parsed, env) {
 
 function parseReviewWorkflowOptions(parsed) {
   return {
-    reviewWorkflow: String(
-      parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
-    ),
+    reviewWorkflow: String(parsed["review-workflow"] ?? REVIEW_CALLER_PATH),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
     referencedVerifyWorkflow: String(parsed["referenced-verify-workflow"] ?? ""),
-    verdictCheckName: String(
-      parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
-    ),
+    verdictCheckName: String(parsed["verdict-check-name"] ?? REVIEW_VERDICT_JOB_NAME),
     verifyTriggerCheckName: String(
       parsed["verify-trigger-check-name"] ?? "Verify Trigger / Verify Trigger",
     ),
