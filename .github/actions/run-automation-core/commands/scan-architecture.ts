@@ -14,6 +14,7 @@ import {
   sealLanePayload,
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
+import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -64,16 +65,9 @@ function selectWinningPartitionFiles(files: readonly string[]): string[] {
   ];
 }
 
-function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
-  readonly proposals: readonly ArchitectureProposalCandidate[];
-  readonly gaps: readonly string[];
-  readonly harnessProblems: readonly string[];
-} {
-  const proposals: ArchitectureProposalCandidate[] = [];
-  const gaps: string[] = [];
-  const harnessProblems: string[] = [];
-  const inputs: { readonly data: unknown; readonly partition?: string }[] = [];
-
+type PartitionInput = { readonly data: unknown; readonly partition?: string };
+function readPartitionFiles(payload: Readonly<Record<string, unknown>>): PartitionInput[] {
+  const inputs: PartitionInput[] = [];
   const outputsDir = nonBlankString(payload.structuredOutputsDir)?.trim();
   if (outputsDir !== undefined) {
     const winningFiles = selectWinningPartitionFiles(collectJsonFiles(outputsDir));
@@ -102,6 +96,11 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
       }
     }
   }
+  return inputs;
+}
+
+function readInlinePartitions(payload: Readonly<Record<string, unknown>>): PartitionInput[] {
+  const inputs: PartitionInput[] = [];
   if (payload.scanOutput !== undefined) {
     inputs.push({ data: payload.scanOutput });
   }
@@ -117,6 +116,18 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
     }
   }
 
+  return inputs;
+}
+
+function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
+  readonly proposals: readonly ArchitectureProposalCandidate[];
+  readonly gaps: readonly string[];
+  readonly harnessProblems: readonly string[];
+} {
+  const proposals: ArchitectureProposalCandidate[] = [];
+  const gaps: string[] = [];
+  const harnessProblems: string[] = [];
+  const inputs = [...readPartitionFiles(payload), ...readInlinePartitions(payload)];
   for (const entry of inputs) {
     const normalized = normalizeArchitectureScanOutput(entry.data, entry.partition);
     proposals.push(...normalized.proposals);
@@ -126,15 +137,24 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
   return { proposals, gaps, harnessProblems };
 }
 
+function issueLabelName(item: unknown): string {
+  if (typeof item === "string") return item;
+  const name = asRecord(item)?.name;
+  return typeof name === "string" ? name : "";
+}
+
+function readIssueList(payload: Readonly<Record<string, unknown>>): unknown {
+  return typeof payload.existingIssuesFile === "string" &&
+    payload.existingIssuesFile.trim() !== "" &&
+    existsSync(payload.existingIssuesFile)
+    ? (JSON.parse(readFileSync(payload.existingIssuesFile, "utf8")) as unknown)
+    : payload.existingIssues;
+}
+
 function readExistingIssues(
   payload: Readonly<Record<string, unknown>>,
 ): readonly ExistingArchitectureIssue[] {
-  const rawList =
-    typeof payload.existingIssuesFile === "string" &&
-    payload.existingIssuesFile.trim() !== "" &&
-    existsSync(payload.existingIssuesFile)
-      ? (JSON.parse(readFileSync(payload.existingIssuesFile, "utf8")) as unknown)
-      : payload.existingIssues;
+  const rawList = readIssueList(payload);
 
   if (!Array.isArray(rawList)) return [];
   const issues: ExistingArchitectureIssue[] = [];
@@ -144,17 +164,7 @@ function readExistingIssues(
       continue;
     }
     const labels = Array.isArray(rec.labels)
-      ? rec.labels
-          .map((item) =>
-            typeof item === "string"
-              ? item
-              : typeof item === "object" &&
-                  item !== null &&
-                  typeof (item as { readonly name?: unknown }).name === "string"
-                ? (item as { readonly name: string }).name
-                : "",
-          )
-          .filter((name) => name !== "")
+      ? rec.labels.map(issueLabelName).filter((name) => name !== "")
       : undefined;
     issues.push({
       number: rec.number,
@@ -231,10 +241,18 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
     proposals: collected.proposals,
     gaps: collected.gaps,
   });
+  const filteredProblems = dropSecurityDisclosures({
+    proposals: [],
+    gaps: collected.harnessProblems,
+  });
+  const allDroppedDisclosures = [
+    ...filtered.droppedDisclosures,
+    ...filteredProblems.droppedDisclosures,
+  ];
   const sealed = writeOptionalSealedEnvelope(
     ctx,
     payload,
-    filtered.droppedDisclosures,
+    allDroppedDisclosures,
     stageCfg?.sealPublicKey,
   );
   const proposalPlan = planArchitectureProposals({
@@ -251,12 +269,12 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
   });
 
   const { cardMarkdown, stepSummaryMarkdown } = renderArchitectureSummaryCard({
-    status: filtered.droppedDisclosures.length > 0 && !sealed.written ? "warn" : "pass",
-    summary: `Filtered ${collected.proposals.length} candidate(s): ${proposalPlan.accepted.length} public proposal(s) queued, ${filtered.droppedDisclosures.length} security disclosure(s) stripped.`,
+    status: allDroppedDisclosures.length > 0 && !sealed.written ? "warn" : "pass",
+    summary: `Filtered ${collected.proposals.length} candidate(s): ${proposalPlan.accepted.length} public proposal(s) queued, ${allDroppedDisclosures.length} security disclosure(s) stripped.`,
     accepted: proposalPlan.accepted,
     skippedDuplicatesCount: proposalPlan.skippedDuplicates.length,
     skippedCapacityCount: proposalPlan.skippedCapacityCount,
-    droppedSecurityCount: filtered.droppedDisclosures.length,
+    droppedSecurityCount: allDroppedDisclosures.length,
     ...(sealed.written ? { sealedArtifactName: "sealed-architecture-disclosures" } : {}),
     telemetryAvailable: payload.telemetryAvailable === true,
     ...readCardProvenance(payload),
@@ -270,21 +288,23 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
     publicGaps: filtered.publicGaps,
     droppedGapCount: filtered.droppedGapCount,
     droppedProposalCount: filtered.droppedProposalCount,
-    droppedSecurityCount: filtered.droppedDisclosures.length,
+    droppedSecurityCount: allDroppedDisclosures.length,
     sealedEnvelopeWritten: sealed.written,
-    harnessProblems: collected.harnessProblems,
+    harnessProblems: filteredProblems.publicGaps,
   };
   writeOptionalReportOutputs(payload, publicResult, proposalPlan.accepted, cardMarkdown);
 
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(filteredProblems.publicGaps) ?? [];
   return {
     outputs: {
       "public-proposals-count": String(proposalPlan.accepted.length),
       "proposals-json": JSON.stringify(proposalPlan.accepted),
-      "dropped-security-count": String(filtered.droppedDisclosures.length),
+      "dropped-security-count": String(allDroppedDisclosures.length),
       "sealed-envelope-file": sealed.file,
       "sealed-envelope-written": String(sealed.written),
       "comment-body": cardMarkdown,
       "harness-problems": String(collected.harnessProblems.length),
+      "harness-problems-json": JSON.stringify(telemetryProblems),
       "result-json": JSON.stringify(publicResult),
     },
     summaryMarkdown: stepSummaryMarkdown,

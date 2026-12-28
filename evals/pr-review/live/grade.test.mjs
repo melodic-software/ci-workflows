@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { gradeRun } from "./grade.mjs";
+import { syntheticReply } from "./synthetic.mjs";
 
 const HEAD = "a".repeat(40);
 const POSITIVE = {
@@ -20,16 +21,19 @@ const finding = (severity, line = 25, file = "src/a.js") => ({
 });
 
 function partition(output = {}, partitionId = "01") {
+  const manifestId = `partition-${partitionId}`;
   return {
     partitionId,
     failureClass: "",
     manifest: {
+      partition_id: manifestId,
       coverage_mode: "full",
       required_files_reviewed: ["src/a.js"],
     },
     structuredOutput: {
       verdict: "pass",
       head_sha: HEAD,
+      partition_id: manifestId,
       coverage_mode: "full",
       files_reviewed: ["src/a.js"],
       findings: [],
@@ -63,12 +67,15 @@ test("one blocking partition blocks a split diff", () => {
   const partitions = [partition(), partition({ verdict: "changes-requested" }, "02")];
   const graded = review(NEGATIVE, partitions);
   assert.equal(graded.blocked, true);
+  assert.deepEqual(graded.coverageMiss, []);
   assert.deepEqual(graded.verdicts, ["pass", "changes-requested"]);
 });
 
 test("a coverage miss is recorded and does not block", () => {
   for (const [output, reason] of [
-    [{ files_reviewed: [] }, /omitted 1 required/u],
+    [{ partition_id: "" }, /missing partition_id/u],
+    [{ partition_id: "01" }, /partition_id mismatch/u],
+    [{ partition_id: "99" }, /partition_id mismatch/u],
     [{ head_sha: "b".repeat(40) }, /head_sha mismatch/u],
     [{ coverage_mode: "partitioned" }, /coverage_mode mismatch/u],
   ]) {
@@ -77,9 +84,21 @@ test("a coverage miss is recorded and does not block", () => {
     assert.equal(graded.scores.judge, 1);
     assert.match(graded.coverageMiss.join(), reason);
   }
-  const both = { files_reviewed: [], findings: [finding("error")] };
+  const both = { partition_id: "99", findings: [finding("error")] };
   assert.equal(review(NEGATIVE, [partition(both)]).blocked, true);
   assert.deepEqual(review(NEGATIVE, [partition()]).coverageMiss, []);
+});
+
+test("the oracle and the null review have no coverage miss", () => {
+  for (const mode of ["oracle", "null"]) {
+    for (const lane of ["code-review", "security-review"]) {
+      const { manifest, partitionId } = partition();
+      const reply = syntheticReply(mode, { lane, caseDef: POSITIVE, manifest });
+      const graded = review(POSITIVE, [{ ...reply, partitionId, manifest }], SAME, lane);
+      assert.deepEqual(graded.coverageMiss, [], `${lane} ${mode}`);
+      assert.equal(graded.blocked, mode === "oracle", `${lane} ${mode}`);
+    }
+  }
 });
 
 test("the location grader wants the file and a line within 10", () => {

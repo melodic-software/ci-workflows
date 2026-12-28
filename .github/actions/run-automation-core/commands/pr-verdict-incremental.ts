@@ -73,6 +73,7 @@ export function mergeCachedCodePartitions(params: {
       leg: "carried-forward",
       data: {
         head_sha: params.headSha,
+        partition_id: part.partitionId,
         coverage_mode: params.expectedCoverageMode,
         files_reviewed: [...(part.requiredFilesReviewed ?? [])],
         verdict: "pass",

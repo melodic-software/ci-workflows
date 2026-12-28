@@ -64,20 +64,56 @@ for (const status of ["fixed", "no-changes"]) {
   });
 }
 
-for (const [name, output, skipped] of [
+for (const [name, output, hasPatch, skipped] of [
   [
-    "verification did not pass",
+    "verification did not pass on a patch-bearing unblock",
     { status: "fixed", verification_passed: false },
+    true,
     "verification-not-passed",
   ],
-  ["the agent asks for a person", { status: "needs-human" }, "needs-human"],
-  ["the agent asks for an interactive session", { status: "needs-session" }, "needs-session"],
+  [
+    "verification was left out on a patch-bearing unblock",
+    { status: "fixed", verification_passed: undefined },
+    true,
+    "verification-not-passed",
+  ],
+  [
+    "a thread-only unblock reports that verification failed",
+    { status: "no-changes", verification_passed: false },
+    false,
+    "verification-not-passed",
+  ],
+  ["the agent asks for a person", { status: "needs-human" }, false, "needs-human"],
+  [
+    "the agent asks for an interactive session",
+    { status: "needs-session" },
+    false,
+    "needs-session",
+  ],
 ] as const) {
   test(`validate-resolved-threads accepts nothing when ${name}`, async () => {
-    assert.deepEqual(await validate({ ...output, resolved_threads: listed }), {
+    assert.deepEqual(await validate({ ...output, resolved_threads: listed }, hasPatch), {
       accepted: [],
       rejected: "0",
       skipped,
+    });
+  });
+}
+
+for (const [name, verification_passed] of [
+  ["null", null],
+  ["omitted", undefined],
+] as const) {
+  test(`validate-resolved-threads accepts a thread-only unblock with verification_passed ${name} and normalizes em-dashes`, async () => {
+    const result = await validate({
+      status: "no-changes",
+      verification_passed,
+      resolved_threads: [{ id: "bot-1", reply: "Already handled \u2014 see src/a.ts" }],
+    });
+    assert.deepEqual(result, {
+      accepted: [{ id: "bot-1", reply: "Already handled - see src/a.ts" }],
+      rejected: "0",
+      skipped: "",
     });
   });
 }

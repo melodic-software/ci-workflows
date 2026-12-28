@@ -99,3 +99,7 @@ export {
   type UnblockPromptArtifact,
   type UnblockPromptInput,
 } from "./unblock-prompt.ts";
+export {
+  isUnblockVerificationRejected,
+  type UnblockVerificationInput,
+} from "./verification-gate.ts";

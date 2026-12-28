@@ -162,10 +162,10 @@ export function runPrReviewOutcomeEvals({
     attributes: {
       "automation.stage": "eval-review-pipeline",
       "automation.capability": "evals",
-      "automation.harness": "claude-code",
+      "automation.harness": mode === "deterministic" ? "deterministic-gate" : "claude-code",
       "automation.provider": provider.providerId,
       "automation.work_type": "review",
-      "automation.capability_tier": "frontier",
+      "automation.capability_tier": mode === "deterministic" ? "none" : "frontier",
       "automation.routing_enforcement": "catalog-enforced",
       "automation.stop_reason": "completed",
       "automation.status": metrics.baselinePass ? "success" : "failure",

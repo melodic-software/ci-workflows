@@ -107,7 +107,12 @@
     "harnessProblems": {
       "type": "array",
       "maxItems": 10,
-      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1, "maxLength": 300 },
+          { "$ref": "#/$defs/harnessProblemV1" }
+        ]
+      }
     },
     "discloseLimits": {
       "type": "object",
@@ -290,6 +295,33 @@
         "schema-invalid",
         "other"
       ]
+    },
+    "harnessProblemCategory": {
+      "type": "string",
+      "enum": [
+        "tool-error",
+        "environment",
+        "context-missing",
+        "permission-denied",
+        "schema-error",
+        "timeout",
+        "silent-degradation",
+        "other"
+      ]
+    },
+    "harnessProblemV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["category", "summary"],
+      "properties": {
+        "category": { "$ref": "#/$defs/harnessProblemCategory" },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "silentFailure": { "type": "boolean" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "runId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "stage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      }
     },
     "workItemRef": {
       "type": "object",

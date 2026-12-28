@@ -171,10 +171,10 @@ function isFutureTimestamp(iso: string, nowMs: number): boolean {
   return Number.isFinite(parsedMs) && parsedMs > nowMs;
 }
 
-function checkFailureMarker(
+export function checkFailureMarker(
   failure: NonNullable<AdmissionCandidateInput["latestFailure"]>,
   nowMs: number,
-  maxFailureAttempts: number,
+  maxFailureAttempts = DEFAULT_MAX_FAILURE_ATTEMPTS,
 ): WorkEligibilityDecision | null {
   const failureClass = String(failure.failureClass ?? "")
     .trim()
@@ -182,7 +182,8 @@ function checkFailureMarker(
   if (failure.unreadComments || failureClass === "unread-comments") {
     return reject("skipped-hold", "unread-comments", "not all of its comments could be read");
   }
-  if (failureClass === "max-turns") {
+  const checkpoint = failure.maxTurnsNextAfter ?? failure.nextAfter ?? "";
+  if (failureClass === "max-turns" && !Number.isFinite(Date.parse(checkpoint))) {
     return reject(
       "skipped-hold",
       "failure-circuit-breaker",

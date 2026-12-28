@@ -661,6 +661,7 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
       JSON.stringify({
         status: "fixed",
         summary: "Fixed the test",
+        verification_passed: pushOutputs.PATCH_NAME === "" ? null : true,
         resolved_threads: requested,
       }),
     );

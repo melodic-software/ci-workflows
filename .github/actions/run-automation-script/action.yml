@@ -282,6 +282,12 @@ outputs:
   resolved-threads-json:
     description: JSON array of the review threads GitHub reported resolved, each with its reply.
     value: ${{ steps.js.outputs.resolved-threads-json }}
+  harness-problems:
+    description: Total harness problems across unblock and verification.
+    value: ${{ steps.js.outputs.harness-problems }}
+  harness-problems-json:
+    description: Bounded, sanitized problem details from unblock and verification.
+    value: ${{ steps.js.outputs.harness-problems-json }}
   unblock-status:
     description: Effective unblock publish status.
     value: ${{ steps.js.outputs.unblock-status }}

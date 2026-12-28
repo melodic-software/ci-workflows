@@ -22,7 +22,6 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:unblock-stage-context | \
     stage-workflow-payload:diff-select-paths | \
     stage-workflow-payload:pr-partition-payload | \
-    stage-workflow-payload:pr-overlap-payload | \
     stage-workflow-payload:owner-threat-model | \
     stage-workflow-payload:review-prompts | \
     stage-workflow-payload:dependabot-tier-payload | \

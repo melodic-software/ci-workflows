@@ -103,7 +103,7 @@ if ((not_passed_count > 0)); then
   fi
   add_guidance skipped 'Skipped but required' "$skipped_guidance"
   add_guidance unknown 'Not a job result' "Fix: pass \`results: \${{ toJSON(needs) }}\` in the ci-status job."
-  message+="%0ANot a fix: re-running until it passes, raising a timeout, removing or skipping a job, or making it advisory."
+  message+="%0ANot a fix: re-running until it passes, blindly raising a timeout without checking for a hang or regression, removing or skipping a job, or making it advisory."
   echo "::error::${message}"
   exit 1
 fi

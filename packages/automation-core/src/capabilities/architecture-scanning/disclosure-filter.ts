@@ -1,4 +1,5 @@
 import {
+  matchSecurityDisclosureRule,
   sanitizeInlineText,
   sanitizeMultilineText,
   stripBiDiControlChars,
@@ -62,43 +63,6 @@ export interface SealedDisclosuresEnvelopePayload {
   readonly workflowRunId?: string | undefined;
   readonly disclosureCount: number;
   readonly disclosures: readonly SecurityDisclosureRecord[];
-}
-
-interface SecurityRule {
-  readonly id: string;
-  readonly pattern: RegExp;
-}
-
-const SECURITY_DISCLOSURE_RULES: readonly SecurityRule[] = [
-  { id: "cve-or-cwe", pattern: /\b(?:cve-\d{4}-\d{4,}|cwe-\d{1,5})\b/iu },
-  {
-    id: "vulnerability-terminology",
-    pattern:
-      /\b(?:vulnerability|vulnerabilities|exploit(?:able|ation)?|attack\s+vector|security\s+(?:hole|flaw|bypass|disclosure))\b/iu,
-  },
-  {
-    id: "credential-exposure",
-    pattern:
-      /\b(?:(?:secret|token|credential|password|api[_-]?key|private[_-]?key)s?\s+(?:leak|leaked|exfiltrat\w*|exposed|unredacted|hardcoded|plaintext)|hardcoded\s+(?:secret|password|token|key|credential))\b/iu,
-  },
-  {
-    id: "injection-or-rce",
-    pattern:
-      /\b(?:sql\s+injection|command\s+injection|shell\s+injection|code\s+injection|rce|remote\s+code\s+execution|ssrf|csrf|xss|cross-site\s+(?:scripting|request\s+forgery)|prototype\s+pollution|insecure\s+deserialization)\b/iu,
-  },
-  {
-    id: "auth-or-privilege-bypass",
-    pattern:
-      /\b(?:(?:auth(?:entication|orization)?|rbac|acl|permission|sandbox|trust[- ]boundary)\s+bypass|privilege\s+escalation|arbitrary\s+(?:file\s+)?(?:read|write|overwrite)|toctou|symlink\s+(?:attack|race|escape)|path\s+traversal\s+exploit)\b/iu,
-  },
-  {
-    id: "cloud-metadata-ssrf",
-    pattern: /\b169\.254\.169\.254\b|\bmetadata\.google\.internal\b/iu,
-  },
-];
-
-function matchSecurityRule(text: string): SecurityRule | undefined {
-  return SECURITY_DISCLOSURE_RULES.find((rule) => rule.pattern.test(text));
 }
 
 function stripAndCountComments(value: string, counters: { commentsStripped: number }): string {
@@ -180,11 +144,11 @@ function inspectProposalDisclosure(
     ...proposal.acceptanceCriteria,
     ...(proposal.outOfScope ?? []),
   ].join("\n");
-  const matched = matchSecurityRule(combined);
+  const matched = matchSecurityDisclosureRule(combined);
   if (matched !== undefined) {
     return {
-      reason: `Matched security disclosure pattern "${matched.id}"`,
-      matchedRule: matched.id,
+      reason: `Matched security disclosure pattern "${matched}"`,
+      matchedRule: matched,
     };
   }
   return undefined;
@@ -231,13 +195,13 @@ export function dropSecurityDisclosures(
   for (const rawGap of input.gaps ?? []) {
     const cleanGap = stripAndSanitizeInline(rawGap, counters);
     if (cleanGap.length === 0) continue;
-    const matched = matchSecurityRule(cleanGap);
+    const matched = matchSecurityDisclosureRule(cleanGap);
     if (matched !== undefined) {
       droppedGapCount += 1;
       droppedDisclosures.push({
         kind: "gap",
-        reason: `Gap entry matched security disclosure pattern "${matched.id}"`,
-        matchedRule: matched.id,
+        reason: `Gap entry matched security disclosure pattern "${matched}"`,
+        matchedRule: matched,
         summary: cleanGap,
       });
       continue;

@@ -23,8 +23,20 @@ const RUN_KEYS: readonly StageKey[] = [
   "effort",
   "escalationEffort",
   "maxTurns",
+  "timeoutMinutes",
   "prompt",
 ];
+
+export const ESCALATE_ON_STAGES: ReadonlySet<string> = new Set([
+  "merge-risk",
+  "work-implementation",
+  "pull-request-unblocking",
+]);
+
+export const EFFORT_ESCALATE_ON_STAGES: ReadonlySet<string> = new Set([
+  "work-implementation",
+  "pull-request-unblocking",
+]);
 
 const EXECUTION_STAGE_KEYS: ReadonlySet<string> = new Set([
   ...RUN_KEYS,
@@ -55,11 +67,12 @@ export function rejectUnknownStageKeys(
   const otherMapPath = mapPath === "stages" ? "execution.stages" : "stages";
   const acceptedElsewhere = acceptedStageKeys(otherMapPath, stageId);
   for (const key of Object.keys(stage).filter((name) => !accepted.has(name))) {
+    const message = acceptedElsewhere.has(key)
+      ? `"${key}" is not a setting of ${mapPath}.${stageId}. Fix: move it to ${otherMapPath}.${stageId}. Not a fix: ${DEFAULT_THEN_APPLIES}`
+      : unknownKeyMessage("stage property", key);
     rejections.push({
       path: `${mapPath}.${stageId}.${key}`,
-      message: acceptedElsewhere.has(key)
-        ? `"${key}" is not a setting of ${mapPath}.${stageId}. Fix: move it to ${otherMapPath}.${stageId}. Not a fix: ${DEFAULT_THEN_APPLIES}`
-        : unknownKeyMessage("stage property", key),
+      message,
       code: "unknown-property",
     });
   }

@@ -72,6 +72,8 @@ export { normalizeStageKey } from "./stage-normalization.ts";
 export {
   parseSingleExecutionStage,
   parseStageConfigurations,
+  STAGE_MAX_TURNS_RANGE,
+  STAGE_TIMEOUT_MINUTES_RANGE,
 } from "./stage-parsers.ts";
 export {
   CHECKS_WITH_EXCLUSIONS,

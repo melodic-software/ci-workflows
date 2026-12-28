@@ -1,4 +1,11 @@
-import type { FailureClass, HandoffReason, HarnessId, StopReason } from "#shared/kernel/index.ts";
+import type {
+  FailureClass,
+  HandoffReason,
+  HarnessId,
+  HarnessProblemEntry,
+  StopReason,
+} from "#shared/kernel/index.ts";
+import { formatHarnessProblemText } from "#shared/telemetry/index.ts";
 
 export interface ClassifiedExecutionFailure {
   readonly failureClass: FailureClass;
@@ -125,7 +132,7 @@ interface HarnessReport {
   readonly harness?: HarnessId | undefined;
   readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
   readonly stderr?: string | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
+  readonly harnessProblems?: readonly HarnessProblemEntry[] | undefined;
   readonly apiErrorStatus?: number | undefined;
   readonly limitRejected?: boolean | undefined;
   readonly outputCut?: "stdout" | "stderr" | undefined;
@@ -137,7 +144,7 @@ function resolveFailurePolicy(report: HarnessReport): HarnessFailureClassificati
 
 function textNaming(failureClass: FailureClass, report: HarnessReport): string {
   const stderr = report.stderr ?? "";
-  const problems = (report.harnessProblems ?? []).join("\n");
+  const problems = (report.harnessProblems ?? []).map(formatHarnessProblemText).join("\n");
   const policy = resolveFailurePolicy(report);
   const isTurnOrHandoff =
     failureClass === "max-turns" || handoffReasonForFailureClass(failureClass) !== undefined;

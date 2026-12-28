@@ -20,6 +20,7 @@ function cleanPartition(headSha: string) {
         leg: "p0",
         data: {
           head_sha: headSha,
+          partition_id: "p0",
           coverage_mode: "full",
           files_reviewed: ["src/app.ts"],
           verdict: "pass",
@@ -33,6 +34,7 @@ function cleanPartition(headSha: string) {
         leg: "p0",
         data: {
           head_sha: headSha,
+          partition_id: "p0",
           coverage_mode: "full",
           files_reviewed: ["src/app.ts"],
           verdict: "pass",

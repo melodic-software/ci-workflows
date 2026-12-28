@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { isUnblockVerificationRejected } from "#automation-core/capabilities/pull-request-unblocking";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
 import { agentOutsideCause, runOutsideCause } from "./automation-unblock-outside-cause.mjs";
@@ -91,15 +92,13 @@ function classifyDirectArtifactStatus(data, env, hasPatch, escalationReason) {
       summaryPrefix: "",
     };
   }
-  if (
-    data.status === "fixed" &&
-    typeof data.verification_passed === "boolean" &&
-    !data.verification_passed
-  ) {
+  const verificationPassed = data.verification_passed;
+  if (isUnblockVerificationRejected({ verificationPassed, hasPatch })) {
     return {
       status: "needs-session",
       escalationReason:
-        escalationReason || "unverified fix: structured output verification_passed=false",
+        escalationReason ||
+        `unverified fix: structured output verification_passed=${JSON.stringify(verificationPassed)}`,
       outsideCause: "",
       summaryPrefix: "",
     };

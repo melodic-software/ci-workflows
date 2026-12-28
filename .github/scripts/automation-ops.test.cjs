@@ -420,7 +420,8 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     "utf8",
   );
 
-  runPrPayloadAction("pr-overlap-payload", {
+  runPrPayloadAction("pr-partition-payload", {
+    RUNNER_TEMP: tmpDir,
     STANDARDS_DIR,
     META_FILE: metaFile,
     RAW_FILE: rawFile,
@@ -752,6 +753,7 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
       path.join(outDir, `automation-structured-output-${stage}-p01-primary-1.json`),
       JSON.stringify({
         head_sha: headSha,
+        partition_id: "p01",
         coverage_mode: "full",
         files_reviewed: ["src/a.ts"],
         verdict: "pass",

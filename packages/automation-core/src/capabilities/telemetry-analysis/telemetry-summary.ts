@@ -1,8 +1,15 @@
 import { REMEDIATION_KINDS } from "#shared/kernel/index.ts";
+import { sanitizeTelemetryHarnessProblems } from "#shared/telemetry/index.ts";
 
 import { computeKpiRollup, type SemanticClassifierCalibrationSummary } from "./kpi-metrics.ts";
+import {
+  aggregateHarnessProblems,
+  buildHarnessProblemRemediations,
+} from "./telemetry-harness-problems.ts";
 import type {
   BuildTelemetrySummaryInput,
+  TelemetryHarnessProblemGroup,
+  TelemetryHarnessProblemsSummary,
   TelemetryRemediationRecommendation,
   TelemetrySampleExtended,
   TelemetryStageKpi,
@@ -15,6 +22,8 @@ import type {
 
 export type {
   BuildTelemetrySummaryInput,
+  TelemetryHarnessProblemGroup,
+  TelemetryHarnessProblemsSummary,
   TelemetryRemediationRecommendation,
   TelemetrySampleExtended,
   TelemetryStageKpi,
@@ -63,12 +72,16 @@ function summarizeStageSamples(
   let authStops = 0;
   let maxTurnsStops = 0;
   let timeoutStops = 0;
+  let harnessProblemsCount = 0;
   for (const sample of entries) {
     const stops = classifyStopBreakdown(sample);
     if (stops.quota) quotaStops += 1;
     if (stops.auth) authStops += 1;
     if (stops.maxTurns) maxTurnsStops += 1;
     if (stops.timeout) timeoutStops += 1;
+    const sampleProblems = sanitizeTelemetryHarnessProblems(sample.harnessProblems);
+    const sampleCount = Math.max(sample.harnessProblemsCount ?? 0, sampleProblems?.length ?? 0);
+    harnessProblemsCount += sampleCount;
   }
   const executed = rollup.runsTotal - rollup.skipCount;
   const failureRate = executed <= 0 ? 0 : Number((rollup.failCount / executed).toFixed(4));
@@ -89,6 +102,7 @@ function summarizeStageSamples(
     authStops,
     maxTurnsStops,
     timeoutStops,
+    ...(harnessProblemsCount > 0 ? { harnessProblemsCount } : {}),
   };
 }
 
@@ -177,15 +191,19 @@ function buildCalibrationRemediations(
   return items;
 }
 
+export { aggregateHarnessProblems };
+
 export function classifyTelemetryRemediation(params: {
   readonly stages: readonly TelemetryStageKpi[];
   readonly rework: TelemetrySummaryRework;
   readonly holdCount: number;
   readonly semanticClassifierCalibration?: SemanticClassifierCalibrationSummary | undefined;
+  readonly harnessProblems?: TelemetryHarnessProblemsSummary | undefined;
 }): readonly TelemetryRemediationRecommendation[] {
   const recommendations = [
     ...params.stages.flatMap(buildSingleStageRemediations),
     ...buildCalibrationRemediations(params.semanticClassifierCalibration),
+    ...buildHarnessProblemRemediations(params.harnessProblems),
   ];
   const { reworkRate } = params.rework;
   if (reworkRate >= 0.3) {
@@ -240,11 +258,13 @@ export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): Tele
     leadTimeMedianMs: baseRollup.delivery.leadTimeMedianMs,
     mttrMedianMs: baseRollup.delivery.mttrMedianMs,
   };
+  const harnessProblems = aggregateHarnessProblems(input.samples);
   const remediations = classifyTelemetryRemediation({
     stages,
     rework: baseRollup.rework,
     holdCount: baseRollup.holdCount,
     semanticClassifierCalibration: baseRollup.semanticClassifierCalibration,
+    harnessProblems,
   });
   return {
     schemaVersion: 1,
@@ -279,9 +299,28 @@ export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): Tele
       : {
           semanticClassifierCalibration: baseRollup.semanticClassifierCalibration,
         }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
     stages,
     remediations,
   };
+}
+
+function validateRemediations(remediations: unknown, errors: string[]): void {
+  if (Array.isArray(remediations)) {
+    const validKinds = new Set<string>(REMEDIATION_KINDS);
+    for (const rec of remediations) {
+      if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
+        errors.push("remediation item must be an object");
+        continue;
+      }
+      const kind = (rec as Record<string, unknown>).remediationKind;
+      if (typeof kind !== "string" || !validKinds.has(kind)) {
+        errors.push(`invalid remediationKind: ${String(kind)}`);
+      }
+    }
+  } else {
+    errors.push("remediations must be an array");
+  }
 }
 
 export function validateTelemetrySummaryV1(value: unknown): {
@@ -309,20 +348,6 @@ export function validateTelemetrySummaryV1(value: unknown): {
       errors.push("semanticClassifierCalibration must be an object with a byAxis array");
     }
   }
-  if (Array.isArray(doc.remediations)) {
-    const validKinds = new Set<string>(REMEDIATION_KINDS);
-    for (const rec of doc.remediations) {
-      if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
-        errors.push("remediation item must be an object");
-        continue;
-      }
-      const kind = (rec as Record<string, unknown>).remediationKind;
-      if (typeof kind !== "string" || !validKinds.has(kind)) {
-        errors.push(`invalid remediationKind: ${String(kind)}`);
-      }
-    }
-  } else {
-    errors.push("remediations must be an array");
-  }
+  validateRemediations(doc.remediations, errors);
   return { ok: errors.length === 0, errors };
 }

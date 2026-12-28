@@ -299,7 +299,7 @@ export function renderMarkdown(summary) {
     ),
     `- Runs: ${runs.scored} of ${runs.planned} scored; errors: ${listCounts(runs.errors)}; not run: ${listCounts(runs.notRun)}`,
     `- Failures of the model, scored as misses: ${listCounts(runs.modelFailures)}`,
-    `- Runs with a coverage miss: ${runs.coverageMiss}; with a refused read outside the checkout: ${runs.blockedOutsideReads}`,
+    `- Runs with a head, partition, or coverage mode mismatch: ${runs.coverageMiss}; with a refused read outside the checkout: ${runs.blockedOutsideReads}`,
     `- ${modelsUsed.length > 1 ? "**More than one model answered**" : "Model"}: ${models}; judge: ${judge.modelsUsed.join(", ") || "none"}; CLI: ${summary.cliVersion ?? "none"}`,
     `- Tokens: ${listCounts(summary.usage)}`,
     ...caseLines(

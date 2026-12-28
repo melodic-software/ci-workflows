@@ -17,7 +17,7 @@ Perform read-only design, contract, and standards research for one work item and
 4. Compare viable approaches with explicit trade-offs, security boundaries, and verification criteria.
 5. When `command_label` in `context.json` is `needs-research`, no explore lane runs, so check whether the issue is already satisfied or superseded on the default branch; when it is `all`, the parallel explore lane makes that check, so skip it. Whenever you confirm an existing fix, set `existing_fix_detected: true` with concrete evidence to trigger the `verify-existing-fix` pivot.
 6. Target strictly the `research.md` Issue Artifact (keep `target_file` set to `"investigation/research.md"` per the output schema) so parallel `explore` and `research` outputs remain disjoint.
-7. If the task or environment is broken (a missing or unreadable context file, a tool that fails without an error, a blocked command), list each problem in `harness_problems` so maintainers can fix the harness; omit the field otherwise.
+7. If the task or environment is broken (missing/unreadable context, silent tool failure, blocked command), call `report_harness_problem` (if available) and list each problem in `harness_problems`; omit `harness_problems` otherwise.
 8. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output

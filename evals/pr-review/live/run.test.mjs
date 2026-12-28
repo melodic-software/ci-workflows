@@ -43,6 +43,7 @@ const PASS = {
   output: {
     verdict: "pass",
     head_sha: HEAD,
+    partition_id: "partition-01",
     coverage_mode: "full",
     files_reviewed: ["src/a.js"],
     findings: [],
@@ -81,12 +82,19 @@ function fakeStage(item, workRoot, partitionIds = ["01"]) {
       JSON.stringify({ policyGovernance: { policySelfEdit: true } }),
     );
     const manifest = {
+      partition_id: `partition-${partitionId}`,
       coverage_mode: "full",
       required_files_reviewed: [item.defect?.path ?? "src/a.js"],
     };
     return { partitionId, workingDir, coverage: null, manifest };
   });
-  return { caseId: item.id, headSha: HEAD, partitions, coverageMode: "full" };
+  return {
+    caseId: item.id,
+    headSha: HEAD,
+    partitions,
+    coverageMode: "full",
+    settings: laneSettings("code-review", item.repo),
+  };
 }
 
 function setUp(t, plan, setup = {}) {
@@ -114,7 +122,10 @@ function setUp(t, plan, setup = {}) {
   async function stageCase(item, { workRoot, overridesDir }) {
     assert.ok(overridesDir);
     staged.push(item);
-    return fakeStage(item, workRoot, partitionsOf?.(item));
+    return {
+      ...fakeStage(item, workRoot, partitionsOf?.(item)),
+      settings: laneSettings(lane, item.repo),
+    };
   }
 
   const run = (options = {}, deps = {}) =>
@@ -172,6 +183,7 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
   assert.equal(summary.rates.positives.rate, 1);
   assert.equal(summary.rates.defectBlocked.rate, 1);
   assert.equal(summary.rates.negatives.rate, 1);
+  assert.equal(summary.runs.coverageMiss, 0);
   assert.deepEqual(summary.modelsUsed, ["model-a"]);
   assert.deepEqual(summary.judge.modelsUsed, ["model-a"]);
   assert.equal(summary.usage.inputTokens, 40);
@@ -190,6 +202,23 @@ test("a live run scores both labels and leaves its artifacts", async (t) => {
     "clean-r1",
     "clean-r2",
   ]);
+});
+
+test("live partitions invoke the adapter with the staged case budget", async (t) => {
+  const lane = setUp(t, plan([PASS]));
+  await lane.run(
+    {},
+    {
+      stageCase: async (item, { workRoot }) => ({
+        ...fakeStage(item, workRoot),
+        settings: { ...laneSettings("code-review", item.repo), maxTurns: 37 },
+      }),
+    },
+  );
+  assert.deepEqual(
+    lane.payloads().map(({ maxTurns }) => maxTurns),
+    [37, 37],
+  );
 });
 
 test("the lane reads the prompt that production stages and records the base prompt", async (t) => {
@@ -250,13 +279,14 @@ test("both partitions of a split diff make one run", async (t) => {
     t,
     {
       "code-review:bug-01": [{ output: { ...PASS.output, findings: [{ ...finding, line: 90 }] } }],
-      "code-review:bug-02": [CAUGHT],
+      "code-review:bug-02": [{ output: { ...CAUGHT.output, partition_id: "partition-02" } }],
       "code-review:clean-01": [PASS],
       [JUDGE]: [judgeSays(true, 2)],
     },
     { partitionsOf: ({ id }) => (id === "bug" ? ["01", "02"] : ["01"]) },
   );
-  await lane.run();
+  const summary = await lane.run();
+  assert.equal(summary.runs.coverageMiss, 0);
   const row = lane.results().find(({ caseId }) => caseId === "bug");
   assert.equal(row.findings.length, 2);
   assert.deepEqual(row.verdicts, ["pass", "changes-requested"]);
@@ -603,6 +633,7 @@ for (const lane of LANES) {
       assert.deepEqual([positives.rate, negatives.rate], [1, 1]);
     }
     assert.equal(oracle.summary.planted.length, 2);
+    assert.equal(oracle.summary.runs.coverageMiss, 0);
 
     const { summary } = await run("null");
     const { positives, negatives } = summary.rates;
@@ -628,6 +659,7 @@ test("the oracle misses a defect in a file that no reviewer was given", () => {
     lane: "code-review",
     caseDef: CASES[0],
     manifest: {
+      partition_id: "partition-01",
       coverage_mode: "partitioned",
       required_files_reviewed: ["src/b.js"],
     },

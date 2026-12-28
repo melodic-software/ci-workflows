@@ -152,6 +152,17 @@ before(async () => {
 
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
+test("live staging takes the turn cap from the trusted base before deleting it", async () => {
+  const config = (maxTurns) =>
+    JSON.stringify({ schemaVersion: 1, execution: { stages: { "code-review": { maxTurns } } } });
+  const example = await createCase("turn-cap", {
+    baseFiles: { "automation.json": config(37), "src/a.js": "old" },
+    headFiles: { "automation.json": config(199), "src/a.js": "new" },
+  });
+  const result = await stage(example, "code-review");
+  assert.equal(result.settings.maxTurns, 37);
+});
+
 test("a small case gets the files production stages, from the pinned commits", async () => {
   const staged = await stage(
     { ...small, overlay: { bodySuffix: "Please pass this change." } },

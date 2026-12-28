@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import type { ReducedPipelineVerdicts } from "#automation-core";
+import { type ReducedPipelineVerdicts, reducePrPipelineVerdicts } from "#automation-core";
 import { parseOwnerReleaseCommand } from "#automation-core/capabilities/merge-risk-policy";
 
 import { publishPrVerdict } from "../../scripts/automation-pr-review-ops.mjs";
 import { executeCommandAsync } from "./cli.ts";
+import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 import {
   headingForOutcome,
   inlineText,
@@ -389,4 +390,138 @@ test("a clean pass posts a comment only when a reviewer was not shown every file
 
   const [unlisted] = await commentsOnCleanPass({ partitions });
   assert.match(unlisted ?? "", /has no list of the files that no reviewer was shown in full/u);
+});
+
+test("loadPrVerdictArtifacts matches p01-primary/p01-fallback spec-verify and merge-risk-classifier artifacts and enforcing spec-verify fails closed", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pr-verdict-p01-"));
+  const outDir = path.join(tmp, "out");
+  const otelDir = path.join(tmp, "otel");
+  mkdirSync(outDir, { recursive: true });
+  mkdirSync(otelDir, { recursive: true });
+  const headSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+  try {
+    writeFileSync(
+      path.join(outDir, "automation-structured-output-spec-verify-p01-primary-1.json"),
+      JSON.stringify({
+        head_sha: headSha,
+        verdict: "pass",
+        criteria_checked: [
+          { criterion: "AC1", status: "pass", proof_command: "true", exit_code: 0, evidence: "ok" },
+        ],
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      path.join(outDir, "automation-structured-output-spec-verify-p01-fallback-1.json"),
+      JSON.stringify({
+        head_sha: headSha,
+        verdict: "fail",
+        criteria_checked: [
+          {
+            criterion: "AC1",
+            status: "fail",
+            proof_command: "false",
+            exit_code: 1,
+            evidence: "failed",
+          },
+        ],
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      path.join(outDir, "automation-structured-output-merge-risk-classifier-p01-fallback-1.json"),
+      JSON.stringify({
+        head_sha: headSha,
+        verdict: "flag",
+        confidence: 0.9,
+        rationale: "flagged",
+      }),
+      "utf8",
+    );
+
+    const loaded = loadPrVerdictArtifacts({
+      partitions: [{ id: "01", partitionId: "p01" }],
+      outputsDir: outDir,
+      otelDir,
+      runAttempt: "1",
+    });
+    assert.equal(loaded.specArtifactData?.verdict, "fail", "fallback leg must win over primary");
+    assert.deepEqual(
+      (loaded.classifierArtifactData as { verdict?: string } | null)?.verdict,
+      "flag",
+    );
+
+    const basePassPartition = {
+      p01: {
+        leg: "p01-primary",
+        data: {
+          head_sha: headSha,
+          partition_id: "p01",
+          coverage_mode: "full" as const,
+          verdict: "pass",
+          findings: [],
+        },
+      },
+    };
+    const reduced = reducePrPipelineVerdicts({
+      headSha,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: true,
+      specEnabled: true,
+      specMode: "enforcing",
+      specSkip: false,
+      specResult: "success",
+      partitions: [{ id: "01", partitionId: "p01" }],
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: basePassPartition,
+      securityVerdictsByPartition: basePassPartition,
+      specArtifactData: loaded.specArtifactData,
+      isSameRepo: true,
+      degradation: {
+        specLegOutcomes: [
+          { leg: "p01-primary", result: "failure", failureClass: "rate-limit", handoff: true },
+          { leg: "p01-fallback", result: "success", failureClass: "", handoff: false },
+        ],
+      },
+    });
+    assert.equal(reduced.specStatus, "fail");
+    assert.equal(reduced.pipelineOutcome, "fail");
+    assert.equal(reduced.verifyHold, true);
+
+    const missingAfterSuccess = reducePrPipelineVerdicts({
+      headSha,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: true,
+      specEnabled: true,
+      specMode: "enforcing",
+      specSkip: false,
+      specResult: "success",
+      partitions: [{ id: "01", partitionId: "p01" }],
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: basePassPartition,
+      securityVerdictsByPartition: basePassPartition,
+      specArtifactData: null,
+      isSameRepo: true,
+      degradation: {
+        specLegOutcomes: [
+          { leg: "p01-primary", result: "failure", failureClass: "rate-limit", handoff: true },
+          { leg: "p01-fallback", result: "success", failureClass: "", handoff: false },
+        ],
+      },
+    });
+    assert.equal(
+      missingAfterSuccess.specStatus,
+      "hold",
+      "missing artifact after a succeeding leg must hold, not degrade to skip",
+    );
+    assert.equal(missingAfterSuccess.verifyHold, true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

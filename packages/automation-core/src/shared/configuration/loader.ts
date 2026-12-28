@@ -192,7 +192,7 @@ export function parseAutomationConfig(
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
   const setup = parseSetupConfig(root.setup, rejections);
-  const executionBase = parseExecutionSeam(root.execution, rejections);
+  const executionBase = parseExecutionSeam(root.execution, rejections, warnings);
   const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
   const investigation = parseInvestigationConfig(root.investigation, rejections);
   const discovery = parseDiscoveryConfig(root.discovery, rejections);
@@ -208,6 +208,7 @@ export function parseAutomationConfig(
     root.stages,
     rejections,
     executionBase.stages,
+    warnings,
   );
   const execution = {
     ...executionBase,

@@ -30,6 +30,7 @@ async function reviewFileOf(
       path.join(outputs, `automation-structured-output-${stage}-p01-primary-1.json`),
       JSON.stringify({
         head_sha: HEAD,
+        partition_id: "p01",
         coverage_mode: "full",
         files_reviewed: ["a.md"],
         verdict: "pass",

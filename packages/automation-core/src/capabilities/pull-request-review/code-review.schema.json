@@ -3,7 +3,7 @@
   "title": "Code Review Output v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "head_sha", "coverage_mode", "files_reviewed", "summary", "findings"],
+  "required": ["verdict", "head_sha", "partition_id", "coverage_mode", "summary", "findings"],
   "properties": {
     "verdict": { "enum": ["pass", "changes-requested", "escalate"] },
     "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },

@@ -205,6 +205,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       path.join(outDir1, `automation-structured-output-${stage}-p01-primary-1.json`),
       JSON.stringify({
         head_sha: round1Head,
+        partition_id: "partition-01",
         coverage_mode: "full",
         files_reviewed: ["src/app.ts"],
         verdict: "pass",
@@ -426,6 +427,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
     path.join(outDir2, "automation-structured-output-code-review-p02-primary-1.json"),
     JSON.stringify({
       head_sha: round2Head,
+      partition_id: "partition-02",
       coverage_mode: "partitioned",
       files_reviewed: ["docs/guide.md"],
       verdict: "pass",

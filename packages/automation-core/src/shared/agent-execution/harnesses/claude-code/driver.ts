@@ -7,6 +7,7 @@ import type { HarnessFailureClassificationPolicy } from "../../failure-classifie
 import { parseJsonLinesStream } from "../../stream-state.ts";
 import { assertAllowedEffectsMatchedForTools, toolBaseName } from "../../tool-policy.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
+import { buildProblemReportingMcpConfig } from "../harness-problem-mcp.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -166,6 +167,7 @@ function pushOptionalClaudeFlags(
   args: string[],
   input: PrepareHarnessInput,
   schemaJsonText: string | undefined,
+  extraAllowedTools: readonly string[] = [],
 ): void {
   const { invocation } = input;
   if (invocation.effort !== undefined) {
@@ -174,13 +176,19 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  if (invocation.tools !== undefined && invocation.tools.length > 0) {
-    const tools = resolveClaudeTools(invocation.tools);
-    if (tools.length > 0) {
-      args.push("--tools", tools.join(","));
+  if (invocation.tools !== undefined) {
+    if (invocation.tools.length === 0) {
+      args.push("--tools", "");
+    } else {
+      const tools = resolveClaudeTools(invocation.tools);
+      if (tools.length > 0) {
+        args.push("--tools", tools.join(","));
+      }
     }
   }
-  const allowedTools = resolveClaudeTools(invocation.allowedTools);
+  const allowedTools = [
+    ...new Set([...resolveClaudeTools(invocation.allowedTools), ...extraAllowedTools]),
+  ];
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
@@ -266,7 +274,15 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const allowedDomains = [
         ...new Set(["github.com", "api.github.com", ...invocation.sandbox.allowNetworkHosts]),
       ];
-      const mcpEntries = selectStageMcpServers(input, stage);
+      const { mcpEntries, extraAllowedTools, harnessProblemsSinkPath } =
+        buildProblemReportingMcpConfig({
+          enabled: Boolean(input.enableProblemReportingMcp),
+          isSingleShotNoTools: invocation.tools !== undefined && invocation.tools.length === 0,
+          baseMcpEntries: selectStageMcpServers(input, stage),
+          rootDir: layout.rootDir,
+          stage,
+          runId: input.runId,
+        });
       const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
 
       const settingsRelativePath = "home/.claude/settings.json";
@@ -328,24 +344,26 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "none",
       ];
       appendAddDirs(args, invocation.blockOutsideReads, readOnlyPaths, invocation.pluginDirs);
-      if (mcpConfigPath !== undefined) {
-        args.push("--mcp-config", mcpConfigPath);
-      }
-
-      const schemaJsonText =
-        input.jsonSchema === undefined
-          ? undefined
-          : JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema));
-      pushOptionalClaudeFlags(args, effectiveInput, schemaJsonText);
+      if (mcpConfigPath !== undefined) args.push("--mcp-config", mcpConfigPath);
+      const schemaJsonText = input.jsonSchema
+        ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
+        : undefined;
+      pushOptionalClaudeFlags(args, effectiveInput, schemaJsonText, extraAllowedTools);
 
       const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
-      const stdinText = input.promptText + limitsNotice;
+      const deadlineMs = discloseLimits.deadlineAt
+        ? Date.parse(discloseLimits.deadlineAt)
+        : Number.NaN;
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation,
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
+          AUTOMATION_MAX_TURNS: String(Math.max(1, Math.trunc(invocation.maxTurns))),
+          ...(Number.isFinite(deadlineMs)
+            ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
+            : {}),
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
@@ -357,13 +375,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
         args: Object.freeze(args),
-        stdinText,
+        stdinText: input.promptText + limitsNotice,
         cwd: invocation.workingDir,
         env,
         isolatedHomeDir: layout.homeDir,
         settingsFiles: Object.freeze([...layout.createdFiles]),
         supportsNativeOutputSchema: true,
         discloseLimits,
+        ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
         cleanup: () => layout.cleanup(),
       });
     } catch (error) {

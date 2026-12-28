@@ -1,9 +1,12 @@
+import {
+  checkFailureMarker,
+  DEFAULT_MAX_FAILURE_ATTEMPTS,
+} from "#automation-core/capabilities/work-admission";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
+import { parseFailureMarkers } from "./work-failure-markers.mjs";
+
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
-const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
-const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
-const FAILURE_MAX_ATTEMPTS = 2;
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
 
 export function readIssueField(item, fieldName) {
@@ -55,60 +58,46 @@ export function readIssueState(issue) {
     : "open";
 }
 
+function latestCooldown(markers) {
+  let latest;
+  let deadline = Number.NEGATIVE_INFINITY;
+  for (const marker of markers) {
+    const time = Date.parse(marker.nextAfter);
+    if (time >= deadline) {
+      deadline = time;
+      latest = marker;
+    }
+  }
+  return latest;
+}
+
 export function parseLatestFailureMarker(commentNodes) {
-  const markers = [];
-  for (const node of commentNodes || []) {
-    if (!isTrustedAutomationBotComment(node)) continue;
-    const body = String(node.body || "");
-    for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {
-      const attrs = {};
-      for (const token of (match[1] || "").matchAll(FAILURE_TOKEN_PATTERN)) {
-        attrs[token[1].toLowerCase()] = token[2];
-      }
-      const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
-      markers.push({
-        failureClass: String(attrs.class || "")
-          .trim()
-          .toLowerCase(),
-        attempt: Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
-        nextAfter: String(attrs["next-after"] || "").trim(),
-      });
-    }
+  const markers = parseFailureMarkers(
+    (commentNodes ?? [])
+      .filter((node) => isTrustedAutomationBotComment(node))
+      .map((node) => node.body),
+  );
+  const newest = markers.at(-1);
+  if (!newest) return null;
+  const attempt = markers.reduce((max, marker) => Math.max(max, marker.attempt), 0);
+  const cooldown = latestCooldown(markers);
+  const nextAfter = cooldown?.nextAfter ?? "";
+  const lastMaxTurns = markers.findLast((marker) => marker.failureClass === "max-turns");
+  if (lastMaxTurns) {
+    return {
+      failureClass: lastMaxTurns.failureClass,
+      attempt,
+      nextAfter,
+      maxTurnsNextAfter: lastMaxTurns.nextAfter,
+    };
   }
-  if (markers.length === 0) return null;
-
-  let sawMaxTurns = false;
-  let maxAttempt = 0;
-  let latestNonRateLimit = null;
-  let bestNextAfter = "";
-  let bestNextAfterMs = Number.NEGATIVE_INFINITY;
-  let bestNextAfterClass = "";
-
-  for (let i = markers.length - 1; i >= 0; i -= 1) {
-    const marker = markers[i];
-    if (marker.failureClass === "max-turns") sawMaxTurns = true;
-    if (marker.attempt > maxAttempt) maxAttempt = marker.attempt;
-    if (!latestNonRateLimit && marker.failureClass !== "rate-limit") {
-      latestNonRateLimit = marker;
-    }
-    if (marker.nextAfter) {
-      const parsedMs = Date.parse(marker.nextAfter);
-      if (Number.isFinite(parsedMs) && parsedMs > bestNextAfterMs) {
-        bestNextAfterMs = parsedMs;
-        bestNextAfter = marker.nextAfter;
-        bestNextAfterClass = marker.failureClass;
-      }
-    }
-  }
-
-  const newest = markers[markers.length - 1];
-  const failureClass = sawMaxTurns
-    ? "max-turns"
-    : maxAttempt >= FAILURE_MAX_ATTEMPTS
-      ? latestNonRateLimit?.failureClass || newest.failureClass
-      : bestNextAfterClass || latestNonRateLimit?.failureClass || newest.failureClass;
-
-  return { failureClass, attempt: maxAttempt, nextAfter: bestNextAfter };
+  const lastFailure = markers.findLast((marker) => marker.failureClass !== "rate-limit");
+  const active = attempt < DEFAULT_MAX_FAILURE_ATTEMPTS && cooldown?.failureClass;
+  return {
+    failureClass: active || lastFailure?.failureClass || newest.failureClass,
+    attempt,
+    nextAfter,
+  };
 }
 
 export function getCandidateSkipReason({ size, latestFailure, nowMs }) {
@@ -119,17 +108,5 @@ export function getCandidateSkipReason({ size, latestFailure, nowMs }) {
   if (latestFailure === UNREAD_COMMENTS) {
     return "not all of its comments could be read";
   }
-  if (latestFailure.failureClass === "max-turns") {
-    return "latest work-failure marker has class=max-turns (exceeded maxTurns cap)";
-  }
-  if (latestFailure.attempt >= FAILURE_MAX_ATTEMPTS) {
-    return `latest work-failure marker reached attempt=${latestFailure.attempt} (circuit breaker open)`;
-  }
-  if (latestFailure.nextAfter) {
-    const nextAfterMs = Date.parse(latestFailure.nextAfter);
-    if (Number.isFinite(nextAfterMs) && nextAfterMs > nowMs) {
-      return `in failure cooldown until ${latestFailure.nextAfter} (class=${latestFailure.failureClass || "unknown"})`;
-    }
-  }
-  return "";
+  return checkFailureMarker(latestFailure, nowMs)?.reason ?? "";
 }

@@ -150,8 +150,8 @@
           "pattern": "\\S",
           "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
         },
-        "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
-        "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
+        "mutation": { "$ref": "./mutation-testing.schema.json" },
+        "mutationTesting": { "$ref": "./mutation-testing.schema.json" },
         "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
         "customChecks": {
           "type": "array",
@@ -235,7 +235,9 @@
         "mutationTesting": { "$ref": "#/$defs/mutationTestingStage" },
         "mutation-testing": { "$ref": "#/$defs/mutationTestingStage" },
         "scanArchitecture": { "$ref": "#/$defs/scanArchitectureStage" },
-        "architecture-scanning": { "$ref": "#/$defs/scanArchitectureStage" }
+        "architecture-scanning": { "$ref": "#/$defs/scanArchitectureStage" },
+        "mergeRisk": { "$ref": "#/$defs/stagePolicy" },
+        "merge-risk": { "$ref": "#/$defs/stagePolicy" }
       },
       "additionalProperties": { "$ref": "#/$defs/stagePolicy" }
     },
@@ -391,7 +393,7 @@
     },
     "effort": {
       "type": "string",
-      "enum": ["low", "medium", "high", "xhigh"]
+      "enum": ["low", "medium", "high", "xhigh", "max"]
     },
     "escalationEffort": {
       "$ref": "#/$defs/effort",
@@ -484,7 +486,7 @@
       }
     },
     "escalateOn": {
-      "description": "Triggers that escalate the stage. On `merge-risk`, deterministic `escalateOn` signals feed merge-risk scoring, review routing, and fallback holds when threat-model policy input is absent. When threat-model policy input is staged, `evaluateMergeRiskPolicy` enforces the 3-tier outcome (`allow`, `allow-with-digest`, `hold-critical`): trusted-actor reversible non-weakening changes pass (with a published risk digest for CI/config/trust-root paths once security-review passes with 0 findings), clean verified Dependabot updates pass on non-critical non-weakening paths (requiring clean code+security pass on review tier), and untrusted actors, control-weakening or permission-widening diffs, takeover/live-prod/hard-IaC paths, truncated/malformed metadata, or missing policy hunks trigger `hold-critical` (`verifyHold=true`, `needs-human`), clearable only via a SHA-bound trusted-owner release receipt (and never when security-review fails). When `stages.merge-risk.enabled` is `false`, reversible-local paths skip holds while takeover, trust-root, CI, and critical paths remain enforced. On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
+      "description": "Triggers that escalate the stage. On `merge-risk`, deterministic `escalateOn` signals feed merge-risk scoring, review routing, and fallback holds when threat-model policy input is absent. When threat-model policy input is staged, `evaluateMergeRiskPolicy` enforces the 3-tier outcome (`allow`, `allow-with-digest`, `hold-critical`): trusted-actor reversible non-weakening changes pass (with a published risk digest for CI/config/trust-root paths once security-review passes with 0 findings), clean verified Dependabot updates pass on non-critical non-weakening paths (requiring clean code+security pass on review tier), and untrusted actors, control-weakening or permission-widening diffs, takeover/live-prod/hard-IaC paths, truncated/malformed metadata, or missing policy hunks trigger `hold-critical` (`verifyHold=true`, `needs-human`), clearable only via a SHA-bound trusted-owner release receipt (and never when security-review fails). When `stages.merge-risk.enabled` is `false`, reversible-local paths skip holds while takeover, trust-root, CI, and critical paths remain enforced. On `work-implementation` and `pull-request-unblocking`, `deterministic-failure` raises the model effort to `escalationEffort` when the workflow run is repeated. Setting `escalateOn` on other stages is deprecated in v1 and emits a loader warning.",
       "type": "array",
       "minItems": 1,
       "uniqueItems": true,
@@ -559,8 +561,8 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "$ref": "#/$defs/specVerifyMode" },
-        "skipPaths": { "$ref": "#/$defs/skipPaths" },
-        "escalateOn": { "$ref": "#/$defs/escalateOn" }
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
+        "skipPaths": { "$ref": "#/$defs/skipPaths" }
       }
     },
     "stageExecutionMap": {
@@ -574,8 +576,9 @@
     },
     "specVerifyExecutionConfig": {
       "type": "object",
-      "$ref": "#/$defs/stageExecutionConfig",
-      "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } }
+      "$ref": "#/$defs/stageExecutionConfigBase",
+      "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } },
+      "unevaluatedProperties": false
     },
     "stageProfile": {
       "type": "object",
@@ -586,9 +589,8 @@
         "workload": { "$ref": "#/$defs/kebabCase" }
       }
     },
-    "stageExecutionConfig": {
+    "stageExecutionConfigBase": {
       "type": "object",
-      "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
@@ -603,6 +605,7 @@
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
@@ -619,52 +622,10 @@
         "prePushSimplify": { "type": "boolean" }
       }
     },
-    "mutationPartitionRule": {
+    "stageExecutionConfig": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["paths"],
-      "properties": {
-        "name": { "type": "string", "pattern": "\\S" },
-        "paths": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "excludePaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "setupCommand": { "type": "string", "pattern": "\\S" },
-        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
-        "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 }
-      }
-    },
-    "mutationCheckConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "setupCommand": { "type": "string", "pattern": "\\S" },
-        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
-        "mutateGlobs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "excludePaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "partitionRules": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/mutationPartitionRule" }
-        },
-        "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "maxMutantsPerPartition": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 1800000 }
-      }
+      "$ref": "#/$defs/stageExecutionConfigBase",
+      "unevaluatedProperties": false
     },
     "mutationTestingStage": {
       "type": "object",
@@ -683,6 +644,7 @@
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
@@ -701,7 +663,7 @@
         },
         "partitionRules": {
           "type": "array",
-          "items": { "$ref": "#/$defs/mutationPartitionRule" }
+          "items": { "$ref": "./mutation-testing.schema.json#/$defs/mutationPartitionRule" }
         },
         "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 },
         "maxMutantsPerPartition": { "type": "integer", "minimum": 1, "maximum": 100 },
@@ -725,6 +687,7 @@
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
         "prompt": { "type": "string", "pattern": "\\S" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
         "escalateOn": { "$ref": "#/$defs/escalateOn" },

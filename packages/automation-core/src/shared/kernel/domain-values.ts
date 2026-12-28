@@ -36,6 +36,18 @@ export const REMEDIATION_KINDS = Object.freeze([
 ] as const);
 export type RemediationKind = (typeof REMEDIATION_KINDS)[number];
 
+export const HARNESS_PROBLEM_CATEGORIES = Object.freeze([
+  "tool-error",
+  "environment",
+  "context-missing",
+  "permission-denied",
+  "schema-error",
+  "timeout",
+  "silent-degradation",
+  "other",
+] as const);
+export type HarnessProblemCategory = (typeof HARNESS_PROBLEM_CATEGORIES)[number];
+
 export const AUTH_MODES = Object.freeze([
   "oauth-secret",
   "local-session",
