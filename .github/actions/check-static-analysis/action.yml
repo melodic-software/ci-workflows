@@ -24,7 +24,9 @@ inputs:
       each tool activates only when matching files exist and blocks regressions
       against PR `base-ref` or recorded ceilings in `ratchet-config`. In
       `enforcing` mode, a run with a `base-ref` checks the changed files, and
-      every file when the change edits the settings of the check.
+      every file when the change edits the settings of the check. `gdscript`,
+      `sqruff`, `jq` and the format check of `tombi` block only what a change
+      adds, also in `enforcing` mode.
     required: false
     default: auto
   token:

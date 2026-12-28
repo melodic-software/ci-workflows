@@ -451,7 +451,7 @@ test("a base file that is not a JSON object yields to the shipped defaults, so a
     assert.equal(outputs.gitleaks, "true");
     assert.match(
       baseWarning,
-      /^automation\.json on main must be .*whole file\. Fix: .*#when-a-check-itself-is-broken\. Not a fix: /u,
+      /^automation\.json on main must be .*whole file\. Fix: .*break-glass issue within 24 hours\. Not a fix: /u,
     );
   }
 });
@@ -627,7 +627,7 @@ function assertHeldToMain({ ok, log, outputs }) {
   assert.equal(outputs["lychee-offline-exclude"], "");
   assert.match(
     log,
-    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false".*Fix: .*merge that edit on its own first, .*#a-change-cannot-loosen-its-own-checks\. Not a fix: .*#when-a-check-itself-is-broken/u,
+    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false".*Fix: .*merge that edit on its own first, .*Not a fix: .*#when-a-check-is-broken/u,
   );
   assert.match(
     log,
