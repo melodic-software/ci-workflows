@@ -159,6 +159,7 @@ jobs:
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out default branch for trusted policy
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -201,11 +202,6 @@ jobs:
           write-summary: 'false'
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
-      - name: Record default branch commit SHA
-        id: base-sha
-        shell: bash
-        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-
       - name: Prepare bounded ad-hoc context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
@@ -219,7 +215,7 @@ jobs:
           EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
           BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          HEAD_SHA: ${{ steps.base-sha.outputs.sha }}
+          HEAD_SHA: ${{ steps.checkout.outputs.commit }}
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
@@ -296,8 +292,7 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
-      - &revoke-lane-token
-        name: Revoke lane token
+      - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1
@@ -349,16 +344,10 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
-      - &checkout-target
-        name: Check out target revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
-          persist-credentials: false
-
-      - name: Download ad-hoc structured output and patch artifacts
+      - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
         with:
+          checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
 
@@ -406,7 +395,13 @@ jobs:
           echo "::error::Nothing was pushed: $REJECTED_REASON"
           exit 1
 
-      - *revoke-lane-token
+      - name: Revoke lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   publish-ad-hoc-result:
     name: Publish Ad-Hoc Result
@@ -426,11 +421,10 @@ jobs:
       harness-problems-count: ${{ steps.publish.outputs.harness-problems-count || '0' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
-      - *checkout-target
-
-      - name: Download ad-hoc structured output and patch artifacts
+      - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
         with:
+          checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
           patch-continue-on-error: 'true'
@@ -494,4 +488,10 @@ jobs:
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result)) }}
 
-      - *revoke-lane-token
+      - name: Revoke lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

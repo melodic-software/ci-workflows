@@ -125,6 +125,11 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   const checkoutStep = plan.steps.find((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
   assert.equal(checkoutStep.with.ref, "$" + "{{ github.event.repository.default_branch }}");
   const prepareStep = plan.steps.find((s) => s.id === "prepare");
+  const commit = "a".repeat(40);
+  assert.equal(
+    evaluate(prepareStep.env.HEAD_SHA, { steps: { [checkoutStep.id]: { outputs: { commit } } } }),
+    commit,
+  );
   assert.equal(
     prepareStep.env.ALLOWED_PREFETCH_HOSTS,
     "$" + "{{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}",
@@ -182,6 +187,29 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 });
 
+test("push and report jobs check out the target before downloading agent artifacts", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const action = "download-ad-hoc-artifacts";
+  const file = path.join(REPO_ROOT, ".github", "actions", action, "action.yml");
+  const { runs, inputs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  const [checkout] = runs.steps;
+  assert.match(checkout.uses, /^actions\/checkout@/u);
+  assert.equal(checkout.with["persist-credentials"], false);
+  const defaultRef = inputs["checkout-ref"].default;
+  assert.equal(evaluate(checkout.if, { inputs: { "checkout-ref": defaultRef } }), false);
+  for (const job of ["push-ad-hoc-draft", "publish-ad-hoc-result"]) {
+    const [download] = jobs[job].steps;
+    assert.equal(download.uses, `$/.github/actions/${action}`);
+    for (const head of ["target", ""]) {
+      const needs = { "resolve-ad-hoc": { outputs: { "head-sha": head } } };
+      const ref = evaluate(download.with["checkout-ref"], { needs, github: { sha: "fallback" } });
+      const context = { inputs: { "checkout-ref": ref } };
+      assert.equal(evaluate(checkout.if, context), true);
+      assert.equal(evaluate(checkout.with.ref, context), head || "fallback");
+    }
+  }
+});
+
 test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 7-day report artifact", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const stageReposJob = wf.jobs["stage-context-repos"];
@@ -190,12 +218,17 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   assert.equal(stageReposJob.permissions["id-token"], "write");
   const mintCrossRepo = stageReposJob.steps.find((s) => s.id === "mint");
   assert.equal(mintCrossRepo.with.activity, "cross-repo-read");
-  assert.ok(
-    stageReposJob.steps.some((s) => s.uses === "$/.github/actions/delete-lane-token"),
-    "stage-context-repos must revoke cross-repo read token before agent execution",
-  );
-
   const pushJob = wf.jobs["push-ad-hoc-draft"];
+  const publishJob = wf.jobs["publish-ad-hoc-result"];
+  for (const job of [stageReposJob, pushJob, publishJob]) {
+    const revoke = job.steps.at(-1);
+    assert.equal(revoke.uses, "$/.github/actions/delete-lane-token");
+    assert.equal(revoke.if, "$" + "{{ always() && steps.mint.outputs.token != '' }}");
+    assert.equal(revoke.with.token, "$" + "{{ steps.mint.outputs.token }}");
+    assert.equal(revoke["timeout-minutes"], 1);
+    assert.equal(revoke["continue-on-error"], true);
+  }
+
   assert.match(pushJob.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   const pushEval = pushJob.steps.find((s) => s.id === "evaluate");
   assert.equal(pushEval.uses, "$/.github/actions/run-ad-hoc-agent-ops");
@@ -204,7 +237,6 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
     "$" + "{{ needs.resolve-ad-hoc.outputs.exclude-paths }}",
   );
 
-  const publishJob = wf.jobs["publish-ad-hoc-result"];
   const mintPrStep = publishJob.steps.find((s) => s.id === "mint");
   assert.match(mintPrStep.if, /needs\.resolve-ad-hoc\.outputs\.can-publish == 'true'/u);
   assert.match(mintPrStep.if, /needs\.push-ad-hoc-draft\.outputs\.pushed == 'true'/u);
