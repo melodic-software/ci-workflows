@@ -157,7 +157,7 @@ standards_base_settings() {
       ;;
     *) return 2 ;;
   esac
-  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If that edit fails on its own too, the code already broke the old settings, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
+  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If that edit fails on its own too, the code already broke the old settings, so correct the code instead." >&2
   printf '%s %s\n' "$base" "$copy"
 }
 

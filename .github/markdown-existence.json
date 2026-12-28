@@ -14,18 +14,6 @@
       "glob": "evals/pr-review/**",
       "reason": "The judge's prompt, the cases, and the method that the committed baselines are read by."
     },
-    { "glob": "fixtures/reference-integrity/**", "reason": "Input for tests of links." },
-    {
-      "glob": "docs/automation-policy.md",
-      "reason": "Error messages of the checks send people here."
-    },
-    {
-      "glob": "docs/lane-outcome.md",
-      "reason": "The lane outcome schema and two actions name it as their contract."
-    },
-    {
-      "glob": "docs/automation-capability-map.md",
-      "reason": "validate-prompts.test.ts compares it with the prompts."
-    }
+    { "glob": "fixtures/reference-integrity/**", "reason": "Input for tests of links." }
   ]
 }

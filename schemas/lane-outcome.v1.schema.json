@@ -2,18 +2,26 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/lane-outcome.v1.schema.json",
   "title": "Lane-outcome record v1",
-  "description": "The outcome of one leg of a Claude lane, written after the marker `lane-outcome ` in an annotation message. Contract: docs/lane-outcome.md.",
+  "description": "Public contract for one leg of a Claude lane, written after `lane-outcome ` in a check-run annotation before any free text (readers parse the one JSON value after the first marker and rely on no newline; at most 1,024 chars; drop order: models, usage, windows, githubCalls). Only closed enums, schema patterns, or counts are allowed; never secret values, emails, hostnames, paths, runner or user names. Within v1, fields and classes are additive; readers ignore unknown fields/classes and reject unknown v.",
   "type": "object",
   "required": ["v", "lane", "outcome", "credential"],
   "additionalProperties": true,
   "properties": {
-    "v": { "const": 1 },
-    "lane": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "v": {
+      "const": 1,
+      "description": "Major contract version. Bumps on field removal, rename, meaning change, or new outcome."
+    },
+    "lane": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Stable kebab-case lane or stage identifier (`lane-id` input)."
+    },
     "outcome": {
-      "enum": ["success", "failure", "timeout", "skip", "cancellation", "error"]
+      "enum": ["success", "failure", "timeout", "skip", "cancellation", "error"],
+      "description": "OpenTelemetry CICD task run result (`error` is reserved and not emitted in v1)."
     },
     "class": {
-      "description": "One closed failure class (docs/lane-outcome.md, Failure classes). New values are added only within a major version.",
+      "description": "Closed failure class (required when outcome is not `success`); unknown caller classes map to `other`. `auth`: the API refused the credential, unusable until a person acts. `credit-stop`: an API key's organization is out of credit or at a spend limit, never written as `rate-limit`, a subscription usage limit; these two are the limit classes. `credential-stop`: the credential scan withheld a clean leg's log or output. `incomplete`: the run succeeded without a completed review. `review-unposted`: it succeeded but returned nothing to publish. `no-outcome`: the leg stopped before its outcome step. `shell-failed` is retired in favor of `shellFailed: true` on `success` and kept for older records.",
       "enum": [
         "auth",
         "credit-stop",
@@ -41,16 +49,26 @@
       "properties": {
         "secret": {
           "type": "string",
-          "description": "The secret's NAME, never its value.",
+          "description": "Claude credential secret NAME (`*_CLAUDE_API_KEY` or `[*_]CLAUDE_CODE_OAUTH_TOKEN`), never a value or slot name.",
           "pattern": "^(?:(?:[A-Z][A-Z0-9_]{0,75}_)?CLAUDE_CODE_OAUTH_TOKEN|[A-Z][A-Z0-9_]{0,84}_CLAUDE_API_KEY)$"
         },
-        "kind": { "enum": ["oauth-token", "api-key"] },
-        "role": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,99}$" }
+        "kind": {
+          "enum": ["oauth-token", "api-key"],
+          "description": "`api-key` for `_CLAUDE_API_KEY` suffix; `oauth-token` for `CLAUDE_CODE_OAUTH_TOKEN`."
+        },
+        "role": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,99}$",
+          "description": "Upper-case `<ROLE>` prefix of `credential.secret`, when present."
+        }
       }
     },
-    "handoff": { "type": "boolean" },
+    "handoff": {
+      "type": "boolean",
+      "description": "True when this leg handed off to another credential."
+    },
     "shellFailed": {
-      "description": "True on a success record whose every allowed Bash call failed (docs/lane-outcome.md, Fields). A flag, never a failure.",
+      "description": "True on a `success` record whose allowed Bash calls all failed (at least `failed-shell-min-calls`, default 3, excluding permission denials). Flags a broken shell without failing merges.",
       "const": true
     },
     "fallback": {
@@ -58,12 +76,14 @@
       "additionalProperties": true,
       "properties": {
         "reason": {
-          "enum": ["credit-stop", "auth", "no-key", "limit-stop", "api-keys-disabled"]
+          "enum": ["credit-stop", "auth", "no-key", "limit-stop", "api-keys-disabled"],
+          "description": "Why this leg ran after a handoff or skipped API-key leg (`limit-stop` on the fallback leg only)."
         }
       }
     },
     "resets": {
       "type": "object",
+      "description": "Newest rejected `rate_limit_event` reset time and window, emitted on `rate-limit` failures only.",
       "additionalProperties": true,
       "properties": {
         "at": {
@@ -75,6 +95,7 @@
     },
     "error": {
       "type": "object",
+      "description": "API error facts from a failed run with no model output; v1 omits `status` and null values.",
       "additionalProperties": true,
       "properties": {
         "type": { "type": ["string", "null"] },
@@ -83,16 +104,36 @@
         "requestId": { "type": ["string", "null"] }
       }
     },
-    "turns": { "type": "integer", "minimum": 0, "maximum": 999999 },
-    "maxTurns": { "type": "integer", "minimum": 0, "maximum": 999999 },
+    "turns": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999,
+      "description": "Turns used from the execution file."
+    },
+    "maxTurns": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999,
+      "description": "Turn cap from the `max-turns` input."
+    },
     "durationMs": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991,
       "description": "The leg's run time in milliseconds, the result message's duration_ms."
     },
-    "runId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
-    "runAttempt": { "type": "integer", "minimum": 1, "maximum": 9999 },
+    "runId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Workflow `github.run_id`; readers match records to a run attempt by `runId` and `runAttempt`, not `traceId`."
+    },
+    "runAttempt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9999,
+      "description": "Workflow `github.run_attempt`."
+    },
     "traceId": {
       "type": "string",
       "description": "W3C trace-context shape; the trace id of a valid parent-traceparent input, else the first 32 hex digits of SHA-256 over `lane-outcome:<runId>:<runAttempt>`.",
@@ -100,7 +141,7 @@
     },
     "spanId": {
       "type": "string",
-      "description": "W3C trace-context shape; the first 16 hex digits of SHA-256 over `<traceId>:<job>:<lane>:<credential.secret>`.",
+      "description": "W3C trace-context shape; the first 16 hex digits of SHA-256 over `<traceId>:<job>:<lane>:<credential.secret>` (shared by matrix jobs with the same job, lane, and credential).",
       "pattern": "^[0-9a-f]{16}$"
     },
     "parentSpanId": {
@@ -115,7 +156,7 @@
     },
     "githubCalls": {
       "type": "object",
-      "description": "The job's GitHub API calls before the report, per token, from the api-budget readings.",
+      "description": "Job's pre-report GitHub API calls per token (`github-token`, `lanes-app`) from api-budget readings: `requests` excludes 304 (`notModified`); `graphql` is a subset of `requests`.",
       "additionalProperties": true,
       "properties": {
         "githubToken": { "$ref": "#/$defs/calls" },
@@ -129,7 +170,7 @@
     },
     "usage": {
       "type": "object",
-      "description": "The leg's token counts, from the lane runner's credential-scanned log.",
+      "description": "The leg's token counts from `log-file` (the lane runner's credential-scanned log), never the execution file.",
       "additionalProperties": true,
       "properties": {
         "input": { "$ref": "#/$defs/tokens" },
@@ -140,7 +181,7 @@
     },
     "windows": {
       "type": "object",
-      "description": "Each subscription rate-limit window the leg's rate_limit_event messages named, from the lane runner's credential-scanned log.",
+      "description": "Subscription rate-limit windows from `log-file` `rate_limit_event` messages (camelCase or snake_case `RateLimitInfo`); newest event sets `resetsAt` and `status`.",
       "additionalProperties": true,
       "properties": {
         "five_hour": { "$ref": "#/$defs/window" },
@@ -153,6 +194,7 @@
     "models": {
       "type": "array",
       "maxItems": 8,
+      "description": "Up to 8 model names from the execution file's `modelUsage` keys.",
       "items": { "type": "string" }
     }
   },
