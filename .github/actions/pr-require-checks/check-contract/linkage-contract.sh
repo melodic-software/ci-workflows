@@ -2,6 +2,15 @@
 
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
 
+section_missing_hint() {
+  local section="$1" aliases="$2" alias_separator='" / "## '
+  if [[ -n "$aliases" ]]; then
+    printf 'Acceptable aliases: "## %s". %s\n' "${aliases//,/$alias_separator}" "$(section_guidance "$section")"
+  else
+    section_guidance "$section"
+  fi
+}
+
 evaluate_pr_linkage() {
   local pr_author="$1" scratch_dir="$2" response_file="$3"
   linkage_result=pass
@@ -50,15 +59,20 @@ evaluate_pr_linkage() {
     echo '::error::check-contract: cannot read the required sections from the pull request template.'
     exit 1
   fi
-  export REQUIRED_SECTIONS
+  # shellcheck disable=SC2310 # outside-limit: resolve_section_aliases returns its own failure under inherit_errexit.
+  if ! SECTION_ALIASES="$(resolve_section_aliases)"; then
+    echo '::error::check-contract: cannot read body.sectionAliases from the PR convention policy.'
+    exit 1
+  fi
+  export REQUIRED_SECTIONS SECTION_ALIASES
   local analysis="${scratch_dir}/analysis.txt"
   analyze_body <"${scratch_dir}/body.txt" >"$analysis"
 
   local negated_quoted="" kind text trigger
   while IFS=$'\t' read -r kind text trigger; do
     case "$kind" in
-      section-missing) linkage_errors+=("Missing a \"## ${text}\" section. $(section_guidance "$text")") ;;
-      section-empty) linkage_errors+=("The \"## ${text}\" section is empty. $(section_guidance "$text")") ;;
+      section-missing) linkage_errors+=("Missing a \"## ${text}\" section. $(section_missing_hint "$text" "$trigger")") ;;
+      section-empty) linkage_errors+=("The \"## ${text}\" section is empty. $(section_guidance "${trigger:-$text}")") ;;
       negated) negated_quoted+="${negated_quoted:+, }\"${text}\" (trigger \"${trigger}\")" ;;
       *) ;;
     esac

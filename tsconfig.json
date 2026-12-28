@@ -15,6 +15,7 @@
     ".github/actions/**/*.mts",
     ".github/actions/automerge-dependabot/*.cjs",
     ".github/actions/automerge-dependabot/*.mjs",
+    ".github/actions/_review-verdict/*.mjs",
     ".github/scripts/**/*.ts",
     ".github/scripts/**/*.mts"
   ],

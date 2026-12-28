@@ -28,10 +28,10 @@ is_posix_ere() {
 
 set_type_rule() {
   local alternation="$1" scope='(\([^)]+\))?' scope_hint
-  scope_hint='an optional scope may follow the type, e.g. `feat(api): add the widget endpoint`'
+  scope_hint="an optional scope may follow the type, e.g. \`feat(api): add the widget endpoint\`"
   if [[ "${REQUIRE_SCOPE:-false}" == true ]]; then
     scope='\([^)]+\)'
-    scope_hint='a scope is REQUIRED, e.g. `feat(api): add the widget endpoint`'
+    scope_hint="a scope is REQUIRED, e.g. \`feat(api): add the widget endpoint\`"
   fi
   title_regex="^((${alternation})${scope}!?: +|Revert \")[^[:space:]]"
   title_fault='does not follow Conventional Commits'
@@ -88,6 +88,8 @@ resolve_title_rule() {
     echo "::error::check-contract: could not read the title rule from ${ORG_CONVENTION} of melodic-software/standards. Fix: re-run this job; if it fails again, repair that file. Not a fix: listing the types in checks.prContract.types."
     return 1
   fi
+  # shellcheck disable=SC2034 # outside-limit: read by resolve_section_aliases in template-sections.sh.
+  resolved_standards_dir="$standards"
   set_convention_rule "$pattern" "melodic-software/standards ${ORG_CONVENTION}"
 }
 

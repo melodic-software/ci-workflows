@@ -42,6 +42,10 @@ const ACCEPTED_READS = new Map([
     "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
   ],
   [
+    "pr-review-resolve-trigger.yml: resolve-dispatch-review / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
+    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+  ],
+  [
     "research.yml: publish-investigation / Publish investigation: investigation:stage-files needs pull-requests: read",
     "only dependabot:check-open-prs of the same module lists pull requests",
   ],

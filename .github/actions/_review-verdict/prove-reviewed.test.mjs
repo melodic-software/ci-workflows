@@ -18,6 +18,7 @@ const HUMAN = { id: 501, type: "User" };
 const BOT = { id: 502, type: "Bot" };
 const VERDICT = "Review Pull Request / Publish Pipeline Verdict";
 const TRIGGER = "Verify Trigger / Verify Trigger";
+const DISPATCH_TRIGGER = "Resolve Review Trigger / Resolve Dispatch Review";
 const SHARED = `${CI_WORKFLOWS_REPOSITORY}/.github/workflows`;
 const { branch, tag } = FIRST_PARTY_WORKFLOW_REFS;
 const review = `${SHARED}/review-pull-request.yml`;
@@ -266,6 +267,18 @@ for (const [label, options] of [
   ["a review of the pull request event", {}],
   ["a Dependabot review", { run: reviewRun({ event: "pull_request_target" }) }],
   ["a hand-started review from main", { run: handStarted() }],
+  [
+    "a hand-started review using collapsed pr-review-resolve-trigger dispatch verification",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob(DISPATCH_TRIGGER, 2)],
+    },
+  ],
   [
     "a security review that a docs-only change skipped",
     { file: reviewFile({ security_review: docsOnly }) },
@@ -700,6 +713,32 @@ for (const [label, options, expected] of [
   [
     "a hand-started review without a trigger check",
     { run: handStarted(), jobs: [passingJob(VERDICT)] },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review without Resolve Dispatch Review",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob("Resolve Review Trigger / Resolve Review Trigger", 2)],
+    },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review with a failed Resolve Dispatch Review check",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), { ...passingJob(DISPATCH_TRIGGER, 2), conclusion: "failure" }],
+    },
     /lacks passing Verify Trigger/u,
   ],
 ]) {
