@@ -12,6 +12,7 @@ import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  canonicalEcosystem,
   evaluateV3TrustTier,
   extractDependabotEcosystem,
   type ParsedDependabotUpdate,
@@ -52,6 +53,11 @@ const TIER_SEVERITY: Readonly<Record<DependabotClassificationResult["tier"], num
   "not-dependabot": 3,
 };
 
+function coversEcosystem(entry: ReviewOnlyEntry, ecosystem: string): boolean {
+  const scope = canonicalEcosystem(entry.ecosystem);
+  return !scope || !ecosystem || scope === ecosystem;
+}
+
 function readStandardsPolicy(
   payload: Record<string, unknown>,
   ecosystem: string,
@@ -68,8 +74,7 @@ function readStandardsPolicy(
     const reviewOnly = policy.autoMerge.reviewOnly
       .filter(
         (entry) =>
-          entry.repository.toLowerCase() === repository &&
-          (!ecosystem || !entry.ecosystem || entry.ecosystem === ecosystem),
+          entry.repository.toLowerCase() === repository && coversEcosystem(entry, ecosystem),
       )
       .map((entry) => entry.dependency.trim());
     return {

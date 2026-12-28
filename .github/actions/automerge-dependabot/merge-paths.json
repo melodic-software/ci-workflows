@@ -103,14 +103,17 @@
     "melodic-software/standards": {
       "owner": ["components/trusted-actors/trusted-actors.json"],
       "session": [
+        ".github/workflows/maintenance-sync-standards.yml",
         ".github/workflows/pr-automerge-dependabot-fleet.yml",
         "components/dependabot-automerge/**",
         "components/dependabot-policy/**",
         "components/pr-review/**",
+        "components/pr-unblock/**",
+        "components/runner-policy/**",
+        "components/shared-files/**",
         "components/trusted-actors/**",
         "components/vendor-module-purity/**",
-        "distribution/render-workflow-callers.mjs",
-        "distribution/select-dependabot-fleet.sh"
+        "distribution/**"
       ]
     }
   }

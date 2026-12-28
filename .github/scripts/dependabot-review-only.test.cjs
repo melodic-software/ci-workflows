@@ -178,11 +178,13 @@ test("a rule for one ecosystem leaves the updates of another one alone", async (
     ["dependabot/github_actions/yaml-2.0.1", "auto-merge-candidate"],
     ["an-unknown-branch", "review-required"],
   ]) {
-    const tier = await tierOf({
-      policy: policyWith([entry("*")]),
-      data: { ...PATCH, headRef, commits: [commitFor("yaml")] },
-    });
-    assert.equal(tier, expected, headRef);
+    for (const ecosystem of ["npm", "npm_and_yarn"]) {
+      const tier = await tierOf({
+        policy: policyWith([{ ...entry("*"), ecosystem }]),
+        data: { ...PATCH, headRef, commits: [commitFor("yaml")] },
+      });
+      assert.equal(tier, expected, `${headRef}, ${ecosystem}`);
+    }
   }
 });
 
