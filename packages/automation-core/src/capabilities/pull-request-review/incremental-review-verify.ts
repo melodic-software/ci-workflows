@@ -1,9 +1,9 @@
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
+  BASE_BRANCH_REVIEW_EVENTS,
   buildCanonicalReviewWorkflowRef,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
-  type PriorCheckRunRecord,
   type PriorReviewRunWorkflowOptions,
   type PriorReviewStateValidationResult,
   type PriorRunVerificationResult,
@@ -12,15 +12,22 @@ import {
   REVIEW_STATE_SCHEMA_VERSION,
   REVIEW_WORKFLOW_BRANCH,
   REVIEW_WORKFLOW_PATH,
+  type ReviewArtifactKind,
+  type ReviewRunOrigin,
   type ReviewStatePartition,
   type ReviewStatePayload,
   type ValidatePriorReviewStateParams,
   type VerifyPriorRunParams,
 } from "./incremental-review-types.ts";
+import { hasPassingActionsCheckRun } from "./review-run-attribution.ts";
 
 export const POLICY_DIGEST_MISMATCH = "review state policy_digest mismatch";
 
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/iu;
+const BASE_BRANCH_EVENT_NAMES: ReadonlySet<string> = new Set(
+  Object.values(BASE_BRANCH_REVIEW_EVENTS),
+);
+const DISPLAY_TITLE_SHA_PATTERN = /\b([0-9a-f]{40})\b/iu;
 const REPOSITORY_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/u;
 export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.freeze({
   low: 0,
@@ -42,8 +49,53 @@ export function buildReviewStateArtifactName(
   return `automation-review-state-${prNumber}-${runId}-${runAttempt}`;
 }
 
+export function buildReviewNonPassStateArtifactName(
+  prNumber: number,
+  runId: number,
+  runAttempt: number,
+): string {
+  return `automation-review-nonpass-state-${prNumber}-${runId}-${runAttempt}`;
+}
+
 export function formatCarriedForwardProvenance(originSha: string): string {
   return `${CARRIED_FORWARD_PROVENANCE_PREFIX}${originSha.slice(0, 12).toLowerCase()}`;
+}
+
+export function isBaseBranchReviewEvent(event: string | undefined): boolean {
+  return BASE_BRANCH_EVENT_NAMES.has(String(event ?? ""));
+}
+
+export function classifyReviewRunOrigin(
+  run: PriorWorkflowRunRecord,
+  baseRef: string,
+): ReviewRunOrigin {
+  if (run.path !== REVIEW_CALLER_PATH) return "invalid";
+  if (run.event === "pull_request" || run.event === "pull_request_target") {
+    return "pr-head";
+  }
+  if (isBaseBranchReviewEvent(run.event) && baseRef !== "" && run.head_branch === baseRef) {
+    return "base-branch-trusted";
+  }
+  return "invalid";
+}
+
+export function extractShaFromDisplayTitle(displayTitle: string | null | undefined): string {
+  const match = DISPLAY_TITLE_SHA_PATTERN.exec(String(displayTitle ?? ""));
+  return match?.[1] ? match[1].toLowerCase() : "";
+}
+
+export function filterWorkflowRunCandidates<T extends PriorWorkflowRunRecord>(
+  runs: readonly T[],
+  prCommitShas: ReadonlySet<string>,
+  maxCandidates: number,
+): readonly T[] {
+  if (maxCandidates <= 0) return Object.freeze([]);
+  return Object.freeze(
+    runs
+      .filter((run) => prCommitShas.has(extractShaFromDisplayTitle(run.display_title)))
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(0, maxCandidates),
+  );
 }
 
 function isValidMergeRiskTier(value: unknown): value is MergeRiskTier {
@@ -70,22 +122,10 @@ function referencesCanonicalReviewWorkflow(
   });
 }
 
-function hasPassingActionsCheckRun(
-  checkRuns: readonly PriorCheckRunRecord[],
-  runId: number,
-  headSha: string,
-): boolean {
-  const runToken = `/actions/runs/${runId}`;
-  return checkRuns.some((cr) => {
-    if (cr?.app?.slug !== "github-actions" || cr.conclusion !== "success") {
-      return false;
-    }
-    if (cr.head_sha && cr.head_sha.toLowerCase() !== headSha.toLowerCase()) {
-      return false;
-    }
-    const url = `${String(cr.details_url ?? "")} ${String(cr.html_url ?? "")}`;
-    return url.includes(runToken);
-  });
+function readReviewedHeadSha(run: PriorWorkflowRunRecord, origin: ReviewRunOrigin): string {
+  return origin === "base-branch-trusted"
+    ? extractShaFromDisplayTitle(run.display_title)
+    : String(run.head_sha ?? "").trim();
 }
 
 function runMatchesPullRequest(run: PriorWorkflowRunRecord, prNumber: number): boolean {
@@ -93,13 +133,6 @@ function runMatchesPullRequest(run: PriorWorkflowRunRecord, prNumber: number): b
     return true;
   }
   return run.pull_requests.some((pr) => Number(pr?.number) === prNumber);
-}
-
-function isReviewWorkflowRun(run: PriorWorkflowRunRecord, baseRef: string): boolean {
-  if (run.path !== REVIEW_CALLER_PATH) return false;
-  return run.event === "workflow_dispatch"
-    ? baseRef !== "" && run.head_branch === baseRef
-    : run.event === "pull_request" || run.event === "pull_request_target";
 }
 
 function checkPriorRunIdentity(
@@ -115,8 +148,11 @@ function checkPriorRunIdentity(
   if (!Number.isInteger(run.run_attempt) || run.run_attempt < 1) {
     return "prior workflow run missing valid run_attempt";
   }
-  if (run.status !== "completed" || run.conclusion !== "success") {
-    return "prior workflow run did not conclude with success";
+  if (
+    run.status !== "completed" ||
+    (run.conclusion !== "success" && run.conclusion !== "failure")
+  ) {
+    return "prior workflow run did not complete with success or failure";
   }
   if (!SHA_PATTERN.test(String(run.head_sha ?? "").trim())) {
     return "prior workflow run missing valid head_sha";
@@ -127,7 +163,7 @@ function checkPriorRunIdentity(
   if (!runMatchesPullRequest(run, prNumber)) {
     return "prior workflow run does not belong to pull request";
   }
-  if (!isReviewWorkflowRun(run, baseRef)) {
+  if (classifyReviewRunOrigin(run, baseRef) === "invalid") {
     return "prior workflow run is not a run of the review workflow";
   }
   if (!referencesCanonicalReviewWorkflow(run, repository, workflowsRepository)) {
@@ -149,18 +185,41 @@ export function isPriorReviewRunCandidate(
 }
 
 export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVerificationResult {
-  const { repository, prNumber, baseRef, workflowsRepository, run, checkRuns, artifacts } = params;
+  const { repository, prNumber, baseRef, workflowsRepository, run, artifacts } = params;
   const fail = (reason: string): PriorRunVerificationResult =>
-    Object.freeze({ valid: false, reason, artifactName: "", artifactId: null });
+    Object.freeze({
+      valid: false,
+      reason,
+      artifactName: "",
+      artifactId: null,
+      artifactKind: null,
+      reviewedHeadSha: "",
+    });
 
   const idError = checkPriorRunIdentity(run, repository, prNumber, baseRef, workflowsRepository);
   if (idError !== "") return fail(idError);
 
-  const headSha = String(run.head_sha ?? "").trim();
-  if (!hasPassingActionsCheckRun(checkRuns, run.id, headSha)) {
-    return fail("no passing github-actions check-run verified for prior run");
+  const origin = classifyReviewRunOrigin(run, baseRef);
+  const artifactKind: ReviewArtifactKind =
+    run.conclusion === "success" ? "pass-state" : "non-pass-state";
+  const requireResolveContextName =
+    origin === "base-branch-trusted" || artifactKind === "non-pass-state";
+
+  const reviewedHeadSha = readReviewedHeadSha(run, origin);
+  if (!SHA_PATTERN.test(reviewedHeadSha)) {
+    return fail("prior base-branch run title does not name the reviewed commit");
   }
-  const expectedName = buildReviewStateArtifactName(prNumber, run.id, run.run_attempt);
+  if (!hasPassingActionsCheckRun(params, requireResolveContextName)) {
+    return fail(
+      requireResolveContextName
+        ? "no passing github-actions Resolve PR Context / Resolve check-run verified for prior run attempt"
+        : "no passing github-actions check-run verified for prior run attempt",
+    );
+  }
+  const expectedName =
+    artifactKind === "pass-state"
+      ? buildReviewStateArtifactName(prNumber, run.id, run.run_attempt)
+      : buildReviewNonPassStateArtifactName(prNumber, run.id, run.run_attempt);
   const artifact = artifacts.find((entry) => entry?.name === expectedName && !entry?.expired);
   if (!artifact || typeof artifact.id !== "number" || artifact.id <= 0) {
     return fail(`missing non-expired artifact ${expectedName}`);
@@ -170,6 +229,8 @@ export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVeri
     reason: "verified",
     artifactName: expectedName,
     artifactId: artifact.id,
+    artifactKind,
+    reviewedHeadSha,
   });
 }
 
@@ -188,14 +249,16 @@ function isValidPartitionEntry(entry: unknown): entry is ReviewStatePartition {
   );
 }
 
+function isValidFindingsCount(value: unknown): boolean {
+  return value === null || (typeof value === "number" && Number.isInteger(value) && value >= 0);
+}
+
 function isValidStageSnapshot(raw: unknown): boolean {
   if (!isPlainObject(raw)) return false;
   return (
     typeof raw.verdict === "string" &&
     typeof raw.provenance === "string" &&
-    typeof raw.findings_count === "number" &&
-    Number.isInteger(raw.findings_count) &&
-    raw.findings_count >= 0 &&
+    isValidFindingsCount(raw.findings_count) &&
     Array.isArray(raw.partitions) &&
     raw.partitions.every(isValidPartitionEntry)
   );
@@ -217,8 +280,8 @@ function validateStateIdentityBindings(
   if (rec.run_id !== params.expectedRunId || rec.run_attempt !== params.expectedRunAttempt) {
     return "review state run_id or run_attempt mismatch";
   }
-  if (params.expectedHeadSha !== "" && rec.head_sha !== params.expectedHeadSha) {
-    return "review state head_sha is not the commit of its run";
+  if (!SHA_PATTERN.test(params.expectedHeadSha) || rec.head_sha !== params.expectedHeadSha) {
+    return "review state head_sha is not the commit that its run reviewed";
   }
   if (rec.base_ref !== params.baseRef) {
     return "review state base_ref mismatch";

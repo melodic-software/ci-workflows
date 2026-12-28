@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { git, writeFiles } = require("./git-fixtures.cjs");
-const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
+const { listAttemptJobs, reviewFileOf, stageReviewContext } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
@@ -62,7 +62,7 @@ const edits = (files, text = "") =>
 async function partition({ cwd, base, head }) {
   const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const contextDir = fs.mkdtempSync(path.join(cwd, ".context-"));
-  writeStagedPrompts(contextDir);
+  stageReviewContext(contextDir);
   const diff = (name, ...args) => {
     const file = path.join(contextDir, name);
     fs.writeFileSync(file, execFileSync("git", ["diff", ...args, base, head], { cwd }));
@@ -95,10 +95,18 @@ async function partition({ cwd, base, head }) {
   };
 }
 
-async function resolve({ history, prior, number, eventName = "pull_request" }) {
+async function resolve({
+  history,
+  prior,
+  number,
+  eventName = "pull_request",
+  prepare = () => {},
+  listJobs = listAttemptJobs,
+}) {
   const { resolveIncrementalReviewState } = await import("./automation-pr-review-state.mjs");
   const { cwd, base, head } = history;
   const change = await partition(history);
+  prepare(change.contextDir);
   const outputs = {};
   const actions = {
     listWorkflowRunsForRepo: async (query = {}) => ({
@@ -112,6 +120,7 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
           : [],
       },
     }),
+    listJobsForWorkflowRunAttempt: listJobs,
     listWorkflowRunArtifacts: async () => ({
       data: {
         artifacts: [{ id: 8, name: `automation-review-state-7-${prior.run.id}-1` }],
@@ -125,7 +134,10 @@ async function resolve({ history, prior, number, eventName = "pull_request" }) {
     data: {
       check_runs: [
         {
+          name: "Review Pull Request / Resolve PR Context / Resolve",
+          status: "completed",
           conclusion: "success",
+          head_sha: prior.run.head_sha,
           app: { slug: "github-actions" },
           details_url: `https://github.com/${REPOSITORY}/actions/runs/${prior.run.id}/job/1`,
         },
@@ -201,11 +213,20 @@ function reviewRun(state, run = {}) {
   };
   if (resolved.event === "workflow_dispatch" && resolved.head_sha === "BASE_SHA") {
     resolved.head_sha = state.base_sha;
+    resolved.display_title ??= `PR review ${state.head_sha}`;
   }
   return resolved;
 }
 
-async function reviewAfter({ files = {}, run = {}, eventName }) {
+async function reviewAfter({
+  files = {},
+  run = {},
+  eventName,
+  rewrite = (state) => state,
+  rewriteHistory = () => {},
+  prepare,
+  listJobs,
+}) {
   const { cwd, base, heads } = createHistory(addAndTakeOut(files));
   const [first, middle, head] = heads;
   const history = { cwd, base, head };
@@ -223,7 +244,7 @@ async function reviewAfter({ files = {}, run = {}, eventName }) {
       findings: [],
     })),
   };
-  const priorState = {
+  const priorState = rewrite({
     schema_version: 2,
     repository: REPOSITORY,
     pr_number: 7,
@@ -238,14 +259,18 @@ async function reviewAfter({ files = {}, run = {}, eventName }) {
     merge_risk_tier: "low",
     policy_digest: outputs["policy-digest"],
     unseen_files: [],
+    coverage_complete: true,
     code_review: snapshot,
     security_review: snapshot,
-  };
+    ...rewriteHistory({ cwd, base }),
+  });
   return resolve({
     history,
     prior: { run: reviewRun(priorState, run), state: priorState },
     number: 5002,
     eventName,
+    prepare,
+    listJobs,
   });
 }
 
@@ -364,6 +389,11 @@ async function assertBothReviewsRun(review) {
   assert.equal((await refusalOf(review)).refusal, "");
 }
 
+const BY_HAND = {
+  event: "workflow_dispatch",
+  head_branch: "main",
+  head_sha: "BASE_SHA",
+};
 const OTHER = ".github/workflows/other.yml";
 for (const [label, options] of [
   [
@@ -386,6 +416,113 @@ for (const [label, options] of [
   });
 }
 
+const POLICY_INPUT = "policy-input.json";
+const stagePolicyInput = (text) => (contextDir) =>
+  fs.writeFileSync(path.join(contextDir, POLICY_INPUT), text);
+for (const [label, prepare] of [
+  [
+    "is truncated for files",
+    stagePolicyInput(JSON.stringify({ filesTruncated: true, commitsTruncated: false })),
+  ],
+  [
+    "is truncated for commits",
+    stagePolicyInput(JSON.stringify({ filesTruncated: false, commitsTruncated: true })),
+  ],
+  ["lacks a truncation flag", stagePolicyInput(JSON.stringify({ filesTruncated: false }))],
+  [
+    "has a truncation flag that is no boolean",
+    stagePolicyInput(JSON.stringify({ filesTruncated: "false", commitsTruncated: false })),
+  ],
+  ["is not JSON", stagePolicyInput("{")],
+  ["is missing", (contextDir) => fs.rmSync(path.join(contextDir, POLICY_INPUT))],
+]) {
+  test(`when the staged policy input ${label}, both reviews run`, async () => {
+    await assertBothReviewsRun(await reviewAfter({ prepare }));
+  });
+}
+
+const jobOf = (job) => async (query) => {
+  const { data } = await listAttemptJobs(query);
+  return { data: { jobs: data.jobs.map((own) => ({ ...own, ...job })) } };
+};
+for (const [label, listJobs] of [
+  ["another attempt of its run", jobOf({ run_attempt: 2 })],
+  ["another run", jobOf({ run_id: 50010 })],
+  ["another job", jobOf({ id: 2 })],
+  ["a job that failed", jobOf({ conclusion: "failure" })],
+  ["no job of its attempt", async () => ({ data: { jobs: [] } })],
+]) {
+  test(`an earlier state whose check run belongs to ${label} is not used`, async () => {
+    await assertBothReviewsRun(await reviewAfter({ listJobs }));
+  });
+}
+
+for (const [label, display_title] of [
+  ["names no reviewed commit", "On Pull Request Review"],
+  ["names a commit outside the pull request", `PR review ${"9".repeat(40)}`],
+]) {
+  test(`an earlier state of a base-branch run whose title ${label} is not used`, async () => {
+    await assertBothReviewsRun(await reviewAfter({ run: { ...BY_HAND, display_title } }));
+  });
+}
+
+test("an earlier state of a base-branch run that reviewed another commit of the pull request is not used", async () => {
+  const review = await reviewAfter({
+    run: BY_HAND,
+    rewrite: (state) => ({ ...state, head_sha: state.origin_security_reviewed_sha }),
+  });
+  assert.equal(review.outputs["code-carried-forward"], "true", "the title names the same commit");
+  let title;
+  await assertBothReviewsRun(
+    await reviewAfter({
+      run: {
+        ...BY_HAND,
+        get display_title() {
+          return title;
+        },
+      },
+      rewrite: (state) => {
+        title = `PR review ${state.origin_security_reviewed_sha}`;
+        return state;
+      },
+    }),
+  );
+});
+
+test("an earlier review of a commit that the head does not contain starts neither review", async () => {
+  const rewriteHistory = ({ cwd, base }) => {
+    const current = git(cwd, "rev-parse", "HEAD");
+    git(cwd, "checkout", "--quiet", "--detach", base);
+    git(cwd, "commit", "--quiet", "--allow-empty", "-m", "replaced by a force push");
+    const replaced = git(cwd, "rev-parse", "HEAD");
+    git(cwd, "checkout", "--quiet", "--detach", current);
+    return { head_sha: replaced };
+  };
+  const review = await reviewAfter({ rewriteHistory });
+  assert.deepEqual(staged(review), []);
+  await assertBothReviewsRun(review);
+});
+
+for (const [label, coverage] of [
+  ["left a file unseen", { unseen_files: [{ filename: "src/gone.ts", reason: "cut" }] }],
+  ["does not say that it was complete", { coverage_complete: undefined }],
+  ["says that it was incomplete", { coverage_complete: false }],
+]) {
+  test(`an earlier review that ${label} lends its pass to neither review`, async () => {
+    const review = await reviewAfter({ rewrite: (state) => ({ ...state, ...coverage }) });
+    assert.equal(review.outputs["security-carried-forward"], "false");
+    assert.equal(review.outputs["code-carried-forward"], "false");
+  });
+}
+
+test("the reducer records whether every changed file was shown in full", async () => {
+  const coverageOf = async (options) =>
+    JSON.parse(await reviewFileOf({}, options)).coverage_complete;
+  assert.equal(await coverageOf({}), true);
+  const unseenFiles = [{ filename: "a.md", reason: "cut", skipped: false }];
+  assert.equal(await coverageOf({ unseenFiles }), false);
+});
+
 test("a pass that the review workflow gave earlier is reused, but is no proof for a merge", async () => {
   for (const run of [{}, BY_HAND]) {
     const review = await reviewAfter({ run });
@@ -398,11 +535,6 @@ test("a pass that the review workflow gave earlier is reused, but is no proof fo
   }
 });
 
-const BY_HAND = {
-  event: "workflow_dispatch",
-  head_branch: "main",
-  head_sha: "BASE_SHA",
-};
 const FULL = { round: "1", staged: [], code: "pass", refusal: "" };
 const FOLLOWING = { round: "2", staged: FOLLOW_UP, code: "pass", refusal: "" };
 

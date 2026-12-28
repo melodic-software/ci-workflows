@@ -48,6 +48,31 @@ test("security-coverage tells code-review whether security-review runs", async (
   }
 });
 
+test("one rule decides everywhere whether security-review runs", async () => {
+  const { computeBaseReviewFlags, runsSecurityReview } = await import(
+    "./stage-security-coverage.mjs"
+  );
+  const runs = { selected: true, enabled: true };
+  assert.equal(runsSecurityReview(runs), true);
+  for (const change of [
+    { selected: false },
+    { enabled: false },
+    { skipped: true },
+    { carriedForward: true },
+    { isAutoTier: true },
+    { claudeDisabled: true },
+  ]) {
+    assert.equal(runsSecurityReview({ ...runs, ...change }), false, JSON.stringify(change));
+  }
+  const skipped = { SEC_EN: "true", SEC_SKIP: "true", SEC_SKIP_REASON: "docs-only-low-risk" };
+  const reasonOf = (env, isAutoTier = false) =>
+    computeBaseReviewFlags({ ...skipped, ...env }, isAutoTier).secSkipReason;
+  assert.equal(reasonOf({}), "docs-only-low-risk");
+  assert.equal(reasonOf({ SEC_EN: "false" }), "");
+  assert.equal(reasonOf({ SEC_CARRIED_FORWARD: "true" }), "");
+  assert.equal(reasonOf({}, true), "");
+});
+
 test("code-review is told before upload whether security-review runs, from the values that decide it", () => {
   const readYaml = (file) =>
     parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));

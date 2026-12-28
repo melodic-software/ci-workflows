@@ -776,6 +776,37 @@ test("every local module imported by check-trusted-trigger is covered by DEFAULT
   );
 });
 
+test("the central merge job leaves the script modules that decide on review reuse to a session", async () => {
+  const {
+    findListedPath,
+    readPathRules,
+  } = require("../actions/automerge-dependabot/merge-paths.cjs");
+  const rules = await readPathRules({
+    github: {},
+    repo: {},
+    fullName: "melodic-software/ci-workflows",
+    branch: "main",
+    isPublic: true,
+  });
+  const { modules } = collectTransitiveLocalModules([
+    path.join(SCRIPTS_DIR, "automation-pr-review-state.mjs"),
+  ]);
+  const scripts = modules.filter((file) => path.posix.dirname(file) === ".github/scripts");
+  assert.ok(scripts.includes(".github/scripts/review-contract-shell-paths.mjs"));
+  const unlisted = new Set();
+  for (const filename of scripts) {
+    const args = { github: {}, repo: {}, mergeBase: "", headSha: "", files: [{ filename }], rules };
+    if (!(await findListedPath(args))) unlisted.add(filename);
+  }
+  const usedFarBeyondReviews = [
+    ".github/scripts/git-auth-env.mjs",
+    ".github/scripts/load-standards-module.cjs",
+    ".github/scripts/pr-git.mjs",
+    ".github/scripts/workflow-yaml.cjs",
+  ];
+  assert.deepEqual(unlisted, new Set(usedFarBeyondReviews));
+});
+
 const RUN_CLAUDE_CLI_DIR = path.join(ACTIONS_DIR, "run-claude-cli");
 const RUN_CLAUDE_CLI_USES_RE = /(?:^|\/)run-claude-cli(?:@|\/|$)/u;
 const RUN_CLAUDE_CLI_PATH_RE = /run-claude-cli[\\/]/u;

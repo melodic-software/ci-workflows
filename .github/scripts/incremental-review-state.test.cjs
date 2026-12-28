@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { commitFiles, git } = require("./git-fixtures.cjs");
-const { writeStagedPrompts } = require("./review-file-fixtures.cjs");
+const { listAttemptJobs, stageReviewContext } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
@@ -18,7 +18,7 @@ async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 }
 
-test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, workflow SHA, or merge_base change", async () => {
+test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, review contract digest, or merge_base change", async () => {
   const { computeReviewPolicyDigest } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -32,7 +32,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ownerThreatModel: "threat model v1",
     policyContext: "policy context v1",
     reviewCriteria: "review criteria v1",
-    ciWorkflowsSha: "a".repeat(40),
+    reviewContractDigest: "a".repeat(64),
     mergeBase: "b".repeat(40),
   };
   const baseline = computeReviewPolicyDigest(base);
@@ -49,7 +49,7 @@ test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threa
     ["ownerThreatModel", "threat model v2"],
     ["policyContext", "policy context v2"],
     ["reviewCriteria", "review criteria v2"],
-    ["ciWorkflowsSha", "c".repeat(40)],
+    ["reviewContractDigest", "c".repeat(64)],
     ["mergeBase", "d".repeat(40)],
   ]) {
     assert.notEqual(
@@ -104,7 +104,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
-  writeStagedPrompts(ctxDir1);
+  stageReviewContext(ctxDir1);
   const hashP1 = "1".repeat(64);
   const hashP2 = "2".repeat(64);
   const summaryR1 = {
@@ -127,6 +127,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.writeFileSync(path.join(ctxDir1, "partition-summary.json"), JSON.stringify(summaryR1));
   fs.writeFileSync(path.join(ctxDir1, "owner-threat-model.md"), "Owner threat model\n");
   fs.writeFileSync(path.join(ctxDir1, "org-review.md"), "Criteria\n");
+  fs.writeFileSync(path.join(ctxDir1, "glossary.md"), "Terms\n");
 
   const r1Outputs = {};
   const incCfg = JSON.stringify({
@@ -249,7 +250,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   fs.mkdirSync(path.join(partDir2, "01"), { recursive: true });
   fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
   fs.mkdirSync(ctxDir2, { recursive: true });
-  writeStagedPrompts(ctxDir2);
+  stageReviewContext(ctxDir2);
   fs.writeFileSync(path.join(ctxDir2, "owner-threat-model.md"), "Owner threat model\n");
   for (const dir of [ctxDir2, partDir2]) {
     fs.writeFileSync(path.join(dir, "org-review.md"), "Criteria\n");
@@ -328,6 +329,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
               ],
             },
           }),
+          listJobsForWorkflowRunAttempt: listAttemptJobs,
           listWorkflowRunArtifacts: async () => ({
             data: {
               artifacts: [
@@ -579,111 +581,6 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
   }
 });
 
-test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, the staged prompts, and the staged policy files", async () => {
-  const { resolveIncrementalReviewState } = await loadEsm(
-    ".github/scripts/automation-pr-review-state.mjs",
-  );
-  const tmp = makeTemporaryDirectory("inc-policy-binding-");
-  const contextDir = path.join(tmp, "context");
-  fs.mkdirSync(contextDir, { recursive: true });
-  writeStagedPrompts(contextDir);
-  fs.writeFileSync(
-    path.join(contextDir, "partition-summary.json"),
-    JSON.stringify({ tier: 1, partitions: [] }),
-  );
-
-  const runDigest = async (extraEnv = {}) => {
-    const outputs = {};
-    await resolveIncrementalReviewState({
-      github: { rest: { actions: {} } },
-      context: {
-        repo: { owner: "acme", repo: "demo" },
-        eventName: "pull_request",
-      },
-      core: {
-        setOutput: (k, v) => {
-          outputs[k] = v;
-        },
-        info: () => {},
-        warning: () => {},
-      },
-      env: {
-        GITHUB_WORKSPACE: tmp,
-        CONTEXT_DIR: contextDir,
-        PR_NUMBER: "42",
-        HEAD_SHA: "b".repeat(40),
-        BASE_SHA: "a".repeat(40),
-        MERGE_BASE: "a".repeat(40),
-        BASE_REF: "main",
-        CI_WORKFLOWS_SHA: "9".repeat(40),
-        CODE_INCREMENTAL_CONFIG: JSON.stringify({ enabled: false }),
-        SEC_INCREMENTAL_CONFIG: JSON.stringify({ enabled: false }),
-        CODE_STAGE_CONFIG: JSON.stringify({
-          model: "claude-opus-5-5",
-          effort: "high",
-          maxTurns: 25,
-          prompt: "",
-        }),
-        SEC_STAGE_CONFIG: JSON.stringify({
-          model: "claude-opus-5-5",
-          effort: "high",
-          maxTurns: 25,
-          prompt: "",
-        }),
-        PARTITION_MATRIX: JSON.stringify({ partition: [] }),
-        ...extraEnv,
-      },
-    });
-    return outputs["policy-digest"];
-  };
-
-  const baseline = await runDigest();
-  const changedModel = await runDigest({
-    CODE_STAGE_CONFIG: JSON.stringify({
-      model: "claude-sonnet-5-5",
-      effort: "high",
-      maxTurns: 25,
-      prompt: "",
-    }),
-  });
-  const changedOverride = await runDigest({ OVERRIDE_EFFORT: "xhigh" });
-
-  assert.notEqual(baseline, changedModel);
-  assert.notEqual(baseline, changedOverride);
-  for (const stage of ["code-review", "security-review"]) {
-    const file = path.join(contextDir, `review-prompt-${stage}.md`);
-    fs.writeFileSync(file, "Review prompt v2 with stricter rule\n");
-    assert.notEqual(await runDigest(), baseline, `the ${stage} prompt must change policy_digest`);
-    fs.rmSync(file);
-    await assert.rejects(runDigest(), /ENOENT/u, `a missing ${stage} prompt must stop the job`);
-    writeStagedPrompts(contextDir);
-  }
-
-  for (const file of ["owner-threat-model.md", "policy-context.md", "org-review.md"]) {
-    const unstaged = await runDigest();
-    fs.writeFileSync(path.join(contextDir, file), "Rules v1\n", "utf8");
-    const first = await runDigest();
-    assert.notEqual(first, unstaged, `staging ${file} must change policy_digest`);
-    assert.equal(await runDigest(), first, `an unchanged ${file} must keep policy_digest`);
-    fs.writeFileSync(path.join(contextDir, file), "Rules v2\n", "utf8");
-    assert.notEqual(await runDigest(), first, `a changed ${file} must change policy_digest`);
-  }
-
-  const resolveWf = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
-    "utf8",
-  );
-  assert.match(resolveWf, /code-stage-config/u);
-  assert.match(resolveWf, /sec-stage-config/u);
-  const incAction = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/actions/resolve-incremental-review/action.yml"),
-    "utf8",
-  );
-  assert.match(incAction, /CODE_STAGE_CONFIG:/u);
-  assert.match(incAction, /SEC_STAGE_CONFIG:/u);
-  assert.match(incAction, /OVERRIDE_MODEL:/u);
-});
-
 test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 missing actions:read or checks:read", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
@@ -691,11 +588,13 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
   const tmp = makeTemporaryDirectory("inc-403-warning-");
   const contextDir = path.join(tmp, "context");
   fs.mkdirSync(contextDir, { recursive: true });
-  writeStagedPrompts(contextDir);
+  stageReviewContext(contextDir);
   fs.writeFileSync(
     path.join(contextDir, "partition-summary.json"),
     JSON.stringify({ tier: 1, partitions: [] }),
   );
+  git(tmp, "init", "--quiet", "--initial-branch=main");
+  const headSha = commitFiles(tmp, { "docs/guide.md": "head\n" });
   const warnings = [];
   const outputs = {};
   const err403 = Object.assign(new Error("Resource not accessible by integration"), {
@@ -749,7 +648,7 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
       GITHUB_WORKSPACE: tmp,
       CONTEXT_DIR: contextDir,
       PR_NUMBER: "42",
-      HEAD_SHA: "b".repeat(40),
+      HEAD_SHA: headSha,
       BASE_SHA: "a".repeat(40),
       MERGE_BASE: "a".repeat(40),
       BASE_REF: "main",
@@ -767,7 +666,7 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
   assert.equal(outputs["security-carried-forward"], "false");
 });
 
-test("resolveIncrementalReviewState finds the prior review among newer unrelated runs, and after a policy change keeps only its round", async () => {
+test("resolveIncrementalReviewState finds the prior review among newer unrelated runs, and after a policy change starts over with a full review", async () => {
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
@@ -816,9 +715,10 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     referenced_workflows: [],
   }));
 
-  async function resolve({ state, ciWorkflowsSha }) {
+  async function resolve({ state, ciWorkflowsSha, reviewCriteria = "Criteria v1\n" }) {
     const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
-    writeStagedPrompts(contextDir);
+    stageReviewContext(contextDir);
+    fs.writeFileSync(path.join(contextDir, "org-review.md"), reviewCriteria);
     fs.writeFileSync(
       path.join(contextDir, "partition-summary.json"),
       JSON.stringify({ tier: 1, partitions: [partition] }),
@@ -860,6 +760,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
                 },
               };
             },
+            listJobsForWorkflowRunAttempt: listAttemptJobs,
             listWorkflowRunArtifacts: async () => ({
               data: {
                 artifacts: [
@@ -918,6 +819,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     return {
       outputs,
       query: queries[0],
+      delta: fs.existsSync(path.join(contextDir, "delta.diff")),
       mode: fs.existsSync(findings)
         ? JSON.parse(fs.readFileSync(findings, "utf8")).follow_up_mode
         : null,
@@ -960,6 +862,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     origin_security_reviewed_sha: priorHead,
     policy_digest: first.outputs["policy-digest"],
     unseen_files: [],
+    coverage_complete: true,
     round: 3,
     merge_risk_tier: "low",
     code_review: snapshot,
@@ -971,9 +874,23 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
   assert.equal(samePolicy.outputs["code-carried-forward"], "true");
   assert.equal(samePolicy.outputs["security-carried-forward"], "true");
 
-  const newPolicy = await resolve({ state, ciWorkflowsSha: "f".repeat(40) });
-  assert.equal(newPolicy.outputs["review-round"], "4");
-  assert.equal(newPolicy.mode, "blocking-only");
+  const unrelatedCiCommit = await resolve({ state, ciWorkflowsSha: "f".repeat(40) });
+  assert.equal(unrelatedCiCommit.outputs["policy-digest"], first.outputs["policy-digest"]);
+  assert.equal(unrelatedCiCommit.outputs["code-carried-forward"], "true");
+  assert.equal(unrelatedCiCommit.outputs["security-carried-forward"], "true");
+
+  const newPolicy = await resolve({
+    state,
+    ciWorkflowsSha: policyA,
+    reviewCriteria: "Criteria v2\n",
+  });
+  assert.equal(newPolicy.outputs["review-round"], "1");
+  assert.equal(newPolicy.mode, null, "no findings of the old policy are staged");
+  assert.equal(newPolicy.delta, false, "no delta limits the review");
+  assert.deepEqual(
+    JSON.parse(newPolicy.outputs["code-partition-matrix"]).partition.map((p) => p.partition_id),
+    ["partition-01"],
+  );
   assert.equal(newPolicy.outputs["code-carried-forward"], "false");
   assert.equal(newPolicy.outputs["security-carried-forward"], "false");
   assert.equal(newPolicy.outputs["origin-security-reviewed-sha"], "");

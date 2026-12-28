@@ -1,17 +1,23 @@
 import { compareCodeUnits } from "#shared/kernel/index.ts";
 
-import type {
-  EvaluateSecurityCarryForwardParams,
-  IncrementalCodePartitionPlan,
-  IncrementalCodeReviewPlan,
-  PlanIncrementalCodeReviewParams,
-  ReviewStatePartition,
-  ReviewStatePayload,
-  SecurityCarryForwardDecision,
+import {
+  BASE_BRANCH_REVIEW_EVENTS,
+  type EvaluateSecurityCarryForwardParams,
+  type IncrementalCodePartitionPlan,
+  type IncrementalCodeReviewPlan,
+  type PlanIncrementalCodeReviewParams,
+  type ReviewStatePartition,
+  type ReviewStatePayload,
+  type SecurityCarryForwardDecision,
 } from "./incremental-review-types.ts";
 import {
+  buildReviewNonPassStateArtifactName,
   buildReviewStateArtifactName,
+  classifyReviewRunOrigin,
+  extractShaFromDisplayTitle,
+  filterWorkflowRunCandidates,
   formatCarriedForwardProvenance,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   POLICY_DIGEST_MISMATCH,
   RISK_TIER_RANK,
@@ -22,19 +28,50 @@ import { isAllowedSecurityCarryForwardDeltaFile } from "./security-review-skip.t
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export {
+  buildReviewNonPassStateArtifactName,
   buildReviewStateArtifactName,
+  classifyReviewRunOrigin,
+  extractShaFromDisplayTitle,
+  filterWorkflowRunCandidates,
   formatCarriedForwardProvenance,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   POLICY_DIGEST_MISMATCH,
   validatePriorReviewState,
   verifyPriorReviewRun,
 };
 
-const DISALLOWED_DEPENDABOT_TIERS = new Set(["review", "review-required", "manual-review"]);
+const COMPLETED_CODE_VERDICTS = new Set(["pass", "changes-requested", "escalate", "hold"]);
+
+export function isDependabotCarryForwardDisallowed(dependabotTier: string): boolean {
+  return dependabotTier !== "" && dependabotTier !== "not-dependabot";
+}
+
+export function isReviewCoverageComplete(params: {
+  readonly coverageMode: unknown;
+  readonly unseenFiles: unknown;
+}): boolean {
+  return (
+    (params.coverageMode === "full" || params.coverageMode === "partitioned") &&
+    Array.isArray(params.unseenFiles) &&
+    params.unseenFiles.length === 0
+  );
+}
+
+function hasCompletePriorCoverage(state: ReviewStatePayload): boolean {
+  return (
+    typeof state.coverage_complete === "boolean" &&
+    state.coverage_complete &&
+    Array.isArray(state.unseen_files) &&
+    state.unseen_files.length === 0
+  );
+}
 
 function hasCleanPriorSecurityPass(state: ReviewStatePayload): boolean {
   const sec = state.security_review;
-  if (sec.verdict !== "pass" || sec.findings_count !== 0) return false;
+  if (sec.verdict !== "pass" || sec.findings_count !== 0 || sec.partitions.length === 0) {
+    return false;
+  }
   return sec.partitions.every((part) => part.verdict === "pass" && part.findings.length === 0);
 }
 
@@ -45,15 +82,18 @@ function checkSecurityCarryForwardPreconditions(
   if (!params.incremental.carryForwardSecurityOnNonSensitiveDelta) {
     return "security carry-forward disabled by configuration";
   }
-  if (params.eventName === "workflow_dispatch") {
+  if (params.eventName === BASE_BRANCH_REVIEW_EVENTS.DISPATCH) {
     return "security carry-forward disallowed on workflow_dispatch";
   }
-  if (DISALLOWED_DEPENDABOT_TIERS.has(params.dependabotTier)) {
+  if (isDependabotCarryForwardDisallowed(params.dependabotTier)) {
     return `security carry-forward disallowed on Dependabot tier '${params.dependabotTier}'`;
   }
   if (!params.priorState) return "no verified prior review state available";
   if (!params.originIsAncestor) {
     return "origin_security_reviewed_sha is not an ancestor of head_sha";
+  }
+  if (!hasCompletePriorCoverage(params.priorState)) {
+    return "prior review did not show every changed file in full";
   }
   if (!hasCleanPriorSecurityPass(params.priorState)) {
     return "prior security-review did not pass cleanly with 0 findings";
@@ -155,6 +195,7 @@ function buildPriorPassByHash(
 ): Map<string, ReviewStatePartition> {
   const map = new Map<string, ReviewStatePartition>();
   if (!active || !incremental.partitionCache || !priorState) return map;
+  if (!hasCompletePriorCoverage(priorState)) return map;
   for (const priorPart of priorState.code_review.partitions) {
     if (priorPart.verdict === "pass" && priorPart.findings.length === 0) {
       map.set(priorPart.content_hash, priorPart);
@@ -163,27 +204,94 @@ function buildPriorPassByHash(
   return map;
 }
 
-function passedWholeCodeReview(state: ReviewStatePayload): boolean {
-  const { verdict, partitions } = state.code_review;
+function completedWholeCodeReview(state: ReviewStatePayload): boolean {
+  const { verdict, findings_count, partitions } = state.code_review;
   return (
-    verdict === "pass" &&
+    COMPLETED_CODE_VERDICTS.has(verdict) &&
+    typeof findings_count === "number" &&
     partitions.length > 0 &&
-    partitions.every((part) => part.verdict === "pass")
+    partitions.every(
+      (part) =>
+        COMPLETED_CODE_VERDICTS.has(part.verdict) &&
+        (part.verdict === "pass" || part.findings.length > 0),
+    )
   );
+}
+
+function allPriorFindingsStaged(
+  priorState: ReviewStatePayload,
+  planned: readonly IncrementalCodePartitionPlan[],
+): boolean {
+  const staged = new Set<ReviewFindingRecord>();
+  for (const part of planned) {
+    if (part.cached) continue;
+    for (const finding of part.priorFindings) staged.add(finding);
+  }
+  for (const priorPart of priorState.code_review.partitions) {
+    for (const finding of priorPart.findings) {
+      if (!staged.has(finding)) return false;
+    }
+  }
+  return true;
+}
+
+function buildFullCodeReviewPlan(
+  partitions: PlanIncrementalCodeReviewParams["partitions"],
+): IncrementalCodeReviewPlan {
+  const planned = partitions.map((part) =>
+    Object.freeze({
+      id: part.id,
+      partitionId: part.partitionId,
+      contentHash: part.contentHash,
+      files: Object.freeze([...part.files]),
+      cached: false,
+      provenance: "",
+      priorFindings: Object.freeze([]),
+    }),
+  );
+  return Object.freeze({
+    enabled: false,
+    round: 1,
+    effectiveFollowUpMode: "full" as const,
+    priorHeadSha: "",
+    allPartitionsCached: false,
+    cachedPartitionIds: Object.freeze([]),
+    activePartitionIds: Object.freeze(planned.map((p) => p.partitionId)),
+    partitions: Object.freeze(planned),
+    carriedForwardProvenance: "",
+  });
 }
 
 export function planIncrementalCodeReview(
   params: PlanIncrementalCodeReviewParams,
 ): IncrementalCodeReviewPlan {
   const { incremental, partitions } = params;
-  const priorState =
-    params.priorState && passedWholeCodeReview(params.priorState) ? params.priorState : null;
+  const dependabotDisallowed = isDependabotCarryForwardDisallowed(params.dependabotTier ?? "");
+  const candidateState =
+    !dependabotDisallowed &&
+    params.priorHeadIsAncestor &&
+    params.priorState &&
+    completedWholeCodeReview(params.priorState)
+      ? params.priorState
+      : null;
+  const priorCodeCoveredSecurity =
+    candidateState !== null &&
+    typeof candidateState.security_reviewed_separately === "boolean" &&
+    !candidateState.security_reviewed_separately;
+  const securityCoverageLost =
+    typeof params.securityReviewWillRun === "boolean" &&
+    !params.securityReviewWillRun &&
+    candidateState !== null &&
+    !priorCodeCoveredSecurity &&
+    !hasCleanPriorSecurityPass(candidateState);
+  const priorState = securityCoverageLost ? null : candidateState;
   const active = incremental.enabled && priorState !== null;
-  const round = active ? priorState.round + 1 : 1;
-  const effectiveFollowUpMode = resolveFollowUpMode(active, round, incremental);
-  const priorPassByHash = buildPriorPassByHash(active, incremental, priorState);
-  const provenance = active ? formatCarriedForwardProvenance(priorState.head_sha) : "";
-  const planned: IncrementalCodePartitionPlan[] = partitions.map((part) => {
+  if (!active) return buildFullCodeReviewPlan(partitions);
+  const round = priorState.round + 1;
+  const effectiveFollowUpMode = resolveFollowUpMode(true, round, incremental);
+  const priorPassByHash = buildPriorPassByHash(true, incremental, priorState);
+  const provenance = formatCarriedForwardProvenance(priorState.head_sha);
+  let planned: IncrementalCodePartitionPlan[] = partitions.map((part) => {
     const matched = priorPassByHash.get(part.contentHash);
     const cached = Boolean(matched && sameSortedFiles(matched.files, part.files));
     return Object.freeze({
@@ -199,15 +307,36 @@ export function planIncrementalCodeReview(
     });
   });
 
+  const nonPassStageCannotCarryAll =
+    priorState.code_review.verdict !== "pass" &&
+    planned.length > 0 &&
+    planned.every((p) => p.cached);
+  if (nonPassStageCannotCarryAll) {
+    planned = partitions.map((part) =>
+      Object.freeze({
+        id: part.id,
+        partitionId: part.partitionId,
+        contentHash: part.contentHash,
+        files: Object.freeze([...part.files]),
+        cached: false,
+        provenance: "",
+        priorFindings: collectPriorFindingsForFiles(priorState, part.files),
+      }),
+    );
+  }
+  if (priorState.code_review.verdict !== "pass" && !allPriorFindingsStaged(priorState, planned)) {
+    return buildFullCodeReviewPlan(partitions);
+  }
+
   const cachedPartitionIds = planned.filter((p) => p.cached).map((p) => p.partitionId);
   const activePartitionIds = planned.filter((p) => !p.cached).map((p) => p.partitionId);
   const allPartitionsCached = planned.length > 0 && activePartitionIds.length === 0;
 
   return Object.freeze({
-    enabled: active,
+    enabled: true,
     round,
     effectiveFollowUpMode,
-    priorHeadSha: active ? priorState.head_sha : "",
+    priorHeadSha: priorState.head_sha,
     allPartitionsCached,
     cachedPartitionIds: Object.freeze(cachedPartitionIds),
     activePartitionIds: Object.freeze(activePartitionIds),

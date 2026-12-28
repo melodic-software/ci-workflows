@@ -1,4 +1,5 @@
 import { isTrustedAutomationBotComment } from "./github-bots.ts";
+import { GITHUB_MAX_PAGE_SIZE } from "./github-http.ts";
 
 export interface GitHubRepoRef {
   readonly owner: string;
@@ -122,7 +123,6 @@ export interface EnsureOpenPullRequestParams {
 }
 
 const DEFAULT_MAX_COMMENT_PAGES = 10;
-const COMMENTS_PER_PAGE = 100;
 
 function isHttpStatus(error: unknown, code: number): boolean {
   if (!error || typeof error !== "object") return false;
@@ -141,7 +141,7 @@ export async function listIssueComments(
     const paged = await github.paginate(github.rest.issues.listComments, {
       ...repo,
       issue_number: issueNumber,
-      per_page: COMMENTS_PER_PAGE,
+      per_page: GITHUB_MAX_PAGE_SIZE,
     });
     return Array.isArray(paged) ? (paged as readonly GitHubCommentRecord[]) : [];
   }
@@ -151,12 +151,12 @@ export async function listIssueComments(
     const res = await github.rest.issues.listComments({
       ...repo,
       issue_number: issueNumber,
-      per_page: COMMENTS_PER_PAGE,
+      per_page: GITHUB_MAX_PAGE_SIZE,
       page,
     });
     const batch = Array.isArray(res?.data) ? res.data : [];
     collected.push(...batch);
-    if (batch.length < COMMENTS_PER_PAGE) break;
+    if (batch.length < GITHUB_MAX_PAGE_SIZE) break;
   }
   return collected;
 }

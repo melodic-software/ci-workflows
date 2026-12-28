@@ -48,6 +48,7 @@ export {
   findLatestTrustedStickyComment,
   GITHUB_API_VERSION,
   GITHUB_JSON_ACCEPT,
+  GITHUB_MAX_PAGE_SIZE,
   GITLINK_MODE,
   type GitHubApiClient,
   type GitHubCommentRecord,

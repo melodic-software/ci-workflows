@@ -9,6 +9,8 @@ import {
 
 import { attachWorkflowDocuments, readRepositoryFacts } from "./stage-pr-policy-repository.mjs";
 
+const POLICY_INPUT_FILE_NAME = "policy-input.json";
+
 function readJsonStrict(file) {
   if (!file || !fs.existsSync(file)) return { ok: false, data: null };
   try {
@@ -166,8 +168,19 @@ export function stagePolicyInputFile(env, trustedBaseSha = "") {
 
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(
-    path.join(env.CONTEXT_DIR, "policy-input.json"),
+    path.join(env.CONTEXT_DIR, POLICY_INPUT_FILE_NAME),
     JSON.stringify(payload, null, 2),
     "utf8",
   );
+}
+
+export function readStagedTruncationFlags(contextDir) {
+  const staged = contextDir
+    ? readJsonStrict(path.join(contextDir, POLICY_INPUT_FILE_NAME)).data
+    : null;
+  const isTruncated = (flag) => (typeof flag === "boolean" ? flag : true);
+  return Object.freeze({
+    filesTruncated: isTruncated(staged?.filesTruncated),
+    commitsTruncated: isTruncated(staged?.commitsTruncated),
+  });
 }

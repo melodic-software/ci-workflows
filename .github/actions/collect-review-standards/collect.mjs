@@ -13,7 +13,7 @@ import { composeReviewCriteria, DEFAULT_CRITERIA_FILE, DEFAULT_OUTPUT_NAME } fro
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
-const GLOSSARY_OUTPUT_NAME = "glossary.md";
+export const GLOSSARY_OUTPUT_NAME = "glossary.md";
 const SHARED_GLOSSARY_GROUPS = [["standards/process/automation-glossary.md"]];
 const REPOSITORY_GLOSSARY_GROUPS = [["GLOSSARY.md", "GLOSSARY-MAP.md"], ["docs/glossary.md"]];
 const MAX_GLOSSARY_BYTES = 8192;

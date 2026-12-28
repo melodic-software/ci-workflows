@@ -9,7 +9,9 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
-export const REVIEW_CALLER_PATH = ".github/workflows/on-pull-request-review.yml";
+export const REVIEW_CALLER_FILE = "on-pull-request-review.yml";
+export const REVIEW_CALLER_PATH = `.github/workflows/${REVIEW_CALLER_FILE}`;
+export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
 export const REVIEW_WORKFLOW_BRANCH = "main";
 
@@ -24,6 +26,14 @@ export interface PriorReviewRunWorkflowOptions {
   readonly workflowsRepository?: string | undefined;
 }
 
+export const BASE_BRANCH_REVIEW_EVENTS = Object.freeze({
+  DISPATCH: "workflow_dispatch",
+  WORKFLOW_RUN: "workflow_run",
+});
+
+export type ReviewRunOrigin = "pr-head" | "base-branch-trusted" | "invalid";
+export type ReviewArtifactKind = "pass-state" | "non-pass-state";
+
 export interface ReviewStatePartition {
   readonly partition_id: string;
   readonly content_hash: string;
@@ -37,7 +47,7 @@ export interface ReviewStateStageSnapshot {
   readonly verdict: string;
   readonly provenance: string;
   readonly skip_reason?: string | undefined;
-  readonly findings_count: number;
+  readonly findings_count: number | null;
   readonly partitions: readonly ReviewStatePartition[];
 }
 
@@ -55,6 +65,8 @@ export interface ReviewStatePayload {
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
   readonly policy_digest: string;
+  readonly security_reviewed_separately?: boolean | undefined;
+  readonly coverage_complete?: boolean | undefined;
   readonly unseen_files?:
     | readonly {
         readonly filename: string;
@@ -78,6 +90,7 @@ export interface PriorWorkflowRunRecord {
   readonly path?: string | undefined;
   readonly event?: string | undefined;
   readonly head_branch?: string | null | undefined;
+  readonly display_title?: string | null | undefined;
   readonly status?: string | undefined;
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
@@ -88,12 +101,19 @@ export interface PriorWorkflowRunRecord {
 }
 
 export interface PriorCheckRunRecord {
+  readonly name?: string | undefined;
   readonly status?: string | undefined;
   readonly conclusion?: string | null | undefined;
   readonly head_sha?: string | undefined;
   readonly details_url?: string | null | undefined;
-  readonly html_url?: string | null | undefined;
   readonly app?: { readonly slug?: string | undefined } | null | undefined;
+}
+
+export interface PriorWorkflowJobRecord {
+  readonly id?: number | undefined;
+  readonly run_id?: number | undefined;
+  readonly run_attempt?: number | undefined;
+  readonly conclusion?: string | null | undefined;
 }
 
 export interface PriorArtifactRecord {
@@ -109,6 +129,7 @@ export interface VerifyPriorRunParams {
   readonly workflowsRepository?: string | undefined;
   readonly run: PriorWorkflowRunRecord;
   readonly checkRuns: readonly PriorCheckRunRecord[];
+  readonly attemptJobs: readonly PriorWorkflowJobRecord[];
   readonly artifacts: readonly PriorArtifactRecord[];
 }
 
@@ -117,6 +138,8 @@ export interface PriorRunVerificationResult {
   readonly reason: string;
   readonly artifactName: string;
   readonly artifactId: number | null;
+  readonly artifactKind: ReviewArtifactKind | null;
+  readonly reviewedHeadSha: string;
 }
 
 export interface ValidatePriorReviewStateParams {
@@ -176,7 +199,10 @@ export interface IncrementalCodePartitionPlan {
 
 export interface PlanIncrementalCodeReviewParams {
   readonly incremental: StageIncrementalConfig;
+  readonly dependabotTier?: string | undefined;
+  readonly securityReviewWillRun?: boolean | undefined;
   readonly priorState: ReviewStatePayload | null;
+  readonly priorHeadIsAncestor: boolean;
   readonly partitions: readonly CurrentCodePartitionInput[];
 }
 

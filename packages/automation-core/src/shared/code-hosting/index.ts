@@ -54,6 +54,7 @@ export {
   buildGithubApiHeaders,
   GITHUB_API_VERSION,
   GITHUB_JSON_ACCEPT,
+  GITHUB_MAX_PAGE_SIZE,
   type GithubApiHeadersOptions,
 } from "./github-http.ts";
 export {

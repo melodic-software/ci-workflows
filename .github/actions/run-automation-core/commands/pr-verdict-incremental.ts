@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import {
   type CarriedForwardStageInput,
+  CODEX_FALLBACK_PROVENANCE,
   type CoverageMode,
   formatCarriedForwardProvenance,
+  isReviewCoverageComplete,
   type MergeRiskTier,
   type PartitionVerdictEntry,
   REVIEW_STATE_SCHEMA_VERSION,
@@ -11,11 +14,13 @@ import {
   type ReviewFindingRecord,
   type ReviewStatePartition,
   type ReviewStatePayload,
+  validatePartitionReviewOutput,
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
 import type { PartitionArtifactSpec } from "./pr-verdict-artifacts.ts";
+import { toCoverageMode } from "./pr-verdict-normalize.ts";
 
 interface ReviewedPartitionSpec extends PartitionArtifactSpec {
   readonly requiredFilesReviewed?: readonly string[] | undefined;
@@ -79,7 +84,36 @@ export function mergeCachedCodePartitions(params: {
   return merged;
 }
 
+function resolveSnapshotPartitionVerdict(params: {
+  readonly stage: "code-review" | "security-review";
+  readonly headSha: string;
+  readonly expectedCoverageMode: CoverageMode;
+  readonly part: ReviewedPartitionSpec;
+  readonly entry: PartitionVerdictEntry | null;
+  readonly stageVerdict: string;
+  readonly stageProvenance: string;
+}): { readonly verdict: string; readonly findings: readonly ReviewFindingRecord[] } {
+  if (params.stageVerdict === "skip") {
+    return { verdict: "skip", findings: [] };
+  }
+  const validated = validatePartitionReviewOutput({
+    stage: params.stage,
+    partition: params.part,
+    entry: params.entry,
+    headSha: params.headSha,
+    expectedCoverageMode: params.expectedCoverageMode,
+  });
+  const isMissingEntry = !params.entry?.data || typeof params.entry.data !== "object";
+  if (!validated.ok && isMissingEntry && params.stageProvenance === CODEX_FALLBACK_PROVENANCE) {
+    return { verdict: params.stageVerdict, findings: [] };
+  }
+  return { verdict: validated.verdict, findings: validated.findings };
+}
+
 function buildStagePartitionSnapshots(params: {
+  readonly stage: "code-review" | "security-review";
+  readonly headSha: string;
+  readonly expectedCoverageMode: CoverageMode;
   readonly partitions: readonly ReviewedPartitionSpec[];
   readonly contentHashes: Readonly<Record<string, string>>;
   readonly verdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
@@ -89,23 +123,35 @@ function buildStagePartitionSnapshots(params: {
   readonly cachedProvenance?: string | undefined;
 }): readonly ReviewStatePartition[] {
   return params.partitions.map((part) => {
-    const entry = params.verdicts[part.partitionId];
-    const data = entry?.data;
-    const findings: readonly ReviewFindingRecord[] = Array.isArray(data?.findings)
-      ? data.findings
-      : [];
-    const verdict = params.carriedForward
-      ? params.stageVerdict
-      : String(data?.verdict ?? params.stageVerdict);
+    const contentHash =
+      params.contentHashes[part.partitionId] ?? params.contentHashes[part.id] ?? "0".repeat(64);
+    const files = [...(part.requiredFilesReviewed ?? [])];
+    if (params.carriedForward) {
+      return {
+        partition_id: part.partitionId,
+        content_hash: contentHash,
+        files,
+        verdict: params.stageVerdict,
+        provenance: params.stageProvenance,
+        findings: [],
+      };
+    }
+    const entry = params.verdicts[part.partitionId] ?? params.verdicts[part.id] ?? null;
+    const { verdict, findings } = resolveSnapshotPartitionVerdict({
+      stage: params.stage,
+      headSha: params.headSha,
+      expectedCoverageMode: params.expectedCoverageMode,
+      part,
+      entry,
+      stageVerdict: params.stageVerdict,
+      stageProvenance: params.stageProvenance,
+    });
     const cached = entry?.leg === "carried-forward" ? params.cachedProvenance : undefined;
-    const provenance = params.carriedForward
-      ? params.stageProvenance
-      : (cached ?? String(entry?.leg ?? params.stageProvenance));
+    const provenance = cached ?? String(entry?.leg ?? params.stageProvenance);
     return {
       partition_id: part.partitionId,
-      content_hash:
-        params.contentHashes[part.partitionId] ?? params.contentHashes[part.id] ?? "0".repeat(64),
-      files: [...(part.requiredFilesReviewed ?? [])],
+      content_hash: contentHash,
+      files,
       verdict,
       provenance,
       findings,
@@ -128,7 +174,7 @@ function resolveOriginSecuritySha(
   if (plan?.securityCarriedForward?.originSha) {
     return plan.securityCarriedForward.originSha;
   }
-  if (reduced.securityVerdict === "pass") {
+  if (reduced.securityVerdict === "pass" && reduced.securityFindingsCount === 0) {
     return headSha;
   }
   return plan?.originSecurityReviewedSha || headSha;
@@ -166,6 +212,31 @@ function resolveStateBindingInputs(
   return { headSha, policyDigest, baseSha, mergeBase };
 }
 
+function readSecurityReviewedSeparately(
+  payload: Readonly<Record<string, unknown>>,
+): boolean | undefined {
+  const summaryFile = readTrimmedString(payload.partitionSummaryFile);
+  if (summaryFile !== "") {
+    const manifestFile = path.join(path.dirname(summaryFile), "manifest.json");
+    if (existsSync(manifestFile)) {
+      try {
+        const parsed = asRecord(JSON.parse(readFileSync(manifestFile, "utf8")));
+        if (typeof parsed?.security_reviewed_separately === "boolean") {
+          return parsed.security_reviewed_separately;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  if (typeof payload.runSecurityReview !== "boolean") return undefined;
+  const rawCodex = asRecord(payload.codexFallback);
+  const securityClaudeDisabled = Boolean(
+    rawCodex?.securityClaudeDisabled ?? payload.securityClaudeDisabled,
+  );
+  return payload.runSecurityReview && !securityClaudeDisabled;
+}
+
 export function writeReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;
@@ -181,6 +252,8 @@ export function writeReviewStateIfRequested(params: {
   const binding = resolveStateBindingInputs(params.payload, params.plan);
   if (!binding) return;
   const contentHashes = collectPartitionContentHashes(params.partitionSummary, params.plan);
+  const expectedCoverageMode = toCoverageMode(params.partitionSummary.coverage_mode);
+  const securityReviewedSeparately = readSecurityReviewedSeparately(params.payload);
 
   const state: ReviewStatePayload = {
     schema_version: REVIEW_STATE_SCHEMA_VERSION,
@@ -200,12 +273,22 @@ export function writeReviewStateIfRequested(params: {
     ),
     merge_risk_tier: normalizeRiskTier(params.payload.mergeRiskTier),
     policy_digest: binding.policyDigest,
+    ...(securityReviewedSeparately === undefined
+      ? {}
+      : { security_reviewed_separately: securityReviewedSeparately }),
+    coverage_complete: isReviewCoverageComplete({
+      coverageMode: params.partitionSummary.coverage_mode,
+      unseenFiles: params.partitionSummary.unseen_files,
+    }),
     unseen_files: params.partitionSummary.unseen_files as ReviewStatePayload["unseen_files"],
     code_review: {
       verdict: params.reduced.codeVerdict,
       provenance: params.reduced.codeProvenance,
-      findings_count: params.reduced.codeFindingsCount ?? 0,
+      findings_count: params.reduced.codeFindingsCount,
       partitions: buildStagePartitionSnapshots({
+        stage: "code-review",
+        headSha: binding.headSha,
+        expectedCoverageMode,
         partitions: params.partitions,
         contentHashes,
         verdicts: params.codeVerdicts,
@@ -221,8 +304,11 @@ export function writeReviewStateIfRequested(params: {
       verdict: params.reduced.securityVerdict,
       provenance: params.reduced.securityProvenance,
       skip_reason: params.reduced.securitySkipReason,
-      findings_count: params.reduced.securityFindingsCount ?? 0,
+      findings_count: params.reduced.securityFindingsCount,
       partitions: buildStagePartitionSnapshots({
+        stage: "security-review",
+        headSha: binding.headSha,
+        expectedCoverageMode,
         partitions: params.partitions,
         contentHashes,
         verdicts: params.securityVerdicts,

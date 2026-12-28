@@ -1,4 +1,5 @@
 export const GITHUB_API_VERSION = "2022-11-28";
+export const GITHUB_MAX_PAGE_SIZE = 100;
 export const GITHUB_JSON_ACCEPT = "application/vnd.github+json";
 
 export interface GithubApiHeadersOptions {

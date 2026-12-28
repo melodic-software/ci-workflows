@@ -1,12 +1,19 @@
+import { CODEX_FALLBACK_PROVENANCE } from "#automation-core/capabilities/pull-request-review";
+
 import { isPlainObject } from "./merge-queue.mjs";
 
 export const SHARED_REVIEW =
   "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
 export const PASS_FILE_MEMBER = "review-state.json";
 const DOCS_ONLY_SKIP_REASON = "docs-only-low-risk";
-const CODEX = "codex-fallback";
-const STAGE_REVIEWERS = new Set(["", CODEX]);
-const PARTITION_REVIEWERS = new Set(["primary", "fallback", "subscription", "api-key", CODEX]);
+const STAGE_REVIEWERS = new Set(["", CODEX_FALLBACK_PROVENANCE]);
+const PARTITION_REVIEWERS = new Set([
+  "primary",
+  "fallback",
+  "subscription",
+  "api-key",
+  CODEX_FALLBACK_PROVENANCE,
+]);
 
 export const passFileName = (prNumber, run) =>
   `automation-review-state-${prNumber}-${run.id}-${run.run_attempt ?? 1}`;
@@ -26,7 +33,7 @@ function stageRefusal(name, stage, isDependabot) {
   }
   if (isDependabot && stage.findings_count !== 0) return `the ${name} has findings`;
   const mayReview = (reviewers, source) =>
-    reviewers.has(source) && !(isDependabot && source === CODEX);
+    reviewers.has(source) && !(isDependabot && source === CODEX_FALLBACK_PROVENANCE);
   const partitions = Array.isArray(stage.partitions) ? stage.partitions : [];
   const others = [
     ...[stage.provenance].filter((source) => !mayReview(STAGE_REVIEWERS, source)),
