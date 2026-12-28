@@ -1,28 +1,27 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
-  buildContextManifest,
-  formatUntrustedIssueArtifactDocument,
-  formatUntrustedPrefetchedDocument,
   isAdHocPrMode,
   MAX_ARTIFACT_BYTES,
-  prefetchFilenameForUrl,
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
+import { stageContextFiles } from "./prepare-context.mjs";
+import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
 
 const MAX_PR_PAGES = 20;
+const PR_PAGE_SIZE = 100;
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
 function splitRepo(repository) {
@@ -53,7 +52,7 @@ export async function countOpenCapabilityPrs({
   const base = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
   let count = 0;
   for (let page = 1; page <= MAX_PR_PAGES; page += 1) {
-    const response = await fetchImpl(`${base}?state=open&per_page=100&page=${page}`, {
+    const response = await fetchImpl(`${base}?state=open&per_page=${PR_PAGE_SIZE}&page=${page}`, {
       headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     });
     if (!response.ok) {
@@ -62,7 +61,7 @@ export async function countOpenCapabilityPrs({
     const pulls = await response.json();
     if (!Array.isArray(pulls) || pulls.length === 0) break;
     count += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
-    if (count >= limit || pulls.length < 100) break;
+    if (count >= limit || pulls.length < PR_PAGE_SIZE) break;
   }
   return count;
 }
@@ -193,134 +192,6 @@ export function downloadIssueArtifactText({
   }
 }
 
-function resolveOptionField(env, envKey, optKeys) {
-  if (env[envKey] !== undefined && env[envKey] !== "") return env[envKey];
-  const rawOpts = (env.OPTIONS_JSON ?? "").trim();
-  if (!rawOpts) return undefined;
-  try {
-    const parsed = JSON.parse(rawOpts);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-    for (const key of optKeys) {
-      if (parsed[key] !== undefined && parsed[key] !== null) return parsed[key];
-    }
-    return undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function envStr(env, key, fallback = "") {
-  return (env[key] ?? fallback).trim();
-}
-
-function parseStrictHoldOption(raw) {
-  if (typeof raw === "boolean") return raw;
-  if (raw === undefined || raw === null || raw === "" || raw === "false") {
-    return false;
-  }
-  if (raw === "true") {
-    return true;
-  }
-  throw new Error(
-    `Invalid hold option: expected true, false, or empty; got ${JSON.stringify(raw)}`,
-  );
-}
-
-function readPrepareParams(env) {
-  const defaultTemp = path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-context");
-  const rawHold = envStr(env, "HOLD_INPUT") || resolveOptionField(env, "HOLD", ["hold"]);
-  return {
-    repository: envStr(env, "GITHUB_REPOSITORY"),
-    apiUrl: envStr(env, "GITHUB_API_URL", "https://api.github.com"),
-    token: envStr(env, "GH_TOKEN"),
-    eventName: env.EVENT_NAME ?? env.GITHUB_EVENT_NAME ?? "",
-    capability: envStr(env, "CAPABILITY", "simplify-code"),
-    mode: envStr(env, "MODE", "readonly"),
-    hold: parseStrictHoldOption(rawHold),
-    baseBranch: envStr(env, "BASE_BRANCH", "main") || "main",
-    defaultBranch: envStr(env, "DEFAULT_BRANCH", "main") || "main",
-    headSha: envStr(env, "HEAD_SHA") || envStr(env, "GITHUB_SHA"),
-    runId: envStr(env, "GITHUB_RUN_ID") || envStr(env, "RUN_ID", "0"),
-    runAttempt: envStr(env, "GITHUB_RUN_ATTEMPT") || envStr(env, "RUN_ATTEMPT", "1"),
-    taskInstructions: env.TASK_INSTRUCTIONS,
-    issueArtifactRef: env.ISSUE_ARTIFACT_REF,
-    excludePaths: env.EXCLUDE_PATHS,
-    contextRepos: resolveOptionField(env, "CONTEXT_REPOS", [
-      "context-repos",
-      "contextRepos",
-      "context_repos",
-    ]),
-    contextRepoIds: resolveOptionField(env, "CONTEXT_REPO_IDS", [
-      "context-repo-ids",
-      "contextRepoIds",
-      "context_repo_ids",
-    ]),
-    prefetchUrls: resolveOptionField(env, "PREFETCH_URLS", [
-      "prefetch-urls",
-      "prefetchUrls",
-      "prefetch_urls",
-    ]),
-    allowedPrefetchHosts: envStr(env, "ALLOWED_PREFETCH_HOSTS"),
-    maxOpenPrs: resolveOptionField(env, "MAX_OPEN_PRS", ["max-open-prs", "maxOpenPrs"]),
-    callerVisibility: envStr(env, "CALLER_REPO_VISIBILITY"),
-    hasBroker: Boolean(envStr(env, "BROKER_URL") && envStr(env, "BROKER_AUDIENCE")),
-    contextDir: envStr(env, "CONTEXT_DIR", defaultTemp),
-    githubOutput: env.GITHUB_OUTPUT ?? "",
-  };
-}
-
-async function stageContextFiles({ decision, params, fetchIssueArtifact, fetchUrl }) {
-  if (!decision.shouldRun || !decision.context) return "";
-  mkdirSync(params.contextDir, { recursive: true });
-  writeFileSync(
-    path.join(params.contextDir, "context.json"),
-    `${JSON.stringify(decision.context, null, 2)}\n`,
-  );
-  if (decision.parsedArtifactRef) {
-    const rawArtifact = fetchIssueArtifact({
-      ref: decision.parsedArtifactRef,
-      token: params.token,
-      currentRepository: params.repository,
-    });
-    writeFileSync(
-      path.join(params.contextDir, "untrusted-issue-artifact.md"),
-      formatUntrustedIssueArtifactDocument(decision.parsedArtifactRef, rawArtifact),
-    );
-  }
-  const prefetchedRecords = [];
-  if (decision.context.prefetch_urls.length > 0) {
-    const fetchedDir = path.join(params.contextDir, "fetched");
-    mkdirSync(fetchedDir, { recursive: true });
-    for (let i = 0; i < decision.context.prefetch_urls.length; i += 1) {
-      const url = decision.context.prefetch_urls[i];
-      const rawText = await fetchUrl(url, {
-        allowedPrefetchHosts: params.allowedPrefetchHosts,
-        repository: params.repository,
-      });
-      const doc = formatUntrustedPrefetchedDocument(url, rawText);
-      const fileName = prefetchFilenameForUrl(url, i);
-      writeFileSync(path.join(fetchedDir, fileName), doc.content);
-      prefetchedRecords.push({
-        url,
-        path: `.automation-context/fetched/${fileName}`,
-        bytes: doc.bytes,
-        sha256: doc.sha256,
-      });
-    }
-  }
-  if (prefetchedRecords.length > 0 || decision.context.context_repos.length > 0) {
-    const manifest = buildContextManifest({
-      contextRepos: [],
-      prefetchedUrls: prefetchedRecords,
-    });
-    writeFileSync(
-      path.join(params.contextDir, "MANIFEST.json"),
-      `${JSON.stringify(manifest, null, 2)}\n`,
-    );
-  }
-  return `automation-ad-hoc-context-${decision.context.capability}-${decision.context.mode}-${params.runId}-${params.runAttempt}`;
-}
-
 function failFastMissingBroker({ preliminary, params, resolvedHeadSha }) {
   const ctx = preliminary.context;
   const skipReason = `broker-not-configured: mode "${ctx.mode}" requires broker-url and broker-audience to publish a pull request`;
@@ -374,6 +245,7 @@ export async function runPrepare({
   resolveBaseSha = resolveBranchHeadSha,
   fetchUrl = (url, options) => fetchAllowlistedDocUrl(url, fetch, options),
   resolveRepoIds = resolveContextRepoIds,
+  loadCapabilityInstructions,
 } = {}) {
   const params = readPrepareParams(env);
   const preliminary = prepareAdHocContext({ ...params, openPrCount: 0 });
@@ -443,17 +315,22 @@ export async function runPrepare({
           callerVisibility: params.callerVisibility,
         })
       : [];
-  const artifactName = await stageContextFiles({
+  const { artifactName, context: stagedContext } = await stageContextFiles({
     decision: effectiveDecision,
     params,
     fetchIssueArtifact,
     fetchUrl,
+    loadCapabilityInstructions,
   });
-  const canPublish = effectiveDecision.shouldRun && prMode && params.hasBroker;
+  const finalDecision =
+    stagedContext && stagedContext !== effectiveDecision.context
+      ? { ...effectiveDecision, context: stagedContext }
+      : effectiveDecision;
+  const canPublish = finalDecision.shouldRun && prMode && params.hasBroker;
   const outputs = {
-    "should-run": String(effectiveDecision.shouldRun),
+    "should-run": String(finalDecision.shouldRun),
     "can-publish": String(canPublish),
-    "skip-reason": effectiveDecision.skipReason,
+    "skip-reason": finalDecision.skipReason,
     capability: ctx.capability,
     mode: ctx.mode,
     hold: String(ctx.hold),
@@ -463,13 +340,13 @@ export async function runPrepare({
     "exclude-paths": JSON.stringify(ctx.exclude_paths),
     "context-repos": JSON.stringify(ctx.context_repos),
     "context-repo-ids": repoIds.join(","),
-    "context-dir": effectiveDecision.shouldRun ? params.contextDir : "",
+    "context-dir": finalDecision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
   };
   if (params.githubOutput) {
     writeGithubOutputs(outputs, params.githubOutput);
   }
-  return { decision: effectiveDecision, outputs };
+  return { decision: finalDecision, outputs };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

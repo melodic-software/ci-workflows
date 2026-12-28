@@ -194,6 +194,9 @@ jobs:
           - name: Validate automation capability prompts and manifests
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core run validate:prompts
+          - name: Verify upstream prompt snapshots
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm --prefix packages/automation-core run verify:upstream-prompts
           - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
             if: ${{ github.event_name != 'merge_group' && !contains(inputs.skipped, ',repin-actions-lock,') }}
             env:

@@ -5,6 +5,15 @@ export {
   parseIssueArtifactRef,
 } from "./ad-hoc-artifacts.ts";
 export {
+  AD_HOC_CAPABILITY_UPSTREAM_PROMPTS,
+  CAPABILITY_INSTRUCTIONS_CONTEXT_PATH,
+  CAPABILITY_INSTRUCTIONS_FILENAME,
+  getCapabilityUpstreamPromptFiles,
+  listRequiredUpstreamPromptFiles,
+  type RenderCapabilityInstructionsInput,
+  renderCapabilityInstructions,
+} from "./ad-hoc-capability-prompts.ts";
+export {
   AD_HOC_ALLOWED_EVENTS,
   AD_HOC_CAPABILITIES,
   AD_HOC_MODES,
@@ -75,3 +84,19 @@ export {
   PERF_HILL_CLIMB_MIN_SIGMA,
   type PerfBenchmarkMetrics,
 } from "./ad-hoc-result.ts";
+export {
+  isUpstreamPromptCommit,
+  MAX_UPSTREAM_PROMPT_BYTES,
+  parseUpstreamPromptLock,
+  UPSTREAM_PROMPT_CATALOG,
+  UPSTREAM_PROMPT_LOCK_FILENAME,
+  UPSTREAM_PROMPT_LOCK_SCHEMA_VERSION,
+  UPSTREAM_PROMPTS_REPOSITORY,
+  type UpstreamPromptCatalogEntry,
+  type UpstreamPromptLock,
+  type UpstreamPromptLockFileEntry,
+  type UpstreamPromptSnapshot,
+  type UpstreamPromptVerificationOptions,
+  type UpstreamPromptVerificationResult,
+  verifyUpstreamPromptSnapshots,
+} from "./ad-hoc-upstream-lock.ts";
