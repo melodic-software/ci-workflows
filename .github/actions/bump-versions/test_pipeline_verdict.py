@@ -65,6 +65,22 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
                 ),
                 "claude-review and claude-security-review",
             ),
+            "blocking critical finding in body": (
+                build_pipeline_verdict(
+                    sha,
+                    {
+                        "code_findings": 1,
+                        "extra_body": "- [critical] tools.yaml:12 blocking issue\n",
+                    },
+                ),
+                "claude-review and claude-security-review",
+            ),
+            "metadata written under another marker": (
+                build_pipeline_verdict(sha).replace(
+                    "automation-review-pull-request:v1", "legacy-pr-verdict:v1"
+                ),
+                "claude-review and claude-security-review",
+            ),
             "unknown code findings count": (
                 build_pipeline_verdict(sha, {"code_findings": "unknown"}),
                 "claude-review",

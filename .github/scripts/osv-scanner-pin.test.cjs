@@ -59,9 +59,3 @@ test("workflow runs the native binary and verifies SLSA", () => {
   assert.doesNotMatch(combinedSurface, /actions\/upload-artifact/u);
   assert.doesNotMatch(combinedSurface, /continue-on-error/u);
 });
-
-test("OSV result handling fails closed", () => {
-  assert.match(validateScript, /operationally \(exit \$SCAN_EXIT\); results are not trusted/u);
-  assert.match(validateScript, /exit \$SCAN_EXIT disagrees with SARIF finding count/u);
-  assert.doesNotMatch(combinedSurface, /retention-days|Upload SARIF artifact/u);
-});

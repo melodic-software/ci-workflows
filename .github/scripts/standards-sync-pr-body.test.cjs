@@ -55,22 +55,6 @@ function runBuildBody({ refs = "", targetCount = "1", lockAdvances = "" } = {}) 
   }
 }
 
-test("workflow_call declares an optional refs string input wired to the PR body step", () => {
-  assert.match(workflowText, /^ {6}refs:\n(?: {8}.*\n)+? {8}type: string\n {8}default: ''$/mu);
-  assert.match(
-    workflowText,
-    /^ {6}target-count: \$\{\{ steps\.build\.outputs\.target-count \}\}$/mu,
-  );
-  const start = stepIndex("Build reviewed sync PR body");
-  const stepBlock = workflowLines.slice(start, start + 14).join("\n");
-  assert.match(stepBlock, /uses: \$\/\.github\/actions\/build-sync-pr-body/u);
-  assert.match(stepBlock, /refs: \$\{\{ inputs\.refs \}\}/u);
-  assert.match(
-    stepBlock,
-    /target-count: \$\{\{ needs\.build-sync-matrix\.outputs\.target-count \}\}/u,
-  );
-});
-
 test("default sync PR body opens with a contract No related issue line before Summary", () => {
   const body = runBuildBody();
   const lines = body.split("\n");

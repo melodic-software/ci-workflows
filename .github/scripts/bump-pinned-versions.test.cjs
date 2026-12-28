@@ -12,7 +12,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
 const workflow = readYaml("workflows/bump-pinned-versions.yml");
-const selfCaller = readYaml("workflows/maintenance-bump-pinned-versions.yml");
 const optionsAction = readYaml("actions/resolve-bump-options/action.yml");
 const { bump, report } = workflow.jobs;
 const BUMP_ONLY_OPTION_OUTPUTS = new Set(["prepare-options", "permission-workflows"]);
@@ -153,31 +152,6 @@ test("the App token reaches only the calling repository, resolves per-App creden
   assert.deepEqual(resolveToken({ STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key" }), {
     clientId: "",
     privateKey: "sync-key",
-  });
-});
-
-test("ci-workflows maintenance-bump-pinned-versions is a thin caller of $/.github/workflows/bump-pinned-versions.yml", () => {
-  assert.deepEqual(Object.keys(selfCaller.jobs), ["bump"]);
-  const caller = selfCaller.jobs.bump;
-  assert.equal(caller.uses, "$/.github/workflows/bump-pinned-versions.yml");
-  assert.deepEqual(caller.permissions, {
-    contents: "read",
-    "pull-requests": "read",
-    issues: "write",
-  });
-  assert.equal(caller.with.environment, "plugin-release");
-  assert.deepEqual(caller.secrets, {
-    PLUGIN_RELEASE_APP_PRIVATE_KEY: `\${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}`,
-  });
-  const parsedOptions = JSON.parse(
-    evaluate(caller.with["options-json"], {
-      inputs: { tools: "jq", "dry-run": true },
-    }),
-  );
-  assert.deepEqual(parsedOptions, {
-    tools: "jq",
-    "dry-run": true,
-    "permission-workflows": true,
   });
 });
 

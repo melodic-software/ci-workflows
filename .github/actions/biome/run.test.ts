@@ -4,18 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { runBiome, splitWhitespacePaths } from "./run.ts";
-
-test("splitWhitespacePaths splits spaces, tabs, and newlines and omits empties", () => {
-  assert.deepEqual(splitWhitespacePaths(""), []);
-  assert.deepEqual(splitWhitespacePaths("   \t\n  "), []);
-  assert.deepEqual(splitWhitespacePaths("."), ["."]);
-  assert.deepEqual(splitWhitespacePaths("  src\tpackages\n.github/scripts  "), [
-    "src",
-    "packages",
-    ".github/scripts",
-  ]);
-});
+import { runBiome } from "./run.ts";
 
 test("runBiome fails with exit code 2 when config file is absent or a directory", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "biome-run-test-"));

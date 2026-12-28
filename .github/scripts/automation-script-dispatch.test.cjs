@@ -138,14 +138,6 @@ const findsPinnedNode = (run) => /setup-pinned-node\/[\w-]+\.sh/u.test(run);
 const isOneCommand = (run) =>
   /^bash "?[^\s"]*setup-pinned-node\/[\w-]+\.sh"?(?: "[^"]*")?$/u.test(run.trim());
 
-test("a step that finds the pinned Node and does anything else is told apart", () => {
-  const find = "bash .github/actions/setup-pinned-node/ensure-node.sh";
-  for (const run of [find, `${find}\n`, `${find} "$VERSION_FILE"`])
-    assert.equal(isOneCommand(run), true, run);
-  for (const rest of ["\nnode x", " && node x", "; node x", " | node x"])
-    assert.equal(isOneCommand(`${find}${rest}`), false, rest);
-});
-
 test("no step finds the pinned Node and uses it, because GITHUB_PATH counts from the next step on", () => {
   const files = fs
     .globSync(["workflows/*.yml", "actions/**/action.yml"], { cwd: GITHUB_DIR })

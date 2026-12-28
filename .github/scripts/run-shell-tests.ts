@@ -7,6 +7,8 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 
+import gitFixtures from "./git-fixtures.cjs";
+
 const DEFAULT_MAX_SHELL_TEST_CONCURRENCY = 4;
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/u;
 const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
@@ -53,6 +55,7 @@ function runShellTest(rootDir: string, file: string): Promise<ShellTestResult> {
       });
     const child = spawn("bash", [file], {
       cwd: rootDir,
+      env: { ...process.env, ...gitFixtures.NO_GIT_CONFIG },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
