@@ -137,19 +137,16 @@ function reportFailures(results: readonly PolicyResult[], level: string): void {
   );
 }
 
-function firstInstallProblem(
+async function firstInstallProblem(
   standardsRoot: string,
   policies: readonly string[],
-): string | undefined {
-  for (const policy of policies) {
-    const { problem } = installStandardsComponent({
-      standardsRoot,
-      component: policy,
-      entry: `${policy}.mjs`,
-    });
-    if (problem !== undefined) return problem;
-  }
-  return undefined;
+): Promise<string | undefined> {
+  const installs = await Promise.all(
+    policies.map((policy) =>
+      installStandardsComponent({ standardsRoot, component: policy, entry: `${policy}.mjs` }),
+    ),
+  );
+  return installs.find(({ problem }) => problem !== undefined)?.problem;
 }
 
 async function main(): Promise<void> {
@@ -161,7 +158,7 @@ async function main(): Promise<void> {
     mode === "enforcing" || alwaysEnforced.includes(policy);
   const standardsRoot = process.env.STANDARDS_ROOT ?? "";
   const analyzed = ANALYZED_POLICIES.filter((name) => selected.includes(name));
-  const installProblem = firstInstallProblem(standardsRoot, analyzed);
+  const installProblem = await firstInstallProblem(standardsRoot, analyzed);
   const results: PolicyResult[] =
     installProblem === undefined
       ? await Promise.all(analyzed.map((policy) => analyze(standardsRoot, policy)))

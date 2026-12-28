@@ -45,6 +45,9 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "hadolint",
   "yamllint",
   "tombi",
+  "gdscript",
+  "sqruff",
+  "jq",
   "psscriptanalyzer",
 ]);
 
@@ -56,6 +59,9 @@ export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
   "hadolint",
   "yamllint",
   "tombi",
+  "gdscript",
+  "sqruff",
+  "jq",
 ] as const;
 
 export const CHECKS_WITH_EXCLUSIONS = [

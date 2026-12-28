@@ -259,6 +259,32 @@ test("fetchState emits merge-route output when core is provided", async () => {
   assert.equal(outputs["merge-route"], "dependabot");
 });
 
+for (const step of ["readBasePolicy", "resolvePolicyInputs"]) {
+  test(`reconcileDependabot refuses a ${step} failure without a reason`, async (t) => {
+    const pr = makePr();
+    const commits = [makeDependabotCommit({ dep: "eslint", from: "9.1.0", to: "9.2.0" })];
+    const github = makeGithub({ pr, commits });
+    const { core, outputs } = createFakeCore();
+    t.mock.method(gate, "readBasePolicy", async () =>
+      step === "readBasePolicy" ? { failure: "" } : { text: V3_POLICY },
+    );
+    if (step === "resolvePolicyInputs") {
+      t.mock.method(gate, step, () => ({ failure: "" }));
+    }
+
+    await dependabot.reconcileDependabot({
+      github,
+      context: CONTEXT,
+      core,
+      env: { PR_NUMBER: "101", HEAD_SHA, PIPELINE_OUTCOME: "dependabot", MERGE_ENABLED: "true" },
+    });
+
+    assert.equal(outputs["auto-merge-status"], "skipped");
+    assert.equal(outputs["auto-merge-reason"], gate.failureReason(""));
+    assert.deepEqual(github.graphqlCalls, []);
+  });
+}
+
 test("reconcileDependabot arms auto-tier minor bump without requiring DEPENDABOT_REVIEW_ENABLED", async () => {
   const pr = makePr({ dep: "eslint", from: "9.1.0", to: "9.2.0" });
   const commits = [makeDependabotCommit({ dep: "eslint", from: "9.1.0", to: "9.2.0" })];
@@ -498,6 +524,14 @@ test("reconcileDependabot fails closed and dequeues/disarms on hold labels, unre
       expectedStatus: "skipped",
       expectedReason: /PR head moved/u,
       expectNoMutations: true,
+    },
+    {
+      name: "pipeline outcome hold of a green review run",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
+      env: { PIPELINE_OUTCOME: "hold", VERIFY_HOLD: "false" },
+      expectedStatus: "disarmed",
+      expectedReason: /pipeline-hold/u,
     },
     {
       name: "pipeline outcome fail",

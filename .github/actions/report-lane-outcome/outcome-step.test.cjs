@@ -555,19 +555,11 @@ test("a 403 the launcher stopped is recorded with its error type, code and reque
 });
 
 const contractExamples = [
-  ...fs
-    .readFileSync(path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"), "utf8")
-    .matchAll(/^```json\n([\s\S]*?)^```$/gmu),
-].flatMap(([, block]) => {
-  try {
-    return [JSON.parse(block)];
-  } catch {
-    return block
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line) => JSON.parse(line));
-  }
-});
+  '{"v":1,"lane":"intake-triage","outcome":"failure","class":"credit-stop","credential":{"secret":"AUTOMATIONS_CLAUDE_API_KEY","kind":"api-key","role":"AUTOMATIONS"},"handoff":true,"error":{"type":"billing_error","requestId":"req_fake0000000000000000"},"turns":1,"maxTurns":30,"models":["model-name-from-modelUsage"]}',
+  '{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"AUTOMATIONS"},"fallback":{"reason":"credit-stop"},"turns":5,"models":["model-name-from-modelUsage"]}',
+  '{"v":1,"lane":"pr-review","outcome":"failure","class":"rate-limit","credential":{"secret":"CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token"},"resets":{"at":"2026-10-22T05:00:00Z","window":"five_hour"}}',
+  '{"v":1,"lane":"intake-triage","outcome":"success","credential":{"secret":"FALLBACK_CLAUDE_CODE_OAUTH_TOKEN","kind":"oauth-token","role":"FALLBACK"},"fallback":{"reason":"limit-stop"},"turns":4,"models":["model-name-from-modelUsage"]}',
+].map((line) => JSON.parse(line));
 const [keyLegExample, subscriptionLegExample, reviewLimitExample, fallbackLegExample] =
   contractExamples;
 

@@ -1,15 +1,24 @@
+// @ts-check
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 
-import { MERGE_HOLD_LABELS } from "#automation-core/types";
+import { MERGE_HOLD_LABELS } from "#automation-core/work-tracking";
 
 import { clean, resolveReconcileEnv } from "./reconcile.mjs";
+
+/** @import { Core, MutationResponse, MutationVariables, Payload, PullState, Step } from "./types.ts" */
+/** @import { PullReader, PullRequest } from "../automerge-dependabot/types.ts" */
+/** @import { TriggerPull } from "../check-trusted-trigger/types.ts" */
+/** @typedef {{ pr: PullRequest & TriggerPull, gqlPr: PullState | null }} Pull */
+/** @typedef {Step & PullReader & { readStandards?: typeof gate.readStandardsPolicy }} Reconcile */
+/** @typedef {Step & Pull} OutcomeInput */
 
 const require = createRequire(import.meta.url);
 const gate = require("../automerge-dependabot/gate.cjs");
 
 const HUMAN_HOLD_LABELS = new Set(MERGE_HOLD_LABELS.map((label) => label.toLowerCase()));
+/** @type {ReadonlySet<string | undefined>} */
 const ALLOWED_DEPENDABOT_OUTCOMES = new Set(["pass", "clean", "dependabot"]);
 
 const ENABLE_AUTO_MERGE_MUTATION = `
@@ -52,15 +61,19 @@ const DISABLE_AUTO_MERGE_MUTATION = `
   }
 `;
 
+/** @param {string | undefined} payloadFile */
 function readGraphqlPr(payloadFile) {
   if (!payloadFile || !fs.existsSync(payloadFile)) return null;
   try {
-    return JSON.parse(fs.readFileSync(payloadFile, "utf8"))?.pullRequest ?? null;
+    /** @type {Payload | null} */
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    return payload?.pullRequest ?? null;
   } catch {
     return null;
   }
 }
 
+/** @param {TriggerPull} pr @param {PullState | null} gqlPr */
 function hasHumanHoldLabel(pr, gqlPr) {
   if (gqlPr?.labels?.pageInfo?.hasNextPage) return true;
   const names = [
@@ -76,6 +89,7 @@ function hasHumanHoldLabel(pr, gqlPr) {
   );
 }
 
+/** @param {PullState | null} gqlPr */
 function hasUnresolvedReviewThreads(gqlPr) {
   const threads = gqlPr?.reviewThreads;
   if (!threads) return false;
@@ -83,6 +97,7 @@ function hasUnresolvedReviewThreads(gqlPr) {
   return (threads.nodes ?? []).some((node) => !node?.isResolved);
 }
 
+/** @param {TriggerPull} pr @param {PullState | null} gqlPr @param {NodeJS.ProcessEnv} env */
 function isCrossRepositoryPr(pr, gqlPr, env) {
   if (env.IS_FORK === "true" || gqlPr?.isCrossRepository) return true;
   const headRepo = pr?.head?.repo?.full_name;
@@ -90,6 +105,7 @@ function isCrossRepositoryPr(pr, gqlPr, env) {
   return Boolean(headRepo && baseRepo && headRepo !== baseRepo);
 }
 
+/** @param {Pull & { env: NodeJS.ProcessEnv }} params */
 function checkDependabotGuards({ env, pr, gqlPr }) {
   if (pr?.state !== "open") return { skipOnly: true, reason: "pr-not-open" };
   if (env.MERGE_ENABLED !== "true") return { skipOnly: true, reason: "merge-disabled" };
@@ -115,6 +131,7 @@ function checkDependabotGuards({ env, pr, gqlPr }) {
   return null;
 }
 
+/** @param {Required<Omit<Reconcile, "core">> & Pick<Pull, "pr">} params */
 async function evaluateDependabotPolicy({ github, context, pr, env, readStandards }) {
   const commits = await gate.listPrCommits({
     github,
@@ -137,13 +154,13 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
     env: policyEnv,
     readStandards,
   });
-  if (policy.failure) return policy.failure;
+  if ("failure" in policy) return gate.failureReason(policy.failure);
   const resolved = gate.resolvePolicyInputs(
     gate.callerInputs(policyEnv),
     policy.text,
     `${context.repo.owner}/${context.repo.repo}`,
   );
-  if (resolved.failure) return resolved.failure;
+  if ("failure" in resolved) return gate.failureReason(resolved.failure);
   const reviewEnabled = env.DEPENDABOT_REVIEW_ENABLED === "true";
   return gate.gateFailure({
     pr,
@@ -159,12 +176,14 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
   });
 }
 
+/** @param {Omit<OutcomeInput, "gqlPr">} params */
 async function disarmIfArmed({ github, core, pr }) {
   if (!pr.auto_merge) return false;
   try {
     await github.graphql(DISABLE_AUTO_MERGE_MUTATION, { pullRequestId: pr.node_id });
     return true;
-  } catch (error) {
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
     if (/Resource not accessible by integration/iu.test(error.message)) {
       core.info(`Auto-merge disarm skipped on #${pr.number}: ${clean(error.message)}`);
       return false;
@@ -173,6 +192,7 @@ async function disarmIfArmed({ github, core, pr }) {
   }
 }
 
+/** @param {OutcomeInput & { reason: string }} params */
 async function applyBlockedOutcome({ github, core, pr, gqlPr, reason }) {
   const detail = clean(reason);
   if (gqlPr?.isInMergeQueue) {
@@ -184,7 +204,9 @@ async function applyBlockedOutcome({ github, core, pr, gqlPr, reason }) {
   return { status: disarmed ? "disarmed" : "skipped", reason: detail, detail };
 }
 
+/** @param {Step["github"]} github @param {MutationVariables} vars */
 async function enqueuePr(github, vars) {
+  /** @type {MutationResponse} */
   const res = await github.graphql(ENQUEUE_MUTATION, vars);
   return {
     status: "enqueued",
@@ -193,14 +215,17 @@ async function enqueuePr(github, vars) {
   };
 }
 
+/** @param {Omit<OutcomeInput, "gqlPr"> & { hasMergeQueue: boolean }} params */
 async function armOrFallbackMerge({ github, core, pr, hasMergeQueue }) {
   const vars = { pullRequestId: pr.node_id, expectedHeadOid: pr.head.sha };
   try {
+    /** @type {MutationResponse} */
     const res = await github.graphql(ENABLE_AUTO_MERGE_MUTATION, vars);
     const enabledAt =
       res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || "pending";
     return { status: "armed", reason: "", detail: enabledAt };
-  } catch (error) {
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
     if (/is in clean status/iu.test(error.message)) {
       if (hasMergeQueue) return enqueuePr(github, vars);
       await github.graphql(MERGE_MUTATION, vars);
@@ -215,6 +240,7 @@ async function armOrFallbackMerge({ github, core, pr, hasMergeQueue }) {
   }
 }
 
+/** @param {OutcomeInput} params */
 async function applyEligibleOutcome({ github, core, pr, gqlPr }) {
   if (gqlPr?.isInMergeQueue) {
     return { status: "already-queued", reason: "", detail: "already in merge queue" };
@@ -232,6 +258,12 @@ async function applyEligibleOutcome({ github, core, pr, gqlPr }) {
   return armOrFallbackMerge({ github, core, pr, hasMergeQueue });
 }
 
+/**
+ * @param {Core} core
+ * @param {number} prNumber
+ * @param {string | undefined} headSha
+ * @param {{ status: string, detail: string }} outcome
+ */
 async function writeSummary(core, prNumber, headSha, outcome) {
   const rows = [
     ["Mode", "`dependabot`"],
@@ -251,6 +283,7 @@ async function writeSummary(core, prNumber, headSha, outcome) {
     .write();
 }
 
+/** @param {Reconcile} params */
 export async function reconcileDependabot({
   github,
   context,

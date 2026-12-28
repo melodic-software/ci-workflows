@@ -15,11 +15,15 @@ import {
   parsePromptSections,
   stripBiDiControlChars,
 } from "#shared/presentation/index.ts";
+import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
 
 export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFECTS);
 export { KEBAB_CASE_PATTERN };
 export const OUTPUT_SCHEMA_PATTERN =
   /^(?:packages\/automation-core\/src\/capabilities\/[a-z0-9-]+|schemas\/v1)\/[a-z0-9][a-z0-9._/-]*\.json$/u;
+const JSON_OUTPUT_DIRECTIVE_PATTERN =
+  /\b(?:emit|return)\s+(?:(?:only|exactly|a|single|one|valid)\s+)*json\b[^.!?;#]*?(?:\.schema\.json|\bschema)\b/giu;
+const MAX_JSON_OUTPUT_DIRECTIVES = 1;
 export const SOFT_BUDGET_BYTES = 3072;
 export const MAX_HARD_BYTES = 16384;
 export const MIN_BUDGET_BYTES = 256;
@@ -181,7 +185,8 @@ function validatePromptFile(
   warnings: string[],
 ): void {
   const { mdPath, entryName, budgetBytes, sections } = input;
-  const size = statSync(mdPath).size;
+  const mdText = renderPublisherPaths(readFileSync(mdPath, "utf8"));
+  const size = Buffer.byteLength(mdText);
   if (size === 0) {
     errors.push(`${entryName}: prompt file is empty`);
   }
@@ -190,9 +195,14 @@ function validatePromptFile(
   } else if (size > budgetBytes) {
     warnings.push(`${entryName}: ${size} bytes exceeds soft budget of ${budgetBytes} bytes`);
   }
-  const mdText = readFileSync(mdPath, "utf8");
   if (stripBiDiControlChars(mdText) !== mdText) {
     errors.push(`${entryName}: contains forbidden BiDi/invisible Unicode`);
+  }
+  const directives = mdText.match(JSON_OUTPUT_DIRECTIVE_PATTERN);
+  if (directives && directives.length > MAX_JSON_OUTPUT_DIRECTIVES) {
+    errors.push(
+      `${entryName}: keep only one JSON output schema directive, in ## Output when present`,
+    );
   }
   try {
     composePrompt(mdText, parsePromptSections(sections), null, entryName);

@@ -13,4 +13,4 @@ Private repositories lack CodeQL because GitHub charges for code security there 
 - The [Semgrep Rules License](https://semgrep.dev/legal/rules-license/) allows internal business use only and forbids vendoring rules or offering external scans, so runs download rules dynamically.
 - `semgrep-rules` publishes no releases, so its pinned commit and archive checksum update manually.
 - Findings are report-only and appear in job summaries rather than failing checks.
-- [Post-merge triage](../../.github/actions/triage-security-alerts/README.md) also consumes a code-free SARIF report from private default-branch runs.
+- [Post-merge triage](../../.github/workflows/on-security-triage.yml) also consumes a code-free SARIF report from private default-branch runs.

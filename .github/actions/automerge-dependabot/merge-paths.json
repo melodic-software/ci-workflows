@@ -15,7 +15,11 @@
       ".github/version-bump/policy.yaml",
       ".github/workflows/on-pull-request-review.yml",
       ".github/workflows/pr-check-contract.yml",
-      ".github/workflows/pr-require-checks.yml"
+      ".github/workflows/pr-require-checks.yml",
+      "shared-files.json",
+      "**/shared-files.json",
+      "shared-files.mjs",
+      "**/shared-files.mjs"
     ]
   },
   "automationSettings": {
@@ -71,6 +75,7 @@
         ".github/actions/setup-api-budget/**",
         ".github/actions/validate-pr-review-inputs/**",
         ".github/scripts/automation-pr-*",
+        ".github/scripts/collect-owner-release.mjs",
         ".github/scripts/merge-action-options.mts",
         ".github/scripts/partitioned-leg-ops.mjs",
         ".github/scripts/review-base-trust.mjs",
@@ -98,14 +103,19 @@
     "melodic-software/standards": {
       "owner": ["components/trusted-actors/trusted-actors.json"],
       "session": [
+        ".github/workflows/maintenance-sync-standards.yml",
         ".github/workflows/pr-automerge-dependabot-fleet.yml",
         "components/dependabot-automerge/**",
         "components/dependabot-policy/**",
+        "components/model-routing/**",
         "components/pr-review/**",
+        "components/pr-unblock/**",
+        "components/red-main-recovery/**",
+        "components/runner-policy/**",
+        "components/shared-files/**",
         "components/trusted-actors/**",
         "components/vendor-module-purity/**",
-        "distribution/render-workflow-callers.mjs",
-        "distribution/select-dependabot-fleet.sh"
+        "distribution/**"
       ]
     }
   }

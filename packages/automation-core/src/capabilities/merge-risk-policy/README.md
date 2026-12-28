@@ -15,6 +15,14 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 - `policy-matrix.ts`: Combines dimensions into `allow`, `allow-with-digest`, or `hold-critical`.
 - `digest-renderer.ts`: Builds structured JSON/Markdown async awareness digests.
 
+## When an owner can answer `escalate`
+
+A verified `/release-hold <sha>` answers the [whole stored review](https://github.com/melodic-software/ci-workflows/blob/main/docs/review/ai-review-commit-status.md#releasing-a-review-escalation)
+of that commit and diff, including findings shortened in the comment. A changed policy
+digest does not invalidate that answer. Without matching proof the workflow reviews
+again and clears only the rule hold. A release never clears `fail`, `changes-requested`
+or an unfinished security review.
+
 ## What a workflow change releases
 
 The review stages the parsed workflow of the merge base and of the head. With both, the rule releases:

@@ -2,7 +2,7 @@
 
 ## Objective
 
-Verify that a pull request at `head_sha` satisfies its linked work item acceptance criteria and contracts using run-proven command evidence.
+Verify the pull request against its work item's acceptance criteria and contracts using command evidence.
 
 ## Inputs
 
@@ -18,8 +18,7 @@ Verify that a pull request at `head_sha` satisfies its linked work item acceptan
 4. Never emit `verdict: "pass"` unless `criteria_checked` is non-empty and every entry has `status: "pass"`, with no checks loosened without justification.
 5. Stay strictly read-only with respect to git state: do not commit, push, or modify tracked files.
 6. If the task or environment is broken (missing/unreadable context, tool failure without error, blocked command), report it mid-run via `report_harness_problem` (if available) and list each in `harness_problems`; omit otherwise.
-7. Return valid JSON matching the supplied output schema.
 
 ## Output
 
-Emit one JSON object matching the supplied output schema, with no text outside it.
+Return one JSON object matching the supplied output schema, with no surrounding prose.

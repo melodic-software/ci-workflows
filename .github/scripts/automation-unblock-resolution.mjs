@@ -97,7 +97,7 @@ export function computeUnblockResolution({
   staleBaseVerdict = "",
   deterministicFixVerdict = "",
 } = {}) {
-  const mintSkipped = normalizeResolutionField(mintSkipStatus) === "skipped-kill-switch";
+  const mintSkipped = normalizeResolutionField(mintSkipStatus) !== "";
   const staleBaseFailed = normalizeResolutionField(staleBaseOutcome) === "failure";
   const deterministicOnly = normalizeResolutionField(unblockDeterministicOnly) === "true";
   const deterministicVerdict = normalizeResolutionField(deterministicFixVerdict);

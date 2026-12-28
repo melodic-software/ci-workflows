@@ -16,6 +16,8 @@ import {
 } from "#automation-core/presentation";
 import { redactSensitiveTokens } from "#automation-core/runtime";
 
+import { asksOwner } from "../../_review-verdict/pass-file.mjs";
+
 const MAX_REASONS = 20;
 const INCOMPLETE_PROVENANCES = new Set<unknown>([
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
@@ -25,7 +27,9 @@ const LOCAL_REVIEW_LINE =
   "- Next step: this does not block the merge. An agent reviews the diff locally before it merges this pull request.";
 
 const HOLD_RELEASE_LINE =
-  "- To release: fix what the hold names and push. A newer commit that passes removes the hold label.";
+  "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
+const NOT_RELEASABLE_LINE =
+  "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -54,6 +58,7 @@ interface UnseenFile {
 
 export interface NormalizedCommentContext {
   readonly unseenFileLines: readonly string[];
+  readonly coverageBlocked: boolean;
   readonly highRiskFiles: readonly string[];
   readonly overlaps: readonly OverlapItem[];
   readonly partitionCount: string;
@@ -171,15 +176,26 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
 }
 
 export function buildHoldReleaseLines(
-  { pipelineOutcome, mergeRiskHold }: ReducedPipelineVerdicts,
+  reduced: ReducedPipelineVerdicts,
   headSha: string,
+  fullReview?: string,
+  coverageBlocked = false,
 ): readonly string[] {
+  const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
   if (pipelineOutcome !== "hold") return [];
-  if (!mergeRiskHold || headSha === "") return [HOLD_RELEASE_LINE];
+  if (coverageBlocked) {
+    return [
+      "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
+    ];
+  }
+  if (reduced.releaseBlocked || !mergeRiskHold || !headSha || securityVerdict === "hold") {
+    return [HOLD_RELEASE_LINE];
+  }
+  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) return [NOT_RELEASABLE_LINE];
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
   return [
-    HOLD_RELEASE_LINE,
-    `- To merge this commit as it is: the owner comments \`${command}\`, then removes the hold label. Removing only the label starts a review that adds it again.`,
+    ...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]),
+    `- To release this commit, the owner comments \`${command}\`, then removes \`needs-human\`.`,
   ];
 }
 

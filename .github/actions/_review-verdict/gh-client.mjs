@@ -1,3 +1,4 @@
+// @ts-check
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -6,6 +7,8 @@ import process from "node:process";
 
 import { queryPullRequestState } from "./merge-group-exit.mjs";
 import { ghGraphql, ghRest } from "./merge-queue.mjs";
+
+/** @import { Exec, ReadFile, Gh } from "./types.ts" */
 
 const MERGE_QUEUE_QUERY = `query($o: String!, $r: String!, $b: String!) {
   repository(owner: $o, name: $r) {
@@ -25,12 +28,14 @@ const MERGE_QUEUE_QUERY = `query($o: String!, $r: String!, $b: String!) {
 
 const UNZIP_NO_MATCH = 11;
 
+/** @param {Exec} exec @param {string} repo @param {number} artifactId */
 const downloadArtifact = (exec, repo, artifactId) =>
   execFileSync("gh", ["api", `repos/${repo}/actions/artifacts/${artifactId}/zip`], {
     ...exec,
     maxBuffer: 32 * 1024 * 1024,
   });
 
+/** @param {Exec} exec @param {() => Buffer} readZip @param {string} memberName */
 function readZipMember(exec, readZip, memberName) {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "verdict-art-"));
   try {
@@ -42,15 +47,25 @@ function readZipMember(exec, readZip, memberName) {
       maxBuffer: 16 * 1024 * 1024,
     });
   } catch (error) {
-    if (error.status === UNZIP_NO_MATCH) return "";
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      error.status === UNZIP_NO_MATCH
+    ) {
+      return "";
+    }
     throw error;
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
+/** @param {Exec} exec @returns {ReadFile} */
 function createArtifactReader(exec) {
+  /** @type {{ repo: string, artifactId: number, zip: Buffer } | null} */
   let last = null;
+  /** @param {string} repo @param {number} artifactId */
   const readZip = (repo, artifactId) => {
     if (last?.repo !== repo || last.artifactId !== artifactId) {
       last = { repo, artifactId, zip: downloadArtifact(exec, repo, artifactId) };
@@ -61,7 +76,7 @@ function createArtifactReader(exec) {
     readZipMember(exec, () => readZip(repo, artifactId), memberName);
 }
 
-/** `exec` holds extra options for each read, such as another token or a quiet stderr. */
+/** @param {Exec} [exec] @returns {Gh} */
 export function createGhClient(exec = {}) {
   const fetchArtifactFile = createArtifactReader(exec);
   return {

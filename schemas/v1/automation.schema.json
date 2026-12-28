@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Automation Configuration v1",
-  "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), supporting ^x- consumer extensions.",
+  "description": "Repository automation configuration contract (discovered in order: explicit `config-path` input, `automation.json`, `.github/automation.json`), supporting `^x-` extensions.",
   "type": "object",
   "additionalProperties": false,
   "patternProperties": {
@@ -136,6 +136,9 @@
                 "hadolint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "yamllint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "gdscript": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "sqruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "jq": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "psscriptanalyzer": { "$ref": "#/$defs/blockingToolConfig" }
               }
             }
@@ -152,7 +155,10 @@
         },
         "mutation": { "$ref": "./mutation-testing.schema.json" },
         "mutationTesting": { "$ref": "./mutation-testing.schema.json" },
-        "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
+        "ratchets": {
+          "$ref": "./ratchet-overrides.schema.json",
+          "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
+        },
         "customChecks": {
           "type": "array",
           "items": {
@@ -256,6 +262,7 @@
     },
     "capabilities": {
       "type": "object",
+      "description": "Per-capability policy keyed by workflow file stem. `capabilities.recover-red-main.enabled: false` on the default branch cleanly skips `recover-red-main.yml`.",
       "properties": {
         "ad-hoc-agent": { "$ref": "./ad-hoc-capability.schema.json" }
       },
@@ -389,7 +396,8 @@
     },
     "capabilityTier": {
       "type": "string",
-      "enum": ["frontier", "strong", "balanced", "fast"]
+      "enum": ["frontier", "strong", "balanced", "fast"],
+      "description": "Model level (`levels.json` maps levels to models). A level below the stage's default has no effect; no stage defaults to `fast`."
     },
     "effort": {
       "type": "string",
@@ -493,7 +501,7 @@
       "items": { "type": "string", "pattern": "\\S" }
     },
     "skipPaths": {
-      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do. The central merge job merges the pull request although nobody read these files. A renamed file must match with both names. A Dependabot pull request is always shown in full. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, read from the base branch, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, files moved in from a path that does not match, and every file of a Dependabot pull request. The central merge job merges the pull request although nobody read these files, so name only paths that hold data. A link, an executable file, a submodule, and a file moved or copied out still hold it. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
@@ -601,7 +609,11 @@
           "minItems": 1,
           "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "pattern": "\\S" },
+        "model": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Explicit model ID replacing the stage's model level."
+        },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
@@ -640,7 +652,11 @@
           "minItems": 1,
           "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "pattern": "\\S" },
+        "model": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Explicit model ID replacing the stage's model level."
+        },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
@@ -683,7 +699,11 @@
           "minItems": 1,
           "items": { "type": "string", "pattern": "\\S" }
         },
-        "model": { "type": "string", "pattern": "\\S" },
+        "model": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Explicit model ID replacing the stage's model level."
+        },
         "effort": { "$ref": "#/$defs/effort" },
         "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
@@ -742,7 +762,7 @@
         "includePlugins": { "type": "boolean" },
         "exclude": {
           "type": "array",
-          "description": "Files the tool does not read, such as templates it cannot parse, or files where one rule does not apply. An entry applies once it is on the base branch.",
+          "description": "Files the tool does not read, such as templates it cannot parse, or files where one `rule` does not apply. An entry applies once it is on the base branch. An entry with `rule` also lets new violations in its files pass; to hold only today's findings, use `auto` mode or `maxFindings` instead (`psscriptanalyzer` has neither, and compares its custom rules with the base branch).",
           "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
         }
       }
@@ -753,6 +773,7 @@
       "description": "Why the check or the rule is off: `<category>: <why>: <link to the evidence>`. The loader also refuses a `<why>` that is left in angle brackets. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
     },
     "checkSwitch": {
+      "description": "Boolean or `{enabled: false, reason}` explaining why the check is off. Plain `false` works with a warning; checks with no matching files pass without configuration.",
       "oneOf": [
         { "type": "boolean" },
         {
@@ -815,16 +836,17 @@
     },
     "runChecksConfig": {
       "type": "object",
+      "description": "Check overrides for `run-checks` (precedence: caller `options-json`, `automation.json`, `components/check-defaults` in `melodic-software/standards`). In a pull request the stricter of this file and its base branch version applies. No setting here turns off workflow audit (`zizmor`); only `options-json` in the caller can.",
       "additionalProperties": false,
       "properties": {
         "typos": { "$ref": "#/$defs/checkSwitch" },
         "typosExclude": {
           "type": "string",
-          "description": "Space-separated globs, in gitignore syntax, that `typos` skips."
+          "description": "Space-separated gitignore globs that `typos` skips; a later `!glob` puts files back. Use only for files that must keep exact content, such as vendored sources."
         },
         "typosPaths": {
           "type": "string",
-          "description": "Space-separated files or folders that `typos` reads. The default is `.`."
+          "description": "Space-separated files or folders that `typos` reads (default `.`). Missing paths skip with a notice; fails when none exist."
         },
         "gitleaks": { "$ref": "#/$defs/checkSwitch" },
         "editorconfig": { "$ref": "#/$defs/checkSwitch" },
@@ -846,8 +868,12 @@
         "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
         "commentHygieneExclude": { "type": "string" },
         "commentLint": { "$ref": "#/$defs/checkSwitch" },
-        "commentLintScope": { "enum": ["diff", "repo"] },
+        "commentLintScope": {
+          "enum": ["diff", "repo"],
+          "description": "Whether the comment lint judges a change (`diff`) or the whole repository (`repo`), which `schedule` and `workflow_dispatch` runs always do. A whole-repository run fails above `commentLintMaxFindings`. When that is unset, `repo` fails on any finding and `diff` only lists them."
+        },
         "commentLintMaxFindings": {
+          "description": "Maximum comment-lint findings allowed on whole-repository runs; a change can only lower it.",
           "oneOf": [
             { "type": "integer", "minimum": 0 },
             { "type": "string", "pattern": "^[0-9]*$" }
@@ -863,7 +889,10 @@
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },
-        "osvScannerMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "osvScannerMode": {
+          "enum": ["auto", "enforcing", "advisory"],
+          "description": "OSV Scanner mode. On `schedule` and `workflow_dispatch`, `auto` fails on any finding."
+        },
         "biome": { "type": "boolean" },
         "biomeMode": { "enum": ["auto", "enforcing", "advisory"] },
         "biomeIncludePlugins": { "type": "boolean" },
@@ -883,6 +912,12 @@
         "yamllintMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tombi": { "type": "boolean" },
         "tombiMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "gdscript": { "type": "boolean" },
+        "gdscriptMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "sqruff": { "type": "boolean" },
+        "sqruffMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "jq": { "type": "boolean" },
+        "jqMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tsc": { "$ref": "#/$defs/checkSwitch" },
         "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
@@ -933,12 +968,16 @@
           "description": "`off` leaves the pull request title unchecked. The default is `enforce`."
         },
         "types": {
-          "description": "The Conventional Commits types a title may use. Without it, the title rule is the `pr_title_pattern` or `subject_pattern` of `docs/conventions/source-control.yaml`, then the commit convention of melodic-software/standards.",
+          "description": "Allowed Conventional Commits title types. Without it, uses `pr_title_pattern` or `subject_pattern` in `docs/conventions/source-control.yaml` (`Conventional Commits` selects the org convention), then `melodic-software/standards`.",
           "type": "array",
           "items": { "type": "string", "pattern": "\\S" }
         },
         "requireScope": { "type": "boolean" },
-        "doNotMergeLabel": { "type": "string", "pattern": "\\S" },
+        "doNotMergeLabel": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Blocking label that fails the contract while present on a pull request."
+        },
         "linkageMode": {
           "enum": ["advisory", "enforce", "off"],
           "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."

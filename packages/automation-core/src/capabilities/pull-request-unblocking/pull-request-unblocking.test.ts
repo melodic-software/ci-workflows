@@ -47,6 +47,18 @@ test("unblock eligibility respects human holds, attempt caps, and mode routing",
   });
   assert.equal(sessionHeld.eligible, false);
 
+  for (const triggerEvent of ["workflow_run", "workflow_dispatch"]) {
+    const sessionOwned = evaluateUnblockEligibility({
+      snapshot,
+      labels: ["Session-Owned"],
+      authorLogin: "github-actions[bot]",
+      attemptCount: 0,
+      triggerEvent,
+    });
+    assert.equal(sessionOwned.eligible, false, triggerEvent);
+    assert.match(sessionOwned.reason, /^session-owned-pr\b/u, triggerEvent);
+  }
+
   const inMergeQueue = evaluateUnblockEligibility({
     snapshot,
     labels: [],

@@ -18,7 +18,7 @@ import {
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
-import { readTrimmedString, writeTextFile } from "./payload.ts";
+import { readTrimmedString } from "./payload.ts";
 import type { PartitionArtifactSpec } from "./pr-verdict-artifacts.ts";
 import { toCoverageMode } from "./pr-verdict-normalize.ts";
 
@@ -27,10 +27,13 @@ interface ReviewedPartitionSpec extends PartitionArtifactSpec {
 }
 
 export interface StagedIncrementalPlan {
+  readonly releasable?: boolean;
+  readonly heldReview?: ReviewStatePayload;
   readonly round?: number | undefined;
   readonly policyDigest?: string | undefined;
   readonly baseSha?: string | undefined;
   readonly mergeBase?: string | undefined;
+  readonly mergeBaseTree?: string | undefined;
   readonly originSecurityReviewedSha?: string | undefined;
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
@@ -238,7 +241,7 @@ function readSecurityReviewedSeparately(
   return payload.runSecurityReview && !securityClaudeDisabled;
 }
 
-export function writeReviewStateIfRequested(params: {
+export function buildReviewStateIfRequested(params: {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly partitionSummary: Readonly<Record<string, unknown>>;
   readonly partitions: readonly ReviewedPartitionSpec[];
@@ -246,7 +249,7 @@ export function writeReviewStateIfRequested(params: {
   readonly securityVerdicts: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly reduced: ReducedPipelineVerdicts;
   readonly plan: StagedIncrementalPlan | null;
-}): void {
+}): ReviewStatePayload | undefined {
   const outFile = readTrimmedString(params.payload.reviewStateOutFile);
   if (outFile === "") return;
 
@@ -266,6 +269,7 @@ export function writeReviewStateIfRequested(params: {
     base_ref: String(params.payload.baseRef ?? ""),
     base_sha: binding.baseSha,
     merge_base: binding.mergeBase,
+    merge_base_tree: params.plan?.mergeBaseTree,
     head_sha: binding.headSha,
     origin_security_reviewed_sha: resolveOriginSecuritySha(
       params.reduced,
@@ -320,5 +324,5 @@ export function writeReviewStateIfRequested(params: {
     },
   };
 
-  writeTextFile(outFile, JSON.stringify(state, null, 2));
+  return state;
 }

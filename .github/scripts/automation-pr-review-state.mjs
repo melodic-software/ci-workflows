@@ -8,47 +8,38 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { inflateRawSync } from "node:zlib";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
-  classifyReviewRunOrigin,
-  combineDiffNumstat,
   evaluateSecurityCarryForward,
-  filterWorkflowRunCandidates,
   isDependabotCarryForwardDisallowed,
-  isPriorReviewRunCandidate,
-  PARTITION_MAX_BYTES,
-  POLICY_DIGEST_MISMATCH,
-  parseGitDiffNumstat,
-  parseGitDiffRaw,
-  planIncrementalCodeReview,
-  RESOLVE_CONTEXT_CHECK_NAME,
-  REVIEW_CALLER_FILE,
-  validatePriorReviewState,
-  verifyPriorReviewRun,
+  isReviewCoverageComplete,
+  verifyOwnerReleaseReceipt,
 } from "#automation-core";
-import { GITHUB_MAX_PAGE_SIZE } from "#automation-core/code-hosting";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
+import { matchesHeldReview } from "../actions/_review-verdict/pass-file.mjs";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
 import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
-import { resolveWorkflowsRepository } from "./automation-pr-review-caller.mjs";
+import { prepareCodeReview, resolveOriginDelta } from "./automation-pr-review-deltas.mjs";
+import { loadStateOfAncestorReview, SHA_RE } from "./automation-pr-review-runs.mjs";
+import { readOwnerReleaseEvidence } from "./collect-owner-release.mjs";
 import { buildGitEnv } from "./git-auth-env.mjs";
-import { splitCombinedDiff } from "./pr-git.mjs";
-import {
-  ensureCommitAndCheckAncestor,
-  hasCleanBaseHistory,
-  hasReviewWorkflowOfBase,
-} from "./review-base-trust.mjs";
+import { hasCleanBaseHistory, hasReviewWorkflowOfBase } from "./review-base-trust.mjs";
 import {
   collectReviewContractPaths,
   computeReviewContractDigest,
 } from "./review-contract-digest.mjs";
 import { readStagedTruncationFlags } from "./stage-policy-input.mjs";
-import { OWNER_THREAT_MODEL_FILE_NAME, POLICY_CONTEXT_FILE_NAME } from "./stage-pr-policy.mjs";
+import {
+  INCREMENTAL_PLAN_FILE,
+  OWNER_THREAT_MODEL_FILE_NAME,
+  POLICY_CONTEXT_FILE_NAME,
+} from "./stage-pr-policy.mjs";
 import { runsSecurityReview, stageSelected } from "./stage-security-coverage.mjs";
 
+export { extractReviewStateFromZipBuffer } from "./automation-pr-review-archive.mjs";
 export {
   collectReviewContractPaths,
   computeReviewContractDigest,
@@ -56,13 +47,7 @@ export {
   hasReviewWorkflowOfBase,
 };
 
-const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
-const MAX_CANDIDATE_RUNS = 5;
 const CRITERIA_FILES_READ_FROM_HEAD = Object.freeze(["AGENTS.md", "automation.json"]);
-const ZIP_EOCD_SIG = 0x06054b50;
-const ZIP_CEN_SIG = 0x02014b50;
-const ZIP_LOC_SIG = 0x04034b50;
-const SHA_RE = /^[0-9a-f]{40}$/u;
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 const CODE_SCHEMA_PATH = path.join(
@@ -113,69 +98,6 @@ export function computeReviewPolicyDigest(params) {
   return hash.digest("hex");
 }
 
-function findZipEndOfCentralDirectory(buf) {
-  const minOffset = Math.max(0, buf.length - 65557);
-  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
-    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) return i;
-  }
-  return -1;
-}
-
-function readZipEntryData(buf, localOffset, compressedSize, method) {
-  if (
-    localOffset < 0 ||
-    localOffset + 30 > buf.length ||
-    buf.readUInt32LE(localOffset) !== ZIP_LOC_SIG
-  ) {
-    throw new Error("Invalid zip local file header");
-  }
-  const nameLen = buf.readUInt16LE(localOffset + 26);
-  const extraLen = buf.readUInt16LE(localOffset + 28);
-  const dataStart = localOffset + 30 + nameLen + extraLen;
-  const dataEnd = dataStart + compressedSize;
-  if (dataEnd > buf.length) throw new Error("Truncated zip entry");
-  const slice = buf.subarray(dataStart, dataEnd);
-  if (method === 0) return slice;
-  if (method === 8) {
-    return inflateRawSync(slice, { maxOutputLength: MAX_REVIEW_STATE_BYTES });
-  }
-  throw new Error(`Unsupported zip compression method: ${method}`);
-}
-
-/** Safely extract `review-state.json` from a GitHub Actions artifact zip buffer. */
-export function extractReviewStateFromZipBuffer(rawBuffer) {
-  const buf = Buffer.isBuffer(rawBuffer) ? rawBuffer : Buffer.from(rawBuffer);
-  const eocdOffset = findZipEndOfCentralDirectory(buf);
-  if (eocdOffset < 0) throw new Error("Missing zip EOCD header");
-  const entryCount = buf.readUInt16LE(eocdOffset + 10);
-  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
-  let cursor = cdOffset;
-  for (let idx = 0; idx < entryCount; idx += 1) {
-    if (cursor + 46 > buf.length || buf.readUInt32LE(cursor) !== ZIP_CEN_SIG) {
-      throw new Error("Invalid zip central directory entry");
-    }
-    const method = buf.readUInt16LE(cursor + 10);
-    const compressedSize = buf.readUInt32LE(cursor + 20);
-    const uncompressedSize = buf.readUInt32LE(cursor + 24);
-    const nameLen = buf.readUInt16LE(cursor + 28);
-    const extraLen = buf.readUInt16LE(cursor + 30);
-    const commentLen = buf.readUInt16LE(cursor + 32);
-    const localOffset = buf.readUInt32LE(cursor + 42);
-    const name = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
-    cursor += 46 + nameLen + extraLen + commentLen;
-    if (name !== "review-state.json") continue;
-    if (uncompressedSize > MAX_REVIEW_STATE_BYTES) {
-      throw new Error("review-state.json exceeds maximum allowed size");
-    }
-    const content = readZipEntryData(buf, localOffset, compressedSize, method);
-    if (content.length > MAX_REVIEW_STATE_BYTES) {
-      throw new Error("review-state.json decompressed payload exceeds cap");
-    }
-    return JSON.parse(content.toString("utf8"));
-  }
-  throw new Error("review-state.json not found in artifact archive");
-}
-
 function parseJsonObject(raw, fallback) {
   if (!raw) return fallback;
   try {
@@ -184,394 +106,6 @@ function parseJsonObject(raw, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
-  const run = spawnSync(
-    "git",
-    [
-      "--literal-pathspecs",
-      "-c",
-      "core.quotePath=false",
-      "diff",
-      "--raw",
-      "--numstat",
-      "--no-abbrev",
-      "-z",
-      "--ignore-submodules=none",
-      "--find-renames",
-      "--find-copies-harder",
-      fromSha,
-      toSha,
-    ],
-    { cwd, env: gitEnv },
-  );
-  if (run.status !== 0) return null;
-  const { raw, numstat } = splitCombinedDiff(run.stdout);
-  return combineDiffNumstat(
-    parseGitDiffRaw(raw.toString("utf8")),
-    parseGitDiffNumstat(numstat.toString("utf8")),
-  );
-}
-
-function showsEarlierUnseenFile({ current, priorState, unseenFiles }) {
-  if (!Array.isArray(priorState.unseen_files)) return true;
-  const stillUnseen = new Set(unseenFiles.map((file) => file.filename));
-  return priorState.unseen_files.some(
-    (file) => current.has(file?.filename) && !stillUnseen.has(file.filename),
-  );
-}
-
-function readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha, unseenFiles }) {
-  const diff = (...args) => {
-    const run = spawnSync(
-      "git",
-      [
-        "--literal-pathspecs",
-        "-c",
-        "core.quotePath=false",
-        "diff",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--text",
-        "--ignore-submodules=none",
-        "--no-renames",
-        ...args,
-      ],
-      { cwd, env: gitEnv, encoding: "utf8", maxBuffer: PARTITION_MAX_BYTES },
-    );
-    return run.error || run.status !== 0 ? null : run.stdout;
-  };
-  const pathsBetween = (from, to) =>
-    diff("--name-only", "-z", from, to)?.split("\0").filter(Boolean);
-  const paths = pathsBetween(plan.priorHeadSha, headSha);
-  const earlierPaths = pathsBetween(priorState.merge_base, plan.priorHeadSha);
-  if (!paths || !earlierPaths) return null;
-  const filesOf = ({ partitions }) => partitions.flatMap(({ files }) => files);
-  const changed = new Set(paths);
-  const current = new Set(filesOf(plan));
-  const known = changed
-    .difference(new Set(earlierPaths))
-    .union(new Set(filesOf(priorState.code_review)));
-  if (!changed.isSubsetOf(current) || !current.isSubsetOf(known)) return null;
-  if (showsEarlierUnseenFile({ current, priorState, unseenFiles })) return null;
-  const deltas = new Map();
-  for (const part of plan.partitions.filter(({ cached }) => !cached)) {
-    const delta = diff("--unified=3", plan.priorHeadSha, headSha, "--", ...part.files);
-    if (delta === null) return null;
-    deltas.set(part.id, delta);
-  }
-  return deltas;
-}
-
-function stageFollowUpPartitionArtifacts(params) {
-  const { plan, deltas, tier, contextDir, partitionsDir } = params;
-  for (const part of plan.partitions) {
-    if (part.cached) continue;
-    const targetDir = tier === 1 ? contextDir : path.join(partitionsDir, part.id);
-    if (!targetDir || !fs.existsSync(targetDir)) continue;
-    fs.writeFileSync(
-      path.join(targetDir, "delta.diff"),
-      deltas.get(part.id) || "# No delta diff lines since prior reviewed commit.\n",
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(targetDir, "prior-findings.json"),
-      JSON.stringify(
-        {
-          round: plan.round,
-          follow_up_mode: plan.effectiveFollowUpMode,
-          prior_head_sha: plan.priorHeadSha,
-          findings: part.priorFindings,
-        },
-        null,
-        2,
-      ),
-      "utf8",
-    );
-  }
-}
-
-async function readCandidateRun(run, params) {
-  const {
-    github,
-    repo,
-    repository,
-    prNumber,
-    baseRef,
-    baseSha,
-    mergeBase,
-    policyDigest,
-    workflowsRepository,
-    cwd,
-    gitEnv,
-    core,
-  } = params;
-  if (
-    !hasReviewWorkflowOfBase({
-      cwd,
-      gitEnv,
-      run,
-      mergeBase,
-      baseSha,
-      baseRef,
-      workflowsRepository,
-    })
-  ) {
-    core.info?.(
-      `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the base-branch run commit is not on ${baseRef}, or the caller could not be read`,
-    );
-    return null;
-  }
-  const origin = classifyReviewRunOrigin(run, baseRef);
-  const needsResolveCheck = origin === "base-branch-trusted" || run.conclusion !== "success";
-  const [checksRes, jobsRes, artifactsRes] = await Promise.all([
-    github.rest.checks.listForRef({
-      ...repo,
-      ref: run.head_sha,
-      ...(needsResolveCheck ? { check_name: RESOLVE_CONTEXT_CHECK_NAME, filter: "all" } : {}),
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
-    github.rest.actions.listJobsForWorkflowRunAttempt({
-      ...repo,
-      run_id: run.id,
-      attempt_number: run.run_attempt,
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
-    github.rest.actions.listWorkflowRunArtifacts({
-      ...repo,
-      run_id: run.id,
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
-  ]);
-  const verified = verifyPriorReviewRun({
-    repository,
-    prNumber,
-    baseRef,
-    workflowsRepository,
-    run,
-    checkRuns: checksRes?.data?.check_runs || [],
-    attemptJobs: jobsRes?.data?.jobs || [],
-    artifacts: artifactsRes?.data?.artifacts || [],
-  });
-  if (!verified.valid || !verified.artifactId) {
-    core.info?.(`Ignored review run ${run.id}: ${verified.reason}`);
-    return null;
-  }
-
-  const dl = await github.rest.actions.downloadArtifact({
-    ...repo,
-    artifact_id: verified.artifactId,
-    archive_format: "zip",
-  });
-  const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
-  const checked = validatePriorReviewState({
-    state: parsedState,
-    repository,
-    prNumber,
-    expectedRunId: run.id,
-    expectedRunAttempt: run.run_attempt,
-    expectedHeadSha: verified.reviewedHeadSha,
-    baseRef,
-    mergeBase,
-    currentPolicyDigest: policyDigest,
-  });
-  if (checked.valid) return { state: checked.state, policyChanged: false };
-  core.info?.(`Ignored prior review state from run ${run.id}: ${checked.reason}`);
-  return { state: null, policyChanged: checked.reason === POLICY_DIGEST_MISMATCH };
-}
-
-function listPrCommitShas(cwd, gitEnv, mergeBase, headSha) {
-  const shas = new Set();
-  if (!SHA_RE.test(mergeBase) || !SHA_RE.test(headSha)) return shas;
-  if (!ensureCommitAndCheckAncestor(cwd, gitEnv, mergeBase, headSha)) return shas;
-  const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
-  const rev = git("rev-list", `${mergeBase}..${headSha}`);
-  if (rev.status !== 0) return shas;
-  for (const line of String(rev.stdout || "").split(/\r?\n/u)) {
-    const sha = line.trim().toLowerCase();
-    if (SHA_RE.test(sha)) shas.add(sha);
-  }
-  shas.add(headSha.toLowerCase());
-  return shas;
-}
-
-async function listWorkflowScopedRuns({ github, repo, baseRef, event }) {
-  if (typeof github?.rest?.actions?.listWorkflowRuns === "function") {
-    try {
-      return await github.rest.actions.listWorkflowRuns({
-        ...repo,
-        workflow_id: REVIEW_CALLER_FILE,
-        branch: baseRef,
-        event,
-        status: "completed",
-        per_page: GITHUB_MAX_PAGE_SIZE,
-      });
-    } catch (err) {
-      if (Number(err?.status ?? err?.response?.status ?? 0) === 404) {
-        return { data: { workflow_runs: [] } };
-      }
-      throw err;
-    }
-  }
-  if (typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function") {
-    return await github.rest.actions.listWorkflowRunsForRepo({
-      ...repo,
-      status: "completed",
-      per_page: GITHUB_MAX_PAGE_SIZE,
-      branch: baseRef,
-      event,
-    });
-  }
-  return null;
-}
-
-async function listCandidateRuns({
-  github,
-  repo,
-  repository,
-  prNumber,
-  headRef,
-  baseRef,
-  headSha,
-  mergeBase,
-  cwd,
-  gitEnv,
-  currentRunId,
-  workflowsRepository,
-}) {
-  const filterByOrigin = (res, expectedOrigin, expectedEvent = "") =>
-    (res?.data?.workflow_runs || []).filter(
-      (run) =>
-        run &&
-        Number(run.id) !== currentRunId &&
-        classifyReviewRunOrigin(run, baseRef) === expectedOrigin &&
-        (expectedOrigin !== "pr-head" || run.head_branch === headRef) &&
-        (expectedEvent === "" || run.event === expectedEvent) &&
-        isPriorReviewRunCandidate(run, repository, prNumber, baseRef, { workflowsRepository }),
-    );
-
-  const [headRes, dispatchRes, workflowRunRes] = await Promise.all([
-    typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function"
-      ? github.rest.actions.listWorkflowRunsForRepo({
-          ...repo,
-          status: "completed",
-          per_page: GITHUB_MAX_PAGE_SIZE,
-          branch: headRef,
-        })
-      : Promise.resolve(null),
-    baseRef && baseRef !== headRef
-      ? listWorkflowScopedRuns({ github, repo, baseRef, event: BASE_BRANCH_REVIEW_EVENTS.DISPATCH })
-      : Promise.resolve(null),
-    baseRef
-      ? listWorkflowScopedRuns({
-          github,
-          repo,
-          baseRef,
-          event: BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN,
-        })
-      : Promise.resolve(null),
-  ]);
-
-  const headCandidates = filterByOrigin(headRes, "pr-head")
-    .sort((a, b) => Number(b.id) - Number(a.id))
-    .slice(0, MAX_CANDIDATE_RUNS);
-  const baseBranchRuns = [
-    filterByOrigin(
-      dispatchRes ?? headRes,
-      "base-branch-trusted",
-      BASE_BRANCH_REVIEW_EVENTS.DISPATCH,
-    ),
-    filterByOrigin(workflowRunRes, "base-branch-trusted", BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN),
-  ];
-  const prCommitShas = baseBranchRuns.some((runs) => runs.length > 0)
-    ? listPrCommitShas(cwd, gitEnv, mergeBase, headSha)
-    : new Set();
-  const baseBranchCandidates = baseBranchRuns.flatMap((runs) =>
-    filterWorkflowRunCandidates(runs, prCommitShas, MAX_CANDIDATE_RUNS),
-  );
-
-  const byId = new Map();
-  for (const run of [...headCandidates, ...baseBranchCandidates]) {
-    if (!byId.has(Number(run.id))) byId.set(Number(run.id), run);
-  }
-  return [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id));
-}
-
-async function loadVerifiedPriorState(params) {
-  const {
-    github,
-    repo,
-    repository,
-    prNumber,
-    headRef,
-    headSha,
-    mergeBase,
-    cwd,
-    gitEnv,
-    currentRunId,
-    baseRef,
-    workflowsRepository,
-    core,
-  } = params;
-  if (
-    typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function" &&
-    typeof github?.rest?.actions?.listWorkflowRuns !== "function"
-  ) {
-    return null;
-  }
-  const baseCheck = await hasCleanBaseHistory({
-    github,
-    repo,
-    prNumber,
-    headRef,
-    baseRef,
-    core,
-  });
-  if (!baseCheck.ok || !baseCheck.headRef) return null;
-
-  const candidates = await listCandidateRuns({
-    github,
-    repo,
-    repository,
-    prNumber,
-    headRef: baseCheck.headRef,
-    baseRef,
-    headSha,
-    mergeBase,
-    cwd,
-    gitEnv,
-    currentRunId,
-    workflowsRepository,
-  });
-
-  for (const run of candidates) {
-    const candidate = await readCandidateRun(run, params);
-    if (candidate?.state) return candidate.state;
-    if (candidate?.policyChanged) return null;
-  }
-  return null;
-}
-
-function resolveOriginDelta(cwd, gitEnv, priorState, headSha) {
-  if (!priorState) return { originIsAncestor: false, deltaFiles: [] };
-  const isAncestor = ensureCommitAndCheckAncestor(
-    cwd,
-    gitEnv,
-    priorState.origin_security_reviewed_sha,
-    headSha,
-  );
-  if (!isAncestor) return { originIsAncestor: false, deltaFiles: [] };
-  const computed = computeDeltaFilesBetweenCommits(
-    cwd,
-    gitEnv,
-    priorState.origin_security_reviewed_sha,
-    headSha,
-  );
-  return computed === null
-    ? { originIsAncestor: false, deltaFiles: [] }
-    : { originIsAncestor: true, deltaFiles: computed };
 }
 
 function buildFilteredMatrix(rawMatrix, codePlan) {
@@ -586,10 +120,12 @@ function writeStagedIncrementalPlan(params) {
   if (!params.contextDir || !fs.existsSync(params.contextDir)) return;
   const { codePlan, secDecision, priorState } = params;
   const stagedPlan = {
+    releasable: params.releasable,
     round: codePlan.round,
     policyDigest: params.policyDigest,
     baseSha: params.baseSha,
     mergeBase: params.mergeBase,
+    mergeBaseTree: params.mergeBaseTree,
     originSecurityReviewedSha: secDecision.carryForward
       ? secDecision.originSha
       : priorState?.origin_security_reviewed_sha || "",
@@ -614,34 +150,10 @@ function writeStagedIncrementalPlan(params) {
     partitionContentHashes: params.partitionContentHashes,
   };
   fs.writeFileSync(
-    path.join(params.contextDir, "incremental-plan.json"),
+    path.join(params.contextDir, INCREMENTAL_PLAN_FILE),
     JSON.stringify(stagedPlan, null, 2),
     "utf8",
   );
-}
-
-function isPermissionDeniedError(err) {
-  const status = Number(err?.status ?? err?.response?.status ?? 0);
-  if (status === 403) return true;
-  const msg = String(err?.message || "");
-  return /resource not accessible by integration|forbidden|\b403\b/iu.test(msg);
-}
-
-async function tryLoadPriorState(params) {
-  try {
-    return await loadVerifiedPriorState(params);
-  } catch (err) {
-    if (isPermissionDeniedError(err)) {
-      params.core.warning?.(
-        `Incremental PR review requires actions: read and checks: read on github.token (HTTP 403: ${err.message}); falling back fail-closed to full review. Ensure the caller workflow and review-pull-request.yml grant actions: read and checks: read before enabling incremental review.`,
-      );
-      return null;
-    }
-    params.core.info?.(
-      `Could not load prior review state; falling back to full review: ${err.message}`,
-    );
-    return null;
-  }
 }
 
 function readHeadCriteria(cwd, gitEnv, headSha) {
@@ -652,6 +164,17 @@ function readHeadCriteria(cwd, gitEnv, headSha) {
     encoding: "utf8",
   });
   return tree.status === 0 ? tree.stdout : null;
+}
+
+function readMergeBaseTree(cwd, env, sha) {
+  if (!SHA_RE.test(sha)) return;
+  const tree = spawnSync("git", ["rev-parse", "--verify", `${sha}^{tree}`], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+  const oid = tree.stdout?.trim();
+  return tree.status === 0 && SHA_RE.test(oid) ? oid : undefined;
 }
 
 function readIncrementalInputs({ env, context, cwd, gitEnv }) {
@@ -699,12 +222,14 @@ function readIncrementalInputs({ env, context, cwd, gitEnv }) {
   );
   return {
     repository: `${context.repo.owner}/${context.repo.repo}`,
+    eventName: String(env.EVENT_NAME || context.eventName || ""),
     prNumber: Number(env.PR_NUMBER || "0"),
     headSha,
     headCriteriaRead: headCriteria !== null,
     baseSha: String(env.BASE_SHA || "").trim(),
     baseRef: String(env.BASE_REF || "").trim(),
     mergeBase,
+    mergeBaseTree: readMergeBaseTree(cwd, gitEnv, mergeBase),
     contextDir,
     truncation: readStagedTruncationFlags(contextDir),
     codeIncremental,
@@ -715,6 +240,10 @@ function readIncrementalInputs({ env, context, cwd, gitEnv }) {
     policyDigest,
     tier: Number(summary.tier || 1),
     summaryPartitions,
+    coverageComplete: isReviewCoverageComplete({
+      coverageMode: summary.coverage_mode,
+      unseenFiles: summary.unseen_files,
+    }),
     unseenFiles: Array.isArray(summary.unseen_files) ? summary.unseen_files : [],
     partitionContentHashes,
   };
@@ -739,79 +268,48 @@ function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) 
   );
 }
 
-function prepareCodeReview(params) {
-  const { codeReview, priorState, inputs, cwd, gitEnv, partitionsDir, core } = params;
-  const { headSha, tier, contextDir, unseenFiles } = inputs;
-  const plan = planIncrementalCodeReview({
-    ...codeReview,
-    priorState,
-    priorHeadIsAncestor: priorState !== null,
-  });
-  if (!plan.enabled) return plan;
-  const deltas = readPartitionDeltas({
-    cwd,
-    gitEnv,
-    plan,
-    priorState,
-    headSha,
-    unseenFiles,
-  });
-  if (deltas) {
-    stageFollowUpPartitionArtifacts({
-      plan,
-      deltas,
-      tier,
-      contextDir,
-      partitionsDir,
-    });
-    return plan;
-  }
-  core.info?.(
-    "The deltas cannot show everything since the last code review; falling back to full review",
-  );
-  return planIncrementalCodeReview({
-    ...codeReview,
-    priorState: null,
-    priorHeadIsAncestor: false,
-  });
-}
-
-function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core }) {
+function mayBuildOnPriorReview({ inputs, dependabotTier, core, env }) {
   if (inputs.truncation.filesTruncated || inputs.truncation.commitsTruncated) {
     core.info?.("The staged file or commit list is truncated or unreadable; running a full review");
     return false;
   }
   return (
-    eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
+    inputs.eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
     inputs.headCriteriaRead &&
     !isDependabotCarryForwardDisallowed(dependabotTier) &&
-    (inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
+    (stageSelected(env) || inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
   );
 }
 
-async function loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv }) {
-  const state = await tryLoadPriorState({
-    github,
-    repo: context.repo,
-    repository: inputs.repository,
-    prNumber: inputs.prNumber,
-    headRef: String(env.GITHUB_HEAD_REF || "").trim(),
-    headSha: inputs.headSha,
-    currentRunId: Number(env.GITHUB_RUN_ID || "0"),
-    baseRef: inputs.baseRef,
-    baseSha: inputs.baseSha,
-    mergeBase: inputs.mergeBase,
-    policyDigest: inputs.policyDigest,
-    workflowsRepository: resolveWorkflowsRepository(env),
-    cwd,
-    gitEnv,
-    core,
+async function stageReleasedReview({ github, context, core, env, inputs, priorState }) {
+  if (!stageSelected(env) || !github?.rest?.issues?.listComments) return false;
+  const refuse = (reason) => {
+    core.info?.(`The held review is not reused: ${reason}. Running a new review.`);
+    return false;
+  };
+  if (!inputs.coverageComplete)
+    return refuse("not every changed file could be shown to a reviewer");
+  const evidence = await readOwnerReleaseEvidence({ github, context, env }).catch((err) => {
+    core.info?.(`Could not verify the owner release. Running a new review. ${err.message}`);
+    return null;
   });
-  if (state === null || ensureCommitAndCheckAncestor(cwd, gitEnv, state.head_sha, inputs.headSha)) {
-    return state;
+  const partitionIds = inputs.summaryPartitions.map((part) => part.partitionId);
+  if (!matchesHeldReview(priorState, evidence?.held, { ...inputs, partitionIds })) {
+    return refuse("it does not match the comment that the owner saw, the diff or the partitions");
   }
-  core.info?.("The earlier reviewed commit is not an ancestor of this head; running a full review");
-  return null;
+  const { contextDir, headSha, policyDigest, baseSha, mergeBase, mergeBaseTree } = inputs;
+  const release = verifyOwnerReleaseReceipt({
+    ...evidence,
+    expectedHeadSha: headSha,
+    trustedOwnerIds: [...readTrustedList(env, (message) => core.warning?.(message)).humans],
+  });
+  if (!release.valid) return refuse(release.reason);
+  fs.writeFileSync(
+    path.join(contextDir, INCREMENTAL_PLAN_FILE),
+    JSON.stringify({ policyDigest, baseSha, mergeBase, mergeBaseTree, heldReview: priorState }),
+  );
+  core.setOutput("policy-digest", policyDigest);
+  return true;
 }
 
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
@@ -819,12 +317,17 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
   const gitEnv = buildGitEnv(env);
   const inputs = readIncrementalInputs({ env, context, cwd, gitEnv });
-  const eventName = String(env.EVENT_NAME || context.eventName || "");
   const dependabotTier = String(env.DEPENDABOT_TIER || "not-dependabot");
   const { filesTruncated, commitsTruncated } = inputs.truncation;
-  const priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core })
+  const { state, releasable } = mayBuildOnPriorReview({ inputs, dependabotTier, core, env })
     ? await loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv })
-    : null;
+    : { state: null, releasable: false };
+  let priorState = state;
+
+  if (priorState?.held && !priorState.released && priorState.head_sha === inputs.headSha) {
+    if (await stageReleasedReview({ github, context, core, env, inputs, priorState })) return;
+    priorState = null;
+  }
 
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
     cwd,
@@ -834,7 +337,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   );
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
-    eventName,
+    eventName: inputs.eventName,
     dependabotTier,
     priorState,
     originIsAncestor,
@@ -869,16 +372,6 @@ export async function resolveIncrementalReviewState({ github, context, core, env
     core,
   });
 
-  writeStagedIncrementalPlan({
-    contextDir: inputs.contextDir,
-    codePlan,
-    secDecision,
-    priorState,
-    policyDigest: inputs.policyDigest,
-    baseSha: inputs.baseSha,
-    mergeBase: inputs.mergeBase,
-    partitionContentHashes: inputs.partitionContentHashes,
-  });
-
+  writeStagedIncrementalPlan({ ...inputs, codePlan, secDecision, priorState, releasable });
   emitIncrementalOutputs(core, env, inputs.policyDigest, codePlan, secDecision);
 }

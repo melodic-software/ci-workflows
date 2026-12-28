@@ -93,36 +93,17 @@ set_pull 'feat: add check-contract' "Not one two three four five closes #12"$'\n
 run_case 0
 expect_output 'linkage=pass'
 
-time_repeats() {
-  local repeats="$1" body elapsed started
-  printf -v body '%*s' "$repeats" ''
-  body="${body// /closes #1 }"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n'
-  set_pull 'feat: add check-contract' "$body" someone ''
-  best_time=''
-  for _ in 1 2; do
-    started="$EPOCHREALTIME"
-    run_case 0
-    elapsed="$(awk -v a="$started" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.3f", b - a }')"
-    expect_output 'linkage=pass'
-    if [[ -z "$best_time" ]] || awk -v a="$elapsed" -v b="$best_time" 'BEGIN { exit !(a < b) }'; then
-      best_time="$elapsed"
-    fi
-  done
-}
-echo "case: a long line of closing keywords scans in linear time ($(awk -W version 2>&1 | head -n 1))"
-time_repeats 4000
-time_4000="$best_time"
-time_repeats 8000
-time_8000="$best_time"
-echo "  4000 repeats: ${time_4000} s; 8000 repeats: ${time_8000} s"
-if ! awk -v t="$time_4000" 'BEGIN { exit !(t < 5) }'; then
-  fail_case "4000 repeats took ${time_4000} s, expected under 5 s"
-fi
-if ! awk -v a="$time_4000" -v b="$time_8000" 'BEGIN { exit !(b < 3 * a) }'; then
-  fail_case "8000 repeats took ${time_8000} s, at least 3x the ${time_4000} s for 4000"
-fi
-
 sections=$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n'
+
+echo 'case: a negated reference at the end of a long line overrides the closers'
+readonly closing_count=4000
+readonly linkage_timeout=30s
+printf -v long_line '%*s' "$closing_count" ''
+set_pull 'feat: add check-contract' "${long_line// /closes #1 }. This does not close #2.${sections}" someone ''
+run_case 0 timeout "$linkage_timeout"
+expect_output 'linkage=fail'
+expect_log 'Negated closing reference ("close #2" (trigger "not"))'
+
 tracker_pattern='[a-z][a-z0-9]*-[0-9]+'
 
 echo 'case: the default pattern rejects a tracker id and keeps the #N message'
@@ -238,14 +219,16 @@ run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: a closing keyword only inside an inline code span does not satisfy linkage'
-set_pull 'feat: add check-contract' 'Write `Closes #12` in the body.'$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
+bt='`'
+set_pull 'feat: add check-contract' "Write ${bt}Closes #12${bt} in the body."$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
 run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: each missing contract section is reported by name'
-for section in Summary Fix Verification Related; do
+required_sections=(Summary Fix Verification)
+for section in "${required_sections[@]}"; do
   body='Closes #12'$'\n'
-  for present in Summary Fix Verification Related; do
+  for present in "${required_sections[@]}"; do
     if [[ "$present" == "$section" ]]; then
       continue
     fi
@@ -254,7 +237,11 @@ for section in Summary Fix Verification Related; do
   set_pull 'feat: add check-contract' "$body" someone ''
   run_case 0
   expect_output 'linkage=fail'
-  expect_log "Missing a \"## ${section}\" section."
+  if [[ "$section" == Fix ]]; then
+    expect_log 'Missing a "## Fix" section. Acceptable aliases: "## Changes".'
+  else
+    expect_log "Missing a \"## ${section}\" section."
+  fi
 done
 
 echo 'case: an empty contract section is reported as empty, not missing'

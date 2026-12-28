@@ -325,6 +325,23 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
     },
   });
   assert.match(exactMatch, /yaml is a review-only dependency/u);
+
+  const humanTier = await gateFailure({
+    ...baseParams,
+    inputs: {
+      publisherAllowlist: "[]",
+      packageAutoMerge: "true",
+      reviewOnly: "[]",
+      repository: "melodic-software/demo",
+      trustTiers: {
+        community: { autoMergeUpdates: [], majorGate: "human", nonMajorGate: "human" },
+      },
+      policyReviewOnly: [
+        { repository: "melodic-software/demo", ecosystem: "pip", directory: "/", dependency: "*" },
+      ],
+    },
+  });
+  assert.match(humanTier, /yaml is a community update requiring human review/u);
 });
 
 test("runEvent fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {

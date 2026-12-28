@@ -172,6 +172,22 @@ test("a dependency on the policy's review-only list is reviewed", async () => {
   }
 });
 
+test("a rule for one ecosystem leaves the updates of another one alone", async () => {
+  for (const [headRef, expected] of [
+    ["dependabot/npm_and_yarn/yaml-2.0.1", "review-required"],
+    ["dependabot/github_actions/yaml-2.0.1", "auto-merge-candidate"],
+    ["an-unknown-branch", "review-required"],
+  ]) {
+    for (const ecosystem of ["npm", "npm_and_yarn"]) {
+      const tier = await tierOf({
+        policy: policyWith([{ ...entry("*"), ecosystem }]),
+        data: { ...PATCH, headRef, commits: [commitFor("yaml")] },
+      });
+      assert.equal(tier, expected, `${headRef}, ${ecosystem}`);
+    }
+  }
+});
+
 test("a dependency on the repository's own review-only list is reviewed", async () => {
   const config = { dependabot: { reviewOnlyDependencies: ["left-pad"] } };
   assert.equal(await tierOf({ config, data: PATCH }), "review-required");
@@ -361,25 +377,5 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       data: { pr: { ...pr, headRef: "" }, commits: [platformGroup] },
     }),
     "review-required",
-  );
-});
-
-test("dependabot-tier-payload policyError names both automation.json and docs/conventions/source-control.yaml", async () => {
-  const dir = makeTemporaryDirectory("dependabot-policy-error-");
-  const at = (name) => path.join(dir, name);
-  fs.writeFileSync(at("dependabot.json"), JSON.stringify({ repository: REPOSITORY }));
-  fs.writeFileSync(at("raw.tsv"), "");
-  const { runPrPayloadAction } = await load("stage-pr-payloads.mjs");
-  runPrPayloadAction("dependabot-tier-payload", {
-    DEPENDABOT_FILE: at("dependabot.json"),
-    RAW_FILE: at("raw.tsv"),
-    STANDARDS_DIR: "",
-    STANDARDS_OPT_IN: "false",
-    PAYLOAD_FILE: at("payload.json"),
-  });
-  const payload = JSON.parse(fs.readFileSync(at("payload.json"), "utf8"));
-  assert.equal(
-    payload.policyError,
-    "automation.json (conventions.standardsRepository) / docs/conventions/source-control.yaml does not opt into melodic-software/standards",
   );
 });

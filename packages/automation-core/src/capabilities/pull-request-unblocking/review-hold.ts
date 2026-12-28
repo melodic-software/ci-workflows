@@ -1,9 +1,11 @@
 import {
+  CI_STATUS_CHECK_NAME,
   findLatestStickyPrVerdictComment,
+  PUBLISH_VERDICT_JOB_NAME,
   type PullRequestCommentRecord,
 } from "#shared/code-hosting/index.ts";
 
-const EXACT_VERDICT_CHECKS = ["Publish Pipeline Verdict", "CI Status"] as const;
+const EXACT_VERDICT_CHECKS = [PUBLISH_VERDICT_JOB_NAME, CI_STATUS_CHECK_NAME] as const;
 const REVIEW_STAGE_PREFIXES = [
   "Review Code / ",
   "Review Security / ",

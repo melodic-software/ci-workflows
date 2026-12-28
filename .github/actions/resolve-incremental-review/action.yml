@@ -46,10 +46,16 @@ runs:
       with:
         options-json: ${{ inputs.options-json }}
 
+    - name: Read trusted owners from the job's standards checkout
+      id: standards
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Resolve prior verified review state and follow-up plan
       id: resolve
       uses: $/.github/actions/run-automation-script
       env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
         PR_NUMBER: ${{ inputs.pr-number }}

@@ -1,17 +1,29 @@
+// @ts-check
 import { createRequire } from "node:module";
 
 import {
+  isPostContextReviewJob,
+  isReviewContextJob,
+  REVIEW_JOB_PREFIX,
+  REVIEW_VERDICT_JOB_NAME,
+} from "#automation-core/code-hosting";
+
+import {
   findUntrusted,
-  hasHoldLabel,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
   readAll,
   SHA_RE,
   STANDARDS_SYNC_STOP,
+  stopIfHeld,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
+
+/** @import { Reader, RunReader, HeadRequest, WorkflowRequest, Decision, Stop, BotBranch, Candidate, SyncRequest } from "./types.ts" */
+/** @import { WorkflowRun, Job, Jobs, Runs, TriggerPull } from "../check-trusted-trigger/types.ts" */
+/** @import { PullComment } from "../automerge-dependabot/types.ts" */
 
 const require = createRequire(import.meta.url);
 const {
@@ -20,15 +32,14 @@ const {
   readAiVerdicts,
 } = require("../automerge-dependabot/gate.cjs");
 
-const REVIEW_JOB_PREFIX = "Review Pull Request / ";
 const PR_CHECKS_WORKFLOW_FILE = "pr-require-checks.yml";
-const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
-const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
 const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
+/** @param {string} reason @returns {Stop} */
 const stop = (reason) => ({ proceed: false, reason });
 export const ALREADY_REVIEWED = Object.freeze(stop("already-reviewed"));
 
+/** @param {WorkflowRun} workflowRun @param {string} repository @param {string} repositoryId */
 function isSameWorkflowRunRepository(workflowRun, repository, repositoryId) {
   if (workflowRun?.head_repository?.full_name !== repository) return false;
   if (repositoryId && workflowRun?.head_repository?.id != null) {
@@ -37,10 +48,12 @@ function isSameWorkflowRunRepository(workflowRun, repository, repositoryId) {
   return true;
 }
 
+/** @param {RunReader & Pick<WorkflowRequest, "payload">} params */
 async function findPullRequest({ request, repository, workflowRun, payload }) {
   const [owner] = repository.split("/");
   const head = encodeURIComponent(`${owner}:${workflowRun.head_branch}`);
   const response = await request(`/repos/${repository}/pulls?state=open&head=${head}`);
+  /** @type {TriggerPull[]} */
   const pulls = await response.json();
   if (!Array.isArray(pulls)) return undefined;
   return pulls.find(
@@ -48,11 +61,16 @@ async function findPullRequest({ request, repository, workflowRun, payload }) {
   );
 }
 
+/** @param {Reader & { prNumber: number }} params @returns {Promise<SyncRequest["pullRequest"]>} */
 async function fetchFullPullRequest({ request, repository, prNumber }) {
   const response = await request(`/repos/${repository}/pulls/${prNumber}`);
   return await response.json();
 }
 
+/**
+ * @param {Omit<WorkflowRequest, "request" | "runId"> & { pr: TriggerPull, workflowRun: WorkflowRun }} params
+ * @returns {Stop | (BotBranch & { proceed: true, headSha: string})}
+ */
 function validatePullRequest({ pr, workflowRun, repository, repositoryId, payload, trustedIds }) {
   if (!isSameRepository(pr, repository, repositoryId)) {
     return stop("cross-repository-pr");
@@ -60,9 +78,8 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
   if (pr.draft) {
     return stop("draft-pr");
   }
-  if (hasHoldLabel(pr.labels)) {
-    return stop("hold-label-present");
-  }
+  const held = stopIfHeld(pr);
+  if (held) return held;
   if (!targetsDefaultBranch(pr, payload)) {
     return stop("non-default-base");
   }
@@ -93,6 +110,7 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
   };
 }
 
+/** @param {ReturnType<typeof readAiVerdicts>[number]} meta */
 function isDegradedVerdict(meta) {
   return (
     PRE_AI_PROVENANCES.has(meta?.code_provenance ?? "none") ||
@@ -100,6 +118,7 @@ function isDegradedVerdict(meta) {
   );
 }
 
+/** @param {PullComment[]} comments @param {string} headSha */
 function summarizeVerdictComments(comments, headSha) {
   let hasRealLanesVerdict = false;
   let hasRealActionsVerdict = false;
@@ -122,6 +141,7 @@ function summarizeVerdictComments(comments, headSha) {
   };
 }
 
+/** @param {Candidate & { run: WorkflowRun }} params */
 function isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }) {
   const isEarlier = !Number.isFinite(runId) || runId <= 0 || run.id < runId;
   if (!isEarlier) return false;
@@ -131,18 +151,20 @@ function isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }) {
   return allowFailedVerdict && run.conclusion === "failure";
 }
 
+/** @param {Job} job */
 function isReviewJob(job) {
   return String(job?.name ?? "").startsWith(REVIEW_JOB_PREFIX);
 }
 
+/** @param {Job} job */
 function isDownstreamReviewJob(job) {
-  const name = String(job?.name ?? "");
-  return name.startsWith(REVIEW_JOB_PREFIX) && !TRIGGER_ONLY_JOB.test(name);
+  return isPostContextReviewJob(String(job?.name ?? ""));
 }
 
+/** @param {Job[]} jobs */
 function inProgressRunConfirmsReview(jobs) {
   const contextCompleted = jobs.some(
-    (job) => TRIGGER_ONLY_JOB.test(String(job?.name ?? "")) && job?.conclusion === "success",
+    (job) => isReviewContextJob(String(job?.name ?? "")) && job?.conclusion === "success",
   );
   const downstreamSkipped = jobs.some(
     (job) => isDownstreamReviewJob(job) && job?.conclusion === "skipped",
@@ -153,10 +175,12 @@ function inProgressRunConfirmsReview(jobs) {
   return jobs.some((job) => isReviewJob(job) && job?.conclusion !== "skipped");
 }
 
+/** @param {Reader & { run: WorkflowRun, allowFailedVerdict: boolean }} params */
 async function runConfirmsReview({ request, repository, run, allowFailedVerdict }) {
   const response = await request(
     `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=100`,
   );
+  /** @type {Jobs} */
   const { jobs } = await response.json();
   if (!Array.isArray(jobs)) return false;
   if (run.status !== "completed") {
@@ -164,15 +188,17 @@ async function runConfirmsReview({ request, repository, run, allowFailedVerdict 
   }
   return jobs.some(
     (job) =>
-      job?.name === VERDICT_JOB_NAME &&
+      job?.name === REVIEW_VERDICT_JOB_NAME &&
       (job.conclusion === "success" || (allowFailedVerdict && job.conclusion === "failure")),
   );
 }
 
+/** @param {Reader & Candidate} params */
 async function hasConfirmedReviewRun({ request, repository, headSha, runId, allowFailedVerdict }) {
   const response = await request(
     `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?per_page=100`,
   );
+  /** @type {Runs} */
   const { workflow_runs: runs } = await response.json();
   if (!Array.isArray(runs)) return false;
   const candidates = runs.filter((run) =>
@@ -184,16 +210,20 @@ async function hasConfirmedReviewRun({ request, repository, headSha, runId, allo
   return false;
 }
 
+/** @param {HeadRequest} params */
 export async function hasPassedChecksRun({ request, repository, headSha }) {
   const response = await request(
     `/repos/${repository}/actions/workflows/${PR_CHECKS_WORKFLOW_FILE}/runs?event=pull_request&head_sha=${encodeURIComponent(headSha)}&status=completed&per_page=100`,
   );
+  /** @type {Runs} */
   const { workflow_runs: runs } = await response.json();
   if (!Array.isArray(runs)) return false;
   return runs.some((run) => run?.head_sha === headSha && run?.conclusion === "success");
 }
 
+/** @param {HeadRequest & { prNumber: number | string, runId: number }} params */
 export async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
+  /** @type {PullComment[]} */
   const comments = await readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
   const summary = summarizeVerdictComments(comments, headSha);
   if (summary.hasRealLanesVerdict) return true;
@@ -207,10 +237,8 @@ export async function isAlreadyReviewed({ request, repository, prNumber, headSha
   });
 }
 
+/** @param {Pick<WorkflowRequest, "repository" | "repositoryId"> & { workflowRun: WorkflowRun }} params */
 function validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId }) {
-  if (workflowRun?.event !== "pull_request") {
-    return stop("non-pull-request-workflow-run");
-  }
   if (workflowRun.status !== "completed" || workflowRun.conclusion !== "success") {
     return stop("checks-not-successful");
   }
@@ -226,6 +254,7 @@ function validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId }) 
   return null;
 }
 
+/** @param {WorkflowRequest} params @returns {Promise<Decision>} */
 export async function resolveWorkflowRunReview({
   request,
   repository,
@@ -235,6 +264,9 @@ export async function resolveWorkflowRunReview({
   runId,
 }) {
   const workflowRun = payload.workflow_run;
+  if (workflowRun?.event !== "pull_request") {
+    return stop("non-pull-request-workflow-run");
+  }
   const envelopeFailure = validateWorkflowRunEnvelope({
     workflowRun,
     repository,

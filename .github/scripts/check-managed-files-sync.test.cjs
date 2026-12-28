@@ -17,6 +17,7 @@ const {
   keepToolAtBase,
   write,
 } = require("./check-managed-files-fixtures.cjs");
+const { commitFiles, writeFiles } = require("./git-fixtures.cjs");
 
 const {
   dependabotMode,
@@ -185,6 +186,169 @@ test("a faithful sync's content passes and leaves no scratch worktree", () => {
   assert.match(result.stdout, new RegExp(`main@${fx.sha} exactly`, "u"));
   const worktrees = git(fx.target, "worktree", "list");
   assert.equal(worktrees.split("\n").length, 1, worktrees);
+});
+
+const LIST = "shared-files.json";
+const STARTER = "shared-files.mjs";
+const FETCH_TOOL = "components/shared-files/fetch-shared-files.mjs";
+const ORIGINAL = 'throw new Error("the PR starter ran");\n';
+const UPDATED = 'throw new Error("the updated starter ran");\n';
+const UNMERGED = "f".repeat(40);
+const CHECKED = "checked.json";
+const COMMAND = "check-commits";
+const OFF_BRANCH = "not on the default branch";
+const WRONG_STARTER = `${STARTER} differs from the original`;
+const CHECK_COMMITS = `import fs from "node:fs";
+import path from "node:path";
+export function run(root, commands, { earlierList }) {
+  const read = name => fs.readFileSync(path.join(root, name), "utf8");
+  const list = JSON.parse(read("${LIST}"));
+  const starter = read("${STARTER}");
+  fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter, earlierList }));
+  fs.mkdirSync(path.join(root, ".shared-files", ".tool"), { recursive: true });
+  if ([list.tool, ...list.homes].some(entry => entry.commit === "${UNMERGED}")) {
+    process.stderr.write("${OFF_BRANCH}");
+    return 1;
+  }
+  if (starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
+    process.stderr.write("${WRONG_STARTER}");
+    return 1;
+  }
+  return 0;
+}`;
+
+function listAt(tool = SOURCE_SHA, home = SOURCE_SHA) {
+  const owner = "https://github.com/melodic-software";
+  return JSON.stringify({
+    tool: { repository: `${owner}/standards`, commit: tool, path: FETCH_TOOL },
+    homes: [{ repository: `${owner}/games`, commit: home, to: "vendor", paths: ["src"] }],
+  });
+}
+
+const HOME_UPDATE = listAt(SOURCE_SHA, HEAD_SHA);
+const TOOL_UPDATE = listAt(HEAD_SHA);
+const BASE_FILES = { [LIST]: listAt(), [STARTER]: ORIGINAL };
+const TOOL_AND_STARTER = { [LIST]: TOOL_UPDATE, [STARTER]: UPDATED };
+
+function sharedFixture(changes, base = BASE_FILES) {
+  return fixture({
+    mutateStandards: (root) => write(root, FETCH_TOOL, CHECK_COMMITS),
+    mutateBase: (root) => writeFiles(root, { [FETCH_TOOL]: ORIGINAL, ...base }),
+    mutateHead: (root) => writeFiles(root, changes),
+  });
+}
+
+const checked = (fx) => path.join(fx.standards, path.dirname(FETCH_TOOL), CHECKED);
+
+for (const [name, list, starter] of [
+  ["a home", HOME_UPDATE, ORIGINAL],
+  ["the tool alone", TOOL_UPDATE, ORIGINAL],
+  ["the tool and its starter", TOOL_UPDATE, UPDATED],
+]) {
+  test(`a shared files update to ${name} gives the trusted tool the two head files and the earlier list`, () => {
+    const fx = sharedFixture({ [LIST]: list, [STARTER]: starter });
+    git(fx.target, "switch", "--quiet", "--detach", fx.base);
+    const base = commitFiles(fx.target, { [LIST]: "newer base" });
+    const result = verify(fx, { BASE_REF: base });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(checked(fx))), {
+      commands: [COMMAND],
+      list: JSON.parse(list),
+      starter,
+      earlierList: BASE_FILES[LIST],
+    });
+  });
+}
+
+const outside = (text) => text.replace("/games", "/outside");
+const starterProblem = `${STARTER} changed without a change to tool.commit`;
+for (const [name, changes, reason, base] of [
+  ["a starter alone", { [STARTER]: UPDATED }, starterProblem],
+  ["a starter beside a home update", { [LIST]: HOME_UPDATE, [STARTER]: UPDATED }, starterProblem],
+  ["a tool path edit", { [LIST]: HOME_UPDATE.replace(FETCH_TOOL, "other") }, "only the commit"],
+  ["a malformed list", { [LIST]: "{" }, "invalid"],
+  ["a short commit", { [LIST]: listAt("abc") }, "40 hex"],
+  [
+    "a change outside the allowlist",
+    { [LIST]: outside(HOME_UPDATE) },
+    "allowlist",
+    { ...BASE_FILES, [LIST]: outside(BASE_FILES[LIST]) },
+  ],
+]) {
+  test(`shared files reject ${name} before running the tool`, () => {
+    const fx = sharedFixture(changes, base);
+    assertRejected(verify(fx), fx.sha, LIST, reason);
+    assert.equal(fs.existsSync(checked(fx)), false);
+  });
+}
+
+for (const [name, changes, reason] of [
+  ["an unmerged home", { [LIST]: listAt(SOURCE_SHA, UNMERGED) }, OFF_BRANCH],
+  ["an unmerged tool", { [LIST]: listAt(UNMERGED) }, OFF_BRANCH],
+  ["a changed starter that differs", { [LIST]: TOOL_UPDATE, [STARTER]: "wrong" }, WRONG_STARTER],
+]) {
+  test(`shared files report the trusted tool's refusal of ${name}`, () => {
+    const fx = sharedFixture(changes);
+    assertRejected(verify(fx), fx.sha, `  - ${LIST}:`, reason);
+  });
+}
+
+test("shared files fail closed when the trusted tool is absent", () => {
+  const fx = fixture({
+    mutateBase: (root) => writeFiles(root, { ...BASE_FILES, [FETCH_TOOL]: CHECK_COMMITS }),
+    mutateHead: (root) => write(root, LIST, HOME_UPDATE),
+  });
+  assertRejected(verify(fx), fx.sha, LIST, COMMAND, "Cannot find module");
+});
+
+test("shared files need an explicit success from check-commits", () => {
+  const fx = sharedFixture({ [LIST]: HOME_UPDATE });
+  write(fx.standards, FETCH_TOOL, "export function run() {}");
+  assertRejected(verify(fx), fx.sha, LIST, COMMAND);
+});
+
+test("a valid shared files update leaves unrelated path and apply checks in force", () => {
+  const fx = sharedFixture({
+    ...TOOL_AND_STARTER,
+    "README.md": "extra",
+    "managed/config.txt": "edited",
+  });
+  const result = verify(fx);
+  assertRejected(
+    result,
+    fx.sha,
+    "README.md: not a managed destination",
+    "managed/config.txt: differs from apply",
+  );
+  assert.ok(fs.existsSync(checked(fx)));
+});
+
+for (const [name, base, head, prefix] of [
+  ["additions", {}, BASE_FILES, ""],
+  ["deletions", BASE_FILES, { [LIST]: null, [STARTER]: null }, ""],
+  ["nested edits", BASE_FILES, TOOL_AND_STARTER, "sub/"],
+]) {
+  test(`shared files refuse ${name} at both paths`, () => {
+    const files = (entries) =>
+      Object.fromEntries(Object.entries(entries).map(([key, value]) => [prefix + key, value]));
+    const fx = sharedFixture(files(head), files(base));
+    const errors = Object.keys(head).map(
+      (key) => `${prefix}${key}: sync can only modify existing root files`,
+    );
+    assertRejected(verify(fx), fx.sha, ...errors);
+  });
+}
+
+test("shared files keep their modes and must both be regular files", () => {
+  const fx = sharedFixture({
+    [LIST]: HOME_UPDATE,
+    [STARTER]: (file) => fs.symlinkSync("README.md", file),
+  });
+  assertRejected(verify(fx), fx.sha, STARTER, "regular file");
+  const executable = sharedFixture({
+    [LIST]: (file) => fs.writeFileSync(file, HOME_UPDATE, { mode: 0o755 }),
+  });
+  assertRejected(verify(executable), executable.sha, LIST, "mode");
 });
 
 test("content of another standards commit than the checked-out one fails", () => {

@@ -8,8 +8,11 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+Object.assign(process.env, NO_GIT_CONFIG);
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 

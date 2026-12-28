@@ -173,9 +173,8 @@ export function parseYamllintParsableFindings(
 }
 
 function parseTombiGithubLine(trimmed: string): ParsedLineFinding | null {
-  const match = /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
-    trimmed,
-  );
+  const match =
+    /^::(?:error|warning)[ \t]+file=([^,]+)(?:,line=(\d+))?(?:,[^:]*)?::([^\r\n]+)$/u.exec(trimmed);
   if (!match) return null;
   return {
     file: match[1] ?? "",

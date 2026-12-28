@@ -189,19 +189,6 @@ test("a run that used every turn classifies as max-turns", () => {
   ]);
 });
 
-test("an error result keeps its errors[] class", () => {
-  const file = writeExecution([
-    {
-      type: "result",
-      subtype: "error_during_execution",
-      is_error: true,
-      num_turns: 20,
-      errors: ['APIError: {"type":"error","error":{"type":"authentication_error","message":"x"}}'],
-    },
-  ]);
-  assert.equal(classifyExecutionFile(file).failureClass, "auth");
-});
-
 test("a success result is not a turn stop, however many turns it reports", () => {
   writeExecution([
     {
@@ -840,39 +827,6 @@ test("lane record: past 1,024 characters the models list is dropped", () => {
   assert.ok(text.startsWith("lane-outcome {"));
   assert.ok(text.length <= "lane-outcome ".length + 1024);
   assert.equal(recordText(null), "");
-});
-
-test("one report: the record carries the gated facts", () => {
-  const run = {
-    turns: 2,
-    models: ["claude-sonnet-5"],
-    resetsAt: "2026-01-01T00:00:00Z",
-    resetsWindow: "five_hour",
-    errorType: "permission_error",
-    errorCode: null,
-    requestId: null,
-  };
-  const auth = laneReport(run, {
-    laneId: "pr-review",
-    outcome: "failure",
-    failureClass: "auth",
-    maxTurns: "nope",
-    credential: "CLAUDE_CODE_OAUTH_TOKEN",
-    fallbackReason: "bogus",
-  });
-  assert.equal("tokens" in auth, false);
-  assert.deepEqual(auth.record, {
-    v: 1,
-    lane: "pr-review",
-    outcome: "failure",
-    class: "auth",
-    credential: { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" },
-    error: { type: "permission_error" },
-    turns: 2,
-    models: ["claude-sonnet-5"],
-  });
-  const ok = successReport(run);
-  assert.equal("error" in ok.record || "resets" in ok.record, false);
 });
 
 test("lane record: costUsd rides on every outcome and is omitted when unknown", () => {

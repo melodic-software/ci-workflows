@@ -526,6 +526,36 @@ test("unlabeling needs-human triggers review re-evaluation while unsupported iss
   assert.equal(unsupportedCommentEvent.reason, "unsupported-event");
 });
 
+test("no pull_request event starts a review of a closed or merged pull request", async () => {
+  const unread = () => assert.fail("a closed pull request needs no API read");
+  for (const [action, eventName, state] of [
+    ["unlabeled", "pull_request", { state: "closed", merged: true }],
+    ["unlabeled", "pull_request", { state: "closed", merged: false }],
+    ["synchronize", "pull_request", { state: "closed" }],
+    ["ready_for_review", "pull_request", { state: "closed" }],
+    ["synchronize", "pull_request_target", { state: "closed" }],
+  ]) {
+    const decision = await resolveReviewTrigger(
+      {
+        eventName,
+        repository: REPO,
+        repositoryId: REPO_ID,
+        payload: {
+          action,
+          label: { name: "needs-human" },
+          sender: MEMBER,
+          pull_request: openPr({ user: MEMBER, author_association: "MEMBER", ...state }),
+        },
+        trustedIds: TRUSTED_IDS,
+        requireChecksForReady: true,
+        hasPassedReview: unread,
+      },
+      unread,
+    );
+    assert.deepEqual(decision, { proceed: false, reason: "pull-request-not-open" }, action);
+  }
+});
+
 test("needs-human that the review lifts itself starts no second review of the same commit", () => {
   const lanesApp = { ...LANES, login: "melodic-automation-lanes[bot]", type: "Bot" };
   const reviewAfterRelease = (sender, labelName) =>
@@ -585,6 +615,7 @@ test("ready_for_review proceeds only when requireChecksForReady is true, checks 
       repository: { default_branch: "main" },
       pull_request: {
         number: 42,
+        state: "open",
         draft: false,
         labels: [],
         user: MEMBER,

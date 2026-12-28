@@ -7,6 +7,7 @@ import {
   DOCKERFILE_PATTERN,
   GO_MODULE_PATTERN,
   GO_PATTERN,
+  JQ_PATTERN,
   YAML_PATTERN,
 } from "./git-snapshots.mjs";
 
@@ -26,6 +27,8 @@ const TOOL_CONCURRENCY_POLICIES = Object.freeze({
   ruff: EXCLUSIVE_WORKSPACE_POLICY,
   ty: EXCLUSIVE_WORKSPACE_POLICY,
   tombi: EXCLUSIVE_WORKSPACE_POLICY,
+  gdscript: EXCLUSIVE_WORKSPACE_POLICY,
+  sqruff: EXCLUSIVE_WORKSPACE_POLICY,
   "ast-grep": Object.freeze({
     exclusive: false,
     domains: Object.freeze(["js-ts", "python", "go", "csharp", "shell"]),
@@ -42,6 +45,10 @@ const TOOL_CONCURRENCY_POLICIES = Object.freeze({
     exclusive: false,
     domains: Object.freeze(["yaml"]),
   }),
+  jq: Object.freeze({
+    exclusive: false,
+    domains: Object.freeze(["jq"]),
+  }),
 });
 
 const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
@@ -49,6 +56,7 @@ const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
   golangci: (file) => GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file),
   hadolint: (file) => DOCKERFILE_PATTERN.test(file),
   yamllint: (file) => YAML_PATTERN.test(file),
+  jq: (file) => JQ_PATTERN.test(file),
 });
 
 function hasSnapshotCrossToolHazard(tool, snapshot) {

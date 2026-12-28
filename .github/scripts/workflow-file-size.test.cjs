@@ -150,9 +150,10 @@ test("checkWorkflowSizes accepts a workflow at the ceiling and rejects one byte 
   fs.writeFileSync(path.join(dir, "over-limit.yaml"), "b".repeat(101));
   fs.writeFileSync(path.join(dir, "ignored.txt"), "c".repeat(500));
 
-  const { count, oversized } = checkWorkflowSizes(dir, 100);
-  assert.equal(count, 2);
-  assert.deepEqual(oversized, [{ name: "over-limit.yaml", size: 101 }]);
+  assert.deepEqual(checkWorkflowSizes(dir, 100), {
+    count: 2,
+    oversized: [{ name: "over-limit.yaml", size: 101 }],
+  });
 });
 
 test("every production script under .github/actions and .github/scripts respects the 400-line ratchet", () => {

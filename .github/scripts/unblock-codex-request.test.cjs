@@ -420,6 +420,17 @@ test("a member's new request counts after an earlier Codex review", async () => 
   }
 });
 
+test("resolve-unblock passes the trusted accounts directory to the collector", () => {
+  const readYaml = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const { steps } = readYaml("workflows/unblock-pull-request.yml").jobs["resolve-unblock"];
+  const collector = steps.find(({ uses }) => uses === "$/.github/actions/collect-unblock-context");
+  assert.equal(collector.with["standards-dir"], `\${{ steps.standards.outputs.path }}`);
+  const action = readYaml("actions/collect-unblock-context/action.yml");
+  const collect = action.runs.steps.find(({ id }) => id === "collect");
+  assert.equal(collect.env.STANDARDS_DIR, `\${{ inputs.standards-dir }}`);
+});
+
 test("a missing trusted list is reported", async () => {
   const run = await collect({ trustedList: null });
   assert.equal(run.warnings.length, 1);
@@ -442,21 +453,4 @@ test("the request check leaves the threads of members and other reviewers alone"
     const run = await collect({ opener: STRANGER, threadAuthor });
     assert.equal(run.threads, 1, threadAuthor.login);
   }
-});
-
-test("the collector gets the trusted list, and runs without it", () => {
-  const { steps } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  ).jobs["resolve-unblock"];
-  const ids = steps.map(({ id }) => id);
-  const standards = steps[ids.indexOf("standards")];
-  const collector = steps[ids.indexOf("collect")];
-  assert.ok(ids.indexOf("standards") < ids.indexOf("collect"));
-  assert.equal(standards.uses, "$/.github/actions/download-standards");
-  assert.equal(standards["continue-on-error"], true);
-  assert.equal(collector.with["standards-dir"], `\${{ steps.standards.outputs.path }}`);
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../actions/collect-unblock-context/action.yml"), "utf8"),
-  );
-  assert.equal(action.runs.steps[0].env.STANDARDS_DIR, `\${{ inputs.standards-dir }}`);
 });

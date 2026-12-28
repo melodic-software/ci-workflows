@@ -1,25 +1,24 @@
+import { FIRST_PARTY_WORKFLOW_REFS } from "#shared/code-hosting/index.ts";
 import type {
   IncrementalFollowUpMode,
   MergeRiskTier,
+  SemanticClassifierOutcome,
   StageIncrementalConfig,
 } from "#shared/kernel/index.ts";
+import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
-import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
 export const CARRIED_FORWARD_PROVENANCE_PREFIX = "carried-forward:";
-export const REVIEW_CALLER_FILE = "on-pull-request-review.yml";
-export const REVIEW_CALLER_PATH = `.github/workflows/${REVIEW_CALLER_FILE}`;
-export const RESOLVE_CONTEXT_CHECK_NAME = "Review Pull Request / Resolve PR Context / Resolve";
 export const REVIEW_WORKFLOW_PATH = ".github/workflows/review-pull-request.yml";
-export const REVIEW_WORKFLOW_BRANCH = "main";
+export const REVIEW_WORKFLOW_BRANCH = FIRST_PARTY_WORKFLOW_REFS.branch;
 
 export function buildCanonicalReviewWorkflowRef(
   workflowsRepository: string,
-  branch = REVIEW_WORKFLOW_BRANCH,
+  ref: string = REVIEW_WORKFLOW_BRANCH,
 ): string {
-  return `${workflowsRepository}/${REVIEW_WORKFLOW_PATH}@${branch}`;
+  return `${workflowsRepository}/${REVIEW_WORKFLOW_PATH}@${ref}`;
 }
 
 export interface PriorReviewRunWorkflowOptions {
@@ -33,6 +32,15 @@ export const BASE_BRANCH_REVIEW_EVENTS = Object.freeze({
 
 export type ReviewRunOrigin = "pr-head" | "base-branch-trusted" | "invalid";
 export type ReviewArtifactKind = "pass-state" | "non-pass-state";
+
+export interface ReviewFindingRecord {
+  readonly severity?: unknown;
+  readonly path?: unknown;
+  readonly line?: unknown;
+  readonly message?: unknown;
+  readonly remediation?: unknown;
+  readonly suggestion?: unknown;
+}
 
 export interface ReviewStatePartition {
   readonly partition_id: string;
@@ -51,7 +59,18 @@ export interface ReviewStateStageSnapshot {
   readonly partitions: readonly ReviewStatePartition[];
 }
 
+export interface HeldReviewVerdicts {
+  readonly specStatus: string;
+  readonly specProvenance: string;
+  readonly specBlocking?: boolean | undefined;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
+  readonly judgeProvenance?: StickyJudgeProvenance | undefined;
+}
+
 export interface ReviewStatePayload {
+  readonly held?: HeldReviewVerdicts | undefined;
+  readonly comment_digest?: string | undefined;
+  readonly released?: string | undefined;
   readonly schema_version: typeof REVIEW_STATE_SCHEMA_VERSION;
   readonly repository: string;
   readonly pr_number: number;
@@ -61,6 +80,7 @@ export interface ReviewStatePayload {
   readonly base_ref: string;
   readonly base_sha: string;
   readonly merge_base: string;
+  readonly merge_base_tree?: string | undefined;
   readonly head_sha: string;
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
@@ -152,6 +172,7 @@ export interface ValidatePriorReviewStateParams {
   readonly baseRef: string;
   readonly mergeBase: string;
   readonly currentPolicyDigest: string;
+  readonly releaseHeadSha?: string;
 }
 
 export interface PriorReviewStateValidationResult {

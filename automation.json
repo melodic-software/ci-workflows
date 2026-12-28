@@ -95,7 +95,7 @@
         "mode": "advisory"
       }
     },
-    "pull-request-unblocking": { "enabled": false },
+    "pull-request-unblocking": { "enabled": true },
     "pull-request-merging": { "enabled": false },
     "merge": { "enabled": false },
     "telemetry-analysis": { "enabled": true }
@@ -149,7 +149,7 @@
       }
     },
     "unblock-pull-request": {
-      "enabled": false,
+      "enabled": true,
       "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"],
       "activities": {
         "unblock": { "enabled": true, "effect": "branch-push" },

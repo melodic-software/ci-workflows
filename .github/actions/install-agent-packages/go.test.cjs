@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -24,7 +25,7 @@ touch "$GOMODCACHE/cache/downloaded"
 }
 
 test(
-  "nested go.sum modules are downloaded into GOMODCACHE inside bwrap with GOWORK=off",
+  "nested go.sum modules are downloaded inside bwrap, and an agent that gets only PATH uses them",
   withBwrap,
   async () => {
     const made = makeCheckout({
@@ -32,21 +33,21 @@ test(
       "tools/claude-statusline/go.mod": "module example.com/statusline\n\ngo 1.24.0\n",
       "tools/claude-statusline/go.sum": "example.com/dep v1.0.0 h1:abc=\n",
     });
-    const envFile = path.join(made.root, "github-env");
+    const pathFile = path.join(made.root, "github-path");
     const { PATH } = fakeGo();
 
-    const run = await runInstall(made, "go.sh", { PATH, GITHUB_ENV: envFile });
+    const run = await runInstall(made, "go.sh", { PATH, GITHUB_PATH: pathFile });
     assert.equal(run.code, 0, run.output);
     assert.equal(run.problems, "");
     assert.equal(run.changed, "");
-    const calls = fs.readFileSync(path.join(run.temp, "agent-go/mod/cache/go.log"), "utf8");
+    const log = path.join(run.temp, "agent-go/mod/cache/go.log");
     assert.match(
-      calls,
+      fs.readFileSync(log, "utf8"),
       /tools\/claude-statusline\thttps:\/\/proxy\.golang\.org\tlocal\toff\tmod download/u,
     );
-    const exportedEnv = fs.readFileSync(envFile, "utf8");
-    assert.match(exportedEnv, /^GOMODCACHE=.*agent-go\/mod$/mu);
-    assert.equal(fs.existsSync(path.join(run.temp, "agent-go/mod/cache/downloaded")), true);
+    const agentPath = `${fs.readFileSync(pathFile, "utf8").trim()}:${PATH}`;
+    execFileSync("go", ["build", "./..."], { cwd: made.root, env: { PATH: agentPath } });
+    assert.match(fs.readFileSync(log, "utf8"), /\toff\tlocal\t\tbuild \.\/\.\.\.\n$/u);
   },
 );
 

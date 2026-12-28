@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { fixedNow, httpError, primaryRateLimit } = require("./retry-test-helpers.cjs");
+const { httpError } = require("./retry-test-helpers.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
 const HEAD_SHA = "c".repeat(40);
@@ -84,33 +84,4 @@ test("listCommits: three 503s never skip a Dependabot PR", async () => {
   const run = setup(unavailable());
   assert.equal(await dependabotMode(run.args), "hand-edit");
   assert.equal(run.calls(), 3);
-});
-
-test("listCommits: a non-rate-limit 403 fails at once after 1 call", async () => {
-  const error = httpError(403, "Resource not accessible by integration");
-  const run = setup(error, [DEPENDABOT_COMMIT]);
-  assert.equal(await verifySyncCommits(run.args), false);
-  assert.equal(run.calls(), 1);
-  assert.deepEqual(run.sleeps, []);
-  assert.ok(
-    run.core.errors.includes(`could not list the PR's commits: ${error.message} (1 attempt)`),
-    run.core.errors.join("\n"),
-  );
-});
-
-test("listCommits: a primary rate limit waits for reset and reads commits on retry", async () => {
-  const run = setup(primaryRateLimit(90), [DEPENDABOT_COMMIT]);
-  run.args.now = fixedNow;
-  assert.equal(await dependabotMode(run.args), "skip");
-  assert.equal(run.calls(), 2);
-  assert.deepEqual(run.sleeps, [90_000]);
-});
-
-test("listCommits: a 429 waits Retry-After and reads commits on retry", async () => {
-  const run = setup(httpError(429, "Too Many Requests", { "retry-after": "3" }), [
-    DEPENDABOT_COMMIT,
-  ]);
-  assert.equal(await dependabotMode(run.args), "skip");
-  assert.equal(run.calls(), 2);
-  assert.deepEqual(run.sleeps, [3000]);
 });

@@ -1,4 +1,9 @@
-import type { ReducedPipelineVerdicts } from "#automation-core";
+import {
+  buildReviewNonPassStateArtifactName,
+  isDependabotCarryForwardDisallowed,
+  type ReducedPipelineVerdicts,
+} from "#automation-core";
+import { unseenRefusal } from "#automation-core/capabilities/pull-request-review";
 import {
   renderPrVerdictComment,
   type StickyJudgeProvenance,
@@ -111,8 +116,11 @@ function normalizeCommentContext(
   payload: Readonly<Record<string, unknown>>,
 ): NormalizedCommentContext {
   const ctx = asRecord(payload.commentContext) ?? {};
+  const summary = readPartitionSummary(payload);
+  const dependabot = isDependabotCarryForwardDisallowed(String(payload.dependabotTier ?? ""));
   return {
-    unseenFileLines: buildUnseenFileLines(readPartitionSummary(payload)),
+    unseenFileLines: buildUnseenFileLines(summary),
+    coverageBlocked: !dependabot && Boolean(unseenRefusal(summary.unseen_files)),
     highRiskFiles: Array.isArray(ctx.highRiskFiles) ? ctx.highRiskFiles.map(String) : [],
     overlaps: parseOverlapMatches(ctx.overlapFindings),
     partitionCount: String(ctx.partitionCount || "1"),
@@ -151,12 +159,23 @@ export function verdictCommentMeta(
   };
 }
 
+function fullReviewLink(payload: Readonly<Record<string, unknown>>): string {
+  const server = process.env.GITHUB_SERVER_URL || "https://github.com";
+  const run = Number(payload.runId);
+  const attempt = Number(payload.runAttempt ?? 1);
+  const artifact = buildReviewNonPassStateArtifactName(Number(payload.prNumber), run, attempt);
+  const url = `${server}/${payload.repository}/actions/runs/${run}/attempts/${attempt}`;
+  return `- This summary may shorten findings or show only their count. A release covers the [whole review](${url}) in \`${artifact}\`.`;
+}
+
 function renderStickyCommentBody(options: {
   reduced: ReducedPipelineVerdicts;
   headSha: string;
   ctx: NormalizedCommentContext;
   judgeProvenance: StickyJudgeProvenance | undefined;
   hasArtifactOutput: boolean;
+  proof: Readonly<Record<string, string>>;
+  fullReview: string | undefined;
 }): string {
   const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput } = options;
   const summary = [
@@ -167,13 +186,13 @@ function renderStickyCommentBody(options: {
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
   ].join(" | ");
   const detailLines = [
-    ...buildHoldReleaseLines(reduced, headSha),
+    ...buildHoldReleaseLines(reduced, headSha, options.fullReview, ctx.coverageBlocked),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];
   return renderPrVerdictComment({
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,
-    meta: verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
+    meta: { ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome), ...options.proof },
     ...(headSha === "" ? {} : { sha: headSha }),
     summary,
     ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
@@ -187,6 +206,7 @@ export function renderVerdictCommentIfRequested(
   payload: Readonly<Record<string, unknown>>,
   reduced: ReducedPipelineVerdicts,
   headSha: string,
+  proof: Readonly<Record<string, string>> = {},
 ): void {
   const commentOutFile = readTrimmedString(payload.commentOutFile);
   const artifactsDisabled =
@@ -201,6 +221,8 @@ export function renderVerdictCommentIfRequested(
     writeTextFile(
       commentOutFile,
       renderStickyCommentBody({
+        proof,
+        fullReview: proof.review ? fullReviewLink(payload) : undefined,
         reduced,
         headSha,
         ctx,

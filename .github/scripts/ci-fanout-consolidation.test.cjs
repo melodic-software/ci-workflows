@@ -43,7 +43,8 @@ test("pr-require-checks.yml uses canonical concurrency without contract-only tri
     ciWorkflow,
     /^concurrency:\n {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}\n {2}cancel-in-progress: true\n/mu,
   );
-  assert.match(ciWorkflow, /^ {4}types: \[opened, synchronize, reopened\]$/mu);
+  assert.match(ciWorkflow, /^ {4}types: \[opened, synchronize, reopened, ready_for_review\]$/mu);
+  assert.match(ciWorkflow, /^ {10}draft: refuse$/mu);
   assert.doesNotMatch(ciWorkflow, /ci-contract-/u);
   assert.doesNotMatch(ciWorkflow, /labeled:false,unlabeled:false,edited:false/u);
 });
@@ -343,6 +344,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
         sender: { id: 1, login: "kyle-sexton" },
         pull_request: {
           number: 42,
+          state: "open",
           draft: false,
           labels: [],
           user: { id: 1, login: "kyle-sexton" },
@@ -374,6 +376,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
         sender: { login: "dependabot[bot]" },
         pull_request: {
           number: 43,
+          state: "open",
           draft: false,
           labels: [],
           user: { login: "dependabot[bot]" },
@@ -396,6 +399,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
         sender: { id: userId, login: "dependabot[bot]" },
         pull_request: {
           number: 43,
+          state: "open",
           draft: false,
           labels: [],
           user: { id: userId, login: "dependabot[bot]" },

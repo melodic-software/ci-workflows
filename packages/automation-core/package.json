@@ -56,7 +56,6 @@
     "ajv-formats": "3.0.1"
   },
   "scripts": {
-    "generate:capability-map": "node scripts/generate-capability-map.ts",
     "sync:upstream-prompts": "node scripts/sync-upstream-prompts.mjs",
     "test": "node --test --test-concurrency=4 'test/**/*.test.ts' 'src/**/*.test.ts' 'scripts/**/*.test.mjs'",
     "typecheck": "tsc --noEmit -p tsconfig.json",

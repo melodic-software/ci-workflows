@@ -1,16 +1,15 @@
+import { REVIEW_CALLER_PATH, sharedWorkflowPath } from "#shared/code-hosting/index.ts";
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
-  buildCanonicalReviewWorkflowRef,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
+  type PriorArtifactRecord,
   type PriorReviewRunWorkflowOptions,
   type PriorReviewStateValidationResult,
   type PriorRunVerificationResult,
   type PriorWorkflowRunRecord,
-  REVIEW_CALLER_PATH,
   REVIEW_STATE_SCHEMA_VERSION,
-  REVIEW_WORKFLOW_BRANCH,
   REVIEW_WORKFLOW_PATH,
   type ReviewArtifactKind,
   type ReviewRunOrigin,
@@ -35,11 +34,6 @@ export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.fr
   high: 2,
   critical: 3,
 });
-
-const SELF_LOCAL_REVIEW_WORKFLOW_PATHS = new Set([
-  `${REVIEW_WORKFLOW_PATH}@${REVIEW_WORKFLOW_BRANCH}`,
-  `${REVIEW_WORKFLOW_PATH}@refs/heads/${REVIEW_WORKFLOW_BRANCH}`,
-]);
 
 export function buildReviewStateArtifactName(
   prNumber: number,
@@ -109,16 +103,13 @@ function referencesCanonicalReviewWorkflow(
 ): boolean {
   const wfRepo = String(workflowsRepository ?? "").trim();
   if (!REPOSITORY_SLUG_PATTERN.test(wfRepo)) return false;
-  const canonicalRefs = new Set([
-    buildCanonicalReviewWorkflowRef(wfRepo, REVIEW_WORKFLOW_BRANCH),
-    buildCanonicalReviewWorkflowRef(wfRepo, `refs/heads/${REVIEW_WORKFLOW_BRANCH}`),
-  ]);
   const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
   const isSelfRepo = repository.toLowerCase() === wfRepo.toLowerCase();
   return refs.some((wf) => {
-    const wfPath = String(wf?.path ?? "").trim();
-    if (canonicalRefs.has(wfPath)) return true;
-    return isSelfRepo && SELF_LOCAL_REVIEW_WORKFLOW_PATHS.has(wfPath);
+    if (typeof wf?.path !== "string") return false;
+    const local = isSelfRepo && wf.path.startsWith(`${REVIEW_WORKFLOW_PATH}@`);
+    const uses = local ? `${wfRepo}/${wf.path}` : wf.path;
+    return sharedWorkflowPath(uses, wfRepo, wf.ref) === REVIEW_WORKFLOW_PATH;
   });
 }
 
@@ -167,7 +158,7 @@ function checkPriorRunIdentity(
     return "prior workflow run is not a run of the review workflow";
   }
   if (!referencesCanonicalReviewWorkflow(run, repository, workflowsRepository)) {
-    return "prior workflow run does not pin canonical review-pull-request.yml@main";
+    return `prior workflow run does not reference ${REVIEW_WORKFLOW_PATH} at a trusted ref`;
   }
   return "";
 }
@@ -184,8 +175,43 @@ export function isPriorReviewRunCandidate(
   );
 }
 
+function resolveReviewArtifact(params: {
+  readonly run: PriorWorkflowRunRecord;
+  readonly prNumber: number;
+  readonly artifacts: readonly PriorArtifactRecord[];
+}): {
+  readonly kind: ReviewArtifactKind;
+  readonly name: string;
+  readonly artifact: PriorArtifactRecord | undefined;
+} {
+  const { run, prNumber, artifacts } = params;
+  const find = (name: string) => artifacts.find((entry) => entry?.name === name && !entry?.expired);
+  const passName = buildReviewStateArtifactName(prNumber, run.id, run.run_attempt);
+  const nonPassName = buildReviewNonPassStateArtifactName(prNumber, run.id, run.run_attempt);
+  const nonPass = {
+    kind: "non-pass-state",
+    name: nonPassName,
+    artifact: find(nonPassName),
+  } as const;
+  if (run.conclusion !== "success") return nonPass;
+  const pass = { kind: "pass-state", name: passName, artifact: find(passName) } as const;
+  return pass.artifact || !nonPass.artifact ? pass : nonPass;
+}
+
+export function needsResolveContextCheck(params: {
+  readonly run: PriorWorkflowRunRecord;
+  readonly prNumber: number;
+  readonly baseRef: string;
+  readonly artifacts: readonly PriorArtifactRecord[];
+}): boolean {
+  return (
+    classifyReviewRunOrigin(params.run, params.baseRef) === "base-branch-trusted" ||
+    resolveReviewArtifact(params).kind === "non-pass-state"
+  );
+}
+
 export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVerificationResult {
-  const { repository, prNumber, baseRef, workflowsRepository, run, artifacts } = params;
+  const { repository, prNumber, baseRef, workflowsRepository, run } = params;
   const fail = (reason: string): PriorRunVerificationResult =>
     Object.freeze({
       valid: false,
@@ -200,10 +226,8 @@ export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVeri
   if (idError !== "") return fail(idError);
 
   const origin = classifyReviewRunOrigin(run, baseRef);
-  const artifactKind: ReviewArtifactKind =
-    run.conclusion === "success" ? "pass-state" : "non-pass-state";
-  const requireResolveContextName =
-    origin === "base-branch-trusted" || artifactKind === "non-pass-state";
+  const { kind: artifactKind, name: expectedName, artifact } = resolveReviewArtifact(params);
+  const requireResolveContextName = needsResolveContextCheck(params);
 
   const reviewedHeadSha = readReviewedHeadSha(run, origin);
   if (!SHA_PATTERN.test(reviewedHeadSha)) {
@@ -216,11 +240,6 @@ export function verifyPriorReviewRun(params: VerifyPriorRunParams): PriorRunVeri
         : "no passing github-actions check-run verified for prior run attempt",
     );
   }
-  const expectedName =
-    artifactKind === "pass-state"
-      ? buildReviewStateArtifactName(prNumber, run.id, run.run_attempt)
-      : buildReviewNonPassStateArtifactName(prNumber, run.id, run.run_attempt);
-  const artifact = artifacts.find((entry) => entry?.name === expectedName && !entry?.expired);
   if (!artifact || typeof artifact.id !== "number" || artifact.id <= 0) {
     return fail(`missing non-expired artifact ${expectedName}`);
   }
@@ -286,6 +305,7 @@ function validateStateIdentityBindings(
   if (rec.base_ref !== params.baseRef) {
     return "review state base_ref mismatch";
   }
+  if (rec.held && !rec.released && rec.head_sha === params.releaseHeadSha) return "";
   if (rec.merge_base !== params.mergeBase) {
     return "review state merge_base changed (branch rebased or base moved)";
   }

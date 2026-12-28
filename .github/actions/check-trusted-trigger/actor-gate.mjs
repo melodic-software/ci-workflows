@@ -1,3 +1,4 @@
+// @ts-check
 import {
   appTrigger,
   parseAppLabels,
@@ -15,6 +16,9 @@ import {
 
 export { stopped };
 
+/** @import { Account, ActorIds, ActorOptions, Trigger } from "./types.ts" */
+/** @import { AppCheck, IssueFilter, PushCheck } from "./types.ts" */
+
 export function parseDeniedIds(value = "") {
   const tokens = splitTokens(value);
   if (!tokens.every((token) => /^[1-9][0-9]{0,15}$/.test(token))) {
@@ -23,8 +27,10 @@ export function parseDeniedIds(value = "") {
   return new Set(tokens.map(Number));
 }
 
-export const isListed = (ids, user) => Number.isInteger(user?.id) && ids.has(user.id);
+/** @param {ActorIds} ids @param {Account} user */
+export const isListed = (ids, user) => Number.isInteger(user?.id) && ids.has(user?.id);
 
+/** @param {Trigger & IssueFilter} options */
 async function resolveMatchingIssueTrigger({
   github,
   repository,
@@ -44,6 +50,7 @@ async function resolveMatchingIssueTrigger({
   return appTrigger(event, appLabel, effectiveField);
 }
 
+/** @param {AppCheck} params */
 async function checkAppLabel({
   github,
   repository,
@@ -86,6 +93,7 @@ async function checkAppLabel({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+/** @param {PushCheck} params */
 async function checkPush({
   github,
   repository,
@@ -112,6 +120,7 @@ async function checkPush({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+/** @param {ActorOptions} params */
 export async function evaluateActors({
   github,
   repository,
@@ -194,7 +203,7 @@ export async function evaluateActors({
     issueAuthor &&
     (event.action !== "opened" ||
       !Number.isInteger(event.sender?.id) ||
-      event.sender.id !== event.issue?.user?.id)
+      event.sender?.id !== event.issue?.user?.id)
   ) {
     throw new Stop("untrusted-actor");
   }
@@ -251,7 +260,7 @@ export async function evaluateActors({
   }
   const rerunPool =
     String(runAttempt) === "1" && botSenderIds.has(event.sender?.id)
-      ? new Set([...pool, event.sender.id])
+      ? new Set([...pool, event.sender?.id])
       : pool;
   await checkRerunner({
     github,

@@ -10,11 +10,11 @@ const ACTIONS_DIR = path.join(import.meta.dirname, "../..");
 const VERSION_PATTERN = /\d+(?:\.\d+)+\w*(?:[-+][\w.+-]+)?/u;
 const VERSION_TIMEOUT_MS = 30_000;
 
-export function readActionVersion(action) {
+export function readActionVersion(action, input = "version") {
   const { inputs } = workflowYaml.parseWorkflow(
     fs.readFileSync(path.join(ACTIONS_DIR, action, "action.yml"), "utf8"),
   );
-  return inputs.version.default;
+  return inputs[input].default;
 }
 
 const askVersion = (binary, env) =>
@@ -59,7 +59,19 @@ export function resolvePinnedTool(pin, env, findPinned) {
   return command;
 }
 
+const uvxTarget = ({ binary, version, uvPackage }) =>
+  uvPackage === undefined
+    ? [`${binary}@${version}`]
+    : ["--from", `${uvPackage}==${version}`, binary];
+
 export const resolveUvTool = (pin, env) =>
   resolvePinnedTool(pin, env, () =>
-    isMissing(askVersion("uvx", env)) ? undefined : ["uvx", `${pin.binary}@${pin.version}`],
+    isMissing(askVersion("uvx", env)) ? undefined : ["uvx", ...uvxTarget(pin)],
   );
+
+export function requireOnPath(binary, env, howToInstall) {
+  if (!isMissing(askVersion(binary, env))) return;
+  throw new Error(
+    `${binary} is needed, but PATH has no such tool. Fix: ${howToInstall}. Not a fix: switching the check off.`,
+  );
+}

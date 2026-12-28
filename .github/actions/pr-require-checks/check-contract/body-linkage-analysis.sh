@@ -2,8 +2,6 @@
 
 analyze_body() {
   awk '
-# Whitespace includes newlines: section content is joined before trimming, so a
-# section holding only blank lines must trim to the empty string.
 function trim(s) {
   sub(/^[ \t\r\n]+/, "", s)
   sub(/[ \t\r\n]+$/, "", s)
@@ -134,52 +132,43 @@ function scan_line(line,   indent, rest, lower, marked, pieces, count, i, positi
   }
 }
 
-function section_report(name,   i, trimmed, rest, start, hashes, next_char, tail, content) {
-  start = 0
+function index_sections(   i, line, heading) {
   for (i = 1; i <= line_count; i++) {
-    trimmed = tolower(trim(masked[i]))
-    if (substr(trimmed, 1, 2) == "##") {
-      rest = substr(trimmed, 3)
-      if (rest ~ /^[ \t]+/) {
-        sub(/^[ \t]+/, "", rest)
-        sub(/[ \t]+#+$/, "", rest)
-        rest = trim(rest)
-        if (rest == tolower(name)) {
-          start = i
-          break
-        }
-      }
+    line = trim(masked[i])
+    if (line ~ /^##?[ \t]+/) {
+      heading = ""
+      if (!sub(/^##[ \t]+/, "", line)) continue
+      sub(/[ \t]+#+$/, "", line)
+      line = tolower(trim(line))
+      if (line == "" || (line in section_filled)) continue
+      heading = line
+      section_filled[heading] = 0
+    } else if (heading != "" && line != "") {
+      section_filled[heading] = 1
     }
   }
-  if (start == 0) {
-    print "section-missing\t" name
-    return
+}
+
+function section_report(name,   candidates, count, i, candidate, key, aliases, first_match) {
+  count = split(section_aliases[tolower(name)], candidates, ",")
+  candidates[0] = name
+  for (i = 0; i <= count; i++) {
+    candidate = trim(candidates[i])
+    if (candidate == "") continue
+    if (i > 0) aliases = aliases (aliases == "" ? "" : ",") candidate
+    key = tolower(candidate)
+    if (!(key in section_filled)) continue
+    if (section_filled[key]) return
+    if (first_match == "") first_match = candidate
   }
-  content = ""
-  for (i = start + 1; i <= line_count; i++) {
-    trimmed = trim(masked[i])
-    hashes = run_length(trimmed, "#")
-    if (hashes >= 1 && hashes <= 6) {
-      next_char = substr(trimmed, hashes + 1, 1)
-      tail = trim(substr(trimmed, hashes + 1))
-      # Only a heading at the same or higher level ends the section, so a
-      # nested subsection counts as this section content.
-      if ((next_char == " " || next_char == "\t") && tail != "" && hashes <= 2) break
-    }
-    content = content masked[i] "\n"
+  if (first_match == "") {
+    print "section-missing\t" name (aliases == "" ? "" : "\t" aliases)
+  } else {
+    print "section-empty\t" first_match "\t" name
   }
-  if (trim(content) == "") print "section-empty\t" name
 }
 
 BEGIN {
-  line_count = 0
-  comment_open = 0
-  inline_ticks = 0
-  fence_char = ""
-  fence_len = 0
-  has_closing = 0
-  has_non_closing = 0
-  negated_count = 0
   # U+2019 RIGHT SINGLE QUOTATION MARK, written as its UTF-8 bytes so the source
   # of this action stays plain ASCII.
   apostrophe = "\342\200\231"
@@ -195,20 +184,24 @@ BEGIN {
   # so the default keeps the original optional separator exactly.
   separator = custom ? "([ \t]+|[ \t]*:[ \t]*)" : "[ \t]*:?[ \t]*"
   closing_regex = "(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)" separator ref
-  req_count = 0
   raw_req_count = split(ENVIRON["REQUIRED_SECTIONS"], raw_req, "\n")
   for (i = 1; i <= raw_req_count; i++) {
     req_name = trim(raw_req[i])
-    if (req_name != "") {
-      req_sections[++req_count] = req_name
-    }
+    if (req_name != "") req_sections[++req_count] = req_name
   }
   if (req_count == 0) {
     req_sections[1] = "Summary"
     req_sections[2] = "Fix"
     req_sections[3] = "Verification"
-    req_sections[4] = "Related"
-    req_count = 4
+    req_count = 3
+  }
+  raw_alias_spec = ("SECTION_ALIASES" in ENVIRON) ? ENVIRON["SECTION_ALIASES"] : "Fix=Changes"
+  alias_count = split(raw_alias_spec, raw_aliases, "\n")
+  for (i = 1; i <= alias_count; i++) {
+    eq = index(raw_aliases[i], "=")
+    if (!eq) continue
+    key = tolower(trim(substr(raw_aliases[i], 1, eq - 1)))
+    section_aliases[key] = trim(substr(raw_aliases[i], eq + 1))
   }
 }
 
@@ -287,6 +280,7 @@ BEGIN {
 }
 
 END {
+  index_sections()
   for (i = 1; i <= req_count; i++) {
     section_report(req_sections[i])
   }

@@ -39,6 +39,8 @@ function createPullRequest() {
   const events = [];
   const comments = [];
   const warnings = [];
+  const failures = [];
+  const outputs = {};
   let lastId = 40_908_349_928;
   const nextId = () => {
     lastId += 1;
@@ -78,7 +80,19 @@ function createPullRequest() {
       },
     },
   };
-  return { pr, events, comments, warnings, api, hasLabel, addLabel, removeLabel, addComment };
+  return {
+    pr,
+    events,
+    comments,
+    warnings,
+    failures,
+    outputs,
+    api,
+    hasLabel,
+    addLabel,
+    removeLabel,
+    addComment,
+  };
 }
 
 async function review(pull, headSha, reduced, { liveSha = headSha, whilePublishing } = {}) {
@@ -107,9 +121,11 @@ async function review(pull, headSha, reduced, { liveSha = headSha, whilePublishi
       payload: { pull_request: { base: { ref: "main" } } },
     },
     core: {
-      setOutput: () => {},
+      setOutput: (name, value) => {
+        pull.outputs[name] = value;
+      },
       exportVariable: () => {},
-      setFailed: () => {},
+      setFailed: (message) => pull.failures.push(message),
       info: () => {},
       warning: (message) => pull.warnings.push(message),
     },
@@ -122,6 +138,58 @@ async function review(pull, headSha, reduced, { liveSha = headSha, whilePublishi
     },
   });
 }
+
+const refuseLabel = (pull) => {
+  pull.api.issues.addLabels = async () => {
+    throw new Error("HTTP 403");
+  };
+};
+
+test("a hold whose label is on the pull request ends green", async () => {
+  const pull = createPullRequest();
+  await review(pull, HELD_SHA, HOLD);
+  assert.equal(pull.hasLabel(HOLD_LABEL), true);
+  assert.equal(pull.outputs["pipeline-outcome"], "hold");
+  assert.deepEqual(pull.failures, []);
+});
+
+test("a hold whose label could not be written fails the run and still posts its verdict", async () => {
+  const pull = createPullRequest();
+  refuseLabel(pull);
+  await review(pull, HELD_SHA, HOLD);
+  assert.equal(pull.failures.length, 1);
+  assert.match(pull.failures[0], /needs-human.*HTTP 403.*Fix:/u);
+  assert.equal(pull.outputs["pipeline-outcome"], "hold");
+  assert.equal(pull.comments.length, 1);
+  assert.match(pull.comments[0].body, /outcome=hold/u);
+});
+
+test("a hold that adds no label stays red, because nothing else blocks the merge", async () => {
+  const pull = createPullRequest();
+  await review(pull, HELD_SHA, { ...HOLD, mergeRiskHold: false, holdReasons: ["spec held"] });
+  assert.equal(pull.hasLabel(HOLD_LABEL), false);
+  assert.match(pull.failures.join(), /stopped \(hold\): spec held/u);
+});
+
+test("a failed review stays red, also when it applied the hold label", async () => {
+  for (const reduced of [
+    { ...FAIL, failureReasons: ["code failed"] },
+    { ...FAIL, mergeRiskHold: true, failureReasons: ["code failed"] },
+  ]) {
+    const pull = createPullRequest();
+    await review(pull, HELD_SHA, reduced);
+    assert.match(pull.failures.join(), /stopped \(fail\): code failed/u);
+  }
+});
+
+test("applyReviewHold throws when it cannot write the label", async () => {
+  const { applyReviewHold } = await import("./automation-pr-review-holds.mjs");
+  const target = { repo: { owner: "acme", repo: "demo" }, core: {}, prNum: 42, headSha: HELD_SHA };
+  const pull = createPullRequest();
+  refuseLabel(pull);
+  await assert.rejects(applyReviewHold({ ...target, github: { rest: pull.api } }), /HTTP 403/u);
+  await assert.rejects(applyReviewHold({ ...target, github: {} }), /needs-human/u);
+});
 
 test("a newer commit that passes releases the hold that the review added", async () => {
   const pull = createPullRequest();

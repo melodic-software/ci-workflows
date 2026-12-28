@@ -8,6 +8,7 @@ Agents writing patches or verifying specs must run tests, while their sandbox bl
 - **Open registries to the agent.** Prompt injection could exfiltrate data via uploads or pull unvetted packages.
 - **Run repository setup hooks.** Pull requests could run arbitrary shell commands outside the sandbox before credentials load.
 - **Run native restore under filesystem isolation.** Untrusted build files can still reach network or local sockets.
+- **Allow Unix sockets in the sandbox.** `dotnet test` and `dotnet format` need them, but they reach other processes of the same user.
 - **Cache packages across runs.** Saved negligible time and conflicts with these lanes' no-cache boundary.
 
 ## Consequences
@@ -15,4 +16,4 @@ Agents writing patches or verifying specs must run tests, while their sandbox bl
 - Agents cannot add dependencies or update lock files without an external session.
 - Package code still executes during agent tests and can affect the patch.
 - Install failures halt most lanes; unblocking continues without packages to repair broken manifests.
-- Lifecycle scripts and private feeds are unsupported; lock-omitted SDK packs skip local hash checks.
+- Lifecycle scripts and private feeds are unsupported; lock-omitted SDK packs skip local hash checks and rely on NuGet's default `signatureValidationMode=accept`.

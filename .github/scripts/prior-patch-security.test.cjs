@@ -6,7 +6,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+
+Object.assign(process.env, NO_GIT_CONFIG);
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const DISPATCH_BASH = path.join(

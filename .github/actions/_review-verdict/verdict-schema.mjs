@@ -1,9 +1,26 @@
+// @ts-check
+import { REVIEW_CALLER_PATH, REVIEW_VERDICT_JOB_NAME } from "#automation-core/code-hosting";
+
+import { parseDispatchTriggerOptions } from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
+import {
+  asksOwner,
+  CARRIED_FORWARD_RE,
+  REVIEW_ID,
+  skippedAsDocsOnly,
+  validReleasedVerdict,
+} from "./pass-file.mjs";
+
+export { parseTelemetryVerdict } from "./verdict-telemetry.mjs";
+
+/** @import { GraphAnswer, Comment, Dimension, RawOptions } from "./types.ts" */
+/** @import { ExemptBot, BotEnvelope, BotReview, MatchesCommitRule } from "./types.ts" */
+/** @import { Metadata, Timestamp, ParsedComment, CommentQuery, CommentVerdict } from "./types.ts" */
+/** @import { ChangedFile } from "../automerge-dependabot/types.ts" */
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const VERDICT_V1_RE = /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
 const VERDICT_TOKEN_RE = /^[A-Za-z0-9_-]+=[^ \t\r\n<>]+$/u;
-const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u;
 
 const DETERMINISTIC_SKIP_PROVENANCES = new Set([
@@ -37,10 +54,12 @@ const ALLOWED_OPTION_KEYS = new Set([
   "wait-budget-seconds",
 ]);
 
+/** @param {unknown} branch */
 function normalizeBranch(branch) {
   return String(branch ?? "").replace(/^refs\/heads\//u, "");
 }
 
+/** @param {unknown} value @param {number} fallback */
 function parseNonNegativeInt(value, fallback) {
   if (value === undefined || value === null || value === "") return fallback;
   const num = Number(value);
@@ -50,7 +69,9 @@ function parseNonNegativeInt(value, fallback) {
   return num;
 }
 
+/** @param {string} optionsJson @returns {RawOptions} */
 function parseRawOptionsObject(optionsJson) {
+  /** @type {unknown} */
   let parsed = {};
   if (optionsJson?.trim()) {
     try {
@@ -71,6 +92,7 @@ function parseRawOptionsObject(optionsJson) {
   return parsed;
 }
 
+/** @param {RawOptions} parsed @param {NodeJS.ProcessEnv} env */
 function resolveRepository(parsed, env) {
   const repository = String(parsed.repository ?? env.GITHUB_REPOSITORY ?? "");
   if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u.test(repository)) {
@@ -79,6 +101,7 @@ function resolveRepository(parsed, env) {
   return repository;
 }
 
+/** @param {RawOptions} parsed @param {NodeJS.ProcessEnv} env */
 function parseWaitOptions(parsed, env) {
   return {
     pollAttempts: parseNonNegativeInt(parsed["poll-attempts"], 1),
@@ -98,25 +121,20 @@ function parseWaitOptions(parsed, env) {
   };
 }
 
+/** @param {RawOptions} parsed */
 function parseReviewWorkflowOptions(parsed) {
   return {
-    reviewWorkflow: String(
-      parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
-    ),
+    reviewWorkflow: String(parsed["review-workflow"] ?? REVIEW_CALLER_PATH),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
-    referencedVerifyWorkflow: String(parsed["referenced-verify-workflow"] ?? ""),
-    verdictCheckName: String(
-      parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
-    ),
-    verifyTriggerCheckName: String(
-      parsed["verify-trigger-check-name"] ?? "Verify Trigger / Verify Trigger",
-    ),
+    verdictCheckName: String(parsed["verdict-check-name"] ?? REVIEW_VERDICT_JOB_NAME),
+    ...parseDispatchTriggerOptions(parsed),
     verdictBotLogin: String(parsed["verdict-bot-login"] ?? ""),
     verdictBotId: parseNonNegativeInt(parsed["verdict-bot-id"], 0),
     trustedActorsFile: String(parsed["trusted-actors-file"] ?? ""),
   };
 }
 
+/** @param {string} optionsJson @param {NodeJS.ProcessEnv} [env] */
 export function parseOptions(optionsJson, env = process.env) {
   const parsed = parseRawOptionsObject(optionsJson);
   const repository = resolveRepository(parsed, env);
@@ -140,6 +158,7 @@ export function parseOptions(optionsJson, env = process.env) {
   };
 }
 
+/** @param {GraphAnswer} queuePayload @param {number} ownPr */
 export function extractMergeQueuePrs(queuePayload, ownPr) {
   const scope = extractQueueScope(queuePayload, ownPr);
   if (!scope) return null;
@@ -150,15 +169,30 @@ export function extractMergeQueuePrs(queuePayload, ownPr) {
   }));
 }
 
+/** @param {Dimension["provenance"]} value */
+const normalizeProvenance = (value) => (value === "none" ? "" : (value ?? ""));
+
+/** @param {Dimension} params */
 export function validateDimensionVerdict({
   verdict,
   provenance,
   findings,
   exempt,
   allowCarriedForward,
+  released,
+  docsOnly,
 }) {
+  const prov = normalizeProvenance(provenance);
+  if (released !== undefined) {
+    const carriedForward = CARRIED_FORWARD_RE.test(prov) ? prov : "";
+    const ok =
+      REVIEW_ID.test(released) &&
+      /^\d+$/u.test(String(findings)) &&
+      (!carriedForward || allowCarriedForward) &&
+      validReleasedVerdict(verdict, prov, Number(findings), docsOnly);
+    return { ok, carriedForward };
+  }
   if (exempt) return { ok: true, carriedForward: "" };
-  const prov = provenance ?? "";
   if (prov.startsWith("carried-forward:")) {
     const validCarry =
       allowCarriedForward &&
@@ -174,18 +208,20 @@ export function validateDimensionVerdict({
   return { ok: false, carriedForward: "" };
 }
 
-function parseVerdictComment(body) {
+/** @param {unknown} body @returns {ParsedComment} */
+export function parseVerdictComment(body) {
   const lines = String(body ?? "")
     .split("\n")
     .map((line) => line.replace(/\r$/u, ""));
   if (lines[0] !== VERDICT_MARKER) return null;
   const match = VERDICT_V1_RE.exec(lines[1] ?? "");
   if (!match) return { error: "tampered" };
-  const tokens = match[1]
+  const tokens = (match[1] ?? "")
     .trim()
     .split(/[ \t]+/u)
     .filter(Boolean);
   if (tokens.length === 0) return { error: "tampered" };
+  /** @type {Metadata} */
   const meta = {};
   for (const token of tokens) {
     if (!VERDICT_TOKEN_RE.test(token)) return { error: "tampered" };
@@ -197,6 +233,7 @@ function parseVerdictComment(body) {
   return { meta };
 }
 
+/** @param {Comment[]} comments @param {string} botLogin @param {number} botId */
 function findLatestTrustedComment(comments, botLogin, botId) {
   return comments
     .filter(
@@ -213,6 +250,7 @@ function findLatestTrustedComment(comments, botLogin, botId) {
     .at(-1);
 }
 
+/** @param {string} updatedAt @param {Timestamp} startedAt @param {Timestamp} completedAt */
 function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   if (!startedAt || !completedAt) return "ok";
   if (!ISO_UTC_RE.test(startedAt) || !ISO_UTC_RE.test(completedAt) || !ISO_UTC_RE.test(updatedAt)) {
@@ -226,6 +264,13 @@ function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   return "ok";
 }
 
+/** @param {Metadata} meta */
+function isPassingVerdict(meta) {
+  if (meta.outcome !== "pass") return false;
+  return !meta.released || asksOwner(meta.code, meta.security);
+}
+
+/** @param {CommentQuery} params @returns {CommentVerdict} */
 export function evaluateVerdictComment(params) {
   const {
     comments,
@@ -246,12 +291,14 @@ export function evaluateVerdictComment(params) {
   if (!parsed || parsed.error) return { status: "tampered" };
   const { meta } = parsed;
   if (meta.sha !== headSha) return { status: "wrong_sha" };
-  if (meta.outcome !== "pass") return { status: "not_pass" };
-
+  if (!isPassingVerdict(meta)) {
+    return { status: "not_pass" };
+  }
   const codeCheck = validateDimensionVerdict({
     verdict: meta.code,
     provenance: meta.code_provenance,
     findings: meta.code_findings,
+    released: meta.released,
     exempt,
     allowCarriedForward,
   });
@@ -259,6 +306,11 @@ export function evaluateVerdictComment(params) {
     verdict: meta.security,
     provenance: meta.security_provenance,
     findings: meta.security_findings,
+    docsOnly: skippedAsDocsOnly({
+      verdict: meta.security ?? "",
+      skip_reason: meta.security_skip_reason,
+    }),
+    released: meta.released,
     exempt,
     allowCarriedForward,
   });
@@ -275,10 +327,12 @@ export function evaluateVerdictComment(params) {
   return { status: "valid", provenance, meta };
 }
 
+/** @param {Partial<ChangedFile>[]} files @param {ExemptBot["fileRules"]} fileRules */
 function matchesFileRules(files, fileRules) {
   if (!Array.isArray(fileRules) || fileRules.length === 0) return false;
   return files.every((file) =>
     fileRules.some((rule) => {
+      /** @type {(string | undefined)[] | undefined} */
       const statuses = rule.statuses;
       if (Array.isArray(statuses) && statuses.length > 0 && !statuses.includes(file.status)) {
         return false;
@@ -290,6 +344,7 @@ function matchesFileRules(files, fileRules) {
   );
 }
 
+/** @type {MatchesCommitRule} */
 function matchesCommitRule(commit, rule, allowedCommitters, requireVerified) {
   const authorOk = commit.author?.id === rule.userId && commit.author?.login === rule.login;
   const committerOk = allowedCommitters.has(commit.committer?.id);
@@ -300,6 +355,7 @@ function matchesCommitRule(commit, rule, allowedCommitters, requireVerified) {
   return authorOk && committerOk && sigOk;
 }
 
+/** @param {BotEnvelope} params */
 function matchesPrEnvelope({ rule, pr, commits, headSha, repository }) {
   if (pr.user?.login !== rule.login || pr.user?.id !== rule.userId) {
     return false;
@@ -315,6 +371,7 @@ function matchesPrEnvelope({ rule, pr, commits, headSha, repository }) {
   );
 }
 
+/** @param {BotReview} params */
 export function evaluateExemptBot({ rule, pr, commits, files, headSha, repository }) {
   if (
     !isPlainObject(rule) ||
@@ -338,119 +395,4 @@ export function evaluateExemptBot({ rule, pr, commits, files, headSha, repositor
   const headRef = String(pr.head?.ref ?? "");
   const fileRules = rule.branchFileRules?.[headRef] ?? rule.fileRules;
   return matchesFileRules(files, fileRules);
-}
-
-function parseJsonLines(text) {
-  return String(text ?? "")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-}
-
-function spanAttributeValues(attrs, key) {
-  return attrs.filter((a) => a.key === key).map((a) => String(a.value?.stringValue ?? ""));
-}
-
-function matchesStageRecord(rec, expected) {
-  const dm = rec.dispatchMetadata ?? {};
-  const workIdOk =
-    rec.workItemRef === null ||
-    rec.workItemRef === undefined ||
-    String(rec.workItemRef.id ?? "") === expected.pr;
-  return (
-    rec.schemaVersion === 1 &&
-    rec.eventType === "stage.completed" &&
-    rec.stage === "review" &&
-    rec.status === "completed" &&
-    rec.repository === expected.repository &&
-    workIdOk &&
-    String(rec.runRef?.id ?? "") === expected.runId &&
-    String(rec.runRef?.attempt ?? "") === expected.runAttempt &&
-    dm.capability === "pull-request-review" &&
-    dm.outcome === "success" &&
-    dm.entityKind === "pr" &&
-    String(dm.entityId ?? "") === expected.pr &&
-    String(dm.runId ?? "") === expected.runId &&
-    String(dm.runAttempt ?? "") === expected.runAttempt
-  );
-}
-
-function matchesSpanRecord(rec, expected) {
-  const span = rec.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0];
-  if (!isPlainObject(span) || span.status?.code !== 1) return false;
-  const attrs = Array.isArray(span.attributes) ? span.attributes : [];
-  const has = (k, v) => spanAttributeValues(attrs, k).includes(v);
-  const optMatch = (k, v) => {
-    const vals = spanAttributeValues(attrs, k);
-    return vals.length === 0 || (vals.length === 1 && vals[0] === v);
-  };
-  return (
-    has("automation.stage", "review") &&
-    has("automation.capability", "pull-request-review") &&
-    has("automation.status", "pass") &&
-    has("cicd.pipeline.run.id", expected.runId) &&
-    optMatch("automation.entity.kind", "pr") &&
-    optMatch("automation.entity.id", expected.pr) &&
-    optMatch("automation.repository", expected.repository)
-  );
-}
-
-function validateRollupJsonl(rollupJsonl, exempt) {
-  if (!rollupJsonl.trim()) return true;
-  let rollups;
-  try {
-    rollups = parseJsonLines(rollupJsonl);
-  } catch {
-    return false;
-  }
-  return rollups.some(
-    (r) =>
-      isPlainObject(r) &&
-      typeof r.runsTotal === "number" &&
-      (exempt || r.runsTotal >= 2) &&
-      r.passCount === r.runsTotal &&
-      r.failCount === 0 &&
-      r.skipCount === 0 &&
-      r.holdCount === 0,
-  );
-}
-
-export function parseTelemetryVerdict(params) {
-  const {
-    telemetryJsonl,
-    rollupJsonl = "",
-    runId,
-    runAttempt,
-    prNumber,
-    repository,
-    exempt = false,
-  } = params;
-  let records;
-  try {
-    records = parseJsonLines(telemetryJsonl);
-  } catch {
-    return { valid: false, baseRef: "" };
-  }
-  const expected = {
-    runId: String(runId),
-    runAttempt: String(runAttempt),
-    pr: String(prNumber),
-    repository,
-  };
-  const stageRecords = records.filter((r) => matchesStageRecord(r, expected));
-  if (
-    stageRecords.length === 0 ||
-    !records.some((r) => matchesSpanRecord(r, expected)) ||
-    !validateRollupJsonl(rollupJsonl, exempt)
-  ) {
-    return { valid: false, baseRef: "" };
-  }
-  const bases = stageRecords.map((r) => String(r.dispatchMetadata?.baseRef ?? ""));
-  if (bases.some((b) => !b)) return { valid: true, baseRef: "" };
-  const uniqueBases = [...new Set(bases)];
-  return {
-    valid: true,
-    baseRef: uniqueBases.length === 1 ? uniqueBases[0] : "~several",
-  };
 }

@@ -309,7 +309,7 @@ export function matchesReviewOnlyEntry(
   if (entry.repository.toLowerCase() !== String(repository ?? "").toLowerCase()) return false;
   if (
     typeof entry.dependency !== "string" ||
-    entry.dependency.toLowerCase() !== String(dependency ?? "").toLowerCase()
+    !globToRegExp(entry.dependency).test(String(dependency ?? ""))
   ) {
     return false;
   }

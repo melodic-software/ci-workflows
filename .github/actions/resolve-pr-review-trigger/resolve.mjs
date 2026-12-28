@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// @ts-check
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -10,14 +10,20 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trusted-actors.mjs";
 import { resolveDependabotReview } from "./dependabot-review.mjs";
 import {
+  evaluateWorkflowDispatch,
+  resolveFinalDecision,
+  validateDispatchedPullRequest,
+} from "./dispatch.mjs";
+import {
   findUntrusted,
-  hasHoldLabel,
   isHoldRelease,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
   SHA_RE,
   STANDARDS_SYNC_STOP,
+  stopIfHeld,
+  stopIfNotOpen,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { hasPassedReview } from "./passed-review.mjs";
@@ -29,76 +35,20 @@ import {
   resolveWorkflowRunReview,
 } from "./workflow-run-review.mjs";
 
+export { validateDispatchedPullRequest };
+
+/** @import { BotBranch, Options, Request, Decision, Stop, GateArgs, Gates } from "./types.ts" */
+/** @import { PullPayload, Routing, ReadPolicyText, RequestConfig } from "./types.ts" */
+/** @import { ActorIds, TriggerEvent } from "../check-trusted-trigger/types.ts" */
+
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
+/** @param {Options} params */
 const lacksActionsRead = ({ allowWorkflowRun: isAllowed = true }) => !isAllowed;
-const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 
-export function validateDispatchedPullRequest(
-  pr,
-  { repository, repositoryId, prNumber, inputHeadSha = "" },
-) {
-  if (!pr || typeof pr !== "object") {
-    return { proceed: false, reason: "missing-pull-request" };
-  }
-  if (pr.state !== "open") {
-    return { proceed: false, reason: "pull-request-not-open" };
-  }
-  if (pr.draft) {
-    return { proceed: false, reason: "draft-pr" };
-  }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
-  if (!isSameRepository(pr, repository, repositoryId)) {
-    return { proceed: false, reason: "cross-repository-pr" };
-  }
-  if (!targetsDefaultBranch(pr)) {
-    return { proceed: false, reason: "non-default-base" };
-  }
-  const headSha = String(pr.head?.sha ?? "");
-  if (!SHA_RE.test(headSha)) {
-    return { proceed: false, reason: "invalid-head-sha" };
-  }
-  if (inputHeadSha && headSha !== String(inputHeadSha)) {
-    return { proceed: false, reason: "head-sha-mismatch" };
-  }
-  return {
-    proceed: true,
-    reason: "dispatch",
-    prNumber: String(prNumber),
-    headSha,
-    prAuthor: String(pr.user?.login ?? ""),
-    headRef: String(pr.head?.ref ?? ""),
-  };
-}
-
-function evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha }) {
-  if (ref !== "refs/heads/main") {
-    return { proceed: false, reason: "non-default-branch-dispatch" };
-  }
-  if (verifyProceed !== "true") {
-    return { proceed: false, reason: "trigger-not-verified" };
-  }
-  if (!POSITIVE_INT_RE.test(String(inputPrNumber))) {
-    return { proceed: false, reason: "invalid-pr-number" };
-  }
-  if (inputHeadSha && !SHA_RE.test(String(inputHeadSha))) {
-    return { proceed: false, reason: "invalid-head-sha" };
-  }
-  return {
-    proceed: true,
-    reason: "dispatch",
-    prNumber: String(inputPrNumber),
-    headSha: String(inputHeadSha),
-    needsHeadLookup: !SHA_RE.test(String(inputHeadSha)),
-    needsPullRequestCheck: true,
-  };
-}
-
+/** @param {PullPayload} params @returns {Stop | null} */
 function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
-  if (!pr) {
-    return { proceed: false, reason: "missing-pull-request" };
-  }
+  const notOpen = stopIfNotOpen(pr);
+  if (notOpen) return notOpen;
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }
@@ -111,12 +61,10 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "unlabeled" && !isHoldRelease(payload)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
-  return null;
+  return stopIfHeld(pr, payload.action === "unlabeled" ? "reviewOnUnlabel" : "reviewOnPush");
 }
 
+/** @param {Routing} params @returns {Stop | null} */
 function checkDependabotRouting({ eventName, sender, author }) {
   const isDependabotSender = (sender?.login ?? "") === DEPENDABOT_USER_LOGIN;
   const isDependabotAuthor = (author?.login ?? "") === DEPENDABOT_USER_LOGIN;
@@ -134,6 +82,7 @@ function checkDependabotRouting({ eventName, sender, author }) {
   return null;
 }
 
+/** @param {BotBranch & { reviewStandardsSync: boolean }} params @returns {Stop | null} */
 function checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync }) {
   if (isReleaseBotPr({ senderLogin, authorLogin, headRef })) {
     return { proceed: false, reason: "release-bot-pr" };
@@ -144,6 +93,7 @@ function checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandards
   return null;
 }
 
+/** @param {Options} options @returns {Decision} */
 export function evaluateReviewTrigger(options) {
   const {
     eventName,
@@ -171,6 +121,9 @@ export function evaluateReviewTrigger(options) {
   }
 
   const pr = payload.pull_request;
+  if (!pr) {
+    return { proceed: false, reason: "missing-pull-request" };
+  }
   const payloadFailure = checkPullRequestPayload({
     pr,
     payload,
@@ -226,6 +179,7 @@ export function evaluateReviewTrigger(options) {
   };
 }
 
+/** @param {GateArgs} params @returns {Promise<Decision>} */
 async function gateReadyForReview({ decision, options, request }) {
   if (!options.requireChecksForReady || lacksActionsRead(options)) return decision;
   const { repository, runId } = options;
@@ -247,11 +201,15 @@ async function gateReadyForReview({ decision, options, request }) {
   return reviewed ? ALREADY_REVIEWED : decision;
 }
 
+/** @param {GateArgs} params */
 function gateReleasedHold({ decision, options }) {
   return !lacksActionsRead(options) && options.hasPassedReview() ? ALREADY_REVIEWED : decision;
 }
+
+/** @type {Gates} */
 const GATES = { ready_for_review: gateReadyForReview, unlabeled: gateReleasedHold };
 
+/** @param {Options} options @param {Request} request @returns {Promise<Decision>} */
 export async function resolveReviewTrigger(options, request) {
   if (options.eventName === "workflow_run") {
     if (lacksActionsRead(options)) {
@@ -283,6 +241,7 @@ export async function resolveReviewTrigger(options, request) {
   if (
     eventName === "pull_request" &&
     finalDecision.reason === STANDARDS_SYNC_STOP &&
+    payload.pull_request &&
     (await standardsSyncNeedsReview({
       request,
       repository,
@@ -291,10 +250,12 @@ export async function resolveReviewTrigger(options, request) {
   ) {
     finalDecision = evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
   }
-  const gate = eventName === "pull_request" && finalDecision.proceed && GATES[payload.action];
+  if (eventName !== "pull_request" || !finalDecision.proceed) return finalDecision;
+  const gate = GATES[String(payload.action)];
   return gate ? await gate({ decision: finalDecision, options, request }) : finalDecision;
 }
 
+/** @param {RequestConfig} config @returns {Request} */
 function createRequest({ apiUrl, token }) {
   return async (route, accept = "application/vnd.github+json") => {
     const response = await fetch(`${apiUrl}${route}`, {
@@ -309,17 +270,7 @@ function createRequest({ apiUrl, token }) {
   };
 }
 
-async function fetchPullRequest({ request, repository, prNumber }) {
-  try {
-    const response = await request(`/repos/${repository}/pulls/${prNumber}`);
-    return await response.json();
-  } catch (error) {
-    throw new Error(`Failed to resolve PR #${prNumber}: ${error.message}`, {
-      cause: error,
-    });
-  }
-}
-
+/** @param {string} reason @param {string | undefined} outputFile */
 function writeStopOutputs(reason, outputFile) {
   writeGithubOutputs(
     {
@@ -334,6 +285,7 @@ function writeStopOutputs(reason, outputFile) {
   );
 }
 
+/** @param {string} eventName @param {TriggerEvent} payload */
 const needsDependabotPolicy = (eventName, payload) => {
   if (eventName !== "workflow_run") return false;
   const run = payload.workflow_run;
@@ -341,14 +293,20 @@ const needsDependabotPolicy = (eventName, payload) => {
   return !(run.status === "completed" && run.conclusion !== "success");
 };
 
+/** @type {ReadPolicyText} */
 const readPolicyText = (eventName, payload, env, allowWorkflowRun) =>
   allowWorkflowRun && needsDependabotPolicy(eventName, payload)
-    ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
+    ? readFileSync(
+        path.join(/** @type {string} */ (env.STANDARDS_DIR), STANDARDS_POLICY_PATH),
+        "utf8",
+      )
     : "";
 
+/** @param {string} eventName @param {NodeJS.ProcessEnv} env @returns {ActorIds} */
 const readTrustedIds = (eventName, env) =>
   eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
 
+/** @param {Stop} params */
 function warnUntrusted({ reason, accountId }) {
   if (!reason.startsWith("untrusted-")) return;
   const fault =
@@ -360,6 +318,7 @@ function warnUntrusted({ reason, accountId }) {
   );
 }
 
+/** @param {NodeJS.ProcessEnv} env @param {Options["payload"]} payload @returns {Options} */
 function buildResolveOptions(env, payload) {
   const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
   const allowWorkflowRun = env.ALLOW_WORKFLOW_RUN !== "false";
@@ -378,26 +337,13 @@ function buildResolveOptions(env, payload) {
     trustedIds: readTrustedIds(eventName, env),
     policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),
     runId: Number(env.GITHUB_RUN_ID),
-    hasPassedReview: () => hasPassedReview({ env, pr: payload.pull_request }),
+    hasPassedReview: () =>
+      payload.pull_request !== undefined && hasPassedReview({ env, pr: payload.pull_request }),
   };
 }
 
-async function resolveFinalDecision({ decision, request, env }) {
-  if (!decision.needsPullRequestCheck) return decision;
-  const pr = await fetchPullRequest({
-    request,
-    repository: env.GITHUB_REPOSITORY,
-    prNumber: decision.prNumber,
-  });
-  return validateDispatchedPullRequest(pr, {
-    repository: env.GITHUB_REPOSITORY || "",
-    repositoryId: env.GITHUB_REPOSITORY_ID || "",
-    prNumber: decision.prNumber,
-    inputHeadSha: decision.headSha,
-  });
-}
-
 export async function main(env = process.env) {
+  /** @type {Options["payload"]} */
   const payload = env.GITHUB_EVENT_PATH
     ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
     : {};

@@ -1,17 +1,21 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or `tombi`)
+  `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
+  `gdscript` (`gdlint` and `gdformat`), `sqruff`, or `jq`)
   individually or batched in a single pass with fleet-safe auto-activation and
   shrinking-ratchet enforcement via `@melodic-software/automation-core`. `ty`
   resolves third-party imports from the wheels of a hash-pinned
   `requirements.txt` beside the scanned file, which are unpacked but never run.
+  The settings files of `knip` and `gdscript` can run code of the pull request,
+  so call this action only in a job that holds no secret and no write token.
 
 inputs:
   tool:
     description: >-
       Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or `tombi`).
+      `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
+      `gdscript`, `sqruff`, or `jq`).
     required: false
     default: ''
   mode:
@@ -20,7 +24,9 @@ inputs:
       each tool activates only when matching files exist and blocks regressions
       against PR `base-ref` or recorded ceilings in `ratchet-config`. In
       `enforcing` mode, a run with a `base-ref` checks the changed files, and
-      every file when the change edits the settings of the check.
+      every file when the change edits the settings of the check. `gdscript`,
+      `sqruff`, `jq` and the format check of `tombi` block only what a change
+      adds, also in `enforcing` mode.
     required: false
     default: auto
   token:
@@ -70,6 +76,15 @@ outputs:
   tombi-outcome:
     description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `tombi`.
     value: ${{ steps.run.outputs.tombi-outcome || 'not-judged' }}
+  gdscript-outcome:
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `gdscript`.
+    value: ${{ steps.run.outputs.gdscript-outcome || 'not-judged' }}
+  sqruff-outcome:
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `sqruff`.
+    value: ${{ steps.run.outputs.sqruff-outcome || 'not-judged' }}
+  jq-outcome:
+    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `jq`.
+    value: ${{ steps.run.outputs.jq-outcome || 'not-judged' }}
 
 runs:
   using: composite
@@ -123,6 +138,11 @@ runs:
       if: ${{ steps.probe.outputs.needs-hadolint == 'true' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-hadolint.sh"
+
+    - name: Install verified sqruff
+      if: ${{ steps.probe.outputs.needs-sqruff == 'true' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-sqruff.sh"
 
     - name: Fetch PR base ref for ratchet comparison
       if: ${{ steps.probe.outputs.base-ref != '' }}

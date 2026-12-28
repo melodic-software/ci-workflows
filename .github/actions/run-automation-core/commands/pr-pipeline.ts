@@ -4,6 +4,7 @@ import {
   classifyDependabotPr,
   DEPENDABOT_USER_LOGIN,
   type DependabotClassificationResult,
+  matchesDependencyName,
   parseGitDiffRaw,
 } from "#automation-core";
 
@@ -11,6 +12,7 @@ import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  canonicalEcosystem,
   evaluateV3TrustTier,
   extractDependabotEcosystem,
   type ParsedDependabotUpdate,
@@ -23,6 +25,7 @@ import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface ReviewOnlyEntry {
   readonly repository: string;
+  readonly ecosystem?: string;
   readonly dependency: string;
 }
 
@@ -50,8 +53,14 @@ const TIER_SEVERITY: Readonly<Record<DependabotClassificationResult["tier"], num
   "not-dependabot": 3,
 };
 
+function coversEcosystem(entry: ReviewOnlyEntry, ecosystem: string): boolean {
+  const scope = canonicalEcosystem(entry.ecosystem);
+  return !scope || !ecosystem || scope === ecosystem;
+}
+
 function readStandardsPolicy(
   payload: Record<string, unknown>,
+  ecosystem: string,
 ): StandardsDependabotPolicy | undefined {
   try {
     const repository = (payload.repository as string).toLowerCase();
@@ -63,7 +72,10 @@ function readStandardsPolicy(
       trustTiers?: Readonly<Record<string, PolicyTrustTier>>;
     };
     const reviewOnly = policy.autoMerge.reviewOnly
-      .filter((entry) => entry.repository.toLowerCase() === repository)
+      .filter(
+        (entry) =>
+          entry.repository.toLowerCase() === repository && coversEcosystem(entry, ecosystem),
+      )
       .map((entry) => entry.dependency.trim());
     return {
       reviewOnly,
@@ -129,9 +141,8 @@ function classifySingleUpdate(
       touchedProtectedPaths: [],
     };
   }
-  const depLower = update.dependencyName.trim().toLowerCase();
-  const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some(
-    (dep) => dep.trim().toLowerCase() === depLower,
+  const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some((pattern) =>
+    matchesDependencyName(pattern, update.dependencyName),
   );
   if (!opts.mergedPolicy.autoTierEnabled || isReviewOnly || !opts.standardsPolicy) {
     return base;
@@ -163,7 +174,9 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const rawOverrides = asRecord(payload.overrides) ?? {};
-  const standardsPolicy = readStandardsPolicy(payload);
+  const prRec = asRecord(payload.pr) ?? {};
+  const ecosystem = extractDependabotEcosystem(prRec.headRef ?? payload.headRef ?? "");
+  const standardsPolicy = readStandardsPolicy(payload, ecosystem);
   const mergedPolicy: MergedDependabotPolicy = {
     autoTierEnabled:
       typeof rawOverrides.autoTierEnabled === "boolean"
@@ -180,7 +193,6 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
     ],
   };
 
-  const prRec = asRecord(payload.pr) ?? {};
   const classifyOpts: ClassifyUpdateOptions = {
     authorLogin: String(
       prRec.authorLogin ?? payload.authorLogin ?? payload.dependabotLogin ?? DEPENDABOT_USER_LOGIN,
@@ -191,7 +203,7 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
     changedPaths: resolveChangedPaths(payload),
     mergedPolicy,
     standardsPolicy,
-    ecosystem: extractDependabotEcosystem(prRec.headRef ?? payload.headRef ?? ""),
+    ecosystem,
   };
   const updates = readVerifiedCommitUpdates(payload, prRec.headSha);
   const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");

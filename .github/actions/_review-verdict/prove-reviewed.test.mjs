@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 
+import { CI_WORKFLOWS_REPOSITORY, FIRST_PARTY_WORKFLOW_REFS } from "#automation-core/code-hosting";
+
+import { matchesReferencedWorkflow } from "./pass-file.mjs";
 import { proveReviewed } from "./verify-verdict.mjs";
 
 const REPO = "acme/app";
@@ -15,7 +18,11 @@ const HUMAN = { id: 501, type: "User" };
 const BOT = { id: 502, type: "Bot" };
 const VERDICT = "Review Pull Request / Publish Pipeline Verdict";
 const TRIGGER = "Verify Trigger / Verify Trigger";
-const SHARED = "melodic-software/ci-workflows/.github/workflows";
+const DISPATCH_TRIGGER = "Resolve Review Trigger / Resolve Dispatch Review";
+const SHARED = `${CI_WORKFLOWS_REPOSITORY}/.github/workflows`;
+const { branch, tag } = FIRST_PARTY_WORKFLOW_REFS;
+const review = `${SHARED}/review-pull-request.yml`;
+const trigger = `${SHARED}/verify-trigger.yml`;
 
 const directory = mkdtempSync(path.join(os.tmpdir(), "prove-reviewed-"));
 const trustedActorsFile = path.join(directory, "trusted-actors.json");
@@ -71,10 +78,7 @@ const reviewRun = (overrides = {}) => ({
   status: "completed",
   conclusion: "success",
   check_suite_id: 200,
-  referenced_workflows: [
-    { path: `${SHARED}/review-pull-request.yml@main` },
-    { path: `${SHARED}/verify-trigger.yml@main` },
-  ],
+  referenced_workflows: [{ path: `${review}@${branch}` }, { path: `${trigger}@${branch}` }],
   actor: HUMAN,
   triggering_actor: HUMAN,
   ...overrides,
@@ -93,7 +97,7 @@ const startedByDependabot = (overrides = {}) =>
     display_title: `Dependabot review ${HEAD}`,
     actor: DEPENDABOT,
     triggering_actor: DEPENDABOT,
-    referenced_workflows: [{ path: `${SHARED}/review-pull-request.yml@main` }],
+    referenced_workflows: [{ path: `${review}@${branch}` }],
     ...overrides,
   });
 const passingJob = (name, id = 1, runId = RUN_ID) => ({
@@ -207,6 +211,9 @@ function prove({
   return { reason, endpoints };
 }
 
+const GREEN_HOLD_ARTIFACT = {
+  name: `automation-review-nonpass-state-${NUMBER}-${RUN_ID}-1`,
+};
 const UNSEEN = [
   { filename: "src/a.ts", reason: "git treats it as binary" },
   { filename: "package-lock.json", reason: "generated and media files are left out" },
@@ -221,10 +228,57 @@ const docsOnly = {
   provenance: "",
   skip_reason: "docs-only-low-risk",
 };
+
+test("an explicit workflow option cannot authorize arbitrary tags or loosen a commit pin", () => {
+  const matches = (option, path) =>
+    matchesReferencedWorkflow({ referenced_workflows: [{ path }] }, option);
+  const pinned = `${review}@${HEAD}`;
+  assert.equal(matches(pinned, pinned), true);
+  assert.equal(matches(pinned, `${review}@${tag}`), false);
+  for (const path of [`${review}@evil`, `other/ci-workflows/.github/workflows/check.yml@${tag}`]) {
+    assert.equal(matches(path, path), false);
+  }
+});
+
+test("a hand-started review checks the shared review and trigger refs independently", () => {
+  const reason = (first, second) =>
+    prove({ run: handStarted({ referenced_workflows: [first, second] }) }).reason;
+  const promoted = { path: `${review}@${tag}`, ref: `refs/tags/${tag}` };
+  const verified = { path: `${trigger}@refs/tags/${tag}` };
+  assert.equal(reason(promoted, verified), "");
+  assert.equal(reason(promoted, { path: `${trigger}@${branch}` }), "");
+  for (const path of [
+    `${review}@v2`,
+    `${review}@refs/heads/v1`,
+    `${SHARED}/other.yml@${tag}`,
+    `other/ci-workflows/.github/workflows/review-pull-request.yml@${tag}`,
+    `${CI_WORKFLOWS_REPOSITORY}/.github/actions/review-pull-request.yml@${tag}`,
+  ]) {
+    assert.match(reason({ path }, verified), /no passing trusted review run/u, path);
+  }
+  assert.match(reason(promoted, { path: `${trigger}@bad-tag` }), /no passing trusted review run/u);
+  assert.match(
+    reason({ ...promoted, ref: "refs/heads/v1" }, verified),
+    /no passing trusted review run/u,
+  );
+});
+
 for (const [label, options] of [
   ["a review of the pull request event", {}],
   ["a Dependabot review", { run: reviewRun({ event: "pull_request_target" }) }],
   ["a hand-started review from main", { run: handStarted() }],
+  [
+    "a hand-started review using collapsed pr-review-resolve-trigger dispatch verification",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob(DISPATCH_TRIGGER, 2)],
+    },
+  ],
   [
     "a security review that a docs-only change skipped",
     { file: reviewFile({ security_review: docsOnly }) },
@@ -590,6 +644,23 @@ for (const [label, options, expected] of [
     /did not execute/u,
   ],
   [
+    "a green review run that ended on hold",
+    { artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "a hand-started green review run that ended on hold",
+    { run: handStarted(), artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "an older passing review before a newer green one that ended on hold",
+    {
+      again: { artifacts: [`automation-review-nonpass-state-${NUMBER}-${RERUN_ID}-1`] },
+    },
+    /has no review file/u,
+  ],
+  [
     "a failed verdict job",
     { jobs: [{ ...passingJob(VERDICT), conclusion: "failure" }] },
     /did not pass/u,
@@ -605,10 +676,10 @@ for (const [label, options, expected] of [
     /no passing trusted review run/u,
   ],
   [
-    "a shared review workflow that is not on main",
+    "a shared review workflow on a feature branch",
     {
       run: reviewRun({
-        referenced_workflows: [{ path: `${SHARED}/review-pull-request.yml@feat/z` }],
+        referenced_workflows: [{ path: `${review}@feat/z` }],
       }),
     },
     /no passing trusted review run/u,
@@ -642,6 +713,32 @@ for (const [label, options, expected] of [
   [
     "a hand-started review without a trigger check",
     { run: handStarted(), jobs: [passingJob(VERDICT)] },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review without Resolve Dispatch Review",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob("Resolve Review Trigger / Resolve Review Trigger", 2)],
+    },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review with a failed Resolve Dispatch Review check",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), { ...passingJob(DISPATCH_TRIGGER, 2), conclusion: "failure" }],
+    },
     /lacks passing Verify Trigger/u,
   ],
 ]) {

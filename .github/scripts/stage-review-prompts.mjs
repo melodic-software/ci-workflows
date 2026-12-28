@@ -59,7 +59,7 @@ function composeFromDefaultBranch(git, tip, stage, promptFile) {
     return composeStagePrompt(git, tip, stage, promptFile);
   } catch (cause) {
     throw new Error(
-      `The ${stage} prompt cannot be built, so no AI review runs. ${cause.message} The file is read from the default branch, so the reviews of the repair do not run either: see "When a check itself is broken" in docs/automation-policy.md of melodic-software/ci-workflows. Not a fix: a review without the repository's sections.`,
+      `The ${stage} prompt cannot be built, so no AI review runs. ${cause.message} The file is read from the default branch, so the reviews of the repair do not run either: merge a repair of the file. If a required check blocks the repair, only an organization owner may merge the repair past ci-status, with a break-glass issue within 24 hours. Not a fix: a review without the repository's sections.`,
       { cause },
     );
   }

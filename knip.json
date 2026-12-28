@@ -6,7 +6,7 @@
         ".github/actions/_shared/{describe-api-failure,sync-branch-state}.cjs",
         ".github/actions/attest-standards-sync-app/attest.cjs",
         ".github/actions/automerge-dependabot/{gate,queue}.cjs",
-        ".github/actions/check-managed-files/check.cjs",
+        ".github/actions/check-managed-files/{check,verify-shared-files}.cjs",
         ".github/actions/check-opt-in-property/read-property.cjs",
         ".github/actions/check-sync-merge-queue/check-queue.cjs",
         ".github/actions/collect-unblock-context/collect.cjs",

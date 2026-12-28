@@ -1,6 +1,6 @@
-import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
+import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
 import { evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
 import {
@@ -8,6 +8,13 @@ import {
   reducePartitionLane,
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
+import {
+  countLaneFindings,
+  failedContextStageState,
+  releasedStageState,
+  selectHeldReview,
+  shouldRouteSemanticClassifier,
+} from "./review-stage-verdicts.ts";
 import {
   hasBlockingFinding,
   routeSemanticClassifierOutcome,
@@ -72,13 +79,16 @@ function initialStageOutcome(
     : { verdict: "skip", provenance: "" };
 }
 
-interface ReviewStagesParams extends ReducePrPipelineVerdictsParams {
+interface ReviewStagesParams extends ReducePrPipelineVerdictsParams, ReviewNotes {
   readonly specMode: string;
   readonly codeVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly securityVerdictsByPartition: Readonly<Record<string, PartitionVerdictEntry | null>>;
   readonly specResult: string;
   readonly effectiveIsSameRepo: boolean;
   readonly securitySensitive: boolean;
+}
+
+interface ReviewNotes {
   readonly failureReasons: string[];
   readonly holdReasons: string[];
   readonly degradedReasons: string[];
@@ -188,91 +198,46 @@ function evaluateReviewStages(params: ReviewStagesParams) {
   };
 }
 
-function failedContextStageState(ctxResult: string, failureReasons: string[]) {
-  failureReasons.push(`resolve-pr-context ended with '${ctxResult}'`);
-  return {
-    codeVerdict: "skip",
-    codeProvenance: "",
-    securityVerdict: "skip",
-    securityProvenance: "",
-    specStatus: "hold",
-    specProvenance: "",
-    verifyHold: true,
-    specBlocking: true,
-  };
-}
-
-function shouldRouteSemanticClassifier(
-  resolvedPolicyDecision: ReducePrPipelineVerdictsParams["policyDecision"],
-  semanticClassifierOutcome: ReducePrPipelineVerdictsParams["semanticClassifierOutcome"],
-): boolean {
-  return resolvedPolicyDecision === undefined || semanticClassifierOutcome?.status !== "hold";
-}
-
-function countLaneFindings(
-  lane: "code-review" | "security-review",
-  provenance: string,
-  findings: readonly ReviewFindingRecord[],
-  codexFallback: ReducePrPipelineVerdictsParams["codexFallback"],
-): number | null {
-  return provenance === CODEX_FALLBACK_PROVENANCE && !codexReviewFoundNothing(lane, codexFallback)
-    ? null
-    : findings.length;
-}
-
-export function reducePrPipelineVerdicts(
+function resolveStages(
   params: ReducePrPipelineVerdictsParams,
-): ReducedPipelineVerdicts {
+  notes: ReviewNotes,
+  snapshot: ReturnType<typeof selectHeldReview>,
+) {
+  if (params.ctxResult !== "success")
+    return failedContextStageState(params.ctxResult, notes.failureReasons);
+  if (snapshot) return releasedStageState(snapshot, notes.codeFindings, notes.securityFindings);
+  return evaluateReviewStages({
+    ...params,
+    ...notes,
+    specMode: params.specMode ?? "",
+    codeVerdictsByPartition: params.codeVerdictsByPartition ?? {},
+    securityVerdictsByPartition: params.securityVerdictsByPartition ?? {},
+    specEnabled: (params.heldReview === undefined || params.runSpecVerify) && params.specEnabled,
+    specResult: params.specResult ?? "skipped",
+    effectiveIsSameRepo: Boolean(params.degradation?.isSameRepo ?? params.isSameRepo),
+    securitySensitive: params.securitySensitive ?? true,
+  });
+}
+
+function reviewPolicy(
+  params: ReducePrPipelineVerdictsParams,
+  stageState: ReturnType<typeof resolveStages>,
+  notes: ReviewNotes,
+  snapshot: ReturnType<typeof selectHeldReview>,
+) {
   const {
     headSha,
     ctxResult,
     runCodeReview,
     runSecurityReview,
-    securitySkipReason = "",
-    partitions,
     expectedCoverageMode,
     dependabotTier = "not-dependabot",
     dependabotCommitsVerified = false,
     codexFallback,
     semanticClassifierOutcome,
   } = params;
-  const failureReasons: string[] = [];
-  const holdReasons: string[] = [];
-  const degradedReasons: string[] = [];
-  const advisoryReasons: string[] = [];
-  const codeFindings: ReviewFindingRecord[] = [];
-  const securityFindings: ReviewFindingRecord[] = [];
-  const effectiveIsSameRepo = Boolean(params.degradation?.isSameRepo ?? params.isSameRepo);
-
-  const stageState =
-    ctxResult === "success"
-      ? evaluateReviewStages({
-          ...params,
-          specMode: params.specMode ?? "",
-          codeVerdictsByPartition: params.codeVerdictsByPartition ?? {},
-          securityVerdictsByPartition: params.securityVerdictsByPartition ?? {},
-          specResult: params.specResult ?? "skipped",
-          specArtifactData: params.specArtifactData ?? null,
-          effectiveIsSameRepo,
-          securitySensitive: params.securitySensitive ?? true,
-          failureReasons,
-          holdReasons,
-          degradedReasons,
-          advisoryReasons,
-          codeFindings,
-          securityFindings,
-        })
-      : failedContextStageState(ctxResult, failureReasons);
-
-  const {
-    codeVerdict,
-    codeProvenance,
-    securityVerdict,
-    securityProvenance,
-    specStatus,
-    specProvenance,
-    specBlocking,
-  } = stageState;
+  const { holdReasons, advisoryReasons, codeFindings, securityFindings } = notes;
+  const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
   let verifyHold = stageState.verifyHold;
   const isDependabotAutoSkip =
     (dependabotTier === "auto-merge-candidate" || dependabotTier === "auto") &&
@@ -282,16 +247,14 @@ export function reducePrPipelineVerdicts(
     verifyHold = true;
     holdReasons.push("risk-prioritized coverage mode inspected bulk files via stat/sampled hunks");
   }
-  const codeFindingsCount = countLaneFindings(
-    "code-review",
-    codeProvenance,
-    codeFindings,
-    codexFallback,
-  );
+  const codeFindingsCount =
+    snapshot?.code_review.findings_count ??
+    countLaneFindings("code-review", codeProvenance, codeFindings, codexFallback);
   const securityFindingsCount =
     securityVerdict === "hold"
       ? null
-      : countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback);
+      : (snapshot?.security_review.findings_count ??
+        countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback));
   const securityReviewInfraFailed = securityVerdict === "fail" && securityFindings.length === 0;
   const resolvedPolicyDecision =
     params.policyDecision ??
@@ -312,7 +275,7 @@ export function reducePrPipelineVerdicts(
   ) {
     verifyHold = true;
   }
-  const mergeRiskHold = evaluateMergeRiskHold({
+  const policyHold = evaluateMergeRiskHold({
     headSha,
     dependabotTier,
     dependabotCommitsVerified,
@@ -332,56 +295,95 @@ export function reducePrPipelineVerdicts(
     ownerRelease: params.ownerRelease,
     policyDecision: resolvedPolicyDecision,
   });
-  if (mergeRiskHold) {
-    verifyHold = true;
-  }
+  return {
+    policyHold,
+    verifyHold,
+    codeFindingsCount,
+    securityFindingsCount,
+    resolvedPolicyDecision,
+  };
+}
 
+function outcome(ctxResult: string, stages: ReturnType<typeof resolveStages>, verifyHold: boolean) {
+  const { codeVerdict, securityVerdict, specStatus, specBlocking } = stages;
   const hasFail =
     ctxResult !== "success" ||
     codeVerdict === "changes-requested" ||
     codeVerdict === "fail" ||
     securityVerdict === "fail" ||
     (specStatus === "fail" && specBlocking);
-  const hasHold =
-    verifyHold ||
-    codeVerdict === "escalate" ||
-    securityVerdict === "escalate" ||
-    securityVerdict === "hold";
-  const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
+  const hasHold = verifyHold || securityVerdict === "hold";
+  return hasFail ? "fail" : hasHold ? "hold" : "pass";
+}
 
-  const judgeProvenance = selectReducedJudgeProvenance({
-    codeVerdict,
-    codeProvenance,
-    securityVerdict,
-    securityProvenance,
-    specStatus,
-    specProvenance,
-    judgeProvenanceByStage: params.judgeProvenanceByStage,
-  });
+export function reducePrPipelineVerdicts(
+  params: ReducePrPipelineVerdictsParams,
+): ReducedPipelineVerdicts {
+  const { ctxResult, runSecurityReview, semanticClassifierOutcome } = params;
+  const { dependabotTier = "", securitySkipReason = "" } = params;
+  const notes: ReviewNotes = {
+    failureReasons: [],
+    holdReasons: [],
+    degradedReasons: [],
+    advisoryReasons: [],
+    codeFindings: [],
+    securityFindings: [],
+  };
+  const snapshot = selectHeldReview(params);
+  const stageState = resolveStages(params, notes, snapshot);
+  const lostReview = params.heldReview !== undefined && !snapshot;
+  const {
+    policyHold,
+    verifyHold: stageHold,
+    codeFindingsCount,
+    securityFindingsCount,
+    resolvedPolicyDecision,
+  } = reviewPolicy(params, stageState, notes, snapshot);
+  const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
+  const { specStatus, specProvenance, specBlocking } = stageState;
+  const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
+  const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
+  if (lostReview) {
+    notes.holdReasons.push(
+      "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
+    );
+  }
+  const mergeRiskHold = policyHold || lostReview || (escalation && !snapshot);
+  const verifyHold = stageHold || mergeRiskHold;
+  const pipelineOutcome = outcome(ctxResult, stageState, verifyHold);
 
+  const judge =
+    snapshot?.held?.judgeProvenance ??
+    selectReducedJudgeProvenance({
+      ...stageState,
+      judgeProvenanceByStage: params.judgeProvenanceByStage,
+    });
   return Object.freeze({
     codeVerdict,
     codeProvenance,
     securityVerdict,
     securityProvenance,
-    securitySkipReason: !runSecurityReview && securitySkipReason ? securitySkipReason : "",
+    securitySkipReason:
+      snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason),
     specStatus,
     specProvenance,
+    specBlocking,
     verifyHold,
     mergeRiskHold,
+    releaseBlocked: lostReview || stageHold || (dependabot && escalation),
     ownerReleased: isReleasedByOwner(params),
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
-    failureReasons: Object.freeze(failureReasons),
-    holdReasons: Object.freeze(holdReasons),
-    degradedReasons: Object.freeze(degradedReasons),
-    advisoryReasons: Object.freeze(advisoryReasons),
+    failureReasons: Object.freeze(notes.failureReasons),
+    holdReasons: Object.freeze(notes.holdReasons),
+    degradedReasons: Object.freeze(notes.degradedReasons),
+    advisoryReasons: Object.freeze(notes.advisoryReasons),
     codeFindingsCount,
     securityFindingsCount,
-    findingsSummary: summarizeFindings(securityFindings, codeFindings),
-    partitionsEvaluated: partitions.length,
+    findingsSummary: summarizeFindings(notes.securityFindings, notes.codeFindings),
+    partitionsEvaluated: params.partitions.length,
     ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),
-    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
+    ...(judge === undefined ? {} : { judgeProvenance: judge }),
     ...(resolvedPolicyDecision === undefined ? {} : { policyTier: resolvedPolicyDecision.tier }),
     ...(resolvedPolicyDecision?.digestMarkdown === undefined
       ? {}

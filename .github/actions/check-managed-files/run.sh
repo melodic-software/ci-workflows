@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
+shopt -s lastpipe
 
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${BASE_REF:?BASE_REF is required}"
@@ -67,15 +69,11 @@ else
     diff_range="$BASE_REF...$HEAD_REF"
   fi
 
-  mapfile -d '' -t changed < <(
-    git diff --name-only --no-renames -z --diff-filter=ACDMRTUXB "$diff_range"
-  )
-  if ! wait "$!"; then
+  if ! git diff --name-only --no-renames -z --diff-filter=ACDMRTUXB "$diff_range" | mapfile -d '' -t changed; then
     echo "::error::failed to diff $diff_range — cannot verify managed-file edits"
     exit 1
   fi
-  mapfile -d '' -t removed < <(git diff --name-only --no-renames -z --diff-filter=D "$diff_range")
-  if ! wait "$!"; then
+  if ! git diff --name-only --no-renames -z --diff-filter=D "$diff_range" | mapfile -d '' -t removed; then
     echo "::error::failed to list the files that $diff_range deletes, so managed-file edits cannot be verified"
     exit 1
   fi

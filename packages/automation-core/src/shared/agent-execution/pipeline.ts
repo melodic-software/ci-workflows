@@ -15,6 +15,7 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -315,7 +316,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
     async run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport> {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
-      const promptText = loadPromptText(input);
+      const promptText = renderPublisherPaths(loadPromptText(input));
       const jsonSchema = loadJsonSchema(input);
       const effectiveTimeoutMs = input.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
       const strictIsolation =

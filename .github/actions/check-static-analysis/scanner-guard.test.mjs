@@ -24,7 +24,13 @@ const FAILING_RUNS = {
   hadolint: "[]",
   yamllint: "",
   tombi: "",
+  gdscript: "[]",
+  sqruff: "{}",
+  jq: "",
 };
+
+const FAILING_EXIT_CODES = { jq: 3 };
+const exitCodeOf = (tool) => FAILING_EXIT_CODES[tool] ?? 1;
 
 let repo;
 let fakeBin = "";
@@ -42,6 +48,9 @@ before(() => {
     "knip.json": "{}\n",
     "main.go": "package main\n",
     "package.json": '{"name":"guard-fixture","type":"module"}\n',
+    "query.sql": "SELECT 1;\n",
+    "program.jq": ".\n",
+    "player.gd": "extends Node\n",
     "settings.toml": "value = 1\n",
   });
   writeFiles(repo.dir, { "app.py": "VALUE = 2\n" });
@@ -66,7 +75,7 @@ for arg in "$@"; do
 done
 printf '%s' '${stdout}'
 echo 'new failure format' >&2
-exit 1
+exit ${exitCodeOf(tool)}
 `,
     );
   }
@@ -92,7 +101,10 @@ for (const tool of STATIC_ANALYSIS_TOOLS) {
   test(`${tool} fails when it exits non-zero and reports nothing readable`, () => {
     assert.throws(
       () => checkWith(tool, env),
-      new RegExp(`^Error: ${tool} exited 1 without parseable findings: new failure format$`, "u"),
+      new RegExp(
+        `^Error: ${tool} exited ${exitCodeOf(tool)} without parseable findings: new failure format$`,
+        "u",
+      ),
     );
   });
 }
