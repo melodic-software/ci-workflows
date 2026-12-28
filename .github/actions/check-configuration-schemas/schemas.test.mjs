@@ -6,6 +6,12 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import {
+  MERGE_RISK_SIGNALS,
+  scoreMergeRisk,
+} from "#automation-core/capabilities/pull-request-review";
+import { parseAutomationConfig } from "#automation-core/config";
+
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { readContract } from "./token-broker-rules.mjs";
 
@@ -25,7 +31,7 @@ function runInRepository(files, command, args, env) {
     const { status, stdout, stderr } = spawnSync(command, args, {
       cwd: root,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: os.tmpdir(), ...env },
     });
     return { passed: status === 0, log: stdout + stderr };
   } finally {
@@ -205,32 +211,157 @@ for (const [name, fix] of Object.entries({
   "recover-red-mains": 'name it "recover-red-main".',
   "publish-nowhere": "use the name of the workflow file",
 })) {
-  test(`capabilities.${name} gives a warning and does not fail the check`, () => {
+  test(`capabilities.${name} fails the repository check with a fix`, () => {
     const { passed, log } = loadAsLanesDo({
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         capabilities: { [name]: { enabled: false } },
       }),
     });
-    assert.ok(passed, log);
-    assert.ok(log.startsWith(`::warning file=automation.json::capabilities.${name}: `), log);
+    assert.equal(passed, false, log);
+    assert.ok(log.startsWith(`automation.json: capabilities.${name}: `), log);
     assert.ok(log.includes(`Fix: ${fix}`), log);
   });
 }
 
-test("a capability named like a workflow file of the repository or of ci-workflows gives no warning", () => {
+const activities = (...names) => ({
+  activities: Object.fromEntries(names.map((name) => [name, { effect: "read-only" }])),
+});
+
+const localWorkflow = {
+  ".github/workflows/upstream-apply-changelog.yaml": `---
+on: push
+jobs:
+  apply-changelog:
+    uses: ./.github/workflows/reusable.yml
+    with: { stage: inspect-changelog }
+  publish:
+    steps:
+      - parallel:
+          - uses: ./.github/actions/setup-maintenance-write
+            with: { activity: "publish-changelog-intake" }
+      - run: 'echo "activity: unused"'
+`,
+};
+
+test("activities can name the workflow itself, its jobs, inputs, stages and capability metadata", () => {
   const { passed, log } = loadAsLanesDo({
-    ".github/workflows/upstream-apply-changelog.yaml": "on: push\n",
+    ...localWorkflow,
     "automation.json": JSON.stringify({
       schemaVersion: 1,
       capabilities: {
-        "recover-red-main": { enabled: false },
-        "upstream-apply-changelog": { enabled: true },
+        "verify-trigger": activities("verify-trigger"),
+        "recover-red-main": activities("push-red-main-revert"),
+        "review-pull-request": activities("code-review", "label", "pull-request-review"),
+        "upstream-apply-changelog": activities(
+          "apply-changelog",
+          "inspect-changelog",
+          "publish-changelog-intake",
+        ),
       },
     }),
   });
   assert.ok(passed, log);
   assert.equal(log, "");
+});
+
+test("unknown activities fail under their own capability with the closest name when available", () => {
+  const file = ".github/automation.json";
+  const { passed, log } = loadAsLanesDo({
+    ...localWorkflow,
+    [file]: JSON.stringify({
+      schemaVersion: 1,
+      capabilities: {
+        "implement-work-item": activities("open-prs", "push-red-main-revert"),
+        "upstream-apply-changelog": activities("unused"),
+      },
+    }),
+  });
+  assert.equal(passed, false, log);
+  assert.ok(log.includes(`${file}: capabilities.implement-work-item.activities.open-prs:`), log);
+  assert.match(log, /open-prs: .*Fix: .*"open-pr"/u);
+  assert.match(log, /implement-work-item\.activities\.push-red-main-revert: .*Fix: /u);
+  assert.match(log, /upstream-apply-changelog\.activities\.unused: .*Fix: /u);
+});
+
+test("an unreadable workflow names the file and line instead of reporting an unknown activity", () => {
+  const workflow = ".github/workflows/publish.yml";
+  const { passed, log } = loadAsLanesDo({
+    [workflow]: "jobs:\n\tpublish:\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: { publish: activities("publish-release") },
+    }),
+  });
+  assert.equal(passed, false);
+  assert.ok(log.includes(`${workflow}: line 2: tab indentation`), log);
+  assert.doesNotMatch(log, /unknown activity/u);
+});
+
+const riskSignals = scoreMergeRisk({
+  files: [
+    { filename: "src/auth.ts", changes: 1000 },
+    { filename: "billing/queue.sql" },
+    { filename: ".github/workflows/check.yml" },
+  ],
+  commitsCount: 100,
+  filesTruncated: true,
+}).signals.map(({ id }) => id);
+
+test("merge risk accepts exactly the signals that the scorer emits, and effort escalation has its own trigger", () => {
+  const { passed, log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      stages: {
+        "merge-risk": { escalateOn: riskSignals },
+        "work-implementation": { escalateOn: ["deterministic-failure"] },
+        "pull-request-unblocking": { escalateOn: ["deterministic-failure"] },
+      },
+    }),
+  });
+  assert.ok(passed, log);
+  assert.equal(log, "");
+  assert.deepEqual(new Set(riskSignals), new Set(MERGE_RISK_SIGNALS));
+});
+
+test("the older name of the ad-hoc capability still restricts it", () => {
+  const { passed, log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: { "ad-hoc": { enabled: false } },
+    }),
+  });
+  assert.ok(passed, log);
+});
+
+test("unknown triggers fail at their original stage and index even when a later setting wins", () => {
+  const file = "ci/settings.json";
+  const settings = {
+    schemaVersion: 1,
+    capabilities: { "publish-nowhere": {}, explore: activities("explores") },
+    execution: {
+      stageOverrides: { mergeRisk: { escalateOn: ["billing", "security-paths"] } },
+      stages: { "work-implementation": { escalateOn: ["billing"] } },
+    },
+    stages: {
+      "merge-risk": { escalateOn: ["findings"] },
+      "code-review": { escalateOn: ["findings"] },
+    },
+  };
+  assert.ok(parseAutomationConfig({ raw: settings }).ok);
+  const { passed, log } = loadAsLanesDo({ [file]: JSON.stringify(settings) }, file);
+  assert.equal(passed, false, log);
+  assert.ok(log.includes(`${file}: execution.stageOverrides.mergeRisk.escalateOn[1]:`), log);
+  assert.match(log, /security-paths.*Fix: .*"security-path"/u);
+  assert.match(
+    log,
+    /execution\.stages\.work-implementation\.escalateOn\[0\].*billing.*deterministic-failure/u,
+  );
+  const suggested = /stages\.merge-risk\.escalateOn\[0\].*findings.*Fix: use one of (.+)\./u.exec(
+    log,
+  );
+  assert.deepEqual(new Set(suggested?.[1].split(", ")), new Set(riskSignals), log);
+  assert.match(log, /stages\.code-review\.escalateOn\[0\].*findings.*Fix: /u);
 });
 
 test("a line break in a capability name cannot start a log line", () => {
@@ -240,7 +371,7 @@ test("a line break in a capability name cannot start a log line", () => {
       capabilities: { "a\n::error::b": {} },
     }),
   });
-  assert.match(log, /^::warning [^\n]*\n$/u);
+  assert.match(log, /^automation\.json: capabilities\.a ::error::b: [^\n]*\n$/u);
 });
 
 test("a line break in the config cannot start a log line", () => {
@@ -566,9 +697,10 @@ test("the report names only the failed kinds, says how to fix them, and fails", 
   assert.equal(status, 1);
   assert.match(
     stdout,
-    /^::error .*::automation\.json does not match the rules of the loader .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n::error .*::docs\/review does not match .* Fix: .* Not a fix: .*\n$/u,
+    /^::error .*::automation\.json does not match the repository rules .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n::error .*::docs\/review does not match .* Fix: .* Not a fix: .*\n$/u,
   );
   const [loader, dependabot, reviewPrompts] = stdout.split("\n");
+  assert.doesNotMatch(loader, /spell it as the schema does/u);
   for (const line of [loader, dependabot]) assert.match(line, /Not a fix: deleting or moving/u);
   assert.match(reviewPrompts, /Fix: .* or delete the file.* Not a fix: setting an option/u);
 });

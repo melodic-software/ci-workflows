@@ -23,13 +23,29 @@ const NEW_ONLY = "new-only";
 const fallbackGateForLegacyStandards = (code) =>
   code.startsWith("positive-condition-first-") ? NEW_ONLY : undefined;
 
+function parseRule(document, file, lineOffset) {
+  try {
+    return workflowYaml.parseWorkflow(document);
+  } catch (cause) {
+    if (!(cause instanceof workflowYaml.WorkflowYamlError)) throw cause;
+    const { lineNumber, message } = cause;
+    const detail =
+      lineNumber === undefined
+        ? message
+        : message.replace(`line ${lineNumber}:`, `line ${lineOffset + lineNumber}:`);
+    throw new Error(`${file}: ${detail}`, { cause });
+  }
+}
+
 function readRuleGates(standardsDir) {
   const gates = new Map();
   const files = fs.globSync(`${AST_GREP_DIR}/rules/**/*.{yaml,yml}`, { cwd: standardsDir });
   for (const file of files) {
     const source = fs.readFileSync(path.join(standardsDir, file), "utf8");
+    let lineOffset = 0;
     for (const document of source.split(YAML_DOCUMENT_MARKER)) {
-      const rule = workflowYaml.parseWorkflow(document);
+      const rule = parseRule(document, file, lineOffset);
+      lineOffset += document.split("\n").length - 1;
       const gate = rule?.metadata?.gate;
       if (gate === undefined) continue;
       if (gate !== REPORT && gate !== NEW_ONLY) {

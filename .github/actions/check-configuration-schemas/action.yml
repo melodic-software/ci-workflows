@@ -4,10 +4,10 @@ description: >-
   its workflows against their JSON Schemas, and load automation.json as the
   automation lanes do, and with the rules that the running token broker has.
   Compose each review prompt with its override file in
-  `docs/review`, as the reviews do after the merge. A name under `capabilities`
-  that no workflow file has gives a warning. Each file kind has its own outcome
-  output. A kind the repository does not have is skipped, and a review prompt
-  without an override passes.
+  `docs/review`, as the reviews do after the merge. Unknown capabilities,
+  activities and escalation triggers fail this check. Each file kind has its
+  own outcome output. A kind the repository does not have is skipped, and a
+  review prompt without an override passes.
 
 inputs:
   config-path:
@@ -42,7 +42,7 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Load the automation config as the lanes do
+    - name: Load the automation config and check capability, activity and trigger names
       id: automation_config_load
       if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true

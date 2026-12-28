@@ -158,6 +158,17 @@ test("a change to any other kind of file a check reads runs that check", () => {
   }
 });
 
+for (const file of ["shared-files.json", "tools/lib/shared-files.json"]) {
+  test(`${file} alone runs the checks that resolve imports or types across files`, () => {
+    const results = relevantChecks(file);
+    const checks = ["biome", "knip", "ty", "golangci", "dotnet-format"];
+    assert.deepEqual(
+      checks.filter((check) => results[check] !== "true"),
+      [],
+    );
+  });
+}
+
 test("a change to any file that the workflow audit reads runs that audit", () => {
   const files = listAuditedFiles();
   assert.ok(files.has(".pre-commit-config.yaml"));
