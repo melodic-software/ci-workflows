@@ -5,7 +5,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { uncoveredReads } = require("./lane-token-scopes.cjs");
+const {
+  extractLocalImports,
+  resolveLocalSource,
+  uncoveredReads,
+} = require("./lane-token-scopes.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
@@ -16,6 +20,34 @@ const ACCEPTED_READS = new Map([
   [
     "ad-hoc-agent.yml: resolve-ad-hoc / Prepare bounded ad-hoc context: run-ad-hoc-agent-ops needs actions: read",
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
+  ],
+  [
+    "merge-pull-request.yml: merge-pull-request / Reconcile auto-merge state: reconcile-auto-merge needs checks: read",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
+  ],
+  [
+    `on-ci-budget-failover.yml: reconcile-ci-budget-failover / Reconcile CI budget failover: reconcile-ci-budget-failover uses unrecognized token '\${{ secrets.CI_BUDGET_FAILOVER_TOKEN }}'`,
+    "dedicated CI budget failover PAT scoped for cross-repo org variable and workflow reconciliation",
+  ],
+  [
+    `on-security-triage.yml: triage-security-alerts / Plan security issue changes: triage-security-alerts uses unrecognized token '\${{ steps.reader.outputs.token }}'`,
+    "dedicated security-triage App read token minted with repository security and issue read scopes",
+  ],
+  [
+    `on-security-triage.yml: triage-security-alerts / Apply security issue changes: triage-security-alerts uses unrecognized token '\${{ steps.writer.outputs.token }}'`,
+    "dedicated security-triage App write token minted with issue write scope",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: select-repositories / List repositories with open pull requests to handle: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token || github.token }}'`,
+    "dedicated Dependabot-fleet App read token minted for listing repositories with open pull requests",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: automerge-dependabot-prs / Decide which pull requests may merge: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated Dependabot-fleet App read token minted for evaluating pull request eligibility across org repositories",
+  ],
+  [
+    `pr-automerge-dependabot-fleet.yml: automerge-dependabot-prs / Check the decided pull requests again and merge or queue them: automerge-dependabot-fleet uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated Dependabot-fleet App read token minted alongside a scoped write token for fleet auto-merge",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
@@ -34,8 +66,16 @@ const ACCEPTED_READS = new Map([
     "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
   ],
   [
+    `release-tag-stable.yml: promote-stable-tag / Move the stable tag to this commit: promote-stable-tag uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
+    "dedicated release-tag App token minted for promoting stable tags",
+  ],
+  [
     "sync-standards.yml: sync / Advance the target's ci-workflows lock: repin-actions-lock needs actions: read",
     "it reads runs of public repositories only, which needs no permission",
+  ],
+  [
+    `sync-standards.yml: sync / Open or update reviewed sync PR: publish-sync-pr uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated standards-sync App token minted for opening and updating target repository sync PRs",
   ],
   [
     "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs pull-requests: read",
@@ -146,6 +186,58 @@ for (const [label, job, expected] of [
     ["collect / Verdict: pr-require-checks/require-review-verdict needs checks: read"],
   ],
   [
+    "reads through a dynamic import() chain",
+    {
+      permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
+      steps: [
+        {
+          name: "Reconcile",
+          uses: "$/.github/actions/reconcile-auto-merge",
+          with: { token: JOB_TOKEN },
+        },
+      ],
+    },
+    ["collect / Reconcile: reconcile-auto-merge needs checks: read"],
+  ],
+  [
+    "reads through a # package.json subpath import alias",
+    {
+      permissions: { actions: "read", checks: "read", contents: "read" },
+      steps: [
+        {
+          name: "Publish",
+          uses: "$/.github/actions/run-automation-script",
+          with: { "github-token": JOB_TOKEN, script: "unblock:publish-update" },
+        },
+      ],
+    },
+    [
+      "collect / Publish: unblock:publish-update needs pull-requests: read",
+      "collect / Publish: unblock:publish-update needs issues or pull-requests: read",
+    ],
+  ],
+  [
+    "reads through inline github-script require(path.join(process.env.ACTION_PATH, ...))",
+    {
+      permissions: { actions: "read", checks: "read", "pull-requests": "none", issues: "read" },
+      steps: [
+        {
+          name: "Fleet",
+          uses: "$/.github/actions/automerge-dependabot-fleet",
+          with: { token: JOB_TOKEN },
+        },
+      ],
+    },
+    ["collect / Fleet: automerge-dependabot-fleet needs pull-requests: read"],
+  ],
+  [
+    "an unrecognized token expression fails closed",
+    collectJob(`\${{ steps.renamed-mint.outputs.token }}`, READS),
+    [
+      `collect / Collect: collect-unblock-context uses unrecognized token '\${{ steps.renamed-mint.outputs.token }}'`,
+    ],
+  ],
+  [
     "the lanes App token, whatever the job may read",
     collectJob(MINTED_OR_JOB_TOKEN, READS),
     ["collect / Collect: collect-unblock-context needs checks: read"],
@@ -170,3 +262,30 @@ for (const [label, job, expected] of [
     assert.deepEqual(uncoveredReads("collect", job), expected);
   });
 }
+
+test("extractLocalImports captures multiline dynamic imports while skipping type-only imports", () => {
+  const sample = [
+    `/** @type {X} */`,
+    `const kept = require("./a.cjs");`,
+    `import type {\n  Foo,\n} from "#automation-core/code-hosting";`,
+    `/**\n * @import { Bar } from "./types.ts"\n */`,
+    `const a = await import(\n  "#automation-core/work-tracking"\n);`,
+    `const b = await import(\n  "./local-helper.mjs"\n);`,
+  ].join("\n");
+  assert.deepEqual(extractLocalImports(sample), [
+    "./a.cjs",
+    "#automation-core/work-tracking",
+    "./local-helper.mjs",
+  ]);
+});
+
+test("resolveLocalSource fails closed on unresolvable relative and # subpath specifiers", () => {
+  assert.throws(
+    () => resolveLocalSource(__filename, "./does-not-exist-anywhere.mjs"),
+    /unresolved local import '\.\/does-not-exist-anywhere\.mjs'/u,
+  );
+  assert.throws(
+    () => resolveLocalSource(__filename, "#automation-core/nonexistent-subpath"),
+    /unresolved local import '#automation-core\/nonexistent-subpath'/u,
+  );
+});
