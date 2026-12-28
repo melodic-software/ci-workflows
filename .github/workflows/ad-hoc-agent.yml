@@ -344,6 +344,7 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      pr-title: ${{ steps.evaluate.outputs.pr-title }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
@@ -385,7 +386,7 @@ jobs:
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
-          commit-headline: "${{ format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
+          commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
@@ -456,6 +457,7 @@ jobs:
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
+          VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: 'true'
@@ -468,7 +470,6 @@ jobs:
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}
-
       - name: Upload canonical ad-hoc report and evidence artifact
         if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

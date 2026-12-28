@@ -210,6 +210,26 @@ test("push and report jobs check out the target before downloading agent artifac
   }
 });
 
+test("only the evaluated title feeds the verified commit and PR", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const pushJob = jobs["push-ad-hoc-draft"];
+  const headline = pushJob.steps.find((step) => step.id === "push").with["commit-headline"];
+  const publish = jobs["publish-ad-hoc-result"].steps.find((step) => step.id === "publish");
+  const file = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const { outputs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  assert.ok(outputs["pr-title"], "the action must expose its validated title");
+  for (const title of ["fix: restore reports", ""]) {
+    const run = { outputs: { "pr-title": title } };
+    const checked = evaluate(outputs["pr-title"].value, { steps: { run } });
+    const steps = { evaluate: { outputs: { "pr-title": checked } } };
+    const needs = { "resolve-ad-hoc": { outputs: { capability: "custom" } } };
+    assert.equal(evaluate(headline, { steps, needs }), title || "chore(ad-hoc): custom");
+    const forwarded = evaluate(pushJob.outputs["pr-title"], { steps });
+    needs["push-ad-hoc-draft"] = { outputs: { "pr-title": forwarded } };
+    assert.equal(evaluate(publish.env.VALIDATED_PR_TITLE, { needs }), title);
+  }
+});
+
 test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces exclude_paths, and uploads 7-day report artifact", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const stageReposJob = wf.jobs["stage-context-repos"];

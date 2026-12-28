@@ -69,6 +69,9 @@ outputs:
   should-publish:
     description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
     value: ${{ steps.run.outputs.should-publish }}
+  pr-title:
+    description: Validated title for the commit and pull request, or empty to use their defaults.
+    value: ${{ steps.run.outputs.pr-title }}
   publish-blocked-reason:
     description: Reason pull request publication was blocked, or empty.
     value: ${{ steps.run.outputs.publish-blocked-reason }}

@@ -55,6 +55,7 @@ export interface RenderAdHocReportInput {
 export interface RenderAdHocPrBodyInput {
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
+  readonly runId?: string | undefined;
   readonly hold?: boolean | undefined;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
@@ -117,13 +118,18 @@ function formatFilesSection(files: readonly string[]): string[] {
   return ["", "## Files Changed", "", ...files.map((file) => `- \`${safeCodeSpan(file)}\``)];
 }
 
+function formatVerification(output: AdHocStructuredOutput | null): string {
+  if (!output?.verification_command) return "`not run`";
+  const status = output.verification_passed ? "pass" : "fail";
+  return `\`${safeCodeSpan(output.verification_command)}\` (\`${status}\`)`;
+}
+
 function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
 ): string[] {
-  const verifyStatus = output.verification_passed ? "pass" : "fail";
   return [
-    `- **Verification:** \`${safeCodeSpan(output.verification_command || "none")}\` (\`${verifyStatus}\`)`,
+    `- **Verification:** ${formatVerification(output)}`,
     "",
     "## Summary",
     "",
@@ -198,9 +204,7 @@ function buildAdHocPrVerifyLines(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation | undefined,
 ): string[] {
-  const verifyCmd = safeCodeSpan(output?.verification_command || "none");
-  const verifyStatus = output?.verification_passed ? "pass" : "fail";
-  const lines = [`- \`${verifyCmd}\` (\`${verifyStatus}\`)`];
+  const lines = [`- ${formatVerification(output)}`];
   if (output?.benchmark) {
     const b = output.benchmark;
     const speedup = benchmarkGate?.computedImprovementPct ?? b.improvement_pct;
@@ -225,6 +229,7 @@ function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
       : `Refs: ${explicitRef}`;
   return [
     relatedLine,
+    ...(params.runId ? [`- Ad-hoc run: \`${safeCodeSpan(params.runId)}\``] : []),
     ...(params.mode === "pr" && params.hold
       ? ["- Hold: `needs-human` applied for operator review."]
       : []),
