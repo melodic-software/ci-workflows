@@ -56,6 +56,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/install-golangci-lint/action.yml",
     ".github/actions/install-golangci-lint/install-linux.sh",
     ".github/actions/typos/action.yml",
+    ".github/scripts/review-contract-code-paths.mjs",
     ".github/scripts/review-contract-shell-paths.mjs",
     ".github/actions/run-automation-core/command-modules.ts",
     ".github/actions/run-automation-core/commands/telemetry.ts",
@@ -126,10 +127,13 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/workflows/run-checks.yml": "name: unrelated\n",
     ".github/workflows/merge-pull-request.yml": "name: merge\n",
     ".github/scripts/automation-pr-review-state.mjs":
-      'import "#scripts/review-base-trust.mjs";\nimport "./pr-git.mjs";\nimport "./workflow-yaml.cjs";\nexport const v = 1;\n',
+      'import "#scripts/review-base-trust.mjs";\nimport "./pr-git.mjs";\nimport "./workflow-yaml.cjs";\nconst REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");\nexport const v = path.join(REPO_ROOT, "schemas/review.schema.json");\n',
+    "schemas/review.schema.json": "{}\n",
     ".github/scripts/review-base-trust.mjs":
-      'import "./automation-pr-review-caller.mjs";\nexport const t = 1;\n',
-    ".github/scripts/automation-pr-review-caller.mjs": "export const c = 1;\n",
+      'import { GITHUB_DIR as DIR } from "./automation-pr-review-caller.mjs";\nexport const t = path.join(DIR, "data", "trust.json");\n',
+    ".github/data/trust.json": "{}\n",
+    ".github/scripts/automation-pr-review-caller.mjs":
+      'export const GITHUB_DIR = fileURLToPath(new URL("..", import.meta.url));\n',
     ".github/scripts/pr-git.mjs": "export const g = 1;\n",
     ".github/scripts/automation-pr-switch-matrix.sh": "#!/bin/sh\n",
     ".github/scripts/workflow-yaml.cjs":
@@ -216,6 +220,8 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/install-golangci-lint/action.yml",
     ".github/actions/install-golangci-lint/install-linux.sh",
     ".github/scripts/review-base-trust.mjs",
+    ".github/data/trust.json",
+    "schemas/review.schema.json",
     "package.json",
     "package-lock.json",
     "packages/automation-core/package.json",
@@ -251,6 +257,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   const step = (uses, input) =>
     `${baseFiles[reviewCaller]}      - uses: $/.github/actions/${uses}\n        with:\n          ${input}\n`;
   const state = ".github/scripts/automation-pr-review-state.mjs";
+  const rootConstant = 'const ROOT = path.resolve(import.meta.dirname, "..", "..");\n';
   const action = ".github/actions/publish-pr-verdict/action.yml";
   const runStep = (command) =>
     `name: publish\nruns:\n  steps:\n    - run: ${command}\n      shell: bash\n`;
@@ -267,6 +274,10 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
       state,
       'path.join(import.meta.dirname, "..", "gone.json");\n',
     ],
+    ["a path from a root constant", state, `${rootConstant}path.join(ROOT, "gone.json");\n`],
+    ["a template from a root constant", state, `${rootConstant}read(\`$\{ROOT}/gone.json\`);\n`],
+    ["a computed path from a root constant", state, `${rootConstant}path.join(ROOT, name);\n`],
+    ["a directory variable", state, "let current = import.meta.dirname;\n"],
     [
       "a path in a shell script",
       ".github/actions/run-automation-core/install-provider-cli.sh",

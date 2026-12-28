@@ -5,6 +5,7 @@ import path from "node:path";
 import { COMMAND_MODULE_SPECS } from "#actions/run-automation-core/command-modules.ts";
 import workflowYaml from "#scripts/workflow-yaml";
 
+import { findModulePaths, findPathConstants } from "./review-contract-code-paths.mjs";
 import { findRepositoryPaths } from "./review-contract-shell-paths.mjs";
 
 const SCRIPTS_DIR = ".github/scripts";
@@ -58,6 +59,12 @@ const COMPUTED_SHELL_PATHS = new Map([
     new Map([["/../../scripts/$AUTOMATION_SCRIPT", REACHED_BY_THE_COMMAND_OF_EACH_STEP]]),
   ],
 ]);
+const COMPUTED_CODE_PATHS = new Map([
+  [
+    `${STATIC_ANALYSIS_TOOLS}/pinned-tool.mjs`,
+    [".github/actions/install-golangci-lint/action.yml", ".github/actions/ruff/action.yml"],
+  ],
+]);
 const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([".github/actions/install-agent-packages/dotnet.sh"]);
 
 const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
@@ -69,8 +76,7 @@ const IMPORT_RE =
   /(?:\bfrom\s*|\bimport\s+|\b(?:import|require)\(\s*)["']((?:\.\.?\/|#)[^"'\n]+)["']/gu;
 const COMPUTED_IMPORT_RE = /\b(?!createRequire\b)(?:import|require|\w+Require)\(\s*(?!["'\s)])/u;
 const MODULE_URL_RE = /new URL\(\s*["'](\.\.?\/[^"']+)["'],\s*import\.meta\.url\s*,?\s*\)/gu;
-const DIRNAME_PATH_RE =
-  /path\.(?:join|resolve)\(\s*(?:__dirname|import\.meta\.dirname)((?:\s*,\s*["'][^"']+["'])+)\s*,?\s*(\)?)/gu;
+const NAMED_IMPORT_RE = /\bimport\s*\{([^}]*)\}\s*from\s*["']((?:\.\.?\/|#)[^"'\n]+)["']/gu;
 const PARENT_PATH_RE = /[\w}"')]\/((?:\.\.\/)+[\w./-]*\w\.\w+)/gu;
 const VARIABLE_SCRIPT_RE =
   /(?:\$\{?(\w+)\}?|[)}])"?\/([\w$*{-][\w$*{}./-]*\.(?:sh|cjs|mjs|js|ts|mts|py))\b/gu;
@@ -209,6 +215,12 @@ function resolveOtherShellPaths(rootDir, fromRel, text) {
   });
 }
 
+function separateData(files, filesReadAsData) {
+  const isData = (file) => YAML_FILE_RE.test(file);
+  for (const file of files.filter(isData)) filesReadAsData.add(file);
+  return files.filter((file) => !isData(file));
+}
+
 function resolveShellPaths(rootDir, fromRel, text, filesReadAsData) {
   const { references, movedFile, otherText } = findRepositoryPaths(fromRel, text, {
     GITHUB_ACTION_PATH: path.posix.dirname(fromRel),
@@ -220,9 +232,7 @@ function resolveShellPaths(rootDir, fromRel, text, filesReadAsData) {
     ...references.flatMap((reference) => resolveKnownShellPath(rootDir, fromRel, reference)),
     ...resolveOtherShellPaths(rootDir, fromRel, otherText),
   ];
-  const isData = (file) => YAML_FILE_RE.test(file);
-  for (const file of files.filter(isData)) filesReadAsData.add(file);
-  return files.filter((file) => !isData(file));
+  return separateData(files, filesReadAsData);
 }
 
 function resolveYamlReferences(rootDir, fromRel, source, filesReadAsData) {
@@ -277,27 +287,54 @@ function resolveImports(rootDir, fromRel, source) {
   });
 }
 
-function resolveModuleRelativePaths(rootDir, fromRel, source) {
+function readImportedPathConstants(rootDir, fromRel, source) {
+  const { resolve } = createRequire(path.join(rootDir, fromRel));
+  const imported = new Map();
+  for (const [, list, specifier] of source.matchAll(NAMED_IMPORT_RE)) {
+    const file = resolve(specifier);
+    if (!CODE_FILE_RE.test(file)) continue;
+    const exporter = fs.readFileSync(file, "utf8").replaceAll(LINE_COMMENT_RE, "");
+    const constants = findPathConstants(path.dirname(file), exporter);
+    for (const item of list.split(",")) {
+      const [name, alias = name] = item.trim().split(/\s+as\s+/u);
+      if (constants.has(name)) imported.set(alias, constants.get(name));
+    }
+  }
+  return imported;
+}
+
+function resolveModuleRelativePaths(rootDir, fromRel, source, filesReadAsData) {
   const moduleDir = path.dirname(path.join(rootDir, fromRel));
   const urls = [...source.matchAll(MODULE_URL_RE)].flatMap(([, reference]) =>
     resolveLocatedPath(rootDir, fromRel, path.resolve(moduleDir, reference), reference),
   );
-  const joined = [...source.matchAll(DIRNAME_PATH_RE)].flatMap(([text, list, close]) => {
-    const segments = [...list.matchAll(/["']([^"']+)["']/gu)].map((match) => match[1]);
-    const target = path.resolve(moduleDir, ...segments);
-    const hasMoreSegments = close === "";
-    if (hasMoreSegments && !isDirectory(target)) throw unresolved(fromRel, text);
-    return resolveLocatedPath(rootDir, fromRel, target, text);
+  const imported = readImportedPathConstants(rootDir, fromRel, source);
+  const { paths, directoryVariable } = findModulePaths(
+    source,
+    findPathConstants(moduleDir, source, imported),
+  );
+  if (directoryVariable !== undefined && !COMPUTED_LOADS.has(fromRel)) {
+    throw unresolved(fromRel, directoryVariable);
+  }
+  const built = paths.flatMap(({ reference, target, isComplete }) => {
+    if (isComplete) return resolveLocatedPath(rootDir, fromRel, target, reference);
+    const listed = COMPUTED_CODE_PATHS.get(fromRel);
+    if (listed !== undefined) return listed;
+    const files = isDirectory(target)
+      ? resolveLocatedPath(rootDir, fromRel, target, reference)
+      : [];
+    if (files.length === 0) throw unresolved(fromRel, reference);
+    return files;
   });
-  return [...urls, ...joined];
+  return [...urls, ...separateData(built, filesReadAsData)];
 }
 
-function resolveCodeReferences(rootDir, fromRel, rawSource) {
+function resolveCodeReferences(rootDir, fromRel, rawSource, filesReadAsData) {
   const source = rawSource.replaceAll(LINE_COMMENT_RE, "");
   return [
     ...resolveComputedLoads(rootDir, fromRel, source),
     ...resolveImports(rootDir, fromRel, source),
-    ...resolveModuleRelativePaths(rootDir, fromRel, source),
+    ...resolveModuleRelativePaths(rootDir, fromRel, source, filesReadAsData),
   ];
 }
 
@@ -306,7 +343,7 @@ function resolveReferences(rootDir, rel, filesReadAsData) {
   if (YAML_FILE_RE.test(rel)) return resolveYamlReferences(rootDir, rel, read(), filesReadAsData);
   if (SHELL_FILE_RE.test(rel)) return resolveShellPaths(rootDir, rel, read(), filesReadAsData);
   if (CODE_FILE_RE.test(rel) && !rel.startsWith("vendor/")) {
-    return resolveCodeReferences(rootDir, rel, read());
+    return resolveCodeReferences(rootDir, rel, read(), filesReadAsData);
   }
   return [];
 }
