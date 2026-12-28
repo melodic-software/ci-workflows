@@ -52,8 +52,9 @@ inputs:
       merge_group run, and reads the repository of each official action a sync
       PR moves in its lock. The job needs
       `pull-requests: read`. When it is the job token, each of those calls
-      leaves a `github-token` reading in $RUNNER_TEMP/api-budget for the
-      job's own report-api-budget step at its end.
+      except the one for the head commit's files leaves a `github-token`
+      reading in $RUNNER_TEMP/api-budget for the job's own report-api-budget
+      step at its end.
     default: ${{ github.token }}
 
 runs:
