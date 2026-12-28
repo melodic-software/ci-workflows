@@ -7,12 +7,15 @@ const { flattenSteps } = require("./workflow-steps.cjs");
 const { grants } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
 const LOCAL_ACTION = /^\$\/\.github\/actions\/([^@]+)$/u;
 const SCRIPT_ACTION = "run-automation-script";
 const TOKEN_INPUTS = ["github-token", "token"];
-const SOURCE_FILE = /\.(?:cjs|mjs|js|ts)$/u;
+const SOURCE_FILE = /\.(?:[cm]?js|[cm]?ts)$/u;
 const TEST_FILE = /\.(?:test|fixture)\.|fixtures?\.c?js$/u;
+const PACKAGE_CACHE = new Map();
+const FILE_CACHE = new Map();
 
 const LANES_APP_PERMISSIONS = Object.freeze({
   actions: "read",
@@ -31,8 +34,18 @@ const READ_SCOPES = [
   [/\brest\.issues\??\.(?:get|list)/u, ["issues", "pull-requests"]],
 ];
 
-const readScopes = (source) =>
-  READ_SCOPES.filter(([call]) => call.test(source)).map(([, scopes]) => scopes);
+const readScopes = (source) => {
+  const seen = new Set();
+  const matched = [];
+  for (const [call, scopes] of READ_SCOPES) {
+    const key = scopes.join(" or ");
+    if (!seen.has(key) && call.test(source)) {
+      seen.add(key);
+      matched.push(scopes);
+    }
+  }
+  return matched;
+};
 
 const readAction = (name) =>
   parseWorkflow(fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"));
@@ -56,16 +69,95 @@ function definingFile(file, exported) {
   return file;
 }
 
-const RELATIVE_IMPORT = /(?:from|require\()\s*["'](\.[^"']+)["']/gu;
+const TYPE_ONLY_IMPORT = /^\s*(?:import|export)\s+type\b|^\s*\/\*\*?\s*@import\b/u;
+const LOCAL_IMPORT = /(?:from\s+|(?:require|import)\(\s*)["'](\.[^"']+|#[^"']+)["']/gu;
 
-function resolveRelativeSource(fromFile, specifier) {
-  const base = path.resolve(path.dirname(fromFile), specifier);
-  for (const candidate of [base, `${base}.mjs`, `${base}.cjs`, `${base}.js`, `${base}.ts`]) {
+function resolveExistingFile(base) {
+  const tsSwap = base
+    .replace(/\.js$/u, ".ts")
+    .replace(/\.mjs$/u, ".mts")
+    .replace(/\.cjs$/u, ".cts");
+  const candidates = [
+    base,
+    ...(tsSwap === base ? [] : [tsSwap]),
+    `${base}.mjs`,
+    `${base}.cjs`,
+    `${base}.js`,
+    `${base}.ts`,
+    `${base}.mts`,
+    `${base}.cts`,
+    path.join(base, "index.ts"),
+    path.join(base, "index.mjs"),
+    path.join(base, "index.js"),
+    path.join(base, "index.cjs"),
+  ];
+  for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       return candidate;
     }
   }
   return null;
+}
+
+function nearestPackage(fromFile) {
+  let dir = path.dirname(path.resolve(fromFile));
+  while (true) {
+    if (PACKAGE_CACHE.has(dir)) return PACKAGE_CACHE.get(dir);
+    const pkgPath = path.join(dir, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      const entry = {
+        dir,
+        imports: JSON.parse(fs.readFileSync(pkgPath, "utf8")).imports ?? {},
+      };
+      PACKAGE_CACHE.set(dir, entry);
+      return entry;
+    }
+    if (dir === REPO_ROOT || path.dirname(dir) === dir) return { dir: REPO_ROOT, imports: {} };
+    dir = path.dirname(dir);
+  }
+}
+
+function resolvePackageImport(fromFile, specifier) {
+  const { dir, imports } = nearestPackage(fromFile);
+  if (typeof imports[specifier] === "string") {
+    return resolveExistingFile(path.resolve(dir, imports[specifier]));
+  }
+  for (const [pattern, target] of Object.entries(imports)) {
+    if (typeof target !== "string" || !pattern.includes("*")) continue;
+    const [prefix, suffix] = pattern.split("*");
+    if (specifier.startsWith(prefix) && specifier.endsWith(suffix)) {
+      const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
+      return resolveExistingFile(path.resolve(dir, target.replace("*", wildcard)));
+    }
+  }
+  return null;
+}
+
+function resolveLocalSource(fromFile, specifier) {
+  const resolved = specifier.startsWith("#")
+    ? resolvePackageImport(fromFile, specifier)
+    : resolveExistingFile(path.resolve(path.dirname(fromFile), specifier));
+  if (!resolved) {
+    throw new Error(
+      `lane-token-scopes: unresolved local import '${specifier}' in ${path.relative(REPO_ROOT, fromFile)}`,
+    );
+  }
+  return resolved;
+}
+
+function readModuleInfo(resolved) {
+  if (FILE_CACHE.has(resolved)) return FILE_CACHE.get(resolved);
+  const source = fs.readFileSync(resolved, "utf8");
+  const children = [];
+  for (const line of source.split(/\r?\n/u)) {
+    if (TYPE_ONLY_IMPORT.test(line)) continue;
+    for (const [, specifier] of line.matchAll(LOCAL_IMPORT)) {
+      children.push(resolveLocalSource(resolved, specifier));
+    }
+  }
+  const info = { source, children };
+  FILE_CACHE.set(resolved, info);
+  return info;
 }
 
 function collectModuleTreeSource(entryFile, visited = new Set()) {
@@ -74,11 +166,8 @@ function collectModuleTreeSource(entryFile, visited = new Set()) {
     return "";
   }
   visited.add(resolved);
-  const source = fs.readFileSync(resolved, "utf8");
-  const imported = [...source.matchAll(RELATIVE_IMPORT)]
-    .map(([, specifier]) => resolveRelativeSource(resolved, specifier))
-    .filter(Boolean)
-    .map((child) => collectModuleTreeSource(child, visited));
+  const { source, children } = readModuleInfo(resolved);
+  const imported = children.map((child) => collectModuleTreeSource(child, visited));
   return [source, ...imported].join("\n");
 }
 
@@ -129,8 +218,11 @@ function permissionsOf(token, job) {
 function uncoveredReads(jobId, job) {
   return flattenSteps(job.steps).flatMap((step) =>
     readsOfStep(step, tokenOf(step)).flatMap(({ reader, token, scopes }) => {
+      if (scopes.length === 0 || token === "") return [];
       const permissions = permissionsOf(token, job);
-      if (permissions === null) return [];
+      if (permissions === null) {
+        return [`${jobId} / ${step.name}: ${reader} uses unrecognized token '${token}'`];
+      }
       return scopes
         .filter((allowed) => !allowed.some((scope) => grants(permissions, scope, "read")))
         .map((allowed) => `${jobId} / ${step.name}: ${reader} needs ${allowed.join(" or ")}: read`);
@@ -138,4 +230,4 @@ function uncoveredReads(jobId, job) {
   );
 }
 
-module.exports = Object.freeze({ uncoveredReads });
+module.exports = Object.freeze({ resolveLocalSource, uncoveredReads });
