@@ -37,14 +37,14 @@ export function normalize(feed: Feed, value: unknown): Alert[] {
   }
   const source = feed === "code-scanning" ? codeSource(record(alert.tool).name) : feed;
   if (!source) return [];
+  const rule = alert.rule as { severity?: unknown; security_severity_level?: unknown };
   const details =
     source === "secret-scanning"
       ? secretMetadata(alert)
       : allowed(
-          (source === "dependabot"
-            ? (alert.security_advisory as { severity?: unknown })
-            : (alert.rule as { severity?: unknown })
-          )?.severity,
+          source === "dependabot"
+            ? (alert.security_advisory as { severity?: unknown })?.severity
+            : (rule?.security_severity_level ?? rule?.severity),
           severities,
         );
   return [{ source, number: identifier(alert.number), details }];

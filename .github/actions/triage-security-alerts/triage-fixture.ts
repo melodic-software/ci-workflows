@@ -80,11 +80,12 @@ function fixture(
       },
     ],
   };
+  const rule = { severity: "error", security_severity_level: "critical" };
   const data: Record<string, unknown> = {
     "/installation/repositories": { repositories: [repository] },
     [`${org}/code-scanning/alerts`]: [
-      { ...alert, tool: { name: "CodeQL" } },
-      { ...alert, number: 94, tool: { name: "Opengrep" } },
+      { ...alert, tool: { name: "CodeQL" }, rule },
+      { ...alert, number: 94, tool: { name: "Opengrep" }, rule },
     ],
     [`${org}/dependabot/alerts`]: [alert],
     [`${org}/secret-scanning/alerts`]: [alert],

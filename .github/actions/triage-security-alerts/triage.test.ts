@@ -29,7 +29,7 @@ test("one org query per feed creates four issues with both Opengrep channels in 
     assert.equal(write.body.type, "Task");
   }
   const opengrep = f.writes.find((write) => String(write.body.title).includes("Opengrep"));
-  assert.match(String(opengrep?.body.body), /Alert 94[\s\S]*Private scan summaries/u);
+  assert.match(String(opengrep?.body.body), /Alert 94\].* critical[\s\S]*Private scan summaries/u);
   assert.doesNotMatch(JSON.stringify([f.log, f.writes, f.summary()]), /unsafe|reader|writer/u);
   assert.doesNotMatch(f.summary(), /company|private/u);
 });

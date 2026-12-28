@@ -35,9 +35,12 @@ for (const [source, feed] of [
     normalize(feed, {
       ...payload,
       number: 731 + offset,
-      tool: { name: source },
-      security_advisory: { severity },
-      rule: { severity },
+      ...(feed === "dependabot"
+        ? { security_advisory: { severity } }
+        : {
+            tool: { name: source },
+            rule: { severity: "error", security_severity_level: severity },
+          }),
       secret: "unsafe-secret",
       snippet: "unsafe-snippet",
       html_url: "https://unsafe",
@@ -73,6 +76,20 @@ for (const [source, feed] of [
     assert.doesNotMatch(first.body, /unsafe/u);
   });
 }
+
+test("code scanning prefers security severity and falls back only when it is null or absent", () => {
+  const alert = { number: 1, state: "open", tool: { name: "CodeQL" } };
+  for (const [rule, expected] of [
+    [{ severity: "error", security_severity_level: "critical" }, "critical"],
+    [{ severity: "warning", security_severity_level: null }, "warning"],
+    [{ severity: "note" }, "note"],
+    [{ severity: "error", security_severity_level: "@unsafe" }, ""],
+    [{ severity: "@unsafe" }, ""],
+  ] as const) {
+    const [found] = normalize("code-scanning", { ...alert, rule });
+    assert.equal(found?.details, expected);
+  }
+});
 
 test("only a single exact marker on an open app issue identifies the target", () => {
   const first = decide([]);
