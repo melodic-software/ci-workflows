@@ -2,10 +2,12 @@ name: Check Adr Policy
 description: >-
   Enforce the deterministic rules of melodic-software/standards
   (`components/adr-policy/check-adrs.mjs`) across `docs/adr/` (or configured
-  `adrDirectory`): filename convention, unique and non-reused retired ADR
-  numbers, forbidden metadata (`Status:`, `Source:`, raw dates), heading
-  structure, relative link integrity, shrinking ratchet baselines, and
-  visible-word ceiling. Repositories with zero ADRs pass cleanly.
+  `adrDirectory`): filename convention, unique ADR numbers, non-reused retired
+  numbers when full git history is checked out (skipped with a `::notice` on
+  shallow checkouts such as `run-checks`), forbidden metadata (`Status:`,
+  `Source:`, raw dates), heading structure, relative link integrity, shrinking
+  ratchet baselines, and visible-word ceiling. Repositories with zero ADRs pass
+  cleanly.
 
 inputs:
   mode:

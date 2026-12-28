@@ -39,7 +39,32 @@ function formatDetail(message, remediation) {
     : `${message} Fix: ${remediation}`;
 }
 
-function invokeChecker({ check, checker, buildArgs, standardsRoot, targetRoot }) {
+function buildParsedResult({ checker, check, parsed, status, stderr, error, isBlockingFinding }) {
+  const notes = Array.isArray(parsed.notes) ? parsed.notes : [];
+  const failedWithoutBlocking =
+    (status !== 0 || parsed.ok === false) && !parsed.findings.some(isBlockingFinding);
+  if (!failedWithoutBlocking) {
+    return { check, findings: parsed.findings, stats: parsed.stats, notes };
+  }
+  const detail = (stderr || String(error || "")).trim();
+  const reason = detail ? ` (${detail})` : "";
+  return {
+    check,
+    findings: parsed.findings,
+    stats: parsed.stats,
+    notes,
+    problem: `${checker} exited ${String(status)} with ok=${String(parsed.ok)} and no blocking findings${reason}.`,
+  };
+}
+
+function invokeChecker({
+  check,
+  checker,
+  buildArgs,
+  isBlockingFinding,
+  standardsRoot,
+  targetRoot,
+}) {
   const checkerPath = path.join(standardsRoot, checker);
   if (!fs.existsSync(checkerPath)) {
     return {
@@ -56,12 +81,7 @@ function invokeChecker({ check, checker, buildArgs, standardsRoot, targetRoot })
   );
   const parsed = parseJsonReport(stdout);
   if (parsed !== undefined) {
-    return {
-      check,
-      findings: parsed.findings,
-      stats: parsed.stats,
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-    };
+    return buildParsedResult({ checker, check, parsed, status, stderr, error, isBlockingFinding });
   }
   return {
     check,
@@ -97,7 +117,12 @@ function annotationLevel(mode, finding, isBlockingFinding) {
 }
 
 function emitAnnotations(result, mode, isBlockingFinding) {
-  const { check, findings, problem } = result;
+  const { check, findings, notes = [], problem } = result;
+  for (const note of notes) {
+    process.stdout.write(
+      `::notice title=${escapeProperty(check)}::${escapeData(onOneLine(note))}\n`,
+    );
+  }
   if (problem !== undefined) {
     const level = mode === "enforcing" ? "error" : "warning";
     process.stdout.write(
@@ -136,6 +161,7 @@ export function createStandardsPolicyAction({
             check,
             checker,
             buildArgs,
+            isBlockingFinding,
             standardsRoot: resolvedStandards,
             targetRoot: path.resolve(targetRoot),
           })

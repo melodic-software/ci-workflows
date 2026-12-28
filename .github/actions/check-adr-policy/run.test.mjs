@@ -93,6 +93,10 @@ test("warning-only findings pass enforcing mode and emit warning annotations", (
   const stdout = chunks.join("");
   assert.match(
     stdout,
+    /^::notice title=adr-policy::Skipped retired ADR numbers because the checkout is shallow\.$/mu,
+  );
+  assert.match(
+    stdout,
     /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy soft-word-limit::/mu,
   );
   assert.doesNotMatch(stdout, /^::error/mu);
@@ -129,6 +133,24 @@ test("enforcing mode passes with zero findings and reports ADR count", () => {
     fs.readFileSync(summary, "utf8"),
     /^### ADR policy \(enforcing\)\n```text\nadr-policy: passed \(0 ADR file\(s\)\)\n```/su,
   );
+});
+
+test("checker exiting non-zero without blocking findings fails closed in enforcing mode", () => {
+  const payload = JSON.stringify({
+    ok: false,
+    stats: { adrCount: 1, findingCount: 0 },
+    findings: [],
+    notes: [],
+  });
+  const failingEmpty = [
+    `process.stdout.write(${JSON.stringify(payload)});`,
+    'process.stderr.write("internal crash");',
+    "process.exitCode = 1;",
+  ].join("\n");
+  const standards = makeStandards({ [CHECKER]: failingEmpty });
+  const result = runOn(standards, "enforcing");
+  assert.equal(result.ok, false);
+  assert.match(result.result.problem, /exited 1.*internal crash/u);
 });
 
 test("enforcing mode blocks an ADR policy error", () => {
