@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 
-import { MERGE_HOLD_LABELS } from "#automation-core/types";
+import { MERGE_HOLD_LABELS } from "#automation-core/work-tracking";
 
 import { clean, resolveReconcileEnv } from "./reconcile.mjs";
 

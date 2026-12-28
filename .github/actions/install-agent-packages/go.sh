@@ -102,9 +102,15 @@ for sum_file in "${sum_files[@]}"; do
   ((status == 0)) || stop "go mod download failed for $mod_file: exit code $status: $(tail -n 3 "$home/log")"
 done
 
-mkdir -p "$agent"
+mkdir -p "$agent/bin"
 rm -rf "$agent/mod"
 mv -T "$home/mod" "$agent/mod"
-if [[ -n "${GITHUB_ENV:-}" ]]; then
-  printf 'GOMODCACHE=%s\n' "$agent/mod" >>"$GITHUB_ENV"
+cat >"$agent/bin/go" <<EOF
+#!/usr/bin/env bash
+export GOMODCACHE='$agent/mod' GOPROXY=off GOTOOLCHAIN=local
+exec '$(command -v go)' "\$@"
+EOF
+chmod 0755 "$agent/bin/go"
+if [[ -n "${GITHUB_PATH:-}" ]]; then
+  printf '%s\n' "$agent/bin" >>"$GITHUB_PATH"
 fi

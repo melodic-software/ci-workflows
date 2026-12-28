@@ -1,6 +1,8 @@
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import { isPostContextReviewJob } from "#automation-core/code-hosting";
+
 import { readAll } from "./eligibility.mjs";
 
 const require = createRequire(import.meta.url);
@@ -58,15 +60,8 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
   return { comments, left };
 }
 
-const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
-
 function isPostTriggerReviewJob(job) {
-  const name = String(job?.name ?? "");
-  return (
-    name.startsWith("Review Pull Request / ") &&
-    !TRIGGER_ONLY_JOB.test(name) &&
-    job?.conclusion !== "skipped"
-  );
+  return isPostContextReviewJob(String(job?.name ?? "")) && job?.conclusion !== "skipped";
 }
 
 async function hasStartedReview({ request, repository, run }) {

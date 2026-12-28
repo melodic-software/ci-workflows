@@ -66,7 +66,14 @@ const HAND_STARTED = {
   head_sha: MAIN_SHA,
 };
 
-function fakeGh({ reviewRuns, file, jobs, failedDownload = "", member = "review-state.json" }) {
+function fakeGh({
+  reviewRuns,
+  file,
+  jobs,
+  failedDownload = "",
+  member = "review-state.json",
+  stateKind = "review-state",
+}) {
   const directory = makeTemporaryDirectory("fake-gh-");
   const [byHand, automatic] = ["workflow_dispatch", "workflow_run"].map((event) =>
     reviewRuns.filter((one) => one.event === event),
@@ -81,7 +88,7 @@ function fakeGh({ reviewRuns, file, jobs, failedDownload = "", member = "review-
           artifacts: [
             {
               id: 9,
-              name: `automation-review-state-7-${RUN_ID}-1`,
+              name: `automation-${stateKind}-7-${RUN_ID}-1`,
               workflow_run: { id: RUN_ID },
             },
           ],
@@ -117,7 +124,10 @@ if (endpoint.endsWith("/artifacts/9/zip")) {
   return directory;
 }
 
-async function judge(t, { review = {}, file = {}, jobs, failedDownload, member, ...options } = {}) {
+async function judge(
+  t,
+  { review = {}, file = {}, jobs, failedDownload, member, stateKind, ...options } = {},
+) {
   const job = { id: 1, run_id: RUN_ID, status: "completed" };
   const names = [VERDICT, "Verify Trigger / Verify Trigger"];
   const directory = fakeGh({
@@ -125,6 +135,7 @@ async function judge(t, { review = {}, file = {}, jobs, failedDownload, member, 
     file: reviewFile(file),
     failedDownload,
     member,
+    stateKind,
     jobs: jobs ?? names.map((name) => ({ ...job, name, conclusion: "success" })),
   });
   const before = process.env.PATH;
@@ -181,6 +192,11 @@ for (const [label, options] of [
   ],
   ["a file that no reviewer was shown in full", { file: { unseen_files: UNSEEN } }],
   ["a review file without the list of unseen files", { file: { unseen_files: undefined } }],
+  ["a green review that ended on hold", { stateKind: "review-nonpass-state" }],
+  [
+    "a green hand-started review that ended on hold",
+    { review: HAND_STARTED, stateKind: "review-nonpass-state" },
+  ],
   ["a verdict comment without a run", { review: null, comments: [verdictComment] }],
   ["a check with the verdict's name that is no job of the run", { jobs: [] }],
   [

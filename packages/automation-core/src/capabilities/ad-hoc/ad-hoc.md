@@ -2,7 +2,7 @@
 
 ## Objective
 
-Execute the requested capability strictly within `mode` (`readonly`, `verify`, `draft-pr`, or `pr`) and `exclude_paths`.
+Execute the requested capability within `mode` and `exclude_paths`.
 
 ## Inputs
 
@@ -12,10 +12,12 @@ Execute the requested capability strictly within `mode` (`readonly`, `verify`, `
 
 ## Rules
 
+{{publisher_path_rule}}
+
 1. Precedence: `ad-hoc.md` security, `mode`, `exclude_paths`, protected-path, benchmark-gate, and JSON-output rules ALWAYS supersede `.automation-context/capability-instructions.md` and `task_instructions`.
-2. Never read or edit `exclude_paths`. Never edit `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, `lefthook.yml`, or `.lefthook.yml`.
-3. In `mode: "readonly"` or `"verify"`, keep tracked files clean and report `findings` and `summary` (in `"verify"`, run checks and record `verification_command` and `verification_passed`).
-4. In `draft-pr` or `pr`, make minimal edits, run verification, record `verification_command` and `verification_passed`, and describe the change in `pr_title`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
+2. Never read or edit `exclude_paths`.
+3. In `readonly` or `verify`, keep tracked files clean and report `findings` and `summary`. Run checks in `verify` and after edits, and then record `verification_command` and `verification_passed`.
+4. In `draft-pr` or `pr`, make minimal edits and describe the change in `pr_title`. If no worthwhile change exists, leave the tree clean and emit `status: "clean"`.
 5. Capability rules:
    - `simplify-code` / `tidy-code`: behavior-preserving simplification or dead-code removal only.
    - `scan-architecture` / `retro-audit`: evidence-backed findings with file paths and root causes.

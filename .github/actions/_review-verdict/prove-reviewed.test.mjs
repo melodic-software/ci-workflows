@@ -211,6 +211,9 @@ function prove({
   return { reason, endpoints };
 }
 
+const GREEN_HOLD_ARTIFACT = {
+  name: `automation-review-nonpass-state-${NUMBER}-${RUN_ID}-1`,
+};
 const UNSEEN = [
   { filename: "src/a.ts", reason: "git treats it as binary" },
   { filename: "package-lock.json", reason: "generated and media files are left out" },
@@ -639,6 +642,23 @@ for (const [label, options, expected] of [
     "a verdict check that is no job of the run",
     { jobs: [{ ...passingJob(VERDICT), run_id: 1 }] },
     /did not execute/u,
+  ],
+  [
+    "a green review run that ended on hold",
+    { artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "a hand-started green review run that ended on hold",
+    { run: handStarted(), artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "an older passing review before a newer green one that ended on hold",
+    {
+      again: { artifacts: [`automation-review-nonpass-state-${NUMBER}-${RERUN_ID}-1`] },
+    },
+    /has no review file/u,
   ],
   [
     "a failed verdict job",

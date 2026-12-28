@@ -1,3 +1,5 @@
+import { REVIEW_CALLER_PATH, REVIEW_VERDICT_JOB_NAME } from "#automation-core/code-hosting";
+
 import { parseDispatchTriggerOptions } from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 import {
@@ -109,13 +111,9 @@ function parseWaitOptions(parsed, env) {
 
 function parseReviewWorkflowOptions(parsed) {
   return {
-    reviewWorkflow: String(
-      parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
-    ),
+    reviewWorkflow: String(parsed["review-workflow"] ?? REVIEW_CALLER_PATH),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
-    verdictCheckName: String(
-      parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
-    ),
+    verdictCheckName: String(parsed["verdict-check-name"] ?? REVIEW_VERDICT_JOB_NAME),
     ...parseDispatchTriggerOptions(parsed),
     verdictBotLogin: String(parsed["verdict-bot-login"] ?? ""),
     verdictBotId: parseNonNegativeInt(parsed["verdict-bot-id"], 0),

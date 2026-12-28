@@ -87,6 +87,11 @@ for (const [label, run] of [
 
 for (const [label, scenario, reason] of [
   ["has no review file", { artifact: { name: "other" } }, /^no review run/u],
+  [
+    "finished green on hold",
+    { artifact: { name: `automation-review-nonpass-state-${PULL.prNumber}-900-1` } },
+    /^no review run/u,
+  ],
   ["has an expired review file", { artifact: { expired: true } }, /^no review run/u],
   ["names another pull request", { file: { pr_number: 8 } }, /names pr_number /u],
   ["names another repository", { file: { repository: "x/y" } }, /names repository /u],

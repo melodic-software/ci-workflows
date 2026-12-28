@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { upsertIssueComment } from "#automation-core/code-hosting";
+import { CI_STATUS_CHECK_NAME, upsertIssueComment } from "#automation-core/code-hosting";
 
 import { SHA_RE } from "./automation-unblock-stage-outcome.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
@@ -43,7 +43,7 @@ async function isCiStatusGreen({ github, context, headSha }) {
   const { data: checkData } = await github.rest.checks.listForRef({
     ...context.repo,
     ref: headSha,
-    check_name: "CI Status",
+    check_name: CI_STATUS_CHECK_NAME,
     per_page: 20,
   });
   const completed = (checkData?.check_runs ?? []).filter((run) => run?.status === "completed");
@@ -100,7 +100,7 @@ async function detectStaleEscalation({
     return null;
   }
   if (await isCiStatusGreen({ github, context, headSha: liveHead })) {
-    return `CI Status is already green with no conflicts or unresolved review threads on head ${liveHead.slice(0, 7)}`;
+    return `${CI_STATUS_CHECK_NAME} is already green with no conflicts or unresolved review threads on head ${liveHead.slice(0, 7)}`;
   }
   return null;
 }

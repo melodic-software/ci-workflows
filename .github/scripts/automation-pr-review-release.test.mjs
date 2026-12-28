@@ -78,7 +78,7 @@ function githubFor(comments, state) {
     id: runId,
     run_attempt: attempt,
     status: "completed",
-    conclusion: "failure",
+    conclusion: success,
     event: "workflow_run",
     display_title: headSha,
     head_branch: baseRef,

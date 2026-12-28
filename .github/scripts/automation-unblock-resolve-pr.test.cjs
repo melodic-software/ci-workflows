@@ -14,8 +14,11 @@ async function loadOps() {
 
 function makeCore() {
   const outputs = {};
+  const notices = [];
   return {
     outputs,
+    notices,
+    notice: (message) => notices.push(message),
     setOutput(key, value) {
       outputs[key] = value;
     },
@@ -311,8 +314,17 @@ test("resolveUnblockPrNumber resolves PR number from display_title when pull_req
 
 test("resolveUnblockPrNumber returns none for held or session-owned PRs on workflow_run", async () => {
   const { resolveUnblockPrNumber } = await loadOps();
-  const { MERGE_HOLD_LABELS } = await import("#automation-core/types");
-  for (const label of [...MERGE_HOLD_LABELS, "do-not-unblock", "no-auto-unblock"]) {
+  for (const [label, reason] of [
+    ["Session-Owned", "session-owned-pr"],
+    ["do-not-merge", "hold-label-present"],
+    ["needs-human", "hold-label-present"],
+    ["needs-session", "hold-label-present"],
+    ["needs-owner-decision", "hold-label-present"],
+    ["security: outside-actor", "hold-label-present"],
+    ["wip", "hold-label-present"],
+    ["do-not-unblock", "hold-label-present"],
+    ["no-auto-unblock", "hold-label-present"],
+  ]) {
     const core = makeCore();
     const res = await resolveUnblockPrNumber({
       github: {
@@ -340,9 +352,36 @@ test("resolveUnblockPrNumber returns none for held or session-owned PRs on workf
         WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
       }),
     });
-    assert.deepEqual(res, { prNumber: "", headSha: "", source: "none" }, label);
+    assert.deepEqual(res, { prNumber: "", headSha: "", source: "none", reason }, label);
     assert.equal(core.outputs["pr-number"], "", label);
+    assert.deepEqual(core.notices, [`Unblock skipped pull request #200 (${reason}).`], label);
   }
+});
+
+test("resolveUnblockPrNumber skips a session-owned PR that the display title names by number", async () => {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const core = makeCore();
+  const pull = {
+    number: 1811,
+    state: "open",
+    draft: false,
+    labels: [{ name: "session-owned" }],
+    base: { ref: "main" },
+    head: { ref: "feat/pr-1811", sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
+  };
+  const res = await resolveUnblockPrNumber({
+    github: { rest: { pulls: { get: async () => ({ data: pull }) } } },
+    context: { repo: REPO, payload: {} },
+    core,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "pull_request",
+      WORKFLOW_RUN_HEAD_BRANCH: "feat/pr-1811",
+      FAILED_HEAD_SHA: SHA_PR,
+      WORKFLOW_RUN_DISPLAY_TITLE: "PR review 1811",
+    }),
+  });
+  assert.equal(res.reason, "session-owned-pr");
+  assert.equal(core.outputs["pr-number"], "");
 });
 
 test("resolveUnblockPrNumber returns none when display_title PR number returns HTTP 404", async () => {
