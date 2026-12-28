@@ -12,6 +12,9 @@ description: >-
   setting.
 
 inputs:
+  triage-report:
+    description: Optional output path for the code-free Opengrep SARIF report.
+    required: false
   version:
     description: Exact Opengrep version to install.
     default: 2.2.0
@@ -32,12 +35,18 @@ inputs:
       together with `rules-commit`.
     default: ccb8c568af26e640e5907390061874e44fc0ae4f7014152db9c156f5dd260ce5
 
+outputs:
+  triage-report:
+    description: Path to the code-free report when requested.
+    value: ${{ inputs.triage-report }}
+
 runs:
   using: composite
   steps:
     - name: Scan for security bugs
       shell: bash
       env:
+        TRIAGE_REPORT: ${{ inputs.triage-report }}
         VERSION: ${{ inputs.version }}
         SHA256: ${{ inputs.sha256 }}
         SHA256_ARM64: 135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca

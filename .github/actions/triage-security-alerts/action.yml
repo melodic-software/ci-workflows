@@ -1,0 +1,42 @@
+name: Triage Security Alerts
+description: Plan rolling issues from security alerts or publish the plan from this job.
+
+inputs:
+  phase:
+    description: Plan or apply changes.
+    required: true
+  token:
+    description: Installation token scoped to this phase.
+    required: true
+  app-slug:
+    description: The planning App's slug for verifying issue ownership.
+    required: false
+  repo:
+    description: Limit collection to one repository.
+    required: false
+  sources:
+    description: Comma-separated sources to reconcile.
+    required: false
+  dry-run:
+    description: Only report proposed actions.
+    default: 'true'
+
+outputs:
+  repositories:
+    description: Repositories that require a write token.
+    value: ${{ steps.run.outputs.repositories }}
+
+runs:
+  using: composite
+  steps:
+    - name: Reconcile security issues
+      id: run
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+        TRIAGE_TOKEN: ${{ inputs.token }}
+        APP_SLUG: ${{ inputs.app-slug }}
+        REPO: ${{ inputs.repo }}
+        SOURCES: ${{ inputs.sources }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: node "$GITHUB_ACTION_PATH/cli.ts"

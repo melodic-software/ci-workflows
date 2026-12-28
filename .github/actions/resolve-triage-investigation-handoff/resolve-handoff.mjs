@@ -1,26 +1,23 @@
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { inflateRawSync } from "node:zlib";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core/capabilities/work-triage";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { parseTraceparent } from "#automation-core/telemetry";
 
+import { downloadArtifactZip, getWithRetry, maxZipBytes } from "../_shared/github-get.ts";
+import { extractFileFromZipBuffer } from "../_shared/zip-entry.mjs";
+
 export const DEFAULT_HANDOFF_ARTIFACT_NAME = "automation-triage-handoff";
 export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
 
-const MAX_ZIP_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 const USER_AGENT = "melodic-software-ci-workflows";
 const POSITIVE_INTEGER_RE = /^[1-9][0-9]*$/u;
 const REPOSITORY_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
-
-const EOCD_SIG = 0x06054b50;
-const CENTRAL_DIR_SIG = 0x02014b50;
-const LOCAL_HEADER_SIG = 0x04034b50;
 
 function reject(reason) {
   return Object.freeze({
@@ -30,109 +27,6 @@ function reject(reason) {
     commandLabel: "",
     traceparent: "",
   });
-}
-
-function findEndOfCentralDirectory(buf) {
-  const minOffset = Math.max(0, buf.length - 65557);
-  for (let offset = buf.length - 22; offset >= minOffset; offset -= 1) {
-    if (buf.readUInt32LE(offset) === EOCD_SIG) {
-      return offset;
-    }
-  }
-  return -1;
-}
-
-function isSafeEntryMatch(entryName, targetFilename) {
-  if (entryName.startsWith("/") || entryName.includes("\\")) return false;
-  const segments = entryName.split("/");
-  if (segments.some((seg) => seg === "..")) return false;
-  return path.posix.basename(entryName) === targetFilename;
-}
-
-export function extractFileFromZipBuffer(zipBuffer, targetFilename) {
-  const buf = Buffer.isBuffer(zipBuffer) ? zipBuffer : Buffer.from(zipBuffer);
-  if (buf.length < 22 || buf.length > MAX_ZIP_BYTES) return null;
-
-  const eocdOffset = findEndOfCentralDirectory(buf);
-  if (eocdOffset < 0) return null;
-
-  const entryCount = buf.readUInt16LE(eocdOffset + 10);
-  const centralSize = buf.readUInt32LE(eocdOffset + 12);
-  const centralOffset = buf.readUInt32LE(eocdOffset + 16);
-  if (centralOffset + centralSize > eocdOffset) return null;
-
-  let cursor = centralOffset;
-  for (let i = 0; i < entryCount; i += 1) {
-    if (cursor + 46 > centralOffset + centralSize) return null;
-    if (buf.readUInt32LE(cursor) !== CENTRAL_DIR_SIG) return null;
-
-    const method = buf.readUInt16LE(cursor + 10);
-    const compressedSize = buf.readUInt32LE(cursor + 20);
-    const uncompressedSize = buf.readUInt32LE(cursor + 24);
-    const nameLen = buf.readUInt16LE(cursor + 28);
-    const extraLen = buf.readUInt16LE(cursor + 30);
-    const commentLen = buf.readUInt16LE(cursor + 32);
-    const localHeaderOffset = buf.readUInt32LE(cursor + 42);
-
-    const entryEnd = cursor + 46 + nameLen + extraLen + commentLen;
-    if (entryEnd > centralOffset + centralSize) return null;
-    const entryName = buf.subarray(cursor + 46, cursor + 46 + nameLen).toString("utf8");
-    cursor = entryEnd;
-
-    if (!isSafeEntryMatch(entryName, targetFilename)) continue;
-    if (uncompressedSize > MAX_ENTRY_BYTES || compressedSize > MAX_ZIP_BYTES) {
-      return null;
-    }
-    if (localHeaderOffset + 30 > buf.length) return null;
-    if (buf.readUInt32LE(localHeaderOffset) !== LOCAL_HEADER_SIG) return null;
-
-    const localNameLen = buf.readUInt16LE(localHeaderOffset + 26);
-    const localExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
-    const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > buf.length) return null;
-
-    const compressed = buf.subarray(dataStart, dataEnd);
-    if (method === 0) return compressed.toString("utf8");
-    if (method === 8) {
-      return inflateRawSync(compressed, {
-        maxOutputLength: MAX_ENTRY_BYTES,
-      }).toString("utf8");
-    }
-    return null;
-  }
-  return null;
-}
-
-async function downloadArtifactZip({ apiUrl, repository, artifactId, token, fetchImpl }) {
-  const zipUrl = `${apiUrl}/repos/${repository}/actions/artifacts/${artifactId}/zip`;
-  const firstRes = await fetchImpl(zipUrl, {
-    method: "GET",
-    redirect: "manual",
-    headers: buildGithubApiHeaders({ token, userAgent: USER_AGENT }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  if (firstRes.status >= 300 && firstRes.status < 400) {
-    const location = firstRes.headers.get("location");
-    if (!location) {
-      throw new Error(`Artifact zip redirect missing location header (${firstRes.status})`);
-    }
-    const blobRes = await fetchImpl(location, {
-      method: "GET",
-      headers: { "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!blobRes.ok) {
-      throw new Error(`Artifact blob download failed (${blobRes.status})`);
-    }
-    return Buffer.from(await blobRes.arrayBuffer());
-  }
-
-  if (!firstRes.ok) {
-    throw new Error(`Artifact zip download failed (${firstRes.status})`);
-  }
-  return Buffer.from(await firstRes.arrayBuffer());
 }
 
 export async function resolveHandoffFromRun({
@@ -166,11 +60,16 @@ export async function resolveHandoffFromRun({
 
   const baseApiUrl = String(apiUrl || "https://api.github.com").replace(/\/+$/u, "");
   const listUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/runs/${cleanRunId}/artifacts?name=${encodeURIComponent(artifactName)}&per_page=10`;
-  const listRes = await fetchImpl(listUrl, {
-    method: "GET",
-    headers: buildGithubApiHeaders({ token: cleanToken, userAgent: USER_AGENT }),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  const get = (url) =>
+    getWithRetry(() =>
+      fetchImpl(url, {
+        redirect: "manual",
+        method: "GET",
+        headers: buildGithubApiHeaders({ token: cleanToken, userAgent: USER_AGENT }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      }),
+    );
+  const listRes = await get(listUrl);
   if (listRes.status === 404) {
     return reject("handoff-artifact-missing");
   }
@@ -192,14 +91,16 @@ export async function resolveHandoffFromRun({
     return reject("handoff-artifact-missing");
   }
 
-  const zipBuffer = await downloadArtifactZip({
-    apiUrl: baseApiUrl,
-    repository: cleanRepo,
-    artifactId: match.id,
-    token: cleanToken,
-    fetchImpl,
+  const zipUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/artifacts/${match.id}/zip`;
+  const zipBuffer = await downloadArtifactZip(await get(zipUrl), fetchImpl, REQUEST_TIMEOUT_MS);
+  return parseHandoff(zipBuffer, targetFilename);
+}
+
+function parseHandoff(zipBuffer, targetFilename) {
+  const rawPayload = extractFileFromZipBuffer(zipBuffer, targetFilename, {
+    maxZipBytes,
+    maxEntryBytes: MAX_ENTRY_BYTES,
   });
-  const rawPayload = extractFileFromZipBuffer(zipBuffer, targetFilename);
   if (rawPayload === null) {
     return reject("handoff-file-missing");
   }

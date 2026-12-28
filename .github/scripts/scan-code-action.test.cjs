@@ -142,6 +142,7 @@ done
       GITHUB_SERVER_URL: "https://github.com",
       GITHUB_REPOSITORY: "owner/private",
       GITHUB_SHA: "a".repeat(40),
+      TRIAGE_REPORT: at("opengrep.sarif"),
       VERSION: "9.9.9",
       SHA256: sha256(binary),
       SHA256_ARM64: "0".repeat(64),
@@ -157,6 +158,7 @@ done
     status: result.status,
     log: `${result.stdout}${result.stderr}`,
     summary: read("summary") ?? "",
+    triage: read("opengrep.sarif"),
     args: read("args")?.trim().split("\n") ?? null,
     cwd: read("cwd")?.trim(),
     downloads: read("downloads") ?? "",
@@ -312,9 +314,12 @@ test("the scan uses only the pinned security rules and never a rule registry", (
 });
 
 test("the action pins Opengrep and the rules by version and checksum", () => {
-  const { inputs, runs } = parseWorkflow(
+  const { inputs, outputs, runs } = parseWorkflow(
     fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"),
   );
+  assert.equal(inputs["triage-report"].required, false);
+  assert.equal(runs.steps[0].env.TRIAGE_REPORT, `\${{ inputs.triage-report }}`);
+  assert.equal(outputs["triage-report"].value, runs.steps[0].env.TRIAGE_REPORT);
   assert.match(inputs.version.default, /^\d+\.\d+\.\d+$/u);
   assert.match(inputs.sha256.default, /^[0-9a-f]{64}$/u);
   assert.match(inputs["rules-commit"].default, /^[0-9a-f]{40}$/u);
@@ -322,14 +327,40 @@ test("the action pins Opengrep and the rules by version and checksum", () => {
   assert.match(runs.steps[0].env.SHA256_ARM64, /^[0-9a-f]{64}$/u);
 });
 
-test("the weekly scan reads all history with read-only access and uploads nothing", () => {
+test("an empty triage report input skips export without affecting the summary", () => {
+  const run = runScan({ env: { TRIAGE_REPORT: "" } });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.triage, null);
+  assert.match(run.summary, /read 1 file/u);
+});
+
+test("triage export distinguishes clean, changed and partial scans without code or paths", () => {
+  const scan = (results, errors) => {
+    const { triage } = runScan({ body: report({ results, errors }) });
+    const [run] = JSON.parse(triage).runs;
+    assert.equal(run.tool.driver.name, "Opengrep");
+    assert.deepEqual(
+      run.results,
+      results.map(() => ({ message: { text: "See the private scan summary." } })),
+    );
+    assert.equal(run.properties.complete, !errors?.length);
+    assert.doesNotMatch(triage, /eval-detected|src|read_from_the_scanned_file/u);
+    assert.match(run.properties.fingerprint, /^[a-f0-9]{64}$/u);
+    return run.properties.fingerprint;
+  };
+  assert.notEqual(scan([]), scan([finding()]));
+  assert.equal(scan([finding()]), scan([finding()], [{ message: SOURCE_LINE }]));
+  assert.notEqual(scan([finding()]), scan([finding({ top: { path: "changed" } })]));
+});
+
+test("the weekly scan reads all history with read-only access and uploads only the private triage report", () => {
   const file = path.join(ROOT, ".github/workflows/maintenance-scan-secrets-and-code.yml");
   const workflow = parseWorkflow(fs.readFileSync(file, "utf8"));
   assert.deepEqual(workflow.on, { workflow_call: null });
   assert.deepEqual(workflow.permissions, {});
   const { scan } = workflow.jobs;
   assert.deepEqual(scan.permissions, { contents: "read" });
-  const [checkout, secrets, code, ...rest] = scan.steps;
+  const [checkout, secrets, code, upload, ...rest] = scan.steps;
   assert.deepEqual(rest, []);
   assert.equal(checkout.with["fetch-depth"], 0);
   assert.equal(checkout.with["persist-credentials"], false);
@@ -340,6 +371,12 @@ test("the weekly scan reads all history with read-only access and uploads nothin
     "report-only": "true",
   });
   assert.equal(code.uses, "$/.github/actions/scan-code");
+  assert.match(upload.uses, /^actions\/upload-artifact@[a-f0-9]{40}$/u);
+  assert.match(upload.if, /github\.event\.repository\.private/u);
+  assert.match(upload.if, /default_branch/u);
+  assert.equal(code.with["triage-report"], `\${{ runner.temp }}/opengrep.sarif`);
+  assert.equal(upload.with.path, `\${{ steps.${code.id}.outputs.triage-report }}`);
+  assert.equal(upload.with.name, `opengrep-triage-\${{ github.run_attempt }}`);
   for (const step of scan.steps) {
     assert.equal(step["continue-on-error"], undefined, step.name);
   }

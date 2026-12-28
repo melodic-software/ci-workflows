@@ -1,0 +1,105 @@
+name: On Security Triage
+
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Optional repository name under this organization.
+        type: string
+      dry_run:
+        description: Report proposed changes without writing issues.
+        type: boolean
+        default: true
+      sources:
+        description: Comma-separated subset of codeql, dependabot, secret-scanning, opengrep. Empty selects all.
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  triage-security-alerts:
+    name: Triage Security Alerts
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions: {}
+    environment:
+      name: security-triage
+      deployment: false
+    env:
+      TRIAGE_CONFIGURED: ${{ secrets.SECURITY_TRIAGE_APP_CLIENT_ID != '' && secrets.SECURITY_TRIAGE_APP_PRIVATE_KEY != '' }}
+      TRIAGE_MIN_REMAINING: ${{ vars.SECURITY_TRIAGE_MIN_REMAINING }}
+      TRIAGE_MAX_REQUESTS: ${{ vars.SECURITY_TRIAGE_MAX_REQUESTS }}
+      TRIAGE_MAX_PAGES: ${{ vars.SECURITY_TRIAGE_MAX_PAGES }}
+    steps:
+      - name: Mask the requested repository
+        id: mask
+        run: |
+          repo=$(jq -er '(.inputs.repo // "") | select(. == "" or test("\\A(" + env.GITHUB_REPOSITORY_OWNER + "/)?[a-z0-9._-]+\\z"; "i")) | split("/") | last // ""' "$GITHUB_EVENT_PATH")
+          [[ -z "$repo" ]] || printf '::add-mask::%s\n' "$GITHUB_REPOSITORY_OWNER/$repo" "$repo"
+          printf 'repo=%s\n' "$repo" >> "$GITHUB_OUTPUT"
+
+      - name: Report missing security triage credentials
+        id: config
+        if: ${{ env.TRIAGE_CONFIGURED != 'true' }}
+        run: |
+          echo '{"action":"skipped","reason":"missing-app-credentials"}'
+          echo '::warning::Configure SECURITY_TRIAGE_APP_CLIENT_ID and SECURITY_TRIAGE_APP_PRIVATE_KEY in the security-triage environment.'
+          echo 'Security triage skipped. Configure the security-triage environment App credentials.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Node
+        if: ${{ env.TRIAGE_CONFIGURED == 'true' }}
+        uses: $/.github/actions/setup-pinned-node
+
+      - name: Mint a read-only token for security triage
+        id: reader
+        if: ${{ env.TRIAGE_CONFIGURED == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.SECURITY_TRIAGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SECURITY_TRIAGE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.mask.outputs.repo }}
+          permission-security-events: read
+          permission-vulnerability-alerts: read
+          permission-secret-scanning-alerts: read
+          permission-actions: read
+          permission-issues: read
+
+      - name: Plan security issue changes
+        id: plan
+        if: ${{ steps.reader.outputs.token != '' }}
+        uses: $/.github/actions/triage-security-alerts
+        with:
+          phase: plan
+          token: ${{ steps.reader.outputs.token }}
+          app-slug: ${{ steps.reader.outputs.app-slug }}
+          repo: ${{ steps.mask.outputs.repo }}
+          sources: ${{ inputs.sources }}
+          dry-run: ${{ github.event_name != 'schedule' && inputs.dry_run }}
+
+      - name: Mint an issue token for changed repositories
+        id: writer
+        if: ${{ !inputs.dry_run && steps.plan.outputs.repositories != '' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.SECURITY_TRIAGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SECURITY_TRIAGE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ steps.plan.outputs.repositories }}
+          permission-issues: write
+
+      - name: Apply security issue changes
+        if: ${{ steps.writer.outputs.token != '' }}
+        uses: $/.github/actions/triage-security-alerts
+        with:
+          phase: apply
+          token: ${{ steps.writer.outputs.token }}
+          dry-run: 'false'
