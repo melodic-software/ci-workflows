@@ -15,6 +15,7 @@ import {
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
+import { findRunnerInstallRoot } from "../runner-root.ts";
 import type {
   HarnessDriver,
   HarnessManagedSettingsCheckInput,
@@ -30,7 +31,6 @@ import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
   containsPath,
-  findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
   resolveClaudeAllowedDomains,

@@ -216,6 +216,40 @@ test("the code review keeps its own rules", async () => {
   assert.equal(reduced.degradedReasons.length, 1);
 });
 
+test("reduce-pr-verdicts honors lane switches in the payload and nested Codex overrides", async () => {
+  const dir: string = makeTemporaryDirectory("lane-switches-");
+  const payload = {
+    headSha: HEAD,
+    baseSha: HEAD,
+    mergeBase: HEAD,
+    policyDigest: "a".repeat(64),
+    reviewStateOutFile: path.join(dir, "review-state.json"),
+    ctxResult: "success",
+    runCodeReview: true,
+    runSecurityReview: true,
+    partitionSummary: { partitions: [{ id: "01", partitionId: "p01" }] },
+    comments: codex(completed(false)),
+  };
+  const codeOff = { codeClaudeDisabled: true, securityClaudeDisabled: false };
+  const securityOff = { codeClaudeDisabled: false, securityClaudeDisabled: true };
+  for (const [flags, code, security, separately] of [
+    [codeOff, "pass", "fail", true],
+    [securityOff, "fail", "pass", false],
+    [{ ...codeOff, codexFallback: securityOff }, "fail", "pass", false],
+    [{ ...securityOff, codexFallback: codeOff }, "pass", "fail", true],
+  ] as const) {
+    const { outputs } = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      workspaceDir: ROOT,
+      payload: { ...payload, ...flags },
+    });
+    const result = JSON.parse(outputs["result-json"] ?? "{}");
+    assert.deepEqual([result.codeVerdict, result.securityVerdict], [code, security]);
+    const state = JSON.parse(readFileSync(payload.reviewStateOutFile, "utf8"));
+    assert.equal(state.security_reviewed_separately, separately);
+  }
+});
+
 test("only a held change gets a hold reason", async () => {
   const reduced = await verdict(ORDINARY_FILE);
   assert.equal(reduced.securityVerdict, "skip");

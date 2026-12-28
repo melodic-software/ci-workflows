@@ -305,7 +305,7 @@ test("a lane using Codex fallback never treats its deciding receipt as advisory"
     for (const state of [CLEAN, OPEN]) {
       const codexFallback = {
         ...TRUSTED,
-        codeClaudeDisabled: disabled,
+        codeLaneDisabled: disabled,
         comments: posted([summary(state)]),
       };
       const result = reduceReviewLane("code-review", legs, { codexFallback });

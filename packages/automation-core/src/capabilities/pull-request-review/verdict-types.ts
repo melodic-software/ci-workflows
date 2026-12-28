@@ -99,8 +99,8 @@ interface CodexReviewReceipt {
 export type CodexAdvisory = Readonly<Partial<Record<"code" | "security", "clean" | "unresolved">>>;
 
 export interface CodexFallbackInput extends CodexReviewReceipt {
-  readonly codeClaudeDisabled?: boolean | undefined;
-  readonly securityClaudeDisabled?: boolean | undefined;
+  readonly codeLaneDisabled?: boolean | undefined;
+  readonly securityLaneDisabled?: boolean | undefined;
   readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly securityLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly codePartitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;

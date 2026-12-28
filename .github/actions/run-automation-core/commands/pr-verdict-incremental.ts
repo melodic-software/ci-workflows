@@ -20,7 +20,7 @@ import {
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString } from "./payload.ts";
 import type { PartitionArtifactSpec } from "./pr-verdict-artifacts.ts";
-import { toCoverageMode } from "./pr-verdict-normalize.ts";
+import { readReviewLaneFlags, toCoverageMode } from "./pr-verdict-normalize.ts";
 
 interface ReviewedPartitionSpec extends PartitionArtifactSpec {
   readonly requiredFilesReviewed?: readonly string[] | undefined;
@@ -234,11 +234,7 @@ function readSecurityReviewedSeparately(
     }
   }
   if (typeof payload.runSecurityReview !== "boolean") return undefined;
-  const rawCodex = asRecord(payload.codexFallback);
-  const securityClaudeDisabled = Boolean(
-    rawCodex?.securityClaudeDisabled ?? payload.securityClaudeDisabled,
-  );
-  return payload.runSecurityReview && !securityClaudeDisabled;
+  return payload.runSecurityReview && !readReviewLaneFlags(payload).securityLaneDisabled;
 }
 
 export function buildReviewStateIfRequested(params: {

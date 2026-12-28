@@ -41,6 +41,7 @@ import {
   normalizeLegOutcomes,
   normalizeOpenPrList,
   normalizePrFiles,
+  readReviewLaneFlags,
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
@@ -256,10 +257,7 @@ function codexConfig(payload: Payload, artifacts: ReturnType<typeof loadPrVerdic
           typeof rawCodex.baseChangedAt === "string" || rawCodex.baseChangedAt === null
             ? rawCodex.baseChangedAt
             : undefined,
-        codeClaudeDisabled: Boolean(rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled),
-        securityClaudeDisabled: Boolean(
-          rawCodex.securityClaudeDisabled ?? payload.securityClaudeDisabled,
-        ),
+        ...readReviewLaneFlags(payload),
         codeLegOutcomes: normalizeLegOutcomes(rawCodex.codeLegOutcomes ?? payload.codeLegOutcomes),
         securityLegOutcomes: normalizeLegOutcomes(
           rawCodex.securityLegOutcomes ?? payload.securityLegOutcomes,

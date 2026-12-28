@@ -132,14 +132,14 @@ function resolveLaneInputs(
       ? {
           stageReviewDisabled: Boolean(degradation?.codeReviewDisabled),
           providerDisabled: Boolean(degradation?.codeProviderDisabled),
-          claudeDisabled: Boolean(codexFallback?.codeClaudeDisabled),
+          laneDisabled: Boolean(codexFallback?.codeLaneDisabled),
           legOutcomes: codexFallback?.codeLegOutcomes,
           partitionFailureClasses: codexFallback?.codePartitionFailureClasses,
         }
       : {
           stageReviewDisabled: Boolean(degradation?.securityReviewDisabled),
           providerDisabled: Boolean(degradation?.securityProviderDisabled),
-          claudeDisabled: Boolean(codexFallback?.securityClaudeDisabled),
+          laneDisabled: Boolean(codexFallback?.securityLaneDisabled),
           legOutcomes: codexFallback?.securityLegOutcomes,
           partitionFailureClasses: codexFallback?.securityPartitionFailureClasses,
         };
@@ -148,7 +148,7 @@ function resolveLaneInputs(
     ...laneInputs,
     automationDisabled,
     disabledByFlag:
-      laneInputs.claudeDisabled ||
+      laneInputs.laneDisabled ||
       automationDisabled ||
       laneInputs.stageReviewDisabled ||
       laneInputs.providerDisabled,
@@ -216,7 +216,7 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     expectedBotUserId: params.codexFallback?.expectedBotUserId,
     expectedBotLogin: params.codexFallback?.expectedBotLogin,
     baseChangedAt: params.codexFallback?.baseChangedAt,
-    claudeDisabledByFlag: laneInputs.disabledByFlag,
+    disabledByFlag: laneInputs.disabledByFlag,
     legOutcomes: laneInputs.legOutcomes,
     missingPartitionIds: params.emptyFastPath
       ? ["pre-ai-fast-path"]

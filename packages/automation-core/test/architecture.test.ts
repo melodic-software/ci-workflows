@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -125,12 +126,10 @@ function toPosixRelative(root: string, file: string): string {
 
 function extractImports(source: string): string[] {
   const staticMatches = [
-    ...source.matchAll(
-      /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gu,
-    ),
+    ...source.matchAll(/\b(?:import|export)\s*(?:[^"'`;]*?\bfrom\s*)?["']([^"']+)["']/gu),
   ].map((m) => m[1] ?? "");
   const dynamicMatches = [
-    ...source.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu),
+    ...source.matchAll(/\b(?:import|require)\s*\(\s*["'`]([^"'`]+)["'`]/gu),
   ].map((m) => m[1] ?? "");
   return [...staticMatches, ...dynamicMatches].filter(Boolean);
 }
@@ -570,11 +569,76 @@ function walkRepoCodeFiles(dir: string, out: string[] = []): string[] {
 function isTestOrFixtureFile(repoRoot: string, file: string): boolean {
   const rel = toPosixRelative(repoRoot, file);
   return (
-    /\.(?:fixture|test)\.(?:cjs|js|mjs|mts|ts)$/u.test(rel) ||
+    /\.(?:fixture|test)\.(?:[cm]?[jt]s|[jt]sx|md)$/u.test(rel) ||
     rel.split("/").includes("test") ||
     rel.split("/").includes("fixtures")
   );
 }
+
+const HARNESS_ROOT = "shared/agent-execution/harnesses";
+const COMMON_DRIVER = `${HARNESS_ROOT}/driver-common.ts`;
+const CLAUDE_DRIVER = `${HARNESS_ROOT}/claude-code/`;
+const CAPABILITY_SOURCES = "capabilities/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,md}";
+const CLAUDE_DETAIL = /claude/iu;
+const AGENT_PATH_OPTION = /(?<=^\s*\/.*[|:])claude(?=\||\(\?:)/iu;
+
+// Repository paths and a documentation host are input data, independent of the active harness.
+// https://github.com/melodic-software/ci-workflows/blob/main/docs/review/policy.md#architecture
+const HARNESS_DATA_ALLOWLIST = new Map([
+  ["capabilities/diff-partitioning/diff-classify.ts", AGENT_PATH_OPTION],
+  ["capabilities/pull-request-review/security-review-skip.ts", AGENT_PATH_OPTION],
+  ["capabilities/merge-risk-policy/blast-radius.ts", /"\.claude\/\*\*"/u],
+  ["capabilities/ad-hoc/ad-hoc-prefetch.ts", /"code\.claude\.com"/u],
+  ["capabilities/ad-hoc/ad-hoc.md", /`CLAUDE\.md`/u],
+]);
+
+function harnessSeamViolations(rel: string, source: string): string[] {
+  const file = path.join(SRC_ROOT, rel);
+  const violations: string[] = [];
+  for (const spec of extractImports(source)) {
+    const target = resolveModuleImport(file, spec, path.join(SRC_ROOT, "shared"));
+    if (target && toPosixRelative(SRC_ROOT, target).startsWith(CLAUDE_DRIVER)) {
+      violations.push(`${rel} imports ${spec}. Move shared logic out of the driver.`);
+    }
+  }
+  if (rel === COMMON_DRIVER || isTestOrFixtureFile(SRC_ROOT, file)) return violations;
+  const allowed = HARNESS_DATA_ALLOWLIST.get(rel);
+  for (const [i, line] of source.split("\n").entries()) {
+    if (CLAUDE_DETAIL.test(allowed ? line.replace(allowed, "") : line)) {
+      violations.push(`${rel}:${i + 1}: use harness-neutral language in ${line.trim()}`);
+    }
+  }
+  return violations;
+}
+
+test("Rule 10: capabilities and common driver code respect the harness seam", () => {
+  const files = globSync(CAPABILITY_SOURCES, { cwd: SRC_ROOT }).sort(compareCodeUnits);
+  assert.ok(files.length > 0);
+  const violations = [...files, COMMON_DRIVER].flatMap((file) =>
+    harnessSeamViolations(
+      file.replaceAll("\\", "/"),
+      readFileSync(path.join(SRC_ROOT, file), "utf8"),
+    ),
+  );
+  assert.deepEqual(violations, []);
+});
+
+test("harness fixtures may name a harness but cannot import its driver", () => {
+  const fixture = "capabilities/example/review.fixture.ts";
+  const harness = 'export const harness = "claude-code";';
+  assert.deepEqual(harnessSeamViolations(fixture, harness), []);
+  const dependency = 'import "#shared/agent-execution/harnesses/claude-code/driver.ts";';
+  const source = [harness, dependency, 'import { value } from "./value.ts";'].join("\n");
+  assert.equal(harnessSeamViolations(fixture, source).length, 1);
+  assert.equal(harnessSeamViolations(COMMON_DRIVER, 'import("./claude-code/driver.ts")').length, 1);
+});
+
+test("classified paths do not exempt adjacent policy from the harness seam", () => {
+  const classifier = "capabilities/merge-risk-policy/blast-radius.ts";
+  const glob = '".claude/**"';
+  assert.deepEqual(harnessSeamViolations(classifier, glob), []);
+  assert.equal(harnessSeamViolations(classifier, `const claudePaths = [${glob}];`).length, 1);
+});
 
 function readJsonIfExists<T>(filePath: string): T | null {
   return existsSync(filePath) ? (JSON.parse(readFileSync(filePath, "utf8")) as T) : null;

@@ -7,11 +7,11 @@ import test from "node:test";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
-  findRunnerInstallRoot,
   missingRunnerRootProblem,
   RUNNER_ROOT_SECRET_ENTRIES,
   runnerRootDenyRead,
 } from "./harnesses/claude-code/runner-root.ts";
+import { findRunnerInstallRoot } from "./harnesses/runner-root.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   createExecutionPipeline,

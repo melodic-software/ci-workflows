@@ -30,6 +30,8 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
+const LANE_DISABLED_TRIGGER = "review-lane-disabled";
+
 export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
   "rate-limit",
   "credit-stop",
@@ -48,7 +50,7 @@ export interface EvaluateCodexFallbackParams {
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
   readonly baseChangedAt?: string | null | undefined;
-  readonly claudeDisabledByFlag?: boolean | undefined;
+  readonly disabledByFlag?: boolean | undefined;
   readonly legOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly missingPartitionIds: readonly string[];
   readonly partitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
@@ -89,6 +91,10 @@ function eligible(trigger: string, reason: string): CodexFallbackEligibilityResu
   return Object.freeze({ eligible: true, trigger, reason });
 }
 
+function quotaReached(...tokens: string[]): CodexFallbackEligibilityResult {
+  return eligible(tokens.join("+"), `review hit ${tokens.join("/")}`);
+}
+
 function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
@@ -98,7 +104,7 @@ function checkDisabledEligibility(
   if (nonQuota) {
     return ineligible(`non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`);
   }
-  return eligible("claude-lanes-disabled", "Claude review skipped by automation/provider switch");
+  return eligible(LANE_DISABLED_TRIGGER, "review skipped by automation/provider switch");
 }
 
 function checkMultiPartitionEligibility(
@@ -129,11 +135,11 @@ function checkFailedLegsEligibility(
   const bad = tokens.find((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t));
   if (bad !== undefined) {
     return ineligible(
-      `Claude leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
+      `review leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
     );
   }
   const unique = [...new Set(tokens)].sort((a, b) => a.localeCompare(b));
-  return eligible(unique.join("+"), `Claude hit ${unique.join("/")}`);
+  return quotaReached(...unique);
 }
 
 function checkSinglePartitionEligibility(
@@ -149,7 +155,7 @@ function checkSinglePartitionEligibility(
       );
     }
     if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
-      return eligible(token, `Claude hit ${token}`);
+      return quotaReached(token);
     }
   }
 
@@ -159,18 +165,18 @@ function checkSinglePartitionEligibility(
   const lastExecuted = executedLegs[executedLegs.length - 1];
   const lastToken = lastExecuted ? legFailureToken(lastExecuted) : "";
   if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(lastToken)) {
-    return eligible(lastToken, `Claude hit ${lastToken}`);
+    return quotaReached(lastToken);
   }
 
   return ineligible(
-    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+    `review failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
   );
 }
 
 export function evaluateCodexFallbackEligibility(
   params: Pick<
     EvaluateCodexFallbackParams,
-    | "claudeDisabledByFlag"
+    | "disabledByFlag"
     | "legOutcomes"
     | "missingPartitionIds"
     | "partitionFailureClasses"
@@ -178,7 +184,7 @@ export function evaluateCodexFallbackEligibility(
   >,
 ): CodexFallbackEligibilityResult {
   const {
-    claudeDisabledByFlag = false,
+    disabledByFlag = false,
     legOutcomes = [],
     missingPartitionIds,
     partitionFailureClasses = {},
@@ -196,9 +202,9 @@ export function evaluateCodexFallbackEligibility(
       (isFailedLeg(leg) || isStrictTrue(leg.handoff) || legFailureToken(leg) !== ""),
   );
 
-  if (claudeDisabledByFlag) return checkDisabledEligibility(executedLegs);
+  if (disabledByFlag) return checkDisabledEligibility(executedLegs);
   if (executedLegs.some((leg) => isFailedLeg(leg) && legFailureToken(leg) === "")) {
-    return ineligible("a Claude leg failed without a failure class");
+    return ineligible("a review leg failed without a failure class");
   }
   if (totalPartitionCount > 1) {
     return checkMultiPartitionEligibility(missingPartitionIds, partitionFailureClasses);

@@ -1,5 +1,6 @@
 import type {
   CodexCommentInput,
+  CodexFallbackInput,
   CoverageMode,
   DegradationContextInput,
   OpenPrChangedFiles,
@@ -133,6 +134,18 @@ export function toFailureClassMap(
     merged[k] = typeof v === "string" || v === null ? v : null;
   }
   return merged;
+}
+
+export function readReviewLaneFlags(
+  payload: Readonly<Record<string, unknown>>,
+): Pick<CodexFallbackInput, "codeLaneDisabled" | "securityLaneDisabled"> {
+  const fallback = asRecord(payload.codexFallback);
+  return {
+    codeLaneDisabled: Boolean(fallback?.codeClaudeDisabled ?? payload.codeClaudeDisabled),
+    securityLaneDisabled: Boolean(
+      fallback?.securityClaudeDisabled ?? payload.securityClaudeDisabled,
+    ),
+  };
 }
 
 export function buildDegradationInput(

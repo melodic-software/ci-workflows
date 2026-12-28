@@ -288,7 +288,7 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     },
     isSameRepo: true,
     codexFallback: {
-      codeClaudeDisabled: true,
+      codeLaneDisabled: true,
       expectedBotUserId: 199175422,
       expectedBotLogin: "chatgpt-codex-connector[bot]",
       comments: [
