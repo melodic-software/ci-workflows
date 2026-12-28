@@ -182,6 +182,7 @@ jobs:
           activity: unblock
           pr-number: ${{ steps.gate.outputs.pr-number }}
           allow-kill-switch-skip: "true"
+          options-json: '{"closed-pr-ok":true}'
       - name: Download standards
         id: standards
         if: ${{ steps.gate.outputs.enabled == 'true' }}
@@ -206,7 +207,7 @@ jobs:
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
       - name: Sync stale PR branch with base
         id: stale-base-sync
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.evaluate.outputs.stale-base-should-merge == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.evaluate.outputs.stale-base-should-merge == 'true' && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           STALE_BASE_PLAN_JSON: ${{ steps.evaluate.outputs.stale-base-plan-json }}
@@ -217,7 +218,7 @@ jobs:
           script: unblock:sync-stale-base
       - name: Apply deterministic Dependabot remediation
         id: deterministic-fix
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json

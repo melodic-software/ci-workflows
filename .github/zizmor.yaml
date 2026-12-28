@@ -1,6 +1,9 @@
 rules:
   dangerous-triggers:
     ignore:
+      # outside-limit: only workflow_run can start this after a check of a pull request has failed: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+      # It has read permissions, checks out main, and passes the pull request's text to the agent as data.
+      - on-pull-request-unblock.yml
       # outside-limit: only workflow_run can start this after the checks of a Dependabot pull request have ended: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
       # It starts only after a passed run of a branch in this repository, checks out main, and reads the pull requests from the API.
       - pr-automerge-dependabot-queue.yml
