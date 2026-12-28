@@ -91,6 +91,8 @@ const ENQUEUE_MUTATION = `
   }
 `;
 
+const ALREADY_QUEUED = /already in the queue/iu;
+
 const MERGE_MUTATION = `
   mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
     mergePullRequest(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
@@ -158,17 +160,26 @@ function mutationInput(env) {
 }
 
 /**
- * @param {Step & { env: NodeJS.ProcessEnv, mutation: string, failure: string }} params
- * @returns {Promise<MutationResponse>}
+ * @template Result
+ * @param {Core} core @param {NodeJS.ProcessEnv} env @param {string} failure
+ * @param {() => Promise<Result>} send
  */
-async function mutateOrFail({ github, core, env, mutation, failure }) {
+async function orFailureSummary(core, env, failure, send) {
   try {
-    return await github.graphql(mutation, mutationInput(env));
+    return await send();
   } catch (cause) {
     const error = /** @type {Error} */ (cause);
     await writeFailureSummary(core, `${failure}: PR #${env.PR_NUMBER}`, error.message);
     throw error;
   }
+}
+
+/**
+ * @param {Step & { env: NodeJS.ProcessEnv, mutation: string, failure: string }} params
+ * @returns {Promise<MutationResponse>}
+ */
+function mutateOrFail({ github, core, env, mutation, failure }) {
+  return orFailureSummary(core, env, failure, () => github.graphql(mutation, mutationInput(env)));
 }
 
 /** @param {WithContext & Omit<Step, "core"> & { core?: Core }} params */
@@ -248,17 +259,28 @@ export async function arm({ github, core, env: rawEnv = process.env }) {
   ]);
 }
 
+/**
+ * A person or another run may queue the pull request after the read, and that is the wanted result.
+ * @param {Step["github"]} github @param {MutationVariables} variables
+ */
+export async function enqueuePullRequest(github, variables) {
+  try {
+    /** @type {MutationResponse} */
+    const res = await github.graphql(ENQUEUE_MUTATION, variables);
+    return res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued";
+  } catch (cause) {
+    const message = clean(/** @type {Error} */ (cause).message);
+    if (!ALREADY_QUEUED.test(message)) throw cause;
+    return message;
+  }
+}
+
 /** @param {Step} params */
 export async function enqueue({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
-  const res = await mutateOrFail({
-    github,
-    core,
-    env,
-    mutation: ENQUEUE_MUTATION,
-    failure: "Merge Queue Enqueue Failed",
-  });
-  const detail = res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued";
+  const detail = await orFailureSummary(core, env, "Merge Queue Enqueue Failed", () =>
+    enqueuePullRequest(github, mutationInput(env)),
+  );
   core.setOutput("auto-merge-status", "enqueued");
   await writeOutcomeSummary(core, `Merge Queue Enqueued: PR #${env.PR_NUMBER}`, [
     ["Status", "`enqueued`"],

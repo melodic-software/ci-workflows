@@ -407,6 +407,25 @@ test("enqueue, merge, dequeue, and disarm set expected statuses and summaries", 
   }
 });
 
+test("enqueue succeeds when the pull request was queued in the meantime", async () => {
+  const { core, outputs, summaries } = createFakeCore();
+  const github = {
+    async graphql() {
+      throw new Error(
+        "Request failed due to following response errors:\n - Pull request is already in the queue",
+      );
+    },
+  };
+  await reconcile.enqueue({
+    github,
+    core,
+    env: { PR_NUMBER: "14", HEAD_SHA: "abcd1234", MUTATION_INPUT: "{}" },
+  });
+  assert.equal(outputs["auto-merge-status"], "enqueued");
+  assert.equal(summaries[0].heading.text, "Merge Queue Enqueued: PR #14");
+  assert.match(summaries[0].table.at(-1)[1], /already in the queue/u);
+});
+
 test("enqueue, merge, dequeue, and disarm write failure summary and rethrow on error", async () => {
   for (const [fn, expectedHeading] of [
     ["enqueue", "Merge Queue Enqueue Failed: PR #13"],
