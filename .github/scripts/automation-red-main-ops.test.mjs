@@ -309,7 +309,7 @@ const demotionIssue = (redSha, overrides = {}) => ({
   ...overrides,
 });
 
-async function closeCleared({ dir, runs, redSha, reportedAt, openIssues }) {
+async function closeClearedWithOutputs({ dir, runs, redSha, reportedAt, openIssues, env = {} }) {
   const outputs = {};
   const { github, closed } = fakeGithub(runs, {
     openIssues: openIssues ?? [demotionIssue(redSha, { created_at: reportedAt })],
@@ -323,10 +323,14 @@ async function closeCleared({ dir, runs, redSha, reportedAt, openIssues }) {
         outputs[name] = value;
       },
     },
-    env: { REPO_DIR: dir, BASE_BRANCH: "main", WORKFLOW_NAME: CHECK },
+    env: { REPO_DIR: dir, BASE_BRANCH: "main", WORKFLOW_NAME: CHECK, ...env },
   });
   assert.equal(outputs["closed-count"], String(closed.length));
-  return closed;
+  return { closed, outputs };
+}
+
+async function closeCleared(options) {
+  return (await closeClearedWithOutputs(options)).closed;
 }
 
 test("a green scheduled run closes the issue of an earlier red commit", async () => {
@@ -749,4 +753,49 @@ test("a job from a different run cannot confirm a shared failing check", async (
   });
   assert.equal(outputs.evidence, "unknown");
   assert.equal(outputs["should-revert"], "false");
+});
+
+test("a newer cancelled run does not block closing a cleared issue, and only-inconclusive stays unknown", async () => {
+  const {
+    dir,
+    shas: [red, fix],
+  } = repositoryWithCommits(2);
+  const { closed, outputs } = await closeClearedWithOutputs({
+    dir,
+    redSha: red,
+    reportedAt: "2026-12-22T05:00:00Z",
+    runs: [run("schedule", fix, "cancelled", 11), run("push", fix, "success", 9)],
+  });
+  assert.deepEqual(closed, [7]);
+  assert.equal(outputs.evidence, "complete");
+
+  const inconclusive = await closeClearedWithOutputs({
+    dir,
+    redSha: red,
+    reportedAt: "2026-12-22T05:00:00Z",
+    runs: [run("schedule", fix, "cancelled", 11), run("push", fix, "skipped", 10)],
+  });
+  assert.deepEqual(inconclusive.closed, []);
+  assert.equal(inconclusive.outputs.evidence, "unknown");
+});
+
+test("closure matches a default-named workflow in another file when WORKFLOW_ID is set", async () => {
+  const {
+    dir,
+    shas: [red, fix],
+  } = repositoryWithCommits(2);
+  const { closed, outputs } = await closeClearedWithOutputs({
+    dir,
+    redSha: red,
+    reportedAt: "2026-12-22T05:00:00Z",
+    runs: [
+      run("push", fix, "success", 9, {
+        workflow_id: 777,
+        path: ".github/workflows/custom-checks.yml",
+      }),
+    ],
+    env: { WORKFLOW_ID: "777" },
+  });
+  assert.deepEqual(closed, [7]);
+  assert.equal(outputs.evidence, "complete");
 });

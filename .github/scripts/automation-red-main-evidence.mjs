@@ -1,6 +1,7 @@
 import {
   extractFailingCheckNames,
   GITHUB_MAX_PAGE_SIZE,
+  isFailedRunConclusion,
   MAIN_CHECK_EVENTS,
 } from "#automation-core";
 import { SHA_PATTERN } from "#automation-core/types";
@@ -59,12 +60,28 @@ function newestFirst(a, b) {
   return Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id;
 }
 
+function isDecisiveConclusion(conclusion) {
+  return conclusion === "success" || isFailedRunConclusion(conclusion);
+}
+
 export async function newestGateRun(scope, status) {
   const runs = await gateRuns(scope, { status }, 1);
   return runs?.[0];
 }
 
-export async function gateRuns(scope, filters, pageSize = GITHUB_MAX_PAGE_SIZE) {
+export async function newestDecisiveGateRun(scope) {
+  const runs = await gateRuns(scope, { status: "completed" }, GITHUB_MAX_PAGE_SIZE, {
+    allowPartialPage: true,
+  });
+  return runs?.find((run) => isDecisiveConclusion(run.conclusion)) ?? null;
+}
+
+export async function gateRuns(
+  scope,
+  filters,
+  pageSize = GITHUB_MAX_PAGE_SIZE,
+  { allowPartialPage = false } = {},
+) {
   const { github, repo, branch } = scope;
   try {
     const workflowId = await workflowIdentifier(scope);
@@ -80,7 +97,7 @@ export async function gateRuns(scope, filters, pageSize = GITHUB_MAX_PAGE_SIZE) 
           ...filters,
         });
         const runs = data.workflow_runs;
-        if (pageSize === 1) {
+        if (pageSize === 1 || allowPartialPage) {
           if (data.total_count > 0 && !runs.length) return null;
         } else if (!completePage(data, runs)) return null;
         if (

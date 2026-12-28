@@ -22,6 +22,7 @@ import {
   EVIDENCE,
   findTrigger,
   gateRuns,
+  newestDecisiveGateRun,
   newestGateRun,
   recoveryScope,
 } from "./automation-red-main-evidence.mjs";
@@ -610,15 +611,17 @@ export async function closeClearedRedMainIssues({ github, context, core, env = p
     return;
   }
   const repoDir = env.REPO_DIR || process.cwd();
-  const latestGreen = await newestGateRun(
-    { github, repo: context.repo, ...recoveryScope(env) },
-    "completed",
-  );
-  core.setOutput("evidence", latestGreen?.conclusion ? EVIDENCE.COMPLETE : EVIDENCE.UNKNOWN);
-  if (latestGreen?.conclusion !== "success") {
+  const latestDecisive = await newestDecisiveGateRun({
+    github,
+    repo: context.repo,
+    ...recoveryScope(env),
+  });
+  core.setOutput("evidence", latestDecisive ? EVIDENCE.COMPLETE : EVIDENCE.UNKNOWN);
+  if (latestDecisive?.conclusion !== "success") {
     core.setOutput("closed-count", "0");
     return;
   }
+  const latestGreen = latestDecisive;
   const commits = listFirstParentCommits(repoDir, CLOSURE_DEPTH).map((c) => c.sha);
   const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
   const openIssues = await listOpenDemotionIssues(github, context.repo);

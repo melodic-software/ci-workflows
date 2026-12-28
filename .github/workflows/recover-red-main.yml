@@ -106,6 +106,7 @@ jobs:
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
           WORKFLOW_NAME: ${{ inputs.workflow-name }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
         with:
           github-token: ${{ github.token }}
           script: red-main:close-cleared
