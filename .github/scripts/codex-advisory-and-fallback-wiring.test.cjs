@@ -136,6 +136,79 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
   assert.deepEqual(posted, []);
 });
 
+const HARNESS_ORDER = ["codex", "gemini", "claude-code"];
+
+function resolveHarnessOutputs(job, harnesses) {
+  const key = "allowed-harnesses";
+  const review = job.uses === "$/.github/workflows/_resolve-pr-context.yml";
+  const context = review && readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"));
+  const resolver = review ? context.jobs["resolve-pr-context"] : job;
+  const step = resolver.steps?.find(
+    (item) => item.with?.command === (review ? "batch" : "resolve-config"),
+  );
+  if (!step || !resolver.outputs[key]) return {};
+  const steps = { [step.id]: { outputs: { [key]: JSON.stringify(harnesses) } } };
+  const outputs = { [key]: evaluate(resolver.outputs[key], { steps }) };
+  if (!review) return outputs;
+  const jobs = { "resolve-pr-context": { outputs } };
+  return {
+    [key]: evaluate(context.on.workflow_call.outputs[key].value, { jobs }),
+    "stage-budgets-json": evaluate(resolver.outputs["stage-budgets-json"], { steps }),
+  };
+}
+
+test("every partitioned stage forwards the repository harness order through its options", async () => {
+  const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");
+  const callers = [];
+  for (const file of fs.globSync("*.{yml,yaml}", { cwd: WORKFLOWS_DIR })) {
+    const { jobs } = readYaml(path.join(WORKFLOWS_DIR, file));
+    for (const [id, job] of Object.entries(jobs ?? {})) {
+      if (!job.uses?.endsWith("/_partitioned-agent-stage.yml")) continue;
+      callers.push(file);
+      const needs = Object.fromEntries(
+        [job.needs]
+          .flat()
+          .map((name) => [name, { outputs: resolveHarnessOutputs(jobs[name], HARNESS_ORDER) }]),
+      );
+      const optionsJson = evaluate(job.with["options-json"].replaceAll("\\", "\\\\"), { needs });
+      const resolved = resolveWorkflowOptions({ optionsJson });
+      assert.equal(resolved["allowed-harnesses"], JSON.stringify(HARNESS_ORDER), `${file}#${id}`);
+    }
+  }
+  assert.ok(callers.includes("ad-hoc-agent.yml"));
+});
+
+test("a Codex primary follows the ad-hoc caller's harness order and metering switch", async () => {
+  const { selectPendingPartitionsPlan } = await import("./partitioned-leg-ops.mjs");
+  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "ad-hoc-agent.yml"));
+  const resolver = jobs["resolve-ad-hoc"];
+  const caller = jobs["run-ad-hoc-agent"].with;
+  const plan = (harnesses, metered) => {
+    const vars = { METERED_API_KEYS_ENABLED: metered };
+    const outputs = {
+      ...resolveHarnessOutputs(resolver, harnesses),
+      provider: "openai",
+      harness: "codex",
+      mode: "readonly",
+      "use-metered-api-keys": String(evaluate(resolver.outputs["use-metered-api-keys"], { vars })),
+    };
+    const needs = { "resolve-ad-hoc": { outputs } };
+    return selectPendingPartitionsPlan({
+      stage: evaluate(caller.stage, { needs }),
+      stageFlags: evaluateTemplate(caller["stage-flags"], { needs }),
+      optionsJson: evaluate(caller["options-json"], { needs }),
+      priorLeg: "primary",
+      priorResult: "failure",
+      partitionMatrixJson: '{"partition":[{"id":"01"}]}',
+      env: { ...vars, HAS_GEMINI_KEY: "true" },
+    });
+  };
+  assert.equal(plan(HARNESS_ORDER, "true").fallback.provider, "google");
+  assert.equal(plan(["codex", "claude-code", "gemini"], "true").fallback.provider, "anthropic");
+  assert.equal(plan(HARNESS_ORDER, "false").fallback.provider, "anthropic");
+  assert.equal(plan(["codex", "gemini"], "false").run, false);
+});
+
 test("the partition selector passes the selected provider, matching model and credential through the action and workflow", async () => {
   const { selectPendingPartitions } = await import("./partitioned-leg-ops.mjs");
   const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");

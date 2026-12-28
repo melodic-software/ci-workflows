@@ -243,6 +243,58 @@ test("the trusted HEAD receipt reports open lanes without changing any gate inpu
   });
 });
 
+test("a newer trusted HEAD note can contradict a clean Codex advisory", () => {
+  const bodies = [summary(CLEAN), note(OPEN)];
+  const { codexAdvisory, ...verdict } = alongsidePrimary(bodies);
+  assert.deepEqual(codexAdvisory, { code: "unresolved", security: "unresolved" });
+  assert.deepEqual(verdict, alongsidePrimary([]));
+  assert.deepEqual(alongsidePrimary([...bodies, note(CLEAN)]).codexAdvisory, codexAdvisory);
+  assert.deepEqual(alongsidePrimary([summary(OPEN), summary(CLEAN)]).codexAdvisory, codexAdvisory);
+  const clean = alongsidePrimary([summary(CLEAN)]);
+  assert.deepEqual(alongsidePrimary([note(OPEN), summary(CLEAN)]), clean);
+  assert.deepEqual(alongsidePrimary([summary(CLEAN, note(OPEN))]), clean);
+  assert.deepEqual(alongsidePrimary([summary(CLEAN), note({ ...OPEN, commit_sha: OTHER })]), clean);
+  const comments = posted(bodies).reverse();
+  assert.deepEqual(
+    alongsidePrimary([], { codexFallback: { ...TRUSTED, comments } }).codexAdvisory,
+    codexAdvisory,
+  );
+  const untrusted = posted(bodies).map((entry, index) =>
+    index === 0 ? entry : { ...entry, user: { ...CODEX, id: 1 } },
+  );
+  assert.deepEqual(
+    alongsidePrimary([], { codexFallback: { ...TRUSTED, comments: untrusted } }),
+    clean,
+  );
+});
+
+test("a newer note can contradict a HEAD summary recorded after a base change", () => {
+  const row =
+    '| 📝 **Code Review** | ✅ **Completed** <relative-time datetime="2026-12-15T00:00:00Z">';
+  const advisory = (...bodies: string[]) =>
+    alongsidePrimary([], {
+      codexFallback: {
+        ...TRUSTED,
+        comments: posted(bodies),
+        baseChangedAt: "2026-12-14T23:59:59Z",
+      },
+    }).codexAdvisory;
+  assert.deepEqual(advisory(summary(CLEAN, row)), { code: "clean" });
+  assert.deepEqual(advisory(summary(CLEAN, row), note(OPEN)), { code: "unresolved" });
+  assert.equal(advisory(summary(CLEAN), note(OPEN)), undefined);
+});
+
+test("a running Codex review suppresses the older clean advisory only for its lane", () => {
+  assert.deepEqual(alongsidePrimary([summary(CLEAN), summary(RUNNING)]), alongsidePrimary([]));
+  assert.deepEqual(alongsidePrimary([summary(CLEAN), note(RUNNING)]), alongsidePrimary([]));
+  const mixed = `${SUMMARY}\n${marker(RUNNING, CLEAN)}`;
+  assert.deepEqual(alongsidePrimary([summary(CLEAN), mixed]).codexAdvisory, { security: "clean" });
+  assert.deepEqual(alongsidePrimary([summary(RUNNING), summary(CLEAN)]).codexAdvisory, {
+    code: "clean",
+    security: "clean",
+  });
+});
+
 test("a clean Codex advisory cannot release a primary failure or hold", () => {
   for (const verdict of ["changes-requested", "escalate"]) {
     const codeVerdictsByPartition = { p01: { data: { ...PRIMARY.p01.data, verdict } } };

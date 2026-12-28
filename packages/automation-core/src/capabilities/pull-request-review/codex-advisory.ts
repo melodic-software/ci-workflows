@@ -1,8 +1,7 @@
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
-  type CodexStateExtractionResult,
-  extractCodexReviewStates,
+  extractCodexAdvisoryStates,
   hasTrustedCleanCodexSecurityReceipt,
 } from "./codex-comment-parser.ts";
 import type {
@@ -22,23 +21,32 @@ function isExplicitlyFalse(value: unknown): boolean {
 
 function resolveLaneAdvisoryStatus(
   lane: "code-review" | "security-review",
-  summaries: readonly CodexStateExtractionResult[],
+  states: ReturnType<typeof extractCodexAdvisoryStates>,
   headSha: string,
   cleanSecurityReceipt: boolean,
 ): "clean" | "unresolved" | undefined {
   const security = lane === "security-review";
-  let clean = false;
-  for (const { state, outdated } of summaries) {
-    const review = security ? state?.security_review : state?.code_review;
-    const isCurrentCompleted =
-      review?.commit_sha === headSha && review.status === "completed" && !outdated?.includes(lane);
-    if (!isCurrentCompleted) continue;
-    if (review.has_unresolved_findings) return "unresolved";
-    if (isExplicitlyFalse(review.has_unresolved_findings) || (security && cleanSecurityReceipt)) {
-      clean = true;
-    }
-  }
-  return clean ? "clean" : undefined;
+  const reviews = states.flatMap(({ isSummary, state, outdated }) => {
+    const review = security ? state.security_review : state.code_review;
+    if (review?.commit_sha !== headSha || outdated?.includes(lane)) return [];
+    return [{ isSummary, review }];
+  });
+  const summary = reviews.find(({ isSummary }) => isSummary)?.review;
+  if (!summary) return undefined;
+
+  const latest = reviews.find(
+    ({ isSummary, review }) =>
+      isSummary || review.status !== "completed" || review.has_unresolved_findings,
+  )?.review;
+  if (latest?.status !== "completed") return undefined;
+  const openSummary = reviews.some(
+    ({ isSummary, review }) =>
+      isSummary && review.status === "completed" && review.has_unresolved_findings,
+  );
+  if (latest.has_unresolved_findings || openSummary) return "unresolved";
+  return isExplicitlyFalse(summary.has_unresolved_findings) || (security && cleanSecurityReceipt)
+    ? "clean"
+    : undefined;
 }
 
 export function summarizeCodexAdvisory(
@@ -74,13 +82,13 @@ export function summarizeCodexAdvisory(
   }
 
   const source = { ...receipt, comments: receipt.comments, headSha };
-  const summaries = extractCodexReviewStates({ ...source, summariesOnly: true });
+  const states = extractCodexAdvisoryStates(source);
   const cleanSecurityReceipt = securityReviewed && hasTrustedCleanCodexSecurityReceipt(source);
   const code = codeReviewed
-    ? resolveLaneAdvisoryStatus("code-review", summaries, headSha, cleanSecurityReceipt)
+    ? resolveLaneAdvisoryStatus("code-review", states, headSha, cleanSecurityReceipt)
     : undefined;
   const security = securityReviewed
-    ? resolveLaneAdvisoryStatus("security-review", summaries, headSha, cleanSecurityReceipt)
+    ? resolveLaneAdvisoryStatus("security-review", states, headSha, cleanSecurityReceipt)
     : undefined;
   return code || security
     ? Object.freeze({ ...(code && { code }), ...(security && { security }) })
