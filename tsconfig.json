@@ -13,6 +13,8 @@
   "include": [
     ".github/actions/**/*.ts",
     ".github/actions/**/*.mts",
+    ".github/actions/automerge-dependabot/*.cjs",
+    ".github/actions/automerge-dependabot/*.mjs",
     ".github/scripts/**/*.ts",
     ".github/scripts/**/*.mts"
   ],

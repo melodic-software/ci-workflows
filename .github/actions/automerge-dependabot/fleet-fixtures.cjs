@@ -227,6 +227,10 @@ function createWriter({ errors }, { mutations, posted, requestLog }) {
 const DEFAULTS = {
   repository: PUBLIC,
   rules: [CI_RULE],
+  actors: [
+    { id: SESSION_ID, kind: "human" },
+    { id: DEPENDABOT_ID, kind: "bot" },
+  ],
   message: commitMessage("6.0.0", "6.1.0", "minor"),
   comments: [],
   states: [{}],
@@ -253,15 +257,7 @@ async function run(overrides = {}) {
   };
   const directory = makeTemporaryDirectory("fleet-");
   const actorsFile = path.join(directory, "trusted-actors.json");
-  fs.writeFileSync(
-    actorsFile,
-    JSON.stringify({
-      actors: [
-        { id: SESSION_ID, kind: "human" },
-        { id: DEPENDABOT_ID, kind: "bot" },
-      ],
-    }),
-  );
+  fs.writeFileSync(actorsFile, JSON.stringify({ actors: options.actors }));
   const { core, lines, outputs } = fakeCore();
   const seen = { mutations: [], posted: [], requestLog: [] };
   const github = createReader(options, seen.requestLog);

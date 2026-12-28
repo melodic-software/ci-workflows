@@ -11,6 +11,7 @@ const {
   DEPENDENCY,
   HEAD,
   QUEUE_RULE,
+  REPOSITORY,
   WORKFLOW_FILE,
   commitMessage,
   commitWith,
@@ -299,6 +300,22 @@ test("a dry run changes nothing and says what it would do", async () => {
   assert.match(log, /Dry run: would merge #7/u);
   assert.match(log, /Dry run: would turn off the auto-merge of #8/u);
   assert.match(log, /summary: .*dry run/iu);
+});
+
+test("a repository name that is not one owner/repo is named as the cause", async () => {
+  const { log } = await run({ env: { REPOSITORY: "target" } });
+  assert.match(log, /failed: target: the repository is not one owner\/repo name\./u);
+});
+
+test("a merge without a write token names the missing token", async () => {
+  const { core, lines } = fakeCore();
+  const about = { full_name: REPOSITORY, default_branch: "main", visibility: "public" };
+  await runOperation({
+    github: { rest: { repos: { get: async () => ({ data: about }) } } },
+    core,
+    env: { OPERATION: "merge", REPOSITORY, WRITE_TOKEN: "" },
+  });
+  assert.deepEqual(lines, [`failed: ${REPOSITORY}: no write token was given.`]);
 });
 
 async function list(repositories, results) {

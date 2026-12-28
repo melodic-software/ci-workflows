@@ -1,22 +1,23 @@
+// @ts-check
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
-const { pathToFileURL } = require("node:url");
+/** @type {typeof import("../_shared/describe-api-failure.cjs")} */
 const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 const { fileRefusal } = require("./changed-files.cjs");
 const {
-  DEPENDABOT_ID,
   listPrComments,
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,
 } = require("./gate.cjs");
 const { findListedPath, readPathRules } = require("./merge-paths.cjs");
-const { holdReason, labelReason, readPullFacts } = require("./pull-facts.cjs");
+const { holdReason, isDependabot, labelReason, readPullFacts } = require("./pull-facts.cjs");
+const { UNREADABLE_REVIEWS, createReviewProver } = require("./review-prover.cjs");
 const {
   CI_STATUS,
   MERGE_STRATEGIES,
@@ -25,6 +26,9 @@ const {
   mergePull,
   skipReason,
 } = require("./queue.cjs");
+
+/** @import { ActionCore, FleetEnvironment, GitHubClient, JobClients, JudgeContext, ListedPath, Log, MergeOutcome, MergePlan, MergePolicy, PlannedPull, PullComment, PullFacts, PullRequest, RepositoryRef, RepositoryTarget, StepOptions, Verdict } from "./types.ts" */
+/** @typedef {{ planned: PlannedPull, writer: GitHubClient }} PlannedWrite */
 
 const REPOSITORY = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/u;
 const OWN_MERGE_PATH = /^(?:release\/|version-bump\/|chore\/standards-sync$)/u;
@@ -47,6 +51,7 @@ const SILENT = Object.freeze({
 
 class RepositoryFailure extends Error {}
 
+/** @template Result @param {string} operation @param {() => Promise<Result>} fn */
 async function read(operation, fn) {
   try {
     return await fn();
@@ -55,8 +60,7 @@ async function read(operation, fn) {
   }
 }
 
-const isDependabot = (pull) => pull.user?.id === DEPENDABOT_ID;
-
+/** @param {GitHubClient} github @param {RepositoryRef} repo */
 const listOpenPulls = (github, repo) =>
   github.paginate(github.rest.pulls.list, {
     ...repo,
@@ -64,6 +68,14 @@ const listOpenPulls = (github, repo) =>
     per_page: 100,
   });
 
+/** @param {string} fullName @returns {RepositoryRef} */
+function parseRepository(fullName) {
+  const [, owner, repo] = REPOSITORY.exec(fullName) ?? [];
+  if (!owner || !repo) throw new RepositoryFailure("the repository is not one owner/repo name");
+  return { owner, repo };
+}
+
+/** @param {string} text @param {string} owner */
 function parseRepositories(text, owner) {
   const names = String(text ?? "")
     .split(/[\s,]+/u)
@@ -75,19 +87,20 @@ function parseRepositories(text, owner) {
     : { names: [...new Set(names)] };
 }
 
+/** @param {JobClients} options */
 async function listTargets({ github, core, env }) {
-  const { names, failure } = parseRepositories(env.REPOSITORIES, env.OWNER);
-  if (failure) {
-    core.setFailed(failure);
+  const listed = parseRepositories(env.REPOSITORIES, env.OWNER);
+  if ("failure" in listed) {
+    core.setFailed(listed.failure);
     return;
   }
   const sessions = env.SESSION_PULL_REQUESTS === "true";
   const include = [];
-  for (const repository of names) {
-    const [, owner, repo] = REPOSITORY.exec(repository);
+  for (const repository of listed.names) {
+    const repo = parseRepository(repository);
     let open;
     try {
-      const pulls = await listOpenPulls(github, { owner, repo });
+      const pulls = await listOpenPulls(github, repo);
       open = (sessions ? pulls : pulls.filter(isDependabot)).length;
       core.info(`${repository}: ${open} open ${sessions ? "" : "Dependabot "}pull request(s).`);
     } catch (error) {
@@ -95,12 +108,16 @@ async function listTargets({ github, core, env }) {
         `${repository}: ${describeApiFailure("list pull requests", error)}; its own job tries again.`,
       );
     }
-    if (open !== 0) include.push({ repository, name: repo });
+    if (open !== 0) include.push({ repository, name: repo.repo });
   }
   core.setOutput("matrix", JSON.stringify({ include }));
   core.setOutput("has-work", String(include.length > 0));
 }
 
+/**
+ * @param {Pick<RepositoryTarget, "github" | "repo" | "branch"> & Pick<StepOptions, "env" | "readStandards">} options
+ * @returns {Promise<MergePolicy>}
+ */
 async function readPolicy({ github, repo, branch, readStandards, env }) {
   const { data: rules } = await read("read branch rules", () =>
     github.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
@@ -139,79 +156,40 @@ async function readPolicy({ github, repo, branch, readStandards, env }) {
   };
 }
 
+/** @param {string | undefined} actorsFile */
 function readTrustedIds(actorsFile) {
   try {
-    const { actors } = JSON.parse(fs.readFileSync(actorsFile, "utf8"));
+    /** @type {{ actors: { id: number }[] }} */
+    const { actors } = JSON.parse(fs.readFileSync(actorsFile ?? "", "utf8"));
     return new Set(actors.map((actor) => actor.id));
   } catch {
     throw new RepositoryFailure("the trusted-actors list could not be read");
   }
 }
 
+/** @param {{ pulls: PullRequest[], policy: MergePolicy, sessions: boolean }} options */
 function selectCandidates({ pulls, policy, sessions }) {
   if (!sessions || policy.failure) return pulls.filter(isDependabot);
   const trusted = readTrustedIds(policy.actorsFile);
-  return pulls.filter(
-    (pull) =>
-      isDependabot(pull) || (trusted.has(pull.user?.id) && !OWN_MERGE_PATH.test(pull.head.ref)),
-  );
-}
-
-const UNREADABLE_REVIEWS = "its review runs cannot be read";
-
-function readGhFailure(error) {
-  const output = String(error.stderr ?? "");
-  const status = Number(/\bHTTP (\d{3})\b/u.exec(output)?.[1]);
-  return {
-    status: status || undefined,
-    refused: [401, 403].includes(status) && !/rate limit/iu.test(output),
-  };
-}
-
-async function createReviewProver({ env, fullName, branch, isPublic }) {
-  const token = env.REVIEW_TOKEN || (isPublic ? env.READ_TOKEN : "");
-  if (!token) return undefined;
-  const load = (file) =>
-    import(pathToFileURL(path.join(__dirname, "..", "_review-verdict", file)).href);
-  const { createGhClient } = await load("gh-client.mjs");
-  const { proveReviewed } = await load("verify-verdict.mjs");
-  const gh = createGhClient({
-    env: { ...process.env, GH_TOKEN: token },
-    stdio: ["ignore", "pipe", "pipe"],
+  return pulls.filter((pull) => {
+    if (isDependabot(pull)) return true;
+    const isTrusted = pull.user?.id !== undefined && trusted.has(pull.user.id);
+    return isTrusted && !OWN_MERGE_PATH.test(pull.head.ref);
   });
-  return (pr, actorsFile) => async () => {
-    try {
-      return proveReviewed({
-        gh,
-        repository: fullName,
-        pull: {
-          number: pr.number,
-          headSha: pr.head.sha,
-          headRef: pr.head.ref,
-          headRepo: pr.head.repo?.full_name,
-          createdAt: pr.created_at,
-        },
-        baseRef: branch,
-        trustedActorsFile: actorsFile,
-        isDependabot: isDependabot(pr),
-      });
-    } catch (error) {
-      const { status, refused } = readGhFailure(error);
-      if (refused) return UNREADABLE_REVIEWS;
-      throw Object.assign(new Error("gh failed", { cause: error }), { status });
-    }
-  };
 }
 
+/** @param {PullRequest} pr @param {string} appSlug */
 function armedByOther(pr, appSlug) {
   const armer = pr.auto_merge?.enabled_by;
   if (!pr.auto_merge || isApp(armer?.login, appSlug)) return "";
   return isDependabot(pr) && armer?.type === "Bot" ? "" : "someone else turned on its auto-merge";
 }
 
+/** @param {PullRequest} pr @param {string} appSlug */
 const armedByBot = (pr, appSlug) =>
   isDependabot(pr) && Boolean(pr.auto_merge) && !armedByOther(pr, appSlug);
 
+/** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<string>} */
 function gateReason({ pr, policy, prove, github, repo }) {
   const proveReview = prove(pr, policy.actorsFile);
   return isDependabot(pr)
@@ -224,6 +202,7 @@ function gateReason({ pr, policy, prove, github, repo }) {
     : proveReview();
 }
 
+/** @param {Pick<RepositoryTarget, "github" | "repo" | "branch"> & { headSha: string, changedFiles: number }} target */
 async function readChanges({ github, repo, branch, headSha, changedFiles }) {
   const { data } = await github.rest.repos.compareCommitsWithBasehead({
     ...repo,
@@ -236,12 +215,13 @@ async function readChanges({ github, repo, branch, headSha, changedFiles }) {
     : { failure: "its list of changed files is incomplete" };
 }
 
+/** @param {JudgeContext & { pr: PullRequest, facts: PullFacts }} target @returns {Promise<Verdict>} */
 async function judgePaths({ github, repo, branch, rules, pr, facts }) {
-  if (rules.failure) return { reason: rules.failure };
+  if ("failure" in rules) return { reason: rules.failure };
   const { changedFiles } = facts;
   const target = { github, repo, branch, headSha: pr.head.sha };
   const changes = await readChanges({ ...target, changedFiles });
-  if (changes.failure) return { reason: changes.failure };
+  if ("failure" in changes) return { reason: changes.failure };
   const listed = await findListedPath({ ...target, ...changes, rules });
   if (listed) {
     return {
@@ -260,6 +240,7 @@ async function judgePaths({ github, repo, branch, rules, pr, facts }) {
   };
 }
 
+/** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<Verdict>} */
 async function judgePull({ pr, ...target }) {
   const { github, repo, branch, policy, appSlug, sleep } = target;
   if (policy.failure) return { reason: policy.failure, refused: true };
@@ -274,7 +255,9 @@ async function judgePull({ pr, ...target }) {
   return hold && !verdict.refused ? { reason: hold } : verdict;
 }
 
+/** @param {Pick<RepositoryTarget, "github" | "repo" | "appSlug"> & { pr: PullRequest }} target */
 async function hasListedPathComment({ github, repo, pr, appSlug }) {
+  /** @type {PullComment[]} */
   const comments = await listPrComments({
     github,
     context: { repo },
@@ -286,6 +269,7 @@ async function hasListedPathComment({ github, repo, pr, appSlug }) {
   );
 }
 
+/** @param {JudgeContext & { plan: MergePlan, pr: PullRequest, dryRun: boolean, log: Log }} options */
 async function planPull({ plan, pr, dryRun, log, ...target }) {
   const verdict = await judgePull({ pr, ...target });
   const { number } = pr;
@@ -312,6 +296,7 @@ async function planPull({ plan, pr, dryRun, log, ...target }) {
   }
 }
 
+/** @param {{ core: ActionCore, repository: string, counts: MergePlan["counts"], dryRun: boolean }} report */
 async function reportCounts({ core, repository, counts, dryRun }) {
   const { queued, skipped, failed } = counts;
   core.info(
@@ -328,9 +313,9 @@ async function reportCounts({ core, repository, counts, dryRun }) {
   }
 }
 
+/** @param {JobClients} options @returns {Promise<RepositoryTarget>} */
 async function readTarget({ github, core, env }) {
-  const [, owner, name] = REPOSITORY.exec(env.REPOSITORY);
-  const repo = { owner, repo: name };
+  const repo = parseRepository(env.REPOSITORY);
   // Octokit prints the path of a failed request, which holds a pull request number:
   // https://github.com/octokit/plugin-request-log.js/blob/main/src/index.ts
   github.log = SILENT;
@@ -347,6 +332,7 @@ async function readTarget({ github, core, env }) {
   };
 }
 
+/** @param {{ target: RepositoryTarget } & Pick<StepOptions, "env" | "readStandards" | "createProver">} options */
 async function readRules({ target, env, readStandards, createProver }) {
   const { github, repo, branch } = target;
   const policy = await readPolicy({ github, repo, branch, readStandards, env });
@@ -360,6 +346,7 @@ async function readRules({ target, env, readStandards, createProver }) {
   };
 }
 
+/** @param {StepOptions} options */
 async function planRepository({ github, core, env, readStandards, createProver, sleep }) {
   const repository = env.REPOSITORY;
   const dryRun = env.DRY_RUN !== "false";
@@ -381,9 +368,10 @@ async function planRepository({ github, core, env, readStandards, createProver, 
     policy,
     sessions: env.SESSION_PULL_REQUESTS === "true",
   });
-  if (rules.failure && pulls.length > 0) {
+  if ("failure" in rules && pulls.length > 0) {
     core.warning(`${repository}: no pull request can merge: ${rules.failure}.`);
   }
+  /** @type {MergePlan} */
   const plan = {
     merges: [],
     comments: [],
@@ -428,11 +416,13 @@ async function planRepository({ github, core, env, readStandards, createProver, 
   return plan;
 }
 
+/** @param {GitHubClient} writer */
 function createQueueOps(writer) {
   const ops = createMergeOps(writer);
   return { ...ops, armQueue: ops.enqueue };
 }
 
+/** @param {JudgeContext & PlannedWrite & { log: Log }} options @returns {Promise<MergeOutcome>} */
 async function mergePlanned({ planned, writer, ...target }) {
   const { github, repo, branch, policy, appSlug, log, sleep } = target;
   const { number, headSha } = planned;
@@ -461,6 +451,7 @@ async function mergePlanned({ planned, writer, ...target }) {
   });
 }
 
+/** @param {RepositoryTarget & PlannedWrite} options */
 async function disarmPlanned({ planned, writer, github, repo, appSlug, log }) {
   const { data: pr } = await github.rest.pulls.get({
     ...repo,
@@ -471,15 +462,20 @@ async function disarmPlanned({ planned, writer, github, repo, appSlug, log }) {
   log.notice(`Turned off the auto-merge of #${pr.number}.`);
 }
 
+/** @param {ListedPath} listed */
 const listedPathBody = ({ path: file, group }) =>
   `${LISTED_PATH_MARKER}\nThe central merge job leaves this pull request open, because it changes \`${file.replace(/[`\r\n]/gu, "")}\`. ${NEXT_STEP[group]}\n`;
 
+/** @param {StepOptions} options */
 async function applyPlan({ github, writer, core, env, readStandards, createProver, sleep }) {
   const target = await readTarget({ github, core, env });
   const { repo, log } = target;
+  if (!writer) throw new RepositoryFailure("no write token was given");
   writer.log = SILENT;
+  /** @type {MergePlan} */
   const plan = JSON.parse(fs.readFileSync(env.PLAN_FILE, "utf8"));
   const { counts } = plan;
+  /** @param {number} number @param {() => Promise<unknown>} action */
   const attempt = async (number, action) => {
     try {
       await action();
@@ -491,19 +487,14 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
   for (const planned of plan.disarms) {
     await attempt(planned.number, () => disarmPlanned({ ...target, planned, writer }));
   }
-  const rules =
-    plan.merges.length > 0 ? await readRules({ target, env, readStandards, createProver }) : {};
-  for (const planned of plan.merges) {
-    await attempt(planned.number, async () => {
-      const outcome = await mergePlanned({
-        ...target,
-        ...rules,
-        planned,
-        writer,
-        sleep,
+  if (plan.merges.length > 0) {
+    const rules = await readRules({ target, env, readStandards, createProver });
+    for (const planned of plan.merges) {
+      await attempt(planned.number, async () => {
+        const outcome = await mergePlanned({ ...target, ...rules, planned, writer, sleep });
+        counts[outcome] += 1;
       });
-      counts[outcome] += 1;
-    });
+    }
   }
   for (const comment of plan.comments) {
     await attempt(comment.number, () =>
@@ -523,6 +514,7 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
   return counts;
 }
 
+/** @param {FleetEnvironment} env @returns {FleetEnvironment} */
 function withOptions(env) {
   const options = JSON.parse(env.OPTIONS_JSON || "{}");
   return {
@@ -533,19 +525,23 @@ function withOptions(env) {
   };
 }
 
+/** @template Result @param {JobClients} options @param {() => Promise<Result>} action */
 async function reportFailure({ core, env }, action) {
   try {
     return await action();
   } catch (error) {
+    const kind = error instanceof Error ? error.name : "error";
     core.setFailed(
-      `${env.REPOSITORY}: ${error instanceof RepositoryFailure ? error.message : `stopped on an unexpected ${error?.name ?? "error"}`}.`,
+      `${env.REPOSITORY}: ${error instanceof RepositoryFailure ? error.message : `stopped on an unexpected ${kind}`}.`,
     );
     return undefined;
   }
 }
 
+/** @template Result @param {(options: StepOptions) => Promise<Result>} step */
 const withDefaults =
   (step) =>
+  /** @param {JobClients & Partial<StepOptions>} options */
   ({
     readStandards = readStandardsPolicy,
     createProver = createReviewProver,
@@ -557,6 +553,7 @@ const withDefaults =
 const runEvaluation = withDefaults(planRepository);
 const runPlan = withDefaults(applyPlan);
 
+/** @param {Omit<JobClients, "writer"> & { getOctokit: (token: string) => GitHubClient }} options */
 async function runOperation({ getOctokit, env, ...options }) {
   const { OPERATION, WRITE_TOKEN } = env;
   const operation = {

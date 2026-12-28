@@ -236,7 +236,7 @@ async function skipReason({
   prQuery,
   pr,
   inputs,
-  policyFailure,
+  policyFailure = "",
   proveReview = () =>
     proveDependabotReview({
       github: prQuery.github,

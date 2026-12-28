@@ -73,6 +73,15 @@ test("a session pull request without proof stays open", async () => {
   assert.match(log, /#7 left alone: no review run was found/u);
 });
 
+test("a pull request without an author is not trusted, even when a listed actor has no id", async () => {
+  const { mutations } = await run({
+    sessions: true,
+    actors: [{ kind: "human" }],
+    pulls: [sessionPull(7, { user: null })],
+  });
+  assert.deepEqual(mutations, []);
+});
+
 test("a dry run with session pull requests plans nothing", async () => {
   const { mutations, outputs, log } = await session({ dryRun: true });
   assert.deepEqual(mutations, []);

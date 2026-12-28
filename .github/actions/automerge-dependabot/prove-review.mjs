@@ -1,9 +1,17 @@
+// @ts-check
 import { extractReviewStateFromZipBuffer } from "../../scripts/automation-pr-review-state.mjs";
 import { passFileName, reviewStateRefusal, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
 import constants from "./constants.cjs";
+import { httpStatus } from "./http-status.cjs";
 
 const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, REVIEW_WORKFLOW_FILE } = constants;
+
+/** @import { GitHubClient, PullRequest, RepositoryRef, ReviewRun } from "./types.ts" */
+/** @typedef {{ github: GitHubClient, repo: RepositoryRef, pr: PullRequest }} Target */
+
+/** @type {ReadonlySet<number | undefined>} */
 const UNREADABLE = new Set([403, 404]);
+/** @param {ReviewRun} run @param {{ repository: string, headSha: string, baseRef: string }} pull */
 const isFinishedReview = (run, { repository, headSha, baseRef }) =>
   run.path === `.github/workflows/${REVIEW_WORKFLOW_FILE}` &&
   run.event === "workflow_run" &&
@@ -14,6 +22,7 @@ const isFinishedReview = (run, { repository, headSha, baseRef }) =>
   run.conclusion === "success" &&
   Boolean(run.referenced_workflows?.some(({ path }) => path === SHARED_REVIEW));
 
+/** @param {Target} target @returns {Promise<string>} */
 async function findRefusal({ github, repo, pr }) {
   const { actions } = github.rest;
   const pull = {
@@ -55,11 +64,12 @@ async function findRefusal({ github, repo, pr }) {
   return "no review run that Dependabot started passed on this commit";
 }
 
+/** @param {Target} target */
 export async function proveReview(target) {
   try {
     return await findRefusal(target);
   } catch (error) {
-    if (UNREADABLE.has(error.status)) return "its review runs cannot be read";
+    if (UNREADABLE.has(httpStatus(error))) return "its review runs cannot be read";
     throw error;
   }
 }

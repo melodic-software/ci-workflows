@@ -1,6 +1,9 @@
+// @ts-check
 "use strict";
 
 const { DEPENDABOT_ID } = require("./gate.cjs");
+
+/** @import { GitHubClient, LabelNode, MergeStateStatus, PullFacts, PullFactsResponse, PullRequest, RepositoryRef, Sleep } from "./types.ts" */
 
 const HOLD_LABELS = [
   "do-not-merge",
@@ -12,6 +15,7 @@ const HOLD_LABELS = [
 ];
 const PERMANENT_LABELS = ["owner-decision", "needs-owner-decision"];
 // https://docs.github.com/en/graphql/reference/enums#mergestatestatus
+/** @type {ReadonlySet<MergeStateStatus>} */
 const READY_STATES = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);
 const FAILED_CHECKS = new Set(["failed_checks", "checks_timed_out"]);
 const MAX_EJECTIONS = 2;
@@ -54,25 +58,37 @@ const PULL_FACTS = `query($owner: String!, $repo: String!, $number: Int!, $head:
   }
 }`;
 
-/** Read everything that can hold a pull request, again while GitHub works out its merge state. */
+/**
+ * Read everything that can hold a pull request, again while GitHub works out its merge state.
+ * @param {{ github: GitHubClient, repo: RepositoryRef, pr: PullRequest, sleep: Sleep }} target
+ */
 async function readPullFacts({ github, repo, pr, sleep }) {
-  let facts;
-  for (let reads = 1; reads <= STATE_READS; reads += 1) {
-    if (reads > 1) await sleep(STATE_WAIT_MS);
+  /** @returns {Promise<PullFacts>} */
+  const readOnce = async () => {
+    /** @type {PullFactsResponse} */
     const { repository } = await github.graphql(PULL_FACTS, {
       ...repo,
       number: pr.number,
       head: pr.head.ref,
     });
-    facts = { ...repository.pullRequest, sameBranch: repository.pullRequests };
-    if (facts.mergeStateStatus !== "UNKNOWN") break;
+    return { ...repository.pullRequest, sameBranch: repository.pullRequests };
+  };
+  let facts = await readOnce();
+  for (let reads = 1; reads < STATE_READS && facts.mergeStateStatus === "UNKNOWN"; reads += 1) {
+    await sleep(STATE_WAIT_MS);
+    facts = await readOnce();
   }
   return facts;
 }
 
+/** @param {Pick<PullRequest, "user">} pull */
+const isDependabot = (pull) => pull.user?.id === DEPENDABOT_ID;
+
+/** @param {readonly LabelNode[]} nodes @param {readonly string[]} names */
 const named = (nodes, names) =>
   nodes.find(({ label, name }) => names.includes(String(label?.name ?? name).toLowerCase()));
 
+/** @param {PullFacts} facts */
 function labelReason({ labels, labelEvents }) {
   const held = named(labels.nodes, HOLD_LABELS);
   if (held) return `it carries the ${held.name} label`;
@@ -84,6 +100,7 @@ function labelReason({ labels, labelEvents }) {
     : "";
 }
 
+/** @param {PullFacts} facts @param {string} branch */
 function historyReason({ baseChanges, sameBranch }, branch) {
   if (baseChanges.nodes.length > 0) return "its base branch was changed";
   if (sameBranch.pageInfo.hasNextPage) {
@@ -96,6 +113,7 @@ function historyReason({ baseChanges, sameBranch }, branch) {
   return other ? `#${other.number} from the same branch had another base branch` : "";
 }
 
+/** @param {PullFacts} facts @param {PullRequest} pr */
 function queueReason({ isInMergeQueue, queueEvents }, pr) {
   if (isInMergeQueue) return "it is already in the merge queue";
   const events = queueEvents.nodes;
@@ -104,11 +122,15 @@ function queueReason({ isInMergeQueue, queueEvents }, pr) {
   );
   const ejections = events
     .slice(lastPush + 1)
-    .filter((event) => pr.user?.id === DEPENDABOT_ID || FAILED_CHECKS.has(event.reason)).length;
+    .filter((event) => isDependabot(pr) || FAILED_CHECKS.has(event.reason ?? "")).length;
   return ejections >= MAX_EJECTIONS ? `the merge queue removed this commit ${ejections} times` : "";
 }
 
-/** Why this pull request waits whatever its reviews say, or an empty string. */
+/**
+ * Why this pull request waits whatever its reviews say, or an empty string.
+ * @param {PullFacts} facts
+ * @param {{ branch: string, pr: PullRequest }} target
+ */
 function holdReason(facts, { branch, pr }) {
   if (facts.state !== "OPEN") return "it is not open";
   if (facts.headRefOid !== pr.head.sha) return "it has a newer commit";
@@ -122,4 +144,4 @@ function holdReason(facts, { branch, pr }) {
   );
 }
 
-module.exports = { HOLD_LABELS, holdReason, labelReason, readPullFacts };
+module.exports = { HOLD_LABELS, holdReason, isDependabot, labelReason, readPullFacts };
