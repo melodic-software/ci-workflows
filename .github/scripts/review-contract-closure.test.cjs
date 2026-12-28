@@ -52,6 +52,11 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".node-version",
     ".github/osv-scanner-pin.json",
     ".github/actions/install-claude-code/install.cjs",
+    ".github/actions/check-static-analysis/install-golangci.sh",
+    ".github/actions/install-golangci-lint/action.yml",
+    ".github/actions/install-golangci-lint/install-linux.sh",
+    ".github/actions/typos/action.yml",
+    ".github/scripts/review-contract-shell-paths.mjs",
     ".github/actions/run-automation-core/command-modules.ts",
     ".github/actions/run-automation-core/commands/telemetry.ts",
     ".github/actions/run-automation-core/commands/work-simplify.ts",
@@ -141,6 +146,10 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/run-automation-core/install-provider-cli.sh":
       'node "$action_dir/../install-claude-code/install.cjs"\n',
     ".github/actions/install-claude-code/install.cjs": "module.exports = 1;\n",
+    ".github/actions/run-automation-core/install-check-tools.sh": `action_dir="$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)"\nactions_root="$(cd "$action_dir/.." && pwd)"\nbash "$actions_root/check-static-analysis/install-golangci.sh"\n`,
+    ".github/actions/check-static-analysis/install-golangci.sh": `installer_dir="$(cd -- "$(dirname -- "$\{BASH_SOURCE[0]}")/../install-golangci-lint" && pwd)"\naction_yml="$installer_dir/action.yml"\nexec bash "$installer_dir/install-linux.sh"\n`,
+    ".github/actions/install-golangci-lint/action.yml": "name: golangci\n",
+    ".github/actions/install-golangci-lint/install-linux.sh": "#!/bin/sh\n",
     ".github/actions/run-automation-core/commands/pr-diff.ts":
       'import "./vendored-paths.ts";\nexport const d2 = 1;\n',
     ".github/actions/run-automation-core/commands/vendored-paths.ts": "export const vp = 1;\n",
@@ -203,6 +212,9 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs",
     ".github/scripts/load-standards-module.cjs",
     ".github/actions/install-claude-code/install.cjs",
+    ".github/actions/check-static-analysis/install-golangci.sh",
+    ".github/actions/install-golangci-lint/action.yml",
+    ".github/actions/install-golangci-lint/install-linux.sh",
     ".github/scripts/review-base-trust.mjs",
     "package.json",
     "package-lock.json",
@@ -239,6 +251,11 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   const step = (uses, input) =>
     `${baseFiles[reviewCaller]}      - uses: $/.github/actions/${uses}\n        with:\n          ${input}\n`;
   const state = ".github/scripts/automation-pr-review-state.mjs";
+  const action = ".github/actions/publish-pr-verdict/action.yml";
+  const runStep = (command) =>
+    `name: publish\nruns:\n  steps:\n    - run: ${command}\n      shell: bash\n`;
+  const shell = ".github/actions/run-automation-core/install-check-tools.sh";
+  const ownDirectory = `here="$(cd "$(dirname -- "$\{BASH_SOURCE[0]}")" && pwd)"\n`;
   for (const [label, rel, content] of [
     ["a relative import", state, 'import "./gone.mjs";\n'],
     ["a package import", state, 'import "#scripts/gone.mjs";\n'],
@@ -255,6 +272,24 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
       ".github/actions/run-automation-core/install-provider-cli.sh",
       'node "$here/../gone/install.cjs"\n',
     ],
+    ["a script of the action", action, runStep('bash "$GITHUB_ACTION_PATH/gone.sh"')],
+    ["a script beside the action", action, runStep('bash "$GITHUB_ACTION_PATH/../gone/run.sh"')],
+    [
+      "a script of the action expression",
+      action,
+      runStep(`bash "$\{{ github.action_path }}/gone.sh"`),
+    ],
+    ["a script beside the script", shell, `${ownDirectory}bash "$here/gone.sh"\n`],
+    [
+      "a data file beside the script",
+      shell,
+      `${ownDirectory}read_pin "$here/../gone/action.yml"\n`,
+    ],
+    ["a computed script name", shell, `${ownDirectory}bash "$here/$tool.sh"\n`],
+    ["a script in an unknown directory", shell, 'bash "$SOME_DIR/gone.sh"\n'],
+    ["a script in a computed directory", shell, 'bash "$(find_dir "$1")/gone.sh"\n'],
+    ["a script in a trimmed directory", shell, `bash "$\{SOME_DIR%/}/gone.sh"\n`],
+    ["a script that runs from a link", shell, `here="$(readlink -f "$\{BASH_SOURCE[0]}")"\n`],
     ["an unknown command", reviewCaller, step("run-automation-core", "command: gone")],
     ["a missing command", reviewCaller, step("run-automation-core", "stage: code-review")],
     ["an empty batch", reviewCaller, step("run-automation-core", "command: batch")],
@@ -273,6 +308,9 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     );
     write(rel, baseFiles[rel]);
   }
+  write(shell, `${baseFiles[shell]}work="$(mktemp -d)"\nnode "$work/cli.js"\n`);
+  assert.doesNotThrow(() => computeReviewContractDigest(tmp), "a script in a temporary directory");
+  write(shell, baseFiles[shell]);
   assert.equal(computeReviewContractDigest(tmp), baseline);
 
   fs.rmSync(path.join(tmp, ".github/workflows/_execute-agent.yml"));

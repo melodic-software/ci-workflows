@@ -5,6 +5,8 @@ import path from "node:path";
 import { COMMAND_MODULE_SPECS } from "#actions/run-automation-core/command-modules.ts";
 import workflowYaml from "#scripts/workflow-yaml";
 
+import { findRepositoryPaths } from "./review-contract-shell-paths.mjs";
+
 const SCRIPTS_DIR = ".github/scripts";
 const CORE_ACTION = ".github/actions/run-automation-core";
 const SCRIPT_ACTION = ".github/actions/run-automation-script";
@@ -31,6 +33,32 @@ const COMPUTED_LOADS = new Map([
     PACKAGES_OF_THE_LOCK_FILE,
   ],
 ]);
+const STATIC_ANALYSIS_TOOLS = ".github/actions/check-static-analysis/tools";
+const COMPUTED_SHELL_PATHS = new Map([
+  [
+    `${CORE_ACTION}/install-check-tools.sh`,
+    new Map([
+      [
+        "/$tool/action.yml",
+        ["shfmt", "typos", "shellcheck", "actionlint", "zizmor", "gitleaks"].map(
+          (tool) => `.github/actions/${tool}/action.yml`,
+        ),
+      ],
+      ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
+      [
+        "/check-static-analysis/tools/$file",
+        ["ast-grep", "biome", "knip", "tombi", "ty", "yamllint"].map(
+          (tool) => `${STATIC_ANALYSIS_TOOLS}/${tool}.mjs`,
+        ),
+      ],
+    ]),
+  ],
+  [
+    `${SCRIPT_ACTION}/dispatch-bash.sh`,
+    new Map([["/../../scripts/$AUTOMATION_SCRIPT", REACHED_BY_THE_COMMAND_OF_EACH_STEP]]),
+  ],
+]);
+const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([".github/actions/install-agent-packages/dotnet.sh"]);
 
 const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
 const CODE_FILE_RE = /\.(?:cjs|js|mjs|mts|ts)$/u;
@@ -44,7 +72,9 @@ const MODULE_URL_RE = /new URL\(\s*["'](\.\.?\/[^"']+)["'],\s*import\.meta\.url\
 const DIRNAME_PATH_RE =
   /path\.(?:join|resolve)\(\s*(?:__dirname|import\.meta\.dirname)((?:\s*,\s*["'][^"']+["'])+)\s*,?\s*(\)?)/gu;
 const PARENT_PATH_RE = /[\w}"')]\/((?:\.\.\/)+[\w./-]*\w\.\w+)/gu;
-const VARIABLE_SCRIPT_RE = /\$\{?\w+\}?"?\/([\w-][\w./-]*\.(?:sh|cjs|mjs|js|ts|mts|py))\b/gu;
+const VARIABLE_SCRIPT_RE =
+  /(?:\$\{?(\w+)\}?|[)}])"?\/([\w$*{-][\w$*{}./-]*\.(?:sh|cjs|mjs|js|ts|mts|py))\b/gu;
+const TEMPORARY_DIRECTORY_RE = /(?<![\w$-])(\w+)="?(?:\$\(mktemp -d\b|\$\{?RUNNER_TEMP\b)/gu;
 const REPOSITORY_USE_RE = /^(?:\$|\.)\/(\.github\/(?:actions|workflows)\/[\w./-]+)$/u;
 const EMBEDDED_COMMAND_RE = /\\*"command\\*":\s*\\*"([^"\\]*)\\*"/gu;
 const DISPATCH_LOADER_RE = /^const (\w+) = \(\) => import\("([^"]+)"\);$/gmu;
@@ -142,27 +172,60 @@ function resolveUses(rootDir, fromRel, step) {
   return files;
 }
 
-function resolveShellPaths(rootDir, fromRel, text) {
+function resolveKnownShellPath(rootDir, fromRel, { suffix, directories }) {
+  if (suffix.includes("$")) {
+    const targets = COMPUTED_SHELL_PATHS.get(fromRel)?.get(suffix);
+    if (targets === undefined) throw unresolved(fromRel, suffix);
+    return targets;
+  }
+  const located = directories
+    .map((directory) => path.posix.join(directory, suffix))
+    .filter((candidate) => !candidate.startsWith(".."))
+    .flatMap((candidate) =>
+      candidate.includes("*") ? fs.globSync(candidate, { cwd: rootDir }) : [candidate],
+    )
+    .map((candidate) => path.join(rootDir, candidate))
+    .filter((abs) => fs.existsSync(abs));
+  if (located.length === 0) throw unresolved(fromRel, suffix);
+  return located.flatMap((abs) => resolveLocatedPath(rootDir, fromRel, abs, suffix));
+}
+
+function resolveOtherShellPaths(rootDir, fromRel, text) {
   const ancestors = [];
   for (let dir = path.posix.dirname(fromRel); dir !== "."; dir = path.posix.dirname(dir)) {
     ancestors.push(dir);
   }
-  const locate = (reference) =>
-    ancestors
+  const temporary = new Set([...text.matchAll(TEMPORARY_DIRECTORY_RE)].map(([, name]) => name));
+  const scripts = [...text.matchAll(VARIABLE_SCRIPT_RE)]
+    .filter(([, name]) => name !== "RUNNER_TEMP" && !temporary.has(name))
+    .map(([, , reference]) => reference);
+  const parents = [...text.matchAll(PARENT_PATH_RE)].map(([, reference]) => reference);
+  return [...parents, ...scripts].map((reference) => {
+    const target = ancestors
       .map((dir) => path.posix.join(dir, reference))
       .find((candidate) => !candidate.startsWith("..") && isFile(path.join(rootDir, candidate)));
-  const parents = [...text.matchAll(PARENT_PATH_RE)].map(([, reference]) => {
-    const target = locate(reference);
     if (target === undefined) throw unresolved(fromRel, reference);
     return target;
   });
-  const possiblyOutsideRepository = [...text.matchAll(VARIABLE_SCRIPT_RE)].map(([, reference]) =>
-    locate(reference),
-  );
-  return [...parents, ...possiblyOutsideRepository.filter((target) => target !== undefined)];
 }
 
-function resolveYamlReferences(rootDir, fromRel, source) {
+function resolveShellPaths(rootDir, fromRel, text, filesReadAsData) {
+  const { references, movedFile, otherText } = findRepositoryPaths(fromRel, text, {
+    GITHUB_ACTION_PATH: path.posix.dirname(fromRel),
+  });
+  if (movedFile !== undefined && !SCRIPTS_THAT_RUN_FROM_A_COPY.has(fromRel)) {
+    throw unresolved(fromRel, movedFile);
+  }
+  const files = [
+    ...references.flatMap((reference) => resolveKnownShellPath(rootDir, fromRel, reference)),
+    ...resolveOtherShellPaths(rootDir, fromRel, otherText),
+  ];
+  const isData = (file) => YAML_FILE_RE.test(file);
+  for (const file of files.filter(isData)) filesReadAsData.add(file);
+  return files.filter((file) => !isData(file));
+}
+
+function resolveYamlReferences(rootDir, fromRel, source, filesReadAsData) {
   const found = [];
   const visit = (node) => {
     if (Array.isArray(node)) {
@@ -171,7 +234,9 @@ function resolveYamlReferences(rootDir, fromRel, source) {
     }
     if (node === null || typeof node !== "object") return;
     if (typeof node.uses === "string") found.push(...resolveUses(rootDir, fromRel, node));
-    if (typeof node.run === "string") found.push(...resolveShellPaths(rootDir, fromRel, node.run));
+    if (typeof node.run === "string") {
+      found.push(...resolveShellPaths(rootDir, fromRel, node.run, filesReadAsData));
+    }
     Object.values(node).forEach(visit);
   };
   visit(workflowYaml.parseWorkflowDocument(source));
@@ -236,10 +301,10 @@ function resolveCodeReferences(rootDir, fromRel, rawSource) {
   ];
 }
 
-function resolveReferences(rootDir, rel) {
+function resolveReferences(rootDir, rel, filesReadAsData) {
   const read = () => fs.readFileSync(path.join(rootDir, rel), "utf8");
-  if (YAML_FILE_RE.test(rel)) return resolveYamlReferences(rootDir, rel, read());
-  if (SHELL_FILE_RE.test(rel)) return resolveShellPaths(rootDir, rel, read());
+  if (YAML_FILE_RE.test(rel)) return resolveYamlReferences(rootDir, rel, read(), filesReadAsData);
+  if (SHELL_FILE_RE.test(rel)) return resolveShellPaths(rootDir, rel, read(), filesReadAsData);
   if (CODE_FILE_RE.test(rel) && !rel.startsWith("vendor/")) {
     return resolveCodeReferences(rootDir, rel, read());
   }
@@ -249,6 +314,7 @@ function resolveReferences(rootDir, rel) {
 export function collectReferencedFiles(rootDir, seeds) {
   const root = fs.realpathSync(rootDir);
   const collected = new Set();
+  const filesReadAsData = new Set();
   const queue = [...seeds];
   while (queue.length > 0) {
     const rel = queue.pop();
@@ -257,7 +323,7 @@ export function collectReferencedFiles(rootDir, seeds) {
       throw new Error(`Missing review capability contract file: ${rel}`);
     }
     collected.add(rel);
-    queue.push(...resolveReferences(root, rel));
+    queue.push(...resolveReferences(root, rel, filesReadAsData));
   }
-  return collected;
+  return new Set([...collected, ...filesReadAsData]);
 }

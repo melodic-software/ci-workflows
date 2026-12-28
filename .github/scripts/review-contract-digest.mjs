@@ -2,13 +2,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { compareCodeUnits } from "#automation-core";
+import { compareCodeUnits, REVIEW_WORKFLOW_PATH } from "#automation-core";
 
 import { collectReferencedFiles, listContractDirectory } from "./review-contract-closure.mjs";
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
-
-const REVIEW_ENTRY_WORKFLOW = ".github/workflows/review-pull-request.yml";
 
 const REVIEW_RUNTIME_MANIFESTS = Object.freeze([
   ".node-version",
@@ -21,7 +19,7 @@ const AUTOMATION_CORE_SOURCE_DIR = "packages/automation-core/src";
 
 export function collectReviewContractPaths(rootDir = DEFAULT_REPO_ROOT) {
   const collected = collectReferencedFiles(rootDir, [
-    REVIEW_ENTRY_WORKFLOW,
+    REVIEW_WORKFLOW_PATH,
     ...REVIEW_RUNTIME_MANIFESTS,
     ...listContractDirectory(rootDir, AUTOMATION_CORE_SOURCE_DIR),
   ]);
