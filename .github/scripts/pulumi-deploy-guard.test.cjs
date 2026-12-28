@@ -9,11 +9,66 @@ const { compareCodeUnits } = require("#automation-core/types");
 
 const ACTION_DIR = path.join(__dirname, "..", "actions", "verify-pulumi-deploy-policy");
 const read = (...parts) => fs.readFileSync(path.join(ACTION_DIR, ...parts), "utf8");
+const action = read("action.yml");
 const guard = read("guard.sh");
 const contract = JSON.parse(read("contracts", "pulumi-oidc-policies.json"));
 
-test("the guard never prints stack secrets", () => {
-  assert.doesNotMatch(guard, /--show-secrets|set -x/u);
+const byRepository = Object.fromEntries(
+  contract.personalAllowPolicies.map((policy) => [policy.rules.repository, policy]),
+);
+
+test("contract holds the github-iac policy and an azure-iac policy that differs only in repository identity and sub", () => {
+  assert.deepEqual(Object.keys(byRepository).sort(compareCodeUnits), [
+    "melodic-software/azure-iac",
+    "melodic-software/github-iac",
+  ]);
+  const azure = byRepository["melodic-software/azure-iac"];
+  assert.deepEqual(azure.rules, {
+    ...byRepository["melodic-software/github-iac"].rules,
+    sub: "repo:melodic-software@58273638/azure-iac@1404939524:environment:azure-iac-production:job_workflow_ref:melodic-software/azure-iac/.github/workflows/release-deploy.yml@refs/heads/main",
+    repository: "melodic-software/azure-iac",
+    repository_id: "1404939524",
+    repository_owner_id: "58273638",
+    environment: "azure-iac-production",
+    workflow: "Release Deploy",
+    actor_id: "153232337",
+  });
+});
+
+test("deployment guard exposes only reviewed state-adoption outputs", () => {
+  for (const input of ["policy-contract", "stack-name", "operational-resource-urns-json"]) {
+    assert.match(action, new RegExp(`^ {2}${input}:`, "mu"));
+  }
+  for (const output of [
+    "existing-count",
+    "missing-count",
+    "existing-targets",
+    "existing-urns-json",
+    "missing-urns-json",
+  ]) {
+    assert.match(action, new RegExp(`^ {2}${output}:`, "mu"));
+  }
+  assert.match(action, /bash "\$ACTION_PATH\/guard\.sh"/u);
+  assert.match(
+    action,
+    /Empty array selects policy-only validation while still validating exported stack state\./u,
+  );
+  assert.match(action, /Empty in policy-only mode\./u);
+  assert.doesNotMatch(action, /secrets\./u);
+});
+
+test("guard audits the complete personal allow set before exporting state", () => {
+  const policyOffset = guard.indexOf("actual_policies=");
+  const exportOffset = guard.indexOf("stack export");
+  assert.ok(policyOffset >= 0 && exportOffset > policyOffset);
+  assert.match(guard, /select\(\.decision == "allow" and \.tokenType == "personal"\)/u);
+  assert.match(guard, /cmp -s "\$expected_policies" "\$actual_policies"/u);
+  assert.match(guard, /\.count == 0 or \.count == 1/u);
+  assert.match(guard, /type == "array" and\n\s+length <= 64/u);
+  assert.match(guard, /length == 1 and/u);
+  assert.doesNotMatch(guard, /length >= 1 and length <= 64/u);
+  assert.doesNotMatch(guard, /--show-secrets/u);
+  assert.doesNotMatch(guard, /set -x/u);
 });
 
 test("bundled OIDC contract is exact, wildcard-free, and covers the organization IaC repositories", () => {

@@ -28,24 +28,6 @@ TOOL_ROW: dict[str, Any] = {
 }
 
 
-def _make_automation_verdict_body(
-    sha: str,
-    *,
-    code_findings: int | str = 0,
-    code_provenance: str = "ai-review",
-    security_provenance: str = "ai-review",
-    notes: str = "",
-) -> str:
-    return (
-        "<!-- automation-review-pull-request -->\n"
-        f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
-        f"code=pass code_findings={code_findings} code_provenance={code_provenance} "
-        "security=pass security_findings=0 "
-        f"security_provenance={security_provenance} -->\n"
-        f"### Review PR - clean\n{notes}"
-    )
-
-
 def _open_pr(number: int, sha: str, body: str) -> dict[str, Any]:
     return {
         "number": number,

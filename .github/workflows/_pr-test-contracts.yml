@@ -330,6 +330,7 @@ jobs:
               node-version-file: .node-version
               package-manager-cache: false
           - name: Install bubblewrap for the agent sandbox tests
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             timeout-minutes: 5
             uses: $/.github/actions/install-subprocess-isolation
             with:
@@ -337,6 +338,7 @@ jobs:
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test selector and generated workflow contracts
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
 
   check-callers:
@@ -352,14 +354,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - parallel:
-          - name: Download standards for caller and reader checks
-            id: standards
-            uses: $/.github/actions/download-standards
           - name: Set up Node
             uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
             with:
               node-version-file: .node-version
               package-manager-cache: false
+          - name: Download standards for caller and reader checks
+            id: standards
+            uses: $/.github/actions/download-standards
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - parallel:

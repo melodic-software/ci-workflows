@@ -64,6 +64,16 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
   assert.match(JSON.stringify(plaintext.disclosures), /CWE-345/);
 });
 
+test("without a seal key the filter drops disclosures and writes no envelope", async () => {
+  const { res, sealedOutputFile } = await filterDisclosures("scan-no-key-", () => ({
+    LANE_TRANSCRIPT_PUBLIC_KEY: undefined,
+  }));
+  assert.equal(res.outputs["dropped-security-count"], "1");
+  assert.equal(res.outputs["sealed-envelope-written"], "false");
+  assert.equal(existsSync(sealedOutputFile), false);
+  assert.doesNotMatch(JSON.stringify(res), /CWE-345/u);
+});
+
 const disclosure = "Authentication bypass in OIDC verifier due to CWE-345 signature skip.";
 
 test("an all-disclosure harness problem list publishes only a count and an empty array", async () => {

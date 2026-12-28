@@ -42,3 +42,22 @@ test("no action's name or description holds an expression", () => {
   }
   assert.ok(checked.length > 0, "no action.yml files were found");
 });
+
+test("expressions are rejected in metadata text and allowed in output values", () => {
+  const expression = `\${{ github.workflow }}`;
+  const action = `
+name: ${expression}
+description: ${expression}
+inputs:
+  source:
+    description: ${expression}
+outputs:
+  result:
+    description: ${expression}
+    value: ${expression}
+`;
+  assert.deepEqual(
+    expressionsInMetadataText(action).map((entry) => entry.split(":")[0]),
+    ["name", "description", "inputs.source.description", "outputs.result.description"],
+  );
+});

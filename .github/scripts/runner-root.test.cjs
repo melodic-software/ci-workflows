@@ -21,6 +21,27 @@ test("a containerized runner needs no install root, and the read block needs a s
   );
   assert.equal(engine.underReadBlockedRoot("/opt/runner/_temp", "/opt/runner"), true);
   assert.equal(engine.underReadBlockedRoot("/homework/_temp"), false);
+  assert.deepEqual(
+    [...engine.RUNNER_ROOT_SECRET_ENTRIES],
+    [
+      ".credentials",
+      ".credentials_migrated",
+      ".credentials_rsaparams",
+      ".credential_store",
+      ".credential_store.keychain",
+      ".certificates",
+      ".runner",
+      ".runner_migrated",
+      ".env",
+      ".path",
+      ".setup_info",
+      "_diag",
+    ],
+  );
+  assert.deepEqual(
+    [...engine.READ_BLOCKED_ROOTS],
+    ["/Users", "/home", "/root", "/Volumes", "/mnt", "/media", "/run/media", "/srv"],
+  );
   for (const [version, expected] of [
     ["2.1.257", true],
     ["2.1.300", true],

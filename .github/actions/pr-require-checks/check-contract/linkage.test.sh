@@ -93,13 +93,17 @@ set_pull 'feat: add check-contract' "Not one two three four five closes #12"$'\n
 run_case 0
 expect_output 'linkage=pass'
 
-echo 'case: a long line of closing keywords is read to its end'
-printf -v long_line '%*s' 4000 ''
-set_pull 'feat: add check-contract' "${long_line// /closes #1 }"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
-run_case 0
-expect_output 'linkage=pass'
-
 sections=$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n'
+
+echo 'case: a negated reference at the end of a long line overrides the closers'
+readonly closing_count=4000
+readonly linkage_timeout=30s
+printf -v long_line '%*s' "$closing_count" ''
+set_pull 'feat: add check-contract' "${long_line// /closes #1 }. This does not close #2.${sections}" someone ''
+run_case 0 timeout "$linkage_timeout"
+expect_output 'linkage=fail'
+expect_log 'Negated closing reference ("close #2" (trigger "not"))'
+
 tracker_pattern='[a-z][a-z0-9]*-[0-9]+'
 
 echo 'case: the default pattern rejects a tracker id and keeps the #N message'

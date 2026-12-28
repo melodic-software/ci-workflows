@@ -5,7 +5,40 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+test("the security plan reaches the coverage step before context upload", () => {
+  const readYaml = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const { steps } = readYaml("workflows/_resolve-pr-context.yml").jobs["resolve-pr-context"];
+  const publish = steps.find(({ uses }) => uses === "$/.github/actions/publish-pr-context");
+  const plan = evaluate(publish.with["security-plan-json"], {
+    steps: {
+      opts: { outputs: { stage: "all" } },
+      "stage-configs": { outputs: { "sec-stage-enabled": "enabled" } },
+      risk: { outputs: { "security-review-skip": "skip" } },
+      incremental: { outputs: { "security-carried-forward": "carried" } },
+      cred: { outputs: { "sec-claude-disabled": "disabled" } },
+    },
+  });
+  const staging = readYaml("actions/publish-pr-context/action.yml").runs.steps;
+  const coverage = staging.find(
+    (step) => step.with?.script === "stage-workflow-payload:security-coverage",
+  );
+  const upload = staging.findIndex((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  assert.ok(coverage && staging.indexOf(coverage) < upload);
+  const context = { inputs: { "security-plan-json": plan, "all-ai-disabled": "false" } };
+  assert.equal(evaluate(coverage.if, context), true);
+  assert.deepEqual(JSON.parse(evaluate(coverage.env.SECURITY_PLAN_JSON, context)), {
+    STAGE: "all",
+    SEC_EN: "enabled",
+    SEC_SKIP: "skip",
+    SEC_CARRIED_FORWARD: "carried",
+    SEC_DISABLED: "disabled",
+  });
+});
 
 test("security-coverage tells code-review whether security-review runs", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");

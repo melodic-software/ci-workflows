@@ -66,6 +66,15 @@ test("review criteria are staged fail-closed before the policy digest", () => {
     const step = steps[usesOf(steps).indexOf(callee)];
     assert.ok(step, `${caller} must use ${callee}`);
     assert.notEqual(step["continue-on-error"], true, `${caller} must fail when ${callee} fails`);
+    if (caller === "publish-pr-context") {
+      const payload = steps.find(
+        (candidate) => candidate.with?.script === "stage-workflow-payload:dependabot-tier-payload",
+      );
+      assert.equal(step.id, "standards");
+      assert.ok(steps.indexOf(payload) > steps.indexOf(step));
+      assert.equal(payload.env.STANDARDS_OPT_IN, `\${{ steps.standards.outputs.opted-in }}`);
+      assert.equal(payload.env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
+    }
   }
 });
 

@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -399,13 +400,47 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
   assert.equal(run.warnings.length, 1);
 });
 
+const { jobs } = parseWorkflow(
+  fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+);
+
 test("the job that runs the patched repository code before the push holds read access only", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
-  );
   const verifyJob = jobs["verify-unblock"];
   assert.ok(verifyJob.steps.some(({ uses }) => uses === "$/.github/actions/verify-unblock-patch"));
   assert.deepEqual(verifyJob.permissions, { contents: "read" });
   assert.ok(jobs["push-unblock"].needs.includes("verify-unblock"));
   assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
+});
+
+test("only a verified patch reaches the queue guard and push, bound to its digest", () => {
+  const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
+  const digest = "verified-patch-digest";
+  const guarded = ["mint", "merge-queue-guard", "push"];
+  for (const [verified, threadOnly, queued, expected] of [
+    ["", false, false, []],
+    ["false", false, false, []],
+    ["false", true, false, ["mint"]],
+    ["true", false, true, ["mint", "merge-queue-guard"]],
+    ["true", false, false, guarded],
+  ]) {
+    const context = {
+      needs: {
+        "resolve-unblock": { outputs: { "has-broker": "true" } },
+        "verify-unblock": { outputs: { verified, "patch-sha256": digest } },
+      },
+      steps: {
+        "validate-threads": { outputs: { "has-thread-only-work": String(threadOnly) } },
+        "merge-queue-guard": { outputs: { "in-merge-queue": String(queued) } },
+      },
+    };
+    assert.deepEqual(
+      guarded.filter((id) => evaluate(step(id).if, context)),
+      expected,
+      JSON.stringify({ verified, threadOnly, queued }),
+    );
+    if (expected.includes("push")) {
+      const options = JSON.parse(evaluate(step("push").with["options-json"], context));
+      assert.equal(options["expected-patch-sha256"], digest);
+    }
+  }
 });
