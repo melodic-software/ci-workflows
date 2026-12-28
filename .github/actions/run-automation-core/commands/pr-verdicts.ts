@@ -14,8 +14,10 @@ import {
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
+  verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
+import { readTrustedList } from "../../check-trusted-trigger/trusted-actors.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
@@ -41,7 +43,11 @@ import {
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
-import { resolvePolicyAndOwnerRelease } from "./pr-verdict-policy.ts";
+import {
+  buildOwnerReleaseInput,
+  buildPolicyEvaluator,
+  loadPolicyInputFromPayload,
+} from "./pr-verdict-policy.ts";
 import { prepareHeldReview, publishReviewState } from "./pr-verdict-release.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
@@ -170,18 +176,38 @@ function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult
   };
 }
 
-function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const partitionSummary = readPartitionSummary(payload);
-  const partitions = listPartitions(partitionSummary);
-
-  const artifacts = loadPrVerdictArtifacts({
-    partitions,
-    outputsDir: String(payload.structuredOutputsDir ?? ""),
-    otelDir: String(payload.otelOutputsDir ?? ""),
-    runAttempt: String(payload.runAttempt ?? "1"),
+function resolvePolicyAndOwnerRelease(
+  payload: Record<string, unknown>,
+  headSha: string,
+  semanticClassifierOutcome: ReturnType<typeof resolveSemanticClassifierOutcomeFromPayload>,
+) {
+  const rawOwnerRelease = asRecord(payload.ownerRelease);
+  const loadedPolicy = loadPolicyInputFromPayload(payload);
+  const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
+  const trustedOwnerIds = needsTrustedHumans
+    ? [
+        ...readTrustedList(process.env, (message: string) => {
+          process.stderr.write(`::warning::${message}\n`);
+        }).humans,
+      ]
+    : [];
+  const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
+  const ownerRelease =
+    ownerReleaseInput === undefined ? undefined : verifyOwnerReleaseReceipt(ownerReleaseInput);
+  const evaluatePolicy = buildPolicyEvaluator({
+    payload,
+    loaded: loadedPolicy,
+    headSha,
+    semanticClassifierOutcome,
+    ownerReleaseInput,
+    trustedOwnerIds,
   });
+  return { ownerRelease, evaluatePolicy };
+}
 
+type Payload = Readonly<Record<string, unknown>>;
+
+function readCodexComments(payload: Payload) {
   let comments = normalizeCodexComments(payload.comments);
   if (
     comments.length === 0 &&
@@ -197,30 +223,34 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     }
   }
 
+  return comments;
+}
+
+function codexIdentity(raw: Payload, payload: Payload) {
+  const expectedBotUserId =
+    [raw.expectedBotUserId, payload.expectedCodexBotId].find(
+      (id): id is number => typeof id === "number",
+    ) ?? CODEX_BOT_USER_ID;
+  const expectedBotLogin =
+    [raw.expectedBotLogin, payload.expectedCodexBotLogin].find(
+      (login): login is string => typeof login === "string" && login !== "",
+    ) ?? CODEX_BOT_USER_LOGIN;
+  return { expectedBotUserId, expectedBotLogin };
+}
+
+function codexConfig(payload: Payload, artifacts: ReturnType<typeof loadPrVerdictArtifacts>) {
   const hasCodexConfig =
     payload.codexFallback !== undefined ||
     typeof payload.expectedCodexBotId === "number" ||
     Boolean(payload.commentsFile) ||
     Array.isArray(payload.comments);
   const rawCodex = asRecord(payload.codexFallback) ?? {};
-  const codexFallback = hasCodexConfig
+  return hasCodexConfig
     ? {
         comments: Array.isArray(rawCodex.comments)
           ? normalizeCodexComments(rawCodex.comments)
-          : comments,
-        expectedBotUserId:
-          typeof rawCodex.expectedBotUserId === "number"
-            ? rawCodex.expectedBotUserId
-            : typeof payload.expectedCodexBotId === "number"
-              ? payload.expectedCodexBotId
-              : CODEX_BOT_USER_ID,
-        expectedBotLogin:
-          typeof rawCodex.expectedBotLogin === "string" && rawCodex.expectedBotLogin !== ""
-            ? rawCodex.expectedBotLogin
-            : typeof payload.expectedCodexBotLogin === "string" &&
-                payload.expectedCodexBotLogin !== ""
-              ? payload.expectedCodexBotLogin
-              : CODEX_BOT_USER_LOGIN,
+          : readCodexComments(payload),
+        ...codexIdentity(rawCodex, payload),
         baseChangedAt:
           typeof rawCodex.baseChangedAt === "string" || rawCodex.baseChangedAt === null
             ? rawCodex.baseChangedAt
@@ -247,6 +277,37 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
             : true,
       }
     : undefined;
+}
+
+function stageInputs(payload: Payload) {
+  return {
+    ctxResult: String(payload.ctxResult ?? ""),
+    stage: String(payload.stage ?? "all"),
+    runCodeReview: Boolean(payload.runCodeReview),
+    runSecurityReview: Boolean(payload.runSecurityReview),
+    runSpecVerify: Boolean(payload.runSpecVerify),
+    specEnabled: Boolean(payload.specEnabled),
+    specSkip: Boolean(payload.specSkip),
+    specMode: String(payload.specMode ?? ""),
+    securitySkipReason: String(payload.securitySkipReason ?? ""),
+    securitySensitive: typeof payload.securitySensitive !== "boolean" || payload.securitySensitive,
+    specResult: String(payload.specResult ?? "skipped"),
+    dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
+    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
+  };
+}
+
+function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const partitionSummary = readPartitionSummary(payload);
+  const partitions = listPartitions(partitionSummary);
+
+  const artifacts = loadPrVerdictArtifacts({
+    partitions,
+    outputsDir: String(payload.structuredOutputsDir ?? ""),
+    otelDir: String(payload.otelOutputsDir ?? ""),
+    runAttempt: String(payload.runAttempt ?? "1"),
+  });
 
   const degradation = buildDegradationInput(payload);
   const incrementalPlan = readStagedIncrementalPlan(payload);
@@ -259,7 +320,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     headSha,
     expectedCoverageMode,
   });
-  const heldReview = prepareHeldReview(payload, incrementalPlan, artifacts);
+  const heldReview = prepareHeldReview(payload, incrementalPlan, artifacts, partitionSummary);
   const semanticClassifierOutcome =
     heldReview?.held?.semanticClassifierOutcome ??
     resolveSemanticClassifierOutcomeFromPayload(payload, headSha, artifacts.classifierArtifactData);
@@ -274,51 +335,27 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
       ...toStrings(payload.changedPaths),
     ]),
   ];
-  const { ownerRelease, evaluatePolicy } = resolvePolicyAndOwnerRelease(
-    payload,
-    headSha,
-    semanticClassifierOutcome,
-  );
   const reduced = reducePrPipelineVerdicts({
-    heldReview:
-      heldReview === undefined && ownerRelease?.valid && asRecord(payload.ownerRelease)?.held
-        ? null
-        : heldReview,
+    heldReview,
     headSha,
-    ctxResult: String(payload.ctxResult ?? ""),
-    stage: String(payload.stage ?? "all"),
-    runCodeReview: Boolean(payload.runCodeReview),
-    runSecurityReview: Boolean(payload.runSecurityReview),
-    runSpecVerify: Boolean(payload.runSpecVerify),
-    specEnabled: Boolean(payload.specEnabled),
-    specSkip: Boolean(payload.specSkip),
-    specMode: String(payload.specMode ?? ""),
-    securitySkipReason: String(payload.securitySkipReason ?? ""),
-    securitySensitive: typeof payload.securitySensitive !== "boolean" || payload.securitySensitive,
+    ...stageInputs(payload),
+    specArtifactData: artifacts.specArtifactData,
     partitions,
     expectedCoverageMode,
     codeVerdictsByPartition,
     securityVerdictsByPartition: artifacts.securityVerdictsByPartition,
-    specResult: String(payload.specResult ?? "skipped"),
-    specArtifactData: artifacts.specArtifactData,
-    dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
-    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
-    codexFallback,
-    ...(degradation ? { isSameRepo: degradation.isSameRepo, degradation } : {}),
+    codexFallback: codexConfig(payload, artifacts),
+    isSameRepo: degradation?.isSameRepo,
+    degradation,
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,
-    ...(incrementalPlan?.codeCarriedForward
-      ? { codeCarriedForward: incrementalPlan.codeCarriedForward }
-      : {}),
-    ...(incrementalPlan?.securityCarriedForward
-      ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
-      : {}),
+    codeCarriedForward: incrementalPlan?.codeCarriedForward,
+    securityCarriedForward: incrementalPlan?.securityCarriedForward,
     mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
     mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
-    ...(semanticClearConfidenceThreshold === undefined ? {} : { semanticClearConfidenceThreshold }),
-    ...(changedPaths.length > 0 ? { changedPaths } : {}),
-    ...(ownerRelease === undefined ? {} : { ownerRelease }),
-    ...(evaluatePolicy === undefined ? {} : { evaluatePolicy }),
+    semanticClearConfidenceThreshold,
+    changedPaths,
+    ...resolvePolicyAndOwnerRelease(payload, headSha, semanticClassifierOutcome),
   });
   const state = buildReviewStateIfRequested({
     payload,

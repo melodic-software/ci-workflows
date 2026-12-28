@@ -17,13 +17,11 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 
 ## When an owner can answer `escalate`
 
-A verified receipt such as `/release-hold <sha>` answers only the findings in the trusted
-held comment for that exact head. Removing `needs-human` reuses the completed code and
-security reviews without calling the models again. The stored run, attempt, base, head,
-policy digest and findings must match the comment and current review context. The
-publisher verifies the receipt again and writes the release into the new pass file.
-If proof is unavailable or different, push a new commit for a full review.
-A release never clears `fail`, `changes-requested` or an unfinished security review.
+A verified `/release-hold <sha>` answers the [whole stored review](https://github.com/melodic-software/ci-workflows/blob/main/docs/review/ai-review-commit-status.md#releasing-a-review-escalation)
+of that commit and diff, including findings shortened in the comment. A changed policy
+digest does not invalidate that answer. Without matching proof the workflow reviews
+again and clears only the rule hold. A release never clears `fail`, `changes-requested`
+or an unfinished security review.
 
 ## What a workflow change releases
 

@@ -13,6 +13,7 @@ import {
   BASE_BRANCH_REVIEW_EVENTS,
   evaluateSecurityCarryForward,
   isDependabotCarryForwardDisallowed,
+  isReviewCoverageComplete,
   verifyOwnerReleaseReceipt,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
@@ -21,7 +22,6 @@ import { matchesHeldReview } from "../actions/_review-verdict/pass-file.mjs";
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
 import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
-import { DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL } from "../actions/label-outside-actor/flag.mjs";
 import { prepareCodeReview, resolveOriginDelta } from "./automation-pr-review-deltas.mjs";
 import { loadStateOfAncestorReview, SHA_RE } from "./automation-pr-review-runs.mjs";
 import { readOwnerReleaseEvidence } from "./collect-owner-release.mjs";
@@ -124,6 +124,7 @@ function writeStagedIncrementalPlan(params) {
     policyDigest: params.policyDigest,
     baseSha: params.baseSha,
     mergeBase: params.mergeBase,
+    mergeBaseTree: params.mergeBaseTree,
     originSecurityReviewedSha: secDecision.carryForward
       ? secDecision.originSha
       : priorState?.origin_security_reviewed_sha || "",
@@ -162,6 +163,17 @@ function readHeadCriteria(cwd, gitEnv, headSha) {
     encoding: "utf8",
   });
   return tree.status === 0 ? tree.stdout : null;
+}
+
+function readMergeBaseTree(cwd, env, sha) {
+  if (!SHA_RE.test(sha)) return;
+  const tree = spawnSync("git", ["rev-parse", "--verify", `${sha}^{tree}`], {
+    cwd,
+    env,
+    encoding: "utf8",
+  });
+  const oid = tree.stdout?.trim();
+  return tree.status === 0 && SHA_RE.test(oid) ? oid : undefined;
 }
 
 function readIncrementalInputs({ env, context, cwd, gitEnv }) {
@@ -215,6 +227,7 @@ function readIncrementalInputs({ env, context, cwd, gitEnv }) {
     baseSha: String(env.BASE_SHA || "").trim(),
     baseRef: String(env.BASE_REF || "").trim(),
     mergeBase,
+    mergeBaseTree: readMergeBaseTree(cwd, gitEnv, mergeBase),
     contextDir,
     truncation: readStagedTruncationFlags(contextDir),
     codeIncremental,
@@ -225,6 +238,10 @@ function readIncrementalInputs({ env, context, cwd, gitEnv }) {
     policyDigest,
     tier: Number(summary.tier || 1),
     summaryPartitions,
+    coverageComplete: isReviewCoverageComplete({
+      coverageMode: summary.coverage_mode,
+      unseenFiles: summary.unseen_files,
+    }),
     unseenFiles: Array.isArray(summary.unseen_files) ? summary.unseen_files : [],
     partitionContentHashes,
   };
@@ -249,7 +266,7 @@ function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) 
   );
 }
 
-function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core }) {
+function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core, env }) {
   if (inputs.truncation.filesTruncated || inputs.truncation.commitsTruncated) {
     core.info?.("The staged file or commit list is truncated or unreadable; running a full review");
     return false;
@@ -258,33 +275,29 @@ function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core }) {
     eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
     inputs.headCriteriaRead &&
     !isDependabotCarryForwardDisallowed(dependabotTier) &&
-    (inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
+    (stageSelected(env) || inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
   );
 }
 
-function awaitsRelease({ evidence, context, inputs, priorState }) {
-  const { action, label } = context.payload ?? {};
-  const isHoldRemoved = action === "unlabeled" && label?.name === NEEDS_HUMAN_LABEL;
-  const isHeldHead =
-    priorState?.head_sha === inputs.headSha && priorState.held && !priorState.released;
-  return Boolean(evidence?.held || isHoldRemoved || isHeldHead);
-}
-
 async function stageReleasedReview({ github, context, core, env, inputs, priorState }) {
-  if (!github?.rest?.issues?.listComments) return false;
-  const evidence = await readOwnerReleaseEvidence({ github, context, env });
-  if (!awaitsRelease({ evidence, context, inputs, priorState })) return false;
-  const { contextDir, headSha, policyDigest, baseSha, mergeBase } = inputs;
+  if (!inputs.coverageComplete || !stageSelected(env) || !github?.rest?.issues?.listComments)
+    return false;
+  const evidence = await readOwnerReleaseEvidence({ github, context, env }).catch((err) => {
+    core.info?.(`Could not verify the owner release. Running a new review. ${err.message}`);
+    return null;
+  });
+  const partitionIds = inputs.summaryPartitions.map((part) => part.partitionId);
+  if (!matchesHeldReview(priorState, evidence?.held, { ...inputs, partitionIds })) return false;
+  const { contextDir, headSha, policyDigest, baseSha, mergeBase, mergeBaseTree } = inputs;
   const release = verifyOwnerReleaseReceipt({
     ...evidence,
     expectedHeadSha: headSha,
     trustedOwnerIds: [...readTrustedList(env, (message) => core.warning?.(message)).humans],
   });
   if (!release.valid) return false;
-  const heldReview = matchesHeldReview(priorState, evidence?.held, inputs) ? priorState : null;
   fs.writeFileSync(
     path.join(contextDir, INCREMENTAL_PLAN_FILE),
-    JSON.stringify({ policyDigest, baseSha, mergeBase, heldReview }),
+    JSON.stringify({ policyDigest, baseSha, mergeBase, mergeBaseTree, heldReview: priorState }),
   );
   core.setOutput("policy-digest", policyDigest);
   return true;
@@ -298,19 +311,13 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const eventName = String(env.EVENT_NAME || context.eventName || "");
   const dependabotTier = String(env.DEPENDABOT_TIER || "not-dependabot");
   const { filesTruncated, commitsTruncated } = inputs.truncation;
-  const priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core })
+  let priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core, env })
     ? await loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv })
     : null;
 
-  const mayReplayHeldReview =
-    eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
-    stageSelected(env) &&
-    !isDependabotCarryForwardDisallowed(dependabotTier);
-  if (
-    mayReplayHeldReview &&
-    (await stageReleasedReview({ github, context, core, env, inputs, priorState }))
-  ) {
-    return;
+  if (priorState?.held && !priorState.released && priorState.head_sha === inputs.headSha) {
+    if (await stageReleasedReview({ github, context, core, env, inputs, priorState })) return;
+    priorState = null;
   }
 
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
@@ -356,16 +363,6 @@ export async function resolveIncrementalReviewState({ github, context, core, env
     core,
   });
 
-  writeStagedIncrementalPlan({
-    contextDir: inputs.contextDir,
-    codePlan,
-    secDecision,
-    priorState,
-    policyDigest: inputs.policyDigest,
-    baseSha: inputs.baseSha,
-    mergeBase: inputs.mergeBase,
-    partitionContentHashes: inputs.partitionContentHashes,
-  });
-
+  writeStagedIncrementalPlan({ ...inputs, codePlan, secDecision, priorState });
   emitIncrementalOutputs(core, env, inputs.policyDigest, codePlan, secDecision);
 }

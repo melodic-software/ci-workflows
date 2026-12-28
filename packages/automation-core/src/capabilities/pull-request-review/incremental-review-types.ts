@@ -69,6 +69,7 @@ export interface ReviewStatePayload {
   readonly base_ref: string;
   readonly base_sha: string;
   readonly merge_base: string;
+  readonly merge_base_tree?: string | undefined;
   readonly head_sha: string;
   readonly origin_security_reviewed_sha: string;
   readonly merge_risk_tier: MergeRiskTier;
@@ -160,6 +161,7 @@ export interface ValidatePriorReviewStateParams {
   readonly baseRef: string;
   readonly mergeBase: string;
   readonly currentPolicyDigest: string;
+  readonly releaseHeadSha?: string;
 }
 
 export interface PriorReviewStateValidationResult {

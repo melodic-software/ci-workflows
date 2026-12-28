@@ -16,6 +16,8 @@ import {
 } from "#automation-core/presentation";
 import { redactSensitiveTokens } from "#automation-core/runtime";
 
+import { asksOwner } from "../../_review-verdict/pass-file.mjs";
+
 const MAX_REASONS = 20;
 const INCOMPLETE_PROVENANCES = new Set<unknown>([
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
@@ -25,7 +27,7 @@ const LOCAL_REVIEW_LINE =
   "- Next step: this does not block the merge. An agent reviews the diff locally before it merges this pull request.";
 
 const HOLD_RELEASE_LINE =
-  "- To release: fix what the hold names and push. A newer commit that passes removes the hold label.";
+  "- Fix the reported issue and push. A newer commit that passes removes the hold label.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -171,15 +173,25 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
 }
 
 export function buildHoldReleaseLines(
-  { pipelineOutcome, mergeRiskHold, releaseBlocked }: ReducedPipelineVerdicts,
+  reduced: ReducedPipelineVerdicts,
   headSha: string,
+  fullReview?: string,
 ): readonly string[] {
+  const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
   if (pipelineOutcome !== "hold") return [];
-  if (releaseBlocked || !mergeRiskHold || headSha === "") return [HOLD_RELEASE_LINE];
+  if (reduced.releaseBlocked) return [];
+  if (!mergeRiskHold || !headSha || securityVerdict === "hold" || reduced.specStatus === "hold") {
+    return [HOLD_RELEASE_LINE];
+  }
+  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) {
+    return [
+      "- Remove `needs-human` to start a new review of this commit. Only a complete review can be released.",
+    ];
+  }
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
   return [
-    HOLD_RELEASE_LINE,
-    `- To merge this commit as it is: the owner comments \`${command}\`, then removes the hold label. Removing only the label starts a review that adds it again.`,
+    ...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]),
+    `- To release this commit, the owner comments \`${command}\`, then removes \`needs-human\`.`,
   ];
 }
 

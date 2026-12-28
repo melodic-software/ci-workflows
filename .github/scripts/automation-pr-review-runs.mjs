@@ -25,31 +25,8 @@ const MAX_CANDIDATE_RUNS = 5;
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 
 async function readCandidateRun(run, params) {
-  const {
-    github,
-    repo,
-    repository,
-    prNumber,
-    baseRef,
-    baseSha,
-    mergeBase,
-    policyDigest,
-    workflowsRepository,
-    cwd,
-    gitEnv,
-    core,
-  } = params;
-  if (
-    !hasReviewWorkflowOfBase({
-      cwd,
-      gitEnv,
-      run,
-      mergeBase,
-      baseSha,
-      baseRef,
-      workflowsRepository,
-    })
-  ) {
+  const { github, repo, baseRef, core } = params;
+  if (!hasReviewWorkflowOfBase({ ...params, run })) {
     core.info?.(
       `Ignored review run ${run.id}: its commit changes the review caller or local trust paths, the base caller is missing or has a job that is not a trusted reusable-workflow call, the base-branch run commit is not on ${baseRef}, or the caller could not be read`,
     );
@@ -77,10 +54,7 @@ async function readCandidateRun(run, params) {
     }),
   ]);
   const verified = verifyPriorReviewRun({
-    repository,
-    prNumber,
-    baseRef,
-    workflowsRepository,
+    ...params,
     run,
     checkRuns: checksRes?.data?.check_runs || [],
     attemptJobs: jobsRes?.data?.jobs || [],
@@ -97,24 +71,17 @@ async function readCandidateRun(run, params) {
     archive_format: "zip",
   });
   const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
+  const nonPass = verified.artifactKind === "non-pass-state";
+  if (parsedState?.held && !parsedState.released && !nonPass) return null;
   const checked = validatePriorReviewState({
+    ...params,
     state: parsedState,
-    repository,
-    prNumber,
     expectedRunId: run.id,
     expectedRunAttempt: run.run_attempt,
     expectedHeadSha: verified.reviewedHeadSha,
-    baseRef,
-    mergeBase,
-    currentPolicyDigest: policyDigest,
+    releaseHeadSha: nonPass ? params.headSha : undefined,
+    currentPolicyDigest: params.policyDigest,
   });
-  if (
-    checked.state?.held &&
-    !checked.state.released &&
-    verified.artifactKind !== "non-pass-state"
-  ) {
-    return null;
-  }
   if (checked.valid) return { state: checked.state, policyChanged: false };
   core.info?.(`Ignored prior review state from run ${run.id}: ${checked.reason}`);
   return { state: null, policyChanged: checked.reason === POLICY_DIGEST_MISMATCH };
@@ -135,96 +102,46 @@ function listPrCommitShas(cwd, gitEnv, mergeBase, headSha) {
   return shas;
 }
 
-async function listWorkflowScopedRuns({ github, repo, baseRef, event }) {
-  if (typeof github?.rest?.actions?.listWorkflowRuns === "function") {
-    try {
-      return await github.rest.actions.listWorkflowRuns({
-        ...repo,
-        workflow_id: REVIEW_CALLER_FILE,
-        branch: baseRef,
-        event,
-        status: "completed",
-        per_page: GITHUB_MAX_PAGE_SIZE,
-      });
-    } catch (err) {
-      if (Number(err?.status ?? err?.response?.status ?? 0) === 404) {
-        return { data: { workflow_runs: [] } };
-      }
-      throw err;
-    }
+async function listCompletedRuns({ github, repo }, branch, event) {
+  const actions = github.rest.actions;
+  const query = { ...repo, branch, status: "completed", per_page: GITHUB_MAX_PAGE_SIZE };
+  if (!event) return actions.listWorkflowRunsForRepo?.(query);
+  if (!actions.listWorkflowRuns) return actions.listWorkflowRunsForRepo({ ...query, event });
+  try {
+    return await actions.listWorkflowRuns({ ...query, event, workflow_id: REVIEW_CALLER_FILE });
+  } catch (err) {
+    if (Number(err?.status ?? err?.response?.status) === 404) return null;
+    throw err;
   }
-  if (typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function") {
-    return await github.rest.actions.listWorkflowRunsForRepo({
-      ...repo,
-      status: "completed",
-      per_page: GITHUB_MAX_PAGE_SIZE,
-      branch: baseRef,
-      event,
-    });
-  }
-  return null;
 }
 
-async function listCandidateRuns({
-  github,
-  repo,
-  repository,
-  prNumber,
-  headRef,
-  baseRef,
-  headSha,
-  mergeBase,
-  cwd,
-  gitEnv,
-  currentRunId,
-  workflowsRepository,
-}) {
-  const filterByOrigin = (res, expectedOrigin, expectedEvent = "") =>
+async function listCandidateRuns(params) {
+  const { repository, prNumber, headRef, baseRef, currentRunId, workflowsRepository } = params;
+  const { DISPATCH, WORKFLOW_RUN } = BASE_BRANCH_REVIEW_EVENTS;
+  const filterByOrigin = (res, origin, event) =>
     (res?.data?.workflow_runs || []).filter(
       (run) =>
         run &&
         Number(run.id) !== currentRunId &&
-        classifyReviewRunOrigin(run, baseRef) === expectedOrigin &&
-        (expectedOrigin !== "pr-head" || run.head_branch === headRef) &&
-        (expectedEvent === "" || run.event === expectedEvent) &&
+        classifyReviewRunOrigin(run, baseRef) === origin &&
+        (event ? run.event === event : run.head_branch === headRef) &&
         isPriorReviewRunCandidate(run, repository, prNumber, baseRef, { workflowsRepository }),
     );
 
   const [headRes, dispatchRes, workflowRunRes] = await Promise.all([
-    typeof github?.rest?.actions?.listWorkflowRunsForRepo === "function"
-      ? github.rest.actions.listWorkflowRunsForRepo({
-          ...repo,
-          status: "completed",
-          per_page: GITHUB_MAX_PAGE_SIZE,
-          branch: headRef,
-        })
-      : Promise.resolve(null),
-    baseRef && baseRef !== headRef
-      ? listWorkflowScopedRuns({ github, repo, baseRef, event: BASE_BRANCH_REVIEW_EVENTS.DISPATCH })
-      : Promise.resolve(null),
-    baseRef
-      ? listWorkflowScopedRuns({
-          github,
-          repo,
-          baseRef,
-          event: BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN,
-        })
-      : Promise.resolve(null),
+    listCompletedRuns(params, headRef),
+    baseRef === headRef ? null : listCompletedRuns(params, baseRef, DISPATCH),
+    listCompletedRuns(params, baseRef, WORKFLOW_RUN),
   ]);
-
   const headCandidates = filterByOrigin(headRes, "pr-head")
     .sort((a, b) => Number(b.id) - Number(a.id))
     .slice(0, MAX_CANDIDATE_RUNS);
   const baseBranchRuns = [
-    filterByOrigin(
-      dispatchRes ?? headRes,
-      "base-branch-trusted",
-      BASE_BRANCH_REVIEW_EVENTS.DISPATCH,
-    ),
-    filterByOrigin(workflowRunRes, "base-branch-trusted", BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN),
+    filterByOrigin(baseRef === headRef ? headRes : dispatchRes, "base-branch-trusted", DISPATCH),
+    filterByOrigin(workflowRunRes, "base-branch-trusted", WORKFLOW_RUN),
   ];
   const prCommitShas = baseBranchRuns.some((runs) => runs.length > 0)
-    ? listPrCommitShas(cwd, gitEnv, mergeBase, headSha)
+    ? listPrCommitShas(params.cwd, params.gitEnv, params.mergeBase, params.headSha)
     : new Set();
   const baseBranchCandidates = baseBranchRuns.flatMap((runs) =>
     filterWorkflowRunCandidates(runs, prCommitShas, MAX_CANDIDATE_RUNS),
@@ -238,54 +155,22 @@ async function listCandidateRuns({
 }
 
 async function loadVerifiedPriorState(params) {
-  const {
-    github,
-    repo,
-    repository,
-    prNumber,
-    headRef,
-    headSha,
-    mergeBase,
-    cwd,
-    gitEnv,
-    currentRunId,
-    baseRef,
-    workflowsRepository,
-    core,
-  } = params;
+  const { github } = params;
   if (
     typeof github?.rest?.actions?.listWorkflowRunsForRepo !== "function" &&
     typeof github?.rest?.actions?.listWorkflowRuns !== "function"
   ) {
     return null;
   }
-  const baseCheck = await hasCleanBaseHistory({
-    github,
-    repo,
-    prNumber,
-    headRef,
-    baseRef,
-    core,
-  });
+  const baseCheck = await hasCleanBaseHistory(params);
   if (!baseCheck.ok || !baseCheck.headRef) return null;
-
-  const candidates = await listCandidateRuns({
-    github,
-    repo,
-    repository,
-    prNumber,
-    headRef: baseCheck.headRef,
-    baseRef,
-    headSha,
-    mergeBase,
-    cwd,
-    gitEnv,
-    currentRunId,
-    workflowsRepository,
-  });
-
+  const candidates = await listCandidateRuns({ ...params, headRef: baseCheck.headRef });
   for (const run of candidates) {
-    const candidate = await readCandidateRun(run, params);
+    const baseRun = run.event === BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN;
+    const candidate = await readCandidateRun(run, {
+      ...params,
+      baseSha: baseRun && baseCheck.tip ? baseCheck.tip : params.baseSha,
+    });
     if (candidate?.state) return candidate.state;
     if (candidate?.policyChanged) return null;
   }
@@ -319,23 +204,21 @@ async function tryLoadPriorState(params) {
 export async function loadStateOfAncestorReview(params) {
   const { github, context, core, env, inputs, cwd, gitEnv } = params;
   const state = await tryLoadPriorState({
+    ...inputs,
     github,
     repo: context.repo,
-    repository: inputs.repository,
-    prNumber: inputs.prNumber,
     headRef: String(env.GITHUB_HEAD_REF || "").trim(),
-    headSha: inputs.headSha,
     currentRunId: Number(env.GITHUB_RUN_ID || "0"),
-    baseRef: inputs.baseRef,
-    baseSha: inputs.baseSha,
-    mergeBase: inputs.mergeBase,
-    policyDigest: inputs.policyDigest,
     workflowsRepository: resolveWorkflowsRepository(env),
     cwd,
     gitEnv,
     core,
   });
-  if (state === null || ensureCommitAndCheckAncestor(cwd, gitEnv, state.head_sha, inputs.headSha)) {
+  if (
+    state === null ||
+    state.head_sha === inputs.headSha ||
+    ensureCommitAndCheckAncestor(cwd, gitEnv, state.head_sha, inputs.headSha)
+  ) {
     return state;
   }
   core.info?.("The earlier reviewed commit is not an ancestor of this head; running a full review");

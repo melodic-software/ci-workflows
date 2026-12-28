@@ -1,4 +1,7 @@
-import type { ReducedPipelineVerdicts } from "#automation-core";
+import {
+  buildReviewNonPassStateArtifactName,
+  type ReducedPipelineVerdicts,
+} from "#automation-core";
 import {
   renderPrVerdictComment,
   type StickyJudgeProvenance,
@@ -151,6 +154,15 @@ export function verdictCommentMeta(
   };
 }
 
+function fullReviewLink(payload: Readonly<Record<string, unknown>>): string {
+  const server = process.env.GITHUB_SERVER_URL || "https://github.com";
+  const run = Number(payload.runId);
+  const attempt = Number(payload.runAttempt ?? 1);
+  const artifact = buildReviewNonPassStateArtifactName(Number(payload.prNumber), run, attempt);
+  const url = `${server}/${payload.repository}/actions/runs/${run}/attempts/${attempt}`;
+  return `- This summary may shorten findings or show only their count. A release covers the [whole review](${url}) in \`${artifact}\`.`;
+}
+
 function renderStickyCommentBody(options: {
   reduced: ReducedPipelineVerdicts;
   headSha: string;
@@ -158,6 +170,7 @@ function renderStickyCommentBody(options: {
   judgeProvenance: StickyJudgeProvenance | undefined;
   hasArtifactOutput: boolean;
   proof: Readonly<Record<string, string>>;
+  fullReview: string | undefined;
 }): string {
   const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput } = options;
   const summary = [
@@ -168,7 +181,7 @@ function renderStickyCommentBody(options: {
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
   ].join(" | ");
   const detailLines = [
-    ...buildHoldReleaseLines(reduced, headSha),
+    ...buildHoldReleaseLines(reduced, headSha, options.fullReview),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];
   return renderPrVerdictComment({
@@ -189,7 +202,7 @@ export function renderVerdictCommentIfRequested(
   reduced: ReducedPipelineVerdicts,
   headSha: string,
   proof: Readonly<Record<string, string>> = {},
-): string | undefined {
+): void {
   const commentOutFile = readTrimmedString(payload.commentOutFile);
   const artifactsDisabled =
     Boolean(payload.artifactsDisabled) || process.env.GH_ARTIFACTS_DISABLED === "true";
@@ -199,17 +212,19 @@ export function renderVerdictCommentIfRequested(
   const ctx = normalizeCommentContext(payload);
   const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
 
-  let body: string | undefined;
   if (commentOutFile !== "") {
-    body = renderStickyCommentBody({
-      proof,
-      reduced,
-      headSha,
-      ctx,
-      judgeProvenance,
-      hasArtifactOutput: artifactOutFile !== "" && !proof.review && !proof.released,
-    });
-    writeTextFile(commentOutFile, body);
+    writeTextFile(
+      commentOutFile,
+      renderStickyCommentBody({
+        proof,
+        fullReview: proof.review ? fullReviewLink(payload) : undefined,
+        reduced,
+        headSha,
+        ctx,
+        judgeProvenance,
+        hasArtifactOutput: artifactOutFile !== "",
+      }),
+    );
   }
 
   if (artifactOutFile !== "") {
@@ -223,5 +238,4 @@ export function renderVerdictCommentIfRequested(
       }),
     );
   }
-  return body;
 }

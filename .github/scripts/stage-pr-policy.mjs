@@ -334,7 +334,7 @@ export function handlePrPlanStages(env) {
     path.join(tempPath(env, "CONTEXT_DIR", "pr-context"), INCREMENTAL_PLAN_FILE),
     {},
   );
-  const replayReview = Object.hasOwn(plan, "heldReview");
+  const replayReview = plan.heldReview;
   if (replayReview) {
     Object.assign(flags, { runCode: false, runSec: false, runSpec: false, runTriage: false });
   }
@@ -350,7 +350,7 @@ export function handlePrPlanStages(env) {
     "utf8",
   );
   const classifier = replayReview
-    ? { run: false, json: JSON.stringify({ run: false, replayPolicyDigest: plan.policyDigest }) }
+    ? { run: false, json: JSON.stringify({ run: false, replay: true }) }
     : buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
   return [
     `run-code-review=${String(flags.runCode)}`,

@@ -1,48 +1,70 @@
-import type { ReducedPipelineVerdicts, ReviewStatePayload } from "#automation-core";
+import { readFileSync } from "node:fs";
+
+import {
+  isDependabotCarryForwardDisallowed,
+  isReviewCoverageComplete,
+  type ReducedPipelineVerdicts,
+  type ReviewStatePayload,
+} from "#automation-core";
 import { sha256Hex } from "#automation-core/runtime";
+import { MAX_REVIEW_STATE_BYTES } from "#scripts/automation-pr-review-archive.mjs";
 
 import { canReleaseReview, matchesHeldReview, reviewId } from "../../_review-verdict/pass-file.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
-import type { loadPrVerdictArtifacts } from "./pr-verdict-artifacts.ts";
+import { listPartitions, type loadPrVerdictArtifacts } from "./pr-verdict-artifacts.ts";
 import { renderVerdictCommentIfRequested } from "./pr-verdict-comment.ts";
 import type { StagedIncrementalPlan } from "./pr-verdict-incremental.ts";
 
 const FULL_REVIEW = "all";
-const CUT_MARKER = "(cut)";
 
 type Payload = Readonly<Record<string, unknown>>;
+
+function fullReview(payload: Payload) {
+  return (
+    payload.stage === FULL_REVIEW &&
+    !isDependabotCarryForwardDisallowed(String(payload.dependabotTier ?? ""))
+  );
+}
 
 export function prepareHeldReview(
   payload: Payload,
   plan: StagedIncrementalPlan | null,
   artifacts: ReturnType<typeof loadPrVerdictArtifacts>,
+  summary: Payload,
 ) {
-  const evidence = asRecord(payload.ownerRelease)?.held;
-  const digest = asRecord(payload.semanticClassifier)?.replayPolicyDigest;
-  if (digest === undefined && plan?.heldReview === undefined) return undefined;
+  const replayFlag = asRecord(payload.semanticClassifier)?.replay;
+  const replay = typeof replayFlag === "boolean" && replayFlag;
   const state = plan?.heldReview;
+  if (!replay && !state) return;
   if (
     !state ||
-    !digest ||
-    digest !== plan.policyDigest ||
+    !replay ||
+    !fullReview(payload) ||
     !readTrimmedString(payload.reviewStateOutFile) ||
+    !isReviewCoverageComplete({
+      coverageMode: summary.coverage_mode,
+      unseenFiles: summary.unseen_files,
+    }) ||
     artifacts.specArtifactData ||
     artifacts.classifierArtifactData ||
     Object.values(artifacts.codeVerdictsByPartition).some(Boolean) ||
-    Object.values(artifacts.securityVerdictsByPartition).some(Boolean) ||
-    payload.stage !== FULL_REVIEW ||
-    (payload.dependabotTier && payload.dependabotTier !== "not-dependabot")
-  ) {
+    Object.values(artifacts.securityVerdictsByPartition).some(Boolean)
+  )
     return null;
-  }
   const binding = {
     ...payload,
-    baseSha: payload.baseSha || plan.baseSha,
     mergeBase: payload.mergeBase || plan.mergeBase,
-    policyDigest: payload.policyDigest || plan.policyDigest,
+    mergeBaseTree:
+      payload.mergeBase && payload.mergeBase !== plan.mergeBase ? undefined : plan.mergeBaseTree,
+    partitionIds: listPartitions(summary).map((part) => part.partitionId),
   };
-  return matchesHeldReview(state, evidence, binding) ? state : null;
+  return matchesHeldReview(state, asRecord(payload.ownerRelease)?.held, binding) ? state : null;
+}
+
+function fitsReleaseArtifact(state: ReviewStatePayload, released: string) {
+  const file = { ...state, released, comment_digest: sha256Hex("") };
+  return Buffer.byteLength(JSON.stringify(file)) <= MAX_REVIEW_STATE_BYTES;
 }
 
 export function publishReviewState(
@@ -58,28 +80,32 @@ export function publishReviewState(
   const proof: Record<string, string> = {};
   if (state && prior && pipelineOutcome === "pass" && reduced.ownerReleased) {
     proof.released = reviewId(prior);
+    if (prior.security_review.skip_reason)
+      proof.security_skip_reason = prior.security_review.skip_reason;
     const { run_id, run_attempt } = state;
     state = { ...prior, run_id, run_attempt, released: proof.released };
   } else if (
     state &&
     pipelineOutcome === "hold" &&
     !reduced.releaseBlocked &&
-    payload.stage === FULL_REVIEW
+    fullReview(payload)
   ) {
     const candidate = {
       ...state,
       held: { specStatus, specProvenance, semanticClassifierOutcome, judgeProvenance },
     };
-    if (canReleaseReview(candidate)) {
+    const review = reviewId(candidate);
+    if (canReleaseReview(candidate) && fitsReleaseArtifact(candidate, review)) {
       state = candidate;
-      proof.review = reviewId(candidate);
+      proof.review = review;
     }
   }
-  const body = renderVerdictCommentIfRequested(payload, reduced, headSha, proof);
+  renderVerdictCommentIfRequested(payload, reduced, headSha, proof);
   if (state && outFile) {
-    if (proof.review && body && !body.includes(CUT_MARKER)) {
-      state = { ...state, comment_digest: sha256Hex(body) };
+    const comment = readTrimmedString(payload.commentOutFile);
+    if (proof.review && comment) {
+      state = { ...state, comment_digest: sha256Hex(readFileSync(comment, "utf8")) };
     }
-    writeTextFile(outFile, JSON.stringify(state, null, 2));
+    writeTextFile(outFile, JSON.stringify(state));
   }
 }

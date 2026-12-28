@@ -1,6 +1,6 @@
 import { inflateRawSync } from "node:zlib";
 
-const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
+export const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CEN_SIG = 0x02014b50;
 const ZIP_LOC_SIG = 0x04034b50;

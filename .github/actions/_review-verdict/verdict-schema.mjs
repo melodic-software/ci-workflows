@@ -1,12 +1,17 @@
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
-import { RELEASE_VERDICTS, REVIEW_ID } from "./pass-file.mjs";
+import {
+  asksOwner,
+  CARRIED_FORWARD_RE,
+  REVIEW_ID,
+  skippedAsDocsOnly,
+  validReleasedVerdict,
+} from "./pass-file.mjs";
 
 export { parseTelemetryVerdict } from "./verdict-telemetry.mjs";
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const VERDICT_V1_RE = /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
 const VERDICT_TOKEN_RE = /^[A-Za-z0-9_-]+=[^ \t\r\n<>]+$/u;
-const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u;
 
 const DETERMINISTIC_SKIP_PROVENANCES = new Set([
@@ -153,6 +158,8 @@ export function extractMergeQueuePrs(queuePayload, ownPr) {
   }));
 }
 
+const normalizeProvenance = (value) => (value === "none" ? "" : (value ?? ""));
+
 export function validateDimensionVerdict({
   verdict,
   provenance,
@@ -160,17 +167,19 @@ export function validateDimensionVerdict({
   exempt,
   allowCarriedForward,
   released,
+  docsOnly,
 }) {
+  const prov = normalizeProvenance(provenance);
   if (released !== undefined) {
+    const carriedForward = CARRIED_FORWARD_RE.test(prov) ? prov : "";
     const ok =
       REVIEW_ID.test(released) &&
-      RELEASE_VERDICTS.has(verdict) &&
-      (!provenance || provenance === "none") &&
-      /^\d+$/u.test(findings);
-    return { ok, carriedForward: "" };
+      /^\d+$/u.test(findings) &&
+      (!carriedForward || allowCarriedForward) &&
+      validReleasedVerdict(verdict, prov, Number(findings), docsOnly);
+    return { ok, carriedForward };
   }
   if (exempt) return { ok: true, carriedForward: "" };
-  const prov = provenance ?? "";
   if (prov.startsWith("carried-forward:")) {
     const validCarry =
       allowCarriedForward &&
@@ -238,6 +247,11 @@ function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   return "ok";
 }
 
+function isPassingVerdict(meta, isDependabot) {
+  if (meta.outcome !== "pass") return false;
+  return !meta.released || (!isDependabot && asksOwner(meta.code, meta.security));
+}
+
 export function evaluateVerdictComment(params) {
   const {
     comments,
@@ -258,8 +272,9 @@ export function evaluateVerdictComment(params) {
   if (!parsed || parsed.error) return { status: "tampered" };
   const { meta } = parsed;
   if (meta.sha !== headSha) return { status: "wrong_sha" };
-  if (meta.outcome !== "pass") return { status: "not_pass" };
-
+  if (!isPassingVerdict(meta, params.isDependabot)) {
+    return { status: "not_pass" };
+  }
   const codeCheck = validateDimensionVerdict({
     verdict: meta.code,
     provenance: meta.code_provenance,
@@ -272,6 +287,7 @@ export function evaluateVerdictComment(params) {
     verdict: meta.security,
     provenance: meta.security_provenance,
     findings: meta.security_findings,
+    docsOnly: skippedAsDocsOnly({ verdict: meta.security, skip_reason: meta.security_skip_reason }),
     released: meta.released,
     exempt,
     allowCarriedForward,

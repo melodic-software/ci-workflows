@@ -4,6 +4,7 @@ import process from "node:process";
 import { findLatestTrustedStickyComment, listIssueComments } from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
+import { asksOwner } from "../actions/_review-verdict/pass-file.mjs";
 import { parseVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
 import { TRUSTED_VERDICT_MARKERS } from "./automation-pr-review-holds.mjs";
 
@@ -19,8 +20,7 @@ function findLatestHoldForSha(comments, headSha) {
   if (!Number.isFinite(Date.parse(iso))) return null;
   return {
     iso,
-    review: meta.review,
-    escalation: [meta.code, meta.security].includes("escalate"),
+    review: asksOwner(meta.code, meta.security) ? meta.review : undefined,
     commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
   };
 }
@@ -125,7 +125,7 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
     reviews,
     comments,
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    ...(hold?.escalation || hold?.review ? { held: hold } : {}),
+    ...(hold?.review ? { held: hold } : {}),
   };
 }
 

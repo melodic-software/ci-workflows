@@ -27,11 +27,12 @@ interface ReviewedPartitionSpec extends PartitionArtifactSpec {
 }
 
 export interface StagedIncrementalPlan {
-  readonly heldReview?: ReviewStatePayload | null;
+  readonly heldReview?: ReviewStatePayload;
   readonly round?: number | undefined;
   readonly policyDigest?: string | undefined;
   readonly baseSha?: string | undefined;
   readonly mergeBase?: string | undefined;
+  readonly mergeBaseTree?: string | undefined;
   readonly originSecurityReviewedSha?: string | undefined;
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
@@ -267,6 +268,7 @@ export function buildReviewStateIfRequested(params: {
     base_ref: String(params.payload.baseRef ?? ""),
     base_sha: binding.baseSha,
     merge_base: binding.mergeBase,
+    merge_base_tree: params.plan?.mergeBaseTree,
     head_sha: binding.headSha,
     origin_security_reviewed_sha: resolveOriginSecuritySha(
       params.reduced,

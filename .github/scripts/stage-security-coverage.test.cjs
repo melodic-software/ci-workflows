@@ -79,6 +79,7 @@ test("code-review is told before upload whether security-review runs, from the v
   const { outputs, steps } = readYaml("workflows/_resolve-pr-context.yml").jobs[
     "resolve-pr-context"
   ];
+  assert.doesNotMatch(steps.find((s) => s.id === "incremental").if, /incremental-config/u);
   const plan = steps.find((s) => s.id === "plan").env;
   const decided = [
     plan.STAGE,

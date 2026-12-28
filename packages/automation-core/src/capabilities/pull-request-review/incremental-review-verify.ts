@@ -286,6 +286,7 @@ function validateStateIdentityBindings(
   if (rec.base_ref !== params.baseRef) {
     return "review state base_ref mismatch";
   }
+  if (rec.held && !rec.released && rec.head_sha === params.releaseHeadSha) return "";
   if (rec.merge_base !== params.mergeBase) {
     return "review state merge_base changed (branch rebased or base moved)";
   }

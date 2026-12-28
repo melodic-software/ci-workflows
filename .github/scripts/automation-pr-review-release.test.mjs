@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import childProcess from "node:child_process";
 import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
 import {
   buildReviewNonPassStateArtifactName,
+  DOCS_ONLY_LOW_RISK_REASON,
+  formatCarriedForwardProvenance,
   RESOLVE_CONTEXT_CHECK_NAME,
   REVIEW_CALLER_PATH,
 } from "#automation-core";
+import { sha256Hex } from "#automation-core/runtime";
 
 import { passFileRefusal, SHARED_REVIEW } from "../actions/_review-verdict/pass-file.mjs";
 import { evaluateVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
@@ -18,20 +19,25 @@ import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
 import { withReviewHoldRecord } from "./automation-pr-review-holds.mjs";
 import { resolveIncrementalReviewState } from "./automation-pr-review-state.mjs";
 import { collectOwnerReleaseEvidence } from "./collect-owner-release.mjs";
-import { listAttemptJobs, stageReviewContext } from "./review-file-fixtures.cjs";
+import { listAttemptJobs, mockReviewGit, stageReviewContext } from "./review-file-fixtures.cjs";
 import { handlePrPlanStages } from "./stage-pr-policy.mjs";
 import { handlePrReducePayload } from "./stage-pr-verdicts.mjs";
 import { makeTemporaryDirectory } from "./temporary-directories.cjs";
 import { zipOf } from "./zip-fixtures.cjs";
 
-const repo = { owner: "acme", repo: "widgets" };
+const repo = { owner: "melodic-software", repo: "dotfiles" };
 const repository = `${repo.owner}/${repo.repo}`;
-const headSha = "a".repeat(40);
-const baseSha = "b".repeat(40);
+const headSha = "ddfb9a5b7e0298fdcc874599ba17461c3f972965";
+const baseSha = "7dce08e2d910410c5f9c9be5a4a2277a916afbc0";
+const holdTip = "0a7bfe9e696f7bbf1754b4cf407f7404ca0228c5";
+const holdPolicy = "8b49d0ba78b65f6ddd649c6ddb72fc5864aafd3f4e831bd87f6a8fcc17d9bc08";
+const releasePolicy = "e4ba2767c7a13eb6211b38099df120fb8fad878a0041884c7989c020082d25e1";
+const disabled = JSON.stringify({ enabled: false });
+const releaseId = 52215201618;
 const headRef = "feature";
 const baseRef = "main";
-const prNumber = 42;
-const runId = 100;
+const prNumber = 2789;
+const runId = 52214490568;
 const attempt = 1;
 const bot = { id: 99, login: "melodic-automation-lanes[bot]", type: "Bot" };
 const owner = { id: 101, login: "owner", type: "User" };
@@ -48,10 +54,11 @@ const hold = "hold";
 const coverage = "full";
 const partition = {
   id: "01",
-  partitionId: "p01",
+  partitionId: "partition-01",
   contentHash: "d".repeat(64),
   requiredFilesReviewed: files,
 };
+const unseen = { filename: "image.png" };
 const summary = { coverage_mode: coverage, unseen_files: [], partitions: [partition] };
 const all = "all";
 const context = {
@@ -61,6 +68,7 @@ const context = {
 };
 const read = (file) => fs.readFileSync(file, "utf8");
 const json = (file) => JSON.parse(read(file));
+const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 const data = (result) => async () => ({ data: result });
 
 function githubFor(comments, state) {
@@ -70,9 +78,10 @@ function githubFor(comments, state) {
     run_attempt: attempt,
     status: "completed",
     conclusion: "failure",
-    event: context.eventName,
-    head_branch: headRef,
-    head_sha: headSha,
+    event: "workflow_run",
+    display_title: headSha,
+    head_branch: baseRef,
+    head_sha: holdTip,
     path: REVIEW_CALLER_PATH,
     head_repository: source,
     repository: source,
@@ -82,10 +91,15 @@ function githubFor(comments, state) {
     app: { slug: "github-actions" },
     conclusion: success,
     name: RESOLVE_CONTEXT_CHECK_NAME,
-    head_sha: headSha,
+    head_sha: run.head_sha,
     details_url: `https://github.com/${repository}/actions/runs/${runId}/job/1`,
   };
-  const pull = { headRefName: headRef, baseRefName: baseRef, baseChanges: { nodes: [] } };
+  const pull = {
+    headRefName: headRef,
+    baseRef: { target: { oid: holdTip } },
+    baseRefName: baseRef,
+    baseChanges: { nodes: [] },
+  };
   const name = buildReviewNonPassStateArtifactName(prNumber, runId, attempt);
   return {
     graphql: async () => ({ repository: { pullRequest: pull, pullRequests: { nodes: [pull] } } }),
@@ -104,21 +118,19 @@ function githubFor(comments, state) {
 }
 
 function fixture(t) {
+  mockReviewGit(t, { headSha, baseSha, holdTip, workflow: SHARED_REVIEW });
   const tmp = makeTemporaryDirectory("held-review-");
   const ctx = path.join(tmp, "pr-context");
   fs.mkdirSync(ctx);
   stageReviewContext(ctx);
   const policyInputFile = path.join(ctx, "policy-input.json");
-  fs.writeFileSync(
-    policyInputFile,
-    JSON.stringify({ ...json(policyInputFile), files: files.map((filename) => ({ filename })) }),
-  );
+  save(policyInputFile, {
+    ...json(policyInputFile),
+    files: files.map((filename) => ({ filename })),
+  });
   const trusted = path.join(tmp, STANDARDS_LIST_PATH);
   fs.mkdirSync(path.dirname(trusted), { recursive: true });
-  fs.writeFileSync(
-    trusted,
-    JSON.stringify({ version: 1, actors: [{ id: owner.id, login: owner.login, kind: "human" }] }),
-  );
+  save(trusted, { version: 1, actors: [{ id: owner.id, login: owner.login, kind: "human" }] });
   const previous = process.env.STANDARDS_DIR;
   process.env.STANDARDS_DIR = tmp;
   t.after(() => {
@@ -136,6 +148,8 @@ function fixture(t) {
     BASE_REF: baseRef,
     GITHUB_HEAD_REF: headRef,
     STAGE: all,
+    CODE_INCREMENTAL_CONFIG: disabled,
+    SEC_INCREMENTAL_CONFIG: disabled,
     CODE_EN: "true",
     SEC_EN: "true",
     SPEC_EN: "true",
@@ -143,23 +157,22 @@ function fixture(t) {
     OWNER_RELEASE_OUT: path.join(tmp, "evidence.json"),
   };
   const incrementalPlanFile = path.join(ctx, "incremental-plan.json");
+  const summaryFile = path.join(ctx, "partition-summary.json");
   const reviewStateOutFile = path.join(tmp, "review-state.json");
   const commentOutFile = path.join(tmp, "comment.md");
-  fs.writeFileSync(path.join(ctx, "partition-summary.json"), JSON.stringify(summary));
   fs.writeFileSync(path.join(tmp, "pr-raw.tsv"), "");
-  const write = (lane, verdict, text = message) => {
+  const write = (lane, verdict, text = message, mode = coverage) => {
     const findings =
       verdict === pass ? [] : [{ severity: "error", path: files[0], line: 2, message: text }];
-    fs.writeFileSync(
-      path.join(tmp, `automation-structured-output-${lane}-review-p01-primary-1.json`),
-      JSON.stringify({
-        head_sha: headSha,
-        coverage_mode: coverage,
-        files_reviewed: files,
-        verdict,
-        findings,
-      }),
-    );
+    const file = `automation-structured-output-${lane}-review-p${partition.id}-primary-1.json`;
+    save(path.join(tmp, file), {
+      head_sha: headSha,
+      partition_id: partition.partitionId,
+      coverage_mode: mode,
+      files_reviewed: files,
+      verdict,
+      findings,
+    });
   };
   const reduce = async (overrides = {}) => {
     const { outputs } = await executeCommandAsync({
@@ -170,7 +183,8 @@ function fixture(t) {
         runId,
         runAttempt: attempt,
         headSha,
-        baseSha,
+        baseSha: holdTip,
+        policyDigest: holdPolicy,
         baseRef,
         mergeBase: baseSha,
         ctxResult: success,
@@ -190,110 +204,146 @@ function fixture(t) {
     });
     return { ...JSON.parse(outputs["result-json"]), body: read(commentOutFile) };
   };
-  return { env, reduce, write, incrementalPlanFile, reviewStateOutFile };
+  const resolve = async (body, state, currentSummary = summary) => {
+    save(summaryFile, currentSummary);
+    const sticky = { user: bot, body, updated_at: heldAt };
+    const github = githubFor([sticky, receipt], state);
+    await collectOwnerReleaseEvidence({ github, context, env });
+    await resolveIncrementalReviewState({ github, context, core: { setOutput() {} }, env });
+    const flags = handlePrPlanStages(env);
+    const reduceFile = path.join(tmp, "staged.json");
+    const staged = {
+      ...env,
+      OUTPUTS_DIR: path.join(tmp, "release-outputs"),
+      REPOSITORY: repository,
+      RUN_ID: String(releaseId),
+      RUN_ATTEMPT: String(attempt),
+      MERGE_BASE: "",
+      POLICY_DIGEST: releasePolicy,
+      CTX_RESULT: success,
+      RUN_CODE: String(flags.includes("run-code-review=true")),
+      RUN_SEC: String(flags.includes("run-security-review=true")),
+      REDUCE_PAYLOAD: reduceFile,
+      SUMMARY_FILE: summaryFile,
+      INCREMENTAL_PLAN_FILE: incrementalPlanFile,
+      REVIEW_STATE_OUT_FILE: reviewStateOutFile,
+      POLICY_INPUT_FILE: policyInputFile,
+      SEMANTIC_CLASSIFIER_JSON: /semantic-classifier-json=(.*)/u.exec(flags)[1],
+      OWNER_RELEASE_FILE: env.OWNER_RELEASE_OUT,
+      COMMENT_OUT: commentOutFile,
+    };
+    const fallback = handlePrReducePayload(staged);
+    return { flags, fallback, replay: json(reduceFile), plan: json(incrementalPlanFile) };
+  };
+  return { tmp, reduce, write, resolve, reviewStateOutFile };
 }
 
-test("a first escalation after a release restores the label and release command", async (t) => {
-  const { reduce, write } = fixture(t);
-  write("code", escalate);
+test("old, missing and mismatched proof start a normal review that can clear a rule hold", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  const state = json(reviewStateOutFile);
   write("security", pass);
-  const result = await reduce({
-    ownerRelease: {
-      reviews: [
-        { authorId: owner.id, commitId: headSha, state: "APPROVED", submittedAt: releasedAt },
-      ],
-    },
-  });
-  assert.ok(result.ownerReleased);
-  assert.equal(result.pipelineOutcome, hold);
-  assert.ok(result.mergeRiskHold);
-  assert.ok(result.body.includes(command));
+  for (const [body, prior, current] of [
+    [held.body.replace(/ review=\S+/u, ""), undefined],
+    [held.body, undefined],
+    [held.body, state, { ...summary, unseen_files: [unseen] }],
+    [held.body.replace(message, "Other finding"), state],
+  ]) {
+    const { plan, replay } = await resolve(body, prior, current);
+    assert.ok(!Object.hasOwn(plan, "heldReview"));
+    assert.ok(replay.runCodeReview && replay.runSecurityReview);
+    const fresh = await reduce({ ownerRelease: replay.ownerRelease });
+    assert.ok(fresh.ownerReleased);
+    assert.equal(fresh.pipelineOutcome, pass);
+  }
+  write("security", escalate);
+  const fresh = await reduce({ ownerRelease: (await resolve(held.body)).replay.ownerRelease });
+  assert.equal(fresh.pipelineOutcome, hold);
+  assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
+  const renewed = await resolve(fresh.body, json(reviewStateOutFile));
+  assert.equal((await reduce(renewed.replay)).pipelineOutcome, pass);
 });
 
-for (const document of [
-  "docs/review/ai-review-commit-status.md",
-  "packages/automation-core/src/capabilities/merge-risk-policy/README.md",
-]) {
-  test(`${document} explains which escalation a release answers`, () => {
-    const text = read(path.resolve(import.meta.dirname, "../..", document));
-    for (const term of [
-      escalate,
-      "policy digest",
-      "findings",
-      "/release-hold",
-      "changes-requested",
-    ]) {
-      assert.ok(text.includes(term), term);
-    }
-  });
-}
+test("a rule hold with no escalation offers release without replay", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+  const mode = "risk-prioritized";
+  for (const lane of ["code", "security"]) write(lane, pass, message, mode);
+  const partial = await reduce({ partitionSummary: { ...summary, coverage_mode: mode } });
+  assert.equal(partial.pipelineOutcome, hold);
+  for (const lane of ["code", "security"]) write(lane, pass);
+  assert.ok(!partial.body.includes(command));
+  const held = await reduce();
+  assert.equal(held.pipelineOutcome, hold);
+  assert.ok(held.body.includes(command));
+  assert.doesNotMatch(held.body, / review=/u);
+  const { replay } = await resolve(held.body, json(reviewStateOutFile));
+  assert.ok(replay.runCodeReview && replay.runSecurityReview);
+  assert.equal((await reduce({ ownerRelease: replay.ownerRelease })).pipelineOutcome, pass);
+});
 
-function mockGit(t) {
-  const mock = t.mock.method(childProcess, "spawnSync", (cmd, args) => {
-    assert.equal(cmd, "git");
-    if (args[0] === "show")
-      return { status: 0, stdout: `jobs:\n  review:\n    uses: ${SHARED_REVIEW}\n` };
-    if (args[0] === "ls-tree") return { status: 0, stdout: "unchanged" };
-    if (["cat-file", "merge-base"].includes(args[0])) return { status: 0 };
-    if (args.includes("diff")) return { status: 0, stdout: Buffer.alloc(0) };
-    throw new Error(args.join(" "));
+test("a shortened finding binds the comment and points to the whole review", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+  write("code", pass);
+  const longFinding = message.repeat(15);
+  write("security", escalate, longFinding);
+  const { body } = await reduce();
+  assert.match(body, /\(cut\)/u);
+  const state = json(reviewStateOutFile);
+  assert.equal(state.comment_digest, sha256Hex(body));
+  assert.equal(state.security_review.partitions[0].findings[0].message, longFinding);
+  assert.ok(body.includes(command));
+  assert.ok(
+    body.includes(`](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt})`),
+  );
+  assert.match(body, /whole review|all findings/iu);
+  const incomplete = await reduce({
+    partitionSummary: { ...summary, unseen_files: [unseen] },
   });
-  syncBuiltinESMExports();
-  t.after(() => {
-    mock.mock.restore();
-    syncBuiltinESMExports();
-  });
-}
+  assert.ok(!incomplete.body.includes(command));
+  const { replay } = await resolve(body, state);
+  assert.equal((await reduce(replay)).pipelineOutcome, pass);
+});
 
+const skip = "skip";
+const cached = formatCarriedForwardProvenance(baseSha);
 for (const [code, security] of [
   [pass, escalate],
   [escalate, pass],
   [escalate, escalate],
-  [pass, pass],
+  [escalate, skip],
+  [cached, escalate],
 ]) {
-  test(`unlabeling reuses code=${code} and security=${security} with proof for both gates`, async (t) => {
-    mockGit(t);
-    const { env, write, reduce, incrementalPlanFile, reviewStateOutFile } = fixture(t);
-    const resolve = (github) =>
-      resolveIncrementalReviewState({ github, context, core: { setOutput() {} }, env });
-    await resolve(githubFor([]));
-    write("code", code);
-    write("security", security);
-    const held = await reduce();
+  test(`dotfiles#2789 releases code=${code} security=${security} across base and policy changes`, async (t) => {
+    const { tmp, write, resolve, reduce, reviewStateOutFile } = fixture(t);
+    if (code !== cached) write("code", code);
+    if (security !== skip) write("security", security);
+    const held = await reduce({
+      runCodeReview: code !== cached,
+      runSecurityReview: security !== skip,
+      securitySkipReason: security === skip ? DOCS_ONLY_LOW_RISK_REASON : "",
+      incrementalPlan:
+        code === cached ? { codeCarriedForward: { originSha: baseSha, provenance: cached } } : {},
+    });
     assert.equal(held.pipelineOutcome, hold);
     const state = json(reviewStateOutFile);
+    assert.ok(state.comment_digest);
     const body = withReviewHoldRecord({
       body: held.body,
       hold: { sha: headSha, labelEventId: "17" },
     });
-    const sticky = { user: bot, body, updated_at: heldAt };
-    const github = githubFor([sticky, receipt], state);
-    await collectOwnerReleaseEvidence({ github, context, env });
-    const ownerRelease = json(env.OWNER_RELEASE_OUT);
-    write("security", escalate, "A new error that the owner never saw");
-    const withoutRelease = await reduce({ ownerRelease: { ...ownerRelease, comments: [] } });
-    assert.ok(withoutRelease.body.includes(command));
-    const fresh = await reduce({ ownerRelease });
-    assert.equal(fresh.pipelineOutcome, hold);
-    assert.ok(fresh.mergeRiskHold);
-    assert.ok(fresh.body.includes(command));
-    await resolve(github);
-    const flags = handlePrPlanStages(env);
+    const { flags, fallback, replay, plan } = await resolve(body, state);
+    assert.ok(plan.heldReview);
+    const { ownerRelease } = replay;
     for (const job of ["code-review", "security-review", "spec-verify", "semantic-classifier"]) {
       assert.ok(flags.includes(`run-${job}=false`), job);
     }
-    const replay = {
-      runId: runId + 1,
-      ownerRelease,
-      runCodeReview: false,
-      runSecurityReview: false,
-      structuredOutputsDir: "",
-      semanticClassifier: JSON.parse(/semantic-classifier-json=(.*)/u.exec(flags)[1]),
-    };
+    assert.match(fallback, /needs-codex-fallback=false/u);
     const result = await reduce(replay);
     assert.equal(result.pipelineOutcome, pass);
     assert.equal(result.securityVerdict, security);
-    assert.equal(result.codeVerdict, code);
+    assert.equal(result.codeVerdict, code === cached ? pass : code);
     assert.deepEqual(result.findingsSummary, held.findingsSummary);
     if (held.findingsSummary.length) assert.ok(result.body.includes(message));
     const proof = {
@@ -306,7 +356,7 @@ for (const [code, security] of [
     assert.equal(passFileRefusal(read(reviewStateOutFile), proof), "");
     assert.equal(
       evaluateVerdictComment({
-        comments: [{ ...sticky, body: result.body }],
+        comments: [{ user: bot, body: result.body }],
         headSha,
         botLogin: bot.login,
         botId: bot.id,
@@ -314,77 +364,36 @@ for (const [code, security] of [
       "valid",
     );
     if (code !== pass || security !== escalate) return;
-    const plan = json(incrementalPlanFile);
-    const reduceFile = path.join(env.RUNNER_TEMP, "staged.json");
-    const staged = {
-      ...env,
-      OUTPUTS_DIR: path.join(env.RUNNER_TEMP, "release-outputs"),
-      REPOSITORY: repository,
-      RUN_ID: String(replay.runId),
-      RUN_ATTEMPT: String(attempt),
-      BASE_SHA: "",
-      MERGE_BASE: "",
-      CTX_RESULT: success,
-      REDUCE_PAYLOAD: reduceFile,
-      SUMMARY_FILE: path.join(env.CONTEXT_DIR, "partition-summary.json"),
-      INCREMENTAL_PLAN_FILE: incrementalPlanFile,
-      REVIEW_STATE_OUT_FILE: reviewStateOutFile,
-      POLICY_INPUT_FILE: path.join(env.CONTEXT_DIR, "policy-input.json"),
-      SEMANTIC_CLASSIFIER_JSON: JSON.stringify(replay.semanticClassifier),
-      OWNER_RELEASE_FILE: env.OWNER_RELEASE_OUT,
-      COMMENT_OUT: path.join(env.RUNNER_TEMP, "comment.md"),
-    };
-    assert.match(handlePrReducePayload(staged), /needs-codex-fallback=false/u);
-    assert.equal((await reduce(json(reduceFile))).pipelineOutcome, pass);
-    const expectHold = async (overrides) => {
+
+    for (const overrides of [
+      { ownerRelease: {} },
+      { ownerRelease: { ...ownerRelease, comments: [] } },
+      { ownerRelease: { ...ownerRelease, held: { ...ownerRelease.held, commentDigest: "" } } },
+      { mergeBase: headSha },
+      { dependabotTier: "review" },
+      { incrementalPlanFile: "" },
+      { structuredOutputsDir: tmp },
+      { runSecurityReview: true, structuredOutputsDir: tmp },
+      { reviewStateOutFile: "" },
+      {
+        partitionSummaryFile: "",
+        partitionSummary: { ...summary, partitions: [{ ...partition, partitionId: "other" }] },
+      },
+      ...[
+        { head_sha: baseSha },
+        { merge_base: headSha },
+        { run_attempt: 2 },
+        { coverage_complete: false },
+      ].map((change) => ({
+        incrementalPlanFile: "",
+        incrementalPlan: { ...plan, heldReview: { ...state, ...change } },
+      })),
+    ]) {
       const blocked = await reduce({ ...replay, ...overrides });
       assert.equal(blocked.pipelineOutcome, hold);
       assert.ok(blocked.mergeRiskHold);
-      assert.match(blocked.body, /new commit|newer commit/u);
+      assert.match(blocked.body, /remove .*needs-human/iu);
       assert.ok(!blocked.body.includes(command));
-    };
-    await expectHold({ ownerRelease: {} });
-    await expectHold({
-      ownerRelease: { ...ownerRelease, held: { ...ownerRelease.held, commentDigest: "" } },
-    });
-    await expectHold({
-      ownerRelease: {
-        ...ownerRelease,
-        comments: [{ ...ownerRelease.comments[1], authorId: bot.id }],
-      },
-    });
-    await expectHold({
-      semanticClassifier: { ...replay.semanticClassifier, replayPolicyDigest: "" },
-    });
-    await expectHold({ baseSha: headSha });
-    await expectHold({ policyDigest: "c".repeat(64) });
-    await expectHold({ incrementalPlanFile: "" });
-    await expectHold({ runSecurityReview: true, structuredOutputsDir: env.RUNNER_TEMP });
-    await expectHold({ structuredOutputsDir: env.RUNNER_TEMP });
-    await expectHold({ reviewStateOutFile: "" });
-    await expectHold({ ownerRelease: { ...ownerRelease, comments: [] } });
-    for (const change of [
-      { head_sha: baseSha },
-      { policy_digest: "e".repeat(64) },
-      { run_attempt: 2 },
-      { security_review: { ...state.security_review, verdict: hold } },
-      { coverage_complete: false },
-      { code_review: { ...state.code_review, verdict: "changes-requested" } },
-    ]) {
-      await expectHold({
-        incrementalPlanFile: "",
-        incrementalPlan: { ...plan, heldReview: { ...state, ...change } },
-      });
     }
-    await resolve(
-      githubFor(
-        [{ ...sticky, body: body.replace(message, "Something different") }, receipt],
-        state,
-      ),
-    );
-    assert.equal(json(incrementalPlanFile).heldReview, null);
-    await expectHold({});
-    await resolve(githubFor([sticky, receipt]));
-    await expectHold({});
   });
 }

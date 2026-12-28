@@ -25,14 +25,21 @@ Architecture and rollout guide for publishing a required `AI Review` commit stat
 
 ## Releasing a review escalation
 
-When code or security reports `escalate`, read the findings in the bot’s held comment.
-Comment `/release-hold <sha>` with the full head SHA, then remove `needs-human`.
-The review checks the receipt again at publication. It reuses the completed review only
-when the trusted run and attempt, head, base, policy digest, comment and findings match.
-The verdict still records `escalate` and identifies the released review. A new finding
-requires a new decision. Missing or changed evidence keeps the hold in place.
-Push a new commit for a full review. A release cannot clear `fail`, `changes-requested`
-or an unfinished security review.
+When code or security reports `escalate`, read the whole review in the linked run’s
+`automation-review-nonpass-state-*` artifact. The comment can shorten or count findings.
+To accept all findings, comment `/release-hold <sha>` with the full head SHA and remove
+`needs-human`. The workflow checks the receipt again before publishing the pass.
+
+Replay requires the same repository, pull request, head, merge-base tree, trusted run
+and attempt, review content and displayed comment. The base tip and policy digest can
+change. Clean cached partitions and a docs-only security skip count. A release cannot
+answer a Dependabot review, `fail`, `changes-requested`, incomplete coverage or an
+unfinished security review.
+
+The workflow runs a normal review for rule holds and whenever proof is missing or
+differs. A verified release still clears the rule hold. If the new review asks again,
+read it and release it separately. If proof changes after the jobs were skipped,
+remove `needs-human` to start a new review on the same commit.
 
 ## Open Pull Requests at Switch-On
 
