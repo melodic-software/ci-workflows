@@ -36,7 +36,6 @@ const TEST_ONLY_MODULE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
 
 const EXPECTED_CAPABILITIES = [
   "ad-hoc",
-  "ai-review-status",
   "architecture-scanning",
   "code-simplification",
   "code-tidying",

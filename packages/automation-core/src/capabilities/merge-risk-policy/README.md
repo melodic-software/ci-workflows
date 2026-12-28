@@ -15,13 +15,23 @@ Pure TypeScript threat-model-aware merge-risk policy engine separating three ort
 - `policy-matrix.ts`: Combines dimensions into `allow`, `allow-with-digest`, or `hold-critical`.
 - `digest-renderer.ts`: Builds structured JSON/Markdown async awareness digests.
 
-## When an owner can answer `escalate`
+## Release a review escalation
 
-A verified `/release-hold <sha>` answers the [whole stored review](https://github.com/melodic-software/ci-workflows/blob/main/docs/review/ai-review-commit-status.md#releasing-a-review-escalation)
-of that commit and diff, including findings shortened in the comment. A changed policy
-digest does not invalidate that answer. Without matching proof the workflow reviews
-again and clears only the rule hold. A release never clears `fail`, `changes-requested`
-or an unfinished security review.
+First read the whole review in the `automation-review-nonpass-state-*` artifact of the run that the
+hold comment links; the comment can shorten or leave out findings. To accept all of them, comment
+`/release-hold <full head SHA>` and remove `needs-human`.
+
+- **It answers** the stored review of that commit and diff, if repository, pull request, merge-base
+  tree, trusted run and attempt, review and comment are the same. A new base tip or policy digest does
+  not matter. If the proof is missing or differs, the workflow reviews again and clears only the rule hold.
+- **It never answers** `fail`, `changes-requested`, a Dependabot review, incomplete coverage or an
+  unfinished security review.
+- **To get a review that can be released** after one that a person started, or after the proof changed,
+  remove `needs-human`.
+- **Review by hand**, or open a pull request from a new branch, when the file or commit list is
+  incomplete, the head criteria are unreadable, the base branch changed or the review workflow is edited.
+
+A security escalation with only warnings is an advisory pass.
 
 ## What a workflow change releases
 
