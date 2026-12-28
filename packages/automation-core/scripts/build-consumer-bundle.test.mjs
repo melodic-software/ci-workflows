@@ -12,7 +12,7 @@ import {
   syncConsumerTargets,
   verifyManifestOnDisk,
 } from "./build-consumer-bundle.mjs";
-import { assertPureVendorModule } from "./bundle-compiler.mjs";
+import { assertPureVendorModule, normalizeCapabilitySlices } from "./bundle-compiler.mjs";
 
 const FAKE_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -30,6 +30,15 @@ test("assertPureVendorModule permits relative imports and comments/strings menti
       export { x, y, msg, re, tpl };
     `,
     ),
+  );
+});
+
+test("normalizeCapabilitySlices refuses unknown names and leaves out the base slices", () => {
+  assert.throws(() => normalizeCapabilitySlices("retry-policy"), /slices must be an array/);
+  assert.throws(() => normalizeCapabilitySlices(["unknown-slice"]), /Unknown capability slice/);
+  assert.deepEqual(
+    normalizeCapabilitySlices(["configuration", "kernel", "telemetry-primitives", "retry-policy"]),
+    ["retry-policy", "telemetry-primitives"],
   );
 });
 

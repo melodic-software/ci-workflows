@@ -25,13 +25,13 @@ test("the App leaves its armed update in the merge queue", async () => {
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
 });
 
-test("an already-mergeable pull request is enqueued directly", async () => {
+test("a refused enqueue is not sent a second time", async () => {
   const { counts, mutations } = await run({
     rules,
     errors: { enqueuePullRequest: [new Error("Pull request is in clean status")] },
   });
-  assert.deepEqual(mutations, [queued]);
-  assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
+  assert.deepEqual(mutations, []);
+  assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 1 });
 });
 
 for (const [slug, name] of [

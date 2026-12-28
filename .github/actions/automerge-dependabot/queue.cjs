@@ -18,7 +18,6 @@ const {
 
 const CI_STATUS = "CI Status";
 const MISSING_WORKFLOWS = /without `?workflows`? permission/iu;
-const ALREADY_MERGEABLE = /is in (clean|unstable) status/iu;
 
 /** @param {string | undefined} login @param {string | undefined} appSlug */
 const isApp = (login, appSlug) => String(login ?? "").replace(/\[bot\]$/u, "") === appSlug;
@@ -37,14 +36,10 @@ function warnMergeFailure(core, pr, message, appSlug) {
 
 /** @param {MergeAttempt} attempt */
 async function applyMergeQueue({ ops, pr, appSlug, variables }) {
-  const armedByApp = pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug);
-  if (pr.auto_merge && !armedByApp) await ops.disarm(pr.node_id);
-  try {
-    await ops.enqueue(variables);
-  } catch (error) {
-    if (armedByApp || !ALREADY_MERGEABLE.test(errorMessage(error))) throw error;
-    await ops.enqueue(variables);
+  if (pr.auto_merge && !isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
+    await ops.disarm(pr.node_id);
   }
+  await ops.enqueue(variables);
 }
 
 /** @param {MergeAttempt} attempt */
