@@ -22,6 +22,10 @@ See [`schemas/lane-outcome.v1.schema.json`](schemas/lane-outcome.v1.schema.json)
 
 Reusable policy lives in [`melodic-software/standards`](https://github.com/melodic-software/standards).
 
+## Glossary
+
+Repository-local terms live in [GLOSSARY.md](GLOSSARY.md).
+
 ## When nothing runs
 
 - Lanes run only while `AUTOMATION_LANES_ENABLED` (organization) and `AUTOMATION_LANES_REPO_ENABLED` (repository) are both `true`; unset counts as off. [`switches.json`](https://github.com/melodic-software/standards/blob/main/components/configuration-switches/switches.json) lists every switch.

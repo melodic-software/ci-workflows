@@ -4,6 +4,21 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
+pinned_node="$(tr -d '[:space:]' <.node-version 2>/dev/null || true)"
+pinned_node_major="${pinned_node#v}"
+pinned_node_major="${pinned_node_major%%.*}"
+if [[ ! "$pinned_node_major" =~ ^[0-9]+$ ]]; then
+  echo "pre-pr-check: .node-version is missing or holds no Node version ('$pinned_node'). Fix: restore .node-version with a version such as MAJOR.MINOR.PATCH." >&2
+  exit 1
+fi
+current_node="$(node --version 2>/dev/null || true)"
+current_node_major="${current_node#v}"
+current_node_major="${current_node_major%%.*}"
+if [[ ! "$current_node_major" =~ ^[0-9]+$ ]] || ((10#$current_node_major < 10#$pinned_node_major)); then
+  echo "pre-pr-check: node ${current_node:-(not found)} is below the Node $pinned_node_major+ floor that .node-version pins, so local results would not match CI. Fix: activate Node $pinned_node_major+ (per .node-version) on PATH and re-run. Not a fix: editing .node-version to match your Node." >&2
+  exit 1
+fi
+
 base_ref=""
 if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
   base_ref="$(git merge-base HEAD origin/main 2>/dev/null || true)"
