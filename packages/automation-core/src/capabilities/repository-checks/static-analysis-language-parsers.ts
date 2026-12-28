@@ -101,22 +101,30 @@ export function parseGdlintFindings(
   return Object.freeze([...ruleFindings, ...parseUnreadableScripts(stderr, rootDir)]);
 }
 
-const UNFORMATTED_SCRIPT = /^would reformat (.+)$/gmu;
-const UNFORMATTABLE_SCRIPT = /^(.+\.gd): (Failed to format, ?.+)$/gmu;
+const UNFORMATTED_PREFIX = "would reformat ";
+const AFTER_SCRIPT_NAME = ": ";
+const UNFORMATTABLE_REASON = "Failed to format,";
+
+function readGdformatLine(line: string) {
+  if (line.startsWith(UNFORMATTED_PREFIX)) {
+    const file = line.slice(UNFORMATTED_PREFIX.length);
+    return [{ file, code: FORMAT_CODE, message: "File is not formatted." }];
+  }
+  const nameEnd = line.indexOf(`${AFTER_SCRIPT_NAME}${UNFORMATTABLE_REASON}`);
+  if (nameEnd === -1) return [];
+  const message = line.slice(nameEnd + AFTER_SCRIPT_NAME.length);
+  return [{ file: line.slice(0, nameEnd), code: FORMAT_FAILURE_CODE, message }];
+}
 
 export function parseGdformatFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const collect = (pattern: RegExp, code: string, fallbackMessage = "") =>
-    [...text.matchAll(pattern)].map(([, file = "", message = fallbackMessage]) =>
-      toFinding({ tool: "gdscript", file, code, message }, rootDir),
-    );
-  return Object.freeze([
-    ...collect(UNFORMATTED_SCRIPT, FORMAT_CODE, "File is not formatted."),
-    ...collect(UNFORMATTABLE_SCRIPT, FORMAT_FAILURE_CODE),
-    ...parseUnreadableScripts(text, rootDir),
-  ]);
+  const findings = text
+    .split(/\r?\n/u)
+    .flatMap(readGdformatLine)
+    .map((finding) => toFinding({ tool: "gdscript", ...finding }, rootDir));
+  return Object.freeze([...findings, ...parseUnreadableScripts(text, rootDir)]);
 }
 
 const JQ_ERROR_PREFIX = "jq: error: ";

@@ -183,15 +183,33 @@ test("a .sqruff file merges alone although the base branch has findings without 
   assert.equal(check({ tool: "sqruff" }).ok, true);
 });
 
+const loadModule = (name, folder) => `include ${JSON.stringify(name)} {"search": "${folder}"};`;
+
 test("jq reads a module from the folder of the file that includes it", (t) => {
   const { check } = change(t, {
     edit: {
       "lib/helpers.jq": "def helper: 1;\n",
-      "lib/program.jq": 'include "helpers"; helper\n',
+      "lib/program.jq": `${loadModule("helpers", "./")} helper\n`,
     },
   });
   assert.equal(check({ tool: "jq" }).ok, true);
 });
+
+for (const mode of ["auto", "enforcing"]) {
+  test(`${mode} fails an unchanged jq program whose module lost a definition`, (t) => {
+    const { check } = change(t, {
+      base: {
+        "shared/helpers.jq": "def helper: 1;\n",
+        "shared/rows.jq": `${loadModule("helpers", "./")} def rows: helper;\n`,
+        "report/program.jq": `${loadModule("rows", "../shared")} rows\n`,
+        "report/broken-before.jq": "absent\n",
+      },
+      edit: { "shared/helpers.jq": "def renamed: 1;\n" },
+    });
+    const { blockingFindings } = check({ tool: "jq", mode });
+    assert.deepEqual(locate(blockingFindings), [["report/program.jq", "undefined-name"]]);
+  });
+}
 
 test("a jq fragment that already lacks its helpers fails once its own syntax breaks", (t) => {
   const { check } = change(t, {

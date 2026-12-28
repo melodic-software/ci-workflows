@@ -39,8 +39,35 @@ function compileJqFile(cwd, file, env) {
   return isModule ? compile("-n", `include ${JSON.stringify(name)}; empty`) : findings;
 }
 
+const MODULE_DIRECTIVE =
+  /\b(?:include|import)\s+"(?<name>[^"]+)"[^;{]*(?:\{[^};]*\bsearch"?\s*:\s*"(?<folder>[^"]+)"[^;]*)?;/gu;
+
+function listLoadedModules(rootDir, file) {
+  const program = fs.readFileSync(path.join(rootDir, file), "utf8");
+  return [...program.matchAll(MODULE_DIRECTIVE)].map(({ groups: { name, folder = "." } }) =>
+    path.posix.join(path.posix.dirname(file), folder, `${name}.jq`),
+  );
+}
+
+function withProgramsThatLoad(changedAll, { rootDir, repoFiles }) {
+  const programs = repoFiles
+    .filter((file) => JQ_PATTERN.test(file) && fs.existsSync(path.join(rootDir, file)))
+    .map((file) => ({ file, modules: listLoadedModules(rootDir, file) }));
+  const affected = new Set(changedAll);
+  for (const changedFile of affected) {
+    for (const { file, modules } of programs) {
+      if (modules.includes(changedFile)) affected.add(file);
+    }
+  }
+  return [...affected];
+}
+
 export function checkJq(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot } = ctx;
+  const { rootDir, env, mode, maxFindings } = ctx;
+  const { changedAll, repoFiles } = ctx.snapshot;
+  const snapshot = changedAll
+    ? { ...ctx.snapshot, changedAll: withProgramsThatLoad(changedAll, { rootDir, repoFiles }) }
+    : ctx.snapshot;
   return runFileScopedRatchet({
     tool: "jq",
     rootDir,
