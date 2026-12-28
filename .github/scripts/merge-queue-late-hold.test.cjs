@@ -12,6 +12,10 @@ const WORKFLOW = path.join(__dirname, "..", "workflows", "run-checks.yml");
 const CONTRACT_ACTION = "/pr-require-checks/check-pr-contract";
 const LATE_HOLD_JOB = "check-late-hold";
 const MERGE_QUEUE_EVENT = "merge_group";
+const GH_API = path.join(__dirname, "..", "actions", "pr-require-checks", "gh-api.sh");
+const DEFAULT_WAIT_SECONDS = Number(
+  /RATE_LIMIT_WAIT_SECONDS:-(\d+)/u.exec(fs.readFileSync(GH_API, "utf8"))[1],
+);
 
 const { on, jobs } = parseWorkflow(fs.readFileSync(WORKFLOW, "utf8"));
 const lateHold = jobs[LATE_HOLD_JOB];
@@ -27,10 +31,11 @@ test("a merge-queue run reads the hold label again after every check job", () =>
   assert.ok(lateHold.steps[0].uses.endsWith(CONTRACT_ACTION));
 });
 
-test("the late read looks only at holds and cannot outlast its job", () => {
+test("the late read looks only at holds, waits out a rate limit, and cannot outlast its job", () => {
   const options = JSON.parse(lateHold.steps[0].with["options-json"]);
   assert.equal(options["on-unreadable"], "warn");
   assert.equal(options["title-mode"], "off");
+  assert.ok(options["rate-limit-wait-seconds"] >= DEFAULT_WAIT_SECONDS);
   assert.ok(options["rate-limit-wait-seconds"] < lateHold["timeout-minutes"] * 60);
 });
 
@@ -53,6 +58,7 @@ for (const [layout, results] of [
         },
       });
     assert.equal(outcomeWhenLateHold("failure"), "failure");
+    assert.equal(outcomeWhenLateHold("cancelled"), "failure");
     assert.equal(outcomeWhenLateHold("success"), "success");
     assert.equal(outcomeWhenLateHold("skipped"), "success");
   });

@@ -48,7 +48,7 @@ on:
         value: >-
           ${{ ((jobs.run-checks-single.result == 'skipped' && jobs.run-checks.outputs.outcome == 'success' && jobs.run-repo-code-checks.outputs.outcome == 'success')
           || (jobs.run-checks.result == 'skipped' && jobs.run-checks-single.outputs.outcome == 'success'))
-          && jobs.check-late-hold.result != 'failure'
+          && (jobs.check-late-hold.result == 'success' || jobs.check-late-hold.result == 'skipped')
           && 'success' || 'failure' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream workflows.
@@ -423,4 +423,4 @@ jobs:
       - name: Check that no hold arrived during the checks
         uses: $/.github/actions/pr-require-checks/check-pr-contract
         with:
-          options-json: '{"on-unreadable":"warn","title-mode":"off","rate-limit-wait-seconds":30}'
+          options-json: '{"on-unreadable":"warn","title-mode":"off","rate-limit-wait-seconds":120}'
