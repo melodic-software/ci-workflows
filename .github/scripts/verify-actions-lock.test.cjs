@@ -6,9 +6,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { loadStandardsEngine, STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { verifyActionsLock } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const { verifyActionsLock } = loadStandardsEngine(
+  "components/actions-lock/verify-actions-lock.mjs",
+);
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const SCRIPT = path.join(__dirname, "verify-actions-lock.cjs");
@@ -48,7 +52,7 @@ function makeFixture(files) {
 function runCli(args = [], env = {}) {
   return spawnSync(process.execPath, [SCRIPT, ...args], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, ...env },
+    env: { PATH: process.env.PATH, STANDARDS_DIR: STANDARDS_ROOT, ...env },
   });
 }
 
@@ -638,7 +642,7 @@ test("run-checks.yml runs the verify-actions-lock action when the workflow audit
   assert.equal(action.name, "Verify Actions Lock");
   assert.equal(action.runs.using, "node24");
   assert.equal(action.runs.main, "index.cjs");
-  assert.equal(action.inputs["standards-root"].default, "");
+  assert.equal(action.inputs["standards-root"].required, true);
   assert.ok(
     Object.keys(action.inputs).length <= 7,
     "verify-actions-lock action.yml must stay within maxActionInputs (7)",
@@ -676,7 +680,7 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
   const runEntry = (env) =>
     spawnSync(process.execPath, [entry], {
       encoding: "utf8",
-      env: { PATH: "", INPUT_ROOT: root, ...env },
+      env: { PATH: "", INPUT_ROOT: root, "INPUT_STANDARDS-ROOT": STANDARDS_ROOT, ...env },
     });
   const skipped = runEntry({
     INPUT_LOCKFILE: ".github/workflows/actions.lock",

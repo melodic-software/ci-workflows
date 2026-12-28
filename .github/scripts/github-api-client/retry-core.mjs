@@ -5,7 +5,7 @@ const stdoutLog = (line) => process.stdout.write(`${line}\n`);
 
 export const RESEND_ONCE = Symbol("resend a write once");
 export const ATTEMPT_TIMEOUT_MS = 20_000;
-export const SERVER_RETRY_DELAYS_MS = Object.freeze([2000, 4000]);
+const SERVER_RETRY_DELAYS_MS = Object.freeze([2000, 4000]);
 
 const WRITE_RETRY_DELAY_MS = 3000;
 const RATE_WAIT_BUDGET_MS = 60_000;

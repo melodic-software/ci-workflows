@@ -1,3 +1,4 @@
+// @ts-check
 "use strict";
 
 const DEPENDABOT_ID = 49699333;

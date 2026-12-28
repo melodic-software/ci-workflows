@@ -115,7 +115,7 @@ jobs:
               traceparent: ${{ steps.opts.outputs.traceparent }}
           - name: Pre-warm standards checkout for linters
             id: standards
-            if: ${{ steps.opts.outputs.needs-standards == 'true' }}
+            if: ${{ steps.opts.outputs.needs-standards == 'true' || github.repository_owner == 'melodic-software' }}
             uses: $/.github/actions/download-standards
       - parallel:
           - name: Lint comments

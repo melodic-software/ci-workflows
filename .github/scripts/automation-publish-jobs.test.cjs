@@ -8,7 +8,7 @@ const { pathToFileURL } = require("node:url");
 const vm = require("node:vm");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");

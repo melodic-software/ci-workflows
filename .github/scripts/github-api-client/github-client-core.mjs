@@ -104,7 +104,7 @@ function parseGitHubJsonBody({ text, response, method, apiPath, keepGraphQLError
   return json;
 }
 
-export const COMMIT_PULLS_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) {
+const COMMIT_PULLS_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) {
   repository(owner: $owner, name: $name) {
     object(oid: $oid) {
       ... on Commit {

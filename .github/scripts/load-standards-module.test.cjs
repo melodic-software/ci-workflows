@@ -9,7 +9,6 @@ const { test } = require("node:test");
 const checkRunnerRolesScript = require("./check-runner-roles.cjs");
 const { loadStandardsModule, loadStandardsModuleFromRoot } = require("./load-standards-module.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const verifyActionsLockScript = require("./verify-actions-lock.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const RUNNER_ROLES_ACTION = path.join(REPO_ROOT, ".github/actions/check-runner-roles/index.cjs");
@@ -49,29 +48,13 @@ export function main(argv = [], env = process.env) {
 }
 `;
 
-const STUB_RUNNER_ROLES_SCRIPT_ENGINE = `export function loadRunnerRolesCatalog(opts) {
-  return { roles: new Map(), modelSecrets: new Set(), source: "delegated:" + opts.standardsRoot };
-}
-export function checkRunnerRoles(opts) {
-  return { findings: [{ message: "delegated:" + opts.root }], checkedWorkflows: 7 };
-}
-export function main(_argv, env, log) {
+const STUB_RUNNER_ROLES_SCRIPT_ENGINE = `export function main(_argv, env, log) {
   log("delegated-main:" + (env.INPUT_STANDARDS_ROOT || env["INPUT_STANDARDS-ROOT"] || "") + ":" + env.INPUT_VARIABLES);
   return 0;
 }
 `;
 
-const STUB_ACTIONS_LOCK_SCRIPT_ENGINE = `export function verifyActionsLock(opts) {
-  return {
-    status: "ok",
-    lockfilePath: opts.lockfilePath,
-    checkedWorkflows: 3,
-    checkedDependencies: 9,
-    findings: [],
-    lockfile: { delegated: true },
-  };
-}
-export function main(_argv, env) {
+const STUB_ACTIONS_LOCK_SCRIPT_ENGINE = `export function main(_argv, env) {
   process.stdout.write("delegated-lock:" + (env.INPUT_ROOT || "") + "\\n");
   return 0;
 }
@@ -200,20 +183,11 @@ test("explicit standards-root without an engine is not hijacked by ambient STAND
   );
 });
 
-test("standalone script helpers delegate when standardsRoot or STANDARDS_DIR ships the canonical engine", () => {
+test("the scripts run the engine of the checkout that STANDARDS_DIR names", () => {
   const standardsRoot = makeFixture("standards-script-delegation-", {
     [RUNNER_ROLES_ENGINE]: STUB_RUNNER_ROLES_SCRIPT_ENGINE,
     [ACTIONS_LOCK_ENGINE]: STUB_ACTIONS_LOCK_SCRIPT_ENGINE,
   });
-
-  assert.equal(
-    checkRunnerRolesScript.loadRunnerRolesCatalog({ standardsRoot }).source,
-    `delegated:${standardsRoot}`,
-  );
-  assert.deepEqual(
-    checkRunnerRolesScript.checkRunnerRoles({ root: "/repo", isPublic: true, standardsRoot }),
-    { findings: [{ message: "delegated:/repo" }], checkedWorkflows: 7 },
-  );
 
   const lines = [];
   assert.equal(
@@ -222,13 +196,6 @@ test("standalone script helpers delegate when standardsRoot or STANDARDS_DIR shi
   );
   assert.deepEqual(lines, [`delegated-main:${standardsRoot}:`]);
 
-  const lockResult = verifyActionsLockScript.verifyActionsLock({
-    repoRoot: "/repo",
-    standardsRoot,
-  });
-  assert.equal(lockResult.checkedWorkflows, 3);
-  assert.deepEqual(lockResult.lockfile, { delegated: true });
-
   const cliRun = runNode(path.join(__dirname, "verify-actions-lock.cjs"), [], {
     INPUT_ROOT: "/repo",
     STANDARDS_DIR: standardsRoot,
@@ -236,6 +203,24 @@ test("standalone script helpers delegate when standardsRoot or STANDARDS_DIR shi
   assert.equal(cliRun.status, 0, cliRun.stdout + cliRun.stderr);
   assert.equal(cliRun.stdout.trim(), "delegated-lock:/repo");
 });
+
+for (const [name, action, engine] of [
+  ["check-runner-roles", RUNNER_ROLES_ACTION, RUNNER_ROLES_ENGINE],
+  ["verify-actions-lock", ACTIONS_LOCK_ACTION, ACTIONS_LOCK_ENGINE],
+]) {
+  test(`${name} fails when the standards checkout or its engine is missing`, () => {
+    const repository = makeFixture("no-workflows-", { "README.md": "nothing to report\n" });
+    const withoutEngine = makeFixture("standards-without-engine-", { "README.md": "empty\n" });
+    const inputs = { INPUT_ROOT: repository, INPUT_VISIBILITY: "public" };
+
+    for (const standardsRoot of ["", withoutEngine]) {
+      const run = runNode(action, [], { ...inputs, "INPUT_STANDARDS-ROOT": standardsRoot });
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stdout, /^::error::Nothing was checked, /u);
+      assert.ok(run.stdout.includes(engine), run.stdout);
+    }
+  });
+}
 
 const realStandardsRoot = (process.env.REAL_STANDARDS_ROOT || "").trim();
 

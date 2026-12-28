@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
