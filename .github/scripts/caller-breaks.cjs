@@ -5,8 +5,10 @@ const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 
+const { FIRST_PARTY_WORKFLOW_REFS, sharedWorkflowPath } = require("#automation-core/code-hosting");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
+const ACTION_REF = `@${FIRST_PARTY_WORKFLOW_REFS.branch}`;
 const RANK = { none: 0, read: 1, write: 2 };
 const DEFAULT_GRANT = { contents: "read", packages: "read" };
 const CHECKED_AT_ITS_CALLER = "write-all";
@@ -137,11 +139,8 @@ function outputsRead(scope, context, id) {
 }
 
 function callsIn(document) {
-  const steps = (scope, list) =>
-    flatSteps(list).map((call) => ({
-      call,
-      used: outputsRead(scope, "steps", call.id),
-    }));
+  const steps = (doc, list) =>
+    flatSteps(list).map((call) => ({ call, step: true, used: outputsRead(doc, "steps", call.id) }));
   const inherited = isCallable(document) ? CHECKED_AT_ITS_CALLER : DEFAULT_GRANT;
   return Object.entries(document?.jobs ?? {})
     .flatMap(([id, job]) => [
@@ -160,16 +159,17 @@ class Surface {
   constructor({ files, before, repository }) {
     this.files = files;
     this.before = before;
-    this.prefix = `${repository}/`;
+    this.repository = repository;
   }
 
-  target(uses, own) {
-    let path = null;
-    if (uses?.startsWith(this.prefix) && uses.endsWith("@main")) {
-      path = uses.slice(this.prefix.length, -"@main".length);
-    } else if (own) path = /^[$.]\/(\.github\/.+)$/u.exec(uses ?? "")?.[1] ?? null;
-    if (path === null || /\.ya?ml$/u.test(path)) return path;
-    return `${path}/action.yml`;
+  target(uses, own, step = false) {
+    if (typeof uses !== "string") return null;
+    const local = own && /^[$.]\/(\.github\/.+)$/u.exec(uses)?.[1];
+    if (local) return step ? `${local}/action.yml` : local;
+    if (!step) return sharedWorkflowPath(uses, this.repository);
+    const prefix = `${this.repository}/`;
+    if (!uses.startsWith(`${prefix}.github/actions/`) || !uses.endsWith(ACTION_REF)) return null;
+    return `${uses.slice(prefix.length, -ACTION_REF.length)}/action.yml`;
   }
 
   excess(path, grant, depth = 0) {
@@ -259,7 +259,7 @@ class Surface {
   problemsOf(caller) {
     const ofCalls = [...caller.files].flatMap(([path, document]) =>
       callsIn(document).flatMap((details) => {
-        const target = this.target(details.call.uses, caller.own);
+        const target = this.target(details.call.uses, caller.own, details.step);
         if (target === null) return [];
         return this.problemsOfCall(target, details).map((problem) => [
           `${target}: ${problem}`,
@@ -499,7 +499,7 @@ function listedCaller(repository, actionContracts) {
       return [
         {
           id: `call-${index}`,
-          uses: `${action}@main`,
+          uses: `${action}${ACTION_REF}`,
           with: Object.fromEntries(allowedInputs.map((name) => [name, ""])),
         },
         { run: read.join(" ") },

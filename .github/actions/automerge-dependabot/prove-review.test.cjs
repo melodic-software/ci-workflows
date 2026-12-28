@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
+const { FIRST_PARTY_WORKFLOW_REFS } = require("#automation-core/code-hosting");
 const { reviewActions, reviewRun, stage } = require("./review-run-fixtures.cjs");
 
 const HEAD = "a".repeat(40);
@@ -34,6 +35,17 @@ async function prove(scenario) {
   });
   return { refusal, calls };
 }
+
+test("Dependabot accepts the promoted review workflow only from the shared repository", async () => {
+  const review = async (owner) => {
+    const { tag } = FIRST_PARTY_WORKFLOW_REFS;
+    const path = `${owner}/ci-workflows/.github/workflows/review-pull-request.yml@${tag}`;
+    const run = { referenced_workflows: [{ path, ref: `refs/tags/${tag}` }] };
+    return (await prove({ run })).refusal;
+  };
+  assert.equal(await review("melodic-software"), "");
+  assert.match(await review("someone"), /^no review run/u);
+});
 
 test("a finished review that Dependabot started on main proves the update", async () => {
   const { refusal, calls } = await prove();
