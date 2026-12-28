@@ -318,3 +318,85 @@ test("ad-hoc-agent.yml renders valid options-json with capability tool-profile f
     assert.equal(parsed["disallowed-tools"], undefined);
   }
 });
+
+test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, install-packages, report-only publishing, and parallel draft-pr concurrency", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const runJob = wf.jobs["run-ad-hoc-agent"];
+  const ghaRawTemplate = runJob.with["options-json"].replace(/'(?:''|[^'])*'/gu, (lit) =>
+    lit.replaceAll("\\", "\\\\"),
+  );
+
+  const renderedVerify = JSON.parse(
+    evaluate(ghaRawTemplate, {
+      github: { sha: "a".repeat(40) },
+      needs: {
+        "resolve-ad-hoc": {
+          outputs: {
+            mode: "verify",
+            harness: "claude-code",
+            "head-sha": "b".repeat(40),
+            capability: "custom",
+            "context-artifact": "ctx-verify",
+          },
+        },
+        "stage-context-repos": { outputs: { "context-artifact": "" } },
+      },
+    }),
+  );
+  assert.equal(renderedVerify["tool-profile"], "readonly-verify");
+  assert.equal(renderedVerify["export-patch"], false);
+  assert.equal(renderedVerify["permission-mode"], "dontAsk");
+  assert.equal(renderedVerify["block-outside-reads"], true);
+
+  assert.equal(
+    evaluate(runJob.with["install-packages"], {
+      needs: { "resolve-ad-hoc": { outputs: { mode: "verify" } } },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(runJob.with["install-packages"], {
+      needs: { "resolve-ad-hoc": { outputs: { mode: "readonly" } } },
+    }),
+    false,
+  );
+
+  const verifyNeeds = {
+    "resolve-ad-hoc": { outputs: { "can-publish": "true", mode: "verify" } },
+    "run-ad-hoc-agent": { outputs: { "patch-artifact": "patch-1" } },
+    "push-ad-hoc-draft": { outputs: { pushed: "true" } },
+  };
+  assert.equal(evaluate(wf.jobs["push-ad-hoc-draft"].if, { needs: verifyNeeds }), false);
+  const mintPrStep = wf.jobs["publish-ad-hoc-result"].steps.find((s) => s.id === "mint");
+  assert.equal(evaluate(mintPrStep.if, { needs: verifyNeeds }), false);
+
+  const renderString = (template, ctx) =>
+    template.replace(/\$\{\{([\s\S]*?)\}\}/gu, (_, expr) => String(evaluate(`\${{${expr}}}`, ctx)));
+  for (const [mode, expectedSuffix] of [
+    ["readonly", "999"],
+    ["verify", "999"],
+    ["draft-pr", "999"],
+    ["pr", "main"],
+  ]) {
+    const group = renderString(wf.concurrency.group, {
+      inputs: { capability: "custom", mode, "base-branch": "main" },
+      github: { run_id: "999" },
+    });
+    assert.equal(group, `ad-hoc-lane-custom-${expectedSuffix}`, `mode=${mode}`);
+  }
+});
+
+test("ci-workflows hosts its own local on-ad-hoc-agent.yml caller with mode tag in run-name and verify option", () => {
+  const callerPath = path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml");
+  assert.equal(fs.existsSync(callerPath), true, "on-ad-hoc-agent.yml must exist");
+  const wf = parseWorkflow(fs.readFileSync(callerPath, "utf8"));
+  assert.deepEqual(wf.permissions, {});
+  assert.deepEqual(wf.on.workflow_dispatch.inputs.mode.options, [
+    "readonly",
+    "verify",
+    "draft-pr",
+    "pr",
+  ]);
+  assert.match(String(wf["run-name"] ?? ""), /\[mode=\$\{\{\s*inputs\.mode\b/u);
+  assert.equal(wf.jobs["run-ad-hoc-agent"].uses, "$/.github/workflows/ad-hoc-agent.yml");
+});

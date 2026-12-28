@@ -8,7 +8,7 @@ on:
         type: string
         default: simplify-code
       mode:
-        description: Execution mode (`readonly` emits artifacts only; `draft-pr` opens a draft PR on verified diff; `pr` opens a ready-for-review PR on verified diff).
+        description: Execution mode (`readonly` emits artifacts only; `verify` runs sandboxed shell checks and emits artifacts only; `draft-pr` opens a draft PR on verified diff; `pr` opens a ready-for-review PR on verified diff).
         type: string
         default: readonly
       task-instructions:
@@ -92,7 +92,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ad-hoc-lane-${{ inputs.capability }}-${{ (inputs.mode == 'draft-pr' || inputs.mode == 'pr') && inputs.base-branch || github.run_id }}
+  group: ad-hoc-lane-${{ inputs.capability }}-${{ inputs.mode == 'pr' && inputs.base-branch || github.run_id }}
   cancel-in-progress: false
   queue: max
 
@@ -222,6 +222,7 @@ jobs:
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
           ALLOWED_PREFETCH_HOSTS: ${{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}
+          ALLOW_VERIFY_SHELL: ${{ steps.config.outputs.ad-hoc-allow-verify-shell }}
           OPTIONS_JSON: ${{ inputs.options-json }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
@@ -293,7 +294,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -317,7 +317,8 @@ jobs:
       stage: ${{ (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":{6},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tool-profile":{3},"checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || 'readonly-inspect'), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
+      install-packages: ${{ needs.resolve-ad-hoc.outputs.mode == 'verify' }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{5},"trusted-prompts-only":true,"block-outside-reads":{6},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"permission-mode":{2},"tool-profile":{3},"checkout-ref":{4}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'acceptEdits' || 'dontAsk'), toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -333,7 +334,7 @@ jobs:
     if: >-
       ${{ !cancelled()
       && needs.resolve-ad-hoc.outputs.can-publish == 'true'
-      && needs.resolve-ad-hoc.outputs.mode != 'readonly'
+      && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr')
       && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -397,7 +398,6 @@ jobs:
         run: |
           echo "::error::Nothing was pushed: $REJECTED_REASON"
           exit 1
-
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -436,7 +436,7 @@ jobs:
         id: mint
         if: >-
           ${{ needs.resolve-ad-hoc.outputs.can-publish == 'true'
-          && needs.resolve-ad-hoc.outputs.mode != 'readonly'
+          && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr')
           && needs.push-ad-hoc-draft.outputs.pushed == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
@@ -479,7 +479,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           overwrite: false
-
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

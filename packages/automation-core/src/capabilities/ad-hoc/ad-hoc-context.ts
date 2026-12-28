@@ -18,7 +18,7 @@ export const AD_HOC_CAPABILITIES = Object.freeze([
 ] as const);
 export type AdHocCapability = (typeof AD_HOC_CAPABILITIES)[number];
 
-export const AD_HOC_MODES = Object.freeze(["readonly", "draft-pr", "pr"] as const);
+export const AD_HOC_MODES = Object.freeze(["readonly", "verify", "draft-pr", "pr"] as const);
 export type AdHocMode = (typeof AD_HOC_MODES)[number];
 
 export function isAdHocPrMode(mode: string): mode is "draft-pr" | "pr" {

@@ -130,6 +130,9 @@ outputs:
   ad-hoc-allowed-prefetch-hosts:
     description: JSON array of repository-configured HTTPS hostnames allowed for pre-sandbox ad-hoc prefetch.
     value: ${{ steps.run.outputs.ad-hoc-allowed-prefetch-hosts }}
+  ad-hoc-allow-verify-shell:
+    description: "`true` unless capabilities.ad-hoc-agent.allowVerifyShell is explicitly false."
+    value: ${{ steps.run.outputs.ad-hoc-allow-verify-shell }}
   simplify-trigger:
     description: Configured simplification cadence trigger.
     value: ${{ steps.run.outputs.simplify-trigger }}

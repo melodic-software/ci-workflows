@@ -741,3 +741,29 @@ test(
     assertNothingInstalled(await install(symlinkCheckout), /is not a registry version range/u);
   },
 );
+
+test(
+  "a pre-existing gitignored nested .git directory survives npm.sh while a package-introduced .git is still refused",
+  withBwrap,
+  async () => {
+    const preExisting = makeCheckout({
+      ".gitignore": "node_modules/\npublic-games/\n",
+      "package.json": manifest,
+      "package-lock.json": lock,
+    });
+    const publicGamesGit = path.join(preExisting.checkout, "public-games", ".git");
+    fs.mkdirSync(publicGamesGit, { recursive: true });
+    fs.writeFileSync(path.join(publicGamesGit, "HEAD"), "ref: refs/heads/main\n");
+
+    const run = await install(preExisting);
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.read("node_modules/sample/index.js"), /sample 1\.0\.0/u);
+    assert.equal(
+      fs.existsSync(path.join(publicGamesGit, "HEAD")),
+      true,
+      "pre-existing gitignored public-games/.git must be preserved",
+    );
+    assert.equal(run.problems, "");
+    assert.equal(run.changed, "");
+  },
+);

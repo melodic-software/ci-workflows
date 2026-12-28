@@ -36,6 +36,7 @@ test("resolve-config exports checks-pre-pr-command and active-author-cooldown-mi
     assert.equal(resolved.outputs["checks-pre-pr-command"], "bash scripts/pre-pr-check.sh");
     assert.equal(resolved.outputs["active-author-cooldown-minutes"], "0");
     assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], "[]");
+    assert.equal(resolved.outputs["ad-hoc-allow-verify-shell"], "true");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -54,6 +55,7 @@ test("resolve-config exports ad-hoc-allowed-prefetch-hosts from capabilities.ad-
           "ad-hoc-agent": {
             enabled: true,
             allowedPrefetchHosts: ["threejs.org", "pixijs.com"],
+            allowVerifyShell: false,
           },
         },
       }),
@@ -68,6 +70,7 @@ test("resolve-config exports ad-hoc-allowed-prefetch-hosts from capabilities.ad-
     });
     assert.equal(resolved.outputs["stage-enabled"], "true");
     assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], '["threejs.org","pixijs.com"]');
+    assert.equal(resolved.outputs["ad-hoc-allow-verify-shell"], "false");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

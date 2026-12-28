@@ -285,8 +285,8 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(missingBenchPerf.publishBlockedReason, /benchmark measurements/u);
 });
 
-test("ad-hoc supports 4-state mode (readonly, draft-pr, pr + hold) and PR contract body rendering", () => {
-  assert.deepEqual(AD_HOC_MODES, ["readonly", "draft-pr", "pr"]);
+test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and PR contract body rendering", () => {
+  assert.deepEqual(AD_HOC_MODES, ["readonly", "verify", "draft-pr", "pr"]);
 
   const prHoldPrepared = prepareAdHocContext({
     eventName: "workflow_dispatch",

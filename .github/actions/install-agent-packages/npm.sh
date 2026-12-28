@@ -119,12 +119,19 @@ install_one_dir() {
   ((left > 0)) || stop "${install[*]:0:2} failed: it took longer than $limit seconds. Run the job again"
   isolate "$left" "${in_checkout[@]}"
 
-  local before after changed nested_repositories reason status=0
+  local before after changed before_git after_git git_entry nested_repositories reason status=0
   before=$(git status --porcelain)
+  before_git=$(find . -path ./.git -prune -o -name .git -prune -print | LC_ALL=C sort)
   (cd "$abs_dir" && "${isolated[@]}" "${dir_install[@]}") 2>"$home/errors" || status=$?
   cat "$home/errors" >&2
 
-  nested_repositories=$(find . -path ./.git -prune -o -name .git -prune -print -exec rm -rf {} +)
+  after_git=$(find . -path ./.git -prune -o -name .git -prune -print | LC_ALL=C sort)
+  nested_repositories=$(comm -13 <(printf '%s\n' "$before_git" | sed '/^$/d') <(printf '%s\n' "$after_git" | sed '/^$/d'))
+  if [[ -n $nested_repositories ]]; then
+    while IFS= read -r git_entry; do
+      [[ -n $git_entry ]] && rm -rf -- "$git_entry"
+    done <<<"$nested_repositories"
+  fi
   if [[ -n $nested_repositories ]]; then
     reason="a package brings its own .git, and git would run commands from its configuration: $nested_repositories"
   elif ((status == 124)); then

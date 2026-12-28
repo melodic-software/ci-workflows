@@ -110,6 +110,7 @@ function resolveGeminiApprovalMode(
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));
   const isReadOnly =
     invocation.toolProfile === "readonly-inspect" ||
+    invocation.toolProfile === "readonly-verify" ||
     invocation.permissionMode === "read-only" ||
     !allowsWorkspaceWrite;
   return {
