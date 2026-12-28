@@ -134,7 +134,7 @@ jobs:
       patch-kind: ${{ steps.export-patch.outputs.patch-kind }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
-      harness-problems: ${{ steps.publish-output.outputs.harness-problems || '0' }}
+      harness-problems: ${{ steps.publish-output.outputs.harness-problems }}
       harness-problems-json: ${{ steps.publish-output.outputs.harness-problems-json }}
     steps:
       - name: Resolve workflow options

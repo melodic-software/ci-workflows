@@ -42,7 +42,7 @@ jobs:
       contents: read
     outputs:
       generation-digest: ${{ steps.partition.outputs.generation-digest }}
-      partition-count: ${{ steps.partition.outputs.partition-count || '0' }}
+      partition-count: ${{ steps.partition.outputs.partition-count }}
       partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
       partitions-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
     steps:

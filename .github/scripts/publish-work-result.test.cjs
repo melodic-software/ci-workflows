@@ -273,6 +273,8 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
 });
 
 for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]] of [
+  ["omits a missing count", { HARNESS_PROBLEMS: "" }, undefined, [], []],
+  ["preserves a measured zero", { HARNESS_PROBLEMS: "0" }, 0, [], []],
   [
     "adds only the unique artifact entry",
     { HARNESS_PROBLEMS: "2", HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2"]) },
@@ -335,8 +337,8 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
       },
     });
     assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, count);
-    assert.equal(outputs["harness-problems"], String(count));
-    assert.deepEqual(JSON.parse(outputs["harness-problems-json"]), problems);
+    assert.equal(outputs["harness-problems"], String(count ?? ""));
+    assert.equal(outputs["harness-problems-json"], problems.length ? JSON.stringify(problems) : "");
   });
 }
 

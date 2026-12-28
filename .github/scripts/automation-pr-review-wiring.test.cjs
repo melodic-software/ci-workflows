@@ -72,7 +72,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
   const outputs = {};
   const tmpDir = makeTemporaryDirectory("publish-verdict-summary-");
   const summaryFile = path.join(tmpDir, "summary.json");
-  await prOps.publishPrVerdict({
+  const runtime = {
     github: {},
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
@@ -96,11 +96,19 @@ test("review-pull-request.yml and commit-investigation action wire required payl
       INVARIANT_COUNT: "2",
       SUMMARY_PAYLOAD: summaryFile,
     },
-  });
+  };
+  await prOps.publishPrVerdict(runtime);
   assert.equal(outputs["pipeline-outcome"], "pass");
   const written = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
   assert.equal(written.status, "pass");
   assert.match(written.metrics.botThreadsResolved, /invariant-protected: 2/u);
+  for (const count of ["", "0"]) {
+    runtime.env.INVARIANT_COUNT = count;
+    await prOps.publishPrVerdict(runtime);
+    const summary = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
+    assert.equal(summary.status, "pass");
+    assert.equal(summary.metrics.botThreadsResolved, `0 (invariant-protected: ${count})`);
+  }
 });
 
 test("review-pull-request.yml always blocks reads outside the checkout on the code, security and spec legs", () => {

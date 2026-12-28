@@ -48,6 +48,7 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/scripts/automation-pr-review-holds.mjs",
   ".github/scripts/automation-pr-review-label-state.mjs",
   ".github/scripts/automation-pr-review-ops.mjs",
+  ".github/scripts/automation-pr-review-verdict.mjs",
   ".github/scripts/collect-owner-release.mjs",
   ".github/scripts/dependabot-policy/**",
   ".github/scripts/github-api-client/**",

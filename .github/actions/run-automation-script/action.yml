@@ -420,12 +420,6 @@ outputs:
   open-issues-fetched:
     description: Count of architecture issues fetched for deduplication.
     value: ${{ steps.js.outputs.open-issues-fetched }}
-  created-issues-count:
-    description: Count of newly created Tier 2 architecture proposal issues.
-    value: ${{ steps.js.outputs.created-issues-count }}
-  created-issues-json:
-    description: JSON array of newly created Tier 2 architecture proposal issues.
-    value: ${{ steps.js.outputs.created-issues-json }}
   published-comment-id:
     description: Comment ID created or updated for sticky mutation report, or empty.
     value: ${{ steps.js.outputs.published-comment-id }}
@@ -471,9 +465,6 @@ outputs:
   revert-plan-json:
     description: Serialized JSON revert plan for red-main auto-revert execution, or empty.
     value: ${{ steps.js.outputs.revert-plan-json }}
-  closed-count:
-    description: Count of cleared red-main demotion issues closed.
-    value: ${{ steps.js.outputs.closed-count }}
   push-status:
     description: Outcome of pushing a signed red-main revert branch (`pushed`, `reused`, or `conflict`).
     value: ${{ steps.js.outputs.push-status }}

@@ -646,6 +646,8 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
     { PATCH_NAME: "", PUSHED: "false", RESOLVED_THREAD_COUNT: "1" },
     "unblocked",
   ],
+  ["closed no threads", { PATCH_NAME: "", RESOLVED_THREAD_COUNT: "0" }, "no-changes", []],
+  ["skipped thread resolution", { PATCH_NAME: "", RESOLVED_THREAD_COUNT: "" }, "no-changes", []],
   [
     "had nothing to push or close and failed",
     { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
@@ -683,6 +685,9 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
     run.runtime.github.paginate = async () => [];
     run.runtime.context = { repo: { owner: "acme", repo: "demo" } };
     await stageUnblockPublish(run.runtime);
+    const summary = JSON.parse(fs.readFileSync(run.runtime.env.SUMMARY_PAYLOAD, "utf8"));
+    const count = pushOutputs.RESOLVED_THREAD_COUNT;
+    assert.equal(summary.metrics.resolvedThreads, count ? Number(count) : undefined);
     assert.equal(run.outputs["should-post"], "true");
     assert.equal(run.outputs["unblock-status"], status);
     if (status === "needs-session") {

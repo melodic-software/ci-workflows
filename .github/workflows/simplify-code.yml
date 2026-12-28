@@ -42,9 +42,6 @@ on:
       branch:
         description: Target branch updated when verified changes were committed, or empty.
         value: ${{ jobs.publish-simplification.outputs.branch }}
-      files-simplified-count:
-        description: Count of files simplified in this run.
-        value: ${{ jobs.publish-simplification.outputs.files-simplified-count || '0' }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-simplification.outputs.traceparent || jobs.select-simplify-targets.outputs.traceparent }}
@@ -302,7 +299,6 @@ jobs:
       status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
       pr-number: ${{ steps.publish.outputs.pr-number }}
       branch: ${{ needs.push-simplification.outputs.pushed == 'true' && needs.push-simplification.outputs.branch || '' }}
-      files-simplified-count: ${{ steps.evaluate.outputs.files-simplified-count || '0' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-simplify-targets.outputs.traceparent }}
     steps:
       - name: Check out target revision

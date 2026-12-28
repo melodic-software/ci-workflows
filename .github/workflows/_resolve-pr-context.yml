@@ -244,7 +244,7 @@ jobs:
       partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
       triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
-      triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count || '0' }}
+      triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count }}
       partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       partition-matrix: ${{ steps.partition.outputs.partition-matrix }}

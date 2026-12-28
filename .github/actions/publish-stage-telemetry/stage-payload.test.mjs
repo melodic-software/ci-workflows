@@ -661,6 +661,15 @@ test("buildTelemetryPayload applies the shared token rules to the resolved model
   }
 });
 
+test("stage telemetry distinguishes an absent harness count from zero", () => {
+  const payload = (count) =>
+    buildTelemetryPayload({
+      OPTIONS_JSON: JSON.stringify({ "harness-problems": count, "harness-problems-json": "[]" }),
+    });
+  assert.equal(Object.hasOwn(payload(""), "harnessProblemsCount"), false);
+  assert.equal(payload("0").harnessProblemsCount, 0);
+});
+
 test("buildTelemetryPayload propagates bounded, sanitized harnessProblems alongside harnessProblemsCount", () => {
   const dir = makeTemporaryDirectory("stage-payload-hp-");
   const runResultFile = path.join(dir, "run-result.v1.json");

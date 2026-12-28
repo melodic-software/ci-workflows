@@ -85,7 +85,7 @@ on:
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}
       harness-problems:
         description: Count of harness problems reported by the winning unit.
-        value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems || '0') || jobs.run-primary.outputs.harness-problems || '0' }}
+        value: ${{ (jobs.run-fallback.outputs.outcome && jobs.run-fallback.outputs.harness-problems) || (!jobs.run-fallback.outputs.outcome && jobs.run-primary.outputs.harness-problems) || '' }}
       harness-problems-json:
         description: JSON array of bounded, redacted harness problems from the winning unit.
         value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems-json || '[]') || jobs.run-primary.outputs.harness-problems-json || '[]' }}

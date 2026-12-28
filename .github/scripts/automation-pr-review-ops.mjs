@@ -2,14 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import {
-  BOT_ACTORS,
-  DEPENDABOT_USER_ID,
-  findLatestTrustedStickyComment,
-  listIssueComments,
-  upsertIssueComment,
-} from "#automation-core/code-hosting";
-import { renderStageStepSummary } from "#automation-core/presentation";
+import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/code-hosting";
 
 import {
   isTrustedAccount,
@@ -17,29 +10,23 @@ import {
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   clearStaleHoldLabels,
-  formatProvenanceSuffix,
   NO_REVIEW_HOLD,
   PIPELINE_OUTCOME,
   reportVerdictStop,
-  resolveReviewStageStatus,
-  TRUSTED_VERDICT_MARKERS,
   tryApplyReviewHold,
-  withReviewHoldRecord,
 } from "./automation-pr-review-holds.mjs";
+import {
+  publishReviewOutputs,
+  publishVerdictComment,
+  resolveBotThreads,
+  writeReviewSummary,
+} from "./automation-pr-review-verdict.mjs";
 
 const PR_REVIEW_THREADS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
 
 const OPEN_PRS_OVERLAP_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequests(states: OPEN, first: 30, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number title headRefName isDraft files(first: 100) { nodes { path } } } } } }";
-
-const RESOLVE_REVIEW_THREAD_MUTATION = `
-  mutation($threadId: ID!) {
-    resolveReviewThread(input: { threadId: $threadId }) {
-      thread { id isResolved }
-    }
-  }
-`;
 
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
@@ -410,14 +397,14 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
+  writeReviewThreads(threadsFile, threads, env.OVERLAP_OPEN_PRS_FILE, openPrs);
+}
+
+function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
   fs.writeFileSync(threadsFile, JSON.stringify({ threads }), "utf8");
 
-  if (env.OVERLAP_OPEN_PRS_FILE && openPrs) {
-    fs.writeFileSync(
-      env.OVERLAP_OPEN_PRS_FILE,
-      JSON.stringify({ openPullRequests: openPrs }),
-      "utf8",
-    );
+  if (overlapFile && openPrs) {
+    fs.writeFileSync(overlapFile, JSON.stringify({ openPullRequests: openPrs }), "utf8");
   }
 }
 
@@ -445,80 +432,10 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   }
   core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
-  let resolvedCount = 0;
-
-  if (env.CTX_RESULT === "success") {
-    const autoIds = JSON.parse(env.AUTO_RESOLVE_IDS || "[]");
-    for (const threadId of autoIds) {
-      if (typeof threadId !== "string" || threadId === "") continue;
-      try {
-        const res = await github.graphql(RESOLVE_REVIEW_THREAD_MUTATION, {
-          threadId,
-        });
-        if (res?.resolveReviewThread?.thread?.isResolved) resolvedCount += 1;
-      } catch (error) {
-        core.info(`Could not resolve thread ${threadId}: ${error.message}`);
-      }
-    }
-  }
-
-  const codeVerdict = String(reduced.codeVerdict || "fail");
-  const codeProvenance = String(reduced.codeProvenance || "");
-  const secVerdict = String(reduced.securityVerdict || "fail");
-  const secProvenance = String(reduced.securityProvenance || "");
-  const secSkipReason = String(reduced.securitySkipReason || "");
-  const specStatus = String(reduced.specStatus || "hold");
-  const specProvenance = String(reduced.specProvenance || "");
-  const verifyHold = Boolean(reduced.verifyHold);
-  const outcome = String(reduced.pipelineOutcome || "fail");
-  const reasons = Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [];
-  const holdReasons = Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [];
-
-  core.setOutput("code-review-verdict", codeVerdict);
-  core.setOutput("security-review-verdict", secVerdict);
-  core.setOutput("spec-verify-status", specStatus);
-  core.setOutput("verify-hold", String(verifyHold));
-  core.setOutput("auto-resolved-threads", String(resolvedCount));
-  core.setOutput("pipeline-outcome", outcome);
-
-  const stageStatus = resolveReviewStageStatus(outcome);
-  const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
-  const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(codeProvenance)})`;
-  const secMetric =
-    secVerdict === "skip" && secSkipReason
-      ? `skip (reason: ${secSkipReason})`
-      : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(secProvenance)})`;
-
-  const summaryInput = {
-    stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
-    status: stageStatus,
-    summary:
-      reasons.length > 0
-        ? reasons.join("; ")
-        : holdReasons.length > 0
-          ? holdReasons.join("; ")
-          : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
-    metrics: {
-      headSha: (env.HEAD_SHA || "").slice(0, 7),
-      diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
-      mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
-      dependabotTier:
-        env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
-          ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
-          : "n/a",
-      codeReview: codeMetric,
-      securityReview: secMetric,
-      specVerify: `${specStatus} (verifyHold=${verifyHold}${formatProvenanceSuffix(specProvenance)})`,
-      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
-      pipelineOutcome: outcome,
-    },
-  };
-  if (env.SUMMARY_PAYLOAD) {
-    fs.writeFileSync(env.SUMMARY_PAYLOAD, JSON.stringify(summaryInput), "utf8");
-  }
-  if (env.WRITE_STEP_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
-    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderStageStepSummary(summaryInput)}\n`, "utf8");
-  }
+  const resolvedCount = await resolveBotThreads(github, core, env);
+  const verdict = publishReviewOutputs(core, reduced, resolvedCount);
+  const { outcome, reasons, holdReasons } = verdict;
+  writeReviewSummary(env, verdict);
 
   const prNum = Number(env.PR_NUMBER || "0");
   const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
@@ -527,54 +444,9 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     hasPullRequest && reduced.mergeRiskHold
       ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
       : NO_REVIEW_HOLD;
-  let loadedComments = null;
-  if (hasPullRequest && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT)) {
-    try {
-      const comments =
-        env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
-          ? JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"))
-          : await listIssueComments({
-              github,
-              repo: context.repo,
-              issueNumber: prNum,
-            });
-      loadedComments = comments;
-      const existing = findLatestTrustedStickyComment({
-        comments,
-        markers: TRUSTED_VERDICT_MARKERS,
-      });
-      const headRef = String(env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "");
-      if (
-        existing ||
-        headRef.startsWith("version-bump/") ||
-        outcome !== PIPELINE_OUTCOME.PASS ||
-        summaryFindings.length > 0 ||
-        codeProvenance !== "" ||
-        secProvenance !== "" ||
-        specProvenance !== "" ||
-        secSkipReason !== "" ||
-        reduced.hasUnseenFileLines ||
-        (Array.isArray(reduced.advisoryReasons) && reduced.advisoryReasons.length > 0)
-      ) {
-        const body = withReviewHoldRecord({
-          body: fs.readFileSync(env.COMMENT_OUT, "utf8"),
-          previousBody: existing?.body,
-          hold,
-        });
-        await upsertIssueComment({
-          github,
-          repo: context.repo,
-          issueNumber: prNum,
-          body,
-          existingCommentId: existing?.id ?? null,
-          tolerateNotFound: true,
-          tolerateForbidden: true,
-        });
-      }
-    } catch (err) {
-      core.warning(`Could not post PR verdict comment on #${prNum}: ${err.message}`);
-    }
-  }
+  const loadedComments = hasPullRequest
+    ? await publishVerdictComment({ target, context, env, reduced, verdict, hold })
+    : null;
 
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
     reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });

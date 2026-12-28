@@ -46,7 +46,10 @@ test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CO
     assert.equal(res.outputs["admitted-issue"], "201");
     assert.equal(res.outputs["slot-id"], "slot-2");
     assert.equal(res.outputs["admitted-count"], "1");
-    assert.equal(res.outputs["blocked-count"], "1");
+    assert.equal(
+      JSON.parse(res.outputs["result-json"] ?? "").countsByState["blocked-dependency"],
+      1,
+    );
     assert.equal(res.outputs["reason-code"], "admitted-conwip-slot");
     assert.match(res.summaryMarkdown, /Admitted 1 work item/);
   } finally {
@@ -108,10 +111,9 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
         ],
       },
     });
-    assert.equal(res.outputs["runs-analyzed"], "3");
-    assert.equal(res.outputs["remediations-count"], "2");
     const doc = JSON.parse(readFileSync(outFile, "utf8")) as {
       schemaVersion: number;
+      window: { runsAnalyzed: number };
       remediations: readonly { remediationKind: string; id: string }[];
       semanticClassifierCalibration?: {
         effectiveFalsePositiveRate: number | null;
@@ -119,6 +121,8 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
       };
     };
     assert.equal(doc.schemaVersion, 1);
+    assert.equal(doc.window.runsAnalyzed, 3);
+    assert.equal(doc.remediations.length, 2);
     assert.equal(doc.remediations[0]?.remediationKind, "harness-fix");
     assert.equal(doc.remediations[1]?.id, "rem-classifier-fp-cost-risk");
     assert.equal(doc.semanticClassifierCalibration?.effectiveFalsePositiveRate, 0.5);
@@ -244,7 +248,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
       },
     });
     assert.equal(evalSimplify.outputs["simplify-should-publish"], "true");
-    assert.equal(evalSimplify.outputs["files-simplified-count"], "1");
+    assert.equal(JSON.parse(evalSimplify.outputs["result-json"] ?? "").filesSimplifiedCount, 1);
     assert.ok(readFileSync(prBodyFile, "utf8").split("\n").length <= 40);
     assert.match(readFileSync(stickyFile, "utf8"), /<!-- automation-simplify-code -->/);
 

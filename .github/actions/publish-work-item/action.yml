@@ -27,12 +27,6 @@ outputs:
   pr-number:
     description: Opened or updated pull request number, or empty.
     value: ${{ steps.publish.outputs.pr-number }}
-  harness-problems:
-    description: Count of harness problems reported by the work implementation run.
-    value: ${{ steps.publish.outputs.harness-problems }}
-  harness-problems-json:
-    description: Bounded JSON array of redacted harness problems reported by the work implementation run.
-    value: ${{ steps.publish.outputs.harness-problems-json }}
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
@@ -113,4 +107,4 @@ runs:
         task-result: ${{ contains(',,skipped,', format(',{0},', steps.publish.outputs.work-status)) && 'skipped' || (contains(',ready,already-fixed,', format(',{0},', steps.publish.outputs.work-status)) && 'success' || 'failure') }}
         entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'issue' }}
         entity-id: ${{ steps.publish.outputs.pr-number || inputs.selected-issue || github.run_id }}
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"implement-work-item","task-name":"work-implementation","stage":"work-implementation","capability":"work-implementation","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"harness-problems":{3},"harness-problems-json":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.traceparent), toJSON(format('automation-otel-work-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('work-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.publish.outputs.harness-problems || steps.opts.outputs.harness-problems || '0'), toJSON(steps.publish.outputs.harness-problems-json || steps.opts.outputs.harness-problems-json)) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"implement-work-item","task-name":"work-implementation","stage":"work-implementation","capability":"work-implementation","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"harness-problems":{3},"harness-problems-json":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.traceparent), toJSON(format('automation-otel-work-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('work-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.publish.outputs.harness-problems || steps.opts.outputs.harness-problems), toJSON(steps.publish.outputs.harness-problems-json || steps.opts.outputs.harness-problems-json)) }}

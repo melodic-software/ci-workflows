@@ -115,7 +115,7 @@ test("fetchAdmissionState skips outsider-authored ready issues, counts agent-rea
   });
   assert.equal(evalRes.outputs["admitted-ids"], '["607"]');
   assert.equal(evalRes.outputs["admitted-issue"], "607");
-  assert.equal(evalRes.outputs["blocked-count"], "1");
+  assert.equal(JSON.parse(evalRes.outputs["result-json"]).countsByState["blocked-dependency"], 1);
 });
 
 test("promoteAdmittedWorkItems promotes each admitted issue using configured statusField and is a no-op on []", async () => {

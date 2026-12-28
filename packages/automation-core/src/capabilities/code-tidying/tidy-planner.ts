@@ -77,6 +77,11 @@ function matchesScope(target: string, scope: string): boolean {
   return target.toLowerCase().includes(scope.trim().toLowerCase());
 }
 
+function lastTidyTime(watermark: TidyAreaWatermark | undefined): number {
+  const timestamp = Date.parse(watermark?.lastTidyTimestampIso ?? "");
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
 function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
   const maxStreak = Math.max(1, Math.trunc(input.maxFailureStreak ?? 3));
   const maxAreas = Math.max(1, Math.trunc(input.maxAreasPerRun ?? 2));
@@ -90,8 +95,7 @@ function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
       skippedCooldownAreas.push(area);
       continue;
     }
-    const parsedTs = wm?.lastTidyTimestampIso ? Date.parse(wm.lastTidyTimestampIso) : 0;
-    eligible.push({ area, lastTs: Number.isFinite(parsedTs) ? parsedTs : 0 });
+    eligible.push({ area, lastTs: lastTidyTime(wm) });
   }
   eligible.sort((left, right) => left.lastTs - right.lastTs || left.area.localeCompare(right.area));
   const selectedTargets = eligible.slice(0, maxAreas).map((e) => e.area);
@@ -205,21 +209,12 @@ function buildInvalidTidyOutput(headSha: string | undefined): EvaluateTidyResult
   };
 }
 
-export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidyResultOutput {
-  const parsed = parseRawTidyOutput(input.rawOutput);
-  if (parsed === null) return buildInvalidTidyOutput(input.headSha);
-  const proposed = parsed.status === "changes-proposed";
-  const missingPatch = proposed && !input.hasPatchArtifact;
-  const failedVerify = proposed && !parsed.verification_passed;
-  const rejectionReason = missingPatch
-    ? "Agent proposed changes but no patch artifact was exported"
-    : failedVerify
-      ? "Verification did not pass for proposed code tidying changes"
-      : "";
-  const shouldPublishPatch = proposed && rejectionReason === "";
-  const effectiveStatus: EvaluateTidyResultOutput["status"] =
-    rejectionReason === "" ? parsed.status : "failed";
-  const prBody = renderPrBriefing({
+function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): string {
+  const hints =
+    input.advisoryCloneCount === undefined
+      ? ""
+      : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
+  return renderPrBriefing({
     summaryLines: [parsed.summary],
     fixLines:
       parsed.files_tidied.length > 0
@@ -231,9 +226,26 @@ export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidy
         : "Verified inside isolated execution prior to patch export.",
     ],
     relatedNotes: [
-      `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}, ${input.advisoryCloneCount ?? 0} advisory clone hint(s))`,
+      `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
     ],
   });
+}
+
+function tidyRejectionReason(parsed: TidyAgentOutput, hasPatchArtifact: boolean): string {
+  if (parsed.status !== "changes-proposed") return "";
+  if (!hasPatchArtifact) return "Agent proposed changes but no patch artifact was exported";
+  return parsed.verification_passed
+    ? ""
+    : "Verification did not pass for proposed code tidying changes";
+}
+
+export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidyResultOutput {
+  const parsed = parseRawTidyOutput(input.rawOutput);
+  if (parsed === null) return buildInvalidTidyOutput(input.headSha);
+  const rejectionReason = tidyRejectionReason(parsed, input.hasPatchArtifact);
+  const shouldPublishPatch = parsed.status === "changes-proposed" && rejectionReason === "";
+  const effectiveStatus = rejectionReason === "" ? parsed.status : "failed";
+  const prBody = tidyBriefing(input, parsed);
   const stickyComment = renderStickyCard({
     capability: "tidy-code",
     heading: "Tidy Code",
@@ -248,7 +260,7 @@ export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidy
     meta: {
       status: effectiveStatus,
       files: parsed.files_tidied.length,
-      clonesHinted: input.advisoryCloneCount ?? 0,
+      clonesHinted: input.advisoryCloneCount ?? "",
     },
     ...(parsed.files_tidied.length > 0
       ? { bulletItems: parsed.files_tidied.slice(0, 12).map((f) => `\`${f}\``) }
@@ -263,7 +275,9 @@ export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidy
     metrics: Object.freeze({
       targetsReviewed: parsed.targets_reviewed,
       filesTidied: parsed.files_tidied.length,
-      advisoryClonesHinted: input.advisoryCloneCount ?? 0,
+      ...(input.advisoryCloneCount === undefined
+        ? {}
+        : { advisoryClonesHinted: input.advisoryCloneCount }),
       shouldPublishPatch,
     }),
   });

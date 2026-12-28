@@ -160,7 +160,7 @@ test("admit-work-items takes the id from workItemId, number or id, skips blank i
     ],
   });
   assert.equal(outputs["admitted-ids"], '["1","2","3"]');
-  assert.equal(outputs["blocked-count"], "1");
+  assert.equal(JSON.parse(outputs["result-json"] ?? "").countsByState["blocked-dependency"], 1);
 });
 
 test("normalize-pr-body adds a verification note under the heading exactly as written", async () => {

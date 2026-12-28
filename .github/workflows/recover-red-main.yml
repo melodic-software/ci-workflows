@@ -40,9 +40,6 @@ on:
       revert-pr-number:
         description: Opened or reused signed auto-revert PR number, or empty when none opened.
         value: ${{ jobs.open-revert-pr.outputs.revert-pr-number }}
-      closed-count:
-        description: Count of cleared demotion issues closed when `close-cleared` ran.
-        value: ${{ jobs.assess-red-main.outputs.closed-count || '0' }}
 
 permissions: {}
 
@@ -75,7 +72,6 @@ jobs:
       culprit-sha: ${{ steps.assess.outputs.culprit-sha }}
       culprit-pr-number: ${{ steps.assess.outputs.culprit-pr-number }}
       revert-plan-json: ${{ steps.assess.outputs.revert-plan-json }}
-      closed-count: ${{ steps.close-cleared.outputs.closed-count || '0' }}
       base-branch: ${{ steps.opts.outputs.branch }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}

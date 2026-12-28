@@ -168,7 +168,6 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
   await publishArchitectureProposals({
     github: mockGithub,
     context,
-    core,
     env: {
       PROPOSALS_JSON: JSON.stringify([
         {
@@ -180,7 +179,6 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       SUMMARY_MARKDOWN: "### Scan Summary",
     },
   });
-  assert.equal(outputs["created-issues-count"], "1");
   assert.equal(createdIssues.length, 1);
 
   await publishMutationReport({

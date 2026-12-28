@@ -154,9 +154,6 @@ outputs:
   simplify-should-publish:
     description: "`true` when `simplify-code` produced a verified patch ready for commit."
     value: ${{ steps.run.outputs.simplify-should-publish }}
-  files-simplified-count:
-    description: Count of files simplified reported by `simplify-code`.
-    value: ${{ steps.run.outputs.files-simplified-count }}
   tidy-should-run:
     description: "`true` when `tidy-code` selected at least one eligible target."
     value: ${{ steps.run.outputs.tidy-should-run }}
@@ -175,9 +172,6 @@ outputs:
   tidy-should-publish:
     description: "`true` when `tidy-code` produced a verified patch ready for commit."
     value: ${{ steps.run.outputs.tidy-should-publish }}
-  files-tidied-count:
-    description: Count of files tidied reported by `tidy-code`.
-    value: ${{ steps.run.outputs.files-tidied-count }}
   work-admission-enabled:
     description: "`true` when bounded work admission replenishment is enabled."
     value: ${{ steps.run.outputs.work-admission-enabled }}
@@ -202,18 +196,9 @@ outputs:
   work-admission-target-batch:
     description: Target replenishment batch count.
     value: ${{ steps.run.outputs.work-admission-target-batch }}
-  runs-analyzed:
-    description: Count of telemetry samples analyzed by `analyze-telemetry`.
-    value: ${{ steps.run.outputs.runs-analyzed }}
-  remediations-count:
-    description: Count of deterministic remediation candidates classified by `analyze-telemetry`.
-    value: ${{ steps.run.outputs.remediations-count }}
   deployment-frequency:
     description: Merged deployments per day across the lookback window.
     value: ${{ steps.run.outputs.deployment-frequency }}
-  rework-rate:
-    description: Fraction of analyzed runs involving unblock attempts or fixup commits.
-    value: ${{ steps.run.outputs.rework-rate }}
   telemetry-otel:
     description: "`true` when configuration enables OTel telemetry."
     value: ${{ steps.run.outputs.telemetry-otel }}
@@ -415,12 +400,6 @@ outputs:
   admitted-count:
     description: Number of work items admitted in the current admission run.
     value: ${{ steps.run.outputs.admitted-count }}
-  deferred-count:
-    description: Number of ready candidates deferred by CONWIP capacity limits.
-    value: ${{ steps.run.outputs.deferred-count }}
-  blocked-count:
-    description: Number of candidates blocked on unresolved dependencies.
-    value: ${{ steps.run.outputs.blocked-count }}
   admitted-ids:
     description: JSON array of admitted work item identifiers.
     value: ${{ steps.run.outputs.admitted-ids }}
@@ -496,9 +475,6 @@ outputs:
   existing-fix-evidence:
     description: Comma-separated evidence sources for existing fix detection.
     value: ${{ steps.run.outputs.existing-fix-evidence }}
-  proposals-count:
-    description: Number of root-cause proposal issue drafts generated.
-    value: ${{ steps.run.outputs.proposals-count }}
   proposals-json:
     description: JSON array of sanitized root-cause proposal issue drafts.
     value: ${{ steps.run.outputs.proposals-json }}
@@ -601,12 +577,6 @@ outputs:
   context-file:
     description: Absolute path to staged `.automation-context` context JSON file.
     value: ${{ steps.run.outputs.context-file }}
-  public-proposals-count:
-    description: Count of deduplicated non-security architecture proposals queued.
-    value: ${{ steps.run.outputs.public-proposals-count }}
-  dropped-security-count:
-    description: Count of security disclosures stripped from public architecture output.
-    value: ${{ steps.run.outputs.dropped-security-count }}
   sealed-envelope-file:
     description: Absolute path to X25519-sealed private disclosures envelope JSON file, or empty.
     value: ${{ steps.run.outputs.sealed-envelope-file }}
@@ -649,9 +619,6 @@ outputs:
   evaluated-count:
     description: Count of mutants evaluated in one partition.
     value: ${{ steps.run.outputs.evaluated-count }}
-  total-evaluated:
-    description: Total count of mutants evaluated across all partitions.
-    value: ${{ steps.run.outputs.total-evaluated }}
   killed-count:
     description: Count of killed mutants.
     value: ${{ steps.run.outputs.killed-count }}
@@ -661,9 +628,6 @@ outputs:
   diff-survivors-count:
     description: Count of diff-scoped surviving mutants classified.
     value: ${{ steps.run.outputs.diff-survivors-count }}
-  actionable-gaps-count:
-    description: Count of diff-scoped surviving mutants classified as `actionable-gap`.
-    value: ${{ steps.run.outputs.actionable-gaps-count }}
   has-actionable-gaps:
     description: "`true` when one or more surviving diff mutants represent actionable test gaps."
     value: ${{ steps.run.outputs.has-actionable-gaps }}

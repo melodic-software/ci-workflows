@@ -520,6 +520,16 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(mergeGroupFailure.outputs["unblock-status"], "needs-session");
 });
 
+test("unblock publication preserves an absent harness count and a measured zero", async () => {
+  for (const count of ["", "0"]) {
+    const { outputs } = await postWithDetails([], {
+      HARNESS_PROBLEMS: count,
+      HARNESS_PROBLEMS_JSON: "[]",
+    });
+    assert.equal(outputs["harness-problems"], count);
+  }
+});
+
 test("unblock publication includes unique agent and verifier problems, preserving the total above the sample cap", async () => {
   const verifier = "all verification checks skipped";
   for (const count of [1, 8]) {

@@ -606,10 +606,7 @@ export async function publishRedMainRevertPr({ github, context, core, env = proc
 }
 
 export async function closeClearedRedMainIssues({ github, context, core, env = process.env }) {
-  if (skipWhenCapabilityDisabled(core, env)) {
-    core.setOutput("closed-count", "0");
-    return;
-  }
+  if (skipWhenCapabilityDisabled(core, env)) return;
   const repoDir = env.REPO_DIR || process.cwd();
   const latestDecisive = await newestDecisiveGateRun({
     github,
@@ -617,10 +614,7 @@ export async function closeClearedRedMainIssues({ github, context, core, env = p
     ...recoveryScope(env),
   });
   core.setOutput("evidence", latestDecisive ? EVIDENCE.COMPLETE : EVIDENCE.UNKNOWN);
-  if (latestDecisive?.conclusion !== "success") {
-    core.setOutput("closed-count", "0");
-    return;
-  }
+  if (latestDecisive?.conclusion !== "success") return;
   const latestGreen = latestDecisive;
   const commits = listFirstParentCommits(repoDir, CLOSURE_DEPTH).map((c) => c.sha);
   const greenIndex = commits.indexOf(latestGreen.head_sha.toLowerCase());
@@ -651,5 +645,4 @@ export async function closeClearedRedMainIssues({ github, context, core, env = p
       state_reason: "completed",
     });
   }
-  core.setOutput("closed-count", String(cleared.clearedIssueNumbers.length));
 }

@@ -217,9 +217,9 @@ function writeSimplifyEvalPayload(env) {
 }
 
 function writeTidyEvalPayload(env) {
-  const parsedClones = Number(env.ADVISORY_CLONES_COUNT || "0");
+  const parsedClones = Number(env.ADVISORY_CLONES_COUNT?.trim() || Number.NaN);
   writeCleanupEvalPayload(env, {
-    advisoryCloneCount: Number.isFinite(parsedClones) ? parsedClones : 0,
+    advisoryCloneCount: Number.isFinite(parsedClones) ? parsedClones : undefined,
   });
 }
 

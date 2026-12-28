@@ -106,7 +106,7 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   assert.deepEqual(periodic.skippedCooldownAreas, ["packages/alpha"]);
   assert.deepEqual(periodic.selectedTargets, ["packages/gamma", "packages/beta"]);
 
-  const evaluated = evaluateTidyResult({
+  const input = {
     rawOutput: {
       status: "changes-proposed",
       targets_reviewed: 2,
@@ -119,11 +119,18 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
     hasPatchArtifact: true,
     headSha: "abcdef0123456789abcdef0123456789abcdef01",
     baseBranch: "main",
-    advisoryCloneCount: 1,
-  });
+  };
+  const evaluated = evaluateTidyResult({ ...input, advisoryCloneCount: 1 });
   assert.equal(evaluated.shouldPublishPatch, true);
   assert.ok(evaluated.prBody.split("\n").length <= 40);
   assert.match(evaluated.stickyComment, /<!-- automation-tidy-code -->/);
+  const missing = evaluateTidyResult(input);
+  assert.equal(missing.shouldPublishPatch, true);
+  assert.equal(Object.hasOwn(missing.report.metrics ?? {}, "advisoryClonesHinted"), false);
+  assert.doesNotMatch(missing.prBody, /advisory clone hint/u);
+  const clean = evaluateTidyResult({ ...input, advisoryCloneCount: 0 });
+  assert.equal(clean.report.metrics?.advisoryClonesHinted, 0);
+  assert.match(clean.prBody, /0 advisory clone hint/u);
 
   const manifest = JSON.parse(
     fs.readFileSync(path.join(import.meta.dirname, "tidy.manifest.json"), "utf8"),

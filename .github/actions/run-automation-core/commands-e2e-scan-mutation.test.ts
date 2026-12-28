@@ -174,8 +174,9 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
       },
     });
 
-    assert.equal(filteredRes.outputs["public-proposals-count"], "1");
-    assert.equal(filteredRes.outputs["dropped-security-count"], "2");
+    const report = JSON.parse(filteredRes.outputs["result-json"] ?? "");
+    assert.equal(report.publicProposalsCount, 1);
+    assert.equal(report.droppedSecurityCount, 2);
     assert.equal(filteredRes.outputs["sealed-envelope-written"], "true");
     assert.equal(existsSync(sealedOutputFile), true);
 
@@ -372,7 +373,10 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
       },
     });
     assert.equal(mergeRes.outputs["chain-valid"], "true");
-    assert.equal(mergeRes.outputs["actionable-gaps-count"], "1");
+    assert.equal(
+      JSON.parse(mergeRes.outputs["result-json"] ?? "").classification.actionableGapCount,
+      1,
+    );
     assert.match(mergeRes.outputs["comment-body"] ?? "", /<!-- automation-run-mutation-tests -->/);
     assert.match(
       mergeRes.outputs["comment-body"] ?? "",
@@ -534,7 +538,10 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
       },
     });
     assert.equal(mergeRes.outputs["chain-valid"], "true");
-    assert.equal(mergeRes.outputs["total-evaluated"], "1");
+    assert.equal(
+      JSON.parse(mergeRes.outputs["result-json"] ?? "").classification.totalEvaluated,
+      1,
+    );
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }

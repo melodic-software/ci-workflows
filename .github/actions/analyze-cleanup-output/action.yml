@@ -34,15 +34,9 @@ outputs:
   simplify-should-publish:
     description: "`true` when `simplify-code` produced a verified patch ready for commit."
     value: ${{ steps.evaluate.outputs.simplify-should-publish }}
-  files-simplified-count:
-    description: Count of files simplified reported by `simplify-code`.
-    value: ${{ steps.evaluate.outputs.files-simplified-count }}
   tidy-should-publish:
     description: "`true` when `tidy-code` produced a verified patch ready for commit."
     value: ${{ steps.evaluate.outputs.tidy-should-publish }}
-  files-tidied-count:
-    description: Count of files tidied reported by `tidy-code`.
-    value: ${{ steps.evaluate.outputs.files-tidied-count }}
 
 runs:
   using: composite

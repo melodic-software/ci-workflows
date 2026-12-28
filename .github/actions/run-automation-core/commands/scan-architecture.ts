@@ -297,9 +297,7 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
   const telemetryProblems = sanitizeTelemetryHarnessProblems(filteredProblems.publicGaps) ?? [];
   return {
     outputs: {
-      "public-proposals-count": String(proposalPlan.accepted.length),
       "proposals-json": JSON.stringify(proposalPlan.accepted),
-      "dropped-security-count": String(allDroppedDisclosures.length),
       "sealed-envelope-file": sealed.file,
       "sealed-envelope-written": String(sealed.written),
       "comment-body": cardMarkdown,

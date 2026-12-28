@@ -28,15 +28,6 @@ on:
         type: string
         default: 'false'
     outputs:
-      runs-analyzed:
-        description: Count of telemetry samples analyzed within the lookback window.
-        value: ${{ jobs.analyze-telemetry.outputs.runs-analyzed || '0' }}
-      remediations-count:
-        description: Count of deterministic remediation candidates emitted.
-        value: ${{ jobs.analyze-telemetry.outputs.remediations-count || '0' }}
-      rework-rate:
-        description: Deterministic rework rate (`0` to `1`).
-        value: ${{ jobs.analyze-telemetry.outputs.rework-rate || '0' }}
       summary-artifact:
         description: Name of the uploaded `telemetry-summary.v1.json` artifact with 30-day retention.
         value: ${{ jobs.analyze-telemetry.outputs.summary-artifact }}
@@ -67,9 +58,6 @@ jobs:
       id-token: write
       issues: write
     outputs:
-      runs-analyzed: ${{ steps.analyze.outputs.runs-analyzed }}
-      remediations-count: ${{ steps.analyze.outputs.remediations-count }}
-      rework-rate: ${{ steps.analyze.outputs.rework-rate }}
       summary-artifact: ${{ steps.collect.outputs.artifact-name }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
