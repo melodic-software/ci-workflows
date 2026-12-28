@@ -10,6 +10,8 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS = path.join(__dirname, "../workflows");
 const AGENT = "_execute-agent.yml";
+const VERIFY_TRIGGER = "verify-trigger.yml";
+const REVIEW_TRIGGER = "pr-review-resolve-trigger.yml";
 const LANE_TOKEN = /(?:^|\/)\.github\/actions\/request-lane-token(?:@.*)?$/u;
 const CALLED_WORKFLOW = /(?:^|\/)\.github\/workflows\/([^/@]+)(?:@.*)?$/u;
 const SWITCHES = ["AUTOMATION_LANES_ENABLED", "AUTOMATION_LANES_REPO_ENABLED"];
@@ -174,8 +176,9 @@ const problemsOf = (sources, stoppedByTheBroker = STOPPED_BY_THE_BROKER) => {
   const workflows = parseAll(sources);
   const isLane = ([file, workflow]) =>
     !isInternal(file) && isReusable(workflow) && actsForALane(file, workflows);
+  const mustStop = (entry) => entry[0] === REVIEW_TRIGGER || isLane(entry);
   return Object.entries(workflows)
-    .filter(isLane)
+    .filter(mustStop)
     .flatMap(([file, { jobs }]) => {
       const isStoppedByTheBroker = (id) => stoppedByTheBroker.includes(`${file}, job ${id}`);
       const at = (id) => `.github/workflows/${file}, job ${id}`;
@@ -213,7 +216,7 @@ const withChange = (file, from, to) => {
 const REPO_SWITCH = "vars.AUTOMATION_LANES_REPO_ENABLED == 'true'";
 const BOTH_SWITCHES = `vars.AUTOMATION_LANES_ENABLED == 'true' && ${REPO_SWITCH}`;
 
-test("both lane switches stop every agent, lane token and later job of a lane workflow", () => {
+test("both lane switches stop the review trigger and every agent, lane token and later job of a lane workflow", () => {
   assert.deepEqual(problemsOf(SOURCES), []);
 });
 
@@ -228,6 +231,11 @@ test("only the review verdict goes on to the broker, which refuses its token whe
 });
 
 for (const [name, sources, expected] of [
+  [
+    "a review trigger job that ignores a switch",
+    withChange(REVIEW_TRIGGER, REPO_SWITCH, "true"),
+    /pr-review-resolve-trigger\.yml, job resolve-review-trigger: vars\.AUTOMATION_LANES_REPO_ENABLED .*Fix: /u,
+  ],
   [
     "a switch that the first job no longer tests",
     withChange("recover-red-main.yml", REPO_SWITCH, "true"),
@@ -276,6 +284,30 @@ for (const [name, sources, expected] of [
     assert.match(problem, expected);
   });
 }
+
+test("verify-trigger.yml starts no runner while a switch is off, once its caller leaves that to it", () => {
+  const { jobs, on } = parseOnce(SOURCES[VERIFY_TRIGGER]);
+  const starts = (runWhenDisabled, vars) =>
+    Object.keys(jobs).filter((id) =>
+      evaluate(conditionOf(jobs[id]), {
+        inputs: { "run-when-disabled": runWhenDisabled },
+        vars,
+      }),
+    );
+  const { default: whenLeftOut } = on.workflow_call.inputs["run-when-disabled"];
+  assert.deepEqual(starts(false, BOTH_ON), ["verify-trigger"]);
+  for (const name of SWITCHES) {
+    for (const off of VALUES_THAT_MEAN_OFF) {
+      const vars = { ...BOTH_ON, [name]: off };
+      assert.deepEqual(starts(false, vars), [], `${name}: "${off}"`);
+      assert.deepEqual(
+        starts(whenLeftOut, vars),
+        ["verify-trigger"],
+        "a caller that does not pass run-when-disabled still gets the reason automation-lanes-disabled",
+      );
+    }
+  }
+});
 
 test("switches that a step receives but does not check do not count as tested", () => {
   const unused = SWITCHES.map((name) => `${name}: "\${{ vars.${name} }}"`).join(", ");

@@ -23,6 +23,11 @@ on:
         type: string
         required: false
         default: "{}"
+      run-when-disabled:
+        description: When true, run while a lane switch is off too, with `reason` set to `automation-lanes-disabled`. When false, skip the job then and leave every output empty.
+        type: boolean
+        required: false
+        default: true
     outputs:
       proceed:
         description: "`true` when trigger passes trusted-actor and kill-switch checks."
@@ -45,6 +50,10 @@ permissions: {}
 jobs:
   verify-trigger:
     name: Verify Trigger
+    if: >-
+      ${{ inputs.run-when-disabled
+      || (vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
