@@ -1,3 +1,4 @@
+import { DEFAULT_VERIFY_TRIGGER_CHECK_NAMES, parseStringOrList } from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
@@ -99,18 +100,28 @@ function parseWaitOptions(parsed, env) {
 }
 
 function parseReviewWorkflowOptions(parsed) {
+  const verifyWorkflows = parseStringOrList(
+    parsed["referenced-verify-workflow"],
+    [],
+    "referenced-verify-workflow",
+  );
+  const triggerChecks = parseStringOrList(
+    parsed["verify-trigger-check-name"],
+    DEFAULT_VERIFY_TRIGGER_CHECK_NAMES,
+    "verify-trigger-check-name",
+  );
   return {
     reviewWorkflow: String(
       parsed["review-workflow"] ?? ".github/workflows/on-pull-request-review.yml",
     ),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
-    referencedVerifyWorkflow: String(parsed["referenced-verify-workflow"] ?? ""),
+    referencedVerifyWorkflow: verifyWorkflows[0] ?? "",
+    referencedVerifyWorkflows: verifyWorkflows,
     verdictCheckName: String(
       parsed["verdict-check-name"] ?? "Review Pull Request / Publish Pipeline Verdict",
     ),
-    verifyTriggerCheckName: String(
-      parsed["verify-trigger-check-name"] ?? "Verify Trigger / Verify Trigger",
-    ),
+    verifyTriggerCheckName: triggerChecks[0] ?? DEFAULT_VERIFY_TRIGGER_CHECK_NAMES[0],
+    verifyTriggerCheckNames: triggerChecks,
     verdictBotLogin: String(parsed["verdict-bot-login"] ?? ""),
     verdictBotId: parseNonNegativeInt(parsed["verdict-bot-id"], 0),
     trustedActorsFile: String(parsed["trusted-actors-file"] ?? ""),

@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import gate from "../automerge-dependabot/gate.cjs";
+import {
+  DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
+  matchesReferencedWorkflow,
+  matchesVerifyWorkflow,
+  readVerifyTriggerCheck,
+} from "./dispatch-trigger.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
@@ -43,12 +49,6 @@ function flattenFieldPages(pages, field) {
   return pages.flatMap((page) =>
     isPlainObject(page) && Array.isArray(page[field]) ? page[field] : [],
   );
-}
-
-function matchesReferencedWorkflow(run, requiredRef) {
-  if (!requiredRef) return true;
-  const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
-  return refs.some((w) => w.path === requiredRef);
 }
 
 const listOwnJobs = (gh, repo, run) =>
@@ -375,7 +375,7 @@ function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck 
       throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
     }
   }
-  const trigger = readCheck(options.verifyTriggerCheckName);
+  const trigger = readVerifyTriggerCheck(readCheck, options);
   assertPassingCheckRun(trigger, runUrl, "Verify Trigger check");
 }
 
@@ -454,7 +454,7 @@ function tryWorkflowDispatchVerdict(params) {
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
           ? r.actor?.id === DEPENDABOT_ID && r.display_title === DEPENDABOT_REVIEW_TITLE + headSha
-          : matchesReferencedWorkflow(r, options.referencedVerifyWorkflow)),
+          : matchesVerifyWorkflow(r, options)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 
@@ -844,8 +844,7 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
 
 const REVIEW_WORKFLOWS = {
   "referenced-review-workflow": SHARED_REVIEW,
-  "referenced-verify-workflow":
-    "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
+  "referenced-verify-workflow": DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
 };
 
 const markFailure =
