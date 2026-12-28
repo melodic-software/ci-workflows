@@ -109,12 +109,12 @@ test("a Dependabot policy hold offers release after both reviews pass", () => {
   assert.doesNotMatch(body, / review=/u);
 });
 
-test("the publisher directs Dependabot escalations to a fix without offering replay", () => {
+test("the publisher directs Dependabot escalations to a push without offering replay", () => {
   const { body, outcome, stored } = publish({ dependabotTier: "review" });
   assert.equal(outcome, "hold");
   assert.ok(!stored.held);
   assert.doesNotMatch(body, / (?:released|review)=|release-hold/u);
-  assert.match(body, /fix.*push/iu);
+  assert.match(body, /push any needed changes/iu);
 });
 
 for (const verdict of ["hold", failure]) {
