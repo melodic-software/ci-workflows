@@ -1,20 +1,10 @@
-import path from "node:path";
-
 import type {
   AgentExecutionResult,
   AgentOutcome,
   AgentUsage,
   HarnessProblemEntry,
 } from "#shared/kernel/index.ts";
-import {
-  buildRunResult,
-  deduplicateHarnessProblems,
-  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-  type HarnessProblemInput,
-  isHarnessProblemInput,
-  readHarnessProblemsJsonlFile,
-  sanitizeHarnessProblemV1,
-} from "#shared/telemetry/index.ts";
+import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
 import {
@@ -22,9 +12,10 @@ import {
   classifyExecutionFailure,
 } from "../failure-classifier.ts";
 import { linesToMessages } from "../handoff-contract.ts";
-import { scrubCredentials, scrubValueCredentials, writeOutputArtifact } from "../security.ts";
+import { scrubValueCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";
+import { collectScrubbedProblems } from "./harness-problem-collection.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 const REVIEW_STAGES: ReadonlySet<string> = new Set([
@@ -117,101 +108,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   return { status: "pass" };
 }
 
-const ZERO_TURN_STDERR_MAX_CHARS = 220;
-
-export { HARNESS_PROBLEMS_SINK_RELATIVE_PATH };
-
-export function readMidRunHarnessProblems(
-  workingDir: string,
-  scrubText?: (text: string) => string,
-): readonly HarnessProblemEntry[] {
-  return readHarnessProblemsJsonlFile(
-    workingDir,
-    HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
-    undefined,
-    scrubText,
-  );
-}
-
-function sanitizeStructuredProblemEntry(
-  entry: unknown,
-  secretsToScrub: readonly string[],
-): HarnessProblemEntry | null {
-  if (typeof entry === "string") {
-    const scrubbed = scrubCredentials(entry, secretsToScrub).trim();
-    return scrubbed === "" ? null : scrubbed;
-  }
-  if (!isHarnessProblemInput(entry)) return null;
-  return sanitizeHarnessProblemV1({ ...entry, ...scrubProblemFields(entry, secretsToScrub) });
-}
-
-function readStructuredHarnessProblems(
-  output: unknown,
-  secretsToScrub: readonly string[],
-): readonly HarnessProblemEntry[] {
-  const raw = asRecord(output)?.harness_problems;
-  if (!Array.isArray(raw)) return [];
-  const entries: HarnessProblemEntry[] = [];
-  for (const entry of raw) {
-    const cleaned = sanitizeStructuredProblemEntry(entry, secretsToScrub);
-    if (cleaned !== null) entries.push(cleaned);
-  }
-  return entries;
-}
-
-interface TrustedProblemMeta {
-  readonly runId?: string | undefined;
-  readonly stage?: string | undefined;
-}
-
-function scrubProblemFields(
-  entry: HarnessProblemInput,
-  secretsToScrub: readonly string[],
-  trustedMeta?: TrustedProblemMeta,
-) {
-  const scrubField = (value: unknown) =>
-    typeof value === "string" ? scrubCredentials(value, secretsToScrub) : undefined;
-  return {
-    summary: scrubCredentials(entry.summary, secretsToScrub),
-    tool: scrubField(entry.tool),
-    runId: scrubField(trustedMeta?.runId ?? entry.runId),
-    stage: scrubField(trustedMeta?.stage ?? entry.stage),
-    recordedAt: scrubField(entry.recordedAt),
-  };
-}
-
-function scrubProblemEntry(
-  entry: HarnessProblemEntry,
-  secretsToScrub: readonly string[],
-  trustedMeta?: TrustedProblemMeta,
-): HarnessProblemEntry {
-  return typeof entry === "string"
-    ? scrubCredentials(entry, secretsToScrub)
-    : Object.freeze({ ...entry, ...scrubProblemFields(entry, secretsToScrub, trustedMeta) });
-}
-
-function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
-  const resp = ctx.transportResponse;
-  if (
-    resp === undefined ||
-    resp.exitCode === 0 ||
-    resp.timedOut ||
-    (ctx.parsedStream?.turnsUsed ?? 0) > 0
-  ) {
-    return [];
-  }
-  const lines = resp.stderr
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-  const line = lines.find((entry) => /error\b/iu.test(entry)) ?? lines[0];
-  return [
-    line === undefined
-      ? `harness exited with status ${resp.exitCode} before its first turn and wrote nothing to stderr`
-      : `harness exited with status ${resp.exitCode} before its first turn: ${line.slice(0, ZERO_TURN_STDERR_MAX_CHARS)}`,
-  ];
-}
-
 export function updateRunResult(
   ctx: ExecutionContext,
   { artifacts, ...fields }: Partial<AgentExecutionResult>,
@@ -223,38 +119,6 @@ export function updateRunResult(
     artifacts: Object.freeze({ ...ctx.runResult.artifacts, ...artifacts }),
   });
   writeOutputArtifact(ctx.outputDir, "run-result.v1.json", JSON.stringify(ctx.runResult, null, 2));
-}
-
-function collectScrubbedProblems(
-  ctx: ExecutionContext,
-  passDropped: boolean,
-  scrubbedOutput: unknown,
-): readonly HarnessProblemEntry[] {
-  const structuredProblemSource =
-    scrubbedOutput === undefined ? ctx.parsedStream?.structuredOutput : scrubbedOutput;
-  const scrub = (text: string): string => scrubCredentials(text, ctx.secretsToScrub);
-  const mcpSink = ctx.prepared.harnessProblemsSinkPath;
-  const mcpProblems = mcpSink
-    ? readHarnessProblemsJsonlFile(path.dirname(mcpSink), path.basename(mcpSink), undefined, scrub)
-    : [];
-  const trustedMeta = { runId: ctx.runId, stage: ctx.stage };
-  const deterministic: HarnessProblemEntry[] = [
-    ...(ctx.transportResponse?.outputCut
-      ? ["the harness output passed the size cap and was cut"]
-      : []),
-    ...(passDropped ? ["the leg did not succeed, so its passing review is not used"] : []),
-    ...ctx.workspaceViolations,
-    ...ctx.extraProblems,
-    ...zeroTurnExitProblems(ctx),
-    ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),
-    ...(ctx.parsedStream?.harnessProblems ?? []),
-  ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub));
-  const agentReported: HarnessProblemEntry[] = [
-    ...mcpProblems,
-    ...readMidRunHarnessProblems(ctx.invocation.workingDir, scrub),
-    ...readStructuredHarnessProblems(structuredProblemSource, ctx.secretsToScrub),
-  ].map((entry) => scrubProblemEntry(entry, ctx.secretsToScrub, trustedMeta));
-  return deduplicateHarnessProblems([...deterministic, ...agentReported]);
 }
 
 function optionalField<K extends string, V>(key: K, value: V | undefined): Record<K, V> | object {

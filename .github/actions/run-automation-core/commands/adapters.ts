@@ -41,6 +41,7 @@ import {
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { publishableHarnessProblems } from "./harness-problems.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -257,6 +258,7 @@ function executionFileFields({
 
 function writeRunWarnings(
   { outcome, runResult }: PipelineExecutionReport,
+  harnessProblems: readonly string[],
   handoff: boolean,
   handoffReason: string,
 ): void {
@@ -264,7 +266,7 @@ function writeRunWarnings(
     isSuccess: runResult.status === "pass",
     handoff,
     turnsUsed: outcome.turnsUsed,
-    harnessProblems: (outcome.harnessProblems ?? []).map(formatHarnessProblemText),
+    harnessProblems,
   });
   for (const line of errorLines) {
     process.stderr.write(line);
@@ -295,7 +297,6 @@ function adapterResultJson(
     otelFile: outcome.otelFile ?? "",
     logFile: outcome.logFile ?? "",
     structuredOutputPath: outcome.structuredOutputPath ?? "",
-    harnessProblems: outcome.harnessProblems ?? [],
   };
 }
 
@@ -352,19 +353,21 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     apiErrorStatus: report.apiErrorStatus,
     limitRejected: report.limitRejected,
   });
-  writeRunWarnings(report, handoff, handoffReason);
+  const harnessProblems = publishableHarnessProblems(stage, runResult.harnessProblems ?? []);
+  writeRunWarnings(report, harnessProblems.map(formatHarnessProblemText), handoff, handoffReason);
 
   const executionFile = executionFileFields(report);
-  const telemetryProblems = sanitizeTelemetryHarnessProblems(
-    runResult.harnessProblems ?? outcome.harnessProblems,
-  );
+  const telemetryProblems = sanitizeTelemetryHarnessProblems(harnessProblems);
   return formatAdapterResult({
     ...executionFile,
-    resultJson: adapterResultJson(
-      report,
-      { providerId: provider.id, harness: driver.id },
-      executionFile.executionFile,
-    ),
+    resultJson: {
+      ...adapterResultJson(
+        report,
+        { providerId: provider.id, harness: driver.id },
+        executionFile.executionFile,
+      ),
+      harnessProblems,
+    },
     outcome: runResult.status === "pass" ? "success" : "failure",
     failureClass: runResult.failureClass,
     handoff,
@@ -379,9 +382,8 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     logFile: outcome.logFile,
     structuredOutputFile: outcome.structuredOutputPath,
     runResultFile: outcome.runResultPath,
-    harnessProblems: (runResult.harnessProblems ?? outcome.harnessProblems)?.length ?? 0,
-    harnessProblemsJson:
-      telemetryProblems && telemetryProblems.length > 0 ? JSON.stringify(telemetryProblems) : "",
+    harnessProblems: harnessProblems.length,
+    harnessProblemsJson: telemetryProblems ? JSON.stringify(telemetryProblems) : "",
   });
 }
 

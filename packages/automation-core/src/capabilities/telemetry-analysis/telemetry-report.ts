@@ -79,7 +79,7 @@ function buildHarnessProblemsTableMarkdown(summary: TelemetrySummaryV1): string 
       (entry) =>
         `| ${escapeMarkdownTableCell(entry.stageId)} | ${entry.count} | ${escapeMarkdownTableCell(entry.summary)} |`,
     );
-  return [header, "", "| Stage | Count | Problem |", "| --- | ---: | --- |", ...rows].join("\n");
+  return [header, "", "| Stage | Runs | Problem |", "| --- | ---: | --- |", ...rows].join("\n");
 }
 
 function buildRemediationsLines(summary: TelemetrySummaryV1): readonly string[] {

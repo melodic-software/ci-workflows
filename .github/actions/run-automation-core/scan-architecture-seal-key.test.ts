@@ -131,7 +131,70 @@ test("scan reporting checks the full prefixed summary and never rereads a creden
       payload: { harness_problems: [] },
     }),
   );
-  assert.equal(result.outputs["harness-problems"], "1");
+  assert.equal(result.outputs["harness-problems"], "0");
   assert.equal(result.outputs["harness-problems-json"], "[]");
   assert.doesNotMatch(JSON.stringify(result), /opaque-sink-value|internal details/u);
 });
+
+for (const [name, summary] of [
+  ["a CWE id", `${"internal details ".repeat(20)}CWE-89`],
+  ["a term split by a hidden comment", `${"internal details ".repeat(20)}CWE<!-- x -->-89`],
+  ["a term split by invisible characters", `${"internal details ".repeat(20)}sql\u200b\ninjection`],
+] as const) {
+  test(`an MCP-reported scan problem with ${name} after character 300 reaches no output`, async () => {
+    const workspaceDir = makeTemporaryDirectory("scan-mcp-");
+    const promptPath = path.join(workspaceDir, "prompt.md");
+    writeFileSync(promptPath, "Scan.\n");
+    const outputDir = path.join(workspaceDir, "out");
+    const env = {
+      ANTHROPIC_API_KEY: undefined,
+      CLAUDE_CODE_OAUTH_TOKEN: ["sk-ant-oat01", "test-scan-mcp-123456"].join("-"),
+    };
+    const adapter = await withEnv(env, () =>
+      executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir,
+        stage: "architecture-scanning",
+        runProcess: async (_command, args) => {
+          const { mcpServers } = JSON.parse(
+            readFileSync(args[args.indexOf("--mcp-config") + 1] ?? "", "utf8"),
+          );
+          const sink = mcpServers["harness-problems"].env.HARNESS_PROBLEMS_SINK_FILE;
+          const entries = [
+            { category: "tool-error", tool: "Read", summary },
+            { category: "tool-error", tool: "Grep", summary: "missing tool" },
+          ];
+          writeFileSync(sink, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+          const structured_output = { proposals: [], gaps: [], harness_problems: [summary] };
+          const event = { type: "result", subtype: "success", num_turns: 2, structured_output };
+          return { exitCode: 0, stdout: JSON.stringify(event), stderr: "", timedOut: false };
+        },
+        payload: { providerId: "claude", promptPath, outputDir, workingDir: workspaceDir },
+      }),
+    );
+    const runResultFile = path.join(outputDir, "run-result.v1.json");
+    const report = await withEnv({ AUTOMATION_RUN_RESULT_FILE: runResultFile }, () =>
+      executeCommandAsync({
+        command: "report-harness-problems",
+        workspaceDir,
+        stage: "architecture-scanning",
+        payloadFile: path.join(outputDir, "structured-output.json"),
+      }),
+    );
+    for (const text of [
+      readFileSync(runResultFile, "utf8"),
+      readFileSync(path.join(outputDir, "otel.jsonl"), "utf8"),
+      JSON.stringify(adapter),
+      JSON.stringify(report),
+    ]) {
+      assert.doesNotMatch(text, /internal details/u);
+    }
+    for (const { outputs } of [adapter, report]) {
+      assert.equal(outputs["harness-problems"], "1");
+      assert.deepEqual(JSON.parse(outputs["harness-problems-json"] ?? ""), [
+        "[tool-error/Grep] missing tool",
+      ]);
+    }
+    assert.match(report.summaryMarkdown ?? "", /missing tool/u);
+  });
+}

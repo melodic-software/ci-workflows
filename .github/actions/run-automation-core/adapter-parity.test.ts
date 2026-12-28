@@ -867,3 +867,28 @@ test("invoke environment distinguishes default tools from explicit single-shot a
     );
   }
 });
+
+test("invoke-agent-adapter bounds the harness problems in its result JSON", async () => {
+  const problems = Array.from({ length: 15 }, (_, index) => `problem ${index} ${"x".repeat(400)}`);
+  const { outputs } = await invokeCase({
+    env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
+    payload: { credentialKind: "subscription" },
+    exitCode: 0,
+    events: [
+      {
+        type: "result",
+        subtype: "success",
+        num_turns: 1,
+        structured_output: { harness_problems: problems },
+      },
+    ],
+  });
+  const { harnessProblems } = JSON.parse(outputs["result-json"] ?? "") as {
+    readonly harnessProblems: readonly string[];
+  };
+  assert.deepEqual(
+    harnessProblems,
+    problems.slice(0, 10).map((problem) => problem.slice(0, 300)),
+  );
+  assert.equal(outputs["harness-problems"], "10");
+});

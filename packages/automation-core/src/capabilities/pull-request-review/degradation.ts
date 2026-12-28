@@ -3,6 +3,7 @@ import {
   type CodexFallbackStageDecision,
   codexReviewFoundNothing,
   evaluateCodexFallbackForStage,
+  isFailedLeg,
   legFailureToken,
 } from "./codex-fallback.ts";
 import { describeCodexRejection } from "./codex-rejection.ts";
@@ -53,7 +54,7 @@ export function isQuotaOnlyLegFailure(
     (leg) =>
       leg &&
       leg.result !== "skipped" &&
-      (leg.result === "failure" || Boolean(leg.handoff) || legFailureToken(leg) !== ""),
+      (isFailedLeg(leg) || Boolean(leg.handoff) || legFailureToken(leg) !== ""),
   );
   if (executed.length === 0) return false;
   return executed.every((leg) => CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)));
@@ -64,8 +65,7 @@ export function hasNonQuotaLegFailure(
 ): boolean {
   if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
-    (leg) =>
-      leg && leg.result === "failure" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+    (leg) => leg && isFailedLeg(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
 }
 

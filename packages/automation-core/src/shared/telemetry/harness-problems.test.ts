@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   deduplicateHarnessProblems,
   formatHarnessProblemText,
+  type HarnessProblemInput,
   isHarnessProblemInput,
   sanitizeHarnessProblems,
   sanitizeHarnessProblemV1,
@@ -69,3 +70,41 @@ test("deduplication keeps a bracket that is not a problem category", () => {
   const entries = ["[error] file missing", "file missing", "[REDACTED_PATH] file missing"];
   assert.deepEqual(deduplicateHarnessProblems(entries), entries);
 });
+
+const READ_DENIED = { category: "permission-denied", tool: "Read", summary: "permission denied" };
+const BASH_DENIED = { ...READ_DENIED, tool: "Bash" };
+const READ_DENIED_TEXT = "[permission-denied/Read] permission denied";
+
+for (const [name, entries, expected] of [
+  ["keeps two tools with one summary", [READ_DENIED, BASH_DENIED], [READ_DENIED, BASH_DENIED]],
+  [
+    "keeps two categories with one summary",
+    [READ_DENIED, { ...READ_DENIED, category: "tool-error" }],
+    [READ_DENIED, { ...READ_DENIED, category: "tool-error" }],
+  ],
+  [
+    "keeps two formatted tools with one summary",
+    [READ_DENIED_TEXT, "[permission-denied/Bash] permission denied"],
+    [READ_DENIED_TEXT, "[permission-denied/Bash] permission denied"],
+  ],
+  ["prefers the object to its formatted text", [READ_DENIED_TEXT, READ_DENIED], [READ_DENIED]],
+  [
+    "prefers formatted text to plain text",
+    ["Permission  denied", READ_DENIED_TEXT],
+    [READ_DENIED_TEXT],
+  ],
+  [
+    "drops plain text that repeats two tools",
+    ["permission denied", READ_DENIED, BASH_DENIED, "permission denied"],
+    [READ_DENIED, BASH_DENIED],
+  ],
+  [
+    "treats an unspecified origin as plain text",
+    [{ category: "other", summary: "permission denied" }, READ_DENIED],
+    [READ_DENIED],
+  ],
+] as const) {
+  test(`deduplicateHarnessProblems ${name}`, () => {
+    assert.deepEqual(deduplicateHarnessProblems<string | HarnessProblemInput>(entries), expected);
+  });
+}

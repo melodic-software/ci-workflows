@@ -40,8 +40,17 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     "publish-pipeline-verdict must pass verify-spec outcome with result fallback as verify-spec-result",
   );
   const stageOutputs = readWorkflow("_partitioned-agent-stage.yml").on.workflow_call.outputs;
-  const verifySpecJob = ({ result, primary = {}, fallback = {} }) => {
-    const legs = { "run-primary": { outputs: primary }, "run-fallback": { outputs: fallback } };
+  const verifySpecJob = ({
+    result,
+    primary = {},
+    fallback = {},
+    primaryResult = result,
+    fallbackResult = "skipped",
+  }) => {
+    const legs = {
+      "run-primary": { result: primaryResult, outputs: primary },
+      "run-fallback": { result: fallbackResult, outputs: fallback },
+    };
     const outputs =
       result === "skipped"
         ? {}
@@ -168,10 +177,11 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     specMode: "enforcing",
     result: "failure",
     fallback: { outcome: "failure", "failure-class": "schema-invalid" },
+    fallbackResult: "failure",
   });
   assert.equal(
     crashedThenFallbackFailed.specLegs,
-    "primary,skipped,,,;fallback,failure,schema-invalid,schema-invalid,",
+    "primary,failure,,,;fallback,failure,schema-invalid,schema-invalid,",
   );
   assert.equal(crashedThenFallbackFailed.payload.specResult, "failure");
   assert.equal(crashedThenFallbackFailed.reduced.specStatus, "hold");
@@ -200,6 +210,23 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   ]);
   assert.equal(quotaThenFallbackFailed.payload.specResult, "failure");
   assert.equal(quotaThenFallbackFailed.reduced.specStatus, "hold");
+
+  for (const fallbackResult of ["failure", "cancelled"]) {
+    const quotaThenFallbackCrashed = stageAndReduce({
+      specMode: "enforcing",
+      result: "failure",
+      primary: { outcome: "failure", "failure-class": "rate-limit", handoff: "true" },
+      fallbackResult,
+    });
+    assert.equal(
+      quotaThenFallbackCrashed.specLegs,
+      `primary,failure,rate-limit,rate-limit,true;fallback,${fallbackResult},,,`,
+    );
+    assert.equal(quotaThenFallbackCrashed.reduced.specStatus, "hold");
+    assert.equal(quotaThenFallbackCrashed.reduced.verifyHold, true);
+    assert.equal(quotaThenFallbackCrashed.reduced.pipelineOutcome, "hold");
+    assert.equal(quotaThenFallbackCrashed.reduced.shouldSetFailed, true);
+  }
 
   const quotaOnBothLegs = stageAndReduce({
     specMode: "enforcing",

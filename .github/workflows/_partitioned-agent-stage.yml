@@ -74,8 +74,8 @@ on:
         description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
         value: >-
           ${{ format('primary,{0},{1},{2},{3};fallback,{4},{5},{6},',
-            jobs.run-primary.outputs.outcome || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
-            jobs.run-fallback.outputs.outcome || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
+            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
+            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}

@@ -50,6 +50,11 @@ export {
   visibleText,
 } from "./sanitizer.ts";
 export {
+  disclosesSecurityFinding,
+  filtersSecurityDisclosures,
+  matchSecurityDisclosureRule,
+} from "./security-disclosure.ts";
+export {
   type FrontierEntrySummary,
   type FrontierStepSummaryInput,
   formatFrontierStepSummary,

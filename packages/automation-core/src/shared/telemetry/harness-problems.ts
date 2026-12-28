@@ -176,9 +176,13 @@ function readStringField(rec: Record<string, unknown>, key: string): string | un
   return typeof rec[key] === "string" ? rec[key] : undefined;
 }
 
+type WithholdText = (text: string) => boolean;
+const withholdNothing: WithholdText = () => false;
+
 function parseJsonProblemObject(
   rec: Record<string, unknown>,
   scrub: (text: string) => string,
+  withhold: WithholdText,
 ): HarnessProblemEntry | null {
   const field = (key: string) => {
     const raw = readStringField(rec, key);
@@ -186,9 +190,11 @@ function parseJsonProblemObject(
   };
   const summary = field("summary");
   if (summary !== undefined && summary.trim() !== "") {
+    const tool = field("tool");
+    if (withhold(`${tool ?? ""} ${summary}`)) return null;
     return sanitizeHarnessProblemV1({
       category: normalizeCategory(rec.category),
-      tool: field("tool"),
+      tool,
       silentFailure: typeof rec.silentFailure === "boolean" ? rec.silentFailure : undefined,
       summary,
       runId: field("runId"),
@@ -198,30 +204,35 @@ function parseJsonProblemObject(
   }
   const fallback = field("problem") ?? field("message");
   const trimmed = fallback?.trim() ?? "";
-  return trimmed === "" ? null : trimmed;
+  return trimmed === "" || withhold(trimmed) ? null : trimmed;
 }
 
 export function parseHarnessProblemJsonlLine(
   line: string,
   scrub: (text: string) => string = (text) => text,
+  withhold: WithholdText = withholdNothing,
 ): HarnessProblemEntry | null {
   const trimmed = line.trim();
   if (trimmed === "") return null;
+  const plainText = (raw: string): string | null => {
+    const text = scrub(raw);
+    return withhold(text) ? null : text;
+  };
   if (!trimmed.startsWith("{") && !trimmed.startsWith('"')) {
-    return scrub(trimmed);
+    return plainText(trimmed);
   }
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (typeof parsed === "string") {
-      const text = scrub(parsed).trim();
+      const text = plainText(parsed)?.trim() ?? "";
       return text === "" ? null : text;
     }
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    return parseJsonProblemObject(parsed as Record<string, unknown>, scrub);
+    return parseJsonProblemObject(parsed as Record<string, unknown>, scrub, withhold);
   } catch {
-    return scrub(trimmed);
+    return plainText(trimmed);
   }
 }
 
@@ -258,6 +269,7 @@ export function readHarnessProblemsJsonlFile(
   sinkPath: string,
   maxProblems = MAX_HARNESS_PROBLEMS,
   scrubText?: (text: string) => string,
+  withhold?: WithholdText,
 ): readonly HarnessProblemEntry[] {
   const realSink = resolveSafeSinkPath(rootDir, sinkPath);
   if (realSink === null) return [];
@@ -281,7 +293,7 @@ export function readHarnessProblemsJsonlFile(
   const problems: HarnessProblemEntry[] = [];
   const scrubbedText = scrubText?.(rawText) ?? rawText;
   for (const line of scrubbedText.split(/\r?\n/u)) {
-    const entry = parseHarnessProblemJsonlLine(line, scrubText);
+    const entry = parseHarnessProblemJsonlLine(line, scrubText, withhold);
     if (entry !== null) {
       problems.push(entry);
     }

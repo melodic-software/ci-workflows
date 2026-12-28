@@ -1,3 +1,4 @@
+import { filtersSecurityDisclosures } from "#shared/presentation/index.ts";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
@@ -83,7 +84,7 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
-    harnessProblems: ctx.stage === "architecture-scanning" ? undefined : problems,
+    harnessProblems: filtersSecurityDisclosures(ctx.stage) ? undefined : problems,
     harnessProblemsCount: problems?.length,
   });
 

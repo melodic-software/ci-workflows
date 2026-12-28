@@ -3,6 +3,10 @@ import process from "node:process";
 
 import { dropSecurityDisclosures } from "#automation-core";
 import {
+  disclosesSecurityFinding,
+  filtersSecurityDisclosures,
+} from "#automation-core/presentation";
+import {
   deduplicateHarnessProblems,
   formatHarnessProblemText,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
@@ -12,6 +16,7 @@ import {
   sanitizeHarnessProblemLine,
   sanitizeTelemetryHarnessProblems,
 } from "#automation-core/telemetry";
+import type { HarnessProblemEntry } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./payload.ts";
@@ -57,6 +62,15 @@ export function readHarnessProblems(
   return problems;
 }
 
+export function publishableHarnessProblems(
+  stage: string,
+  problems: readonly HarnessProblemEntry[],
+): readonly HarnessProblemEntry[] {
+  return filtersSecurityDisclosures(stage)
+    ? problems.filter((entry) => !disclosesSecurityFinding(formatHarnessProblemText(entry)))
+    : problems;
+}
+
 function readSupplementaryRunResultProblems(
   primaryFile: string,
   runResultFile: string,
@@ -100,7 +114,7 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   const hasRunResult = runResultFile !== "" || Array.isArray(payload.harnessProblems);
   const midRunSink = readMidRunSinkProblems(hasRunResult ? "" : ctx.workspaceDir);
   const stage = ctx.stage || "stage";
-  const isScan = stage === "architecture-scanning";
+  const isScan = filtersSecurityDisclosures(stage);
   const collected = readHarnessProblems(
     {
       harnessProblems: [...supplemental, ...primary, ...midRunSink],
@@ -122,7 +136,7 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   return {
     outputs: {
       "result-json": JSON.stringify({ harnessProblems: problems }),
-      "harness-problems": String(collected.length),
+      "harness-problems": String(problems.length),
       "harness-problems-json": JSON.stringify(telemetryProblems),
     },
     summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),

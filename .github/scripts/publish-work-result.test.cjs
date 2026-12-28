@@ -272,7 +272,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   assert.equal(admitted.eligible, true, admitted.reason);
 });
 
-for (const [name, upstream, count, problems] of [
+for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]] of [
   [
     "adds only the unique artifact entry",
     { HARNESS_PROBLEMS: "2", HARNESS_PROBLEMS_JSON: JSON.stringify(["p1", "p2"]) },
@@ -287,6 +287,16 @@ for (const [name, upstream, count, problems] of [
     },
     8,
     ["p1", "p2", "p3", "p4", "p5"],
+  ],
+  [
+    "counts a formatted upstream entry and its plain artifact copy once",
+    {
+      HARNESS_PROBLEMS: "1",
+      HARNESS_PROBLEMS_JSON: JSON.stringify(["[tool-error/Read] X"]),
+    },
+    1,
+    ["[tool-error/Read] X"],
+    ["X"],
   ],
 ]) {
   test(`publishWork merges upstream and artifact harness problems: ${name}`, async () => {
@@ -309,7 +319,7 @@ for (const [name, upstream, count, problems] of [
       JSON.stringify({
         status: "blocked",
         summary: "Blocked.",
-        harness_problems: ["p2", "artifact only"],
+        harness_problems: reported,
       }),
     );
     await publishWork({
@@ -327,5 +337,22 @@ for (const [name, upstream, count, problems] of [
     assert.equal(JSON.parse(fs.readFileSync(summaryFile, "utf8")).metrics.harnessProblems, count);
     assert.equal(outputs["harness-problems"], String(count));
     assert.deepEqual(JSON.parse(outputs["harness-problems-json"]), problems);
+  });
+}
+
+for (const [name, upstream, incoming, verifier, expected] of [
+  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], false, 1],
+  ["a formatted verifier entry", ["X"], ["[tool-error/Read] X"], true, 1],
+  ["a new verifier entry", ["X"], ["Y"], true, 2],
+]) {
+  test(`mergeHarnessProblems counts ${name} against its plain copy`, async () => {
+    const { mergeHarnessProblems } = await import("./automation-harness-problems.mjs");
+    const env = {
+      HARNESS_PROBLEMS: String(upstream.length),
+      HARNESS_PROBLEMS_JSON: JSON.stringify(upstream),
+    };
+    const merged = mergeHarnessProblems(env, incoming, { verifier });
+    assert.equal(merged.count, expected);
+    assert.equal(merged.problems.length, expected);
   });
 }

@@ -364,8 +364,8 @@ ensure_optional_tool() {
     if [[ -n "$sink_dir" && -d "$sink_dir" && ! -L "$sink_dir" ]]; then
       local sink_file="${sink_dir}/check-tools-harness-problems.jsonl"
       if [[ ! -L "$sink_file" ]]; then
-        printf '{"category":"silent-degradation","tool":"%s","silentFailure":true,"summary":"Optional check tool failed to install; continuing without it."}\n' \
-          "$tool" >>"$sink_file" 2>/dev/null || true
+        printf '{"category":"silent-degradation","tool":"%s","silentFailure":true,"summary":"Optional check tool %s failed to install; continuing without it."}\n' \
+          "$tool" "$tool" >>"$sink_file" 2>/dev/null || true
       fi
     fi
   fi

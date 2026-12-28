@@ -759,3 +759,29 @@ for (const [problem, range] of Object.entries({
     );
   });
 }
+
+for (const [name, diffText, excerptBytes] of [
+  ["three-byte characters after one ASCII byte", `a${"\u20ac".repeat(20_000)}`, 47_998],
+  ["surrogate pairs after one ASCII byte", `a${"\u{1f600}".repeat(15_000)}`, 47_997],
+  ["exactly the byte limit", "\u00e9".repeat(24_000), 48_000],
+] as const) {
+  test(`resolve-mutation-config bounds the diff excerpt in bytes for ${name}`, async (t) => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "mutation-bytes-"));
+    t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+    const { outputs } = await executeCommandAsync({
+      command: "resolve-mutation-config",
+      workspaceDir: tmpDir,
+      payload: { changedFiles: ["src/a.mjs"], diffText },
+    });
+    const context = JSON.parse(outputs["result-json"] ?? "");
+    const totalBytes = Buffer.byteLength(diffText, "utf8");
+    assert.equal(Buffer.byteLength(context.diffExcerpt, "utf8"), excerptBytes);
+    assert.ok(diffText.startsWith(context.diffExcerpt));
+    assert.equal(
+      Buffer.from(context.diffExcerpt, "utf8").toString("utf8").includes("\uFFFD"),
+      false,
+    );
+    assert.equal(context.totalDiffBytes, totalBytes);
+    assert.equal(context.diffTruncated, totalBytes > 48_000);
+  });
+}

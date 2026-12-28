@@ -22,9 +22,9 @@ export function aggregateHarnessProblems(
   samples: readonly TelemetrySampleExtended[],
 ): TelemetryHarnessProblemsSummary | undefined {
   let totalCount = 0;
-  let affectedRuns = 0;
+  const affectedRunIds = new Set<string>();
   const byStage: Record<string, number> = {};
-  const groups = new Map<string, { stageId: string; summary: string; count: number }>();
+  const groups = new Map<string, { stageId: string; summary: string; runIds: Set<string> }>();
 
   for (const sample of samples) {
     const stageId = sample.stageId.trim() || "unknown";
@@ -32,16 +32,13 @@ export function aggregateHarnessProblems(
     const sampleCount = Math.max(sample.harnessProblemsCount ?? 0, problems.length);
     if (sampleCount <= 0) continue;
     totalCount += sampleCount;
-    affectedRuns += 1;
+    affectedRunIds.add(sample.runId);
     byStage[stageId] = (byStage[stageId] ?? 0) + sampleCount;
     for (const problem of problems) {
       const fp = sha256Hex(`${stageId}\0${normalizeProblemFingerprintText(problem)}`).slice(0, 16);
-      const prev = groups.get(fp);
-      if (prev === undefined) {
-        groups.set(fp, { stageId, summary: problem, count: 1 });
-      } else {
-        prev.count += 1;
-      }
+      const group = groups.get(fp) ?? { stageId, summary: problem, runIds: new Set<string>() };
+      group.runIds.add(sample.runId);
+      groups.set(fp, group);
     }
   }
 
@@ -51,7 +48,7 @@ export function aggregateHarnessProblems(
       fingerprint,
       stageId: entry.stageId,
       summary: entry.summary,
-      count: entry.count,
+      count: entry.runIds.size,
     }))
     .sort(
       (a, b) =>
@@ -63,7 +60,7 @@ export function aggregateHarnessProblems(
 
   return {
     totalCount,
-    affectedRuns,
+    affectedRuns: affectedRunIds.size,
     byStage,
     topProblems,
   };
@@ -72,7 +69,7 @@ export function aggregateHarnessProblems(
 export function buildHarnessProblemRemediations(
   summary: TelemetryHarnessProblemsSummary | undefined,
 ): TelemetryRemediationRecommendation[] {
-  if (summary === undefined || summary.totalCount < 2) {
+  if (summary === undefined || summary.affectedRuns < 2) {
     return [];
   }
   const items: TelemetryRemediationRecommendation[] = [];
@@ -87,7 +84,7 @@ export function buildHarnessProblemRemediations(
       observedValue: group.count,
       thresholdValue: 2,
       summary:
-        `Recurring harness problem on ${group.stageId} (${group.count}x): ${group.summary}`.slice(
+        `Recurring harness problem on ${group.stageId} (${group.count} runs): ${group.summary}`.slice(
           0,
           300,
         ),

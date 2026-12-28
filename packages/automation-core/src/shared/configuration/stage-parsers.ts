@@ -73,6 +73,8 @@ export const HARNESS_SPEC = {
   notAFix: DEFAULT_THEN_APPLIES,
 };
 
+export const STAGE_MAX_TURNS_RANGE = Object.freeze({ min: 1, max: 200 });
+export const STAGE_TIMEOUT_MINUTES_RANGE = Object.freeze({ min: 1, max: 75 });
 const ACTIVE_AUTHOR_COOLDOWN_RANGE = { min: 0, max: 1440 };
 
 const EFFORT_SPEC = {
@@ -195,15 +197,16 @@ export function parseSingleExecutionStage(
   const prompt = readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
   const model = readOptionalString(rawStage, "model", path, rejections) ?? base.model;
   const maxTurns =
-    readOptionalInteger(rawStage, "maxTurns", path, rejections, {
-      min: 1,
-      max: 200,
-    }) ?? base.maxTurns;
+    readOptionalInteger(rawStage, "maxTurns", path, rejections, STAGE_MAX_TURNS_RANGE) ??
+    base.maxTurns;
   const timeoutMinutes =
-    readOptionalInteger(rawStage, "timeoutMinutes", path, rejections, {
-      min: 1,
-      max: 75,
-    }) ?? base.timeoutMinutes;
+    readOptionalInteger(
+      rawStage,
+      "timeoutMinutes",
+      path,
+      rejections,
+      STAGE_TIMEOUT_MINUTES_RANGE,
+    ) ?? base.timeoutMinutes;
   const harness =
     readOptionalEnumValue(rawStage.harness, `${path}.harness`, HARNESS_SPEC, rejections) ??
     base.harness;

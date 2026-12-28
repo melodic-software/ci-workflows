@@ -9,6 +9,8 @@ import {
   normalizeRawMutantCandidates,
   partitionMutantCandidates,
   resolveEffectiveMutationSettings,
+  truncateUtf8ToBytes,
+  utf8ByteLength,
   validateMutantCandidate,
 } from "#automation-core";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
@@ -35,6 +37,15 @@ function listGitPaths(workspaceDir: string, args: readonly string[]): readonly s
 
 const MAX_MUTATION_DIFF_BYTES = 48_000;
 
+function boundDiffExcerpt(diff: string) {
+  const totalDiffBytes = utf8ByteLength(diff);
+  return {
+    diffExcerpt: truncateUtf8ToBytes(diff, MAX_MUTATION_DIFF_BYTES, ""),
+    totalDiffBytes,
+    diffTruncated: totalDiffBytes > MAX_MUTATION_DIFF_BYTES,
+  };
+}
+
 function extractChangedFilesAndLines(
   workspaceDir: string,
   baseSha: string,
@@ -51,13 +62,7 @@ function extractChangedFilesAndLines(
       (f): f is string => typeof f === "string" && f.trim() !== "",
     );
     const diffText = typeof payload.diffText === "string" ? payload.diffText : "";
-    const diffExcerpt = diffText.slice(0, MAX_MUTATION_DIFF_BYTES);
-    return {
-      files,
-      diffExcerpt,
-      totalDiffBytes: Buffer.byteLength(diffText, "utf8"),
-      diffTruncated: diffText.length > MAX_MUTATION_DIFF_BYTES,
-    };
+    return { files, ...boundDiffExcerpt(diffText) };
   }
   const rangeArgs = baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
   const files = listGitPaths(workspaceDir, [
@@ -68,12 +73,7 @@ function extractChangedFilesAndLines(
     ...rangeArgs,
   ]);
   const diff = readGit(workspaceDir, ["diff", "--unified=1", "--no-color", ...rangeArgs]);
-  return {
-    files,
-    diffExcerpt: diff.slice(0, MAX_MUTATION_DIFF_BYTES),
-    totalDiffBytes: Buffer.byteLength(diff, "utf8"),
-    diffTruncated: diff.length > MAX_MUTATION_DIFF_BYTES,
-  };
+  return { files, ...boundDiffExcerpt(diff) };
 }
 
 function handleResolveMutationConfig(ctx: CommandExecutionContext): CommandResult {

@@ -384,7 +384,11 @@
         "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{12,64}$" },
         "stageId": { "type": "string", "minLength": 1, "maxLength": 120 },
         "summary": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "count": { "type": "integer", "minimum": 1 }
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of distinct runs that reported this problem."
+        }
       }
     },
     "harnessProblemsSummary": {

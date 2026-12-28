@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -61,4 +62,43 @@ test("report-harness-problems keeps run-result diagnostics when the agent fills 
   const { count, problems } = await report(t, noise, ["the harness output was cut"]);
   assert.equal(count, "10");
   assert.equal(problems[0], "the harness output was cut");
+});
+
+test("report-harness-problems names each optional check tool that failed to install", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "failed-tools-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin);
+  const hostTools = ["bash", "awk", "grep", "dirname", "install", "mktemp", "rm", "mkdir", "cat"];
+  const which = 'for tool; do command -v "$tool"; done';
+  const found = spawnSync("bash", ["-c", which, "_", ...hostTools], { encoding: "utf8" });
+  for (const file of found.stdout.trim().split("\n")) {
+    symlinkSync(file, path.join(bin, path.basename(file)));
+  }
+  for (const installer of ["uv", "npm"]) {
+    writeFileSync(path.join(bin, installer), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  }
+  const script = path.join(import.meta.dirname, "install-check-tools.sh");
+  const install = spawnSync(path.join(bin, "bash"), [script], {
+    encoding: "utf8",
+    env: { PATH: bin, RUNNER_TEMP: dir, AUTOMATION_CHECK_TOOLS: '["ruff","biome"]' },
+  });
+  assert.equal(install.status, 0, install.stderr);
+
+  setEnv(t, "RUNNER_TEMP", dir);
+  setEnv(t, "AUTOMATION_RUN_RESULT_FILE", "");
+  const { outputs } = await executeCommandAsync({
+    command: "report-harness-problems",
+    workspaceDir: dir,
+    stage: "code-review",
+    payload: {},
+  });
+  assert.equal(outputs["harness-problems"], "2");
+  assert.deepEqual(
+    JSON.parse(outputs["result-json"] ?? "").harnessProblems,
+    ["ruff", "biome"].map(
+      (tool) =>
+        `[silent-degradation/${tool}:silent] Optional check tool ${tool} failed to install; continuing without it.`,
+    ),
+  );
 });
