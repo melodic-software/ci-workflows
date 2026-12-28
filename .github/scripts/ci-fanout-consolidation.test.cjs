@@ -349,11 +349,8 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     reviewJob.uses,
     "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
   );
-  assert.match(String(reviewJob.with?.["options-json"] ?? ""), /"config-path":"automation\.json"/u);
-  assert.equal(
-    reviewWorkflow.jobs?.["verify-trigger"]?.uses,
-    "$/.github/workflows/verify-trigger.yml",
-  );
+  assert.equal(reviewWorkflow.jobs["verify-trigger"], undefined);
+  assert.deepEqual(reviewJob.needs, ["resolve-review-trigger"]);
   assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
   assert.equal(reviewWorkflow.on?.pull_request_target, undefined);
   assert.equal(reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required, false);
@@ -452,24 +449,17 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(dependabotTarget().proceed, true);
   assert.equal(dependabotTarget({ userId: 12345 }).proceed, false);
   assert.equal(dependabotTarget({ baseRef: "release/v1" }).proceed, false);
-  assert.equal(
+  const dispatch = (verifyProceed) =>
     evaluateReviewTrigger({
       eventName: "workflow_dispatch",
       ref: "refs/heads/main",
-      verifyProceed: "true",
+      verifyProceed,
       inputPrNumber: "99",
-    }).needsHeadLookup,
-    true,
-  );
-  assert.equal(
-    evaluateReviewTrigger({
-      eventName: "workflow_dispatch",
-      ref: "refs/heads/main",
-      verifyProceed: "false",
-      inputPrNumber: "99",
-    }).proceed,
-    false,
-  );
+    });
+  assert.equal(dispatch("true").needsHeadLookup, true);
+  for (const verdict of ["false", "", undefined]) {
+    assert.deepEqual(dispatch(verdict), { proceed: false, reason: "trigger-not-verified" });
+  }
 });
 
 const ciStatusCompositePath = path.join(

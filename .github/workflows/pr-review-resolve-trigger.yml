@@ -3,11 +3,6 @@ name: PR Review Resolve Trigger
 on:
   workflow_call:
     inputs:
-      verify-proceed:
-        description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
-        required: false
-        type: string
-        default: ''
       pr-number:
         description: Pull request number passed on `workflow_dispatch`.
         required: false
@@ -54,7 +49,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-      && (github.event_name == 'pull_request' || inputs.verify-proceed == 'true') }}
+      && github.event_name == 'pull_request' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -76,9 +71,6 @@ jobs:
           REQUIRE_CHECKS_FOR_READY: ${{ inputs.require-checks-for-ready }}
         with:
           event-name: ${{ github.event_name }}
-          verify-proceed: ${{ inputs.verify-proceed }}
-          pr-number: ${{ inputs.pr-number }}
-          head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 
   resolve-workflow-run-review:
@@ -146,8 +138,7 @@ jobs:
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && github.event_name == 'workflow_dispatch'
-      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && inputs.verify-proceed == '' }}
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -190,8 +181,8 @@ jobs:
         id: switches
         uses: $/.github/actions/check-kill-switch
         with:
-          gate-proceed: ${{ steps.gate.outputs.proceed }}
-          gate-reason: ${{ steps.gate.outputs.reason }}
+          gate-proceed: ${{ steps.gate.outputs.proceed || 'false' }}
+          gate-reason: ${{ steps.gate.outputs.reason || 'trigger-not-verified' }}
           org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
           repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
           switch-name: ${{ steps.gate.outputs.switch-name }}

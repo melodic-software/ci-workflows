@@ -32,7 +32,7 @@ inputs:
     description: GitHub Actions event name (`pull_request`, `pull_request_target`, `workflow_run`, or `workflow_dispatch`).
     required: true
   verify-proceed:
-    description: Output of `verify-trigger` (`true` on verified `workflow_dispatch`).
+    description: Only `true` from the trust and switch checks permits `workflow_dispatch`.
     required: false
     default: ''
   dependabot-review-enabled:
