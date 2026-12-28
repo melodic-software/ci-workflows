@@ -238,14 +238,16 @@ run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: a closing keyword only inside an inline code span does not satisfy linkage'
-set_pull 'feat: add check-contract' 'Write `Closes #12` in the body.'$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
+bt='`'
+set_pull 'feat: add check-contract' "Write ${bt}Closes #12${bt} in the body."$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
 run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: each missing contract section is reported by name'
-for section in Summary Fix Verification Related; do
+required_sections=(Summary Fix Verification)
+for section in "${required_sections[@]}"; do
   body='Closes #12'$'\n'
-  for present in Summary Fix Verification Related; do
+  for present in "${required_sections[@]}"; do
     if [[ "$present" == "$section" ]]; then
       continue
     fi
@@ -254,7 +256,11 @@ for section in Summary Fix Verification Related; do
   set_pull 'feat: add check-contract' "$body" someone ''
   run_case 0
   expect_output 'linkage=fail'
-  expect_log "Missing a \"## ${section}\" section."
+  if [[ "$section" == Fix ]]; then
+    expect_log 'Missing a "## Fix" section. Acceptable aliases: "## Changes".'
+  else
+    expect_log "Missing a \"## ${section}\" section."
+  fi
 done
 
 echo 'case: an empty contract section is reported as empty, not missing'

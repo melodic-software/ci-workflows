@@ -1,5 +1,7 @@
 # shellcheck shell=bash
 
+readonly DEFAULT_SECTION_ALIASES='Fix=Changes'
+
 extract_template_sections() {
   awk '
 function trim(s) {
@@ -137,6 +139,36 @@ resolve_required_sections() {
   if [[ -n "$extracted" ]]; then
     printf '%s\n' "$extracted"
   else
-    printf '%s\n' Summary Fix Verification Related
+    printf '%s\n' Summary Fix Verification
   fi
+}
+
+resolve_section_aliases() {
+  if [[ -n "${SECTION_ALIASES+set}" ]]; then
+    printf '%s\n' "$SECTION_ALIASES"
+    return
+  fi
+
+  local standards_dir="${resolved_standards_dir:-${STANDARDS_DIR:+${STANDARDS_DIR}/${STANDARDS_REF:-}}}"
+  local policy_file="${standards_dir}/components/pr-convention-policy/policy.json"
+  if [[ -z "$standards_dir" || ! -f "$policy_file" || ! -r "$policy_file" ]]; then
+    printf '%s\n' "$DEFAULT_SECTION_ALIASES"
+    return
+  fi
+
+  jq -ers --arg fallback "$DEFAULT_SECTION_ALIASES" '
+    select(length == 1 and (.[0] | type == "object"))
+    | .[0].body.sectionAliases
+    | if . == null then $fallback
+      elif type != "object" then error("expected body.sectionAliases to be an object")
+      else
+        to_entries | map(
+          if (.key | test("[=[:cntrl:]]|^\\s*$")) or (.value | type != "array")
+            or any(.value[]; type != "string" or test("[,[:cntrl:]]|^\\s*$"))
+          then error("invalid section alias entry")
+          else "\(.key)=\(.value | join(","))"
+          end
+        ) | join("\n")
+      end
+  ' <"$policy_file"
 }
