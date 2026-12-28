@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+SHARED_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
+readonly SHARED_DIR
+readonly LIST=shared-files.json
+readonly TOOL=components/shared-files/fetch-shared-files.mjs
+readonly RUN_TOOL='const { run } = await import(process.argv[1]); process.exitCode = run(process.argv[2], ["fetch"]);'
+
+# shellcheck source=../_shared/workflow-command.sh
+source "$SHARED_DIR/workflow-command.sh"
+# shellcheck source=../_shared/shell-files.sh
+source "$SHARED_DIR/shell-files.sh"
+
+declare -a lists=()
+collect_paths "download-shared-files: git could not list the tracked files; its error is above. Fix that error: this action needs a readable checkout of the repository. Skipping this step is not a fix: the checks after it would miss the shared files." \
+  lists git ls-files -z -- "$LIST" "**/$LIST"
+
+fail_download() {
+  local list="$1" message
+  message="download-shared-files: a file that $list names was not fetched, so the checks after this step did not judge the code. The message above names the cause. Fix: correct the entry it names, or re-run the failed job when the network was the cause. Not a fix: committing a copy of the file."
+  printf '::error file=%s::%s\n' "$(escape_property "$list")" "$(escape_data "$message")" >&2
+  exit 1
+}
+
+case "${1:-}" in
+  find)
+    found=false
+    if ((${#lists[@]} > 0)); then found=true; fi
+    echo "found=$found" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+    ;;
+  fetch)
+    tool="${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL"
+    for list in "${lists[@]}"; do
+      node --input-type=module --eval "$RUN_TOOL" "$tool" "$PWD/$(dirname -- "$list")" || fail_download "$list"
+    done
+    ;;
+  *)
+    echo "Usage: run.sh find|fetch" >&2
+    exit 2
+    ;;
+esac

@@ -164,7 +164,8 @@ function findRegressions(input: EvaluateStaticAnalysisRatchetInput): Regressions
   const comparedFindings = input.findings.filter(
     (item) =>
       (changedFiles === null || changedFiles.has(item.file)) &&
-      (input.mode !== "enforcing" || isHeldToBase(input, item)),
+      !input.reportOnly?.(item) &&
+      (input.mode !== "enforcing" || input.heldToBase?.(item)),
   );
   const baseFindings = relocateMovedFindings(input.baseFindings, input.findings);
   const headCounts = countBy(input.findings, fileRuleKey);
@@ -188,15 +189,15 @@ function findRegressions(input: EvaluateStaticAnalysisRatchetInput): Regressions
   return { counts, measures };
 }
 
-function isHeldToBase(
-  { heldToBase }: EvaluateStaticAnalysisRatchetInput,
+function usesToolMode(
+  { heldToBase, reportOnly }: EvaluateStaticAnalysisRatchetInput,
   item: StaticAnalysisFinding,
 ): boolean {
-  return heldToBase?.(item) ?? false;
+  return !heldToBase?.(item) && !reportOnly?.(item);
 }
 
 function countTowardCeiling(input: EvaluateStaticAnalysisRatchetInput): number {
-  return input.findings.filter((item) => !isHeldToBase(input, item)).length;
+  return input.findings.filter((item) => usesToolMode(input, item)).length;
 }
 
 function exceedsCeiling(
@@ -216,7 +217,7 @@ function explainBlock(
   { counts, measures }: Regressions,
 ): readonly string[] {
   const lines: string[] = [];
-  if (mode === "enforcing" && input.findings.some((item) => !isHeldToBase(input, item))) {
+  if (mode === "enforcing" && input.findings.some((item) => usesToolMode(input, item))) {
     lines.push(
       "Blocked: enforcing mode allows no finding, old or new.",
       "Fix: correct the cause of every finding marked [error] in this step's log.",
@@ -260,6 +261,7 @@ export interface EvaluateStaticAnalysisRatchetInput {
   readonly maxFindings?: number;
   readonly mode?: "auto" | "enforcing" | "advisory";
   readonly heldToBase?: (item: StaticAnalysisFinding) => boolean;
+  readonly reportOnly?: (item: StaticAnalysisFinding) => boolean;
   readonly skippedReason?: string;
 }
 
@@ -291,7 +293,7 @@ function partitionRatchetFindings(
   const regressions = findRegressions(input);
   const isOverCeiling = mode === "auto" && exceedsCeiling(input);
   const blocksUncompared = (item: StaticAnalysisFinding) =>
-    (isOverCeiling || mode === "enforcing") && !isHeldToBase(input, item);
+    (isOverCeiling || mode === "enforcing") && usesToolMode(input, item);
 
   for (const item of input.findings) {
     const hasRegressed =

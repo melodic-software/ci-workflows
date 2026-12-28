@@ -33,7 +33,6 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
     repository: "melodic-software/ci-workflows",
     capability: "perf-hill-climb",
     limit: 1,
-    highWater: 150,
     fetchImpl: async (url) => {
       pages.push(url);
       return {
@@ -43,7 +42,7 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
     },
   });
   assert.equal(pages.length, 2);
-  assert.deepEqual(count, { repositoryCount: 100, capabilityCount: 1 });
+  assert.equal(count, 1);
 });
 
 test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap check without broker", async () => {
@@ -55,7 +54,7 @@ test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap 
   let called = 0;
   const countOpenPrs = async () => {
     called += 1;
-    return { repositoryCount: 1, capabilityCount: 1 };
+    return 1;
   };
   const skipped = await runPrepare({
     env: {

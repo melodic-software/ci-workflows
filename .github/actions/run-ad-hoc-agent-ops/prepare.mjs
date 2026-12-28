@@ -17,8 +17,6 @@ import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
-import { isOutsidersFork } from "../../scripts/automation-work-queue.mjs";
-import { EMPTY_TRUSTED_LIST } from "../check-trusted-trigger/trusted-actors.mjs";
 import { stageContextFiles } from "./prepare-context.mjs";
 import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
@@ -50,7 +48,6 @@ export async function countOpenPullRequests({
   repository,
   capability,
   limit,
-  highWater,
   fetchImpl = fetch,
 }) {
   const { owner, repo } = splitRepo(repository);
@@ -59,8 +56,7 @@ export async function countOpenPullRequests({
   }
   const prefix = `automation/ad-hoc-${capability}-`;
   const base = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
-  let capabilityCount = 0;
-  let repositoryCount = 0;
+  let count = 0;
   for (let page = 1; page <= MAX_PR_PAGES; page += 1) {
     const response = await fetchImpl(`${base}?state=open&per_page=${PR_PAGE_SIZE}&page=${page}`, {
       headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
@@ -70,13 +66,8 @@ export async function countOpenPullRequests({
     }
     const pulls = await response.json();
     if (!Array.isArray(pulls)) throw new Error(`Expected a list of open PRs. ${PR_COUNT_REMEDY}`);
-    repositoryCount += pulls.filter(
-      (pr) => !isOutsidersFork(pr, { owner, repo }, EMPTY_TRUSTED_LIST),
-    ).length;
-    capabilityCount += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
-    if (repositoryCount >= highWater || capabilityCount >= limit || pulls.length < PR_PAGE_SIZE) {
-      return { repositoryCount, capabilityCount };
-    }
+    count += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
+    if (count >= limit || pulls.length < PR_PAGE_SIZE) return count;
   }
   throw new Error(
     `Open PRs exceeded the ${MAX_PR_PAGES}-page scan. Fix: reduce the backlog. Not a fix: counting a partial result.`,
