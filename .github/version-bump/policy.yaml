@@ -51,6 +51,21 @@ tools:
       - path: .runs.steps[6].env.SHA256_ARM64
         digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
+  sqruff:
+    class: third-party
+    trustTier: community
+    line: major
+    file: .github/actions/check-estate-extras/action.yml
+    version: .inputs["sqruff-version"].default
+    source: {type: github-release, repo: quarylabs/sqruff, tagPrefix: v}
+    verify:
+      unverified: quarylabs/sqruff publishes no signature, and its checksums only as one file for each archive, which this engine does not read; the digest is of the archive GitHub serves after the cooldown.
+    fields:
+      - path: .inputs["sqruff-sha256"].default
+        digest: {asset: sqruff-linux-x86_64-musl.tar.gz}
+      - path: .runs.steps[0].env.SQRUFF_SHA256_ARM64
+        digest: {asset: sqruff-linux-aarch64-musl.tar.gz}
+
   editorconfig-checker:
     class: third-party
     line: major

@@ -13,7 +13,6 @@ import {
   verifyManifestOnDisk,
 } from "./build-consumer-bundle.mjs";
 import { assertPureVendorModule } from "./bundle-compiler.mjs";
-import { parseSyncStepOptions, renderSyncPrBody, runSyncStep } from "./run-contract-sync-step.mjs";
 
 const FAKE_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -215,95 +214,6 @@ test("shared layout with slices, manifest, and schemas builds and executes all p
     assert.ok(
       drifted.errors.some((e) => e.includes("schemas: content drift: automation.schema.json")),
     );
-  } finally {
-    rmSync(workDir, { recursive: true, force: true });
-  }
-});
-
-test("parseSyncStepOptions rejects unknown keys, path traversal, root/git targets, non-booleans, and multiline values", () => {
-  assert.throws(() => parseSyncStepOptions('{"unknown":true}'), /Unknown options-json key/);
-  for (const badPath of ["../escape", ".", "./", "a/..", ".git", ".git/hooks"]) {
-    assert.throws(
-      () => parseSyncStepOptions(JSON.stringify({ resolverDir: badPath })),
-      /relative path inside the workspace/,
-    );
-  }
-  assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"out","manifest":"false"}'),
-    /manifest must be a boolean/,
-  );
-  assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"out","slices":"retry-policy"}'),
-    /slices must be an array/,
-  );
-  assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"out","slices":["unknown-slice"]}'),
-    /Unknown capability slice "unknown-slice"/,
-  );
-  assert.deepEqual(
-    parseSyncStepOptions(
-      '{"resolverDir":"out","slices":["configuration","kernel","telemetry-primitives","retry-policy"]}',
-    ).slices,
-    ["retry-policy", "telemetry-primitives"],
-  );
-  assert.throws(
-    () => parseSyncStepOptions('{"resolverDir":"out","branch":"a\\nb"}'),
-    /single-line string/,
-  );
-  const body = renderSyncPrBody({
-    sourceCommit: FAKE_SHA,
-    compilerVersion: "7.1.2",
-    resolverCount: 4,
-    schemaCount: 2,
-    postMergeNote: "Dispatch deploy.",
-  });
-  assert.match(body, /Dispatch deploy\./u);
-  assert.match(body, /4 resolver file\(s\), 2 schema file\(s\)/u);
-});
-
-test("runSyncStep detects drift in check mode and writes outputs and PR body in sync mode", () => {
-  const workDir = mkdtempSync(join(tmpdir(), "sync-step-test-"));
-  const outputPath = join(workDir, "github-output");
-  const prBodyPath = join(workDir, "pr-body.md");
-  try {
-    const optionsJson = JSON.stringify({
-      resolverDir: "vendor/resolver",
-      layout: "flat",
-      manifest: true,
-      branch: "chore/sync-test",
-    });
-    const checkOutPath = join(workDir, "check-output");
-    const checkRc = runSyncStep({
-      MODE: "check",
-      SOURCE_ROOT: DEFAULT_SOURCE_ROOT,
-      WORKSPACE_DIR: workDir,
-      OPTIONS_JSON: optionsJson,
-      GITHUB_OUTPUT: checkOutPath,
-    });
-    assert.equal(checkRc, 1);
-    assert.match(readFileSync(checkOutPath, "utf8"), /drifted=true/u);
-
-    const syncRc = runSyncStep({
-      MODE: "sync",
-      DRY_RUN: "false",
-      SOURCE_ROOT: DEFAULT_SOURCE_ROOT,
-      WORKSPACE_DIR: workDir,
-      OPTIONS_JSON: optionsJson,
-      GITHUB_OUTPUT: outputPath,
-      PR_BODY_PATH: prBodyPath,
-    });
-    assert.equal(syncRc, 0);
-    assert.match(readFileSync(outputPath, "utf8"), /drifted=true/u);
-    assert.match(readFileSync(outputPath, "utf8"), /branch=chore\/sync-test/u);
-    assert.match(readFileSync(prBodyPath, "utf8"), /## Verification/u);
-
-    const cleanRc = runSyncStep({
-      MODE: "check",
-      SOURCE_ROOT: DEFAULT_SOURCE_ROOT,
-      WORKSPACE_DIR: workDir,
-      OPTIONS_JSON: optionsJson,
-    });
-    assert.equal(cleanRc, 0);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

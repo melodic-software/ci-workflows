@@ -12,7 +12,6 @@ const HEAD = "a".repeat(40);
 const readWorkflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
 const review = readWorkflow("on-pull-request-review.yml");
-const queue = readWorkflow("pr-automerge-dependabot-queue.yml");
 const contexts = (eventName) => ({
   github: { event_name: eventName, event: { workflow_run: { head_sha: HEAD } } },
 });
@@ -58,26 +57,4 @@ test("the run title names the head commit, which the once-per-commit rule reads"
   const title = review["run-name"];
   assert.equal(evaluate(title, contexts("workflow_run")), `Dependabot review ${HEAD}`);
   assert.equal(evaluate(title, contexts("pull_request")), "");
-});
-
-test("the queue job runs after the checks, whoever reopened the update, and after its review", () => {
-  const starts = (workflowRun) =>
-    evaluate(queue.jobs["check-preflight"].if, {
-      github: {
-        event_name: "workflow_run",
-        ref: "refs/heads/main",
-        repository: "o/r",
-        event: {
-          workflow_run: {
-            conclusion: "success",
-            head_repository: { full_name: "o/r" },
-            ...workflowRun,
-          },
-        },
-      },
-    });
-  assert.deepEqual(queue.on.workflow_run.branches, ["main", "dependabot/**"]);
-  assert.equal(starts({ actor: { login: "someone" } }), true);
-  assert.equal(starts({ conclusion: "failure" }), false);
-  assert.equal(starts({ head_repository: { full_name: "fork/r" } }), false);
 });

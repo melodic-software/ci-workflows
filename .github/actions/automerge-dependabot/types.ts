@@ -1,10 +1,5 @@
 import type { User as Account, ReviewRun, Sleep } from "../check-trusted-trigger/types.ts";
-import type {
-  CHECK_CONCLUSIONS,
-  GATE_STATES,
-  MERGE_OUTCOMES,
-  MERGE_STRATEGIES,
-} from "./constants.cjs";
+import type { GATE_STATES, MERGE_OUTCOMES, MERGE_STRATEGIES } from "./constants.cjs";
 
 export type { ReviewRun, Sleep };
 
@@ -45,13 +40,6 @@ export interface PullCommit {
   };
 }
 
-type PendingStatus = "queued" | "in_progress" | "waiting" | "requested" | "pending";
-export interface CheckRun {
-  readonly id: number;
-  readonly status: PendingStatus | typeof GATE_STATES.COMPLETED;
-  readonly conclusion: (typeof CHECK_CONCLUSIONS)[keyof typeof CHECK_CONCLUSIONS] | null;
-}
-
 export interface ChangedFile {
   readonly filename: string;
   readonly previous_filename?: string;
@@ -76,7 +64,6 @@ type PageSize = { per_page: number };
 type ListEndpoint<Params, Item> = Endpoint<RepositoryRef & PageSize & Params, Item[]>;
 type PullNumber = { pull_number: number };
 type WritePull<Params> = Endpoint<RepositoryRef & PullNumber & Params, unknown>;
-type CheckFilter = { ref: string; check_name: string; filter: "latest" };
 type FileContent = { path: string; ref: string; mediaType: { format: "raw" } };
 type RunFilter = {
   workflow_id: string;
@@ -95,8 +82,8 @@ interface Endpoints {
     >;
     readonly getContent: Endpoint<RepositoryRef & FileContent, unknown>;
     readonly compareCommitsWithBasehead: Endpoint<
-      RepositoryRef & Partial<PageSize> & { basehead: string },
-      { behind_by: number; files?: ChangedFile[]; merge_base_commit: { sha: string } }
+      RepositoryRef & PageSize & { basehead: string },
+      { files?: ChangedFile[]; merge_base_commit: { sha: string } }
     >;
   };
   readonly pulls: {
@@ -105,10 +92,6 @@ interface Endpoints {
     readonly listCommits: ListEndpoint<PullNumber, PullCommit>;
     readonly listFiles: ListEndpoint<PullNumber, ChangedFile>;
     readonly merge: WritePull<{ merge_method: "squash"; sha: string }>;
-    readonly updateBranch: WritePull<{ expected_head_sha: string }>;
-  };
-  readonly checks: {
-    readonly listForRef: ListEndpoint<CheckFilter, CheckRun>;
   };
   readonly issues: {
     readonly createComment: Endpoint<
@@ -134,7 +117,7 @@ export interface Log {
 
 export interface ActionCore extends Log {
   readonly setFailed: LogLine;
-  readonly setOutput: (name: FleetOutput | "has-open-dependabot-prs", value: string) => void;
+  readonly setOutput: (name: FleetOutput, value: string) => void;
   readonly summary: JobSummary;
 }
 
@@ -301,10 +284,6 @@ export type GateEnvironment = {
   readonly SENDER_ID?: string;
   readonly METADATA_OUTCOME?: string;
   readonly UPDATED_DEPENDENCIES_JSON?: string;
-  readonly REVIEW_ONLY_LOCKFILE?: string;
-  readonly APP_SLUG?: string;
-  readonly GITHUB_WORKSPACE?: string;
-  readonly APP_TOKEN?: string;
 };
 
 export interface GateInputs {

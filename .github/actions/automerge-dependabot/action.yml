@@ -3,9 +3,8 @@ description: >-
   pr-automerge-dependabot's gate and arm step on a pull_request event: runs
   gate.cjs's gate over fetch-metadata's output and arms squash auto-merge at
   the verified head, or disarms a skipped pull request armed on an earlier
-  head. The scheduled path, pr-automerge-dependabot-queue.yml, runs the same
-  gate through queue.cjs. Every input is untrusted PR-derived text or a
-  caller string, and reaches the script through env only.
+  head. Every input is untrusted PR-derived text or a caller string, and
+  reaches the script through env only.
 
 inputs:
   metadata-outcome:

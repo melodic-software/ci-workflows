@@ -419,12 +419,6 @@ async function planRepository({ github, core, env, readStandards, createProver, 
   return plan;
 }
 
-/** @param {GitHubClient} writer */
-function createQueueOps(writer) {
-  const ops = createMergeOps(writer);
-  return { ...ops, armQueue: ops.enqueue };
-}
-
 /** @param {JudgeContext & PlannedWrite & { log: Log }} options @returns {Promise<MergeOutcome>} */
 async function mergePlanned({ planned, writer, ...target }) {
   const { github, repo, branch, policy, appSlug, log, sleep } = target;
@@ -446,7 +440,7 @@ async function mergePlanned({ planned, writer, ...target }) {
     return MERGE_OUTCOMES.SKIPPED;
   }
   return mergePull({
-    ops: createQueueOps(writer),
+    ops: createMergeOps(writer),
     core: log,
     pr,
     strategy: policy.strategy,

@@ -18,6 +18,8 @@ import { readLabelNames } from "./automation-work-markers.mjs";
 import { downloadIssueArtifacts } from "./automation-work-ops.mjs";
 import { fetchIssueComments } from "./automation-work-queue.mjs";
 
+export { stageInvestigationFiles } from "./automation-investigation-files.mjs";
+
 const EXPLORE_ONLY_ARTIFACTS = new Set(["explore.md"]);
 
 const MAX_COMMENTS = 30;
@@ -129,39 +131,6 @@ export async function stageInvestigationContext({
   );
 }
 
-export function stageInvestigationFiles({ core, env = process.env }) {
-  fs.mkdirSync(env.STAGE_DIR, { recursive: true });
-  let pivot = env.PRECHECK_PIVOT === "true";
-  const events = [];
-  const summaries = {};
-  for (const [envKey, targetName, evt] of [
-    ["EXPLORE_ART", "explore.md", "explored"],
-    ["RESEARCH_ART", "research.md", "researched"],
-  ]) {
-    const name = env[envKey];
-    if (!name) continue;
-    const full = path.join(env.ARTIFACT_DIR, name);
-    if (!fs.existsSync(full)) continue;
-    const payload = JSON.parse(fs.readFileSync(full, "utf8"));
-    if (payload.existing_fix_detected === true) pivot = true;
-    if (typeof payload.markdown === "string" && payload.markdown.trim() !== "") {
-      fs.writeFileSync(
-        path.join(env.STAGE_DIR, targetName),
-        `${payload.markdown.trim()}\n`,
-        "utf8",
-      );
-      events.push(evt);
-      summaries[targetName] = {
-        summary: payload.summary,
-        affectedFiles: payload.affected_files,
-      };
-    }
-  }
-  core.setOutput("pivot", String(pivot));
-  core.setOutput("events", events.join(","));
-  core.setOutput("summaries", JSON.stringify(summaries));
-}
-
 export async function postInvestigationComment({ github, context, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   if (!env.COMMENT_OUT || !fs.existsSync(env.COMMENT_OUT)) return;
@@ -181,21 +150,23 @@ export async function postInvestigationComment({ github, context, env = process.
   });
 }
 
-export async function emitInvestigationEvents({ github, context, core, env = process.env }) {
-  const issueNumber = Number(env.ISSUE_NUMBER);
-  const rawEvents = (env.EVENTS || "").split(",").filter(Boolean);
-  const exploreFailureClass = String(env.EXPLORE_FAILURE_CLASS || "")
-    .trim()
-    .toLowerCase();
-  const researchFailureClass = String(env.RESEARCH_FAILURE_CLASS || "")
-    .trim()
-    .toLowerCase();
-  const exploreOutcome = String(env.EXPLORE_OUTCOME || "")
-    .trim()
-    .toLowerCase();
-  const researchOutcome = String(env.RESEARCH_OUTCOME || "")
-    .trim()
-    .toLowerCase();
+function emptyInvestigationFailure(env, rawEvents) {
+  if (
+    rawEvents.length ||
+    env.PRUNED === "true" ||
+    env.COMMAND_LABEL === "prune" ||
+    env.PIVOT === "true"
+  ) {
+    return null;
+  }
+  const normalized = (value) =>
+    String(value || "")
+      .trim()
+      .toLowerCase();
+  const exploreFailureClass = normalized(env.EXPLORE_FAILURE_CLASS);
+  const researchFailureClass = normalized(env.RESEARCH_FAILURE_CLASS);
+  const exploreOutcome = normalized(env.EXPLORE_OUTCOME);
+  const researchOutcome = normalized(env.RESEARCH_OUTCOME);
   const runExplore = env.RUN_EXPLORE === "true";
   const runResearch = env.RUN_RESEARCH === "true";
   const anyLegFailed =
@@ -204,12 +175,48 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
     researchOutcome === "failure" ||
     Boolean(exploreFailureClass) ||
     Boolean(researchFailureClass);
-  const investigationFailedEmpty =
-    rawEvents.length === 0 &&
-    env.PRUNED !== "true" &&
-    env.COMMAND_LABEL !== "prune" &&
-    env.PIVOT !== "true" &&
-    (anyLegFailed || runExplore || runResearch);
+  if (!anyLegFailed && !runExplore && !runResearch) return null;
+  return {
+    commandLabel: env.COMMAND_LABEL,
+    runExplore,
+    runResearch,
+    exploreFailureClass,
+    researchFailureClass,
+    exploreOutcome,
+    researchOutcome,
+  };
+}
+
+function commandLabels(env) {
+  if (env.COMMAND_LABEL !== "all") {
+    return env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune" ? [env.COMMAND_LABEL] : [];
+  }
+  const labels = [];
+  if (env.RUN_EXPLORE === "true") labels.push("needs-exploration");
+  if (env.RUN_RESEARCH === "true") labels.push("needs-research");
+  return labels;
+}
+
+async function postInvestigationFailure({ github, context, core, issueNumber, failure }) {
+  if (!failure || typeof github.rest.issues.createComment !== "function") return;
+  const body = buildInvestigationFailureComment({ ...failure, runUrl: buildRunUrl(context) });
+  try {
+    await github.rest.issues.createComment({
+      ...context.repo,
+      issue_number: issueNumber,
+      body,
+    });
+  } catch (commentError) {
+    core?.warning?.(
+      `Could not post investigation failure comment on issue #${issueNumber}: ${commentError?.message || commentError}`,
+    );
+  }
+}
+
+export async function emitInvestigationEvents({ github, context, core, env = process.env }) {
+  const issueNumber = Number(env.ISSUE_NUMBER);
+  const rawEvents = (env.EVENTS || "").split(",").filter(Boolean);
+  const failure = emptyInvestigationFailure(env, rawEvents);
   const labelsAdded = [];
   const labelsRemoved = [];
   let emittedEvents = [];
@@ -239,36 +246,8 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
       });
       labelsAdded.push(...newlyAdded);
     }
-    if (investigationFailedEmpty && typeof github?.rest?.issues?.createComment === "function") {
-      const failureBody = buildInvestigationFailureComment({
-        commandLabel: env.COMMAND_LABEL,
-        runExplore,
-        runResearch,
-        exploreFailureClass,
-        researchFailureClass,
-        exploreOutcome,
-        researchOutcome,
-        runUrl: buildRunUrl(context),
-      });
-      try {
-        await github.rest.issues.createComment({
-          ...context.repo,
-          issue_number: issueNumber,
-          body: failureBody,
-        });
-      } catch (commentError) {
-        core?.warning?.(
-          `Could not post investigation failure comment on issue #${issueNumber}: ${commentError?.message || commentError}`,
-        );
-      }
-    }
-    const labelsToRemove =
-      env.COMMAND_LABEL === "all"
-        ? [...(runExplore ? ["needs-exploration"] : []), ...(runResearch ? ["needs-research"] : [])]
-        : env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune"
-          ? [env.COMMAND_LABEL]
-          : [];
-    for (const labelName of labelsToRemove) {
+    await postInvestigationFailure({ github, context, core, issueNumber, failure });
+    for (const labelName of commandLabels(env)) {
       try {
         await github.rest.issues.removeLabel({
           ...context.repo,
@@ -306,14 +285,18 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
 
   core.setOutput("compensation-needed", "false");
   core.setOutput("emitted-events", emittedEvents.join(","));
+  writeInvestigationSummary({ env, issueNumber, emittedEvents, failure });
+}
+
+function writeInvestigationSummary({ env, issueNumber, emittedEvents, failure }) {
   if (env.SUMMARY_PAYLOAD) {
     fs.writeFileSync(
       env.SUMMARY_PAYLOAD,
       JSON.stringify({
         stageId: `commit-investigation (#${issueNumber})`,
-        status: investigationFailedEmpty ? "fail" : "pass",
-        summary: investigationFailedEmpty
-          ? `Investigation command '${env.COMMAND_LABEL}' failed without output (${exploreFailureClass || researchFailureClass || "no events"})`
+        status: failure ? "fail" : "pass",
+        summary: failure
+          ? `Investigation command '${env.COMMAND_LABEL}' failed without output (${failure.exploreFailureClass || failure.researchFailureClass || "no events"})`
           : `Investigation command '${env.COMMAND_LABEL}' completed (${emittedEvents.join(", ") || "no events"})`,
         metrics: {
           branch: env.INVESTIGATION_BRANCH || "none",
@@ -326,16 +309,4 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
       "utf8",
     );
   }
-}
-
-export async function checkOpenDependabotPrs({ github, context, core }) {
-  const DEPENDABOT_ID = 49699333;
-  const pulls = await github.paginate(github.rest.pulls.list, {
-    ...context.repo,
-    state: "open",
-    per_page: 100,
-  });
-  const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
-  core.setOutput("has-open-dependabot-prs", String(hasOpen));
-  return { hasOpen };
 }

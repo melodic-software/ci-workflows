@@ -245,11 +245,12 @@ for (const [label, change] of [
 }
 
 test("an auto-merge that cannot be turned off is a failure", async () => {
-  const { counts } = await run({
+  const { counts, log } = await run({
     pulls: [pull(7, { ...FAILS_GATE, ...BOT_ARMED })],
     errors: { disablePullRequestAutoMerge: httpError(403) },
   });
   assert.equal(counts.failed, 1);
+  assert.match(log, /^warning: #7: .*HTTP 403/mu);
 });
 
 for (const [label, options] of [
