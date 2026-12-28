@@ -51,7 +51,9 @@ check_merge_queue_contract() {
   else
     title_result=fail
     do_not_merge_result=fail
-    emit_output unreadable true
+    if ! grep -qxF -e "${DO_NOT_MERGE_LABEL:-}" -e "${HOLD_LABEL:-}" "${scratch_dir}/labels.txt"; then
+      emit_output unreadable true
+    fi
     echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_data "${DO_NOT_MERGE_LABEL:-}")' across the merge queue of '$(escape_data "$branch")' (pull request #${PR_NUMBER:-} absent from it, or its entries, titles, or labels incomplete); failing closed."
     hold_unreadable "the merge queue of '$(escape_data "$branch")' (pull request #${PR_NUMBER:-} absent from it, or its entries or their labels incomplete)"
   fi

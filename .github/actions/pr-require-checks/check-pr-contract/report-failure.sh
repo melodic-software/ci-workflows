@@ -3,8 +3,8 @@ set -euo pipefail
 
 location="${PULL_REQUEST_URL:-a pull request in this merge group}"
 
-if [[ "${ON_UNREADABLE:-}" == warn && "${CONTRACT_UNREADABLE:-}" == true && "${DRAFT_OUTCOME:-}" == success ]]; then
-  echo "::warning::check-pr-contract: ${location}: not checked again, because GitHub did not return the pull request or its merge queue. The earlier check of the same pull request still counts."
+if [[ "${ON_UNREADABLE:-}" == warn && "${CONTRACT_UNREADABLE:-}" == true && "${DRAFT_OUTCOME:-}" != failure ]]; then
+  echo "::warning::check-pr-contract: ${location}: not checked again, because GitHub did not return the pull request, its merge queue or the settings. The earlier check of the same pull request still counts."
   exit 0
 fi
 

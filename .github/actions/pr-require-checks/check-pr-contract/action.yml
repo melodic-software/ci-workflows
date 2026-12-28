@@ -44,8 +44,8 @@ inputs:
       `title-mode`, `types`, `require-scope`, `do-not-merge-label`,
       `linkage-mode`, `issue-ref-pattern`, `rate-limit-wait-seconds`,
       `on-unreadable`). `on-unreadable` is `fail` by default; `warn` passes
-      with a warning when the pull request or its merge queue cannot be read,
-      for a repeat of a check that already passed.
+      with a warning when the pull request, its merge queue or the settings
+      cannot be read, for a repeat of a check that already passed.
     required: false
     default: '{}'
   config-path:
@@ -89,6 +89,7 @@ runs:
 
     - name: Check the pull-request contract
       id: contract
+      if: ${{ steps.resolve.outputs.unreadable != 'true' }}
       continue-on-error: true
       uses: $/.github/actions/pr-require-checks/check-contract
       with:
@@ -100,6 +101,7 @@ runs:
 
     - name: Apply the draft policy
       id: draft
+      if: ${{ steps.resolve.outputs.unreadable != 'true' }}
       continue-on-error: true
       shell: bash
       env:
@@ -116,7 +118,7 @@ runs:
       env:
         CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
         DRAFT_OUTCOME: ${{ steps.draft.outcome }}
-        CONTRACT_UNREADABLE: ${{ steps.contract.outputs.unreadable }}
+        CONTRACT_UNREADABLE: ${{ steps.resolve.outputs.unreadable || steps.contract.outputs.unreadable }}
         ON_UNREADABLE: ${{ steps.resolve.outputs.on-unreadable }}
         HOLD_RESULT: ${{ steps.contract.outputs.hold }}
         PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}

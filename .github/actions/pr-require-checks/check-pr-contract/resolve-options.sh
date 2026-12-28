@@ -27,6 +27,16 @@ if [[ -n "$unknown_keys" ]]; then
   reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"
 fi
 
+option_fix="correct that value in this step's inputs in the calling workflow"
+on_unreadable="fail"
+read_json_option "$options_json" on-unreadable on_unreadable
+case "$on_unreadable" in
+  fail | warn) ;;
+  *)
+    reject "on-unreadable must be fail or warn, got '${on_unreadable}'" "$option_fix"
+    ;;
+esac
+
 validate_base_ref() {
   local raw="$1" branch segment
   branch="${raw#refs/heads/}"
@@ -99,6 +109,9 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
       break
     elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
       continue
+    elif [[ "$on_unreadable" == warn ]]; then
+      printf '%s\n' on-unreadable=warn unreadable=true >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+      exit 0
     else
       reject "failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): ${GH_MESSAGE}" 're-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident'
     fi
@@ -122,7 +135,6 @@ draft="allow"
 exempt_authors=""
 enforce_hold_label="true"
 allow_forks="false"
-on_unreadable="fail"
 
 read_policy_options() {
   local json="$1"
@@ -148,7 +160,6 @@ if [[ -n "${ALLOW_FORKS:-}" ]]; then
 fi
 
 read_policy_options "$options_json"
-read_json_option "$options_json" on-unreadable on_unreadable
 
 exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exempt_authors" '
   reduce ("\($shared),\($added)" | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")) as $author
@@ -156,7 +167,6 @@ exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exe
   | join(",")
 ')"
 
-option_fix="correct that value in this step's inputs in the calling workflow"
 case "$draft" in
   allow | refuse) ;;
   *)
@@ -175,13 +185,6 @@ case "$allow_forks" in
   true | false) ;;
   *)
     reject "allow-forks must be true or false, got '${allow_forks}'" "$option_fix"
-    ;;
-esac
-
-case "$on_unreadable" in
-  fail | warn) ;;
-  *)
-    reject "on-unreadable must be fail or warn, got '${on_unreadable}'" "$option_fix"
     ;;
 esac
 

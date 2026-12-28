@@ -360,6 +360,12 @@ assert_failure_text "an unreadable automation.json says to re-run first" \
   "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \
   run_remote_resolve server-error
 
+out="$(run_remote_resolve server-error env OPTIONS_JSON='{"on-unreadable":"warn"}')"
+assert_option "a repeated check that cannot read the settings says so" unreadable true
+assert_failure_text "a repeated check still rejects settings that it read" \
+  "::error::check-pr-contract: automation.json at melodic-software/example@main must be a valid JSON object. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  run_remote_resolve invalid-json env OPTIONS_JSON='{"on-unreadable":"warn"}'
+
 assert_failure_text "an invalid base-ref names the allowed form" \
   "::error::check-pr-contract: base-ref must be a branch name, got '../escape'. Fix: run this action on a pull_request or merge_group event, which supplies it. Not a fix: removing this check." \
   run_remote_resolve full-root env BASE_REF='../escape'
