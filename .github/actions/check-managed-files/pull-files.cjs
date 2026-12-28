@@ -28,16 +28,22 @@ async function pullFiles({ github, owner, repo, withRetry }, number) {
       ...(file.status === "removed" ? [file.filename] : []),
       ...(file.status === "renamed" ? [file.previous_filename] : []),
     ]),
+    blobs: files
+      .filter((file) => file.status !== "removed" && file.changes > 0)
+      .map((file) => `${file.sha} ${file.filename}`),
   };
 }
 
 const terminated = (paths) => paths.map((p) => `${p}\0`).join("");
 
-function writePathList(dir, number, { paths, removed }) {
+function writePathList(dir, number, { paths, removed, blobs }) {
   const file = path.join(dir, `pr-${number}`);
   fs.writeFileSync(file, terminated(paths));
   if (removed.length > 0) {
     fs.writeFileSync(path.join(dir, `removed-pr-${number}`), terminated(removed));
+  }
+  if (blobs.length > 0) {
+    fs.writeFileSync(path.join(dir, `blobs-pr-${number}`), terminated(blobs));
   }
   return file;
 }

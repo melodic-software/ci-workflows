@@ -128,6 +128,47 @@ test("the stated fix for a hand-edit clears the check, and an unmapped path poin
   assert.equal(undone.status, 0, undone.stderr);
 });
 
+const SOURCE_TEXT = "config v2\n";
+
+function runWithFileList(fx, blobs) {
+  const list = path.join(makeTemporaryDirectory("managed-list-"), "pr-7");
+  fs.writeFileSync(list, "managed/config.txt\0");
+  fs.writeFileSync(path.join(path.dirname(list), "blobs-pr-7"), blobs);
+  return spawnScript(fx, "run.sh", { CHANGED_PATHS_FILE: list });
+}
+
+test("a managed file that equals its standards source is no hand-edit, by diff and by file list", () => {
+  const fx = makeFixture();
+  write(fx.target, "managed/config.txt", SOURCE_TEXT);
+  git(fx.target, "commit", "--quiet", "--all", "--message", "copy of the source");
+  const byDiff = spawnScript(fx, "run.sh", { HEAD_REF: "HEAD" });
+  assert.equal(byDiff.status, 0, byDiff.stderr);
+  assert.match(byDiff.stdout, /managed\/config\.txt equals src\/config\.txt/u);
+
+  const blob = git(fx.target, "rev-parse", "HEAD:managed/config.txt");
+  const byList = runWithFileList(fx, `${blob} managed/config.txt\0`);
+  assert.equal(byList.status, 0, byList.stderr);
+});
+
+test("a managed file is refused when it differs from its source, is deleted, or only changes its mode", () => {
+  const fx = makeFixture();
+  const tampered = git(fx.target, "rev-parse", "HEAD:managed/config.txt");
+  assert.equal(runWithFileList(fx, `${tampered} managed/config.txt\0`).status, 1);
+  assert.equal(runWithFileList(fx, "").status, 1);
+
+  git(fx.target, "rm", "--quiet", "managed/config.txt");
+  git(fx.target, "commit", "--quiet", "--message", "delete");
+  assert.equal(spawnScript(fx, "run.sh", { HEAD_REF: "HEAD" }).status, 1);
+
+  write(fx.target, "managed/config.txt", SOURCE_TEXT);
+  git(fx.target, "add", "--all");
+  git(fx.target, "commit", "--quiet", "--message", "in step with standards");
+  const base = git(fx.target, "rev-parse", "HEAD");
+  git(fx.target, "update-index", "--chmod=+x", "managed/config.txt");
+  git(fx.target, "commit", "--quiet", "--message", "mode only");
+  assert.equal(spawnScript(fx, "run.sh", { BASE_REF: base, HEAD_REF: "HEAD" }).status, 1);
+});
+
 const FORMS = ".github/ISSUE_TEMPLATE";
 
 function commitForms(fx, forms) {

@@ -51,6 +51,7 @@ read_path_set managed_set "$dest_paths"
 
 subject="${SUBJECT:-This PR}"
 
+declare -A changed_blob=()
 if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   if [[ ! -f "$CHANGED_PATHS_FILE" ]]; then
     echo "::error::changed-paths file $CHANGED_PATHS_FILE is missing"
@@ -60,6 +61,12 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   removed_paths_file="${CHANGED_PATHS_FILE%/*}/removed-${CHANGED_PATHS_FILE##*/}"
   removed=()
   [[ ! -f "$removed_paths_file" ]] || mapfile -d '' -t removed <"$removed_paths_file"
+  blobs_file="${CHANGED_PATHS_FILE%/*}/blobs-${CHANGED_PATHS_FILE##*/}"
+  if [[ -f "$blobs_file" ]]; then
+    while read -r -d '' blob path; do
+      changed_blob["$path"]="$blob"
+    done <"$blobs_file"
+  fi
 else
   if [[ "$BASE_REF" == "$HEAD_REF" ]]; then
     diff_range="$HEAD_REF"
@@ -75,6 +82,13 @@ else
   fi
   if ! git diff --name-only --no-renames -z --diff-filter=D "$diff_range" | mapfile -d '' -t removed; then
     echo "::error::failed to list the files that $diff_range deletes, so managed-file edits cannot be verified"
+    exit 1
+  fi
+  if ! git diff --raw --no-abbrev --no-renames -z --diff-filter=AM "$diff_range" |
+    while read -r -d '' _ _ old_blob blob _ && IFS= read -r -d '' path; do
+      [[ "$old_blob" == "$blob" ]] || changed_blob["$path"]="$blob"
+    done; then
+    echo "::error::failed to read the content ids in $diff_range, so managed-file edits cannot be verified"
     exit 1
   fi
 fi
@@ -124,13 +138,27 @@ if mappings="$(
   done <<<"$mappings"
 fi
 
+edited=()
+for path in "${hits[@]}"; do
+  source="${source_of[$path]:-}"
+  source_blob=""
+  [[ -z "$source" || ! -f "$STANDARDS_ROOT/$source" ]] ||
+    source_blob="$(git hash-object --no-filters -- "$STANDARDS_ROOT/$source")"
+  if [[ -n "$source_blob" && "${changed_blob[$path]:-}" == "$source_blob" ]]; then
+    echo "$path equals $source in melodic-software/standards, so it is no hand-edit."
+  else
+    edited+=("$path")
+  fi
+done
+((${#edited[@]} > 0)) || exit "$status"
+
 lines=(
   "$subject edits sync-manifest-managed files, which belong to melodic-software/standards."
-  "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards. The standards-sync PR, opened by the sync workflow and verified automatically, delivers it."
+  "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards. The standards-sync PR, opened by the sync workflow and verified automatically, delivers it. If a change here must arrive together with it, copy the merged source file byte for byte."
   "Not a fix: a local edit here, a label or an exemption, or a hand-edit of the standards-sync PR."
   "Managed paths touched:"
 )
-for path in "${hits[@]}"; do
+for path in "${edited[@]}"; do
   lines+=("  - $path (source: ${source_of[$path]:-see distribution/sync-manifest.yml} in melodic-software/standards)")
 done
 print_error_annotation "${lines[@]}"

@@ -67,6 +67,15 @@ test("lists a deleted file and the old name of a renamed one as removed", async 
   assert.equal(fs.readFileSync(path.join(dir, "removed-pr-12"), "utf8"), "gone.txt\0old.md\0");
 });
 
+test("lists the content id of each file whose content changed", async () => {
+  const { dir } = await write([
+    { filename: "a.txt", status: "modified", changes: 2, sha: "a1" },
+    { filename: "mode-only.sh", status: "modified", changes: 0, sha: "b2" },
+    { filename: "gone.txt", status: "removed", changes: 3, sha: "c3" },
+  ]);
+  assert.equal(fs.readFileSync(path.join(dir, "blobs-pr-12"), "utf8"), "a1 a.txt\0");
+});
+
 test("an empty diff writes an empty list, not a fallback", async () => {
   const { file } = await write([]);
   assert.notEqual(file, "");
