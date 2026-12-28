@@ -115,7 +115,7 @@ test("only an explicitly releasable plan permits an escalation offer", () => {
     assert.equal(outcome, "hold");
     assert.ok(!stored.held);
     assert.doesNotMatch(body, / (?:released|review)=|release-hold|push/iu);
-    assert.match(body, /by hand.*new pull request.*new branch/iu);
+    assert.match(body, /cannot be released.*`needs-human`.*by hand/iu);
   }
 });
 
@@ -127,7 +127,7 @@ test("a releasable plan cannot clear a Dependabot escalation", () => {
   assert.equal(outcome, "hold");
   assert.ok(!stored.held);
   assert.doesNotMatch(body, / (?:released|review)=|release-hold/u);
-  assert.match(body, /by hand/iu);
+  assert.match(body, /push any needed changes/iu);
 });
 
 for (const verdict of ["hold", failure]) {

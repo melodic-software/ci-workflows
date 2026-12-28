@@ -10,6 +10,7 @@ import path from "node:path";
 import process from "node:process";
 
 import {
+  BASE_BRANCH_REVIEW_EVENTS,
   evaluateSecurityCarryForward,
   isDependabotCarryForwardDisallowed,
   isReviewCoverageComplete,
@@ -273,6 +274,7 @@ function mayBuildOnPriorReview({ inputs, dependabotTier, core, env }) {
     return false;
   }
   return (
+    inputs.eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
     inputs.headCriteriaRead &&
     !isDependabotCarryForwardDisallowed(dependabotTier) &&
     (stageSelected(env) || inputs.codeIncremental.enabled || inputs.secIncremental.enabled)

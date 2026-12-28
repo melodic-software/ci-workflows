@@ -37,10 +37,10 @@ change. Clean cached partitions and a docs-only security skip count. A release c
 answer a Dependabot review, `fail`, `changes-requested`, incomplete coverage or an
 unfinished security review.
 
-Replaying an escalation also requires complete file and commit lists, readable
-review criteria at the head commit and proof that the branch always targeted the
-same base. Otherwise, review the change by hand or open a new pull request from
-a new branch. Pushing to the same branch cannot undo a base change.
+A review that a person dispatched cannot be released: remove `needs-human` to start
+one that can. If the file or commit list is incomplete, the head criteria are
+unreadable, the base branch was changed or the pull request edits the review
+workflow, review the change by hand or open a new pull request from a new branch.
 
 The workflow runs a normal review for rule holds and whenever proof is missing or
 differs. A verified release still clears the rule hold. A security escalation with

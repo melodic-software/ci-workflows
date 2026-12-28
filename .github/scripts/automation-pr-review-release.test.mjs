@@ -79,7 +79,7 @@ function githubFor(comments, state, options) {
     run_attempt: attempt,
     status: "completed",
     conclusion: options.conclusion ?? success,
-    event: options.event ?? "workflow_run",
+    event: "workflow_run",
     display_title: headSha,
     head_branch: baseRef,
     head_sha: holdTip,
@@ -120,7 +120,7 @@ function githubFor(comments, state, options) {
 
 function fixture(t, options = {}) {
   if (!options.unreadableCriteria)
-    mockReviewGit(t, { headSha, baseSha, holdTip, workflow: SHARED_REVIEW });
+    mockReviewGit(t, { ...options, headSha, baseSha, holdTip, workflow: SHARED_REVIEW });
   const tmp = makeTemporaryDirectory("held-review-");
   const ctx = path.join(tmp, "pr-context");
   fs.mkdirSync(ctx);
@@ -238,14 +238,14 @@ function fixture(t, options = {}) {
   return { tmp, env, reduce, write, resolve, reviewStateOutFile };
 }
 
-const dispatch = "workflow_dispatch";
 const baseChanges = [{ __typename: "BaseRefChangedEvent" }];
 for (const [reason, options] of [
   ["truncated files", { filesTruncated: true }],
   ["truncated commits", { commitsTruncated: true }],
   ["unreadable head criteria", { unreadableCriteria: true }],
   ["a changed base", { baseChanges }],
-  ["a changed base on dispatch", { baseChanges, event: dispatch }],
+  ["a dispatched review", { event: "workflow_dispatch" }],
+  ["a changed review workflow", { ownCaller: "changed" }],
 ]) {
   test(`no escalation release for ${reason}`, async (t) => {
     const { resolve, write, reduce, reviewStateOutFile } = fixture(t, options);
@@ -255,32 +255,20 @@ for (const [reason, options] of [
     const held = await reduce();
     assert.equal(held.pipelineOutcome, hold);
     assert.doesNotMatch(held.body, /release-hold|push/iu);
-    assert.match(held.body, /by hand.*new pull request.*new branch/iu);
+    assert.match(held.body, /cannot be released.*`needs-human`.*by hand/iu);
     assert.ok(!json(reviewStateOutFile).held);
     assert.equal(plan.releasable, false);
   });
 }
 
-test("a label run releases a complete dispatched review that ended in failure", async (t) => {
-  const { env, resolve, write, reduce, reviewStateOutFile } = fixture(t, {
-    event: dispatch,
-    conclusion: "failure",
-  });
-  env.BASE_SHA = holdTip;
-  const { plan } = await resolve();
-  assert.equal(plan.releasable, true);
+test("a held run that ended in failure can be released", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { conclusion: "failure" });
+  assert.equal((await resolve()).plan.releasable, true);
   write("code", pass);
   write("security", escalate);
   const held = await reduce();
-  assert.ok(held.body.includes(command));
-  const state = json(reviewStateOutFile);
-  const fresh = await resolve(held.body, state);
-  assert.ok(!fresh.plan.heldReview);
-  delete env.EVENT_NAME;
-  const { replay } = await resolve(held.body, state);
-  const released = await reduce(replay);
-  assert.equal(released.pipelineOutcome, pass);
-  assert.equal(released.securityVerdict, escalate);
+  const { replay } = await resolve(held.body, json(reviewStateOutFile));
+  assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });
 
 test("old, missing and mismatched proof start a normal review that can clear a rule hold", async (t) => {

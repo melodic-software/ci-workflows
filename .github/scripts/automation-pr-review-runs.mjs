@@ -4,6 +4,7 @@ import {
   BASE_BRANCH_REVIEW_EVENTS,
   classifyReviewRunOrigin,
   filterWorkflowRunCandidates,
+  isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
   needsResolveContextCheck,
   POLICY_DIGEST_MISMATCH,
@@ -188,8 +189,11 @@ async function tryLoadPriorState(params) {
   let state = null;
   try {
     const baseCheck = await hasCleanBaseHistory(params);
-    releasable = baseCheck.ok;
-    if (releasable && params.eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH) {
+    if (baseCheck.ok) {
+      // Why: a later run reuses this review only if the pull request left the review workflow alone.
+      const run = { event: params.eventName, head_sha: params.headSha };
+      releasable =
+        isBaseBranchReviewEvent(run.event) || hasReviewWorkflowOfBase({ ...params, run });
       state = await loadVerifiedPriorState(params, baseCheck);
     }
   } catch (err) {
