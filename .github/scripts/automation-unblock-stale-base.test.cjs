@@ -243,6 +243,34 @@ test("finalize receives each resolution input even when stale-base sync fails", 
   assert.equal(evaluate(afterFailure, { steps }), false);
 });
 
+test("a pull request that closed in the meantime stops the run without a failure", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+  );
+  const { steps } = jobs["resolve-unblock"];
+  const mint = steps.find(({ id }) => id === "mint");
+  assert.equal(JSON.parse(mint.with["options-json"])["closed-pr-ok"], true);
+  const eligible = {
+    outputs: { "unblock-eligible": "true", "stale-base-should-merge": "true" },
+  };
+  for (const id of ["stale-base-sync", "deterministic-fix"]) {
+    const condition = steps.find((step) => step.id === id).if;
+    const runsAfter = (skipStatus) =>
+      evaluate(condition, {
+        steps: {
+          evaluate: eligible,
+          "stale-base-sync": { outputs: { "stale-base-verdict": "" } },
+          mint: { outputs: { "skip-status": skipStatus } },
+        },
+      });
+    assert.deepEqual(["", "skipped-kill-switch", "skipped-pr-closed"].map(runsAfter), [
+      true,
+      false,
+      false,
+    ]);
+  }
+});
+
 test("computeUnblockResolution and unblock:finalize-resolution resolve eligible, eval-status, and should-escalate across all outcomes", async () => {
   const { computeUnblockResolution, finalizeUnblockResolution } = await loadEsm(
     "automation-unblock-ops.mjs",
@@ -312,6 +340,11 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         mintSkipStatus: " skipped-kill-switch ",
         staleBaseOutcome: " failure ",
       },
+      [false, "skipped", false, false],
+    ],
+    [
+      "pull request closed in the meantime",
+      { mintSkipStatus: "skipped-pr-closed", staleBaseOutcome: "skipped" },
       [false, "skipped", false, false],
     ],
     ["unknown verdict", { staleBaseVerdict: "constructor" }, [true, "pending", false, true]],

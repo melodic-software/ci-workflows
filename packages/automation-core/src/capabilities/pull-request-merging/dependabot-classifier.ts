@@ -23,6 +23,14 @@ export interface DependabotClassificationResult {
   readonly touchedProtectedPaths: readonly string[];
 }
 
+export function matchesDependencyName(pattern: string, name: string): boolean {
+  const escaped = pattern
+    .trim()
+    .replace(/[.+?^${}()|[\]\\]/gu, "\\$&")
+    .replaceAll("*", ".*");
+  return new RegExp(`^${escaped}$`, "iu").test(name.trim());
+}
+
 export function classifyDependabotPr(
   input: DependabotMetadataInput,
   policy: ResolvedAutomationConfig["dependabot"],
@@ -49,8 +57,11 @@ export function classifyDependabotPr(
       touchedProtectedPaths,
     };
   }
-  const depLower = input.dependencyName.trim().toLowerCase();
-  if (policy.reviewOnlyDependencies.some((dep) => dep.trim().toLowerCase() === depLower)) {
+  if (
+    policy.reviewOnlyDependencies.some((pattern) =>
+      matchesDependencyName(pattern, input.dependencyName),
+    )
+  ) {
     return {
       tier: "review-required",
       reason: `Dependency "${input.dependencyName}" is configured in reviewOnlyDependencies`,
