@@ -6,12 +6,19 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const {
+  CI_WORKFLOWS_REPOSITORY,
+  FIRST_PARTY_WORKFLOW_REFS,
+} = require("#automation-core/code-hosting");
 const { commitFiles, git } = require("./git-fixtures.cjs");
 const { listAttemptJobs, stageReviewContext } = require("./review-file-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
+const { branch, tag } = FIRST_PARTY_WORKFLOW_REFS;
+const workflows = `${CI_WORKFLOWS_REPOSITORY}/.github/workflows`;
+const external = `jobs:\n  review:\n    uses: ${workflows}/review-pull-request.yml@${branch}\n`;
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
@@ -55,8 +62,6 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   const localBlock = "jobs:\n  review:\n    uses: ./.github/workflows/review-pull-request.yml\n";
   const localDollar = "jobs:\n  review:\n    uses: $/.github/workflows/review-pull-request.yml\n";
   const localFlow = "jobs:\n  review: { uses: ./.github/workflows/review-pull-request.yml }\n";
-  const external =
-    "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n";
   assert.equal(check(localBlock, { ".github/workflows/helper.yml": "name: pr\n" }), false);
   assert.equal(check(localDollar, { ".github/workflows/helper.yml": "name: pr\n" }), false);
   assert.equal(check(localFlow, { ".github/workflows/helper.yml": "name: pr\n" }), false);
@@ -154,6 +159,17 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   );
 });
 
+test("every remote job of a review caller must use an allowed shared workflow ref", async () => {
+  const { classifyCallerWorkflow } = await import("./automation-pr-review-caller.mjs");
+  const classify = (ref) =>
+    classifyCallerWorkflow(
+      `${external}  trigger:\n    uses: ${workflows}/verify-trigger.yml@${ref}\n`,
+    );
+  assert.equal(classify(tag), "remote");
+  assert.equal(classify("v2"), "unsafe");
+  assert.equal(classify("evil"), "unsafe");
+});
+
 test("resolveWorkflowsRepository ignores GITHUB_ACTION_REPOSITORY=actions/github-script and validates WORKFLOWS_REPOSITORY", async () => {
   const { DEFAULT_WORKFLOWS_REPOSITORY, resolveWorkflowsRepository } = await loadEsm(
     ".github/scripts/automation-pr-review-caller.mjs",
@@ -193,8 +209,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   fs.mkdirSync(repoDir);
   git(repoDir, "init", "--quiet", "--initial-branch=main");
   const baseSha = commitFiles(repoDir, {
-    [REVIEW_CALLER_PATH]:
-      "jobs:\n  review:\n    uses: melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main\n",
+    [REVIEW_CALLER_PATH]: external,
     "docs/guide.md": "base\n",
   });
   const priorHead = commitFiles(repoDir, { "docs/guide.md": "round 1\n" });

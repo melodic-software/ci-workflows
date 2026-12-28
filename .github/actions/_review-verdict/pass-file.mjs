@@ -1,15 +1,36 @@
 import {
+  buildCanonicalReviewWorkflowRef,
   CODEX_FALLBACK_PROVENANCE,
   DOCS_ONLY_LOW_RISK_REASON,
   REVIEW_STATE_SCHEMA_VERSION,
   unseenRefusal,
 } from "#automation-core/capabilities/pull-request-review";
+import {
+  CI_WORKFLOWS_REPOSITORY,
+  FIRST_PARTY_WORKFLOW_REFS,
+  sharedWorkflowPath,
+} from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
 import { isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 
-export const SHARED_REVIEW =
-  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main";
+export const SHARED_REVIEW = buildCanonicalReviewWorkflowRef(CI_WORKFLOWS_REPOSITORY);
+export const SHARED_VERIFY = `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/verify-trigger.yml@${FIRST_PARTY_WORKFLOW_REFS.branch}`;
+
+export function matchesReferencedWorkflow(run, requiredRef) {
+  if (!requiredRef) return true;
+  const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
+  if (/@[0-9a-f]{40}$/iu.test(requiredRef)) {
+    return refs.some((workflow) => workflow?.path === requiredRef);
+  }
+  const repository = requiredRef.split("/", 2).join("/");
+  const expected = sharedWorkflowPath(requiredRef, repository);
+  if (!expected) return false;
+  return refs.some(
+    (workflow) => sharedWorkflowPath(workflow?.path, repository, workflow?.ref) === expected,
+  );
+}
+
 export const PASS_FILE_MEMBER = "review-state.json";
 const PASS = "pass";
 const SKIP = "skip";

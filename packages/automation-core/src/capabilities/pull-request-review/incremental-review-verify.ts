@@ -1,8 +1,8 @@
+import { sharedWorkflowPath } from "#shared/code-hosting/index.ts";
 import { isPlainObject, type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
-  buildCanonicalReviewWorkflowRef,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
   type PriorReviewRunWorkflowOptions,
   type PriorReviewStateValidationResult,
@@ -10,7 +10,6 @@ import {
   type PriorWorkflowRunRecord,
   REVIEW_CALLER_PATH,
   REVIEW_STATE_SCHEMA_VERSION,
-  REVIEW_WORKFLOW_BRANCH,
   REVIEW_WORKFLOW_PATH,
   type ReviewArtifactKind,
   type ReviewRunOrigin,
@@ -35,11 +34,6 @@ export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> = Object.fr
   high: 2,
   critical: 3,
 });
-
-const SELF_LOCAL_REVIEW_WORKFLOW_PATHS = new Set([
-  `${REVIEW_WORKFLOW_PATH}@${REVIEW_WORKFLOW_BRANCH}`,
-  `${REVIEW_WORKFLOW_PATH}@refs/heads/${REVIEW_WORKFLOW_BRANCH}`,
-]);
 
 export function buildReviewStateArtifactName(
   prNumber: number,
@@ -109,16 +103,13 @@ function referencesCanonicalReviewWorkflow(
 ): boolean {
   const wfRepo = String(workflowsRepository ?? "").trim();
   if (!REPOSITORY_SLUG_PATTERN.test(wfRepo)) return false;
-  const canonicalRefs = new Set([
-    buildCanonicalReviewWorkflowRef(wfRepo, REVIEW_WORKFLOW_BRANCH),
-    buildCanonicalReviewWorkflowRef(wfRepo, `refs/heads/${REVIEW_WORKFLOW_BRANCH}`),
-  ]);
   const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
   const isSelfRepo = repository.toLowerCase() === wfRepo.toLowerCase();
   return refs.some((wf) => {
-    const wfPath = String(wf?.path ?? "").trim();
-    if (canonicalRefs.has(wfPath)) return true;
-    return isSelfRepo && SELF_LOCAL_REVIEW_WORKFLOW_PATHS.has(wfPath);
+    if (typeof wf?.path !== "string") return false;
+    const local = isSelfRepo && wf.path.startsWith(`${REVIEW_WORKFLOW_PATH}@`);
+    const uses = local ? `${wfRepo}/${wf.path}` : wf.path;
+    return sharedWorkflowPath(uses, wfRepo, wf.ref) === REVIEW_WORKFLOW_PATH;
   });
 }
 
@@ -167,7 +158,7 @@ function checkPriorRunIdentity(
     return "prior workflow run is not a run of the review workflow";
   }
   if (!referencesCanonicalReviewWorkflow(run, repository, workflowsRepository)) {
-    return "prior workflow run does not pin canonical review-pull-request.yml@main";
+    return `prior workflow run does not reference ${REVIEW_WORKFLOW_PATH} at a trusted ref`;
   }
   return "";
 }

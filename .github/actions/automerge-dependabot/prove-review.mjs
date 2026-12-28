@@ -1,6 +1,11 @@
 // @ts-check
 import { extractReviewStateFromZipBuffer } from "../../scripts/automation-pr-review-state.mjs";
-import { passFileName, reviewStateRefusal, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
+import {
+  matchesReferencedWorkflow,
+  passFileName,
+  reviewStateRefusal,
+  SHARED_REVIEW,
+} from "../_review-verdict/pass-file.mjs";
 import constants from "./constants.cjs";
 import { httpStatus } from "./http-status.cjs";
 
@@ -20,7 +25,7 @@ const isFinishedReview = (run, { repository, headSha, baseRef }) =>
   run.head_repository?.full_name === repository &&
   run.actor?.id === DEPENDABOT_ID &&
   run.conclusion === "success" &&
-  Boolean(run.referenced_workflows?.some(({ path }) => path === SHARED_REVIEW));
+  matchesReferencedWorkflow(run, SHARED_REVIEW);
 
 /** @param {Target} target @returns {Promise<string>} */
 async function findRefusal({ github, repo, pr }) {
