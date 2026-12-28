@@ -53,7 +53,9 @@ function createFakeSourceRepo(baseDir, { withGit = false, crlf = false } = {}) {
     execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: sourceDir });
     execFileSync("git", ["config", "user.name", "Test"], { cwd: sourceDir });
     execFileSync("git", ["add", "."], { cwd: sourceDir });
-    execFileSync("git", ["commit", "-q", "-m", "seed prompts"], { cwd: sourceDir });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "seed prompts"], {
+      cwd: sourceDir,
+    });
     gitSha = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: sourceDir,
       encoding: "utf8",
@@ -192,7 +194,9 @@ test("syncUpstreamPromptsFromDir reads committed git blobs, ignores dirty edits,
   unlinkSync(dirtySourcePath);
   symlinkSync(sentinelFile, dirtySourcePath);
   execFileSync("git", ["add", "."], { cwd: sourceDir });
-  execFileSync("git", ["commit", "-q", "-m", "commit symlink"], { cwd: sourceDir });
+  execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "commit symlink"], {
+    cwd: sourceDir,
+  });
   assert.throws(() => syncUpstreamPromptsFromDir({ sourceDir, targetDir }), /Refusing symlink/u);
 });
 

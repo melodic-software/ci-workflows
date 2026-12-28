@@ -1,12 +1,11 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { TOOL_PINS } from "./tools/tool-pins.mjs";
 
-const EMPTY_GIT_CONFIG = os.devNull;
 const ANY_VERSION = "1.0.0";
 
 export function writeFiles(dir, files) {
@@ -36,8 +35,7 @@ export function initFixtureRepo(files) {
   const dir = makeTemporaryDirectory("sa-fixture-");
   const gitEnv = {
     ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
+    ...gitFixtures.NO_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",

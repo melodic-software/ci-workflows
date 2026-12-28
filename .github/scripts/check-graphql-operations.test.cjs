@@ -13,13 +13,13 @@ const {
   problems,
 } = require("../actions/check-graphql-operations/check.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const CLI = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
 const GIT_ENV = {
   ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
+  ...NO_GIT_CONFIG,
 };
 const schema = loadSchema();
 const OPERATION_FIX =

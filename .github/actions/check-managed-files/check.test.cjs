@@ -8,6 +8,7 @@ const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { runMergeGroupStep } = require("./check.cjs");
+const { NO_GIT_CONFIG } = require("../../scripts/git-fixtures.cjs");
 
 function createFakeCore() {
   const outputs = {};
@@ -37,8 +38,7 @@ function initTwoCommitRepo(fileName) {
   const repoDir = makeTemporaryDirectory("check-managed-repo-");
   const gitEnv = {
     ...process.env,
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
+    ...NO_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",
