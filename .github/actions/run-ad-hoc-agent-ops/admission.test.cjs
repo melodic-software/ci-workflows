@@ -98,6 +98,17 @@ for (const mode of ["draft-pr", "pr"]) {
   });
 }
 
+const OPEN_PR_OFF = { "open-pr": { enabled: false, effect: "pull-request-write" } };
+for (const [name, grant] of Object.entries({
+  "without the effect": { ...PUSH_ALLOWED, allowedEffects: ["branch-push"] },
+  "with the activity off": { ...PUSH_ALLOWED, activities: OPEN_PR_OFF },
+})) {
+  test(`a run that could push a branch but not open its pull request is refused, ${name}`, async (t) => {
+    const config = { capabilities: { [LANE]: grant } };
+    assertRefused(await prepare(t, { config }), /pull-request-write.*open-pr/u);
+  });
+}
+
 test("the repository cap uses the parser default without a workAdmission section", async (t) => {
   assertRefused(await prepare(t, { pulls: [OTHER, OTHER, FORK] }), /workAdmission.highWater/u);
 });

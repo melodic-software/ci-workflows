@@ -5,8 +5,10 @@ import { DEFAULT_CONFIG_PATH, loadConfig, normalizeStageKey } from "#automation-
 
 const LANE = "ad-hoc-agent";
 const STAGE = "ad-hoc";
-const PUSH_ACTIVITY = "publish-branch";
-const PUSH_EFFECT = "branch-push";
+const PUBLISHING_GRANTS = Object.freeze([
+  { activity: "publish-branch", effect: "branch-push" },
+  { activity: "open-pr", effect: "pull-request-write" },
+]);
 
 function isExplicitlyDisabled(value) {
   return typeof value === "boolean" && !value;
@@ -24,20 +26,21 @@ export function explicitlyEnablesStage(raw, stage) {
   return enabled;
 }
 
-function allowsBranchPush(raw, config) {
+function findMissingGrant(raw, config) {
   const stage = config.stages[STAGE];
-  if (stage && (!stage.enabled || stage.mode === "off")) return false;
   const grants = [config.capabilities[LANE], config.capabilities[STAGE]].filter(Boolean);
-  if (!grants[0]?.enabled && !explicitlyEnablesStage(raw, STAGE)) return false;
-  const activity = grants.map((grant) => grant.activities?.[PUSH_ACTIVITY]).find(Boolean);
-  if (activity && (isExplicitlyDisabled(activity.enabled) || activity.effect !== PUSH_EFFECT)) {
-    return false;
-  }
-  return grants.every(
-    (grant) =>
-      !isExplicitlyDisabled(grant.enabled) &&
-      (!grant.allowedEffects || grant.allowedEffects.includes(PUSH_EFFECT)),
-  );
+  const isLaneOff =
+    (stage && (!stage.enabled || stage.mode === "off")) ||
+    (!grants[0]?.enabled && !explicitlyEnablesStage(raw, STAGE)) ||
+    grants.some((grant) => isExplicitlyDisabled(grant.enabled));
+  if (isLaneOff) return PUBLISHING_GRANTS[0];
+  return PUBLISHING_GRANTS.find(({ activity, effect }) => {
+    const override = grants.map((grant) => grant.activities?.[activity]).find(Boolean);
+    return (
+      (override && (isExplicitlyDisabled(override.enabled) || override.effect !== effect)) ||
+      grants.some((grant) => grant.allowedEffects && !grant.allowedEffects.includes(effect))
+    );
+  });
 }
 
 export async function checkPrAdmission({ params, context, workspace, countOpenPrs }) {
@@ -55,9 +58,10 @@ export async function checkPrAdmission({ params, context, workspace, countOpenPr
   }
   const raw = JSON.parse(readFileSync(policy, "utf8"));
   const config = loadConfig({ raw });
-  if (!allowsBranchPush(raw, config)) {
+  const missing = findMissingGrant(raw, config);
+  if (missing) {
     return {
-      skipReason: `push-not-allowed: ${DEFAULT_CONFIG_PATH} does not authorize ${PUSH_EFFECT} for ${LANE}/${PUSH_ACTIVITY}. Fix: use readonly or ask the repository owner to review the grant. Not a fix: changing the broker URL.`,
+      skipReason: `push-not-allowed: ${DEFAULT_CONFIG_PATH} does not authorize ${missing.effect} for ${LANE}/${missing.activity}. Fix: use readonly or ask the repository owner to review the grant. Not a fix: changing the broker URL.`,
     };
   }
 
