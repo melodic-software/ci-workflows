@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import gate from "../automerge-dependabot/gate.cjs";
+import { assertExemptRunNotHeld, verifyPassingCommentIfConfigured } from "./exempt-hold-guard.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
@@ -500,57 +501,6 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
   return { latest, nonSkipped };
 }
 
-function verifyPassingCommentIfConfigured({
-  gh,
-  options,
-  prNumber,
-  headSha,
-  verdictCheck,
-  runUrl,
-  exempt,
-}) {
-  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
-    return "fresh";
-  }
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt,
-  });
-  if (commentEval.status !== "valid") {
-    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
-  }
-  return commentEval.provenance;
-}
-
-function assertExemptRunNotHeld({ gh, options, run, prNumber, headSha, verdictCheck, runUrl }) {
-  const artifacts = listRunArtifacts(gh, options, run.id);
-  if (
-    artifacts.some(
-      (a) => !a.expired && String(a.name ?? "").startsWith("automation-review-nonpass-state-"),
-    )
-  ) {
-    throw new Error(`review run (${runUrl}) ended in non-pass state`);
-  }
-  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
-    return;
-  }
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt: true,
-  });
-  if (commentEval.status !== "missing" && commentEval.status !== "valid") {
-    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
-  }
-}
-
 function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha, exemption }) {
   if (verdictCheck.status !== "completed" || verdictCheck.conclusion !== "success") {
     return null;
@@ -574,7 +524,17 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     exempt: exemption.exempt,
   });
   if (tel.status === "missing" && exemption.exempt) {
-    assertExemptRunNotHeld({ gh, options, run, prNumber, headSha, verdictCheck, runUrl });
+    assertExemptRunNotHeld({
+      listRunArtifacts,
+      readVerdictComment,
+      gh,
+      options,
+      run,
+      prNumber,
+      headSha,
+      verdictCheck,
+      runUrl,
+    });
     return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {
@@ -582,6 +542,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
   }
   assertReviewedBase(options, runUrl, tel.baseRef);
   const provenance = verifyPassingCommentIfConfigured({
+    readVerdictComment,
     gh,
     options,
     prNumber,

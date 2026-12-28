@@ -250,12 +250,12 @@ export async function tryApplyReviewHold(target) {
   try {
     return { hold: await applyReviewHold(target), holdError: "" };
   } catch (error) {
-    return { hold: null, holdError: error.message };
+    return { hold: { sha: target.headSha, labelEventId: "" }, holdError: error.message };
   }
 }
 
 export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
-  if (outcome === PIPELINE_OUTCOME.HOLD && hold) {
+  if (outcome === PIPELINE_OUTCOME.HOLD && hold && !holdError) {
     core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
     return;
   }

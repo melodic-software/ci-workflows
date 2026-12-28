@@ -165,4 +165,32 @@ describe("require-review-verdict when a review run finished green with outcome=h
       assert.throws(() => verifyHeld(held), reason);
     });
   }
+
+  test("attempt 1 non-pass artifact does not block a passing attempt 2 exempt run", () => {
+    const gh = makeHeldGh({
+      includeTelemetryArtifact: false,
+      includeNonPassArtifact: true,
+      comment: passMeta(SHA_A),
+    });
+    const origRest = gh.rest;
+    gh.rest = (endpoint) => {
+      const res = origRest(endpoint);
+      if (endpoint.includes(`head_sha=${SHA_A}`)) {
+        return { workflow_runs: res.workflow_runs.map((r) => ({ ...r, run_attempt: 2 })) };
+      }
+      return res;
+    };
+    const res = verifyReviewVerdict({
+      gh,
+      eventName: "pull_request",
+      prNumber: 9,
+      headSha: SHA_A,
+      options: reviewOptions({
+        ...BOT_OPTIONS,
+        exempt: true,
+        "exempt-label": "test-exempt",
+      }),
+    });
+    assert.equal(res.verdict, "exempt");
+  });
 });

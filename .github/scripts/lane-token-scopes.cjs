@@ -37,12 +37,14 @@ const readScopes = (source) =>
 const readAction = (name) =>
   parseWorkflow(fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"));
 
-const actionSource = (name) =>
-  fs
+const actionSource = (name) => {
+  const visited = new Set();
+  return fs
     .readdirSync(path.join(ACTIONS_DIR, name))
     .filter((file) => SOURCE_FILE.test(file) && !TEST_FILE.test(file))
-    .map((file) => fs.readFileSync(path.join(ACTIONS_DIR, name, file), "utf8"))
+    .map((file) => collectModuleTreeSource(path.join(ACTIONS_DIR, name, file), visited))
     .join("\n");
+};
 
 function definingFile(file, exported) {
   const source = fs.readFileSync(file, "utf8");

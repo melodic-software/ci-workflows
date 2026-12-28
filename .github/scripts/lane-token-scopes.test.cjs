@@ -46,6 +46,14 @@ const ACCEPTED_READS = new Map([
     "imports shared issue-artifact helper whose artifact reads are not called by plan",
   ],
   [
+    "run-ad-hoc-agent-ops needs actions: read",
+    "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
+  ],
+  [
+    "resolve-pr-review-trigger needs checks: read",
+    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+  ],
+  [
     "repin-actions-lock needs actions: read",
     "it reads runs of public repositories only, which needs no permission",
   ],
@@ -112,6 +120,20 @@ for (const [label, job, expected] of [
       ],
     },
     ["collect / Assess: red-main:assess needs actions: read"],
+  ],
+  [
+    "reads in a composite action's imported shared module",
+    {
+      permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
+      steps: [
+        {
+          name: "Resolve",
+          uses: "$/.github/actions/resolve-pr-review-trigger",
+          with: { "github-token": JOB_TOKEN },
+        },
+      ],
+    },
+    ["collect / Resolve: resolve-pr-review-trigger needs checks: read"],
   ],
   [
     "the lanes App token, whatever the job may read",
