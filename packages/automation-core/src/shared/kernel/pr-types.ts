@@ -127,6 +127,8 @@ export interface OwnerReleaseVerification {
     | undefined;
   readonly actorLogin?: string | undefined;
   readonly matchedSha?: string | undefined;
+  /** The reviews whose question to the owner was on the held commit when the owner released it. */
+  readonly answeredReviews?: readonly string[] | undefined;
   readonly reason: string;
 }
 

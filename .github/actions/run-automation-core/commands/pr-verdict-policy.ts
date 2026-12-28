@@ -149,6 +149,9 @@ export function buildOwnerReleaseInput(
     ...(typeof rawOwnerRelease.holdCreatedAt === "string"
       ? { holdCreatedAt: rawOwnerRelease.holdCreatedAt }
       : {}),
+    ...(Array.isArray(rawOwnerRelease.escalatedReviews)
+      ? { escalatedReviews: rawOwnerRelease.escalatedReviews.map(String) }
+      : {}),
     ...(rawOwnerRelease.policy && typeof rawOwnerRelease.policy === "object"
       ? { policy: rawOwnerRelease.policy as OwnerReleaseVerificationInput["policy"] }
       : {}),

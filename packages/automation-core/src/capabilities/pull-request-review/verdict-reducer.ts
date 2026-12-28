@@ -2,7 +2,7 @@ import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fall
 import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
-import { evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
+import { asksForOwner, evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
 import {
   normalizeReviewedPath,
   reducePartitionLane,
@@ -342,9 +342,11 @@ export function reducePrPipelineVerdicts(
     codeVerdict === "fail" ||
     securityVerdict === "fail" ||
     (specStatus === "fail" && specBlocking);
-  const ownerReleased = isReleasedByOwner(params);
-  const asksForPerson = codeVerdict === "escalate" || securityVerdict === "escalate";
-  const hasHold = verifyHold || (asksForPerson && !ownerReleased) || securityVerdict === "hold";
+  const hasHold =
+    verifyHold ||
+    asksForOwner(params, "code", codeVerdict) ||
+    asksForOwner(params, "security", securityVerdict) ||
+    securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
   const judgeProvenance = selectReducedJudgeProvenance({
@@ -367,7 +369,7 @@ export function reducePrPipelineVerdicts(
     specProvenance,
     verifyHold,
     mergeRiskHold,
-    ownerReleased,
+    ownerReleased: isReleasedByOwner(params),
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),

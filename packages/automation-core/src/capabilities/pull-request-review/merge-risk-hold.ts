@@ -140,6 +140,18 @@ export function isReleasedByOwner(
   return SHA40_RE.test(expectedSha) && matchedSha === expectedSha;
 }
 
+/** A release answers a review only when the held commit already showed that review's question. */
+export function asksForOwner(
+  params: Pick<MergeRiskHoldParams, "headSha" | "ownerRelease">,
+  review: "code" | "security",
+  verdict: string,
+): boolean {
+  if (verdict !== "escalate") return false;
+  return !(
+    isReleasedByOwner(params) && Boolean(params.ownerRelease.answeredReviews?.includes(review))
+  );
+}
+
 function tryOwnerReleaseClear(params: MergeRiskHoldParams): boolean {
   if (!isReleasedByOwner(params)) return false;
   params.advisoryReasons?.push(params.ownerRelease.reason);

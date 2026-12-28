@@ -174,7 +174,7 @@ export function validateDimensionVerdict({
   return { ok: false, carriedForward: "" };
 }
 
-function parseVerdictComment(body) {
+export function parseVerdictComment(body) {
   const lines = String(body ?? "")
     .split("\n")
     .map((line) => line.replace(/\r$/u, ""));

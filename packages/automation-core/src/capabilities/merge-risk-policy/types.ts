@@ -150,6 +150,7 @@ export interface OwnerReleaseVerificationInput {
   readonly trustedOwnerIds?: readonly number[] | undefined;
   readonly trustedOwnerLogins?: readonly string[] | undefined;
   readonly holdCreatedAt?: string | undefined;
+  readonly escalatedReviews?: readonly string[] | undefined;
   readonly policy?: OwnerReleasePolicyConfig | undefined;
 }
 

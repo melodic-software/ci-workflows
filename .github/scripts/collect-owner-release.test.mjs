@@ -293,3 +293,43 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });
+
+test("a release answers only the questions of the latest held comment on its commit", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-questions-"));
+  const heldComment = (verdicts, { sha = HEAD_SHA, type = "Bot", outcome = "hold" } = {}) => ({
+    user: { id: 999, login: "melodic-automation-lanes[bot]", type },
+    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} outcome=${outcome} ${verdicts} -->`,
+    created_at: "2026-12-25T10:00:00Z",
+    updated_at: "2026-12-25T10:00:00Z",
+  });
+  const collect = async (comments) => {
+    const evidenceFile = path.join(tmpDir, "evidence.json");
+    const read = async () => ({ data: [] });
+    const github = {
+      rest: { pulls: { listReviews: read }, issues: { listComments: read, listEvents: read } },
+      paginate: async (fn) => (fn === github.rest.issues.listComments ? comments : []),
+    };
+    github.rest.issues.listComments = async () => ({ data: comments });
+    await collectOwnerReleaseEvidence({
+      github,
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: { PR_NUMBER: "1", HEAD_SHA, OWNER_RELEASE_OUT: evidenceFile },
+    });
+    return JSON.parse(fs.readFileSync(evidenceFile, "utf8")).escalatedReviews;
+  };
+  const asksSecurity = "code=pass security=escalate";
+  try {
+    assert.deepEqual(await collect([heldComment(asksSecurity)]), ["security"]);
+    assert.deepEqual(await collect([heldComment("code=escalate security=escalate")]), [
+      "code",
+      "security",
+    ]);
+    assert.deepEqual(await collect([heldComment("code=pass security=pass")]), []);
+    assert.deepEqual(await collect([heldComment(asksSecurity, { sha: "b".repeat(40) })]), []);
+    assert.deepEqual(await collect([heldComment(asksSecurity, { type: "User" })]), []);
+    assert.deepEqual(await collect([heldComment(asksSecurity, { outcome: "pass" })]), []);
+    assert.deepEqual(await collect([]), []);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

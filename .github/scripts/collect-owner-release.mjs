@@ -3,9 +3,17 @@ import process from "node:process";
 
 import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
 
-const STICKY_REVIEW_HEADER = "<!-- automation-review-pull-request -->";
+import { parseVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
 
-function extractTrustedHoldCommentTimestamp(comment, normalizedSha) {
+const STICKY_REVIEW_HEADER = "<!-- automation-review-pull-request -->";
+const REVIEWS = ["code", "security"];
+
+function listEscalatedReviews(body) {
+  const { meta } = parseVerdictComment(body) ?? {};
+  return meta ? REVIEWS.filter((review) => meta[review] === "escalate") : [];
+}
+
+function extractTrustedHold(comment, normalizedSha) {
   if (!isTrustedAutomationBotComment(comment)) return null;
   const body = String(comment?.body ?? "");
   if (
@@ -22,24 +30,20 @@ function extractTrustedHoldCommentTimestamp(comment, normalizedSha) {
         ? comment.created_at
         : "";
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? { iso, ms } : null;
+  return Number.isFinite(ms) ? { iso, ms, escalatedReviews: listEscalatedReviews(body) } : null;
 }
 
-function findLatestHoldTimestampForSha(comments, headSha) {
+function findLatestHoldForSha(comments, headSha) {
   const normalizedSha = String(headSha || "")
     .trim()
     .toLowerCase();
   if (!normalizedSha) return undefined;
-  let latestMs = -1;
-  let latestIso;
+  let latest;
   for (const comment of comments) {
-    const parsed = extractTrustedHoldCommentTimestamp(comment, normalizedSha);
-    if (parsed && parsed.ms >= latestMs) {
-      latestMs = parsed.ms;
-      latestIso = parsed.iso;
-    }
+    const hold = extractTrustedHold(comment, normalizedSha);
+    if (hold && hold.ms >= (latest?.ms ?? -1)) latest = hold;
   }
-  return latestIso;
+  return latest;
 }
 
 async function listPullRequestReviews(github, repo, pullNumber) {
@@ -136,14 +140,16 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
     performedViaGithubApp: Boolean(comment?.performed_via_github_app),
   }));
 
+  const hold = findLatestHoldForSha(rawComments, headSha);
   const holdCreatedAt = pickLatestIsoTimestamp(
     findLatestNeedsHumanLabelTimestamp(rawEvents),
-    findLatestHoldTimestampForSha(rawComments, headSha),
+    hold?.iso,
   );
   const evidence = {
     reviews,
     comments,
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
+    escalatedReviews: hold?.escalatedReviews ?? [],
   };
   fs.writeFileSync(outFile, JSON.stringify(evidence), "utf8");
   return { collected: true, reviewCount: reviews.length, commentCount: comments.length };
