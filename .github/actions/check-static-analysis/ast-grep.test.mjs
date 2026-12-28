@@ -118,6 +118,17 @@ test("advisory mode warns even when a new-only count rises", () => {
   assert.equal(result.advisoryFindings[0].code, "avoid-trace");
 });
 
+for (const [rules, line] of [
+  ["id: first\n\tgate: report\n", 2],
+  ["id: first\r\n...\r\n--- # second\r\nid: second\r\nmetadata:\r\n\tgate: report\r\n", 6],
+]) {
+  test(`invalid rule YAML names the file and line ${line} in the file`, () => {
+    assert.throws(() => check({ after: "ok();\n", rules }), {
+      message: `${RULE_FILE}: line ${line}: tab indentation`,
+    });
+  });
+}
+
 test("an invalid gate names the rule file and allowed values even without a match", () => {
   assert.throws(
     () => check({ after: "ok();\n", rules: RULES.replace("new-only", "sometimes") }),

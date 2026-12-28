@@ -26,6 +26,7 @@ golangci:
   **/go.work*
   **/.golangci*
   **/golangci-complexity.yml
+  **/shared-files.json
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
@@ -118,6 +119,7 @@ ty:
   **/ty.toml
   **/pyproject.toml
   **/requirements.txt
+  **/shared-files.json
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
@@ -164,6 +166,7 @@ dotnet-format:
   **/global.json
   **/nuget.config
   **/packages.lock.json
+  **/shared-files.json
   eng/dotnet-analysis/**
   automation.json
   .github/automation.json

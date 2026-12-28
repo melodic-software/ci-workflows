@@ -62,7 +62,8 @@ function parseAllowedEffects(
       {
         expected: "a non-empty list of distinct effects",
         fix: `use ${ALLOWED_EFFECTS.join(", ")}; to permit none, replace it with "enabled": false`,
-        notAFix: "only deleting it, which permits every effect",
+        notAFix:
+          "deleting the list to disable the capability, because the broker's limit for that capability still applies",
         code: "invalid-array",
       },
       rejections,

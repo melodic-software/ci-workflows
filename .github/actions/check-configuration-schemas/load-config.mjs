@@ -2,25 +2,35 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { parseAutomationConfig } from "#automation-core/config";
+import {
+  DEFAULT_STAGE_ROUTING,
+  normalizeStageKey,
+  parseAutomationConfig,
+} from "#automation-core/config";
 import { closestName } from "#automation-core/config/closest-name";
+import { CAPABILITY_METADATA } from "#automation-core/types";
+import { flattenSteps } from "#scripts/workflow-steps.cjs";
+import workflowYaml from "#scripts/workflow-yaml";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { configFiles, refuse } from "./config-files.mjs";
 
 const { escapeData, escapeProperty } = workflowCommands;
-const WORKFLOW_DIRECTORIES = [
-  ".github/workflows",
+const WORKFLOWS = ".github/workflows";
+const WORKFLOW_DIRECTORIES = new Set([
+  path.resolve(WORKFLOWS),
   path.join(import.meta.dirname, "..", "..", "workflows"),
-];
+]);
+const workflowFiles = [...WORKFLOW_DIRECTORIES]
+  .filter(existsSync)
+  .flatMap((directory) => readdirSync(directory, { withFileTypes: true }))
+  .filter((file) => file.isFile() && /\.ya?ml$/u.test(file.name));
+const workflows = Map.groupBy(workflowFiles, (file) => path.parse(file.name).name);
+const workflowNames = [...workflows.keys()];
 const sortWords = (name) => name.split("-").sort().join("-");
-const workflowNames = WORKFLOW_DIRECTORIES.filter((directory) => existsSync(directory))
-  .flatMap((directory) => readdirSync(directory))
-  .filter((file) => /\.ya?ml$/u.test(file))
-  .map((file) => path.parse(file).name);
 const nameBySortedWords = new Map(workflowNames.map((name) => [sortWords(name), name]));
 
-function warnAboutUnknownCapability(file, id) {
+function unknownCapability(id) {
   const closest =
     closestName(id, workflowNames) ??
     nameBySortedWords.get(closestName(sortWords(id), [...nameBySortedWords.keys()]));
@@ -28,24 +38,111 @@ function warnAboutUnknownCapability(file, id) {
     closest === undefined
       ? "use the name of the workflow file that it controls, without the extension, or delete it"
       : `name it "${closest}"`;
-  const message = `capabilities.${id}: no workflow file in this repository or in melodic-software/ci-workflows has this name, so the setting may do nothing. Fix: ${fix}.`;
-  process.stdout.write(`::warning file=${escapeProperty(file)}::${escapeData(message)}\n`);
+  return {
+    path: `capabilities.${id}`,
+    message: `no workflow file in this repository or in melodic-software/ci-workflows has this name, so the setting may do nothing. Fix: ${fix}.`,
+  };
+}
+
+function workflowActivities(file) {
+  const source = readFileSync(path.join(file.parentPath, file.name), "utf8");
+  const workflow = workflowYaml.parseWorkflowDocument(source);
+  const names = Object.values(CAPABILITY_METADATA)
+    .filter((metadata) => metadata.workflowFile === file.name)
+    .flatMap(({ id, allowedEffects }) => [id, ...allowedEffects]);
+  for (const [jobId, job] of Object.entries(workflow?.jobs ?? {})) {
+    names.push(jobId);
+    for (const step of [job, ...flattenSteps(job?.steps)]) {
+      names.push(step?.with?.activity, step?.with?.stage);
+    }
+  }
+  return names.filter((name) => typeof name === "string" && !name.includes("${{"));
+}
+
+function nameFix(name, known, fallback) {
+  const closest = closestName(name, known);
+  return closest === undefined ? fallback : `name it "${closest}"`;
+}
+
+function activityProblems(id, activities) {
+  const setting = `capabilities.${id}.activities`;
+  const known = [id];
+  for (const file of workflows.get(id)) {
+    try {
+      known.push(...workflowActivities(file));
+    } catch (error) {
+      if (!(error instanceof workflowYaml.WorkflowYamlError)) throw error;
+      return [{ path: setting, message: `${WORKFLOWS}/${file.name}: ${error.message}` }];
+    }
+  }
+  const problems = [];
+  for (const name of Object.keys(activities)) {
+    if (known.includes(name)) continue;
+    const fix = nameFix(name, known, `use an activity of "${id}" or delete it`);
+    problems.push({
+      path: `${setting}.${name}`,
+      message: `unknown activity for "${id}". Fix: ${fix}.`,
+    });
+  }
+  return problems;
+}
+
+function capabilityProblems(capabilities) {
+  return Object.entries(capabilities).flatMap(([id, { activities }]) => {
+    if (!workflows.has(id)) return [unknownCapability(id)];
+    return activities ? activityProblems(id, activities) : [];
+  });
+}
+
+const MERGE_RISK_SIGNALS = [
+  "security-path",
+  "billing",
+  "migration",
+  "concurrency",
+  "ci-workflow",
+  "large-diff",
+  "high-commit-count",
+  "truncated-diff",
+];
+
+function escalationProblems(section, stages) {
+  const problems = [];
+  for (const [stage, settings] of Object.entries(stages ?? {})) {
+    const id = normalizeStageKey(stage);
+    const known = id === "merge-risk" ? MERGE_RISK_SIGNALS : DEFAULT_STAGE_ROUTING[id]?.escalateOn;
+    for (const [index, item] of (settings.escalateOn ?? []).entries()) {
+      const trigger = item.trim();
+      if (known?.includes(trigger)) continue;
+      const fix = known
+        ? nameFix(trigger, known, `use one of ${known.join(", ")}`)
+        : `delete escalateOn because "${stage}" ignores it`;
+      problems.push({
+        path: `${section}.${stage}.escalateOn[${index}]`,
+        message: `unknown trigger ${JSON.stringify(trigger)} for "${stage}". Fix: ${fix}.`,
+      });
+    }
+  }
+  return problems;
 }
 
 for (const file of configFiles()) {
-  const outcome = parseAutomationConfig({
-    jsonText: readFileSync(file, "utf8"),
-    sourcePath: file,
-  });
-  if (outcome.ok) {
-    for (const warning of outcome.warnings) {
-      const msg = `${warning.path}: ${warning.message}`;
-      process.stdout.write(`::warning file=${escapeProperty(file)}::${escapeData(msg)}\n`);
-    }
-    for (const id of Object.keys(outcome.config.capabilities)) {
-      if (!workflowNames.includes(id)) warnAboutUnknownCapability(file, id);
-    }
+  const jsonText = readFileSync(file, "utf8");
+  const outcome = parseAutomationConfig({ jsonText, sourcePath: file });
+  if (!outcome.ok) {
+    refuse(file, outcome.rejections);
     continue;
   }
-  refuse(file, outcome.rejections);
+  const { stages, execution } = JSON.parse(jsonText);
+  const problems = [
+    ...capabilityProblems(outcome.config.capabilities),
+    ...escalationProblems("stages", stages),
+    ...escalationProblems("execution.stages", execution?.stages),
+    ...escalationProblems("execution.stageOverrides", execution?.stageOverrides),
+  ];
+  for (const warning of outcome.warnings) {
+    if (problems.some((problem) => problem.path.startsWith(`${warning.path}[`))) continue;
+    const msg = `${warning.path}: ${warning.message}`;
+    process.stdout.write(`::warning file=${escapeProperty(file)}::${escapeData(msg)}\n`);
+  }
+  if (problems.length > 0) refuse(file, problems);
 }

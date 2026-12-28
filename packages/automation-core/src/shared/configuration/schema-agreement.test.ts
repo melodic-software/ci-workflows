@@ -260,7 +260,7 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
   ],
   "an empty list of effects": [
     capability({ allowedEffects: [] }),
-    `Expected a non-empty list of distinct effects, found a list with 0 item(s). Fix: use ${EFFECTS}; to permit none, replace it with "enabled": false. Not a fix: only deleting it, which permits every effect`,
+    `Expected a non-empty list of distinct effects, found a list with 0 item(s). Fix: use ${EFFECTS}; to permit none, replace it with "enabled": false. Not a fix: deleting the list to disable the capability, because the broker's limit for that capability still applies`,
   ],
   "an object of tools": [
     { ...VERSION_1, checks: { tools: { biome: true } } },

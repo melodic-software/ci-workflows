@@ -3,17 +3,19 @@ set -euo pipefail
 
 report() {
   local outcome="$1" files="$2" schema="$3"
+  local fix="${4:-correct that key or value; if the key is unknown, spell it as the schema does or delete it}"
   local other_fix='' not_a_fix='deleting or moving the file, or setting an option'
   [[ "$outcome" == failure ]] || return 0
   if [[ "$files" == docs/review ]]; then
     other_fix=', or delete the file if the repository needs no sections of its own'
     not_a_fix='setting an option'
   fi
-  echo "::error title=Configuration schemas::$files does not match $schema, or the validator could not start. The log above names each file, key and rule. Fix: correct that key or value; if the key is unknown, spell it as the schema does or delete it$other_fix. If the log shows a download error instead, re-run the job. Not a fix: $not_a_fix in the caller workflow (no option turns this check off)."
+  echo "::error title=Configuration schemas::$files does not match $schema, or the validator could not start. The log above names each file, key and rule. Fix: $fix$other_fix. If the log shows a download error instead, re-run the job. Not a fix: $not_a_fix in the caller workflow (no option turns this check off)."
 }
 
 report "${AUTOMATION_CONFIG:-}" automation.json 'ci-workflows schemas/v1/automation.schema.json'
-report "${AUTOMATION_CONFIG_LOAD:-}" automation.json 'the rules of the loader that the automation lanes use'
+report "${AUTOMATION_CONFIG_LOAD:-}" automation.json 'the repository rules for automation settings' \
+  'follow the advice above for each invalid setting, capability, activity or escalation trigger'
 if [[ "${AUTOMATION_CONFIG_BROKER:-}" == failure ]]; then
   echo "::error title=Configuration schemas::The token broker that runs today would refuse automation.json. With this merged, it would give this repository no token, and no review could post. The log above names each key. Fix: first give the broker the newer rules, as the section Take a newer settings parser in docs/runbook.md of azure-iac says, and deploy it with release-deploy.yml there, then re-run this job. Not a fix: moving the key elsewhere in the file."
 fi
