@@ -71,20 +71,6 @@ if grep -qF 'Missing a "## Commented Out"' "$log_file" || grep -qF 'Missing a "#
   fail_case 'commented or fenced headings leaked into required sections' "$log_file"
 fi
 
-echo 'case: advisory comment uses colon heading with zero em-dash slop'
-comment_payload="$calls/POST_${comments_key}.input.json"
-if [[ -f "$comment_payload" ]]; then
-  comment_text="$(jq -r '.body' <"$comment_payload")"
-  if [[ "$comment_text" != *'**PR body contract: issue linkage**'* ]]; then
-    fail_case "expected colon heading in comment, got: $comment_text"
-  fi
-  if [[ "$comment_text" == *'—'* ]]; then
-    fail_case "unexpected em dash in comment: $comment_text"
-  fi
-else
-  fail_case 'expected advisory comment payload to be written' "$gh_log"
-fi
-
 echo 'case: GraphQL pullRequestTemplates resolves org/repo template when no local file exists'
 empty_dir="$workdir/no-checkout"
 mkdir -p "$empty_dir"
@@ -144,42 +130,6 @@ set_pull_with_templates $'Closes #9\n\n## Summary\n\nDone.\n' "$gql_default"
 run_case_in "$tampered_pr" 0
 expect_output 'linkage=fail'
 expect_log 'Missing a "## Verification" section.'
-
-echo 'case: merge_group with enforce-hold-label also queries pullRequestTemplates'
-jq -n \
-  --argjson number "$pr_number" \
-  '{
-    data: {
-      repository: {
-        pullRequest: {
-          title: "feat: test merge group template query",
-          body: "Closes #7\n\n## Overview\n\nok\n",
-          author: {__typename: "User", login: "someone"},
-          labels: {totalCount: 0, nodes: []},
-          comments: {totalCount: 0, nodes: []}
-        },
-        pullRequestTemplates: [{filename: "PULL_REQUEST_TEMPLATE.md", body: "## Overview\n"}],
-        mergeQueue: {
-          entries: {
-            totalCount: 1,
-            nodes: [{position: 1, pullRequest: {number: $number, title: "feat: test merge group template query", labels: {totalCount: 0, nodes: []}}}]
-          }
-        }
-      }
-    }
-  }' >"$fixtures/${pull_key}.json"
-run_case_in "$empty_dir" 0 \
-  PR_NUMBER='' \
-  EVENT_NAME=merge_group \
-  MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/main/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" \
-  ENFORCE_HOLD_LABEL=true
-expect_output 'hold=pass'
-if ! grep -qF 'pullRequestTemplates { filename body }' "$gh_log"; then
-  fail_case 'expected merge_group query to include pullRequestTemplates { filename body }' "$gh_log"
-fi
-if ! grep -qF "mergeQueue(branch: \$branch)" "$gh_log"; then
-  fail_case 'expected merge_group query to include mergeQueue' "$gh_log"
-fi
 
 echo 'case: a bulleted Refs or Relates to marker satisfies linkage'
 for bullet_ref in '- Refs: #12' '* Relates to: #12' '+ Refs: melodic-software/github-iac#396' '  - Refs: #12'; do

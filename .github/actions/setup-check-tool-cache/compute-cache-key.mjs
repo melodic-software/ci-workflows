@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const CACHE_SCHEMA_VERSION = "v2";
+const COMPATIBLE_ARCHIVE_VERSION = "v1";
+const DIGEST_PREFIX_LENGTH = 16;
 
 export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.meta.url))) {
   let dir = path.resolve(startDir);
@@ -83,7 +85,11 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   };
   const lockPath = path.join(repoRoot, "package-lock.json");
   addOptional("automation-core.lock-sha256", lockPath, () =>
-    crypto.createHash("sha256").update(fs.readFileSync(lockPath)).digest("hex").slice(0, 16),
+    crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(lockPath))
+      .digest("hex")
+      .slice(0, DIGEST_PREFIX_LENGTH),
   );
   const lycheeAction = path.join(actionsDir, "install-lychee", "action.yml");
   addOptional("install-lychee.version", lycheeAction, () =>
@@ -147,9 +153,11 @@ export function computeToolCacheKey(opts) {
   }
   const manifest = collectToolPinManifest(opts.repoRoot ?? resolveRepoRoot());
   const manifestHash = crypto.createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
-  const restorePrefix = `run-checks-tools-${runnerOs}-${runnerArch}-${CACHE_SCHEMA_VERSION}-`;
-  const cacheKey = `${restorePrefix}${manifestHash.slice(0, 16)}`;
-  return { cacheKey, restorePrefix, manifestHash, manifest };
+  const prefix = (version) => `run-checks-tools-${runnerOs}-${runnerArch}-${version}-`;
+  const restorePrefix = prefix(CACHE_SCHEMA_VERSION);
+  const compatiblePrefix = prefix(COMPATIBLE_ARCHIVE_VERSION);
+  const cacheKey = `${restorePrefix}${manifestHash.slice(0, DIGEST_PREFIX_LENGTH)}`;
+  return { cacheKey, restorePrefix, compatiblePrefix, manifestHash, manifest };
 }
 
 function main() {
@@ -163,6 +171,7 @@ function main() {
       `${[
         `cache-key=${result.cacheKey}`,
         `restore-prefix=${result.restorePrefix}`,
+        `compatible-prefix=${result.compatiblePrefix}`,
         `manifest-hash=${result.manifestHash}`,
       ].join("\n")}\n`,
       "utf8",

@@ -280,31 +280,40 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Set up uv for static-analysis tests
-        uses: $/.github/actions/setup-uv
-        with:
-          python-version: '3.14.11'
       - parallel:
-          - name: Install pinned ShellCheck for action tests
-            run: node .github/scripts/install-pinned-shellcheck.mjs
-          - name: Install test dependencies
-            run: npm ci --ignore-scripts --no-audit --no-fund
+          - name: Set up Node
+            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            with:
+              node-version-file: .node-version
+              package-manager-cache: false
+          - name: Set up uv for static-analysis tests
+            uses: $/.github/actions/setup-uv
+            with:
+              python-version: '3.14.11'
           - name: Install bubblewrap for the agent sandbox tests
             timeout-minutes: 5
             uses: $/.github/actions/install-subprocess-isolation
             with:
               budget-seconds: '240'
+      - parallel:
+          - name: Install pinned ShellCheck for action tests
+            run: node .github/scripts/install-pinned-shellcheck.mjs
+          - name: Install test dependencies
+            run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test composite actions
         run: node --test --test-shard=${{ matrix.test-shard }} '.github/actions/**/*.test.{cjs,mjs,ts}'
 
   test-scripts:
-    name: Test Scripts & Callers
+    name: Test Scripts (${{ matrix.partition }})
     if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - partition: part-1
+            test-shard: '1/2'
+          - partition: part-2
+            test-shard: '2/2'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     cache-mode: none
@@ -315,9 +324,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - parallel:
-          - name: Download standards for caller and reader checks
-            id: standards
-            uses: $/.github/actions/download-standards
           - name: Set up Node
             uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
             with:
@@ -331,10 +337,34 @@ jobs:
               budget-seconds: '240'
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test selector and generated workflow contracts
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        run: node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
+
+  check-callers:
+    name: Check Callers
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - parallel:
-          - name: Test selector and generated workflow contracts
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: npm run test:scripts
+          - name: Set up Node
+            uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+            with:
+              node-version-file: .node-version
+              package-manager-cache: false
+          - name: Download standards for caller and reader checks
+            id: standards
+            uses: $/.github/actions/download-standards
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - parallel:
           - name: Test that standards can still read this repository
             if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
             env:

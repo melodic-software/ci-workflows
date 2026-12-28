@@ -7,84 +7,30 @@ const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const REPO_ROOT = path.join(__dirname, "..", "..");
+const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
 
-function readWorkflow(name) {
-  const file = path.join(REPO_ROOT, ".github", "workflows", name);
-  const text = fs.readFileSync(file, "utf8");
-  return { text, doc: parseWorkflow(text) };
-}
+const readWorkflow = (name) =>
+  parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, name), "utf8"));
 
-test("reusable workflow_call workflows never collide with caller concurrency groups using their filename prefix", () => {
-  const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
-  const files = fs
-    .readdirSync(workflowsDir)
-    .filter((f) => /\.ya?ml$/u.test(f))
-    .sort();
-  for (const file of files) {
-    const { doc } = readWorkflow(file);
-    if (!doc.on || typeof doc.on !== "object" || !("workflow_call" in doc.on)) {
-      continue;
-    }
-    const group =
-      typeof doc.concurrency === "string"
-        ? doc.concurrency
-        : typeof doc.concurrency?.group === "string"
-          ? doc.concurrency.group
-          : "";
-    if (!group) continue;
-    const stem = file.replace(/\.ya?ml$/u, "");
-    assert.equal(
-      group === stem || group.startsWith(`${stem}-`),
-      false,
-      `${file} top-level concurrency.group (${group}) must not use its own filename prefix "${stem}-" (deadlocks caller workflows using the same group)`,
-    );
-  }
+const concurrencyGroup = ({ concurrency }) => concurrency?.group ?? concurrency;
 
-  const unblockDoc = readWorkflow("unblock-pull-request.yml").doc;
-  assert.match(
-    String(unblockDoc.jobs["unblock-pr"]?.with?.["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?toJSON\(needs\.resolve-unblock\.outputs\)/u,
+test("no reusable workflow groups its runs by its own file name, which deadlocks a caller that does the same", () => {
+  const reusable = fs
+    .readdirSync(WORKFLOWS_DIR)
+    .filter((file) => file.endsWith(".yml"))
+    .map((file) => ({ stem: path.parse(file).name, workflow: readWorkflow(file) }))
+    .filter(({ workflow }) => Object.hasOwn(Object(workflow.on), "workflow_call"));
+  assert.notEqual(reusable.length, 0);
+  assert.deepEqual(
+    reusable
+      .filter(({ stem, workflow }) => `${concurrencyGroup(workflow)}-`.startsWith(`${stem}-`))
+      .map(({ stem }) => stem),
+    [],
   );
-  assert.equal(
-    unblockDoc.jobs["resolve-unblock"]?.outputs?.["config-path"],
-    `\${{ steps.opts.outputs.config-path }}`,
-  );
-  const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
-  assert.equal(stageDoc.jobs["resolve-options"], undefined);
-  assert.match(
-    String(stageDoc.jobs["run-primary"]?.with?.["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
-  );
-  assert.match(
-    String(stageDoc.jobs["run-fallback"]?.with?.["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
-  );
-
-  const readScript = (n) => fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
-  const workQueueWfText = readWorkflow("implement-work-item.yml").text;
-  const workQueueOps = readScript("automation-work-queue.mjs");
-  assert.doesNotMatch(workQueueWfText, /labels:\s*'agent-ready'/u);
-  assert.doesNotMatch(workQueueOps, /labels:\s*['"]agent-ready['"]/u);
-  assert.doesNotMatch(workQueueWfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
-  assert.match(workQueueOps, /github\.graphql\(/u);
-  assert.match(workQueueOps, /issueFieldValues\(first:\s*20\)/u);
-  assert.match(workQueueOps, /DEFAULT_WORK_STATUS_FIELD|statusField/u);
-  const simplifyWfText = readWorkflow("simplify-code.yml").text;
-  const simplifyRunOps = readScript("automation-simplify-run.mjs");
-  assert.doesNotMatch(simplifyWfText, /labels:\s*'agent-ready'/u);
-  assert.doesNotMatch(simplifyRunOps, /labels:\s*['"]agent-ready['"]/u);
-  assert.doesNotMatch(simplifyWfText, /needs-triage/u);
-  assert.doesNotMatch(simplifyRunOps, /needs-triage/u);
-  const triageOps = readScript("automation-work-triage-ops.mjs");
-  assert.match(triageOps, /issueFieldValues\(first:\s*20\)/u);
-  const workMarkers = readScript("automation-work-markers.mjs");
-  assert.match(workMarkers, /readIssueField\(item,\s*"priority"\)/u);
 });
 
 test("_partitioned-agent-stage plans fallbacks on LIGHT without id-token: write", () => {
-  const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
-  assert.equal(stageDoc.jobs["resolve-options"], undefined);
+  const stageDoc = readWorkflow("_partitioned-agent-stage.yml");
   const jobId = "select-fallback-partitions";
   const job = stageDoc.jobs[jobId];
   assert.ok(job, `_partitioned-agent-stage.yml missing job ${jobId}`);

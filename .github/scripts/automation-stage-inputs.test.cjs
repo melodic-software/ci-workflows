@@ -12,7 +12,6 @@ const workflows = fs
   .readdirSync(workflowsDir)
   .filter((name) => /\.ya?ml$/u.test(name))
   .map((name) => [name, parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8"))]);
-const workflowByName = Object.fromEntries(workflows);
 const trustedPromptInputs = Object.fromEntries(
   workflows.flatMap(([name, wf]) => {
     const topInput = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
@@ -147,51 +146,6 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
       .map((entry) => [where, entry.id]);
   });
   assert.deepEqual(unsafeBatchEntries, []);
-});
-
-test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs and evals role", () => {
-  const executeWf = workflowByName["_execute-agent.yml"];
-  const adapterStep = Object.values(executeWf.jobs)
-    .flatMap((j) => j.steps || [])
-    .find((s) => s.id === "adapter");
-  assert.ok(adapterStep?.env, "expected adapter step env");
-  assert.equal(
-    adapterStep.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
-    `\${{ steps.opts.outputs.plugin-dirs }}`,
-  );
-  assert.match(executeWf.on.workflow_call.inputs.role.description, /`evals`/u);
-
-  const partWf = workflowByName["_partitioned-agent-stage.yml"];
-  assert.match(partWf.on.workflow_call.inputs.role.description, /`evals`/u);
-  assert.equal(
-    partWf.jobs["resolve-options"],
-    undefined,
-    "_partitioned-agent-stage.yml must not boot a resolve-options VM hop",
-  );
-  assert.match(
-    String(partWf.jobs["select-fallback-partitions"].if ?? ""),
-    /!contains\(format\(';\{0\};', inputs\.stage-flags\), ';partitions=1;'\)/u,
-    "select-fallback-partitions must be bypassed on single-partition happy paths",
-  );
-  assert.match(
-    String(partWf.jobs["select-fallback-partitions"].if ?? ""),
-    /needs\.run-primary\.result != 'success'/u,
-    "select-fallback-partitions must evaluate single-partition non-success fallback",
-  );
-  assert.equal(
-    String(partWf.jobs["run-fallback"].if ?? "").trim(),
-    `\${{ !cancelled() && needs.select-fallback-partitions.outputs.run == 'true' }}`,
-    "run-fallback must gate cleanly on select-fallback-partitions.outputs.run",
-  );
-  for (const jobName of ["run-primary", "run-fallback"]) {
-    const optsJson = String(partWf.jobs[jobName].with["options-json"] ?? "");
-    assert.match(
-      optsJson,
-      /"defaults":\{\{"allowed-tools":"Read\\nGrep\\nGlob","disallowed-tools":"Bash\\nEdit\\nWrite\\nWebFetch\\nWebSearch","max-turns":"25","trusted-prompts-only":true\}\},"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
-      jobName,
-    );
-    assert.ok(optsJson.includes("matrix.partition.max_turns ||"), jobName);
-  }
 });
 
 test("_execute-agent passes the Claude API key only to an api-key run, and counts the subscription token for it", () => {

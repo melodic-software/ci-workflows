@@ -53,6 +53,40 @@ test("the ReadError keeps the last error as its cause", async () => {
   });
 });
 
+for (const status of [500, 502, 503, 504]) {
+  test(`a server error ${status} is retried after the 2 s backoff`, async () => {
+    const { withRetry, sleeps } = setup();
+    assert.equal(await withRetry(flaky(httpError(status, "Server error")), "read"), "ok");
+    assert.deepEqual(sleeps, [2000]);
+  });
+}
+
+for (const [name, error] of [
+  ["a 404", httpError(404, "Not Found")],
+  ["a 422", httpError(422, "Unprocessable Entity")],
+  ["an error without a status", new Error("Resource not accessible")],
+]) {
+  test(`${name} fails at once without waiting`, async () => {
+    const { withRetry, sleeps } = setup();
+    const read = flaky(error);
+    await assert.rejects(withRetry(read, "read"), {
+      message: `read: ${error.message} (1 attempt)`,
+    });
+    assert.equal(read.calls(), 1);
+    assert.deepEqual(sleeps, []);
+  });
+}
+
+test("one read stops before a minute of Retry-After waits", async () => {
+  const { withRetry, sleeps } = setup();
+  const wait30 = () => httpError(503, "Service Unavailable", { "retry-after": "30" });
+  await assert.rejects(
+    withRetry(flaky(wait30(), wait30()), "read"),
+    /\(2 attempts; the next wait would pass 59 s\)/u,
+  );
+  assert.deepEqual(sleeps, [30_000]);
+});
+
 test("a retrier's reads share a 120 s wait budget", async () => {
   const { withRetry, sleeps } = setup();
   const wait29 = () => httpError(503, "Service Unavailable", { "retry-after": "29" });

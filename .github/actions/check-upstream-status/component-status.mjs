@@ -13,7 +13,7 @@ export const CLAUDE_CODE = {
   url: "https://status.claude.com/api/v2/components.json",
   name: "Claude Code",
 };
-export const COMPONENTS = [ACTIONS, NPM_INSTALL, CLAUDE_CODE];
+const COMPONENTS = [ACTIONS, NPM_INSTALL, CLAUDE_CODE];
 
 async function fetchStatus(url) {
   const response = await fetch(url, {

@@ -14,6 +14,7 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push clean
     "deterministic-failure",
   ]);
   assert.equal(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort, "xhigh");
+  assert.equal(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.maxTurns, 60);
   for (const [stage, config] of Object.entries(DEFAULT_STAGE_ROUTING)) {
     assert.equal(
       config.escalateOn === undefined,

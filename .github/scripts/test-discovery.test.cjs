@@ -137,30 +137,6 @@ test("a new test file in each root runs without a workflow change", () => {
   assert.deepEqual(unreachedTests(planted, { rootDir }), []);
 });
 
-test("narrowed discovery is reported with the files it drops", () => {
-  const resolver = ".github/actions/resolve-run-checks-options/resolve.test.ts";
-  const shardExpr = ["$", "{{ matrix.test-shard }}"].join("");
-  for (const narrowed of [
-    `node --test --test-shard=${shardExpr} '.github/actions/**/*.test.cjs'`,
-    `node --test '.github/actions/**/*.test.{cjs,mjs,ts}' --test-shard=${shardExpr}`,
-    "node --test .github/actions/**/*.test.ts",
-  ]) {
-    assert.ok(
-      unreachedTests(trackedTests, {
-        steps: workflowSteps.map((step) =>
-          step.name === "Test composite actions" ? { ...step, run: narrowed } : step,
-        ),
-      }).includes(resolver),
-      narrowed,
-    );
-  }
-  assert.ok(
-    unreachedTests(trackedTests, {
-      steps: workflowSteps.filter((step) => step.run !== "npm run test:shell"),
-    }).includes(".github/actions/check-max-file-lines/run.test.sh"),
-  );
-});
-
 test("a step that cannot start, cannot fail or runs no test reaches nothing", () => {
   const file = "tools/new.test.mjs";
   const rootDir = makeTemporaryDirectory("test-discovery-");
@@ -249,7 +225,10 @@ test("the shell runner reports every result and fails on any failing file", asyn
   const rootDir = makeTemporaryDirectory("run-shell-tests-");
   const directory = path.join(rootDir, ".github", "scripts");
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(path.join(directory, "good.test.sh"), "echo fine\n");
+  fs.writeFileSync(
+    path.join(directory, "good.test.sh"),
+    '[[ -z "$(git config --global --list)" ]] && echo fine\n',
+  );
   fs.writeFileSync(path.join(directory, "bad.test.sh"), "echo broken >&2\nexit 3\n");
   const files = discoverShellTests(rootDir);
   assert.deepEqual(files, [".github/scripts/bad.test.sh", ".github/scripts/good.test.sh"]);

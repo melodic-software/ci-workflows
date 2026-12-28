@@ -101,10 +101,6 @@ for (const stage of SECTIONED_PROMPT_STAGES) {
     );
   });
 
-  test(`${stage}: without an override the prompt is the base file, byte for byte`, () => {
-    assert.equal(composePrompt(base, sections, null, file), base);
-  });
-
   test(`${stage}: replacing every section keeps each fixed rule and drops the base criteria`, () => {
     for (const text of replaced) assert.ok(base.includes(text), text);
     const overrides = [

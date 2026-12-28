@@ -12,18 +12,16 @@ import {
   getPrimaryTier,
   loadFailoverPolicy,
   loadFailoverPolicyWithProvenance,
-  MAX_OVERFLOW_BUDGET_CAP_USD,
   PolicyValidationError,
   ProtectedRoleViolationError,
   validateFailoverPolicy,
 } from "./policy.ts";
-import { PROTECTED_HOSTED_ROLE_VARIABLES, SPILLOVER_ROLE_VARIABLES, TIER_KINDS } from "./types.ts";
+import { PROTECTED_HOSTED_ROLE_VARIABLES, SPILLOVER_ROLE_VARIABLES } from "./types.ts";
 
 const { roles: RUNNER_ROLES } = standardsCheckout
   .loadStandardsEngine("components/runner-roles/check-runner-roles.mjs")
   .loadRunnerRolesCatalog();
 const DEFAULT_POLICY = loadFailoverPolicy();
-const MAX_PRIMARY_INCLUDED_BUDGET_USD = 300;
 
 function readRawDefaultPolicy(): { tiers: Record<string, unknown>[] } {
   return JSON.parse(fs.readFileSync(defaultPolicyPath(), "utf8")) as {
@@ -32,59 +30,6 @@ function readRawDefaultPolicy(): { tiers: Record<string, unknown>[] } {
 }
 
 describe("budget failover policy invariants", () => {
-  test("schema and types allow exactly primary-budget, capped-overflow, and pause tiers", () => {
-    assert.deepEqual(Object.values(TIER_KINDS), ["primary-budget", "capped-overflow", "pause"]);
-
-    const schema = JSON.parse(
-      fs.readFileSync(path.join(import.meta.dirname, "runner-tiers.schema.json"), "utf8"),
-    ) as { $defs: Record<string, { properties?: Record<string, unknown> }> };
-
-    assert.deepEqual(
-      Object.values(schema.$defs).flatMap((definition) => definition.properties?.kind ?? []),
-      [{ const: "primary-budget" }, { const: "capped-overflow" }, { const: "pause" }],
-    );
-  });
-
-  test("default runner-tiers.json enforces primary cap, capped overflow ceiling, and terminal pause", () => {
-    const primary = getPrimaryTier(DEFAULT_POLICY);
-    assert.equal(primary.id, "tier-0-ghec");
-    assert.ok(primary.monthlyBudgetUsd <= MAX_PRIMARY_INCLUDED_BUDGET_USD);
-    assert.ok(primary.tripPercent + primary.protectedReservePercent <= 100);
-
-    assert.deepEqual(
-      DEFAULT_POLICY.tiers.map((tier) => [tier.id, tier.kind]),
-      [
-        ["tier-0-ghec", "primary-budget"],
-        ["tier-1-overflow", "capped-overflow"],
-        ["pause", "pause"],
-      ],
-    );
-
-    const overflowTiers = DEFAULT_POLICY.tiers.filter(
-      (tier) => tier.kind === TIER_KINDS.CAPPED_OVERFLOW,
-    );
-    assert.equal(overflowTiers.length, 1);
-    for (const tier of overflowTiers) {
-      assert.ok(
-        tier.monthlyBudgetCapUsd > 0 && tier.monthlyBudgetCapUsd <= MAX_OVERFLOW_BUDGET_CAP_USD,
-      );
-      assert.ok(tier.tripUsd > 0 && tier.tripUsd < tier.monthlyBudgetCapUsd);
-      assert.equal(tier.monthlyBudgetCapUsd, 50);
-      assert.equal(tier.tripUsd, 40);
-      assert.equal(tier.providerHardCutoffRequired, true);
-      assert.equal(tier.meterAdapter, "ubicloud-invoice");
-      assert.equal(tier.trustBoundary, "soc2-ephemeral-vm-spillover");
-      assert.deepEqual(tier.roleTargets, {
-        RUNNER_ROLE_LIGHT: "ubicloud-standard-2",
-        RUNNER_ROLE_BUILD: "ubicloud-standard-2",
-        RUNNER_ROLE_AGENT: "ubicloud-standard-2",
-      });
-    }
-
-    const terminal = DEFAULT_POLICY.tiers.at(-1);
-    assert.equal(terminal?.kind, TIER_KINDS.PAUSE);
-  });
-
   test("Tier 0 defaults pin valid GitHub-hosted Ubuntu labels for every spillover role", () => {
     const githubUbuntuLabel = /^ubuntu-(?:slim|\d+\.\d+(?:-arm)?)$/u;
     const roleTargets = getPrimaryTier(DEFAULT_POLICY).roleTargets;

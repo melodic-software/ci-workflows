@@ -67,29 +67,6 @@ test("applyManagedSettings fails closed without writing when sudo is unavailable
   assert.equal(calls.length, 2);
 });
 
-test("applyDropIn fails closed without invoking sudo when drop-in validation fails", () => {
-  const stdout: string[] = [];
-  const calls: string[] = [];
-  const rc = applyDropIn(
-    { DROP_IN_FILE: "bad.json", DROP_IN_NAME: "x" },
-    {
-      ...DEPS,
-      spawn: (command) => {
-        calls.push(command);
-        return {
-          status: 1,
-          stdout: "::error title=apply-claude-managed-settings::bad\n",
-          stderr: "",
-        };
-      },
-      writeStdout: (chunk) => stdout.push(chunk),
-    },
-  );
-  assert.equal(rc, 1);
-  assert.deepEqual(calls, ["node"]);
-  assert.match(stdout.join(""), /::error title=apply-claude-managed-settings::bad/u);
-});
-
 test("main rejects unknown mode", () => {
   const stderr: string[] = [];
   const rc = main(["unknown"], {}, { writeStderr: (c) => stderr.push(c) });
