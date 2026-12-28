@@ -2,7 +2,7 @@
 
 ## Objective
 
-Fix actionable CI check failures, review findings, and unresolved review threads on an open pull request in a bounded remediation pass.
+Resolve actionable CI failures, findings, and review threads on one open pull request.
 
 ## Inputs
 
@@ -17,8 +17,7 @@ Fix actionable CI check failures, review findings, and unresolved review threads
    - With `needs-session`, add `outside_cause` only when every failing check has a cause outside this pull request, your evidence shows it, and you made no edits: `red-main` (the base branch has or had the same failure, for example after a tool update or new advisory), `network-or-runner` (also a test that fails at random), `token-refused`, `usage-limit`, or `unfinished-review` (the review job is missing, queued or running). Otherwise omit it.
 5. For `resolved_threads`, only include a bot thread `id` from `.automation-context/context.json` (`unresolvedThreads[].id` where `autoResolvable` is `true`) after verifying the fix is in your uncommitted edits or already at HEAD. With edits, `verification_passed` must be `true`. Without edits, use `null` when no check applied; `false` always means a failed check and closes no thread. Human threads stay open for human sign-off. Each `reply` must be concise (<= 400 chars) and cite the exact file path of the fix, or the commit SHA when it was already at HEAD. Omit any thread that remains unaddressed or uncertain.
 6. If the task or environment is broken (unreadable context, broken tool, blocked command), list each problem in `harness_problems` (and append one-line notes to `.automation-context/harness-problems.jsonl` mid-run so they survive turn/timeout stops); omit the field otherwise.
-7. Emit one JSON object that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object that matches the output schema supplied with this run, with no text outside it.
+Return one JSON object matching the supplied output schema, with no surrounding prose.
