@@ -3,14 +3,15 @@ description: >-
   Validate preview deployment inputs, check provider credential readiness
   (failing soft as skipped-unconfigured when secrets are absent), scan static
   assets for credentials and public machine paths, deploy via registered
-  provider adapters, and upsert sticky issue or PR preview comments.
+  provider adapters, and render the Markdown document that describes a deployed
+  preview for its issue or pull request.
 
 inputs:
   operation:
-    description: Operation to execute (`prepare`, `deploy`, or `publish`).
+    description: Operation to execute (`prepare`, `deploy`, or `render`).
     required: true
   github-token:
-    description: GitHub token used for sticky issue or PR preview comment publication.
+    description: GitHub token that lets `render` look up whether the target is an issue or a pull request.
     required: false
     default: ""
 
@@ -42,6 +43,9 @@ outputs:
   target-number:
     description: Validated positive integer Issue or PR number, or empty.
     value: ${{ steps.run.outputs.target-number }}
+  target-kind:
+    description: Target kind (`pr` or `issue`), always set by `render`; empty from `prepare` and `deploy` unless `options-json` names it.
+    value: ${{ steps.run.outputs.target-kind }}
   preview-url:
     description: Verified HTTPS preview URL returned by the provider adapter, or empty.
     value: ${{ steps.run.outputs.preview-url }}
@@ -54,9 +58,18 @@ outputs:
   artifact-dir:
     description: Directory containing canonical `preview-result.json` artifact payload.
     value: ${{ steps.run.outputs.artifact-dir }}
+  result-artifact-name:
+    description: Run-specific Actions artifact for the deployed preview result.
+    value: ${{ steps.run.outputs.outcome == 'deployed' && format('automation-{0}-{1}-{2}-{3}', steps.run.outputs.document-name, steps.run.outputs.provider, github.run_id, github.run_attempt) || '' }}
   download-artifact-name:
     description: Optional prebuilt static-site artifact name parsed from `options-json`.
     value: ${{ steps.run.outputs.download-artifact-name }}
+  document-name:
+    description: Stable preview name scoped to the project and, for ephemeral previews, the alias.
+    value: ${{ steps.run.outputs.document-name }}
+  document-file:
+    description: Path to the rendered Markdown preview document, set by `render`.
+    value: ${{ steps.run.outputs.document-file }}
   reason:
     description: Human-readable status or skip reason, or empty.
     value: ${{ steps.run.outputs.reason }}
@@ -73,5 +86,5 @@ runs:
       shell: bash
       env:
         PREVIEW_OPERATION: ${{ inputs.operation }}
-        GH_TOKEN: ${{ inputs.github-token }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"

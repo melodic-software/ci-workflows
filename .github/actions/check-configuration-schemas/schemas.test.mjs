@@ -7,6 +7,7 @@ import process from "node:process";
 import test from "node:test";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
+import { downloadRules, readContract, rejectionsOf } from "./token-broker-rules.mjs";
 
 const ACTION_DIRECTORY = import.meta.dirname;
 const readAction = (directory) =>
@@ -250,6 +251,84 @@ test("a line break in the config cannot start a log line", () => {
   assert.doesNotMatch(log, /^::error::/mu);
 });
 
+const RULES_BEFORE_SETUP = "9ea97171aa829d8d59f076eb5d26a0f9313ab005";
+const answering = (body) => async () => new Response(JSON.stringify(body), { status: 403 });
+
+test("a setting that the lanes know and the running token broker does not fails by name", async () => {
+  const text = JSON.stringify({
+    schemaVersion: 1,
+    checks: { runChecks: {} },
+    setup: { preSandboxCommand: "sh prepare" },
+  });
+  const { passed, log } = loadAsLanesDo({ "automation.json": text });
+  assert.ok(passed, log);
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
+  try {
+    const parse = await downloadRules(RULES_BEFORE_SETUP, directory);
+    const pathsRefused = (ignored) =>
+      rejectionsOf(parse, "automation.json", text, ignored).map((rejection) => rejection.path);
+    assert.deepEqual(pathsRefused(["checks"]), ["setup"]);
+    assert.deepEqual(pathsRefused(["checks", "setup"]), []);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("rules that are not on main of ci-workflows are never loaded", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
+  const headOfAPullRequest = "f2afb105b29e743ce48e8b951db27e5ee167f0be";
+  try {
+    await assert.rejects(downloadRules(headOfAPullRequest, directory), /not on main/u);
+    assert.equal(fs.existsSync(path.join(directory, "packages")), false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("the rules of the broker come from its refusal of a request without a token", async () => {
+  const contract = { source_commit: RULES_BEFORE_SETUP, ignored_sections: ["checks"] };
+  const address = "https://broker.example/token";
+  const refusal = answering({
+    error: "denied",
+    reason: "invalid-token",
+    config_contract: contract,
+  });
+  assert.deepEqual(await readContract(address, refusal), {
+    sourceCommit: RULES_BEFORE_SETUP,
+    ignoredSections: ["checks"],
+  });
+  await assert.rejects(readContract(address, answering({ error: "denied" })), /names no rules/u);
+  await assert.rejects(readContract("", refusal), /not an https address/u);
+});
+
+test("a broker without an address gives a warning and does not fail the check", () => {
+  const { passed, log } = runInRepository(
+    { "automation.json": '{"schemaVersion":1}' },
+    process.execPath,
+    [path.join(ACTION_DIRECTORY, "load-config-as-token-broker.mjs")],
+    { BROKER_URL: "" },
+  );
+  assert.ok(passed, log);
+  assert.match(log, /^::warning [^\n]*token broker[^\n]*\n$/u);
+});
+
+test("the report says to update the token broker when only it refuses the config", () => {
+  const { status, stdout } = spawnSync("bash", [path.join(ACTION_DIRECTORY, "report.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      AUTOMATION_CONFIG: "success",
+      AUTOMATION_CONFIG_LOAD: "success",
+      AUTOMATION_CONFIG_BROKER: "failure",
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(
+    stdout,
+    /^::error [^\n]*token broker[^\n]* Fix: merge and deploy the broker update[^\n]*\n$/u,
+  );
+});
+
 test("the validator, which prints refused values, starts only after the loader accepts the file", () => {
   const ids = action.runs.steps.map(({ id }) => id);
   assert.ok(ids.indexOf("automation_config_load") < ids.indexOf("schemas"));
@@ -363,7 +442,7 @@ test("each file kind has its own outcome and none can stop the others", () => {
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
     [
-      `\${{ steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}`,
+      `\${{ steps.automation_config_broker.outcome == 'failure' && 'failure' || steps.automation_config_load.outcome == 'success' && (steps.schemas.outputs.automation-config-outcome || steps.schemas.outcome) || steps.automation_config_load.outcome }}`,
       `\${{ steps.schemas.outputs.dependabot-config-outcome || steps.schemas.outcome }}`,
       `\${{ steps.schemas.outputs.workflows-outcome || steps.schemas.outcome }}`,
       `\${{ steps.review_prompts.outcome }}`,

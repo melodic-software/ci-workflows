@@ -20,15 +20,15 @@ on:
         type: string
         default: dist
       target-number:
-        description: Optional Issue or pull request number for sticky `automation-preview:v1` comment upsert.
+        description: Optional Issue or pull request number that receives the preview as a native artifact.
         type: string
         default: ''
       commit-sha:
-        description: Optional 40-hex commit SHA being previewed (defaults to `github.sha`).
+        description: Optional 40-hex commit to deploy (defaults to `github.sha`). PR cards show this commit and attach to the target PR head.
         type: string
         default: ''
       options-json:
-        description: Optional JSON object (`preview-alias` DNS label override, `artifact-name` prebuilt static-site artifact deployed directly from its extracted root).
+        description: Optional JSON object (`preview-alias` DNS label override, `artifact-name` prebuilt static-site artifact deployed directly from its extracted root, `target-kind` `pr` or `issue` when the lookup from `target-number` should be skipped).
         type: string
         default: '{}'
     secrets:
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     concurrency:
-      group: ${{ inputs.lifecycle == 'persistent' && format('preview-deploy-persistent-{0}', inputs.project-name) || format('preview-deploy-ephemeral-{0}', github.run_id) }}
+      group: ${{ inputs.lifecycle == 'persistent' && format('preview-deploy-persistent-{0}', inputs.project-name) || format('preview-deploy-ephemeral-{0}-{1}', github.run_id, inputs.project-name) }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -79,9 +79,10 @@ jobs:
       preview-alias: ${{ steps.prepare.outputs.preview-alias }}
       commit-sha: ${{ steps.prepare.outputs.commit-sha }}
       target-number: ${{ steps.prepare.outputs.target-number }}
+      target-kind: ${{ steps.prepare.outputs.target-kind }}
       preview-url: ${{ steps.deploy.outputs.preview-url }}
       deployment-id: ${{ steps.deploy.outputs.deployment-id }}
-      artifact-name: ${{ steps.deploy.outputs.outcome == 'deployed' && format('automation-preview-{0}-{1}-{2}', steps.prepare.outputs.provider, github.run_id, github.run_attempt) || '' }}
+      artifact-name: ${{ steps.deploy.outputs.result-artifact-name }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,16 +139,16 @@ jobs:
         if: ${{ steps.deploy.outputs.outcome == 'deployed' && steps.deploy.outputs.artifact-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ format('automation-preview-{0}-{1}-{2}', steps.prepare.outputs.provider, github.run_id, github.run_attempt) }}
+          name: ${{ steps.deploy.outputs.result-artifact-name }}
           path: ${{ steps.deploy.outputs.artifact-dir }}
           retention-days: 7
           if-no-files-found: error
           overwrite: false
 
-  publish-preview-comment:
-    name: Publish Preview Comment
+  publish-preview-artifact:
+    name: Publish Preview Artifact
     needs: deploy-preview
-    if: ${{ !cancelled() && needs.deploy-preview.outputs.outcome == 'deployed' && needs.deploy-preview.outputs.target-number != '' }}
+    if: ${{ !cancelled() && needs.deploy-preview.outputs.outcome == 'deployed' && needs.deploy-preview.outputs.target-number != '' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -156,12 +157,8 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - name: Check out repository for action runtime
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Upsert sticky automation-preview:v1 comment
+      - name: Render preview document
+        id: render
         uses: $/.github/actions/run-preview-deploy
         env:
           PREVIEW_PROVIDER: ${{ needs.deploy-preview.outputs.provider }}
@@ -170,8 +167,22 @@ jobs:
           PREVIEW_ALIAS: ${{ needs.deploy-preview.outputs.preview-alias }}
           PREVIEW_COMMIT_SHA: ${{ needs.deploy-preview.outputs.commit-sha }}
           PREVIEW_TARGET_NUMBER: ${{ needs.deploy-preview.outputs.target-number }}
+          PREVIEW_TARGET_KIND: ${{ needs.deploy-preview.outputs.target-kind }}
+          PREVIEW_EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_URL: ${{ needs.deploy-preview.outputs.preview-url }}
           PREVIEW_DEPLOYMENT_ID: ${{ needs.deploy-preview.outputs.deployment-id }}
         with:
-          operation: publish
+          operation: render
+          github-token: ${{ github.token }}
+
+      - name: Publish native preview artifact
+        uses: $/.github/actions/publish-github-artifact
+        env:
+          ARTIFACT_REQUIRED: "true"
+        with:
+          kind: ${{ steps.render.outputs.target-kind }}
+          target: ${{ steps.render.outputs.target-number }}
+          name: ${{ steps.render.outputs.document-name }}
+          commit: ${{ steps.render.outputs.target-kind == 'pr' && github.event.pull_request.number == steps.render.outputs.target-number && github.event.pull_request.head.sha || '' }}
+          body-file: ${{ steps.render.outputs.document-file }}
           github-token: ${{ github.token }}
