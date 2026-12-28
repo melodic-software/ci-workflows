@@ -1,8 +1,50 @@
+// @ts-check
 import { isPositiveInt } from "./merge-queue.mjs";
 
 const PASS_ARTIFACT_PREFIX = "automation-review-state-";
 const NONPASS_ARTIFACT_PREFIX = "automation-review-nonpass-state-";
 
+/**
+ * @typedef {{
+ *   readonly verdictBotLogin?: string;
+ *   readonly verdictBotId?: number;
+ * }} GuardOptions
+ * @typedef {{
+ *   readonly id: number;
+ *   readonly run_attempt?: number;
+ * }} GuardRun
+ * @typedef {{
+ *   readonly name?: unknown;
+ *   readonly expired?: boolean;
+ * }} GuardArtifact
+ * @typedef {{
+ *   readonly status: string;
+ *   readonly provenance: string;
+ * }} VerdictCommentResult
+ * @typedef {(params: {
+ *   readonly gh: unknown;
+ *   readonly options: GuardOptions;
+ *   readonly prNumber: number;
+ *   readonly headSha: string;
+ *   readonly verdictCheck: unknown;
+ *   readonly exempt: boolean;
+ * }) => VerdictCommentResult} ReadVerdictCommentFn
+ * @typedef {(gh: unknown, options: GuardOptions, runId: number) => readonly GuardArtifact[]} ListRunArtifactsFn
+ */
+
+/**
+ * @param {{
+ *   readonly readVerdictComment: ReadVerdictCommentFn;
+ *   readonly gh: unknown;
+ *   readonly options: GuardOptions;
+ *   readonly prNumber: number;
+ *   readonly headSha: string;
+ *   readonly verdictCheck: unknown;
+ *   readonly runUrl: string;
+ *   readonly exempt: boolean;
+ * }} params
+ * @returns {string}
+ */
 export function verifyPassingCommentIfConfigured({
   readVerdictComment,
   gh,
@@ -30,6 +72,20 @@ export function verifyPassingCommentIfConfigured({
   return commentEval.provenance;
 }
 
+/**
+ * @param {{
+ *   readonly listRunArtifacts: ListRunArtifactsFn;
+ *   readonly readVerdictComment: ReadVerdictCommentFn;
+ *   readonly gh: unknown;
+ *   readonly options: GuardOptions;
+ *   readonly run: GuardRun;
+ *   readonly prNumber: number;
+ *   readonly headSha: string;
+ *   readonly verdictCheck: unknown;
+ *   readonly runUrl: string;
+ * }} params
+ * @returns {void}
+ */
 export function assertExemptRunNotHeld({
   listRunArtifacts,
   readVerdictComment,

@@ -202,4 +202,39 @@ describe("require-review-verdict when a review run finished green with outcome=h
     });
     assert.equal(res.verdict, "exempt");
   });
+
+  test("exempt run with missing telemetry and no verdict bot passes on non-expired pass artifact and refuses expired", () => {
+    const makePassGh = (expired) => {
+      const gh = makeHeldGh({ includeTelemetryArtifact: false, includeNonPassArtifact: false });
+      const origRest = gh.rest;
+      gh.rest = (endpoint) => {
+        const res = origRest(endpoint);
+        if (endpoint.includes("runs/100/artifacts")) {
+          return {
+            artifacts: [
+              ...res.artifacts,
+              {
+                ...makeVerdictArtifact(100, 9),
+                id: 403,
+                name: "automation-review-state-9-100-1",
+                expired,
+              },
+            ],
+          };
+        }
+        return res;
+      };
+      return gh;
+    };
+    const runVerify = (expired) =>
+      verifyReviewVerdict({
+        gh: makePassGh(expired),
+        eventName: "pull_request",
+        prNumber: 9,
+        headSha: SHA_A,
+        options: reviewOptions({ exempt: true, "exempt-label": "test-exempt" }),
+      });
+    assert.equal(runVerify(false).verdict, "exempt");
+    assert.throws(() => runVerify(true), /no pass artifact or configured verdict bot/u);
+  });
 });
