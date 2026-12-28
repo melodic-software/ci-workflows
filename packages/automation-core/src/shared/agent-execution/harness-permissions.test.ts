@@ -279,7 +279,6 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
   const codex = HARNESS_DRIVERS.codex;
   const codexPrepared = codex.prepareInvocation({
     invocation: makeInvocation({
-      harness: "codex",
       model: TEST_MODELS.codex,
       allowedTools: [],
       disallowedTools: [],
@@ -305,7 +304,6 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
     () =>
       gemini.prepareInvocation({
         invocation: makeInvocation({
-          harness: "gemini",
           model: TEST_MODELS.gemini,
           allowedTools: [],
           disallowedTools: [],

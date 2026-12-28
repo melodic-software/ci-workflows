@@ -351,6 +351,27 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   assert.equal(verifyEmptyCommand.shouldPublishPr, false);
   assert.equal(verifyEmptyCommand.publishBlockedReason, "");
 
+  const verifyCleanPass = evaluateAdHocResult({
+    capability: "custom",
+    mode: "verify",
+    agentOutcome: "success",
+    hasNonEmptyPatch: false,
+    rawOutput: {
+      status: "clean",
+      capability: "custom",
+      mode: "verify",
+      summary: "All checks passed.",
+      findings: [],
+      files_changed: [],
+      verification_command: "node --test",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  assert.equal(verifyCleanPass.outcome, "clean");
+  assert.equal(verifyCleanPass.shouldPublishPr, false);
+  assert.equal(verifyCleanPass.publishBlockedReason, "");
+
   const prHoldPrepared = prepareAdHocContext({
     eventName: "workflow_dispatch",
     capability: "tidy-code",
