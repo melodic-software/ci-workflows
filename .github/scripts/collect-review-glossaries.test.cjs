@@ -720,13 +720,24 @@ test("standards bridge covers default production path without CHANGED_FILES, RAW
   );
   const viaRawFile = runGlossaryStage({
     repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        glossaryMapPath: "./GLOSSARY-MAP.md",
+        additionalGlossaryPaths: ["./docs/terms.md"],
+      }),
+      "docs/conventions/domain-driven-design.yaml": "glossary_file: docs/ddd-terms.md\n",
       "GLOSSARY.md": "Root.\n",
+      "GLOSSARY-MAP.md": "# Map\n\n## Contexts\n- [Billing](packages/billing/GLOSSARY.md)\n",
+      "docs/terms.md": "Explicit additional terms.\n",
+      "docs/ddd-terms.md": "DDD terms.\n",
       "packages/billing/GLOSSARY.md": "Billing.\n",
       "packages/shipping/GLOSSARY.md": "Shipping.\n",
     },
     standardsFiles: baseStandardsFiles,
     env: { RAW_FILE: rawFile },
   });
+  assert.ok(viaRawFile.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
+  assert.ok(viaRawFile.glossary.includes("<!-- this repository: docs/terms.md -->"));
+  assert.ok(viaRawFile.glossary.includes("<!-- this repository: docs/ddd-terms.md -->"));
   assert.ok(viaRawFile.glossary.includes("<!-- this repository: packages/billing/GLOSSARY.md -->"));
   assert.ok(!viaRawFile.glossary.includes("packages/shipping/GLOSSARY.md"));
 });

@@ -81,6 +81,10 @@ export function loadStandardsGlossaryModules({ standardsDir, notify }) {
   }
 }
 
+function normalizeRelativePath(rawPath) {
+  return rawPath.trim().replaceAll("\\", "/").replace(/^\.\//u, "");
+}
+
 function sanitizeConfigPath(value, fallback, fieldName, notify) {
   if (typeof value !== "string" || value.trim().length === 0) {
     return fallback;
@@ -89,7 +93,7 @@ function sanitizeConfigPath(value, fallback, fieldName, notify) {
     notify(`ignoring ${fieldName} with control characters`);
     return fallback;
   }
-  return value.trim();
+  return normalizeRelativePath(value);
 }
 
 function sanitizeConfigPaths(config, fallbackPolicy, notify) {
@@ -120,7 +124,7 @@ function sanitizeConfigPaths(config, fallbackPolicy, notify) {
       notify("ignoring additionalGlossaryPaths entry with control characters");
       continue;
     }
-    additionalGlossaryPaths.push(entry.trim());
+    additionalGlossaryPaths.push(normalizeRelativePath(entry));
   }
   return {
     ...config,
@@ -151,7 +155,7 @@ function collectAncestorGlossaryCandidates(changedFiles, glossaryFileName) {
 function probeConfinedFiles({ rootDir, candidates, readConfinedRegularFile, notify }) {
   const contents = new Map();
   for (const rawRel of candidates) {
-    const rel = rawRel.replaceAll("\\", "/").replace(/^\.\//u, "");
+    const rel = normalizeRelativePath(rawRel);
     if (!rel || contents.has(rel)) {
       continue;
     }
@@ -310,7 +314,7 @@ export async function stageRepoGlossariesWithStandards({
     extraChanged.length > 0
       ? { ...config, additionalGlossaryPaths: [...new Set([...additional, ...extraChanged])] }
       : config;
-  const baseScope = hasChangedFiles ? changedFiles : additional;
+  const baseScope = hasChangedFiles ? [...changedFiles, ...additional] : additional;
   const effectiveChangedFiles = [...new Set([...baseScope, ...extraChanged])];
 
   const result = await standardsModules.stageGlossaries({
