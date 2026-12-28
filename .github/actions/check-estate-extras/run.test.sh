@@ -143,7 +143,7 @@ missing_out="$(cd "$repo2" && PATH="$core_bins" GITHUB_OUTPUT="$tmp/output" CHEC
 [[ "$missing_status" == 1 && ! -s "$tmp/output" ]]
 [[ "$missing_out" == "::error title=estate-extras awk::gawk is missing and could not be installed, so $((awk_count)) tracked .awk file(s) were not checked. Fix: "*"check-estate-extras: 1 finding(s), 1 of them blocking." ]]
 missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="sql systemd chezmoi" MODE=advisory bash "$run_sh")"
-[[ "$missing_out" == *"::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP is required. Fix: "* ]]
+[[ "$missing_out" == *"::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP and SQRUFF_VERSION are required. Fix: "* ]]
 [[ "$missing_out" == *"::warning title=estate-extras systemd::systemd-analyze is missing, so 1 systemd unit file(s) were not checked. Fix: "* ]]
 [[ "$missing_out" == *"::warning title=estate-extras chezmoi::chezmoi is missing, so 1 template file(s) were not checked. Fix: "* ]]
 [[ "$missing_out" == *"check-estate-extras: 3 finding(s), 0 of them blocking." ]]
