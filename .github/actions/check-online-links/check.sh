@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
+shopt -s lastpipe
 
 : "${REPORT?}" "${EXTRA_ARGS?}" "${FILE_GLOBS?}" "${GITHUB_OUTPUT?}"
 
@@ -9,8 +11,7 @@ if [[ -n "$STANDARDS_PATH" ]]; then args+=(--config "${STANDARDS_PATH}/lychee.to
 if [[ -n "$CALLER_CONFIG" ]]; then args+=(--config "$CALLER_CONFIG"); fi
 args+=(--host-concurrency 4 --host-request-interval 250ms --max-retries 4 --retry-wait-time 5 --timeout 40)
 split_quoted() {
-  mapfile -d '' -t "$1" < <(printf '%s\n' "$2" | xargs -r printf -- '%s\0')
-  wait "$!" || {
+  printf '%s\n' "$2" | xargs -r printf -- '%s\0' | mapfile -d '' -t "$1" || {
     printf 'exit-code=2\n' >>"$GITHUB_OUTPUT"
     exit 1
   }

@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 set -euo pipefail
-shopt -s inherit_errexit
+# Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
+shopt -s lastpipe inherit_errexit
 
 # shellcheck source=../actions/_shared/run-in-batches.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/run-in-batches.sh"
@@ -58,10 +59,7 @@ sanitize_expressions() {
 
 files=("$@")
 if [[ ${#files[@]} -eq 0 ]]; then
-  mapfile -d '' -t files < <(
-    git ls-files -z -- ':(glob)**/action.yml' ':(glob)**/action.yaml' ':(exclude,glob)**/fixtures/**'
-  )
-  wait "$!" || {
+  git ls-files -z -- ':(glob)**/action.yml' ':(glob)**/action.yaml' ':(exclude,glob)**/fixtures/**' | mapfile -d '' -t files || {
     echo '::error::composite-run-shellcheck: git cannot list the action files. Fix: check out the repository and run this from its root. Not a fix: switching actionlint off.'
     exit 1
   }
