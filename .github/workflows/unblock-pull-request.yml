@@ -179,7 +179,7 @@ jobs:
           activity: unblock
           pr-number: ${{ steps.gate.outputs.pr-number }}
           allow-kill-switch-skip: "true"
-          options-json: '{"closed-pr-ok":true}'
+          options-json: '{"closed-pr-ok":true,"other-base-ok":true}'
       - name: Download standards
         id: standards
         if: ${{ steps.gate.outputs.enabled == 'true' }}

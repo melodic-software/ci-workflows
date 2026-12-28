@@ -46,7 +46,7 @@ fail() {
 
 if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$OPTIONS_JSON" || fail "options-json must be a JSON object"
-  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","closed-pr-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","closed-pr-ok","other-base-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
   [[ -z "$unknown_keys" ]] || fail "options-json contains unsupported key(s): ${unknown_keys}"
   opt_of() {
     jq -r --arg key "$1" 'if has($key) and (.[$key] | type) != "null" then (.[$key] | tostring) else "" end' <<<"$OPTIONS_JSON"
@@ -73,24 +73,21 @@ if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   if [[ -n "$opt_closed_pr" && (-z "$ALLOW_CLOSED_PR_SKIP" || "$ALLOW_CLOSED_PR_SKIP" == "false") ]]; then
     ALLOW_CLOSED_PR_SKIP="$opt_closed_pr"
   fi
+  allow_other_base_skip="$(opt_of other-base-ok)"
 fi
 
 REQUIRE_BROKER="${REQUIRE_BROKER:-false}"
 ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-false}"
 ALLOW_CLOSED_PR_SKIP="${ALLOW_CLOSED_PR_SKIP:-false}"
+allow_other_base_skip="${allow_other_base_skip:-false}"
 
-case "$REQUIRE_BROKER" in
-  true | false) ;;
-  *) fail "require-broker must be true or false" ;;
-esac
-case "$ALLOW_KILL_SWITCH_SKIP" in
-  true | false) ;;
-  *) fail "Invalid allow-kill-switch-skip" ;;
-esac
-case "$ALLOW_CLOSED_PR_SKIP" in
-  true | false) ;;
-  *) fail "Invalid closed-pr-ok" ;;
-esac
+require_boolean() {
+  [[ $2 == "true" || $2 == "false" ]] || fail "$1 must be true or false"
+}
+require_boolean require-broker "$REQUIRE_BROKER"
+require_boolean allow-kill-switch-skip "$ALLOW_KILL_SWITCH_SKIP"
+require_boolean closed-pr-ok "$ALLOW_CLOSED_PR_SKIP"
+require_boolean other-base-ok "$allow_other_base_skip"
 
 if [[ -n "$EXISTING_TOKEN" ]]; then
   exit 0
@@ -312,27 +309,23 @@ if [[ "$status" != 200 ]]; then
     detail="${detail}; final: the broker had reserved this job's one mint, so no retry can mint it"
   detail="${detail}${rate_limit}${retried:+, after $retried}"
 
+  skip_cleanly() {
+    local message="$3 (HTTP 403, reason: ${raw_reason})"
+    [[ -z "$GITHUB_STEP_SUMMARY" ]] || printf -- '- Lane OIDC token mint skipped for %s/%s: %s\n' "$LANE" "$ACTIVITY" "$message" >>"$GITHUB_STEP_SUMMARY"
+    echo "::notice::${LANE}/${ACTIVITY}: ${message}; skipping cleanly"
+    printf 'skip-status=%s\nskip-reason=%s\n' "$1" "$2" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+    exit 0
+  }
   if [[ "$status" == "403" && "$ALLOW_KILL_SWITCH_SKIP" == "true" && "$raw_reason" == "kill-switch" ]]; then
-    if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
-      printf -- '- Lane OIDC token mint skipped for %s/%s (HTTP 403, reason: kill-switch)\n' "$LANE" "$ACTIVITY" >>"$GITHUB_STEP_SUMMARY"
-    fi
-    echo "::notice::Broker kill-switch active for ${LANE}/${ACTIVITY} (HTTP 403, reason: kill-switch); skipping cleanly"
-    {
-      echo "skip-status=skipped-kill-switch"
-      echo "skip-reason=kill-switch"
-    } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
-    exit 0
+    skip_cleanly skipped-kill-switch kill-switch "the broker's kill switch is active"
   fi
-  if [[ "$status" == "403" && "$ALLOW_CLOSED_PR_SKIP" == "true" && -n "$PR_NUMBER" && "$raw_reason" == "pr-not-eligible" && "$raw_detail" == "pull request ${PR_NUMBER} is not open" ]]; then
-    if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
-      printf -- '- Lane OIDC token mint skipped for %s/%s: PR #%s is no longer open (HTTP 403, reason: pr-not-eligible)\n' "$LANE" "$ACTIVITY" "$PR_NUMBER" >>"$GITHUB_STEP_SUMMARY"
+  if [[ "$status" == "403" && -n "$PR_NUMBER" && "$raw_reason" == "pr-not-eligible" ]]; then
+    if [[ "$ALLOW_CLOSED_PR_SKIP" == "true" && "$raw_detail" == "pull request ${PR_NUMBER} is not open" ]]; then
+      skip_cleanly skipped-pr-closed pr-not-open "PR #${PR_NUMBER} is no longer open"
     fi
-    echo "::notice::PR #${PR_NUMBER} is no longer open for ${LANE}/${ACTIVITY} (HTTP 403, reason: pr-not-eligible); skipping cleanly"
-    {
-      echo "skip-status=skipped-pr-closed"
-      echo "skip-reason=pr-not-open"
-    } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
-    exit 0
+    if [[ "$allow_other_base_skip" == "true" && "$raw_detail" == "pull request ${PR_NUMBER} does not target main" ]]; then
+      skip_cleanly skipped-pr-other-base pr-other-base "PR #${PR_NUMBER} does not target main"
+    fi
   fi
   fail "lane-token-denied: Broker refused ${LANE}/${ACTIVITY} token (HTTP ${status}, reason: ${reason})${detail:+: $detail}"
 fi

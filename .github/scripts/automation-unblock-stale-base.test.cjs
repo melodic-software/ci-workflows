@@ -243,13 +243,16 @@ test("finalize receives each resolution input even when stale-base sync fails", 
   assert.equal(evaluate(afterFailure, { steps }), false);
 });
 
-test("a pull request that closed in the meantime stops the run without a failure", () => {
+test("a pull request that closed or targets another branch stops the run without a failure", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const { steps } = jobs["resolve-unblock"];
   const mint = steps.find(({ id }) => id === "mint");
-  assert.equal(JSON.parse(mint.with["options-json"])["closed-pr-ok"], true);
+  assert.deepEqual(JSON.parse(mint.with["options-json"]), {
+    "closed-pr-ok": true,
+    "other-base-ok": true,
+  });
   const eligible = {
     outputs: { "unblock-eligible": "true", "stale-base-should-merge": "true" },
   };
@@ -263,11 +266,8 @@ test("a pull request that closed in the meantime stops the run without a failure
           mint: { outputs: { "skip-status": skipStatus } },
         },
       });
-    assert.deepEqual(["", "skipped-kill-switch", "skipped-pr-closed"].map(runsAfter), [
-      true,
-      false,
-      false,
-    ]);
+    const skips = ["skipped-kill-switch", "skipped-pr-closed", "skipped-pr-other-base"];
+    assert.deepEqual(["", ...skips].map(runsAfter), [true, false, false, false]);
   }
 });
 
