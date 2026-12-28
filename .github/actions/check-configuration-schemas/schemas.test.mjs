@@ -7,7 +7,7 @@ import process from "node:process";
 import test from "node:test";
 
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
-import { downloadRules, readContract, rejectionsOf } from "./token-broker-rules.mjs";
+import { readContract } from "./token-broker-rules.mjs";
 
 const ACTION_DIRECTORY = import.meta.dirname;
 const readAction = (directory) =>
@@ -251,42 +251,110 @@ test("a line break in the config cannot start a log line", () => {
   assert.doesNotMatch(log, /^::error::/mu);
 });
 
-const RULES_BEFORE_SETUP = "9ea97171aa829d8d59f076eb5d26a0f9313ab005";
+const RULES_PACKAGE = "packages/automation-core";
+const RULES_ENTRY = `${RULES_PACKAGE}/src/shared/configuration/index.ts`;
 const answering = (body) => async () => new Response(JSON.stringify(body), { status: 403 });
 
-test("a setting that the lanes know and the running token broker does not fails by name", async () => {
-  const text = JSON.stringify({
-    schemaVersion: 1,
-    checks: { runChecks: {} },
-    setup: { preSandboxCommand: "sh prepare" },
-  });
-  const { passed, log } = loadAsLanesDo({ "automation.json": text });
-  assert.ok(passed, log);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
-  try {
-    const parse = await downloadRules(RULES_BEFORE_SETUP, directory);
-    const pathsRefused = (ignored) =>
-      rejectionsOf(parse, "automation.json", text, ignored).map((rejection) => rejection.path);
-    assert.deepEqual(pathsRefused(["checks"]), ["setup"]);
-    assert.deepEqual(pathsRefused(["checks", "setup"]), []);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
+function plantRules(t, writeRules) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "planted-rules-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => {
+    const identity = ["-c", "user.name=Ann", "-c", "user.email=ann@example.com"];
+    const { status, stdout, stderr } = spawnSync("git", ["-C", root, ...identity, ...args], {
+      encoding: "utf8",
+    });
+    assert.equal(status, 0, stderr);
+    return stdout.trim();
+  };
+  const commit = () => {
+    git("add", "--all");
+    git("commit", "--quiet", "--allow-empty", "--message=rules");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "--quiet", "--initial-branch=main");
+  git("config", "uploadpack.allowFilter", "true");
+  writeRules(root);
+  return { root, git, commit };
+}
+
+const plantText = (text) => (root) => {
+  fs.mkdirSync(path.join(root, path.dirname(RULES_ENTRY)), { recursive: true });
+  fs.writeFileSync(path.join(root, RULES_ENTRY), text);
+};
+
+function plantOwnRules(root) {
+  const own = path.join(ACTION_DIRECTORY, "..", "..", "..", RULES_PACKAGE);
+  for (const part of ["package.json", "src/shared"]) {
+    fs.cpSync(path.join(own, part), path.join(root, RULES_PACKAGE, part), { recursive: true });
   }
+}
+
+function loadAsBroker(settings, planted, sourceCommit) {
+  const answer = { config_contract: { source_commit: sourceCommit, ignored_sections: ["checks"] } };
+  const stub = `globalThis.fetch = async () => new Response(${JSON.stringify(JSON.stringify(answer))}, { status: 403 });`;
+  return runInRepository(
+    { "automation.json": JSON.stringify(settings) },
+    process.execPath,
+    [
+      `--import=data:text/javascript,${encodeURIComponent(stub)}`,
+      path.join(ACTION_DIRECTORY, "load-config-as-token-broker.mjs"),
+    ],
+    {
+      BROKER_URL: "https://broker.example/token",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `url.${planted.root}.insteadOf`,
+      GIT_CONFIG_VALUE_0: "https://github.com/melodic-software/ci-workflows.git",
+    },
+  );
+}
+
+test("a setting that the running token broker does not know fails by name, without a fix that only suits a typo", (t) => {
+  const planted = plantRules(t, plantOwnRules);
+  const settings = { schemaVersion: 1, checks: { unknown: 1 }, brandNew: {} };
+  const { passed, log } = loadAsBroker(settings, planted, planted.commit());
+  assert.equal(passed, false);
+  assert.match(log, /^automation\.json: brandNew: Unknown top-level key "brandNew"[^\n]*\n$/u);
+  assert.doesNotMatch(log, /Fix:/u);
 });
 
-test("rules that are not on main of ci-workflows are never loaded", async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "token-broker-rules-"));
-  const headOfAPullRequest = "f2afb105b29e743ce48e8b951db27e5ee167f0be";
-  try {
-    await assert.rejects(downloadRules(headOfAPullRequest, directory), /not on main/u);
-    assert.equal(fs.existsSync(path.join(directory, "packages")), false);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+test("settings that the running token broker knows pass, whatever stands in a section it ignores", (t) => {
+  const planted = plantRules(t, plantOwnRules);
+  const settings = { schemaVersion: 1, checks: { unknown: 1 } };
+  const { passed, log } = loadAsBroker(settings, planted, planted.commit());
+  assert.ok(passed, log);
+  assert.equal(log, "");
 });
+
+test("rules that are not on main of ci-workflows are never loaded", (t) => {
+  const planted = plantRules(t, plantText("export const nothing = 1;\n"));
+  planted.commit();
+  planted.git("switch", "--quiet", "--create", "pull-request");
+  plantText('process.stdout.write("LOADED");\n')(planted.root);
+  const { passed, log } = loadAsBroker({ schemaVersion: 1 }, planted, planted.commit());
+  assert.ok(passed, log);
+  assert.match(log, /::warning [^\n]*not on main/u);
+  assert.doesNotMatch(log, /LOADED/u);
+});
+
+for (const [problem, text, told] of [
+  ["have no parser", "export const nothing = 1;\n", /::warning [^\n]*no parseAutomationConfig/u],
+  [
+    "throw",
+    'export function parseAutomationConfig() { throw new Error("out of order"); }\n',
+    /::warning [^\n]*out of order/u,
+  ],
+]) {
+  test(`rules that ${problem} give a warning and do not fail the check`, (t) => {
+    const planted = plantRules(t, plantText(text));
+    const { passed, log } = loadAsBroker({ schemaVersion: 1 }, planted, planted.commit());
+    assert.ok(passed, log);
+    assert.match(log, told);
+  });
+}
 
 test("the rules of the broker come from its refusal of a request without a token", async () => {
-  const contract = { source_commit: RULES_BEFORE_SETUP, ignored_sections: ["checks"] };
+  const sourceCommit = "9ea97171aa829d8d59f076eb5d26a0f9313ab005";
+  const contract = { source_commit: sourceCommit, ignored_sections: ["checks"] };
   const address = "https://broker.example/token";
   const refusal = answering({
     error: "denied",
@@ -294,7 +362,7 @@ test("the rules of the broker come from its refusal of a request without a token
     config_contract: contract,
   });
   assert.deepEqual(await readContract(address, refusal), {
-    sourceCommit: RULES_BEFORE_SETUP,
+    sourceCommit,
     ignoredSections: ["checks"],
   });
   await assert.rejects(readContract(address, answering({ error: "denied" })), /names no rules/u);
