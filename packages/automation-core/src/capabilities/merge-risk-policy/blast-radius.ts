@@ -39,6 +39,8 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/scripts/stage-policy-input.mjs",
   ".github/scripts/stage-pr-*.mjs",
   ".github/scripts/stage-default-branch.mjs",
+  ".github/scripts/git-auth-env.mjs",
+  ".github/scripts/pr-git.mjs",
   ".github/scripts/workflow-yaml.cjs",
   ".github/scripts/load-standards-module.cjs",
   ".github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs",
