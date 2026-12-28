@@ -8,7 +8,7 @@ const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { noOpenPrs, writableCheckout } = require("./admission-fixtures.cjs");
 
-test("countOpenPullRequests counts forks only toward the repository cap across pages", async () => {
+test("countOpenPullRequests leaves out an outsider's fork across pages", async () => {
   const { countOpenPullRequests } = await import("./prepare.mjs");
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     head: {
@@ -43,7 +43,7 @@ test("countOpenPullRequests counts forks only toward the repository cap across p
     },
   });
   assert.equal(pages.length, 2);
-  assert.deepEqual(count, { repositoryCount: 101, capabilityCount: 1 });
+  assert.deepEqual(count, { repositoryCount: 100, capabilityCount: 1 });
 });
 
 test("prepare.mjs enforces maxOpenPrs=1 when broker is configured and skips cap check without broker", async () => {

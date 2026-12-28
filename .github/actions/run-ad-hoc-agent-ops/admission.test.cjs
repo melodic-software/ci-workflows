@@ -14,7 +14,11 @@ const REPOSITORY = "owner/project";
 const READ_ONLY = { enabled: true, allowedEffects: ["read-only"] };
 const CAP_DISABLED = { enabled: false, highWater: 1 };
 const MATCH = { head: { repo: { full_name: REPOSITORY }, ref: "automation/ad-hoc-tidy-code-1" } };
-const FORK = { head: { ...MATCH.head, repo: { full_name: "fork/project" } } };
+const FORK = {
+  head: { ...MATCH.head, repo: { full_name: "fork/project" } },
+  user: { login: "contributor", type: "User" },
+  author_association: "MEMBER",
+};
 const OTHER = { head: { repo: MATCH.head.repo, ref: "feature" } };
 
 async function prepare(t, { config, mode = "pr", pulls = [], options = {}, env = {} }) {
@@ -128,6 +132,14 @@ test("below highWater, unrelated PRs do not consume max-open-prs", async (t) => 
     pulls: [FORK, OTHER],
     options: { "max-open-prs": 1 },
   });
+  assert.equal(result.outputs["can-publish"], "true");
+  assert.equal(result.calls, 1);
+});
+
+test("open PRs from outsiders' forks do not use up the repository limit", async (t) => {
+  const config = { workAdmission: { highWater: 2 } };
+  const outside = { ...FORK, author_association: "NONE" };
+  const result = await prepare(t, { config, pulls: [outside, outside, OTHER] });
   assert.equal(result.outputs["can-publish"], "true");
   assert.equal(result.calls, 1);
 });

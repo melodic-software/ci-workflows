@@ -6,6 +6,12 @@ import {
 
 export { loadTrustedList, STANDARDS_LIST_PATH, trustedListPath };
 
+export const EMPTY_TRUSTED_LIST = Object.freeze({
+  ids: new Set(),
+  humans: new Set(),
+  logins: new Map(),
+});
+
 const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 
 export function readTrustedList(env, warn) {
@@ -13,7 +19,7 @@ export function readTrustedList(env, warn) {
     return loadTrustedList(trustedListPath(env, env.TRUSTED_ACTORS_PATH));
   } catch (error) {
     warn(`Trusted accounts could not be read: ${error.message || error}`);
-    return { ids: new Set(), humans: new Set(), logins: new Map() };
+    return EMPTY_TRUSTED_LIST;
   }
 }
 

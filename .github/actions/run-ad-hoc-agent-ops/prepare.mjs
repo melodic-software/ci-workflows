@@ -17,6 +17,8 @@ import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
+import { isOutsidersFork } from "../../scripts/automation-work-queue.mjs";
+import { EMPTY_TRUSTED_LIST } from "../check-trusted-trigger/trusted-actors.mjs";
 import { stageContextFiles } from "./prepare-context.mjs";
 import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
@@ -68,7 +70,9 @@ export async function countOpenPullRequests({
     }
     const pulls = await response.json();
     if (!Array.isArray(pulls)) throw new Error(`Expected a list of open PRs. ${PR_COUNT_REMEDY}`);
-    repositoryCount += pulls.length;
+    repositoryCount += pulls.filter(
+      (pr) => !isOutsidersFork(pr, { owner, repo }, EMPTY_TRUSTED_LIST),
+    ).length;
     capabilityCount += pulls.filter((pr) => isSameRepoMatchingPr(pr, repository, prefix)).length;
     if (repositoryCount >= highWater || capabilityCount >= limit || pulls.length < PR_PAGE_SIZE) {
       return { repositoryCount, capabilityCount };
