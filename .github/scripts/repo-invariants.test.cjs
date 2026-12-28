@@ -807,6 +807,7 @@ test("the central merge job leaves the script modules that decide on review reus
     ".github/scripts/git-auth-env.mjs",
     ".github/scripts/load-standards-module.cjs",
     ".github/scripts/pr-git.mjs",
+    ".github/scripts/workflow-commands.cjs",
     ".github/scripts/workflow-yaml.cjs",
   ];
   assert.deepEqual(unlisted, new Set(usedFarBeyondReviews));
