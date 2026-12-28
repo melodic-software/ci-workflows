@@ -15,7 +15,11 @@
       ".github/version-bump/policy.yaml",
       ".github/workflows/on-pull-request-review.yml",
       ".github/workflows/pr-check-contract.yml",
-      ".github/workflows/pr-require-checks.yml"
+      ".github/workflows/pr-require-checks.yml",
+      "shared-files.json",
+      "**/shared-files.json",
+      "shared-files.mjs",
+      "**/shared-files.mjs"
     ]
   },
   "automationSettings": {

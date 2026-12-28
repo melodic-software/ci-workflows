@@ -6,6 +6,26 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
 import { classifyDependabotPr, evaluateAutoMergeEligibility, triageBotThreads } from "./index.ts";
 
+test("a review-only pattern covers scoped packages in any letter case", () => {
+  const tierWith = (pattern: string) =>
+    classifyDependabotPr(
+      {
+        authorLogin: "dependabot[bot]",
+        dependencyName: "@Azure/identity",
+        dependencyType: "direct:production",
+        updateType: "version-update:semver-patch",
+        changedPaths: ["package-lock.json"],
+      },
+      { ...DEFAULT_AUTOMATION_CONFIG.dependabot, reviewOnlyDependencies: [pattern] },
+    ).reason;
+  for (const pattern of ["*", "@azure/*", "@azure/identity"]) {
+    assert.match(tierWith(pattern), /reviewOnlyDependencies/u);
+  }
+  for (const pattern of ["@azure/", "azure*", "@azure.identity"]) {
+    assert.doesNotMatch(tierWith(pattern), /reviewOnlyDependencies/u);
+  }
+});
+
 test("dependabot classifier separates safe bumps, review-only deps, major bumps, and protected paths", () => {
   const policy = {
     ...DEFAULT_AUTOMATION_CONFIG.dependabot,

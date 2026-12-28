@@ -14,4 +14,5 @@ export {
   type DependabotClassificationResult,
   type DependabotMetadataInput,
   type DependabotTierDecision,
+  matchesDependencyName,
 } from "./dependabot-classifier.ts";
