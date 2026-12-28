@@ -13,9 +13,12 @@ import {
   type OwnerReleaseVerificationInput,
   type RepositoryTrustFacts,
   type SemanticClassifierOutcome,
+  verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
+import { readTrustedList } from "../../check-trusted-trigger/trusted-actors.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
+import type { resolveSemanticClassifierOutcomeFromPayload } from "./pr-verdict-artifacts.ts";
 
 interface LoadedPolicyInput {
   readonly actor: Record<string, unknown>;
@@ -338,4 +341,33 @@ export function buildPolicyEvaluator(params: {
       ...(digestMarkdown === undefined ? {} : { digestMarkdown }),
     });
   };
+}
+
+export function resolvePolicyAndOwnerRelease(
+  payload: Record<string, unknown>,
+  headSha: string,
+  semanticClassifierOutcome: ReturnType<typeof resolveSemanticClassifierOutcomeFromPayload>,
+) {
+  const rawOwnerRelease = asRecord(payload.ownerRelease);
+  const loadedPolicy = loadPolicyInputFromPayload(payload);
+  const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
+  const trustedOwnerIds = needsTrustedHumans
+    ? [
+        ...readTrustedList(process.env, (message: string) => {
+          process.stderr.write(`::warning::${message}\n`);
+        }).humans,
+      ]
+    : [];
+  const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
+  const ownerRelease =
+    ownerReleaseInput === undefined ? undefined : verifyOwnerReleaseReceipt(ownerReleaseInput);
+  const evaluatePolicy = buildPolicyEvaluator({
+    payload,
+    loaded: loadedPolicy,
+    headSha,
+    semanticClassifierOutcome,
+    ownerReleaseInput,
+    trustedOwnerIds,
+  });
+  return { ownerRelease, evaluatePolicy };
 }

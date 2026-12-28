@@ -14,10 +14,8 @@ import {
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
-  verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
-import { readTrustedList } from "../../check-trusted-trigger/trusted-actors.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
@@ -43,11 +41,7 @@ import {
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
-import {
-  buildOwnerReleaseInput,
-  buildPolicyEvaluator,
-  loadPolicyInputFromPayload,
-} from "./pr-verdict-policy.ts";
+import { resolvePolicyAndOwnerRelease } from "./pr-verdict-policy.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
@@ -173,35 +167,6 @@ function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult
     },
     summaryMarkdown: "",
   };
-}
-
-function resolvePolicyAndOwnerRelease(
-  payload: Record<string, unknown>,
-  headSha: string,
-  semanticClassifierOutcome: ReturnType<typeof resolveSemanticClassifierOutcomeFromPayload>,
-) {
-  const rawOwnerRelease = asRecord(payload.ownerRelease);
-  const loadedPolicy = loadPolicyInputFromPayload(payload);
-  const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
-  const trustedOwnerIds = needsTrustedHumans
-    ? [
-        ...readTrustedList(process.env, (message: string) => {
-          process.stderr.write(`::warning::${message}\n`);
-        }).humans,
-      ]
-    : [];
-  const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
-  const ownerRelease =
-    ownerReleaseInput === undefined ? undefined : verifyOwnerReleaseReceipt(ownerReleaseInput);
-  const evaluatePolicy = buildPolicyEvaluator({
-    payload,
-    loaded: loadedPolicy,
-    headSha,
-    semanticClassifierOutcome,
-    ownerReleaseInput,
-    trustedOwnerIds,
-  });
-  return { ownerRelease, evaluatePolicy };
 }
 
 function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
