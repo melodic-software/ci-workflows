@@ -222,9 +222,10 @@ function separateData(files, filesReadAsData) {
 }
 
 function resolveShellPaths(rootDir, fromRel, text, filesReadAsData) {
-  const { references, movedFile, otherText } = findRepositoryPaths(fromRel, text, {
+  const { references, endlessVariable, movedFile, otherText } = findRepositoryPaths(fromRel, text, {
     GITHUB_ACTION_PATH: path.posix.dirname(fromRel),
   });
+  if (endlessVariable !== undefined) throw unresolved(fromRel, `variable ${endlessVariable}`);
   if (movedFile !== undefined && !SCRIPTS_THAT_RUN_FROM_A_COPY.has(fromRel)) {
     throw unresolved(fromRel, movedFile);
   }

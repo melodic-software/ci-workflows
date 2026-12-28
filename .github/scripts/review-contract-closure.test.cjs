@@ -296,6 +296,8 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
       shell,
       `${ownDirectory}read_pin "$here/../gone/action.yml"\n`,
     ],
+    ["a variable that extends itself", shell, `${ownDirectory}here="$here/lib"\n`],
+    ["a variable that climbs", shell, `${ownDirectory}here="$(cd "$here/.." && pwd)"\n`],
     ["a computed script name", shell, `${ownDirectory}bash "$here/$tool.sh"\n`],
     ["a script in an unknown directory", shell, 'bash "$SOME_DIR/gone.sh"\n'],
     ["a script in a computed directory", shell, 'bash "$(find_dir "$1")/gone.sh"\n'],

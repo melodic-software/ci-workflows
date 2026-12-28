@@ -20,7 +20,6 @@ function normalize(source) {
     .replaceAll(URL_PATH_RE, `path.join(${OWN_DIRECTORY}, $1)`);
 }
 
-/** Lists the constants of a module that hold a path below or above the module's own directory. */
 export function findPathConstants(moduleDir, source, imported = new Map()) {
   const text = normalize(source);
   const known = new Map([...imported, ["__dirname", moduleDir], [OWN_DIRECTORY, moduleDir]]);
@@ -34,7 +33,6 @@ export function findPathConstants(moduleDir, source, imported = new Map()) {
   return known;
 }
 
-/** Lists the paths that a module builds from its own directory or from such a constant. */
 export function findModulePaths(source, constants) {
   const text = normalize(source);
   const joined = [...text.matchAll(JOIN_RE)]
