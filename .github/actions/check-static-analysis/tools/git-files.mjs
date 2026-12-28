@@ -1,0 +1,117 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+import { normalizeFindingPath } from "#automation-core/checks";
+
+import { SKIP_DIRS_PATTERN } from "./file-patterns.mjs";
+
+export const LINK_MODE = "120000";
+const MAX_GIT_LISTING_BYTES = 16 * 1024 * 1024;
+
+function collectWalkFiles(rootDir, relDir, out) {
+  const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+    if (SKIP_DIRS_PATTERN.test(`${rel}/`)) continue;
+    if (entry.isDirectory()) collectWalkFiles(rootDir, rel, out);
+    else if (entry.isFile()) out.push(rel);
+  }
+}
+
+function parseStagedGitEntry(entry) {
+  const tab = entry.indexOf("\t");
+  if (tab === -1) return null;
+  const rel = entry.slice(tab + 1);
+  if (rel.length === 0) return null;
+  return { mode: entry.slice(0, entry.indexOf(" ")), rel };
+}
+
+function collectStagedRepoEntries(rootDir, rawStdout) {
+  const repoFiles = [];
+  const symlinkFiles = [];
+  for (const entry of rawStdout.toString("utf8").split("\0")) {
+    const parsed = parseStagedGitEntry(entry);
+    if (!parsed) continue;
+    const abs = path.join(rootDir, parsed.rel);
+    if (
+      parsed.mode === LINK_MODE &&
+      fs.lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()
+    ) {
+      symlinkFiles.push(parsed.rel);
+    }
+    if (fs.existsSync(abs)) {
+      repoFiles.push(parsed.rel);
+    }
+  }
+  return { repoFiles, symlinkFiles };
+}
+
+export function listRepoEntries(rootDir) {
+  const res = spawnSync("git", ["ls-files", "-s", "-z"], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: MAX_GIT_LISTING_BYTES,
+  });
+  if (res.status === 0 && res.stdout) {
+    return collectStagedRepoEntries(rootDir, res.stdout);
+  }
+  const repoFiles = [];
+  collectWalkFiles(rootDir, "", repoFiles);
+  return { repoFiles, symlinkFiles: [] };
+}
+
+export function listRepoFiles(rootDir) {
+  return listRepoEntries(rootDir).repoFiles;
+}
+
+export function gitOutput(rootDir, args) {
+  const res = spawnSync("git", args, {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: MAX_GIT_LISTING_BYTES,
+  });
+  if (res.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${res.error?.message ?? res.stderr.trim()}`);
+  }
+  return res.stdout;
+}
+
+export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
+  return gitOutput(rootDir, [
+    "ls-files",
+    "--cached",
+    "--ignored",
+    `--exclude-per-directory=${ignoreFile}`,
+    "-z",
+  ])
+    .split("\0")
+    .filter((file) => file !== "");
+}
+
+export function listChanges(rootDir, diffBaseRef) {
+  const renames = new Map();
+  if (!diffBaseRef) return { changedAll: null, renames };
+  const fields = gitOutput(rootDir, ["diff", "--name-status", "--find-renames", "-z", diffBaseRef])
+    .split("\0")
+    .values();
+  const changedAll = [];
+  for (const status of fields) {
+    if (status === "") break;
+    const nextPath = () => normalizeFindingPath(fields.next().value);
+    const basePath = nextPath();
+    const isRename = status.startsWith("R");
+    const currentPath = isRename ? nextPath() : basePath;
+    if (isRename) renames.set(basePath, currentPath);
+    changedAll.push(currentPath);
+  }
+  return { changedAll, renames };
+}
+
+export function repoPrefix(rootDir) {
+  const res = spawnSync("git", ["rev-parse", "--show-prefix"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  return res.status === 0 ? res.stdout.replace(/\n$/u, "") : null;
+}

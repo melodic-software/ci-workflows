@@ -9,27 +9,29 @@ import { downloadRules, readContract, rejectionsOf } from "./token-broker-rules.
 
 const directory = mkdtempSync(path.join(tmpdir(), "token-broker-rules-"));
 
-async function rulesOfTheBroker() {
-  try {
-    const { sourceCommit, ignoredSections } = await readContract(process.env.BROKER_URL ?? "");
-    const parse = await downloadRules(sourceCommit, directory);
-    return { parse, ignoredSections };
-  } catch (error) {
-    const message = `Not checked whether the running token broker knows every setting in automation.json: ${error.message}.`;
-    process.stdout.write(
-      `::warning title=Configuration schemas::${workflowCommands.escapeData(message)}\n`,
-    );
-    return undefined;
-  }
+const withoutFix = ({ path: setting, message }) => ({
+  path: setting,
+  message: message.split(" Fix: ", 1)[0],
+});
+
+async function refusalsOfTheBroker() {
+  const { sourceCommit, ignoredSections } = await readContract(process.env.BROKER_URL ?? "");
+  const parse = await downloadRules(sourceCommit, directory);
+  return [...configFiles()].map((file) => ({
+    file,
+    rejections: rejectionsOf(parse, file, readFileSync(file, "utf8"), ignoredSections),
+  }));
 }
 
 try {
-  const rules = await rulesOfTheBroker();
-  for (const file of rules ? configFiles() : []) {
-    const text = readFileSync(file, "utf8");
-    const rejections = rejectionsOf(rules.parse, file, text, rules.ignoredSections);
-    if (rejections.length > 0) refuse(file, rejections);
+  for (const { file, rejections } of await refusalsOfTheBroker()) {
+    if (rejections.length > 0) refuse(file, rejections.map(withoutFix));
   }
+} catch (error) {
+  const message = `Not checked whether the running token broker knows every setting in automation.json: ${error.message}.`;
+  process.stdout.write(
+    `::warning title=Configuration schemas::${workflowCommands.escapeData(message)}\n`,
+  );
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

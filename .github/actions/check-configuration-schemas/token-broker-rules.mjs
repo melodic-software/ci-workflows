@@ -45,6 +45,9 @@ export async function downloadRules(commit, directory) {
   }
   const loader = path.join(directory, RULES, "configuration/index.ts");
   const { parseAutomationConfig } = await import(pathToFileURL(loader).href);
+  if (typeof parseAutomationConfig !== "function") {
+    throw new Error(`its rules at ${commit} have no parseAutomationConfig`);
+  }
   return parseAutomationConfig;
 }
 
