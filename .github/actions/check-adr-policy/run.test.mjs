@@ -199,5 +199,10 @@ test("run-checks.yml and _run-checks-single.yml invoke Check ADR policy in enfor
       /uses:\s*\$\/\.github\/actions\/check-adr-policy\r?\n\s+with:\r?\n\s+mode:\s*enforcing/u,
       `${workflow} must run check-adr-policy in enforcing mode`,
     );
+    assert.match(
+      content,
+      /name:\s*Deepen history for ADR policy[\s\S]*?uses:\s*\$\/\.github\/actions\/download-full-history/u,
+      `${workflow} must deepen history for ADR policy`,
+    );
   }
 });

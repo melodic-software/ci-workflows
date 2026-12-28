@@ -224,6 +224,12 @@ jobs:
               repository: ${{ inputs.repository || github.repository }}
               token: ${{ github.token }}
               standards-checkout: ${{ steps.standards.outputs.path }}
+      - name: Deepen history for ADR policy
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' && hashFiles('docs/adr/**', '.github/adr-policy.json') != '' }}
+        timeout-minutes: 3
+        uses: $/.github/actions/download-full-history
+        with:
+          full-blobs: 'false'
       - parallel:
           - name: Validate configuration files against their schemas
             id: configuration_schemas
