@@ -265,12 +265,15 @@ for (const [label, job, expected] of [
 
 test("extractLocalImports captures multiline dynamic imports while skipping type-only imports", () => {
   const sample = [
+    `/** @type {X} */`,
+    `const kept = require("./a.cjs");`,
     `import type {\n  Foo,\n} from "#automation-core/code-hosting";`,
     `/**\n * @import { Bar } from "./types.ts"\n */`,
     `const a = await import(\n  "#automation-core/work-tracking"\n);`,
     `const b = await import(\n  "./local-helper.mjs"\n);`,
   ].join("\n");
   assert.deepEqual(extractLocalImports(sample), [
+    "./a.cjs",
     "#automation-core/work-tracking",
     "./local-helper.mjs",
   ]);

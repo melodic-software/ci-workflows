@@ -84,8 +84,8 @@ function definingFile(file, exported) {
   return file;
 }
 
-const TYPE_ONLY_STMT = /^\s*(?:import|export)\s+type\b[\s\S]*?;\s*$/gmu;
-const JSDOC_IMPORT = /\/\*\*[\s\S]*?@import[\s\S]*?\*\//gu;
+const TYPE_ONLY_STMT = /^\s*(?:import|export)\s+type\b[^;]*;\s*$/gmu;
+const JSDOC_BLOCK = /\/\*\*[\s\S]*?\*\//gu;
 const LOCAL_IMPORT = /(?:from\s+|(?:require|import)\(\s*)["'](\.[^"']+|#[^"']+)["']/gu;
 
 function resolveExistingFile(base) {
@@ -165,7 +165,9 @@ function resolveLocalSource(fromFile, specifier) {
 }
 
 function extractLocalImports(source) {
-  const runtimeSource = source.replace(JSDOC_IMPORT, "").replace(TYPE_ONLY_STMT, "");
+  const runtimeSource = source
+    .replace(JSDOC_BLOCK, (block) => (block.includes("@import") ? "" : block))
+    .replace(TYPE_ONLY_STMT, "");
   return [...runtimeSource.matchAll(LOCAL_IMPORT)].map(([, specifier]) => specifier);
 }
 
