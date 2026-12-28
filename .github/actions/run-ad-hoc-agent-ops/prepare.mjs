@@ -247,6 +247,18 @@ function applyExternalContextHold(decision, preliminary) {
   return { ctx, effectiveDecision };
 }
 
+async function checkModeAdmission({ params, context, workspace, countOpenPrs }) {
+  if (context.mode === "verify" && !params.allowVerifyShell) {
+    return {
+      skipReason:
+        "verify-shell-disabled: automation.json sets capabilities.ad-hoc-agent.allowVerifyShell to false. Fix: use readonly or enable allowVerifyShell after owner review. Not a fix: switching to draft-pr.",
+    };
+  }
+  return isAdHocPrMode(context.mode)
+    ? checkPrAdmission({ params, context, workspace, countOpenPrs })
+    : {};
+}
+
 export async function runPrepare({
   env = process.env,
   countOpenPrs = countOpenPullRequests,
@@ -286,9 +298,12 @@ export async function runPrepare({
 
   const { context } = preliminary;
   const prMode = isAdHocPrMode(context.mode);
-  const admission = prMode
-    ? await checkPrAdmission({ params, context, workspace: env.GITHUB_WORKSPACE, countOpenPrs })
-    : {};
+  const admission = await checkModeAdmission({
+    params,
+    context,
+    workspace: env.GITHUB_WORKSPACE,
+    countOpenPrs,
+  });
   if (admission.skipReason) return refuseRun(preliminary, admission.skipReason, env);
 
   const resolvedHeadSha = await resolveBaseSha({

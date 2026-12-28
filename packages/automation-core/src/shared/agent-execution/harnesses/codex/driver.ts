@@ -106,7 +106,10 @@ function resolveCodexSandboxMode(
       "codex driver refuses bypassPermissions",
     );
   }
-  if (invocation.toolProfile === "readonly-inspect") {
+  if (
+    invocation.toolProfile === "readonly-inspect" ||
+    invocation.toolProfile === "readonly-verify"
+  ) {
     return "read-only";
   }
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));

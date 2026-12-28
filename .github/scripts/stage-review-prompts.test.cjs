@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -195,6 +196,39 @@ test("a changed override changes the policy digest", async () => {
   assert.notEqual(await digestOf({ "docs/review/security-review.md": EXTEND }), base);
 });
 
+test("review prompts receive each configured path and run only when AI review is enabled", () => {
+  const workflow = readYaml(".github/workflows/_resolve-pr-context.yml");
+  const partition = workflow.jobs["resolve-pr-context"].steps.find(
+    (step) => step.uses === "$/.github/actions/collect-pr-review-context",
+  );
+  const action = readYaml(".github/actions/collect-pr-review-context/action.yml");
+  const prompts = action.runs.steps.find(
+    (step) => step.with?.script === "stage-workflow-payload:review-prompts",
+  );
+  const steps = {
+    "stage-configs": {
+      outputs: {
+        "code-prompt": "code.md",
+        "sec-prompt": "security.md",
+        "classifier-stage-config": JSON.stringify({ prompt: "risk.md" }),
+      },
+    },
+  };
+  const inputs = { "prompt-files": evaluate(partition.with["prompt-files"], { steps }) };
+  assert.deepEqual(JSON.parse(evaluate(prompts.env.PROMPT_FILES, { inputs })), {
+    "code-review": "code.md",
+    "security-review": "security.md",
+    "merge-risk-classifier": "risk.md",
+  });
+  for (const disabled of [false, true]) {
+    const cred = { outputs: { "all-ai-disabled": String(disabled) } };
+    const stage = evaluate(partition.with["stage-owner-threat-model"], { steps: { cred } });
+    assert.equal(stage, !disabled);
+    const actionInputs = { "stage-owner-threat-model": String(stage) };
+    assert.equal(evaluate(prompts.if, { inputs: actionInputs }), !disabled);
+  }
+});
+
 async function promptFilesOfTheJobs() {
   const { runPrPayloadAction } = await import("./stage-pr-payloads.mjs");
   const { outputs } = readYaml(".github/workflows/_resolve-pr-context.yml").jobs[
@@ -250,36 +284,4 @@ test("the review jobs run the composed prompt, from the workflow's own values an
     assert.match(text, /\n\nOnly the API\.\n$/u);
     assert.doesNotMatch(text, /<!--|Pass every change/u);
   }
-});
-
-test("the prompt step gets the configured base prompts and runs with the policy staging", () => {
-  const context = readYaml(".github/workflows/_resolve-pr-context.yml").jobs[
-    "resolve-pr-context"
-  ].steps.find((step) => step.id === "partition");
-  assert.equal(
-    context.with["prompt-files"],
-    `\${{ format('{{"code-review":{0},"security-review":{1},"merge-risk-classifier":{2}}}', toJSON(steps.stage-configs.outputs.code-prompt), toJSON(steps.stage-configs.outputs.sec-prompt), toJSON(fromJSON(steps.stage-configs.outputs.classifier-stage-config || '{}').prompt)) }}`,
-  );
-  const step = readYaml(".github/actions/collect-pr-review-context/action.yml").runs.steps.find(
-    ({ name }) => name === "Stage review prompts",
-  );
-  assert.equal(step.if, `\${{ inputs.stage-owner-threat-model == 'true' }}`);
-  assert.equal(step["continue-on-error"], undefined);
-  assert.equal(step.with.script, "stage-workflow-payload:review-prompts");
-  assert.deepEqual(step.env, {
-    PROMPT_FILES: `\${{ inputs.prompt-files }}`,
-    DEFAULT_BRANCH: `\${{ github.event.repository.default_branch }}`,
-    OWNER_THREAT_MODEL_PREFETCHED: `\${{ inputs.owner-threat-model-prefetched }}`,
-    CONTEXT_DIR: `\${{ runner.temp }}/pr-context`,
-    PARTITIONS_OUT_DIR: `\${{ runner.temp }}/pr-partitions`,
-    GH_TOKEN: `\${{ github.token }}`,
-    GITHUB_SERVER_URL: `\${{ github.server_url }}`,
-  });
-  assert.match(
-    fs.readFileSync(
-      path.join(ROOT, ".github/actions/run-automation-script/dispatch-bash.sh"),
-      "utf8",
-    ),
-    /^ +stage-workflow-payload:review-prompts \| \\$/mu,
-  );
 });

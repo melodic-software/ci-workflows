@@ -393,7 +393,7 @@ test("the report says to update the token broker when only it refuses the config
   assert.equal(status, 1);
   assert.match(
     stdout,
-    /^::error [^\n]*token broker[^\n]* Fix: merge and deploy the broker update[^\n]*\n$/u,
+    /^::error [^\n]*token broker[^\n]* Fix: first give the broker the newer rules[^\n]*\n$/u,
   );
 });
 

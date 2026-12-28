@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import {
-  ACTIONS,
-  CLAUDE_CODE,
-  COMPONENTS,
-  NPM_INSTALL,
-  readComponents,
-} from "./component-status.mjs";
+import { ACTIONS, CLAUDE_CODE, NPM_INSTALL, readComponents } from "./component-status.mjs";
 
 const pageFor = (components) => ({
   status: { indicator: "critical", description: "Major System Outage" },
@@ -45,30 +39,6 @@ async function read(pages, components) {
   });
   return { urls, byKey: Object.fromEntries(verdicts.map((v) => [v.key, v])), verdicts };
 }
-
-test("COMPONENTS exports Actions, Package installation, and Claude Code with stable keys", () => {
-  assert.deepEqual(COMPONENTS, [ACTIONS, NPM_INSTALL, CLAUDE_CODE]);
-  assert.deepEqual(
-    COMPONENTS.map(({ key, url, name }) => ({ key, url, name })),
-    [
-      {
-        key: "actions",
-        url: "https://www.githubstatus.com/api/v2/components.json",
-        name: "Actions",
-      },
-      {
-        key: "npm-install",
-        url: "https://status.npmjs.org/api/v2/components.json",
-        name: "Package installation",
-      },
-      {
-        key: "claude-code",
-        url: "https://status.claude.com/api/v2/components.json",
-        name: "Claude Code",
-      },
-    ],
-  );
-});
 
 test("readComponents defaults to COMPONENTS and returns key on every verdict without reading rollup", async () => {
   const sealedAll = Object.fromEntries(

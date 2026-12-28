@@ -452,6 +452,9 @@ jobs:
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
+        env:
+          CACHE_RESTORE_OUTCOME: ${{ steps.tool_cache.outputs.restore-outcome }}
+          CACHE_MATCHED_KEY: ${{ steps.tool_cache.outputs.matched-key }}
         with:
           task-result: ${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}

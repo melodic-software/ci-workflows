@@ -40,12 +40,21 @@ function compileJqFile(cwd, file, env) {
 }
 
 const MODULE_DIRECTIVE =
-  /\b(?:include|import)\s+"(?<name>[^"]+)"[^;{]*(?:\{[^};]*\bsearch"?\s*:\s*"(?<folder>[^"]+)"[^;]*)?;/gu;
+  /\b(?:include|import)\s+"(?<name>[^"]+)"[^;{]*(?<metadata>\{[^}]*\})?[^;]*;/gu;
+const SEARCHED_FOLDERS = /\bsearch"?\s*:\s*(?<folders>"[^"]*"|\[[^\]]*\])/u;
+const QUOTED = /"([^"]*)"/gu;
+
+function listSearchedFolders(metadata = "") {
+  const { folders = '"."' } = SEARCHED_FOLDERS.exec(metadata)?.groups ?? {};
+  return [...folders.matchAll(QUOTED)].map(([, folder]) => folder);
+}
 
 function listLoadedModules(rootDir, file) {
   const program = fs.readFileSync(path.join(rootDir, file), "utf8");
-  return [...program.matchAll(MODULE_DIRECTIVE)].map(({ groups: { name, folder = "." } }) =>
-    path.posix.join(path.posix.dirname(file), folder, `${name}.jq`),
+  return [...program.matchAll(MODULE_DIRECTIVE)].flatMap(({ groups: { name, metadata } }) =>
+    listSearchedFolders(metadata).map((folder) =>
+      path.posix.join(path.posix.dirname(file), folder, `${name}.jq`),
+    ),
   );
 }
 

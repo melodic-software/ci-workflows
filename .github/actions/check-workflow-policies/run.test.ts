@@ -207,14 +207,22 @@ test("a line break in a workflow's job id cannot start a workflow command", () =
   });
 });
 
-test("the first failed install ends the run, so an outage does not add up", () => {
+test("the policies install at the same time, so an outage does not add up", () => {
   const stubs = { "runner-policy": PASSES, "concurrency-policy": PASSES };
   withStubStandards(stubs, (standardsRoot) => {
     const bin = path.join(standardsRoot, "bin");
     fs.mkdirSync(bin);
     fs.writeFileSync(
       path.join(bin, "npm"),
-      '#!/bin/bash\necho run >>"$0.calls"\necho registry is down >&2\nexit 1\n',
+      `#!/bin/bash
+echo run >>"$0.calls"
+for _ in {1..200}; do
+  if [[ "$(wc -l <"$0.calls")" -eq 2 ]]; then echo registry is down >&2; exit 1; fi
+  sleep 0.05
+done
+echo installed one after the other >&2
+exit 1
+`,
       { mode: 0o755 },
     );
     const { status, log } = checkPolicies({
@@ -223,8 +231,9 @@ test("the first failed install ends the run, so an outage does not add up", () =
       env: { MODE: "advisory", PATH: `${bin}:${process.env.PATH ?? ""}` },
     });
     assert.equal(status, 0, log);
-    assert.match(log, /^concurrency-policy: could not run: .*registry is down$/mu);
-    assert.equal(fs.readFileSync(path.join(bin, "npm.calls"), "utf8"), "run\n");
+    for (const policy of Object.keys(stubs)) {
+      assert.match(log, new RegExp(`^${policy}: could not run: .*registry is down$`, "mu"));
+    }
   });
 });
 

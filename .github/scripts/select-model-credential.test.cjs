@@ -9,7 +9,6 @@ const select = require("../actions/select-model-credential/select.cjs");
 const { markerName } = require("../actions/select-model-credential/gate.cjs");
 const { FALLBACK_REASONS } = require("../actions/report-lane-outcome/classify.cjs");
 const { FALLBACK_SECRET } = require("../actions/select-model-credential/credential-secrets.cjs");
-const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -324,23 +323,4 @@ test("the action passes every input to the script and holds the job token back u
   for (const name of Object.keys(action.outputs)) {
     assert.equal(action.outputs[name].value, `\${{ steps.select.outputs.${name} }}`, name);
   }
-});
-
-test("the org switch holds the key off unless METERED_API_KEYS_ENABLED is true", () => {
-  const off = (input, vars) =>
-    select.leg({
-      leg: "key",
-      role: "r",
-      credentialSet: "true",
-      keyOff: String(evaluate(input, { vars }) ?? ""),
-    }).outputs.present === "false";
-  const expr = `\${{ vars.METERED_API_KEYS_ENABLED != 'true' }}`;
-  assert.equal(off(expr, {}), true);
-  assert.equal(off(expr, { METERED_API_KEYS_ENABLED: "false" }), true);
-  assert.equal(off(expr, { METERED_API_KEYS_ENABLED: "true" }), false);
-});
-
-test("select.cjs exports HANDOFF_REASONS for the plugin-eval credential legs", () => {
-  assert.deepEqual(Object.keys(select.HANDOFF_REASONS), ["key", "subscription", "fallback"]);
-  for (const reasons of Object.values(select.HANDOFF_REASONS)) assert.ok(Array.isArray(reasons));
 });

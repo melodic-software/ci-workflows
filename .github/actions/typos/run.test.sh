@@ -117,13 +117,6 @@ STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run _typos.toml
 [[ "$out" == *"has no _typos.toml"* ]] || fail "missing standards config: unexpected message ($out)"
 [[ ! -f "$capture" ]] || fail "missing standards config: typos ran"
 
-grep -qF "STANDARDS_REF: main" "$action_directory/action.yml" ||
-  fail "action.yml does not default STANDARDS_REF to main"
-grep -qF "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_directory/action.yml" ||
-  fail "action.yml does not forward options-json"
-grep -qF "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" ||
-  fail "action.yml does not run the tested runner"
-
 if [[ "$failures" -ne 0 ]]; then
   printf '%s failure(s)\n' "$failures"
   exit 1

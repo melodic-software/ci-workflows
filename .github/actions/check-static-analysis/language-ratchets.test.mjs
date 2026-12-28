@@ -211,22 +211,23 @@ for (const mode of ["auto", "enforcing"]) {
   });
 }
 
+const SEARCHES = { "one folder": '"./"', "a list of folders": '["./lib", "./"]' };
 const MODULE_REMOVALS = [
   ["is deleted", { remove: ["helpers.jq"] }],
   ["is renamed", { rename: [["helpers.jq", "moved.jq"]] }],
 ];
 
-for (const mode of ["auto", "enforcing"]) {
+for (const [where, search] of Object.entries(SEARCHES)) {
   for (const [how, removal] of MODULE_REMOVALS) {
-    test(`${mode} fails an unchanged jq program whose module ${how}`, (t) => {
+    test(`an unchanged jq program that searches ${where} fails when its module ${how}`, (t) => {
       const { check } = change(t, {
         base: {
           "helpers.jq": "def helper: 1;\n",
-          "program.jq": `${loadModule("helpers", "./")} helper\n`,
+          "program.jq": `include "helpers" {"search": ${search}}; helper\n`,
         },
         ...removal,
       });
-      const { blockingFindings } = check({ tool: "jq", mode });
+      const { blockingFindings } = check({ tool: "jq" });
       assert.deepEqual(locate(blockingFindings), [["program.jq", "undefined-name"]]);
     });
   }

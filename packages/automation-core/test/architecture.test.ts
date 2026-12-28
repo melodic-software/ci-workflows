@@ -43,6 +43,7 @@ const EXPECTED_CAPABILITIES = [
   "diff-partitioning",
   "exploration",
   "feedback-ingress",
+  "main-health",
   "merge-risk-classifier",
   "merge-risk-policy",
   "mutation-testing",

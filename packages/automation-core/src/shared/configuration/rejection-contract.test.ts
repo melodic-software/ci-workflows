@@ -206,6 +206,27 @@ const messagesOf = (input: Parameters<typeof parseAutomationConfig>[0]): string[
   return outcome.ok ? [] : outcome.rejections.map(({ message }) => message);
 };
 
+test("a setting in the wrong section points to the corresponding execution stage", () => {
+  assert.deepEqual(
+    messagesOf({ schemaVersion: 1, stages: { "code-review": { effort: "high" } } }),
+    [
+      '"effort" is not a setting of stages.code-review. Fix: move it to execution.stages.code-review. Not a fix: deleting the setting, because the default then applies',
+    ],
+  );
+});
+
+test("an empty list of effects warns that deleting the list permits every effect", () => {
+  const messages = messagesOf({
+    schemaVersion: 1,
+    capabilities: { explore: { allowedEffects: [] } },
+  });
+  assert.equal(messages.length, 1);
+  assert.match(
+    messages[0] ?? "",
+    /to permit none, replace it with "enabled": false\. Not a fix: only deleting it, which permits every effect$/u,
+  );
+});
+
 test("no message repeats a value from a place where a secret can be pasted", () => {
   const pasted = "pasted value";
   const server = (settings: object) => ({

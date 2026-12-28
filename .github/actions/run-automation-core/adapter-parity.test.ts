@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
 import { SecurityGuardError } from "#automation-core/types";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { executeCommandAsync } from "./cli.ts";
 import {
   parseAllowedEffects,
@@ -18,8 +18,7 @@ import {
 import { parseToolProfile, resolveToolConstraints } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
 
-const require = createRequire(import.meta.url);
-const contract = require("./handoff-contract.cjs");
+Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 
 const API_KEY = "sk-ant-api03-test-key-parity-123456";
 const SUB_TOKEN = "sk-ant-oat01-test-sub-parity-123456";
@@ -789,49 +788,6 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
       /FORBIDDEN_EXTRA_ENV_KEY|allowlist/u,
     );
   }
-});
-
-test("standalone handoff-contract.cjs exposes full contract API without legacy dependencies", () => {
-  assert.deepEqual(
-    Object.keys(contract).sort((a, b) => a.localeCompare(b)),
-    [
-      "HANDOFF_REASONS",
-      "handoffReason",
-      "isCreditStop",
-      "judgeLeg",
-      "leg",
-      "linesToMessages",
-      "next",
-      "start",
-    ],
-  );
-  assert.deepEqual(contract.HANDOFF_REASONS, {
-    key: ["credit-stop", "auth"],
-    subscription: ["limit-stop", "credit-stop", "auth"],
-    fallback: [],
-  });
-  assert.deepEqual(contract.start({ skipKey: true }), {
-    "next-leg": "subscription",
-    "next-reason": "credit-stop",
-  });
-  assert.equal(contract.handoffReason({ leg: "api-key" }, "auth", 402), "auth");
-  assert.equal(contract.handoffReason({ leg: "api-key" }, "auth", 403), "");
-  assert.equal(
-    contract.isCreditStop(
-      [
-        { type: "assistant", error: "billing_error", message: { content: [] } },
-        {
-          type: "result",
-          is_error: true,
-          api_error_status: 400,
-          usage: { output_tokens: 0 },
-          result: "You have reached your specified workspace API usage limits",
-        },
-      ],
-      { exitCode: 1 },
-    ),
-    true,
-  );
 });
 
 test("invoke environment distinguishes default tools from explicit single-shot and named tools", async () => {

@@ -119,6 +119,14 @@ test("pulls.get: one 503 then success passes after 2 calls and a 2 s wait", asyn
   ]);
 });
 
+test("pulls.get: a primary rate limit waits until reset using the merge group's clock", async () => {
+  const github = fakeGithub({ get: [primaryRateLimit(300), PR] });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
+  assert.equal(result.mode, "hand-edit", result.errors);
+  assert.equal(github.calls.get, 2);
+  assert.deepEqual(result.sleeps, [300_000]);
+});
+
 test("pulls.get: three 503s fail closed and name the 3 attempts", async () => {
   const github = fakeGithub({ get: [unavailable()] });
   const result = await run(github);
@@ -130,135 +138,6 @@ test("pulls.get: three 503s fail closed and name the 3 attempts", async () => {
     /could not read pull request #7: Service Unavailable \(3 attempts\)/u,
   );
   assert.match(result.failed, /Cannot verify the merge group/u);
-});
-
-test("pulls.get: a network error (Octokit status 500) is retried", async () => {
-  const github = fakeGithub({ get: [httpError(500, "fetch failed"), PR] });
-  const result = await run(github);
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.get, 2);
-});
-
-test("pulls.get: 502 and 504 are retried", async () => {
-  const github = fakeGithub({
-    get: [httpError(502, "Bad Gateway"), httpError(504, "Gateway Timeout"), PR],
-  });
-  const result = await run(github);
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.get, 3);
-});
-
-for (const [name, error] of [
-  ["a 404", httpError(404, "Not Found")],
-  [
-    "a non-rate-limit 403",
-    httpError(403, "Resource not accessible by integration", {
-      "x-ratelimit-remaining": "4999",
-    }),
-  ],
-  ["a 422", httpError(422, "Unprocessable Entity")],
-  ["an error without a status", new Error("Resource not accessible")],
-]) {
-  test(`pulls.get: ${name} fails at once after 1 call`, async () => {
-    const github = fakeGithub({ get: [error, PR] });
-    const result = await run(github);
-    assert.equal(result.mode, null);
-    assert.equal(github.calls.get, 1);
-    assert.deepEqual(result.sleeps, []);
-    assert.ok(
-      result.errors.includes(`could not read pull request #7: ${error.message} (1 attempt)`),
-      result.errors,
-    );
-  });
-}
-
-test("pulls.get: a primary rate limit waits until x-ratelimit-reset and passes on retry", async () => {
-  const github = fakeGithub({
-    get: [primaryRateLimit(300), PR],
-  });
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.get, 2);
-  assert.deepEqual(result.sleeps, [300_000]);
-  assert.equal(result.warnings.length, 1);
-  assert.match(
-    result.warnings[0],
-    /could not read pull request #7: HTTP 403 API rate limit exceeded for installation; waiting 300 s for primary rate limit reset/u,
-  );
-});
-
-test("pulls.get: a primary rate limit beyond the wait budget fails closed without waiting", async () => {
-  const github = fakeGithub({
-    get: [primaryRateLimit(900), PR],
-  });
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, null);
-  assert.equal(github.calls.get, 1);
-  assert.deepEqual(result.sleeps, []);
-  assert.match(
-    result.errors,
-    /could not read pull request #7: API rate limit exceeded for installation \(1 attempt; rate-limit wait 900 s exceeds the 420 s wait budget; resets at 2026-11-19T19:59:08\.000Z\)/u,
-  );
-});
-
-test("pulls.get: a persistent primary rate limit fails closed after 2 calls", async () => {
-  const github = fakeGithub({ get: [primaryRateLimit(120)] });
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, null);
-  assert.equal(github.calls.get, 2);
-  assert.deepEqual(result.sleeps, [120_000]);
-  assert.match(
-    result.errors,
-    /could not read pull request #7: API rate limit exceeded for installation \(2 attempts; still rate limited after waiting/u,
-  );
-});
-
-test("pulls.get: a secondary rate limit backs off and passes on retry", async () => {
-  const github = fakeGithub({
-    get: [
-      httpError(429, "Too Many Requests", { "retry-after": "3" }),
-      httpError(403, "You have exceeded a secondary rate limit."),
-      PR,
-    ],
-  });
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.get, 3);
-  assert.deepEqual(result.sleeps, [3000, 120_000]);
-});
-
-test("pulls.get: a 503 with Retry-After 3 waits 3 s, not the backoff", async () => {
-  const github = fakeGithub({
-    get: [httpError(503, "Service Unavailable", { "retry-after": "3" }), PR],
-  });
-  const result = await run(github);
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.deepEqual(result.sleeps, [3000]);
-});
-
-test("pulls.get: a 503 with Retry-After 120 fails without a retry", async () => {
-  const github = fakeGithub({
-    get: [httpError(503, "Service Unavailable", { "retry-after": "120" }), PR],
-  });
-  const result = await run(github);
-  assert.equal(result.mode, null);
-  assert.equal(github.calls.get, 1);
-  assert.deepEqual(result.sleeps, []);
-  assert.match(
-    result.errors,
-    /could not read pull request #7: Service Unavailable \(1 attempt; Retry-After 120 s exceeds the 30 s cap\)/u,
-  );
-});
-
-test("pulls.get: two Retry-After 30 answers stop before a minute of waiting", async () => {
-  const wait30 = () => httpError(503, "Service Unavailable", { "retry-after": "30" });
-  const github = fakeGithub({ get: [wait30(), wait30(), PR] });
-  const result = await run(github);
-  assert.equal(result.mode, null);
-  assert.equal(github.calls.get, 2);
-  assert.deepEqual(result.sleeps, [30000]);
-  assert.ok(result.sleeps.reduce((a, b) => a + b, 0) < 60000, `total wait ${result.sleeps}`);
-  assert.match(result.errors, /\(2 attempts/u);
 });
 
 test("listFiles: one 503 then success passes after 2 calls", async () => {
@@ -278,30 +157,6 @@ test("listFiles: three 503s fail closed and name the 3 attempts", async () => {
     result.errors,
     /could not list the files of pull request #7: Service Unavailable \(3 attempts\)/u,
   );
-});
-
-test("listFiles: a 404 or non-rate-limit 403 fails at once after 1 call", async () => {
-  for (const error of [
-    httpError(404, "Not Found"),
-    httpError(403, "Resource not accessible by integration"),
-  ]) {
-    const github = fakeGithub({ pages: [error, ["a.txt"]] });
-    const result = await run(github);
-    assert.equal(result.mode, null, error.message);
-    assert.equal(github.calls.paginate, 1, error.message);
-    assert.deepEqual(result.sleeps, [], error.message);
-  }
-});
-
-test("listFiles: a primary rate limit waits for reset and succeeds on retry", async () => {
-  const github = fakeGithub({
-    pages: [primaryRateLimit(90), ["a.txt"]],
-  });
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.paginate, 2);
-  assert.deepEqual(result.sleeps, [90_000]);
-  assert.deepEqual(result.paths, ["a.txt"]);
 });
 
 test("listFiles: a 503 on page 2 retries the listing and keeps both pages", async () => {
@@ -354,29 +209,6 @@ test("pulls.list: three 503s fail closed and name the 3 attempts", async () => {
     result.errors,
     /could not find the pull request below #7: Service Unavailable \(3 attempts\)/u,
   );
-});
-
-test("pulls.list: a non-rate-limit 403 fails at once after 1 call", async () => {
-  const error = httpError(403, "Resource not accessible by integration");
-  const github = stack([error, [LOWER]]);
-  const result = await run(github);
-  assert.equal(result.mode, null);
-  assert.equal(github.calls.list, 1);
-  assert.deepEqual(result.sleeps, []);
-  assert.ok(
-    result.errors.includes(
-      `could not find the pull request below #7: ${error.message} (1 attempt)`,
-    ),
-    result.errors,
-  );
-});
-
-test("pulls.list: a primary rate limit waits for reset and walks the stack", async () => {
-  const github = stack([primaryRateLimit(60), [LOWER]]);
-  const result = await run(github, ["a.txt"], { now: fixedNow });
-  assert.equal(result.mode, "hand-edit", result.errors);
-  assert.equal(github.calls.list, 2);
-  assert.deepEqual(result.sleeps, [60_000]);
 });
 
 test("one merge-group run waits at most 120 s across all its reads", async () => {

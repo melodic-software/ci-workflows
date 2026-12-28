@@ -33,6 +33,7 @@ const CAPABILITY_KEYS: ReadonlySet<string> = new Set(CAPABILITY_KEY_LIST);
 const AD_HOC_AGENT_CAPABILITY_KEYS: ReadonlySet<string> = new Set([
   ...CAPABILITY_KEY_LIST,
   "allowedPrefetchHosts",
+  "allowVerifyShell",
 ] as const satisfies readonly (keyof CapabilityGrantPolicy)[]);
 
 const CAPABILITY_ACTIVITY_KEYS: ReadonlySet<string> = new Set([
@@ -192,11 +193,16 @@ function parseSingleCapability(
           rejections,
         )
       : undefined;
+  const allowVerifyShell =
+    id === "ad-hoc-agent"
+      ? readOptionalBoolean(entry, "allowVerifyShell", path, rejections)
+      : undefined;
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(allowedEffects === undefined ? {} : { allowedEffects }),
     ...(activities === undefined ? {} : { activities }),
     ...(allowedPrefetchHosts === undefined ? {} : { allowedPrefetchHosts }),
+    ...(allowVerifyShell === undefined ? {} : { allowVerifyShell }),
   };
 }
 

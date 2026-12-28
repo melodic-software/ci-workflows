@@ -165,11 +165,16 @@ resolve_engine
 if [[ $1 == lint ]]; then
   venv="$root/venv"
   if [[ ! -x $venv/bin/python3 ]]; then
-    python3 -I -m venv "$venv" || fail "could not create the comment lint virtual environment"
+    python3 -I -m venv --without-pip "$venv" || fail "could not create the comment lint virtual environment"
+  fi
+  pip=(python3 -I -m pip --python "$venv/bin/python3")
+  if ! "${pip[@]}" --version >/dev/null 2>&1; then
+    "$venv/bin/python3" -I -m ensurepip >/dev/null || fail "could not install pip in the comment lint virtual environment"
+    pip=("$venv/bin/python3" -I -m pip)
   fi
   export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${RUNNER_TEMP%/}/ci-workflows-release-cache/pip}"
   mkdir -p -- "$PIP_CACHE_DIR"
-  retry "pip install of pygments" "$venv/bin/python3" -I -m pip install --quiet --disable-pip-version-check \
+  retry "pip install of pygments" "${pip[@]}" install --quiet --disable-pip-version-check \
     --only-binary=:all: --require-hashes --requirement "$engine/requirements.txt"
   export PATH="$venv/bin:$PATH"
   if [[ $scope == repo ]]; then
@@ -201,16 +206,17 @@ if [[ $scope == diff ]]; then
 fi
 
 status=0
+bt='`'
 if [[ $scope == repo ]]; then
   level="$(bash "$engine/comment-lint-ci.sh" --level HEAD HEAD)" || status=$?
   ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
   echo "check-comment-lint: comment lint of standards $standards_sha, scope repo, level $level at HEAD" >&2
-  summary "$(printf 'Comment lint (repo scope): `%s` at HEAD, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
+  summary "$(printf "Comment lint (repo scope): ${bt}%s${bt} at HEAD, run from melodic-software/standards at [${bt}%s${bt}](https://github.com/melodic-software/standards/tree/%s)." "$level" "$standards_sha" "$standards_sha")"
 else
   level="$(bash "$engine/comment-lint-ci.sh" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
   ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
   echo "check-comment-lint: comment lint of standards $standards_sha, level $level at the merge base with origin/$BASE_REF" >&2
-  summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
+  summary "$(printf "Comment lint: ${bt}%s${bt} at the merge base, run from melodic-software/standards at [${bt}%s${bt}](https://github.com/melodic-software/standards/tree/%s)." "$level" "$standards_sha" "$standards_sha")"
 fi
 case "$level" in
   off)

@@ -76,9 +76,13 @@ mkdir "$tmp/bin"
 cat >"$tmp/bin/python3" <<'EOF'
 #!/usr/bin/env bash
 if [[ $1 == -I && $2 == -m && $3 == venv ]]; then
-  mkdir -p "$4/bin"
-  printf '#!/usr/bin/env bash\nprintf "pip %%s\\n" "$*" >>"$LOG"\n' >"$4/bin/python3"
-  chmod +x "$4/bin/python3"
+  mkdir -p "${!#}/bin"
+  printf '#!/usr/bin/env bash\nprintf "venv python3 %%s\\n" "$*" >>"$LOG"\n' >"${!#}/bin/python3"
+  chmod +x "${!#}/bin/python3"
+  exit 0
+fi
+if [[ $1 == -I && $2 == -m && $3 == pip && -z ${STUB_NO_HOST_PIP:-} ]]; then
+  [[ ${!#} == --version ]] || printf 'host python3 %s\n' "$*" >>"$LOG"
   exit 0
 fi
 exit 99
@@ -141,7 +145,8 @@ HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 FETCH_TOKEN=fe
 expect_exit 1 'block with a finding'
 venv="$RUNNER_TEMP/ci-workflows-comment-lint/venv"
 pins="$RUNNER_TEMP/ci-workflows-standards/$standards_sha/$engine_folder/requirements.txt"
-grep -qF "pip -I -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $pins" "$LOG" ||
+install_pins="install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement"
+grep -qxF "host python3 -I -m pip --python $venv/bin/python3 $install_pins $pins" "$LOG" ||
   fail "block: pygments was not installed from the hashed requirements ($(<"$LOG"))"
 grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset config=unset ancestors=no" "$LOG" ||
   fail "block: the lint ran with the wrong arguments, python3 or credentials ($(<"$LOG"))"
@@ -149,6 +154,12 @@ grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset conf
   fail "block: the merge base 120 commits behind main was not fetched"
 
 grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "block with a finding: the step does not say that code was judged"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=0 STUB_NO_HOST_PIP=1 run
+expect_exit 0 'a host without pip'
+pins="$RUNNER_TEMP/ci-workflows-standards/$standards_sha/$engine_folder/requirements.txt"
+[[ "$(grep '^venv python3 ' "$LOG")" == "venv python3 -I -m ensurepip"$'\n'"venv python3 -I -m pip $install_pins $pins" ]] ||
+  fail "a host without pip: pygments was not installed by the environment's own pip ($(<"$LOG"))"
 
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=2 run
 expect_exit 2 'a broken engine'

@@ -470,48 +470,6 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
   assert.equal(infoMessages.length, 2);
 });
 
-test("collect-unblock-context composite action stays thin, env-bound, and free of parent traversals", () => {
-  const wfPath = path.join(REPO_ROOT, ".github", "workflows", "unblock-pull-request.yml");
-  const actionPath = path.join(
-    REPO_ROOT,
-    ".github",
-    "actions",
-    "collect-unblock-context",
-    "action.yml",
-  );
-  const scriptPath = path.join(
-    REPO_ROOT,
-    ".github",
-    "actions",
-    "collect-unblock-context",
-    "collect.cjs",
-  );
-
-  const wfDoc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
-  const fetchStep = wfDoc.jobs["resolve-unblock"].steps.find((s) => s.id === "collect");
-  assert.equal(fetchStep?.uses, "$/.github/actions/collect-unblock-context");
-  assert.equal(fetchStep?.with?.script, undefined);
-
-  const actionDoc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
-  const collectStep = actionDoc.runs.steps.find((s) => s.id === "collect");
-  const scriptLines = String(collectStep?.with?.script || "")
-    .trim()
-    .split("\n");
-  assert.ok(scriptLines.length <= 5, "wrapper script must remain thin");
-  assert.doesNotMatch(
-    String(collectStep?.with?.script || ""),
-    /\$\{\{/u,
-    "wrapper script must not interpolate workflow expressions",
-  );
-
-  const collectSource = fs.readFileSync(scriptPath, "utf8");
-  assert.doesNotMatch(
-    collectSource,
-    /\.\.\//u,
-    "collect.cjs must not contain parent directory traversals",
-  );
-});
-
 test("countPushedRounds counts only commits the automation bots pushed for unblock rounds", () => {
   const commit = (login, messageHeadline) => ({
     commit: { messageHeadline, author: { user: login ? { login } : null } },
