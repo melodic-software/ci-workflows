@@ -17,7 +17,6 @@ import {
   extractMergeQueuePrs,
   main,
   parseMergeGroupRef,
-  parseOptions,
   parseTelemetryVerdict,
   verifyReviewVerdict,
 } from "./verify.mjs";

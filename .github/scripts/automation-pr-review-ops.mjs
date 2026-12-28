@@ -16,9 +16,14 @@ import {
   readTrustedList,
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
-  applyReviewHold,
   clearStaleHoldLabels,
+  formatProvenanceSuffix,
+  NO_REVIEW_HOLD,
+  PIPELINE_OUTCOME,
+  reportVerdictStop,
+  resolveReviewStageStatus,
   TRUSTED_VERDICT_MARKERS,
+  tryApplyReviewHold,
   withReviewHoldRecord,
 } from "./automation-pr-review-holds.mjs";
 
@@ -416,33 +421,6 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   }
 }
 
-function provenanceSuffix(provenance) {
-  return provenance ? `, provenance: ${provenance}` : "";
-}
-
-const PIPELINE_PASS = "pass";
-const PIPELINE_HOLD = "hold";
-const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
-
-async function tryApplyReviewHold(target) {
-  try {
-    return { hold: await applyReviewHold(target), holdError: "" };
-  } catch (error) {
-    return { hold: null, holdError: error.message };
-  }
-}
-
-function reportStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
-  if (outcome === PIPELINE_HOLD && hold) {
-    core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
-    return;
-  }
-  const stopReasons = [...(reasons.length > 0 ? reasons : holdReasons), holdError].filter(Boolean);
-  core.setFailed(
-    `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
-  );
-}
-
 export async function publishPrVerdict({ github, context, core, env = process.env }) {
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
@@ -503,13 +481,13 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   core.setOutput("auto-resolved-threads", String(resolvedCount));
   core.setOutput("pipeline-outcome", outcome);
 
-  const stageStatus = [PIPELINE_PASS, PIPELINE_HOLD].includes(outcome) ? outcome : "fail";
+  const stageStatus = resolveReviewStageStatus(outcome);
   const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
-  const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(codeProvenance)})`;
+  const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(codeProvenance)})`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
       ? `skip (reason: ${secSkipReason})`
-      : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${provenanceSuffix(secProvenance)})`;
+      : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(secProvenance)})`;
 
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
@@ -569,7 +547,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       if (
         existing ||
         headRef.startsWith("version-bump/") ||
-        outcome !== PIPELINE_PASS ||
+        outcome !== PIPELINE_OUTCOME.PASS ||
         summaryFindings.length > 0 ||
         codeProvenance !== "" ||
         secProvenance !== "" ||
@@ -598,8 +576,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     }
   }
 
-  if (reduced.shouldSetFailed || outcome !== PIPELINE_PASS) {
-    reportStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
+  if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
+    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
     return;
   }
 

@@ -233,6 +233,38 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   });
 }
 
+export const PIPELINE_OUTCOME = Object.freeze({ PASS: "pass", HOLD: "hold", FAIL: "fail" });
+export const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
+
+export function formatProvenanceSuffix(provenance) {
+  return provenance ? `, provenance: ${provenance}` : "";
+}
+
+export function resolveReviewStageStatus(outcome) {
+  return outcome === PIPELINE_OUTCOME.PASS || outcome === PIPELINE_OUTCOME.HOLD
+    ? outcome
+    : PIPELINE_OUTCOME.FAIL;
+}
+
+export async function tryApplyReviewHold(target) {
+  try {
+    return { hold: await applyReviewHold(target), holdError: "" };
+  } catch (error) {
+    return { hold: null, holdError: error.message };
+  }
+}
+
+export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
+  if (outcome === PIPELINE_OUTCOME.HOLD && hold) {
+    core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
+    return;
+  }
+  const stopReasons = [...(reasons.length > 0 ? reasons : holdReasons), holdError].filter(Boolean);
+  core.setFailed(
+    `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
+  );
+}
+
 /** Add the label that keeps a held pull request out of the merge queue. Throws when it cannot. */
 export async function applyReviewHold({ headSha, livePr, ...target }) {
   const { github, repo, core, prNum } = target;
