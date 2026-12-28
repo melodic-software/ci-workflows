@@ -4,6 +4,7 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
+import { DEFAULT_OWNER_RELEASE_COMMAND } from "#automation-core/capabilities/merge-risk-policy";
 import {
   formatShortSha,
   neutralizeHtmlComments,
@@ -22,6 +23,9 @@ const INCOMPLETE_PROVENANCES = new Set<unknown>([
 ]);
 const LOCAL_REVIEW_LINE =
   "- Next step: this does not block the merge. An agent reviews the diff locally before it merges this pull request.";
+
+const HOLD_RELEASE_LINE =
+  "- To release: fix what the hold names and push. A newer commit that passes removes the hold label.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -163,6 +167,19 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
       ? [LOCAL_REVIEW_LINE]
       : []),
     ...reasonLines("Advisory", reduced.advisoryReasons),
+  ];
+}
+
+export function buildHoldReleaseLines(
+  { pipelineOutcome, mergeRiskHold }: ReducedPipelineVerdicts,
+  headSha: string,
+): readonly string[] {
+  if (pipelineOutcome !== "hold") return [];
+  if (!mergeRiskHold || headSha === "") return [HOLD_RELEASE_LINE];
+  const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
+  return [
+    HOLD_RELEASE_LINE,
+    `- To merge this commit as it is: the owner comments \`${command}\`, then removes the hold label. Removing only the label starts a review that adds it again.`,
   ];
 }
 
