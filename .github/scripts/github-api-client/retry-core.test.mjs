@@ -73,7 +73,7 @@ describe("github-api-client/retry-core", () => {
 
   test("retryServerErrors retries 502 and broken 200 JSON responses on GET", async () => {
     const { retryServerErrors } = createRetryCore(rateGuard, { defaultLog: () => {} });
-    const latch = rateGuard.createRateLimitLatch({ hold: false });
+    const latch = rateGuard.createRateLimitLatch({ hold: false, stopFile: null });
     let calls = 0;
     const logs = [];
     const send = retryServerErrors(

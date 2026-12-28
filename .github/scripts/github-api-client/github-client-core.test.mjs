@@ -22,7 +22,7 @@ describe("github-api-client/github-client-core", () => {
       rateGuard,
       defaultLatch: () => {
         latchFactoryCalls += 1;
-        return rateGuard.createRateLimitLatch({ hold: true });
+        return rateGuard.createRateLimitLatch({ hold: true, stopFile: null });
       },
       defaultLog: () => {},
     });
@@ -78,7 +78,7 @@ describe("github-api-client/github-client-core", () => {
   test("attaches LINK to objects and arrays, attaches ETAG, and nextLink parses rel=next", async () => {
     const factory = createGitHubClientFactory({
       rateGuard,
-      defaultLatch: rateGuard.createRateLimitLatch({ hold: false }),
+      defaultLatch: rateGuard.createRateLimitLatch({ hold: false, stopFile: null }),
       defaultLog: () => {},
     });
     const gh = factory.createGitHub({
