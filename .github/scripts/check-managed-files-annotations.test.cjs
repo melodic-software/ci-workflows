@@ -128,6 +128,134 @@ test("the stated fix for a hand-edit clears the check, and an unmapped path poin
   assert.equal(undone.status, 0, undone.stderr);
 });
 
+const MANAGED = "managed/config.txt";
+const SOURCE_TEXT = "config v2\n";
+
+function commitHead(fx, change) {
+  change(fx.target);
+  git(fx.target, "add", "--all");
+  git(fx.target, "commit", "--quiet", "--message", "change");
+}
+
+function pathList(fx, base) {
+  const directory = makeTemporaryDirectory("managed-list-");
+  const names = git(fx.target, "diff", "--name-only", "--no-renames", "-z", `${base}...HEAD`);
+  fs.writeFileSync(path.join(directory, "pr-7"), names);
+  return directory;
+}
+
+function runByFileList(fx, base, { truncated = false, exitCode = 0 } = {}) {
+  const paths = pathList(fx, base);
+  const tree = git(
+    fx.target,
+    "ls-tree",
+    "-r",
+    "-z",
+    "--format=%(objectmode) %(objectname) %(path)",
+    "HEAD",
+  )
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [mode, sha, ...name] = line.split(" ");
+      return { path: name.join(" "), mode, sha };
+    });
+  const outside = makeTemporaryDirectory("managed-outside-");
+  write(outside, "tree.json", JSON.stringify({ truncated, tree }));
+  write(
+    outside,
+    "bin/gh",
+    `#!/usr/bin/env bash\n[[ $GH_TOKEN == fixture-token ]] && cat "${outside}/tree.json"\nexit ${exitCode}\n`,
+    0o755,
+  );
+  return spawnScript({ ...fx, target: outside }, "run.sh", {
+    HEAD_REF: git(fx.target, "rev-parse", "HEAD"),
+    CHANGED_PATHS_FILE: path.join(paths, "pr-7"),
+    HEAD_FILES_TOKEN: "fixture-token",
+    PATH: `${outside}/bin:${process.env.PATH}`,
+  });
+}
+
+const ROUTES = {
+  clone: (fx, base) => spawnScript(fx, "run.sh", { BASE_REF: base, HEAD_REF: "HEAD" }),
+  "file list": runByFileList,
+  "merge queue": (fx, base) =>
+    spawnScript(fx, "run-merge-group.sh", { HEAD_REF: "HEAD", PATHS_DIR: pathList(fx, base) }),
+};
+
+const besideCopies = (change) => (target) => {
+  change(target);
+  for (const end of [" ", "\t", "\n"]) write(target, `${MANAGED}${end}`, SOURCE_TEXT);
+};
+const remove = (target) => fs.rmSync(path.join(target, MANAGED));
+const link = (target) => {
+  remove(target);
+  fs.symlinkSync(SOURCE_TEXT, path.join(target, MANAGED));
+};
+const REFUSED = {
+  "other content": (target) => write(target, MANAGED, "tampered again\n"),
+  "other content beside look-alike copies": besideCopies((target) =>
+    write(target, MANAGED, "tampered again\n"),
+  ),
+  "a deletion": remove,
+  "a deletion beside look-alike copies": besideCopies(remove),
+  "a symlink with the source as its target": link,
+  "the source with another file mode": (target) => write(target, MANAGED, SOURCE_TEXT, 0o755),
+};
+
+for (const [route, run] of Object.entries(ROUTES)) {
+  test(`${route}: a managed file that equals its standards source is no hand-edit`, () => {
+    const fx = makeFixture();
+    commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+    const result = run(fx, fx.head);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /managed\/config\.txt equals src\/config\.txt/u);
+  });
+
+  for (const [name, change] of Object.entries(REFUSED)) {
+    test(`${route}: refuses ${name}`, () => {
+      const fx = makeFixture();
+      commitHead(fx, change);
+      const result = run(fx, fx.head);
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stderr, /- managed\/config\.txt \(source/u);
+    });
+  }
+}
+
+test("file list: the engine from standards never sees the token", () => {
+  const fx = makeFixture();
+  commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+  const seen = path.join(makeTemporaryDirectory("managed-token-"), "seen");
+  const probe = `env >>"${seen}"\ncommand=$1`;
+  write(
+    fx.standards,
+    "distribution/sync-manifest.sh",
+    STUB_ENGINE.replace("command=$1", () => probe),
+    0o755,
+  );
+  assert.equal(runByFileList(fx, fx.head).status, 0);
+  const environment = fs.readFileSync(seen, "utf8");
+  assert.match(environment, /^STANDARDS_ROOT=/mu);
+  assert.doesNotMatch(environment, /fixture-token/u);
+});
+
+test("file list: refuses a copy of the source when the API cuts its answer off or fails", () => {
+  const fx = makeFixture();
+  commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+  assert.equal(runByFileList(fx, fx.head, { truncated: true }).status, 1);
+  assert.equal(runByFileList(fx, fx.head, { exitCode: 1 }).status, 1);
+});
+
+test("merge queue: judges the merged file, not the copy in the pull request", () => {
+  const fx = makeFixture();
+  commitHead(fx, (target) => write(target, MANAGED, SOURCE_TEXT));
+  const paths = pathList(fx, fx.head);
+  commitHead(fx, (target) => write(target, MANAGED, `${SOURCE_TEXT}from another pull request\n`));
+  const result = spawnScript(fx, "run-merge-group.sh", { HEAD_REF: "HEAD", PATHS_DIR: paths });
+  assert.equal(result.status, 1, result.stdout);
+});
+
 const FORMS = ".github/ISSUE_TEMPLATE";
 
 function commitForms(fx, forms) {

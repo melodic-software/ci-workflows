@@ -3,6 +3,9 @@ set -euo pipefail
 # Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
 shopt -s lastpipe
 
+head_files_token="${HEAD_FILES_TOKEN:-}"
+unset HEAD_FILES_TOKEN
+
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${BASE_REF:?BASE_REF is required}"
 : "${HEAD_REF:?HEAD_REF is required}"
@@ -115,22 +118,49 @@ if ((${#hits[@]} == 0)); then
   exit "$status"
 fi
 
-declare -A source_of=()
+declare -A source_of=() mode_of=()
 if mappings="$(
   bash "$engine" mappings --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
-  while IFS='`' read -r _ source _ dest _; do
-    [[ -n "$dest" ]] && source_of["$dest"]="$source"
+  while IFS='`' read -r _ source _ dest _ mode _; do
+    [[ -n "$dest" ]] && source_of["$dest"]="$source" && mode_of["$dest"]="$mode"
   done <<<"$mappings"
 fi
 
+head_is_local=false head_tree=""
+if git cat-file -e "$HEAD_REF^{commit}" 2>/dev/null; then
+  head_is_local=true
+else
+  # https://docs.github.com/en/rest/git/trees#get-a-tree
+  head_tree="$(GH_TOKEN="$head_files_token" gh api "repos/$REPOSITORY/git/trees/$HEAD_REF?recursive=1")" || {
+    head_tree=""
+    echo "::warning::could not read the files of $HEAD_REF, so every managed file counts as edited"
+  }
+fi
+
+edited=()
+for path in "${hits[@]}"; do
+  if [[ "$head_is_local" == true ]]; then
+    entry="$(git ls-tree --full-tree --format='%(objectmode) %(objectname)' "$HEAD_REF" -- "$path")"
+  else
+    entry="$(jq -r --arg path "$path" 'select(.truncated == false) | .tree[] | select(.path == $path) | "\(.mode) \(.sha)"' <<<"$head_tree")" || entry=""
+  fi
+  source="$STANDARDS_ROOT/${source_of[$path]:-}"
+  if [[ -n "$entry" && -f "$source" && "$entry" == "${mode_of[$path]:-} $(git hash-object --no-filters -- "$source")" ]]; then
+    echo "$path equals ${source_of[$path]} in melodic-software/standards, so it is no hand-edit."
+  else
+    edited+=("$path")
+  fi
+done
+((${#edited[@]} > 0)) || exit "$status"
+
 lines=(
   "$subject edits sync-manifest-managed files, which belong to melodic-software/standards."
-  "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards. The standards-sync PR, opened by the sync workflow and verified automatically, delivers it."
+  "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards. The standards-sync PR, opened by the sync workflow and verified automatically, delivers it. If a change here must arrive together with it, copy the merged source file byte for byte, with its file mode."
   "Not a fix: a local edit here, a label or an exemption, or a hand-edit of the standards-sync PR."
   "Managed paths touched:"
 )
-for path in "${hits[@]}"; do
+for path in "${edited[@]}"; do
   lines+=("  - $path (source: ${source_of[$path]:-see distribution/sync-manifest.yml} in melodic-software/standards)")
 done
 print_error_annotation "${lines[@]}"
