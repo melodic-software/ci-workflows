@@ -1,5 +1,7 @@
 // @ts-check
 
+import { CI_WORKFLOWS_REPOSITORY, FIRST_PARTY_WORKFLOW_REFS } from "#automation-core/code-hosting";
+
 const DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK = "Verify Trigger / Verify Trigger";
 
 export const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
@@ -8,8 +10,8 @@ export const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
 ]);
 
 export const DEFAULT_REFERENCED_VERIFY_WORKFLOWS = Object.freeze([
-  "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
-  "melodic-software/ci-workflows/.github/workflows/pr-review-resolve-trigger.yml@main",
+  `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/verify-trigger.yml@${FIRST_PARTY_WORKFLOW_REFS.branch}`,
+  `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/pr-review-resolve-trigger.yml@${FIRST_PARTY_WORKFLOW_REFS.branch}`,
 ]);
 
 /**
@@ -56,31 +58,19 @@ export function parseDispatchTriggerOptions(parsed) {
 }
 
 /**
- * @param {{ referenced_workflows?: Array<{ path?: string }> }} run
- * @param {string | readonly string[] | undefined} requiredRef
- * @returns {boolean}
- */
-export function matchesReferencedWorkflow(run, requiredRef) {
-  const allowed = Array.isArray(requiredRef)
-    ? requiredRef.filter(Boolean)
-    : requiredRef
-      ? [requiredRef]
-      : [];
-  if (allowed.length === 0) return true;
-  const refs = Array.isArray(run.referenced_workflows) ? run.referenced_workflows : [];
-  return refs.some((w) => typeof w.path === "string" && allowed.includes(w.path));
-}
-
-/**
- * @param {{ referenced_workflows?: Array<{ path?: string }> }} run
+ * @param {{ referenced_workflows?: Array<{ path?: string; ref?: string }> }} run
  * @param {{ referencedVerifyWorkflows?: readonly string[]; referencedVerifyWorkflow?: string }} options
+ * @param {(run: unknown, requiredRef: string) => boolean} matchesRef
  * @returns {boolean}
  */
-export function matchesVerifyWorkflow(run, options) {
-  return matchesReferencedWorkflow(
-    run,
-    options.referencedVerifyWorkflows ?? options.referencedVerifyWorkflow,
-  );
+export function matchesVerifyWorkflow(run, options, matchesRef) {
+  const refs =
+    Array.isArray(options.referencedVerifyWorkflows) && options.referencedVerifyWorkflows.length > 0
+      ? options.referencedVerifyWorkflows
+      : options.referencedVerifyWorkflow
+        ? [options.referencedVerifyWorkflow]
+        : [];
+  return refs.length === 0 || refs.some((ref) => matchesRef(run, ref));
 }
 
 /**

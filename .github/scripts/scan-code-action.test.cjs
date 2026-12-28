@@ -14,6 +14,13 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const ROOT = path.join(__dirname, "..", "..");
 const ACTION_DIR = path.join(ROOT, ".github", "actions", "scan-code");
 const SOURCE_LINE = "password = read_from_the_scanned_file()";
+const PARTIAL_PARSING = "PartialParsing";
+const PARTIAL_WARNING = {
+  level: "warn",
+  type: [PARTIAL_PARSING, []],
+  path: "deploy.sh",
+  message: `Syntax error: ${SOURCE_LINE}`,
+};
 
 const RULE_FILES = {
   LICENSE: "the rules' license notice\n",
@@ -203,15 +210,8 @@ test("findings pass, and the summary names each rule and place without any code"
           extra: { severity: "ERROR", metadata: { confidence: "HIGH" } },
         }),
       ],
-      errors: [
-        {
-          level: "warn",
-          type: ["PartialParsing", []],
-          path: "deploy.sh",
-          message: `Syntax error: ${SOURCE_LINE}`,
-        },
-      ],
-      scanned: ["src/app.py", "src/a|b c.ts", "deploy.sh"],
+      errors: [PARTIAL_WARNING],
+      scanned: ["src/app.py", "src/a|b c.ts", PARTIAL_WARNING.path],
     }),
   });
   assert.equal(run.status, 0, run.log);
@@ -334,23 +334,102 @@ test("an empty triage report input skips export without affecting the summary", 
   assert.match(run.summary, /read 1 file/u);
 });
 
-test("triage export distinguishes clean, changed and partial scans without code or paths", () => {
-  const scan = (results, errors) => {
-    const { triage } = runScan({ body: report({ results, errors }) });
-    const [run] = JSON.parse(triage).runs;
-    assert.equal(run.tool.driver.name, "Opengrep");
-    assert.deepEqual(
-      run.results,
-      results.map(() => ({ message: { text: "See the private scan summary." } })),
-    );
-    assert.equal(run.properties.complete, !errors?.length);
-    assert.doesNotMatch(triage, /eval-detected|src|read_from_the_scanned_file/u);
-    assert.match(run.properties.fingerprint, /^[a-f0-9]{64}$/u);
-    return run.properties.fingerprint;
+test("triage exports only finding placeholders, a stable fingerprint and completeness", () => {
+  const scan = (results, errors = [], complete = true) => {
+    const run = runScan({ body: report({ results, errors }) });
+    assert.equal(run.status, 0, run.log);
+    const sarif = JSON.parse(run.triage);
+    const { fingerprint } = sarif.runs[0].properties;
+    assert.match(fingerprint, /^[a-f0-9]{64}$/u);
+    assert.deepEqual(sarif, {
+      version: "2.1.0",
+      runs: [
+        {
+          tool: { driver: { name: "Opengrep" } },
+          properties: { fingerprint, complete },
+          results: results.map(() => ({ message: { text: "See the private scan summary." } })),
+        },
+      ],
+    });
+    return fingerprint;
   };
-  assert.notEqual(scan([]), scan([finding()]));
-  assert.equal(scan([finding()]), scan([finding()], [{ message: SOURCE_LINE }]));
-  assert.notEqual(scan([finding()]), scan([finding({ top: { path: "changed" } })]));
+  const clean = scan([]);
+  const found = scan([finding()]);
+  assert.notEqual(clean, found);
+  assert.equal(found, scan([finding()], [{ message: SOURCE_LINE }], false));
+  assert.notEqual(found, scan([finding({ top: { path: "changed" } })]));
+  assert.equal(clean, scan([], [PARTIAL_WARNING]));
+  assert.equal(found, scan([finding()], [PARTIAL_WARNING]));
+  assert.equal(clean, scan([], [{ ...PARTIAL_WARNING, type: "Syntax error" }], false));
+});
+
+function triageComplete(errors) {
+  const args = ["--arg", "fingerprint", "a".repeat(64), "-f", path.join(ACTION_DIR, "triage.jq")];
+  const sarif = execFileSync("jq", args, { input: report({ errors }), encoding: "utf8" });
+  return JSON.parse(sarif).runs[0].properties.complete;
+}
+
+test("per-file PartialParsing warnings keep triage complete with or without locations", () => {
+  const location = {
+    path: PARTIAL_WARNING.path,
+    start: { line: 1, col: 1, offset: 0 },
+    end: { line: 1, col: 2, offset: 1 },
+  };
+  const withLocation = { ...PARTIAL_WARNING, type: [PARTIAL_PARSING, [location]] };
+  for (const warning of [PARTIAL_WARNING, withLocation]) {
+    assert.equal(triageComplete([warning]), true);
+    assert.equal(triageComplete([{ ...warning, rule_id: null }]), true);
+  }
+  assert.equal(triageComplete([PARTIAL_WARNING, withLocation]), true);
+});
+
+test("whole-file parse errors and other error types leave triage incomplete even at warn level", () => {
+  for (const type of [
+    "Syntax error",
+    "Lexical error",
+    "Other syntax error",
+    "Fatal error",
+    "Out of memory",
+    "Stack overflow",
+    "Rule parse error",
+    "Timeout",
+    "SemgrepError",
+    "ParseError",
+    ["ParseError", []],
+  ]) {
+    assert.equal(triageComplete([{ ...PARTIAL_WARNING, type }]), false, JSON.stringify(type));
+  }
+});
+
+test("triage rejects malformed PartialParsing types", () => {
+  for (const type of [
+    undefined,
+    PARTIAL_PARSING,
+    [PARTIAL_PARSING, null],
+    [PARTIAL_PARSING],
+    [PARTIAL_PARSING, [], []],
+  ]) {
+    assert.equal(triageComplete([{ ...PARTIAL_WARNING, type }]), false, JSON.stringify(type));
+  }
+});
+
+test("triage rejects rule-specific, malformed or non-warning errors", () => {
+  for (const error of [
+    { ...PARTIAL_WARNING, rule_id: "some.rule" },
+    { ...PARTIAL_WARNING, rule_id: false },
+    ...["error", "unknown", undefined].map((level) => ({ ...PARTIAL_WARNING, level })),
+    ...["", "   ", "\t\n", undefined, 1].map((path) => ({ ...PARTIAL_WARNING, path })),
+    { message: SOURCE_LINE },
+    PARTIAL_PARSING,
+    null,
+  ]) {
+    assert.equal(triageComplete([error]), false, JSON.stringify(error));
+  }
+});
+
+test("a fatal error leaves triage incomplete alongside a valid PartialParsing warning", () => {
+  const fatal = { type: "Fatal error", level: "error" };
+  assert.equal(triageComplete([PARTIAL_WARNING, fatal]), false);
 });
 
 test("the weekly scan reads all history with read-only access and uploads only the private triage report", () => {

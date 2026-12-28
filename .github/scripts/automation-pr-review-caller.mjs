@@ -1,8 +1,10 @@
+import { CI_WORKFLOWS_REPOSITORY, sharedWorkflowPath } from "#automation-core/code-hosting";
+
 import workflowYaml from "./workflow-yaml.cjs";
 
 const { parseWorkflow } = workflowYaml;
 
-export const DEFAULT_WORKFLOWS_REPOSITORY = "melodic-software/ci-workflows";
+export const DEFAULT_WORKFLOWS_REPOSITORY = CI_WORKFLOWS_REPOSITORY;
 export const LOCAL_CALLER_TRUST_PATHS = [
   ".github",
   "packages",
@@ -29,23 +31,11 @@ export function resolveWorkflowsRepository(env = {}) {
   return configured;
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-function buildRemoteTrustedWorkflowPattern(workflowsRepository) {
-  return new RegExp(
-    `^${escapeRegExp(workflowsRepository)}/\\.github/workflows/[^\\s@]+@[^\\s]+$`,
-    "u",
-  );
-}
-
-function classifyCallerJob(job, remoteTrustedPattern) {
+function classifyCallerJob(job, workflowsRepository) {
   if (!job || typeof job !== "object" || Array.isArray(job)) return "unsafe";
   if (job.steps !== undefined || typeof job.uses !== "string") return "unsafe";
-  const ref = job.uses.trim();
-  if (remoteTrustedPattern.test(ref)) return "remote";
-  if (LOCAL_GITHUB_WORKFLOW_RE.test(ref)) return "local-github";
+  if (sharedWorkflowPath(job.uses, workflowsRepository)) return "remote";
+  if (LOCAL_GITHUB_WORKFLOW_RE.test(job.uses)) return "local-github";
   return "unsafe";
 }
 
@@ -63,10 +53,9 @@ export function classifyCallerWorkflow(
   if (!jobs || typeof jobs !== "object" || Array.isArray(jobs)) return "unsafe";
   const entries = Object.values(jobs);
   if (entries.length === 0) return "unsafe";
-  const remoteTrustedPattern = buildRemoteTrustedWorkflowPattern(workflowsRepository);
   let worst = "remote";
   for (const job of entries) {
-    const kind = classifyCallerJob(job, remoteTrustedPattern);
+    const kind = classifyCallerJob(job, workflowsRepository);
     if (CALLER_RANK[kind] > CALLER_RANK[worst]) worst = kind;
     if (worst === "unsafe") return "unsafe";
   }

@@ -4,13 +4,13 @@ import path from "node:path";
 import gate from "../automerge-dependabot/gate.cjs";
 import {
   DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
-  matchesReferencedWorkflow,
   matchesVerifyWorkflow,
   readVerifyTriggerCheck,
 } from "./dispatch-trigger.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
+  matchesReferencedWorkflow,
   PASS_FILE_MEMBER,
   passFileName,
   passFileRefusal,
@@ -454,7 +454,7 @@ function tryWorkflowDispatchVerdict(params) {
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
           ? r.actor?.id === DEPENDABOT_ID && r.display_title === DEPENDABOT_REVIEW_TITLE + headSha
-          : matchesVerifyWorkflow(r, options)),
+          : matchesVerifyWorkflow(r, options, matchesReferencedWorkflow)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 
