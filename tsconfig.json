@@ -17,6 +17,7 @@
     ".github/actions/automerge-dependabot/*.mjs",
     ".github/actions/reconcile-auto-merge/*.mjs",
     ".github/actions/resolve-pr-review-trigger/*.mjs",
+    ".github/actions/_review-verdict/*.mjs",
     ".github/scripts/**/*.ts",
     ".github/scripts/**/*.mts"
   ],

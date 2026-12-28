@@ -296,7 +296,7 @@ test("a path that is listed after the decision stops the merge", async () => {
 });
 
 test("every merge hold label of automation-core holds here", async () => {
-  const { MERGE_HOLD_LABELS } = await import("#automation-core/types");
+  const { MERGE_HOLD_LABELS } = await import("#automation-core/work-tracking");
   for (const name of MERGE_HOLD_LABELS) assert.ok(HOLD_LABELS.includes(name));
 });
 

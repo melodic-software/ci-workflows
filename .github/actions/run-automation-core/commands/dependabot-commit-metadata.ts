@@ -1,4 +1,4 @@
-import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
+import { DEPENDABOT_USER_ID, matchesDependencyName, WEB_FLOW_USER_ID } from "#automation-core";
 
 interface DependabotCommit {
   readonly sha: string;
@@ -181,16 +181,11 @@ export function extractDependabotEcosystem(headRef: unknown): string {
   const ref = String(headRef ?? "");
   const sep = ref[10];
   if (!ref.startsWith("dependabot") || !sep) return "";
-  const raw = ref.split(sep)[1] ?? "";
-  return ECOSYSTEM_ALIASES[raw.toLowerCase()] ?? "";
+  return canonicalEcosystem(ref.split(sep)[1]);
 }
 
-function globMatches(pattern: string, value: string): boolean {
-  const escaped = pattern
-    .split("*")
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
-    .join(".*");
-  return new RegExp(`^${escaped}$`, "u").test(value);
+export function canonicalEcosystem(name = ""): string {
+  return ECOSYSTEM_ALIASES[name.toLowerCase()] ?? "";
 }
 
 function classifyVersionKind(
@@ -222,7 +217,7 @@ function resolveMatchedTrustTier(
 ): string {
   for (const tierName of TRUST_TIER_ORDER) {
     const patterns = trustTiers[tierName]?.ecosystems?.[ecosystem] ?? [];
-    if (patterns.some((glob) => globMatches(glob, dependencyName))) {
+    if (patterns.some((glob) => matchesDependencyName(glob, dependencyName))) {
       return tierName;
     }
   }

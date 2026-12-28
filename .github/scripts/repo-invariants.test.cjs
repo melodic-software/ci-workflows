@@ -446,7 +446,7 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
   );
 });
 
-test("run-checks.yml wires all 10 static-analysis tools with automation.json absorption", () => {
+test("run-checks.yml wires every static-analysis tool with automation.json absorption", () => {
   const doc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const repoCodeDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml"));
   const singleDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-checks-single.yml"));
@@ -462,6 +462,9 @@ test("run-checks.yml wires all 10 static-analysis tools with automation.json abs
     "hadolint",
     "yamllint",
     "tombi",
+    "gdscript",
+    "sqruff",
+    "jq",
   ];
   for (const [workflowDoc, job, id, output, tools, stageId] of [
     [

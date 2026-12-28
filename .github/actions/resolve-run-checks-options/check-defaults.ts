@@ -36,6 +36,9 @@ export const CHECK_TOGGLES = [
   "hadolint",
   "yamllint",
   "tombi",
+  "gdscript",
+  "sqruff",
+  "jq",
 ] as const;
 
 export const STATIC_ANALYSIS_TOOLS = [
@@ -49,6 +52,9 @@ export const STATIC_ANALYSIS_TOOLS = [
   "hadolint",
   "yamllint",
   "tombi",
+  "gdscript",
+  "sqruff",
+  "jq",
 ] as const;
 
 type Section = Readonly<Record<string, unknown>>;

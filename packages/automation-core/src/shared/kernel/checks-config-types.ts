@@ -74,6 +74,12 @@ export interface RunChecksConfig {
   readonly yamllintMode?: StaticAnalysisMode | undefined;
   readonly tombi?: boolean | undefined;
   readonly tombiMode?: StaticAnalysisMode | undefined;
+  readonly gdscript?: boolean | undefined;
+  readonly gdscriptMode?: StaticAnalysisMode | undefined;
+  readonly sqruff?: boolean | undefined;
+  readonly sqruffMode?: StaticAnalysisMode | undefined;
+  readonly jq?: boolean | undefined;
+  readonly jqMode?: StaticAnalysisMode | undefined;
   readonly tsc?: boolean | undefined;
   readonly pyright?: boolean | undefined;
   readonly shfmt?: boolean | undefined;

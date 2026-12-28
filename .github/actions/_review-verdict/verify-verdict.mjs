@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import gate from "../automerge-dependabot/gate.cjs";
+import {
+  DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
+  matchesVerifyWorkflow,
+  readVerifyTriggerCheck,
+} from "./dispatch-trigger.mjs";
+import { assertExemptRunNotHeld, verifyPassingCommentIfConfigured } from "./exempt-hold-guard.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
@@ -11,16 +17,10 @@ import {
   passFileName,
   passFileRefusal,
   SHARED_REVIEW,
-  SHARED_VERIFY,
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
 import { formatReviewFailure, resolveVerdictCandidate } from "./review-walkback.mjs";
-import {
-  assertReviewedBase,
-  otelArtifactName,
-  verifyArtifactTelemetry,
-} from "./telemetry-verdict.mjs";
 import {
   evaluateExemptBot,
   evaluateVerdictComment,
@@ -29,6 +29,11 @@ import {
   parseTelemetryVerdict,
   validateDimensionVerdict,
 } from "./verdict-schema.mjs";
+import {
+  assertReviewedBase,
+  otelArtifactName,
+  verifyArtifactTelemetry,
+} from "./verdict-telemetry.mjs";
 
 export {
   evaluateExemptBot,
@@ -130,7 +135,7 @@ const passResult = (run, provenance) => ({
 const listAll = (gh, options, route) =>
   flattenPages(gh.rest(`repos/${options.repository}/${route}?per_page=100`, { paginate: true }));
 
-/** @param {Verdict.Gh} gh @param {Verdict.Options} options @param {number} runId */
+/** @type {Verdict.ListRunArtifacts} */
 function listRunArtifacts(gh, options, runId) {
   return flattenFieldPages(
     gh.rest(`repos/${options.repository}/actions/runs/${runId}/artifacts?per_page=100`, {
@@ -348,7 +353,7 @@ function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck 
       throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
     }
   }
-  const trigger = readCheck(options.verifyTriggerCheckName);
+  const trigger = readVerifyTriggerCheck(readCheck, options);
   assertPassingCheckRun(trigger, runUrl, "Verify Trigger check");
 }
 
@@ -430,7 +435,7 @@ function tryWorkflowDispatchVerdict(params) {
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
           ? r.actor?.id === DEPENDABOT_ID && r.display_title === DEPENDABOT_REVIEW_TITLE + headSha
-          : matchesReferencedWorkflow(r, options.referencedVerifyWorkflow)),
+          : matchesVerifyWorkflow(r, options, matchesReferencedWorkflow)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
 
@@ -477,33 +482,6 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
   return { latest, nonSkipped };
 }
 
-/** @param {Verdict.CommentRequest & Verdict.RunUrl} params */
-function verifyPassingCommentIfConfigured({
-  gh,
-  options,
-  prNumber,
-  headSha,
-  verdictCheck,
-  runUrl,
-  exempt,
-}) {
-  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
-    return "fresh";
-  }
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt,
-  });
-  if (commentEval.status !== "valid") {
-    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
-  }
-  return commentEval.provenance;
-}
-
 /** @param {Verdict.VerdictRun} params */
 function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha, exemption }) {
   if (verdictCheck.status !== "completed" || verdictCheck.conclusion !== "success") {
@@ -529,6 +507,17 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     exempt: exemption.exempt,
   });
   if (tel.status === "missing" && exemption.exempt) {
+    assertExemptRunNotHeld({
+      listRunArtifacts,
+      readVerdictComment,
+      gh,
+      options,
+      run,
+      prNumber,
+      headSha,
+      verdictCheck,
+      runUrl,
+    });
     return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {
@@ -536,6 +525,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
   }
   assertReviewedBase(options, runUrl, tel.baseRef);
   const provenance = verifyPassingCommentIfConfigured({
+    readVerdictComment,
     gh,
     options,
     prNumber,
@@ -633,11 +623,24 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       isNewer,
       exempt: exemption.exempt,
     });
+  const evaluateOwnOrNewerHand = () => {
+    try {
+      return evaluateOwn();
+    } catch (ownError) {
+      const blockingId = Math.max(
+        Number(resolved.blockingPrId ?? 0),
+        Number(resolved.run?.id ?? 0),
+      );
+      const hand = evaluateByHand((run) => run.id > blockingId);
+      if (hand) return hand;
+      throw ownError;
+    }
+  };
   const result = options.passFileOnly
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
       ) ?? evaluateOwn())
-    : (evaluateOwn() ??
+    : (evaluateOwnOrNewerHand() ??
       (isExemptWithoutVerdict(exemption, resolved, latest)
         ? exemptResult(exemption, latest)
         : evaluateByHand((run) => run.id > resolved.blockingPrId)));
@@ -760,9 +763,6 @@ export function verifySinglePr(params) {
   throw new Error(`${headSha}: no passing trusted review run found for PR #${prNumber}`);
 }
 
-/** @param {unknown} error */
-const errorMessage = (error) => (isPlainObject(error) ? error.message : undefined);
-
 /** @param {Verdict.MergeGroupReview} params */
 function verifyMergeGroupEntries({ gh, options, eventName, parsedRef, queueEntries }) {
   const prOptions = { ...options, baseRef: options.baseRef || parsedRef.branch };
@@ -783,7 +783,7 @@ function verifyMergeGroupEntries({ gh, options, eventName, parsedRef, queueEntri
     } catch (err) {
       if (entry.prNumber !== parsedRef.ownPr) {
         throw new Error(
-          `merge-queue position ${entry.position} (upstream PR #${entry.prNumber}, ahead of #${parsedRef.ownPr}) failed review verdict check: ${errorMessage(err)}`,
+          `merge-queue position ${entry.position} (upstream PR #${entry.prNumber}, ahead of #${parsedRef.ownPr}) failed review verdict check: ${/** @type {Error} */ (err).message}`,
         );
       }
       throw err;
@@ -838,7 +838,7 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
 
 const REVIEW_WORKFLOWS = {
   "referenced-review-workflow": SHARED_REVIEW,
-  "referenced-verify-workflow": SHARED_VERIFY,
+  "referenced-verify-workflow": DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
 };
 
 /** @type {Verdict.MarkFailure} */
@@ -848,8 +848,7 @@ const markFailure =
     try {
       return read(...args);
     } catch (error) {
-      if (error == null) throw error;
-      throw Object.assign(error, { readFailure: true });
+      throw Object.assign(/** @type {object} */ (error), { readFailure: true });
     }
   };
 
@@ -860,7 +859,14 @@ const markReadFailures = (gh) => ({
   readArtifactFile: markFailure(gh.fetchArtifactFile),
 });
 
-/** @param {Verdict.Proof} params */
+/**
+ * Prove a passing review of this exact commit against the default branch from the review file
+ * of the newest run that reviewed it, hand-started ones included. Return the reason when there is no proof, or an empty string. Comments and
+ * check names do not count, and a change that no reviewer was shown in full is not proven. A failed
+ * read throws. With `isDependabot`, a review that Dependabot's push started counts too, only passes
+ * without a finding count, and such a change is accepted.
+ * @param {Verdict.Proof} params
+ */
 export function proveReviewed({ gh, repository, pull, baseRef, trustedActorsFile, isDependabot }) {
   const options = parseOptions(
     JSON.stringify({
@@ -888,10 +894,9 @@ export function proveReviewed({ gh, repository, pull, baseRef, trustedActorsFile
       prAuthor: "",
     });
     return "";
-  } catch (error) {
-    if (isPlainObject(error) && error.readFailure) throw error;
-    const message = errorMessage(error);
-    if (typeof message !== "string") throw error;
-    return message;
+  } catch (cause) {
+    const error = /** @type {Error & { readFailure?: boolean }} */ (cause);
+    if (error.readFailure) throw error;
+    return error.message;
   }
 }

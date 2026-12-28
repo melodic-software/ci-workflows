@@ -1,15 +1,28 @@
 // @ts-check
 import { isPlainObject } from "./merge-queue.mjs";
 
-/** @import { OtlpKeyValue } from "#automation-core/types" */
-/** @import { ExpectedSpan, TelemetryRecord, TelemetryQuery } from "./types.ts" */
 /** @import { Options, TelemetryRequest } from "./types.ts" */
+/** @typedef {{ runId: string, runAttempt: string, pr: string, repository: string }} ExpectedRun */
+/** @typedef {{ key?: string, value?: { stringValue?: string } }} SpanAttribute */
+/** @typedef {{ status?: { code?: number }, attributes?: SpanAttribute[] }} Span */
+/** @typedef {{ id?: string | number, attempt?: string | number }} Reference */
+/** @typedef {Record<string, string | number | undefined>} DispatchMetadata */
+/**
+ * @typedef {{
+ *   schemaVersion?: number, eventType?: string, stage?: string, status?: string,
+ *   repository?: string, workItemRef?: Reference | null, runRef?: Reference,
+ *   dispatchMetadata?: DispatchMetadata,
+ *   resourceSpans?: { scopeSpans?: { spans?: Span[] }[] }[],
+ * }} TelemetryRecord
+ */
+/**
+ * @typedef {{
+ *   runsTotal?: number, passCount?: number, failCount?: number,
+ *   skipCount?: number, holdCount?: number,
+ * }} Rollup
+ */
 
-/** @param {number} prNumber @param {number} runId @param {number} runAttempt */
-export const otelArtifactName = (prNumber, runId, runAttempt) =>
-  `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
-
-/** @param {string} text @returns {TelemetryRecord[]} */
+/** @param {string} text */
 function parseJsonLines(text) {
   return String(text ?? "")
     .split(/\r?\n/u)
@@ -18,19 +31,12 @@ function parseJsonLines(text) {
     .map((line) => JSON.parse(line));
 }
 
-/** @param {readonly OtlpKeyValue[]} attrs @param {string} key */
+/** @param {SpanAttribute[]} attrs @param {string} key */
 function spanAttributeValues(attrs, key) {
-  return attrs
-    .filter((a) => a.key === key)
-    .map((a) =>
-      String(
-        (isPlainObject(a.value) && "stringValue" in a.value ? a.value.stringValue : undefined) ??
-          "",
-      ),
-    );
+  return attrs.filter((a) => a.key === key).map((a) => String(a.value?.stringValue ?? ""));
 }
 
-/** @param {TelemetryRecord} rec @param {ExpectedSpan} expected */
+/** @param {TelemetryRecord} rec @param {ExpectedRun} expected */
 function matchesStageRecord(rec, expected) {
   const dm = rec.dispatchMetadata ?? {};
   const workIdOk =
@@ -55,10 +61,10 @@ function matchesStageRecord(rec, expected) {
   );
 }
 
-/** @param {TelemetryRecord} rec @param {ExpectedSpan} expected */
+/** @param {TelemetryRecord} rec @param {ExpectedRun} expected */
 function matchesSpanRecord(rec, expected) {
   const span = rec.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.[0];
-  if (!isPlainObject(span) || span.status?.code !== 1) return false;
+  if (!span || !isPlainObject(span) || span.status?.code !== 1) return false;
   const attrs = Array.isArray(span.attributes) ? span.attributes : [];
   /** @param {string} k @param {string} v */
   const has = (k, v) => spanAttributeValues(attrs, k).includes(v);
@@ -81,6 +87,7 @@ function matchesSpanRecord(rec, expected) {
 /** @param {string} rollupJsonl @param {boolean} exempt */
 function validateRollupJsonl(rollupJsonl, exempt) {
   if (!rollupJsonl.trim()) return true;
+  /** @type {Rollup[]} */
   let rollups;
   try {
     rollups = parseJsonLines(rollupJsonl);
@@ -99,7 +106,12 @@ function validateRollupJsonl(rollupJsonl, exempt) {
   );
 }
 
-/** @param {TelemetryQuery} params */
+/**
+ * @param {{
+ *   telemetryJsonl: string, rollupJsonl?: string, runId: string | number,
+ *   runAttempt: string | number, prNumber: string | number, repository: string, exempt?: boolean,
+ * }} params
+ */
 export function parseTelemetryVerdict(params) {
   const {
     telemetryJsonl,
@@ -110,6 +122,7 @@ export function parseTelemetryVerdict(params) {
     repository,
     exempt = false,
   } = params;
+  /** @type {TelemetryRecord[]} */
   let records;
   try {
     records = parseJsonLines(telemetryJsonl);
@@ -135,9 +148,13 @@ export function parseTelemetryVerdict(params) {
   const uniqueBases = [...new Set(bases)];
   return {
     valid: true,
-    baseRef: uniqueBases.length === 1 ? (uniqueBases[0] ?? "") : "~several",
+    baseRef: uniqueBases.length === 1 ? uniqueBases[0] : "~several",
   };
 }
+
+/** @param {number} prNumber @param {number} runId @param {number} runAttempt */
+export const otelArtifactName = (prNumber, runId, runAttempt) =>
+  `automation-otel-review-${prNumber}-${runId}-${runAttempt}`;
 
 /** @param {TelemetryRequest} params */
 export function verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber, exempt }) {
@@ -183,7 +200,7 @@ export function verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber,
   };
 }
 
-/** @param {Options} options @param {string | number} runUrl @param {string} baseRef */
+/** @param {Options} options @param {string | number} runUrl @param {string | undefined} baseRef */
 export function assertReviewedBase(options, runUrl, baseRef) {
   if (options.baseRef && baseRef !== options.baseRef) {
     throw new Error(

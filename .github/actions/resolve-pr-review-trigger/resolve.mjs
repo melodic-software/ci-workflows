@@ -16,13 +16,14 @@ import {
 } from "./dispatch.mjs";
 import {
   findUntrusted,
-  hasHoldLabel,
   isHoldRelease,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
   SHA_RE,
   STANDARDS_SYNC_STOP,
+  stopIfHeld,
+  stopIfNotOpen,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { hasPassedReview } from "./passed-review.mjs";
@@ -37,7 +38,7 @@ import {
 export { validateDispatchedPullRequest };
 
 /** @import { BotBranch, Options, Request, Decision, Stop, GateArgs, Gates } from "./types.ts" */
-/** @import { PullPayload, Routing, ReadTrustSettings, RequestConfig } from "./types.ts" */
+/** @import { PullPayload, Routing, ReadPolicyText, RequestConfig } from "./types.ts" */
 /** @import { ActorIds, TriggerEvent } from "../check-trusted-trigger/types.ts" */
 
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
@@ -46,6 +47,8 @@ const lacksActionsRead = ({ allowWorkflowRun: isAllowed = true }) => !isAllowed;
 
 /** @param {PullPayload} params @returns {Stop | null} */
 function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
+  const notOpen = stopIfNotOpen(pr);
+  if (notOpen) return notOpen;
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }
@@ -58,10 +61,7 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "unlabeled" && !isHoldRelease(payload)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
-  return null;
+  return stopIfHeld(pr, payload.action === "unlabeled" ? "reviewOnUnlabel" : "reviewOnPush");
 }
 
 /** @param {Routing} params @returns {Stop | null} */
@@ -293,17 +293,18 @@ const needsDependabotPolicy = (eventName, payload) => {
   return !(run.status === "completed" && run.conclusion !== "success");
 };
 
-/** @type {ReadTrustSettings} */
-function readTrustSettings(eventName, payload, env, allowWorkflowRun) {
-  /** @type {ActorIds} */
-  const trustedIds =
-    eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
-  const policyText =
-    allowWorkflowRun && needsDependabotPolicy(eventName, payload) && env.STANDARDS_DIR
-      ? readFileSync(path.join(env.STANDARDS_DIR, STANDARDS_POLICY_PATH), "utf8")
-      : "";
-  return { trustedIds, policyText };
-}
+/** @type {ReadPolicyText} */
+const readPolicyText = (eventName, payload, env, allowWorkflowRun) =>
+  allowWorkflowRun && needsDependabotPolicy(eventName, payload)
+    ? readFileSync(
+        path.join(/** @type {string} */ (env.STANDARDS_DIR), STANDARDS_POLICY_PATH),
+        "utf8",
+      )
+    : "";
+
+/** @param {string} eventName @param {NodeJS.ProcessEnv} env @returns {ActorIds} */
+const readTrustedIds = (eventName, env) =>
+  eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
 
 /** @param {Stop} params */
 function warnUntrusted({ reason, accountId }) {
@@ -333,7 +334,8 @@ function buildResolveOptions(env, payload) {
     allowWorkflowRun,
     requireChecksForReady: env.REQUIRE_CHECKS_FOR_READY === "true",
     payload,
-    ...readTrustSettings(eventName, payload, env, allowWorkflowRun),
+    trustedIds: readTrustedIds(eventName, env),
+    policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),
     runId: Number(env.GITHUB_RUN_ID),
     hasPassedReview: () =>
       payload.pull_request !== undefined && hasPassedReview({ env, pr: payload.pull_request }),

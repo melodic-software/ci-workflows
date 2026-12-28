@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 
-import { MERGE_HOLD_LABELS } from "#automation-core/types";
+import { MERGE_HOLD_LABELS } from "#automation-core/work-tracking";
 
 import { clean, resolveReconcileEnv } from "./reconcile.mjs";
 
@@ -176,23 +176,16 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
   });
 }
 
-/** @param {unknown} error */
-function errorMessage(error) {
-  return typeof error === "object" && error !== null && "message" in error
-    ? error.message
-    : undefined;
-}
-
 /** @param {Omit<OutcomeInput, "gqlPr">} params */
 async function disarmIfArmed({ github, core, pr }) {
   if (!pr.auto_merge) return false;
   try {
     await github.graphql(DISABLE_AUTO_MERGE_MUTATION, { pullRequestId: pr.node_id });
     return true;
-  } catch (error) {
-    const message = errorMessage(error);
-    if (/Resource not accessible by integration/iu.test(String(message))) {
-      core.info(`Auto-merge disarm skipped on #${pr.number}: ${clean(message)}`);
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
+    if (/Resource not accessible by integration/iu.test(error.message)) {
+      core.info(`Auto-merge disarm skipped on #${pr.number}: ${clean(error.message)}`);
       return false;
     }
     throw error;
@@ -231,15 +224,15 @@ async function armOrFallbackMerge({ github, core, pr, hasMergeQueue }) {
     const enabledAt =
       res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || "pending";
     return { status: "armed", reason: "", detail: enabledAt };
-  } catch (error) {
-    const message = errorMessage(error);
-    if (/is in clean status/iu.test(String(message))) {
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
+    if (/is in clean status/iu.test(error.message)) {
       if (hasMergeQueue) return enqueuePr(github, vars);
       await github.graphql(MERGE_MUTATION, vars);
       return { status: "merged", reason: "", detail: pr.head.sha };
     }
-    if (/is in unstable status/iu.test(String(message))) {
-      const detail = clean(message);
+    if (/is in unstable status/iu.test(error.message)) {
+      const detail = clean(error.message);
       core.info(`Auto-merge skipped on #${pr.number}: ${detail}`);
       return { status: "skipped", reason: detail, detail };
     }

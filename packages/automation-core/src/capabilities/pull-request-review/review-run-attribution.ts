@@ -1,7 +1,6 @@
-import {
-  RESOLVE_CONTEXT_CHECK_NAME,
-  type VerifyPriorRunParams,
-} from "./incremental-review-types.ts";
+import { RESOLVE_CONTEXT_CHECK_NAME } from "#shared/code-hosting/index.ts";
+
+import type { VerifyPriorRunParams } from "./incremental-review-types.ts";
 
 const ACTIONS_JOB_URL_PATTERN =
   /^https:\/\/[^/\s]+\/(?<repository>[^/\s]+\/[^/\s]+)\/actions\/runs\/(?<runId>\d+)\/job\/(?<jobId>\d+)$/u;

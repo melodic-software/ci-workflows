@@ -11,6 +11,8 @@ Implement one agent-ready work item inside the isolated sandbox.
 
 ## Rules
 
+{{publisher_path_rule}}
+
 1. Ensure every behavior change is covered by unit tests that fail without the fix and pass with it so regressions are caught deterministically, without fitting branches to test cases.
 2. When `pre_push_simplify` is `true` in `.automation-context/context.json`, run an inline `tidy-diff` pass scoped strictly to your changed hunks before finalizing.
 3. Run the repository's configured affected tests and linters and record exact command outputs.

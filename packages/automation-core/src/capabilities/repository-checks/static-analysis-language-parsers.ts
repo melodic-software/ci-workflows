@@ -1,0 +1,170 @@
+import {
+  normalizeFindingPath,
+  type StaticAnalysisFinding,
+  safeJsonParse,
+} from "./static-analysis-parsers.ts";
+
+export const FORMAT_CODE = "format";
+const SYNTAX_ERROR_CODE = "syntax-error";
+const FORMAT_FAILURE_CODE = "format-failure";
+const UNDEFINED_NAME_CODE = "undefined-name";
+
+type LanguageTool = "gdscript" | "jq" | "sqruff";
+
+interface FindingParts {
+  readonly tool: LanguageTool;
+  readonly file: string;
+  readonly line?: unknown;
+  readonly code: string;
+  readonly message: string;
+}
+
+function toFinding({ file, line, ...parts }: FindingParts, rootDir = ""): StaticAnalysisFinding {
+  const lineNumber = Number(line);
+  return Object.freeze({
+    ...parts,
+    file: normalizeFindingPath(file, rootDir),
+    ...(Number.isInteger(lineNumber) && lineNumber > 0 ? { line: lineNumber } : {}),
+  });
+}
+
+interface SqruffRow {
+  readonly range?: { readonly start?: { readonly line?: number } };
+  readonly message?: string;
+  readonly code?: string | null;
+}
+
+export function parseSqruffJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const report = safeJsonParse(jsonText);
+  if (!report || typeof report !== "object") return Object.freeze([]);
+  const rowsByFile = Object.entries(report as Record<string, readonly SqruffRow[]>);
+  return Object.freeze(
+    rowsByFile.flatMap(([file, rows]) =>
+      rows.map(({ range, message, code }) =>
+        toFinding(
+          {
+            tool: "sqruff",
+            file,
+            line: range?.start?.line,
+            code: code || SYNTAX_ERROR_CODE,
+            message: message || "sqruff diagnostic",
+          },
+          rootDir,
+        ),
+      ),
+    ),
+  );
+}
+
+const UNREADABLE_SCRIPT = /^(.+\.gd):$/mu;
+const UNREADABLE_REASON = /^(?:Unexpected|No terminal) .+$/mu;
+const REASON_LINE = /\bline (\d+)/u;
+
+function parseUnreadableScripts(text: string, rootDir: string): readonly StaticAnalysisFinding[] {
+  const [, ...sections] = text.split(UNREADABLE_SCRIPT);
+  return sections.flatMap((file, index) => {
+    const isFile = index % 2 === 0;
+    if (!isFile) return [];
+    const message = UNREADABLE_REASON.exec(sections[index + 1] ?? "")?.[0] ?? "Cannot be parsed";
+    const line = REASON_LINE.exec(message)?.[1];
+    return [toFinding({ tool: "gdscript", file, line, code: SYNTAX_ERROR_CODE, message }, rootDir)];
+  });
+}
+
+interface GdlintRow {
+  readonly description?: string;
+  readonly check_name?: string;
+  readonly location?: { readonly path?: string; readonly lines?: { readonly begin?: number } };
+}
+
+export function parseGdlintFindings(
+  { stdout, stderr }: { readonly stdout: string; readonly stderr: string },
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const rows = safeJsonParse(stdout);
+  const ruleFindings = (Array.isArray(rows) ? (rows as readonly GdlintRow[]) : []).map(
+    ({ description, check_name: code = "gdlint", location }) =>
+      toFinding(
+        {
+          tool: "gdscript",
+          file: location?.path ?? "unknown",
+          line: location?.lines?.begin,
+          code,
+          message: description ?? code,
+        },
+        rootDir,
+      ),
+  );
+  return Object.freeze([...ruleFindings, ...parseUnreadableScripts(stderr, rootDir)]);
+}
+
+const UNFORMATTED_PREFIX = "would reformat ";
+const AFTER_SCRIPT_NAME = ": ";
+const UNFORMATTABLE_REASON = "Failed to format,";
+
+function readGdformatLine(line: string) {
+  if (line.startsWith(UNFORMATTED_PREFIX)) {
+    const file = line.slice(UNFORMATTED_PREFIX.length);
+    return [{ file, code: FORMAT_CODE, message: "File is not formatted." }];
+  }
+  const nameEnd = line.indexOf(`${AFTER_SCRIPT_NAME}${UNFORMATTABLE_REASON}`);
+  if (nameEnd === -1) return [];
+  const message = line.slice(nameEnd + AFTER_SCRIPT_NAME.length);
+  return [{ file: line.slice(0, nameEnd), code: FORMAT_FAILURE_CODE, message }];
+}
+
+export function parseGdformatFindings(
+  text: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const findings = text
+    .split(/\r?\n/u)
+    .flatMap(readGdformatLine)
+    .map((finding) => toFinding({ tool: "gdscript", ...finding }, rootDir));
+  return Object.freeze([...findings, ...parseUnreadableScripts(text, rootDir)]);
+}
+
+const JQ_ERROR_PREFIX = "jq: error: ";
+const IN_THIS_PROGRAM = " at <top-level>, line ";
+const NAMES_WHAT_IS_MISSING = /^module not found: | is not defined\b/u;
+
+function readJqError(text: string) {
+  const placeStart = text.lastIndexOf(IN_THIS_PROGRAM);
+  const isPlaced = placeStart !== -1;
+  const message = isPlaced ? text.slice(0, placeStart) : text;
+  return {
+    message,
+    line: isPlaced
+      ? Number.parseInt(text.slice(placeStart + IN_THIS_PROGRAM.length), 10)
+      : undefined,
+    code: NAMES_WHAT_IS_MISSING.test(message) ? UNDEFINED_NAME_CODE : SYNTAX_ERROR_CODE,
+  };
+}
+
+export function parseJqCompileFindings(
+  text: string,
+  file: string,
+): readonly StaticAnalysisFinding[] {
+  const errors = text
+    .split(/\r?\n/u)
+    .filter((line) => line.startsWith(JQ_ERROR_PREFIX))
+    .map((line) => readJqError(line.slice(JQ_ERROR_PREFIX.length)));
+  return Object.freeze(
+    [...Map.groupBy(errors, ({ code }) => code)].flatMap(([code, [first, ...others]]) => {
+      if (first === undefined) return [];
+      const count = others.length === 0 ? "" : ` (and ${String(others.length)} more)`;
+      return [
+        toFinding({
+          tool: "jq",
+          file,
+          line: first.line,
+          code,
+          message: `${first.message}${count}`,
+        }),
+      ];
+    }),
+  );
+}

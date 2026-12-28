@@ -32,6 +32,7 @@ const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!,
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       headRefName
+      baseRef { target { oid } }
       baseRefName
       baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
         nodes { __typename }
@@ -54,6 +55,7 @@ const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       headRefName
+      baseRef { target { oid } }
       baseRefName
       baseChanges: timelineItems(first: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
         nodes { __typename }
@@ -144,7 +146,8 @@ export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, bas
       `#${other?.number ?? "unknown"} from branch ${resolvedHeadRef} targeted or changed another base branch`,
     );
   }
-  return { ok: true, headRef: resolvedHeadRef };
+  const tip = pull.baseRef?.target?.oid;
+  return { ok: true, headRef: resolvedHeadRef, tip: SHA_RE.test(tip) ? tip : "" };
 }
 
 function readReviewCallerAt(git, commit) {

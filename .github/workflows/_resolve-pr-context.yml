@@ -439,7 +439,7 @@ jobs:
           options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0},"payload-json":{1}}}', toJSON(steps.trigger.outputs.pr-number || inputs.pr-number), toJSON(format('[{{"id":"risk","command":"score-merge-risk","payloadFile":"{0}/merge-risk-input.json"}},{{"id":"trace","command":"derive-trace-context","stage":"review-pull-request"}},{{"id":"overlap","command":"detect-open-pr-overlap","payloadFile":"{0}/pr-overlap-payload.json"}}]', runner.temp))) }}
       - name: Resolve incremental review state
         id: incremental
-        if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' && (contains(steps.stage-configs.outputs.code-incremental-config, '"enabled":true') || contains(steps.stage-configs.outputs.sec-incremental-config, '"enabled":true')) }}
+        if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}
         uses: $/.github/actions/resolve-incremental-review
         with:
           pr-number: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}

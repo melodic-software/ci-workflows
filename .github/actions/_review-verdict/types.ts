@@ -7,8 +7,7 @@ import type {
   ReviewStatePayload,
   ReviewStateStageSnapshot,
 } from "#automation-core/capabilities/pull-request-review";
-import type { KpiRollupSummary } from "#automation-core/capabilities/telemetry-analysis";
-import type { LifecycleEvent, OtlpSpanRecord, PrSnapshotIR } from "#automation-core/types";
+import type { PrSnapshotIR } from "#automation-core/types";
 
 import type {
   ChangedFile,
@@ -43,6 +42,12 @@ export type ReviewFile = Omit<Partial<ReviewStatePayload>, "code_review" | "secu
   code_review?: Stage;
   security_review?: Stage;
 };
+export type HeldBinding = Partial<Omit<ExpectedReview, "run" | "isDependabot">> & {
+  mergeBase: unknown;
+  mergeBaseTree: string | undefined;
+  partitionIds: readonly string[];
+};
+export type HeldEvidence = { commentDigest?: string; review?: string };
 export type Attempt = Pick<ReviewRun, "id" | "run_attempt">;
 export type PullHead = { prNumber: number; headSha: string };
 export type ExpectedReview = PullHead & {
@@ -148,6 +153,14 @@ export type PullReview = Review & {
 };
 export type ExemptionRequest = Review & Pick<PullReview, "prAuthor">;
 export type CommentRequest = Review & Exempt & Checked;
+export type ListRunArtifacts = (gh: Gh, options: Options, runId: number) => Artifact[];
+type CommentGuard = Review &
+  Checked &
+  RunUrl & {
+    readVerdictComment: (params: CommentRequest) => CommentVerdict;
+  };
+export type PassingComment = CommentGuard & Exempt;
+export type ExemptRun = CommentGuard & Run & { listRunArtifacts: ListRunArtifacts };
 export type ReviewRequirements = Pick<Context, "options"> & RunUrl & Exempt;
 export type TelemetryRequest = Context & Pick<PullHead, "prNumber"> & Run & Artifacts & Exempt;
 export type PassFileRequest = Review & Run & Partial<Artifacts> & { provenance: string };
@@ -223,13 +236,6 @@ export type BotEnvelope = {
   repository: string;
 };
 export type BotReview = BotEnvelope & { files: Partial<ChangedFile>[] };
-export type TelemetryRecord = Partial<
-  LifecycleEvent &
-    OtlpSpanRecord &
-    Pick<KpiRollupSummary, "runsTotal" | "passCount" | "failCount" | "holdCount" | "skipCount">
->;
-export type ExpectedSpan = { pr: string; runId: string; runAttempt: string; repository: string };
-
 export type Metadata = Record<string, string>;
 export type ParsedComment = { error: "tampered" } | { error?: never; meta: Metadata } | null;
 export type Timestamp = ReviewCheck["started_at"];
@@ -237,6 +243,8 @@ export interface Dimension {
   verdict: string | undefined;
   provenance: string | undefined;
   findings: string | undefined;
+  released?: ReviewFile["released"];
+  docsOnly?: boolean;
   exempt: boolean;
   allowCarriedForward: boolean;
 }
@@ -253,12 +261,3 @@ export interface CommentQuery {
 export type CommentVerdict =
   | { status: "valid"; provenance: string; meta: Metadata }
   | { status: "unreadable" | "missing" | "tampered" | "wrong_sha" | "not_pass" | "stale" };
-export interface TelemetryQuery {
-  telemetryJsonl: string;
-  rollupJsonl?: string;
-  runId: number;
-  runAttempt: number;
-  prNumber: number;
-  repository: string;
-  exempt?: boolean;
-}

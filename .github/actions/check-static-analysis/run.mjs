@@ -41,7 +41,8 @@ async function runOrExit(run) {
 
 const TOOL_LISTS = {
   "--resolve-active": () => true,
-  "--resolve-unpinned": (tool) => !isPinnedVersion(TOOL_PINS[tool], process.env),
+  "--resolve-unpinned": (tool) =>
+    Object.hasOwn(TOOL_PINS, tool) && !isPinnedVersion(TOOL_PINS[tool], process.env),
 };
 
 async function main() {

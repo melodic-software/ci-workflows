@@ -2,14 +2,21 @@
 import { createRequire } from "node:module";
 
 import {
+  isPostContextReviewJob,
+  isReviewContextJob,
+  REVIEW_JOB_PREFIX,
+  REVIEW_VERDICT_JOB_NAME,
+} from "#automation-core/code-hosting";
+
+import {
   findUntrusted,
-  hasHoldLabel,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
   readAll,
   SHA_RE,
   STANDARDS_SYNC_STOP,
+  stopIfHeld,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
@@ -25,10 +32,7 @@ const {
   readAiVerdicts,
 } = require("../automerge-dependabot/gate.cjs");
 
-const REVIEW_JOB_PREFIX = "Review Pull Request / ";
 const PR_CHECKS_WORKFLOW_FILE = "pr-require-checks.yml";
-const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
-const VERDICT_JOB_NAME = "Review Pull Request / Publish Pipeline Verdict";
 const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
 /** @param {string} reason @returns {Stop} */
@@ -74,9 +78,8 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
   if (pr.draft) {
     return stop("draft-pr");
   }
-  if (hasHoldLabel(pr.labels)) {
-    return stop("hold-label-present");
-  }
+  const held = stopIfHeld(pr);
+  if (held) return held;
   if (!targetsDefaultBranch(pr, payload)) {
     return stop("non-default-base");
   }
@@ -155,14 +158,13 @@ function isReviewJob(job) {
 
 /** @param {Job} job */
 function isDownstreamReviewJob(job) {
-  const name = String(job?.name ?? "");
-  return name.startsWith(REVIEW_JOB_PREFIX) && !TRIGGER_ONLY_JOB.test(name);
+  return isPostContextReviewJob(String(job?.name ?? ""));
 }
 
 /** @param {Job[]} jobs */
 function inProgressRunConfirmsReview(jobs) {
   const contextCompleted = jobs.some(
-    (job) => TRIGGER_ONLY_JOB.test(String(job?.name ?? "")) && job?.conclusion === "success",
+    (job) => isReviewContextJob(String(job?.name ?? "")) && job?.conclusion === "success",
   );
   const downstreamSkipped = jobs.some(
     (job) => isDownstreamReviewJob(job) && job?.conclusion === "skipped",
@@ -186,7 +188,7 @@ async function runConfirmsReview({ request, repository, run, allowFailedVerdict 
   }
   return jobs.some(
     (job) =>
-      job?.name === VERDICT_JOB_NAME &&
+      job?.name === REVIEW_VERDICT_JOB_NAME &&
       (job.conclusion === "success" || (allowFailedVerdict && job.conclusion === "failure")),
   );
 }

@@ -42,22 +42,6 @@ function shaMatchesHead(token, normalizedHeadSha) {
   return normalizedHeadSha.startsWith(token) || token.startsWith(normalizedHeadSha);
 }
 
-/** @param {ReturnType<typeof listStickyMarkers>[number]} marker */
-function holdSha(marker) {
-  if (
-    String(marker.meta?.status ?? "")
-      .trim()
-      .toLowerCase() !== NEEDS_HUMAN_LABEL
-  ) {
-    return null;
-  }
-  const token = String(marker.meta?.sha ?? "")
-    .trim()
-    .toLowerCase();
-  if (!SHA_HEX_RE.test(token)) return null;
-  return token;
-}
-
 /** @param {readonly GitHubCommentRecord[]} comments @param {string} normalizedHeadSha */
 function extractSupersededNeedsHumanSha(comments, normalizedHeadSha) {
   if (!Array.isArray(comments) || !SHA_HEX_RE.test(normalizedHeadSha)) {
@@ -70,8 +54,17 @@ function extractSupersededNeedsHumanSha(comments, normalizedHeadSha) {
     }
     const markers = listStickyMarkers(comment.body, "unblock-pull-request");
     for (const marker of markers) {
-      const token = holdSha(marker);
-      if (token === null) continue;
+      if (
+        String(marker.meta?.status ?? "")
+          .trim()
+          .toLowerCase() !== NEEDS_HUMAN_LABEL
+      ) {
+        continue;
+      }
+      const token = String(marker.meta?.sha ?? "")
+        .trim()
+        .toLowerCase();
+      if (!SHA_HEX_RE.test(token)) continue;
       if (shaMatchesHead(token, normalizedHeadSha)) {
         return null;
       }

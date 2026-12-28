@@ -34,6 +34,12 @@ test("options-json sets the enabled flag and the mode of every tool", () => {
     STATIC_ANALYSIS_MODE_YAMLLINT: "mode of yamllint",
     STATIC_ANALYSIS_ENABLED_TOMBI: "false",
     STATIC_ANALYSIS_MODE_TOMBI: "mode of tombi",
+    STATIC_ANALYSIS_ENABLED_GDSCRIPT: "false",
+    STATIC_ANALYSIS_MODE_GDSCRIPT: "mode of gdscript",
+    STATIC_ANALYSIS_ENABLED_SQRUFF: "false",
+    STATIC_ANALYSIS_MODE_SQRUFF: "mode of sqruff",
+    STATIC_ANALYSIS_ENABLED_JQ: "false",
+    STATIC_ANALYSIS_MODE_JQ: "mode of jq",
   });
 });
 

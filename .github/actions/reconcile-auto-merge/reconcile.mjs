@@ -124,13 +124,6 @@ export function clean(value) {
     .trim();
 }
 
-/** @param {unknown} error */
-function errorMessage(error) {
-  return typeof error === "object" && error !== null && "message" in error
-    ? error.message
-    : undefined;
-}
-
 /** @param {Core} core @param {string} heading @param {unknown} message */
 async function writeFailureSummary(core, heading, message) {
   await core.summary
@@ -171,25 +164,11 @@ function mutationInput(env) {
 async function mutateOrFail({ github, core, env, mutation, failure }) {
   try {
     return await github.graphql(mutation, mutationInput(env));
-  } catch (error) {
-    const message = errorMessage(error);
-    await writeFailureSummary(core, `${failure}: PR #${env.PR_NUMBER}`, message);
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
+    await writeFailureSummary(core, `${failure}: PR #${env.PR_NUMBER}`, error.message);
     throw error;
   }
-}
-
-/** @param {NodeJS.ProcessEnv} env @param {PullState | null} pullRequest */
-function statePayload(env, pullRequest) {
-  return JSON.stringify({
-    mergeEnabled: env.MERGE_ENABLED === "true",
-    pipelineOutcome:
-      env.BASE_REF && pullRequest?.baseRefName !== env.BASE_REF
-        ? "fail"
-        : env.PIPELINE_OUTCOME || "",
-    verifyHold: env.VERIFY_HOLD === "true",
-    headSha: env.HEAD_SHA || "",
-    pullRequest,
-  });
 }
 
 /** @param {WithContext & Omit<Step, "core"> & { core?: Core }} params */
@@ -224,7 +203,20 @@ export async function fetchState({ github, context, core, env: rawEnv = process.
       nodes: allNodes,
     };
   }
-  fs.writeFileSync(env.PAYLOAD_FILE ?? "", statePayload(env, pullRequest), "utf8");
+  fs.writeFileSync(
+    /** @type {string} */ (env.PAYLOAD_FILE),
+    JSON.stringify({
+      mergeEnabled: env.MERGE_ENABLED === "true",
+      pipelineOutcome:
+        env.BASE_REF && pullRequest?.baseRefName !== env.BASE_REF
+          ? "fail"
+          : env.PIPELINE_OUTCOME || "",
+      verifyHold: env.VERIFY_HOLD === "true",
+      headSha: env.HEAD_SHA || "",
+      pullRequest,
+    }),
+    "utf8",
+  );
   core?.setOutput("merge-route", resolveMergeRoute(env.MERGE_MODE, pullRequest));
 }
 
@@ -237,14 +229,14 @@ export async function arm({ github, core, env: rawEnv = process.env }) {
     /** @type {MutationResponse} */
     const res = await github.graphql(ENABLE_AUTO_MERGE_MUTATION, mutationInput(env));
     detail = res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || "pending";
-  } catch (error) {
-    const message = errorMessage(error);
-    if (!/is in (clean|unstable) status/iu.test(String(message))) {
-      await writeFailureSummary(core, `Auto-Merge Failed: PR #${env.PR_NUMBER}`, message);
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
+    if (!/is in (clean|unstable) status/iu.test(error.message)) {
+      await writeFailureSummary(core, `Auto-Merge Failed: PR #${env.PR_NUMBER}`, error.message);
       throw error;
     }
     status = "skipped";
-    detail = clean(message);
+    detail = clean(error.message);
     core.info(`Auto-merge skipped on #${env.PR_NUMBER}: ${detail}`);
   }
   core.setOutput("auto-merge-status", status);
@@ -324,14 +316,18 @@ export async function disarm({ github, core, env: rawEnv = process.env }) {
   let detail = clean(env.AUTO_MERGE_REASON);
   try {
     await github.graphql(DISABLE_AUTO_MERGE_MUTATION, mutationInput(env));
-  } catch (error) {
-    const message = errorMessage(error);
-    if (!/Resource not accessible by integration/iu.test(String(message))) {
-      await writeFailureSummary(core, `Auto-Merge Disarm Failed: PR #${env.PR_NUMBER}`, message);
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
+    if (!/Resource not accessible by integration/iu.test(error.message)) {
+      await writeFailureSummary(
+        core,
+        `Auto-Merge Disarm Failed: PR #${env.PR_NUMBER}`,
+        error.message,
+      );
       throw error;
     }
     status = "skipped";
-    detail = clean(message);
+    detail = clean(error.message);
     core.info(`Auto-merge disarm skipped on #${env.PR_NUMBER}: ${detail}`);
   }
   core.setOutput("auto-merge-status", status);

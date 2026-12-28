@@ -2,6 +2,8 @@
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import { isPostContextReviewJob } from "#automation-core/code-hosting";
+
 import { readAll } from "./eligibility.mjs";
 
 /** @import { Decision, Stop, Reader, RunReader, DependabotPull, DependabotRequest } from "./types.ts" */
@@ -70,16 +72,9 @@ async function readReviewNeed({ request, repository, pr, policyText }) {
   return { comments, left };
 }
 
-const TRIGGER_ONLY_JOB = /^Review Pull Request \/ Resolve PR Context(?: \/ .*)?$/u;
-
 /** @param {Job} job */
 function isPostTriggerReviewJob(job) {
-  const name = String(job?.name ?? "");
-  return (
-    name.startsWith("Review Pull Request / ") &&
-    !TRIGGER_ONLY_JOB.test(name) &&
-    job?.conclusion !== "skipped"
-  );
+  return isPostContextReviewJob(String(job?.name ?? "")) && job?.conclusion !== "skipped";
 }
 
 /** @param {Reader & { run: WorkflowRun }} params */

@@ -19,6 +19,7 @@ import {
   formatCarriedForwardProvenance,
   isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
+  needsResolveContextCheck,
   POLICY_DIGEST_MISMATCH,
   RISK_TIER_RANK,
   validatePriorReviewState,
@@ -36,6 +37,7 @@ export {
   formatCarriedForwardProvenance,
   isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
+  needsResolveContextCheck,
   POLICY_DIGEST_MISMATCH,
   validatePriorReviewState,
   verifyPriorReviewRun,
@@ -47,14 +49,23 @@ export function isDependabotCarryForwardDisallowed(dependabotTier: string): bool
   return dependabotTier !== "" && dependabotTier !== "not-dependabot";
 }
 
+export function unseenRefusal(unseen: unknown): string {
+  if (!Array.isArray(unseen)) {
+    return "the review file does not say which files no reviewer was shown in full";
+  }
+  const files = unseen.filter((file) => typeof file?.skipped !== "boolean" || !file.skipped);
+  if (files.length === 0) return "";
+  const more = files.length > 1 ? ` and ${files.length - 1} more` : "";
+  return `no reviewer was shown all of '${files[0]?.filename}' (${files[0]?.reason})${more}`;
+}
+
 export function isReviewCoverageComplete(params: {
   readonly coverageMode: unknown;
   readonly unseenFiles: unknown;
 }): boolean {
   return (
     (params.coverageMode === "full" || params.coverageMode === "partitioned") &&
-    Array.isArray(params.unseenFiles) &&
-    params.unseenFiles.length === 0
+    !unseenRefusal(params.unseenFiles)
   );
 }
 

@@ -1,5 +1,11 @@
 // @ts-check
-import { hasHoldLabel, isSameRepository, SHA_RE, targetsDefaultBranch } from "./eligibility.mjs";
+import {
+  isSameRepository,
+  SHA_RE,
+  stopIfHeld,
+  stopIfNotOpen,
+  targetsDefaultBranch,
+} from "./eligibility.mjs";
 
 /** @import { Decision, DispatchInputs, ValidateDispatch } from "./types.ts" */
 /** @import { FetchPullRequest, FinalDecision } from "./types.ts" */
@@ -14,15 +20,13 @@ export function validateDispatchedPullRequest(
   if (!pr || typeof pr !== "object") {
     return { proceed: false, reason: "missing-pull-request" };
   }
-  if (pr.state !== "open") {
-    return { proceed: false, reason: "pull-request-not-open" };
-  }
+  const notOpen = stopIfNotOpen(pr);
+  if (notOpen) return notOpen;
   if (pr.draft) {
     return { proceed: false, reason: "draft-pr" };
   }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
+  const held = stopIfHeld(pr);
+  if (held) return held;
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }

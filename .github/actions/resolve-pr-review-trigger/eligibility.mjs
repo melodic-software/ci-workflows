@@ -1,15 +1,17 @@
 // @ts-check
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+import {
+  doesLabelRemovalStartReview,
+  findBlockingPrLabel,
+  PR_LABELS,
+} from "#automation-core/work-tracking";
 
 import { isTrustedAccount } from "../check-trusted-trigger/trusted-actors.mjs";
 
 /** @import { Account, ActorIds, TriggerEvent, TriggerPull } from "../check-trusted-trigger/types.ts" */
-/** @import { Request, BotBranch } from "./types.ts" */
-/** @import { ChangedFile, PullComment, PullCommit } from "../automerge-dependabot/types.ts" */
+/** @import { BotBranch, Stop, ReadAll } from "./types.ts" */
+/** @import { PrLaneAction } from "#automation-core/work-tracking" */
 
-const HOLD_LABEL = "do-not-merge";
-const NEEDS_HUMAN_LABEL = "needs-human";
-const RELEASE_HOLD_LABELS = Object.freeze([HOLD_LABEL, NEEDS_HUMAN_LABEL]);
 export const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 
@@ -17,10 +19,18 @@ const RELEASE_BOT_LOGIN = "melodic-release[bot]";
 const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
 const PAGE_SIZE = 100;
 
-/** @param {TriggerPull["labels"]} labels */
-export function hasHoldLabel(labels) {
-  if (!Array.isArray(labels)) return false;
-  return labels.some((label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL);
+/** @param {string} reason @returns {Stop} */
+const stop = (reason) => ({ proceed: false, reason });
+
+/** @param {TriggerPull} pr */
+export function stopIfNotOpen(pr) {
+  return pr.state === "open" ? null : stop("pull-request-not-open");
+}
+
+/** @param {TriggerPull} pr @param {PrLaneAction} [action] */
+export function stopIfHeld(pr, action = "reviewOnPush") {
+  const policy = findBlockingPrLabel(pr.labels, action);
+  return policy ? stop(policy.stopReason) : null;
 }
 
 /** @param {TriggerEvent} params */
@@ -29,8 +39,8 @@ export function isHoldRelease({ label, sender }) {
     .trim()
     .toLowerCase();
   const isReleasedByReview =
-    labelName === NEEDS_HUMAN_LABEL && isTrustedAutomationBotComment({ user: sender });
-  return RELEASE_HOLD_LABELS.includes(labelName) && !isReleasedByReview;
+    labelName === PR_LABELS.NEEDS_HUMAN && isTrustedAutomationBotComment({ user: sender });
+  return doesLabelRemovalStartReview(labelName) && !isReleasedByReview;
 }
 
 /** @param {TriggerPull} pr @param {string} repository @param {string} repositoryId */
@@ -78,16 +88,9 @@ export function isStandardsSyncBotPr({ senderLogin, authorLogin, headRef }) {
   );
 }
 
-/**
- * @template {ChangedFile | PullComment | PullCommit} Item
- * @param {Request} request
- * @param {string} route
- * @returns {Promise<Item[]>}
- */
+/** @type {ReadAll} */
 export async function readAll(request, route) {
-  /** @type {Item[]} */
   const items = [];
-  /** @type {Item[]} */
   let page = [];
   do {
     const number = items.length / PAGE_SIZE + 1;

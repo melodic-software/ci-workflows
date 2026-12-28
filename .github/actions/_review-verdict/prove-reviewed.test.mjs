@@ -18,6 +18,7 @@ const HUMAN = { id: 501, type: "User" };
 const BOT = { id: 502, type: "Bot" };
 const VERDICT = "Review Pull Request / Publish Pipeline Verdict";
 const TRIGGER = "Verify Trigger / Verify Trigger";
+const DISPATCH_TRIGGER = "Resolve Review Trigger / Resolve Dispatch Review";
 const SHARED = `${CI_WORKFLOWS_REPOSITORY}/.github/workflows`;
 const { branch, tag } = FIRST_PARTY_WORKFLOW_REFS;
 const review = `${SHARED}/review-pull-request.yml`;
@@ -210,6 +211,9 @@ function prove({
   return { reason, endpoints };
 }
 
+const GREEN_HOLD_ARTIFACT = {
+  name: `automation-review-nonpass-state-${NUMBER}-${RUN_ID}-1`,
+};
 const UNSEEN = [
   { filename: "src/a.ts", reason: "git treats it as binary" },
   { filename: "package-lock.json", reason: "generated and media files are left out" },
@@ -263,6 +267,18 @@ for (const [label, options] of [
   ["a review of the pull request event", {}],
   ["a Dependabot review", { run: reviewRun({ event: "pull_request_target" }) }],
   ["a hand-started review from main", { run: handStarted() }],
+  [
+    "a hand-started review using collapsed pr-review-resolve-trigger dispatch verification",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob(DISPATCH_TRIGGER, 2)],
+    },
+  ],
   [
     "a security review that a docs-only change skipped",
     { file: reviewFile({ security_review: docsOnly }) },
@@ -628,6 +644,23 @@ for (const [label, options, expected] of [
     /did not execute/u,
   ],
   [
+    "a green review run that ended on hold",
+    { artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "a hand-started green review run that ended on hold",
+    { run: handStarted(), artifact: GREEN_HOLD_ARTIFACT },
+    /has no review file/u,
+  ],
+  [
+    "an older passing review before a newer green one that ended on hold",
+    {
+      again: { artifacts: [`automation-review-nonpass-state-${NUMBER}-${RERUN_ID}-1`] },
+    },
+    /has no review file/u,
+  ],
+  [
     "a failed verdict job",
     { jobs: [{ ...passingJob(VERDICT), conclusion: "failure" }] },
     /did not pass/u,
@@ -680,6 +713,32 @@ for (const [label, options, expected] of [
   [
     "a hand-started review without a trigger check",
     { run: handStarted(), jobs: [passingJob(VERDICT)] },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review without Resolve Dispatch Review",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), passingJob("Resolve Review Trigger / Resolve Review Trigger", 2)],
+    },
+    /lacks passing Verify Trigger/u,
+  ],
+  [
+    "a collapsed hand-started review with a failed Resolve Dispatch Review check",
+    {
+      run: handStarted({
+        referenced_workflows: [
+          { path: `${SHARED}/review-pull-request.yml@main` },
+          { path: `${SHARED}/pr-review-resolve-trigger.yml@main` },
+        ],
+      }),
+      jobs: [passingJob(VERDICT), { ...passingJob(DISPATCH_TRIGGER, 2), conclusion: "failure" }],
+    },
     /lacks passing Verify Trigger/u,
   ],
 ]) {

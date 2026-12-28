@@ -26,22 +26,25 @@ on:
     outputs:
       proceed:
         description: "`true` when the review workflow should execute."
-        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-workflow-run-review.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed }}
+        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-workflow-run-review.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed || jobs.resolve-dispatch-review.outputs.proceed }}
       reason:
         description: Machine-readable gate decision reason.
-        value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-workflow-run-review.outputs.reason || jobs.resolve-dependabot-review.outputs.reason }}
+        value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-workflow-run-review.outputs.reason || jobs.resolve-dependabot-review.outputs.reason || jobs.resolve-dispatch-review.outputs.reason }}
       pr-number:
         description: Resolved positive integer pull request number.
-        value: ${{ jobs.resolve-review-trigger.outputs.pr-number || jobs.resolve-workflow-run-review.outputs.pr-number || jobs.resolve-dependabot-review.outputs.pr-number }}
+        value: ${{ jobs.resolve-review-trigger.outputs.pr-number || jobs.resolve-workflow-run-review.outputs.pr-number || jobs.resolve-dependabot-review.outputs.pr-number || jobs.resolve-dispatch-review.outputs.pr-number }}
       head-sha:
         description: Resolved 40-hex pull request head commit SHA.
-        value: ${{ jobs.resolve-review-trigger.outputs.head-sha || jobs.resolve-workflow-run-review.outputs.head-sha || jobs.resolve-dependabot-review.outputs.head-sha }}
+        value: ${{ jobs.resolve-review-trigger.outputs.head-sha || jobs.resolve-workflow-run-review.outputs.head-sha || jobs.resolve-dependabot-review.outputs.head-sha || jobs.resolve-dispatch-review.outputs.head-sha }}
       pr-author:
         description: Resolved pull request author login (empty when `proceed` is `false`).
-        value: ${{ jobs.resolve-review-trigger.outputs.pr-author || jobs.resolve-workflow-run-review.outputs.pr-author || jobs.resolve-dependabot-review.outputs.pr-author }}
+        value: ${{ jobs.resolve-review-trigger.outputs.pr-author || jobs.resolve-workflow-run-review.outputs.pr-author || jobs.resolve-dependabot-review.outputs.pr-author || jobs.resolve-dispatch-review.outputs.pr-author }}
       head-ref:
         description: Resolved pull request head branch name (empty when `proceed` is `false`).
-        value: ${{ jobs.resolve-review-trigger.outputs.head-ref || jobs.resolve-workflow-run-review.outputs.head-ref || jobs.resolve-dependabot-review.outputs.head-ref }}
+        value: ${{ jobs.resolve-review-trigger.outputs.head-ref || jobs.resolve-workflow-run-review.outputs.head-ref || jobs.resolve-dependabot-review.outputs.head-ref || jobs.resolve-dispatch-review.outputs.head-ref }}
+      traceparent:
+        description: Propagated or derived W3C `traceparent` for verified `workflow_dispatch` runs.
+        value: ${{ jobs.resolve-dispatch-review.outputs.traceparent }}
 
 permissions: {}
 
@@ -136,3 +139,82 @@ jobs:
           event-name: ${{ github.event_name }}
           dependabot-review-enabled: ${{ vars.DEPENDABOT_REVIEW_ENABLED }}
           token: ${{ github.token }}
+
+  resolve-dispatch-review:
+    name: Resolve Dispatch Review
+    if: >-
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && github.event_name == 'workflow_dispatch'
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && inputs.verify-proceed == '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      pull-requests: read
+    env:
+      API_BUDGET_TOKEN: github-token
+    outputs:
+      proceed: ${{ steps.resolve.outputs.proceed || 'false' }}
+      reason: ${{ steps.resolve.outputs.reason || steps.switches.outputs.reason }}
+      pr-number: ${{ steps.resolve.outputs.pr-number }}
+      head-sha: ${{ steps.resolve.outputs.head-sha }}
+      pr-author: ${{ steps.resolve.outputs.pr-author }}
+      head-ref: ${{ steps.resolve.outputs.head-ref }}
+      traceparent: ${{ steps.gate.outputs.traceparent }}
+    steps:
+      - name: Set up pinned Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
+      - name: Check trusted trigger
+        id: gate
+        uses: $/.github/actions/check-trusted-trigger
+        env:
+          REQUIRE_PR: "false"
+          REQUIRE_KIND: human
+        with:
+          standards-path: ${{ steps.standards.outputs.path }}
+          lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
+          options-json: '{"config-path":""}'
+
+      - name: Evaluate automation switches
+        id: switches
+        uses: $/.github/actions/check-kill-switch
+        with:
+          gate-proceed: ${{ steps.gate.outputs.proceed }}
+          gate-reason: ${{ steps.gate.outputs.reason }}
+          org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
+          switch-name: ${{ steps.gate.outputs.switch-name }}
+          switch-value: ${{ vars[steps.gate.outputs.switch-name] }}
+          switch-expected-value: ${{ steps.gate.outputs.switch-expected-value }}
+
+      - name: Evaluate review trigger and resolve head SHA
+        id: resolve
+        if: ${{ steps.switches.outputs.proceed == 'true' }}
+        uses: $/.github/actions/resolve-pr-review-trigger
+        env:
+          REQUIRE_CHECKS_FOR_READY: ${{ inputs.require-checks-for-ready }}
+        with:
+          event-name: ${{ github.event_name }}
+          verify-proceed: ${{ steps.switches.outputs.proceed }}
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ inputs.head-sha }}
+          token: ${{ github.token }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token

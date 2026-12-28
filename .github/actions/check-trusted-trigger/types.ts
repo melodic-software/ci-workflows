@@ -3,9 +3,10 @@ import type {
   PriorWorkflowRunRecord,
 } from "#automation-core/capabilities/pull-request-review";
 
-export type Sleep = (milliseconds: number) => Promise<unknown>;
-type User = { id?: number; login?: string; type?: string };
-export type Account = User | null | undefined;
+import type { PullRequest, ReviewRun, Sleep } from "../automerge-dependabot/types.ts";
+
+export type { Sleep };
+export type Account = PullRequest["user"] | undefined;
 export type ActorIds = ReadonlySet<number | undefined>;
 export type AccountIdentity = { id: number | undefined; association?: string | undefined };
 export interface TrustedList {
@@ -19,7 +20,7 @@ type Branch = { ref: string; sha: string };
 export interface TriggerPull {
   number: number;
   state: "open" | "closed";
-  user: User | null;
+  user: PullRequest["user"];
   head: Branch & { repo: Repository | null };
   base: Branch & { repo?: Partial<Repository> };
   draft?: boolean;
@@ -28,23 +29,17 @@ export interface TriggerPull {
   stack?: { base?: Branch };
 }
 
-export type WorkflowRun = Pick<
-  PriorWorkflowRunRecord,
-  "id" | "run_attempt" | "repository" | "status" | "head_sha" | "pull_requests"
-> & {
-  path: string;
-  event: string;
-  display_title: string;
-  head_branch: string | null;
-  head_repository: Repository | null;
-  actor: User | null;
-  triggering_actor?: Account;
-  conclusion: string | null;
-  referenced_workflows?: readonly { path: string }[] | null;
-  check_suite_id?: number;
-  html_url?: string;
-  run_started_at?: string;
-};
+export type WorkflowRun = ReviewRun &
+  Pick<
+    PriorWorkflowRunRecord,
+    "run_attempt" | "repository" | "status" | "head_sha" | "pull_requests"
+  > & {
+    head_repository: Repository | null;
+    triggering_actor?: Account;
+    check_suite_id?: number;
+    html_url?: string;
+    run_started_at?: string;
+  };
 
 export interface TriggerEvent {
   action?: string;
@@ -76,7 +71,6 @@ export type GitHubResponse = PullDetails &
     object?: { sha?: string };
     data?: { repository?: { issueFields?: { nodes?: IssueField[] } } };
   };
-// Why: a raw configuration response is text without the JSON response fields.
 type RawContent = string & Partial<Record<keyof GitHubResponse, never>>;
 export type GitHub = (
   method: "GET" | "POST",
