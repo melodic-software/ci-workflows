@@ -508,7 +508,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
           : "n/a",
       codeReview: codeMetric,
       securityReview: secMetric,
-      specVerify: `${specStatus} (verifyHold=${verifyHold}${provenanceSuffix(specProvenance)})`,
+      specVerify: `${specStatus} (verifyHold=${verifyHold}${formatProvenanceSuffix(specProvenance)})`,
       botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
       pipelineOutcome: outcome,
     },

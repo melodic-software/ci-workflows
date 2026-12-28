@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { grants } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
