@@ -57,6 +57,7 @@ export {
   needsResolveContextCheck,
   POLICY_DIGEST_MISMATCH,
   planIncrementalCodeReview,
+  unseenRefusal,
   validatePriorReviewState,
   verifyPriorReviewRun,
 } from "./incremental-review.ts";

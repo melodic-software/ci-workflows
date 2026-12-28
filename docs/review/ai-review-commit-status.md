@@ -13,7 +13,7 @@ Architecture and rollout guide for publishing a required `AI Review` commit stat
 | Case | Behavior | Status Published |
 | --- | --- | --- |
 | Skipped stage | Evaluates `code`, `security`, and `spec` individually (never relies only on `pipelineOutcome`). Intentional skips (`intentional-policy`, `stage-disabled`) pass; unexpected/error/missing skips fail closed. | `success` (intentional) / `failure` (unexpected) |
-| `hold` outcome (`hold-critical` vs `allow-with-digest`) | `hold-critical` publishes `failure` (and holds again if re-reviewed without a release). A verified SHA-bound owner release for the exact `headSha` clears it to `success`. `allow-with-digest` publishes `success` with digest note. | `failure` (`hold-critical`) / `success` (released or `allow-with-digest`) |
+| `hold` outcome (`hold-critical` vs `allow-with-digest`) | `hold-critical` publishes `failure` (and holds again if re-reviewed without a release). An owner can clear a risk hold for the exact `headSha`. Review escalations also require the evidence below. `allow-with-digest` publishes `success` with digest note. | `failure` (`hold-critical`) / `success` (released or `allow-with-digest`) |
 | Exempt bots | Publishes `success` only when `exemptBotVerified === true` (strict verification). Raw login matches without verification fail closed. | `success` (verified) / `failure` (unverified) |
 | Dependabot | Verified low-risk auto-skip publishes `success` on non-critical paths. Switch-off and daily 30-review limit fail open (`success`) on non-critical paths and fail closed (`failure`) on critical/security-sensitive paths unless owner-released. Unverified commits always fail closed. | `success` / `failure` |
 | Retargeted PR | Base-branch mismatch (`reviewedBaseRef !== currentBaseRef`) or retarget without review blocks merge and requires a fresh review. | `pending` (configurable to `failure`) |
@@ -22,6 +22,24 @@ Architecture and rollout guide for publishing a required `AI Review` commit stat
 | Forks & untrusted authors | Never publishes `success` (returns `action: "skip"` with an explicit audit reason). With `AI Review` required by branch rules, only a repository owner with bypass authority can merge fork or untrusted-author PRs. | None (`skip`) |
 | Merge queue (`merge_group`) | Repeats/propagates the verified PR head status onto `mergeGroup.headSha` after verifying `verifiedPrHeadSha === headSha`. Fails closed on SHA mismatch and never upgrades a failing PR status. | Propagated state on `mergeGroup.headSha` |
 | Outage / usage-limit / kill-switch (`#2207`) | Non-critical paths (`allow` / `allow-with-digest`) fail open (`success` with degraded description). Critical/security-sensitive paths (`hold-critical` / `securitySensitive: true`) fail closed (`failure`) unless cleared by a valid SHA-bound owner release. Real stage failures are never masked by degradation. | `success` (non-critical) / `failure` (critical) |
+
+## Releasing a review escalation
+
+When code or security reports `escalate`, read the whole review in the linked run’s
+`automation-review-nonpass-state-*` artifact. The comment can shorten or count findings.
+To accept all findings, comment `/release-hold <sha>` with the full head SHA and remove
+`needs-human`. The workflow checks the receipt again before publishing the pass.
+
+Replay requires the same repository, pull request, head, merge-base tree, trusted run
+and attempt, review content and displayed comment. The base tip and policy digest can
+change. Clean cached partitions and a docs-only security skip count. A release cannot
+answer a Dependabot review, `fail`, `changes-requested`, incomplete coverage or an
+unfinished security review.
+
+The workflow runs a normal review for rule holds and whenever proof is missing or
+differs. A verified release still clears the rule hold. If the new review asks again,
+read it and release it separately. If proof changes after the jobs were skipped,
+remove `needs-human` to start a new review on the same commit.
 
 ## Open Pull Requests at Switch-On
 

@@ -214,28 +214,22 @@ test("validatePriorReviewState needs the commit that the run reviewed", () => {
   for (const expected of ["", "not-a-sha", BASE_SHA]) assert.equal(withHead(expected), false);
 });
 
-test("isReviewCoverageComplete accepts only an empty list under full or partitioned coverage", () => {
+test("isReviewCoverageComplete allows only skipped files to be unseen in full or partitioned reviews", () => {
   const complete = (coverageMode: unknown, unseenFiles: unknown) =>
     isReviewCoverageComplete({ coverageMode, unseenFiles });
-  assert.equal(complete("full", []), true);
-  assert.equal(complete("partitioned", []), true);
-  assert.equal(complete("risk-prioritized", []), false);
-  assert.equal(complete(undefined, []), false);
-  assert.equal(complete("full", undefined), false);
-  assert.equal(complete("full", [{ filename: "src/a.ts" }]), false);
+  for (const mode of ["full", "partitioned"]) {
+    assert.ok(complete(mode, []));
+    assert.ok(complete(mode, [{ filename: "image.png", skipped: true }]));
+  }
+  assert.ok(!complete("risk-prioritized", []));
+  assert.ok(!complete(undefined, []));
+  assert.ok(!complete("full", undefined));
+  assert.ok(!complete("full", [{ filename: "src/a.ts" }]));
 });
 
 test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist and preconditions", () => {
-  const incremental = {
-    enabled: true,
-    partitionCache: true,
-    carryForwardSecurityOnNonSensitiveDelta: true,
-    allowTestOnlyDelta: false,
-    followUpMode: "delta-focused" as const,
-    convergeAfterRound: 2,
-  };
   const baseParams = {
-    incremental,
+    incremental: FOLLOW_UP_CONFIG,
     eventName: "pull_request",
     dependabotTier: "not-dependabot",
     priorState: makeState(),
@@ -243,11 +237,7 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
     currentMergeRiskTier: "medium" as const,
     deltaFiles: [
       { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
-      {
-        filename: ".changes/core/fix.md",
-        oldMode: "000000",
-        newMode: "100644",
-      },
+      { filename: ".changes/core/fix.md", oldMode: "000000", newMode: "100644" },
     ],
     filesTruncated: false,
     commitsTruncated: false,
@@ -258,60 +248,22 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
   assert.equal(carried.originSha, ORIGIN_SHA);
   assert.equal(carried.provenance, formatCarriedForwardProvenance(ORIGIN_SHA));
 
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
-      eventName: "workflow_dispatch",
-    }).carryForward,
-    false,
-  );
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
-      dependabotTier: "review",
-    }).carryForward,
-    false,
-  );
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
-      originIsAncestor: false,
-    }).carryForward,
-    false,
-  );
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
-      currentMergeRiskTier: "high",
-    }).carryForward,
-    false,
-  );
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
-      filesTruncated: true,
-    }).carryForward,
-    false,
-  );
-  assert.equal(
-    evaluateSecurityCarryForward({
-      ...baseParams,
+  for (const change of [
+    { eventName: "workflow_dispatch" },
+    { dependabotTier: "review" },
+    { originIsAncestor: false },
+    { currentMergeRiskTier: "high" },
+    { filesTruncated: true },
+    { commitsTruncated: true },
+    {
       priorState: makeState({
-        security_review: {
-          verdict: "pass",
-          provenance: "",
-          findings_count: 1,
-          partitions: [],
-        },
+        security_review: { verdict: "pass", provenance: "", findings_count: 1, partitions: [] },
       }),
-    }).carryForward,
-    false,
-  );
-
-  assert.equal(
-    evaluateSecurityCarryForward({ ...baseParams, commitsTruncated: true }).carryForward,
-    false,
-  );
+    },
+  ] as const) {
+    const decision = evaluateSecurityCarryForward({ ...baseParams, ...change });
+    assert.ok(!decision.carryForward, JSON.stringify(change));
+  }
   for (const incomplete of [
     { unseen_files: [{ filename: "packages/huge.ts", reason: "cut" }] },
     { unseen_files: undefined },
@@ -340,7 +292,7 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
   assert.equal(
     evaluateSecurityCarryForward({
       ...baseParams,
-      incremental: { ...incremental, allowTestOnlyDelta: true },
+      incremental: { ...FOLLOW_UP_CONFIG, allowTestOnlyDelta: true },
       deltaFiles: testDelta,
     }).carryForward,
     true,
@@ -348,7 +300,7 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
 
   const mixedTainted = evaluateSecurityCarryForward({
     ...baseParams,
-    incremental: { ...incremental, allowTestOnlyDelta: true },
+    incremental: { ...FOLLOW_UP_CONFIG, allowTestOnlyDelta: true },
     deltaFiles: [
       ...testDelta,
       {
