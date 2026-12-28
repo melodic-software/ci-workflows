@@ -18,6 +18,7 @@ const RUN_CHECKS_REPO_CODE_NESTED_SUFFIX =
   " / Run Repository Code Checks / Run Repository Code Checks";
 const RUN_CHECKS_SINGLE_CALLER_SUFFIX = " / Run Checks Single";
 const RUN_CHECKS_SINGLE_JOB_SUFFIX = " / Run Checks Single / Checks";
+const RUN_CHECKS_MERGE_QUEUE_ONLY_SUFFIX = " / Check Late Hold";
 
 export class RunEverything extends Error {}
 
@@ -299,6 +300,7 @@ async function requireEveryJob({ read, repo, earlier, skippableJobs }) {
   );
   const isSkippable = (name) =>
     skippableJobs.has(name.replace(/ \(.*\)$/u, "")) ||
+    name.endsWith(RUN_CHECKS_MERGE_QUEUE_ONLY_SUFFIX) ||
     isRunChecksAlternateModeSkip(name, succeededJobs);
   const missing = jobs.filter(
     ({ name, conclusion }) =>

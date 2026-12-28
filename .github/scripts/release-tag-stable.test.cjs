@@ -228,9 +228,11 @@ test("run-checks passes its target to every workflow that it calls", () => {
 });
 
 test("every checks job refuses a wrong target before its only checkout", () => {
-  const jobsWithSteps = checksJobs.filter(({ steps }) => steps);
-  assert.equal(jobsWithSteps.length, CHECKS_WORKFLOWS.length);
-  for (const { name, steps } of jobsWithSteps) {
+  const checkoutJobs = checksJobs.filter(({ steps = [] }) =>
+    flattenSteps(steps).some(({ uses = "" }) => uses.startsWith("actions/checkout@")),
+  );
+  assert.equal(checkoutJobs.length, CHECKS_WORKFLOWS.length);
+  for (const { name, steps } of checkoutJobs) {
     const [guard, checkout, ...rest] = flattenSteps(steps);
     assert.equal(guard.uses, "$/.github/actions/check-checkout-target", name);
     assert.deepEqual(guard.with, TARGET_INPUTS);
