@@ -4,6 +4,7 @@ import {
   classifyDependabotPr,
   DEPENDABOT_USER_LOGIN,
   type DependabotClassificationResult,
+  matchesDependencyName,
   parseGitDiffRaw,
 } from "#automation-core";
 
@@ -129,9 +130,8 @@ function classifySingleUpdate(
       touchedProtectedPaths: [],
     };
   }
-  const depLower = update.dependencyName.trim().toLowerCase();
-  const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some(
-    (dep) => dep.trim().toLowerCase() === depLower,
+  const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some((pattern) =>
+    matchesDependencyName(pattern, update.dependencyName),
   );
   if (!opts.mergedPolicy.autoTierEnabled || isReviewOnly || !opts.standardsPolicy) {
     return base;
