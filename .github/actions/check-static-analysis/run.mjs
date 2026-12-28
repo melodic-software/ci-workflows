@@ -10,6 +10,7 @@ import {
   normalizeExplicitMode,
   resolveActiveStaticAnalysisTools,
 } from "./tools/batch-settings.mjs";
+import { normalizeBaseBranchName } from "./tools/git-refs.mjs";
 import { isPinnedVersion } from "./tools/pinned-tool.mjs";
 import { writeError } from "./tools/step-log.mjs";
 import { COULD_NOT_COMPARE } from "./tools/tool-execution.mjs";
@@ -39,23 +40,49 @@ async function runOrExit(run) {
   }
 }
 
+const PROBE_FLAG = "--resolve-probe";
+const isUnpinned = (tool) =>
+  Object.hasOwn(TOOL_PINS, tool) && !isPinnedVersion(TOOL_PINS[tool], process.env);
+const toolList = (tools) => tools.join(",");
+const unpinnedList = (tools) => toolList(tools.filter(isUnpinned));
+
 const TOOL_LISTS = {
-  "--resolve-active": () => true,
-  "--resolve-unpinned": (tool) =>
-    Object.hasOwn(TOOL_PINS, tool) && !isPinnedVersion(TOOL_PINS[tool], process.env),
+  "--resolve-active": toolList,
+  "--resolve-unpinned": unpinnedList,
+  [PROBE_FLAG]: (tools, env) => {
+    const baseRef = normalizeBaseBranchName(env.BASE_REF);
+    return `${toolList(tools)}\n${unpinnedList(tools)}\nbase-ref=${baseRef}`;
+  },
 };
 
+function resolveProbeEnv(env) {
+  const hasOptions = env.OPTIONS_JSON && env.OPTIONS_JSON !== "{}";
+  try {
+    const merged = resolveStaticAnalysisEnv(env);
+    if (!hasOptions) merged.BASE_REF = env.BASE_REF;
+    if (/[\r\n]/u.test(merged.BASE_REF) || merged.BASE_REF?.includes("\0")) {
+      throw new Error("base-ref must be a single line without NUL bytes");
+    }
+    return merged;
+  } catch (error) {
+    if (!hasOptions) throw error;
+    writeError(`::error::merge-action-options: ${error.message}`);
+    process.exit(2);
+  }
+}
+
 async function main() {
-  const env = resolveStaticAnalysisEnv(process.env);
   const argv = process.argv.slice(2);
   const listFlag = argv.find((arg) => Object.hasOwn(TOOL_LISTS, arg));
+  const env = listFlag === PROBE_FLAG ? resolveProbeEnv(process.env) : resolveStaticAnalysisEnv();
+  const writeList = (tools) => process.stdout.write(`${TOOL_LISTS[listFlag](tools, env)}\n`);
   const parseArgv = argv.filter((arg) => arg !== listFlag);
   let requestedTools;
   try {
     requestedTools = parseRequestedTools(parseArgv, env);
   } catch (error) {
     if (listFlag) {
-      process.stdout.write("\n");
+      writeList([]);
       return;
     }
     writeError(`check-static-analysis: ${error instanceof Error ? error.message : String(error)}`);
@@ -71,7 +98,7 @@ async function main() {
     }),
   );
   if (listFlag) {
-    process.stdout.write(`${activeTools.filter(TOOL_LISTS[listFlag]).join(",")}\n`);
+    writeList(activeTools);
     return;
   }
   const defaultMode = normalizeExplicitMode(env.STATIC_ANALYSIS_MODE);
