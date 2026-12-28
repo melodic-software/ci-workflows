@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import os from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -28,6 +27,7 @@ import {
   type SandboxPolicy,
 } from "#automation-core/types";
 
+import { prepareOutputDir, resolveCliDir } from "./adapter-paths.ts";
 import {
   type AdapterResultFields,
   formatAdapterResult,
@@ -166,23 +166,6 @@ function readInvocation(
     sandbox: readSandboxPolicy(payload, resolved.workingDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
-}
-
-function prepareOutputDir(payload: InvokePayload, runId: string): string {
-  const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
-  const outputDir =
-    readTrimmedString(payload.outputDir) ||
-    path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
-  mkdirSync(outputDir, { recursive: true });
-  return outputDir;
-}
-
-function resolveCliDir(payload: InvokePayload): string | undefined {
-  const explicit = nonEmptyString(payload.cliDir);
-  if (explicit !== undefined) return explicit;
-  const binary = readTrimmedString(payload.binary);
-  if (binary === "" || !path.isAbsolute(binary)) return undefined;
-  return existsSync(binary) ? realpathSync(binary) : path.resolve(binary);
 }
 
 function readPipelineInput(

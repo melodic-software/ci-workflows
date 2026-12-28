@@ -68,3 +68,39 @@ export function releasedStageState(
     specBlocking: held.specBlocking ?? true,
   };
 }
+
+export function resolveSecuritySkipReason(
+  snapshot: ReturnType<typeof selectHeldReview>,
+  runSecurityReview: boolean,
+  securitySkipReason: string,
+): string {
+  return snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason);
+}
+
+export function recordLostHeldReview(lostReview: boolean, holdReasons: string[]): void {
+  if (!lostReview) return;
+  holdReasons.push(
+    "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
+  );
+}
+
+export function computePipelineOutcome(
+  ctxResult: string,
+  stages: {
+    readonly codeVerdict: string;
+    readonly securityVerdict: string;
+    readonly specStatus: string;
+    readonly specBlocking: boolean;
+  },
+  verifyHold: boolean,
+): "fail" | "hold" | "pass" {
+  const { codeVerdict, securityVerdict, specStatus, specBlocking } = stages;
+  const hasFail =
+    ctxResult !== "success" ||
+    codeVerdict === "changes-requested" ||
+    codeVerdict === "fail" ||
+    securityVerdict === "fail" ||
+    (specStatus === "fail" && specBlocking);
+  const hasHold = verifyHold || securityVerdict === "hold";
+  return hasFail ? "fail" : hasHold ? "hold" : "pass";
+}

@@ -10,9 +10,12 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
+  computePipelineOutcome,
   countLaneFindings,
   failedContextStageState,
+  recordLostHeldReview,
   releasedStageState,
+  resolveSecuritySkipReason,
   selectHeldReview,
   shouldRouteSemanticClassifier,
 } from "./review-stage-verdicts.ts";
@@ -306,18 +309,6 @@ function reviewPolicy(
   };
 }
 
-function outcome(ctxResult: string, stages: ReturnType<typeof resolveStages>, verifyHold: boolean) {
-  const { codeVerdict, securityVerdict, specStatus, specBlocking } = stages;
-  const hasFail =
-    ctxResult !== "success" ||
-    codeVerdict === "changes-requested" ||
-    codeVerdict === "fail" ||
-    securityVerdict === "fail" ||
-    (specStatus === "fail" && specBlocking);
-  const hasHold = verifyHold || securityVerdict === "hold";
-  return hasFail ? "fail" : hasHold ? "hold" : "pass";
-}
-
 export function reducePrPipelineVerdicts(
   params: ReducePrPipelineVerdictsParams,
 ): ReducedPipelineVerdicts {
@@ -346,16 +337,11 @@ export function reducePrPipelineVerdicts(
   const { specStatus, specProvenance, specBlocking } = stageState;
   const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
-  if (lostReview) {
-    notes.holdReasons.push(
-      "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
-    );
-  }
+  recordLostHeldReview(lostReview, notes.holdReasons);
   const mergeRiskHold = policyHold || lostReview || (escalation && !snapshot);
   const verifyHold = stageHold || mergeRiskHold;
-  const pipelineOutcome = outcome(ctxResult, stageState, verifyHold);
+  const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
   const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);
-
   const judge =
     snapshot?.held?.judgeProvenance ??
     selectReducedJudgeProvenance({
@@ -367,8 +353,7 @@ export function reducePrPipelineVerdicts(
     codeProvenance,
     securityVerdict,
     securityProvenance,
-    securitySkipReason:
-      snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason),
+    securitySkipReason: resolveSecuritySkipReason(snapshot, runSecurityReview, securitySkipReason),
     specStatus,
     specProvenance,
     specBlocking,
