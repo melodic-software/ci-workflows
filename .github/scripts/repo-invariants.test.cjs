@@ -171,7 +171,7 @@ test("run-checks.yml routes checks between split and read-only single execution 
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
-    ["run-checks", "run-repo-code-checks", "run-checks-single"],
+    ["run-checks", "run-repo-code-checks", "run-checks-single", "check-late-hold"],
     "run-checks.yml keeps cache-writing core checks separate from repo-code jobs and routes single mode to cache-mode: read",
   );
 });

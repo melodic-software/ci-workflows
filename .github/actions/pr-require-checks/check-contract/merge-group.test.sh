@@ -250,4 +250,9 @@ for blocking_label in needs-human do-not-merge; do
   expect_no_output 'unreadable=true'
 done
 
+echo 'case: a hold label that is not enforced does not stop the unreadable report'
+set_merge_group_fixture 'feat: own clean change' 'needs-human' 'null'
+run_merge_group_case 1 ENFORCE_HOLD_LABEL=false
+expect_output 'unreadable=true'
+
 report_contract_tests 'check-contract merge-group'

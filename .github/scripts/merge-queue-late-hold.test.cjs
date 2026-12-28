@@ -8,31 +8,48 @@ const { test } = require("node:test");
 const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const WORKFLOWS = path.join(__dirname, "..", "workflows");
+const WORKFLOW = path.join(__dirname, "..", "workflows", "run-checks.yml");
 const CONTRACT_ACTION = "/pr-require-checks/check-pr-contract";
+const LATE_HOLD_JOB = "check-late-hold";
 const MERGE_QUEUE_EVENT = "merge_group";
 
-for (const [file, job] of [
-  ["_run-checks-single.yml", "run-checks-single"],
-  ["run-checks.yml", "run-checks"],
-]) {
-  test(`${job} ends a merge-queue run by reading the hold label again`, () => {
-    const { jobs } = parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8"));
-    const last = jobs[job].steps.at(-1);
-    assert.ok(last.uses?.endsWith(CONTRACT_ACTION), `last step: ${last.name}`);
-    assert.ok(!last["continue-on-error"]);
-    const runsOn = (event) => evaluate(last.if, { github: { event_name: event } });
-    assert.equal(runsOn(MERGE_QUEUE_EVENT), true);
-    assert.equal(runsOn("pull_request"), false);
-    assert.equal(jobs[job].permissions["pull-requests"], "read");
-    assert.deepEqual(JSON.parse(last.with["options-json"]), { "on-unreadable": "warn" });
+const { on, jobs } = parseWorkflow(fs.readFileSync(WORKFLOW, "utf8"));
+const lateHold = jobs[LATE_HOLD_JOB];
 
-    const outcomeWhenLateHold = (outcome) =>
-      evaluate(jobs[job].outputs.outcome, {
-        steps: {
-          core_outcome: { outputs: { outcome: "success" } },
-          outcome: { outputs: { outcome: "success" } },
-          late_hold: { outcome },
+test("a merge-queue run reads the hold label again after every check job", () => {
+  const checkJobs = Object.keys(jobs).filter((name) => name !== LATE_HOLD_JOB);
+  assert.deepEqual(new Set(lateHold.needs), new Set(checkJobs));
+  const runsOn = (event) => evaluate(lateHold.if, { github: { event_name: event } });
+  assert.equal(runsOn(MERGE_QUEUE_EVENT), true);
+  assert.equal(runsOn("pull_request"), false);
+  assert.equal(lateHold.permissions["pull-requests"], "read");
+  assert.equal(lateHold.steps.length, 1);
+  assert.ok(lateHold.steps[0].uses.endsWith(CONTRACT_ACTION));
+});
+
+test("the late read looks only at holds and cannot outlast its job", () => {
+  const options = JSON.parse(lateHold.steps[0].with["options-json"]);
+  assert.equal(options["on-unreadable"], "warn");
+  assert.equal(options["title-mode"], "off");
+  assert.ok(options["rate-limit-wait-seconds"] < lateHold["timeout-minutes"] * 60);
+});
+
+for (const [layout, results] of [
+  ["split", { split: "success", single: "skipped" }],
+  ["single", { split: "skipped", single: "success" }],
+]) {
+  test(`a late hold fails the outcome in ${layout} mode`, () => {
+    const job = (result) => ({
+      result,
+      outputs: { outcome: result === "success" ? "success" : "" },
+    });
+    const outcomeWhenLateHold = (result) =>
+      evaluate(on.workflow_call.outputs.outcome.value, {
+        jobs: {
+          "run-checks": job(results.split),
+          "run-repo-code-checks": job(results.split),
+          "run-checks-single": job(results.single),
+          [LATE_HOLD_JOB]: { result },
         },
       });
     assert.equal(outcomeWhenLateHold("failure"), "failure");

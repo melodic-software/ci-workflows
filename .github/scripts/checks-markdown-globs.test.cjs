@@ -247,7 +247,7 @@ test("execution-mode routes auto/single/split cleanly while keeping cache-write 
   }
   assert.equal(
     singleJob.outputs.outcome,
-    `\${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && steps.late_hold.outcome != 'failure' && 'success' || 'failure' }}`,
+    `\${{ steps.core_outcome.outputs.outcome == 'success' && steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}`,
   );
 });
 
