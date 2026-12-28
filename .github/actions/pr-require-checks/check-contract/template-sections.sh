@@ -151,10 +151,14 @@ resolve_section_aliases() {
 
   local standards_dir="${resolved_standards_dir:-}"
   if [[ -z "$standards_dir" ]]; then
-    standards_dir="$(GITHUB_STEP_SUMMARY='' bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh" 2>/dev/null || true)"
-  fi
-  if [[ -z "$standards_dir" && -n "${STANDARDS_DIR:-}" && -n "${STANDARDS_REF:-}" ]]; then
-    standards_dir="${STANDARDS_DIR}/${STANDARDS_REF}"
+    if ! standards_dir="$(GITHUB_STEP_SUMMARY='' bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh")"; then
+      standards_dir=""
+      if [[ -n "${STANDARDS_DIR:-}" && -n "${STANDARDS_REF:-}" ]]; then
+        standards_dir="${STANDARDS_DIR}/${STANDARDS_REF}"
+      else
+        echo "::warning::check-contract: could not read body.sectionAliases from melodic-software/standards; falling back to default ${DEFAULT_SECTION_ALIASES}." >&2
+      fi
+    fi
   fi
   local policy_file="${standards_dir}/components/pr-convention-policy/policy.json"
   if [[ -z "$standards_dir" || ! -f "$policy_file" || ! -r "$policy_file" ]]; then

@@ -1,7 +1,9 @@
 // @ts-check
 
+const DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK = "Verify Trigger / Verify Trigger";
+
 export const DEFAULT_VERIFY_TRIGGER_CHECK_NAMES = Object.freeze([
-  "Verify Trigger / Verify Trigger",
+  DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK,
   "Resolve Review Trigger / Resolve Dispatch Review",
 ]);
 
@@ -23,6 +25,34 @@ export function parseStringOrList(value, fallback, label) {
     return [...value];
   }
   throw new Error(`require-review-verdict: ${label} must be a string or non-empty string array`);
+}
+
+/**
+ * @param {Record<string, unknown>} parsed
+ * @returns {{
+ *   referencedVerifyWorkflow: string;
+ *   referencedVerifyWorkflows: string[];
+ *   verifyTriggerCheckName: string;
+ *   verifyTriggerCheckNames: string[];
+ * }}
+ */
+export function parseDispatchTriggerOptions(parsed) {
+  const verifyWorkflows = parseStringOrList(
+    parsed["referenced-verify-workflow"],
+    [],
+    "referenced-verify-workflow",
+  );
+  const triggerChecks = parseStringOrList(
+    parsed["verify-trigger-check-name"],
+    DEFAULT_VERIFY_TRIGGER_CHECK_NAMES,
+    "verify-trigger-check-name",
+  );
+  return {
+    referencedVerifyWorkflow: verifyWorkflows[0] ?? "",
+    referencedVerifyWorkflows: verifyWorkflows,
+    verifyTriggerCheckName: triggerChecks[0] ?? DEFAULT_PRIMARY_VERIFY_TRIGGER_CHECK,
+    verifyTriggerCheckNames: triggerChecks,
+  };
 }
 
 /**
