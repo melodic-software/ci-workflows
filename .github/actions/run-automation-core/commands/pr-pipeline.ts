@@ -24,6 +24,7 @@ import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface ReviewOnlyEntry {
   readonly repository: string;
+  readonly ecosystem?: string;
   readonly dependency: string;
 }
 
@@ -53,6 +54,7 @@ const TIER_SEVERITY: Readonly<Record<DependabotClassificationResult["tier"], num
 
 function readStandardsPolicy(
   payload: Record<string, unknown>,
+  ecosystem: string,
 ): StandardsDependabotPolicy | undefined {
   try {
     const repository = (payload.repository as string).toLowerCase();
@@ -64,7 +66,11 @@ function readStandardsPolicy(
       trustTiers?: Readonly<Record<string, PolicyTrustTier>>;
     };
     const reviewOnly = policy.autoMerge.reviewOnly
-      .filter((entry) => entry.repository.toLowerCase() === repository)
+      .filter(
+        (entry) =>
+          entry.repository.toLowerCase() === repository &&
+          (!ecosystem || !entry.ecosystem || entry.ecosystem === ecosystem),
+      )
       .map((entry) => entry.dependency.trim());
     return {
       reviewOnly,
@@ -163,7 +169,9 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const rawOverrides = asRecord(payload.overrides) ?? {};
-  const standardsPolicy = readStandardsPolicy(payload);
+  const prRec = asRecord(payload.pr) ?? {};
+  const ecosystem = extractDependabotEcosystem(prRec.headRef ?? payload.headRef ?? "");
+  const standardsPolicy = readStandardsPolicy(payload, ecosystem);
   const mergedPolicy: MergedDependabotPolicy = {
     autoTierEnabled:
       typeof rawOverrides.autoTierEnabled === "boolean"
@@ -180,7 +188,6 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
     ],
   };
 
-  const prRec = asRecord(payload.pr) ?? {};
   const classifyOpts: ClassifyUpdateOptions = {
     authorLogin: String(
       prRec.authorLogin ?? payload.authorLogin ?? payload.dependabotLogin ?? DEPENDABOT_USER_LOGIN,
@@ -191,7 +198,7 @@ function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResu
     changedPaths: resolveChangedPaths(payload),
     mergedPolicy,
     standardsPolicy,
-    ecosystem: extractDependabotEcosystem(prRec.headRef ?? payload.headRef ?? ""),
+    ecosystem,
   };
   const updates = readVerifiedCommitUpdates(payload, prRec.headSha);
   const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");
