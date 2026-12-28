@@ -5,6 +5,7 @@ const { DEPENDABOT_ID } = require("../../scripts/dependabot-policy/dependabot-po
 
 const REVIEW_WORKFLOW_FILE = "on-pull-request-review.yml";
 const DEPENDABOT_REVIEW_TITLE = "Dependabot review ";
+const PULL_REQUEST_REVIEW_TITLE = "PR review ";
 const MERGE_STRATEGIES = Object.freeze({
   MERGE_QUEUE: "merge-queue",
   DIRECT_SQUASH: "direct-squash",
@@ -32,6 +33,7 @@ module.exports = {
   CHECK_CONCLUSIONS,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
+  PULL_REQUEST_REVIEW_TITLE,
   GATE_REASONS,
   GATE_STATES,
   MERGE_OUTCOMES,

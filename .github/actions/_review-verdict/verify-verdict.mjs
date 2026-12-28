@@ -50,7 +50,7 @@ export {
 /** @import * as Verdict from "./types.ts" */
 /** @import { WorkflowRun, Job } from "../check-trusted-trigger/types.ts" */
 
-const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE } = gate;
+const { DEPENDABOT_ID, DEPENDABOT_REVIEW_TITLE, PULL_REQUEST_REVIEW_TITLE } = gate;
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 
 /** @type {Verdict.FlattenFieldPages} */
@@ -388,7 +388,7 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
       artifacts,
       prNumber,
       headSha,
-      provenance: byHand ? "workflow-dispatch" : "dependabot",
+      provenance: byHand ? "workflow-dispatch" : run.event,
     });
   }
   return verifyDispatchRunEvidence({
@@ -421,10 +421,10 @@ function tryWorkflowDispatchVerdict(params) {
       ),
       "workflow_runs",
     ).filter((run) => run.event === event);
-  const startedByDependabot = options.isDependabot
-    ? listRuns("workflow_run", "&actor=dependabot%5Bbot%5D")
-    : [];
-  const runs = [...listRuns("workflow_dispatch"), ...startedByDependabot]
+  const actor = options.isDependabot ? "&actor=dependabot%5Bbot%5D" : "";
+  const startedByChecks = options.passFileOnly ? listRuns("workflow_run", actor) : [];
+  const title = options.isDependabot ? DEPENDABOT_REVIEW_TITLE : PULL_REQUEST_REVIEW_TITLE;
+  const runs = [...listRuns("workflow_dispatch"), ...startedByChecks]
     .filter(
       (r) =>
         r.path === options.reviewWorkflow &&
@@ -434,7 +434,8 @@ function tryWorkflowDispatchVerdict(params) {
         isNewer(r) &&
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
-          ? r.actor?.id === DEPENDABOT_ID && r.display_title === DEPENDABOT_REVIEW_TITLE + headSha
+          ? r.display_title === title + headSha &&
+            (!options.isDependabot || r.actor?.id === DEPENDABOT_ID)
           : matchesVerifyWorkflow(r, options, matchesReferencedWorkflow)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
@@ -860,11 +861,9 @@ const markReadFailures = (gh) => ({
 });
 
 /**
- * Prove a passing review of this exact commit against the default branch from the review file
- * of the newest run that reviewed it, hand-started ones included. Return the reason when there is no proof, or an empty string. Comments and
- * check names do not count, and a change that no reviewer was shown in full is not proven. A failed
- * read throws. With `isDependabot`, a review that Dependabot's push started counts too, only passes
- * without a finding count, and such a change is accepted.
+ * Return why this commit has no proven review, or an empty string. The proof is the review file of
+ * the newest run that reviewed the commit against the default branch. A failed read throws. With
+ * `isDependabot`, only passes without a finding count.
  * @param {Verdict.Proof} params
  */
 export function proveReviewed({ gh, repository, pull, baseRef, trustedActorsFile, isDependabot }) {

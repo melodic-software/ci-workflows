@@ -51,6 +51,13 @@ const CANCELLED = reviewRun({ id: HELD_ID, conclusion: "cancelled" });
 const HELD = reviewRun({ id: HELD_ID, conclusion: "failure" });
 const GREEN_HOLD = reviewRun({ id: HELD_ID });
 
+const AFTER_CHECKS = reviewRun({
+  event: "workflow_run",
+  display_title: `PR review ${HEAD}`,
+  head_sha: OTHER,
+  head_branch: "main",
+});
+
 const stage = {
   verdict: "pass",
   provenance: "",
@@ -74,6 +81,7 @@ const reviewFile = (overrides) => ({
 
 function judge({
   runs = [PASSED, OWN],
+  startedByChecks = [],
   file = reviewFile(),
   hasFile = true,
   heldJob = "cancelled",
@@ -98,27 +106,41 @@ function judge({
     [`runs/${PASSED_ID}/artifacts`, [{ artifacts: hasFile ? [artifact] : [] }]],
     [`runs/${HELD_ID}/artifacts`, [{ artifacts: [] }]],
     ["/runs?event=workflow_dispatch&", [{ workflow_runs: [] }]],
+    ["/runs?event=workflow_run&", [{ workflow_runs: startedByChecks }]],
     [`/runs?head_sha=${HEAD}`, { workflow_runs: runs }],
   ];
+  const unexpected = [];
   const gh = {
     rest(endpoint) {
       if (failing && endpoint.includes(failing)) throw new Error("HTTP 502");
       const route = routes.find(([part]) => endpoint.includes(part));
-      assert.ok(route, `unexpected read of ${endpoint}`);
+      if (!route) unexpected.push(endpoint);
       return route[1];
     },
     fetchArtifactFile: () => JSON.stringify(file),
     sleep() {},
   };
-  return hasPassedReview({
+  const passed = hasPassedReview({
     env: { GITHUB_REPOSITORY: REPO, GITHUB_RUN_ID: String(OWN_ID), STANDARDS_DIR },
     pr: { ...PULL, base: { ...PULL.base, sha: baseSha } },
     gh,
   });
+  assert.deepEqual(unexpected, []);
+  return passed;
 }
 
 for (const [name, options, expected] of [
   ["the same commit passed against the same base commit", {}, true],
+  [
+    "it started after the checks of the same commit",
+    { runs: [OWN], startedByChecks: [AFTER_CHECKS] },
+    true,
+  ],
+  [
+    "it started after the checks of another commit",
+    { runs: [OWN], startedByChecks: [{ ...AFTER_CHECKS, display_title: `PR review ${OTHER}` }] },
+    false,
+  ],
   ["the base branch moved", { file: reviewFile({ base_sha: OTHER }) }, false],
   ["the review file has no base commit", { file: reviewFile({ base_sha: undefined }) }, false],
   [

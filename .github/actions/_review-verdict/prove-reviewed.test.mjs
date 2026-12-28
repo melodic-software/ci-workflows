@@ -165,7 +165,7 @@ function prove({
       [{ workflow_runs: ofEvent("workflow_dispatch") }],
     ],
     [
-      "/runs?event=workflow_run&actor=dependabot%5Bbot%5D&branch=main&",
+      `/runs?event=workflow_run${isDependabot ? "&actor=dependabot%5Bbot%5D" : ""}&branch=main&`,
       [{ workflow_runs: ofEvent("workflow_run") }],
     ],
     [`/runs?head_sha=${HEAD}`, { workflow_runs: ofPullRequest }],
@@ -751,6 +751,54 @@ for (const failing of ["/jobs", "/artifacts", "head_sha", "workflow_dispatch", "
   test(`a failed read of ${failing} is an error, not a missing review`, () => {
     const run = failing === "workflow_dispatch" ? handStarted() : reviewRun();
     assert.throws(() => prove({ failing, run }), /HTTP 502/u);
+  });
+}
+
+const startedByChecks = (overrides = {}) =>
+  startedByDependabot({
+    display_title: `PR review ${HEAD}`,
+    actor: BOT,
+    triggering_actor: BOT,
+    ...overrides,
+  });
+
+for (const [label, options, expected] of [
+  ["passed on the commit", {}, /^$/u],
+  ["ran again without a verdict", { again: { artifacts: [] } }, /^$/u],
+  [
+    "read another commit",
+    { run: startedByChecks({ display_title: `PR review ${OTHER}` }) },
+    /no passing trusted review run/u,
+  ],
+  [
+    "ran outside main",
+    { run: startedByChecks({ head_branch: "feat/x" }) },
+    /no passing trusted review run/u,
+  ],
+  [
+    "skipped the shared review workflow",
+    { run: startedByChecks({ referenced_workflows: [] }) },
+    /no passing trusted review run/u,
+  ],
+  [
+    "still runs",
+    { run: startedByChecks({ status: "in_progress", conclusion: null }) },
+    /workflow_run run .* did not succeed/u,
+  ],
+  [
+    "was not shown every file",
+    { file: reviewFile({ unseen_files: UNSEEN }) },
+    /no reviewer was shown all of/u,
+  ],
+  [
+    "failed when a person started it again",
+    { again: { run: { conclusion: "failure" } } },
+    /workflow_dispatch run .* did not succeed/u,
+  ],
+]) {
+  test(`a review that started after the checks and ${label} is ${expected.test("") ? "proof" : "no proof"}`, () => {
+    const { reason } = prove({ run: startedByChecks(), jobs: [passingJob(VERDICT)], ...options });
+    assert.match(reason, expected);
   });
 }
 
