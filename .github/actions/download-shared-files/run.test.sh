@@ -69,5 +69,16 @@ run fetch
 [[ $rc -eq 1 ]] || fail "a failed fetch: exit $rc"
 [[ $output == *'::error file=app/shared-files.json::'* ]] || fail "a failed fetch names no list: $output"
 
+new_repository
+add_list $'odd\n::error::forged' broken
+run fetch
+[[ $rc -eq 1 && $output == *'::error file=odd%0A%3A%3Aerror%3A%3Aforged/shared-files.json::'* ]] || fail "an odd folder name: exit $rc ($output)"
+[[ $output != *$'\n::error::forged'* ]] || fail 'a folder name became a workflow command'
+
+repository="$temporary_directory/no-repository"
+mkdir -- "$repository"
+run find
+[[ $rc -ne 0 && $output == *'git could not list the tracked files'* ]] || fail "outside a repository: exit $rc ($output)"
+
 ((failures == 0)) || exit 1
 echo 'download-shared-files: all tests passed'

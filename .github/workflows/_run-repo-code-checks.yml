@@ -146,7 +146,7 @@ jobs:
             uses: $/.github/actions/dotnet-format
       - name: Run static-analysis ratchets
         id: static_analysis
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.shared_files.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 10
         uses: $/.github/actions/check-static-analysis
