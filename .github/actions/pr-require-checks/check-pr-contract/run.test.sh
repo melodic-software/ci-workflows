@@ -58,11 +58,16 @@ assert_option "strips handled keys from contract-options-json" contract-options-
 out="$(run_resolve env)"
 assert_option "defaults allow-forks to false" allow-forks false
 assert_option "defaults enforce-hold-label to true" enforce-hold-label true
+assert_option "defaults on-unreadable to fail" on-unreadable fail
 assert_option "exempts the shared authors by default" exempt-authors "dependabot[bot],melodic-standards-sync[bot]"
 
 out="$(run_resolve env EXEMPT_AUTHORS=' custom[bot] , dependabot[bot],,custom[bot]' OPTIONS_JSON='{"enforce-hold-label":false}')"
 assert_option "adds an author once to the shared authors" exempt-authors "dependabot[bot],melodic-standards-sync[bot],custom[bot]"
 assert_option "options-json false turns the hold label off" enforce-hold-label false
+
+out="$(run_resolve env OPTIONS_JSON='{"on-unreadable":"warn"}')"
+assert_option "takes on-unreadable from options-json" on-unreadable warn
+assert_option "keeps on-unreadable out of the contract options" contract-options-json '{}'
 
 option_fix="Fix: correct that value in this step's inputs in the calling workflow. Not a fix: removing this check."
 assert_failure_text "rejects invalid allow-forks value" \
@@ -74,15 +79,18 @@ assert_failure_text "rejects invalid draft value" \
 assert_failure_text "rejects invalid enforce-hold-label value" \
   "::error::check-pr-contract: enforce-hold-label must be true or false, got 'invalid'. $option_fix" \
   run_resolve env ENFORCE_HOLD_LABEL=invalid
+assert_failure_text "rejects invalid on-unreadable value" \
+  "::error::check-pr-contract: on-unreadable must be fail or warn, got 'invalid'. $option_fix" \
+  run_resolve env OPTIONS_JSON='{"on-unreadable":"invalid"}'
 assert_failure_text "rejects unknown option key" \
-  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, issue-ref-pattern, rate-limit-wait-seconds. Not a fix: removing this check." \
+  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, issue-ref-pattern, rate-limit-wait-seconds, on-unreadable. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='{"bogus":true}'
 assert_failure_text "rejects options-json that is not an object" \
   "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: pass a JSON object in the calling workflow, such as {\"linkage-mode\":\"enforce\"}. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='[]'
 
 pull_request_url=https://github.com/melodic-software/example/pull/7
-hold_text="the hold label blocks the merge, or it could not be read; the errors above say which. Fix: where an error says that something could not be read, re-run this job, and report the error if it repeats. Where an error names a hold label, a person decides and removes it, unless the review workflow added it: that one goes once a newer commit passes review. Without that person's recorded decision, an agent leaves the label in place and reports that the pull request waits. Correct every other error above too. Not a fix: removing the label without that decision, or turning enforceHoldLabel off."
+hold_text="the hold label blocks the merge, or it could not be read; the errors above say which. Fix: where an error says that something could not be read, re-run this job, and report the error if it repeats. Where an error names a hold label, a person decides and removes it, unless the review workflow added it: its comment on the pull request says what releases that one. Without that person's recorded decision, an agent leaves the label in place and reports that the pull request waits. Correct every other error above too. Not a fix: removing the label without that decision, or turning enforceHoldLabel off."
 contract_text="the contract or the draft policy check failed. Fix: do what each error above says. Where an error names a setting, correct it in checks.prContract of automation.json on the base branch, or in this step's inputs. Not a fix: loosening a valid rule in either place."
 assert_failure_text "a held pull request waits for a person" \
   "::error::check-pr-contract: $pull_request_url: $hold_text" \
@@ -93,6 +101,25 @@ assert_failure_text "a held merge group waits for a person" \
 assert_failure_text "a contract failure without a hold points at each error" \
   "::error::check-pr-contract: $pull_request_url: $contract_text" \
   env CONTRACT_OUTCOME=failure HOLD_RESULT=pass PULL_REQUEST_URL="$pull_request_url" bash "$REPORT"
+
+second_look() {
+  env ON_UNREADABLE=warn CONTRACT_OUTCOME=failure HOLD_RESULT=fail DRAFT_OUTCOME=success PULL_REQUEST_URL="$pull_request_url" "$@" bash "$REPORT"
+}
+out="$(second_look CONTRACT_UNREADABLE=true)"
+[[ "$out" == "::warning::check-pr-contract: $pull_request_url: not checked again"* ]] || {
+  echo "FAIL: a repeated check that cannot read must warn, got: $out" >&2
+  exit 1
+}
+echo "PASS: a repeated check that cannot read warns and passes"
+assert_failure_text "a repeated check still fails on a hold that it read" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=
+assert_failure_text "a check fails by default when it cannot read" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=true ON_UNREADABLE=fail
+assert_failure_text "a repeated check still fails on the draft policy" \
+  "::error::check-pr-contract: $pull_request_url: $hold_text" \
+  second_look CONTRACT_UNREADABLE=true DRAFT_OUTCOME=failure
 
 report_after_contract() {
   local contract_out="$scratch/contract-out"
@@ -301,6 +328,7 @@ expected_defaults='draft=allow
 exempt-authors=dependabot[bot],melodic-standards-sync[bot]
 enforce-hold-label=true
 allow-forks=false
+on-unreadable=fail
 contract-options-json={}'
 assert_eq "a repository without prContract gets every shared default" "$expected_defaults" "$(grep -v '^api-calls ' <<<"$out")"
 
@@ -331,6 +359,12 @@ assert_failure_text "the removed prTemplatePath key says why it is gone" \
 assert_failure_text "an unreadable automation.json says to re-run first" \
   "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \
   run_remote_resolve server-error
+
+out="$(run_remote_resolve server-error env OPTIONS_JSON='{"on-unreadable":"warn"}')"
+assert_option "a repeated check that cannot read the settings says so" unreadable true
+assert_failure_text "a repeated check still rejects settings that it read" \
+  "::error::check-pr-contract: automation.json at melodic-software/example@main must be a valid JSON object. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  run_remote_resolve invalid-json env OPTIONS_JSON='{"on-unreadable":"warn"}'
 
 assert_failure_text "an invalid base-ref names the allowed form" \
   "::error::check-pr-contract: base-ref must be a branch name, got '../escape'. Fix: run this action on a pull_request or merge_group event, which supplies it. Not a fix: removing this check." \

@@ -10,6 +10,7 @@ import { readTrimmedString, writeTextFile } from "./payload.ts";
 import { readPartitionSummary } from "./pr-verdict-artifacts.ts";
 import {
   buildFindingLines,
+  buildHoldReleaseLines,
   buildPolicyReasonLines,
   buildUnseenFileLines,
   formatFindingLine,
@@ -165,9 +166,10 @@ function renderStickyCommentBody(options: {
     `risk=${ctx.riskTier}(${ctx.riskScore})`,
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
   ].join(" | ");
-  const detailLines = hasArtifactOutput
-    ? buildStickyDetailLines(reduced, ctx)
-    : buildDetailLines(reduced, ctx);
+  const detailLines = [
+    ...buildHoldReleaseLines(reduced, headSha),
+    ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
+  ];
   return renderPrVerdictComment({
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,

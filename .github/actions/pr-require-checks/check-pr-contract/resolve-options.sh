@@ -21,11 +21,21 @@ if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
   reject "this step's options-json must be a JSON object" 'pass a JSON object in the calling workflow, such as {"linkage-mode":"enforce"}'
 fi
 
-supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"]'
+supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","title-mode","types","require-scope","do-not-merge-label","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds","on-unreadable"]'
 unknown_keys="$(jq -r --argjson supported "$supported_options" 'keys - $supported | join(", ")' <<<"$options_json")"
 if [[ -n "$unknown_keys" ]]; then
   reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"
 fi
+
+option_fix="correct that value in this step's inputs in the calling workflow"
+on_unreadable="fail"
+read_json_option "$options_json" on-unreadable on_unreadable
+case "$on_unreadable" in
+  fail | warn) ;;
+  *)
+    reject "on-unreadable must be fail or warn, got '${on_unreadable}'" "$option_fix"
+    ;;
+esac
 
 validate_base_ref() {
   local raw="$1" branch segment
@@ -99,6 +109,9 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
       break
     elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
       continue
+    elif [[ "$on_unreadable" == warn ]]; then
+      printf '%s\n' on-unreadable=warn unreadable=true >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+      exit 0
     else
       reject "failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): ${GH_MESSAGE}" 're-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident'
     fi
@@ -154,7 +167,6 @@ exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exe
   | join(",")
 ')"
 
-option_fix="correct that value in this step's inputs in the calling workflow"
 case "$draft" in
   allow | refuse) ;;
   *)
@@ -176,12 +188,13 @@ case "$allow_forks" in
     ;;
 esac
 
-contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
+contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["on-unreadable"], .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
 
 {
   printf 'draft=%s\n' "$draft"
   printf 'exempt-authors=%s\n' "$exempt_authors"
   printf 'enforce-hold-label=%s\n' "$enforce_hold_label"
   printf 'allow-forks=%s\n' "$allow_forks"
+  printf 'on-unreadable=%s\n' "$on_unreadable"
   printf 'contract-options-json=%s\n' "$contract_options_json"
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"

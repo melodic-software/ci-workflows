@@ -6,6 +6,8 @@ shopt -s inherit_errexit
 # shellcheck source=contract-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/contract-test-helpers.sh"
 
+hold_fix="Fix: do what the review's comment on the pull request says; a person removes a label that a person added."
+
 label_pull() {
   set_pull 'feat: add check-contract' "$conforming_body" someone "$1"
 }
@@ -21,7 +23,7 @@ label_pull 'documentation,needs-human'
 run_case 1 ENFORCE_HOLD_LABEL=true
 expect_output 'hold=fail'
 expect_output 'do-not-merge=pass'
-expect_log "::error::check-contract: this PR carries the 'needs-human' hold label; a person removes it to release the hold."
+expect_log "::error::check-contract: this PR carries the 'needs-human' hold label. ${hold_fix}"
 
 echo 'case: enforce-hold-label passes a pull request without the hold label'
 label_pull 'documentation,needs-human-review'
@@ -76,11 +78,11 @@ echo 'case: a merge group fails when a pull request ahead in it carries the hold
 set_queue "1:4:" "2:5:needs-human" "3:${pr_number}:" "4:9:needs-human"
 run_queue_case 1 ENFORCE_HOLD_LABEL=true
 expect_output 'hold=fail'
-expect_log "::error::check-contract: queued pull request #5 carries the 'needs-human' hold label and is in this merge group; a person removes it to release the hold."
+expect_log "::error::check-contract: queued pull request #5 carries the 'needs-human' hold label and is in this merge group. ${hold_fix}"
 expect_no_log 'queued pull request #4 carries'
 expect_no_log 'queued pull request #9 carries'
 expect_log "queued pull request #${pr_number} fails the contract"
-expect_gh_call 'mergeQueue(branch: $branch)'
+expect_gh_call "mergeQueue(branch: \$branch)"
 expect_gh_call '-f branch=main'
 
 echo 'case: a merge group passes when only a pull request behind it carries the hold label'
