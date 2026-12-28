@@ -1,10 +1,13 @@
 name: Check Runner Roles
 description: >-
   Fail a workflow job that names a machine instead of a runner role, or that
-  uses a role its credentials, containers or time limit do not fit. In a
-  repository that is not public, also fail when a `RUNNER_ROLE_*` variable is
-  missing or a hosted role leaves GitHub. Offline and read-only over
-  `.github/workflows` under `root`.
+  uses a role its credentials, containers or time limit do not fit. `LIGHT`,
+  `BUILD` and `AGENT` may leave GitHub, so a job there holds no write permission
+  but `issues` and `pull-requests`, no stored secret (`AGENT`: model keys only)
+  and, except on `AGENT`, no deployment environment. In a repository that is not
+  public, also fail when a `RUNNER_ROLE_*` variable is missing or a hosted role
+  leaves GitHub; a repository variable overrides the organization's. Offline and
+  read-only over `.github/workflows` under `root`.
 
 inputs:
   root:

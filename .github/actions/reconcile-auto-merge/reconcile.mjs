@@ -1,8 +1,12 @@
+// @ts-check
 import fs from "node:fs";
 import process from "node:process";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import { maybePostStaleNeedsHumanDequeueDiagnostic } from "./stale-hold-diagnostic.mjs";
+
+/** @import { Core, Step, WithContext, Dequeue, PullState, StateResponse, MutationResponse, MutationVariables } from "./types.ts" */
+/** @typedef {NonNullable<PullState["reviewThreads"]>} Threads */
 
 const DEPENDABOT_ID = 49699333;
 
@@ -23,6 +27,7 @@ const RECONCILE_OPTION_SPECS = [
   { key: "standards-ref", envVar: "STANDARDS_REF", defaultValue: "main" },
 ];
 
+/** @param {string | undefined} mergeMode @param {PullState | null} pullRequest */
 export function resolveMergeRoute(mergeMode, pullRequest) {
   if (mergeMode === "dependabot") return "dependabot";
   if (mergeMode === "agent") return "agent";
@@ -112,12 +117,14 @@ const DISABLE_AUTO_MERGE_MUTATION = `
   }
 `;
 
+/** @param {unknown} value */
 export function clean(value) {
   return String(value ?? "")
     .replaceAll(/[\r\n|]+/gu, " ")
     .trim();
 }
 
+/** @param {Core} core @param {string} heading @param {unknown} message */
 async function writeFailureSummary(core, heading, message) {
   await core.summary
     .addHeading(heading, 4)
@@ -131,6 +138,7 @@ async function writeFailureSummary(core, heading, message) {
     .write();
 }
 
+/** @param {Core} core @param {string} heading @param {string[][]} rows */
 async function writeOutcomeSummary(core, heading, rows) {
   await core.summary
     .addHeading(heading, 4)
@@ -144,15 +152,26 @@ async function writeOutcomeSummary(core, heading, rows) {
     .write();
 }
 
+/** @param {NodeJS.ProcessEnv} env @returns {MutationVariables} */
+function mutationInput(env) {
+  return JSON.parse(String(env.MUTATION_INPUT));
+}
+
+/**
+ * @param {Step & { env: NodeJS.ProcessEnv, mutation: string, failure: string }} params
+ * @returns {Promise<MutationResponse>}
+ */
 async function mutateOrFail({ github, core, env, mutation, failure }) {
   try {
-    return await github.graphql(mutation, JSON.parse(env.MUTATION_INPUT));
-  } catch (error) {
+    return await github.graphql(mutation, mutationInput(env));
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
     await writeFailureSummary(core, `${failure}: PR #${env.PR_NUMBER}`, error.message);
     throw error;
   }
 }
 
+/** @param {WithContext & Omit<Step, "core"> & { core?: Core }} params */
 export async function fetchState({ github, context, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   const variables = {
@@ -160,13 +179,16 @@ export async function fetchState({ github, context, core, env: rawEnv = process.
     repo: context.repo.repo,
     number: Number(env.PR_NUMBER),
   };
+  /** @type {StateResponse} */
   const gql = await github.graphql(FETCH_STATE_QUERY, variables);
   const pullRequest = gql?.repository?.pullRequest || null;
   if (pullRequest?.reviewThreads) {
+    /** @type {Threads | undefined} */
     let conn = pullRequest.reviewThreads;
     const allNodes = [...(conn.nodes || [])];
     for (let page = 1; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
       if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+      /** @type {StateResponse} */
       const next = await github.graphql(FETCH_THREADS_PAGE_QUERY, {
         ...variables,
         cursor: conn.pageInfo.endCursor,
@@ -182,7 +204,7 @@ export async function fetchState({ github, context, core, env: rawEnv = process.
     };
   }
   fs.writeFileSync(
-    env.PAYLOAD_FILE,
+    /** @type {string} */ (env.PAYLOAD_FILE),
     JSON.stringify({
       mergeEnabled: env.MERGE_ENABLED === "true",
       pipelineOutcome:
@@ -198,14 +220,17 @@ export async function fetchState({ github, context, core, env: rawEnv = process.
   core?.setOutput("merge-route", resolveMergeRoute(env.MERGE_MODE, pullRequest));
 }
 
+/** @param {Step} params */
 export async function arm({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   let status = "armed";
   let detail = "";
   try {
-    const res = await github.graphql(ENABLE_AUTO_MERGE_MUTATION, JSON.parse(env.MUTATION_INPUT));
+    /** @type {MutationResponse} */
+    const res = await github.graphql(ENABLE_AUTO_MERGE_MUTATION, mutationInput(env));
     detail = res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || "pending";
-  } catch (error) {
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
     if (!/is in (clean|unstable) status/iu.test(error.message)) {
       await writeFailureSummary(core, `Auto-Merge Failed: PR #${env.PR_NUMBER}`, error.message);
       throw error;
@@ -223,6 +248,7 @@ export async function arm({ github, core, env: rawEnv = process.env }) {
   ]);
 }
 
+/** @param {Step} params */
 export async function enqueue({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   const res = await mutateOrFail({
@@ -241,6 +267,7 @@ export async function enqueue({ github, core, env: rawEnv = process.env }) {
   ]);
 }
 
+/** @param {Step} params */
 export async function merge({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   await mutateOrFail({
@@ -258,6 +285,7 @@ export async function merge({ github, core, env: rawEnv = process.env }) {
   ]);
 }
 
+/** @param {Dequeue} params */
 export async function dequeue({ github, context, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   await mutateOrFail({
@@ -281,13 +309,15 @@ export async function dequeue({ github, context, core, env: rawEnv = process.env
   ]);
 }
 
+/** @param {Step} params */
 export async function disarm({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   let status = "disarmed";
   let detail = clean(env.AUTO_MERGE_REASON);
   try {
-    await github.graphql(DISABLE_AUTO_MERGE_MUTATION, JSON.parse(env.MUTATION_INPUT));
-  } catch (error) {
+    await github.graphql(DISABLE_AUTO_MERGE_MUTATION, mutationInput(env));
+  } catch (cause) {
+    const error = /** @type {Error} */ (cause);
     if (!/Resource not accessible by integration/iu.test(error.message)) {
       await writeFailureSummary(
         core,

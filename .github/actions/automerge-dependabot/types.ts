@@ -1,3 +1,4 @@
+import type { User as Account, ReviewRun, Sleep } from "../check-trusted-trigger/types.ts";
 import type {
   CHECK_CONCLUSIONS,
   GATE_STATES,
@@ -5,15 +6,11 @@ import type {
   MERGE_STRATEGIES,
 } from "./constants.cjs";
 
+export type { ReviewRun, Sleep };
+
 export interface RepositoryRef {
   readonly owner: string;
   readonly repo: string;
-}
-
-interface Account {
-  readonly id?: number;
-  readonly login?: string;
-  readonly type?: string;
 }
 
 export interface PullRequest {
@@ -66,19 +63,6 @@ interface BranchRule {
   readonly parameters?: {
     readonly required_status_checks?: readonly { readonly context: string }[];
   };
-}
-
-export interface ReviewRun {
-  readonly id: number;
-  readonly run_attempt?: number;
-  readonly path: string;
-  readonly event: string;
-  readonly display_title: string;
-  readonly head_branch: string | null;
-  readonly head_repository: { readonly full_name: string } | null;
-  readonly actor: Account | null;
-  readonly conclusion: string | null;
-  readonly referenced_workflows?: readonly { readonly path: string }[] | null;
 }
 
 interface RunArtifact {
@@ -264,8 +248,6 @@ export interface AutomationSettings {
     readonly runChecks?: Readonly<Record<string, unknown>>;
   };
 }
-
-export type Sleep = (milliseconds: number) => Promise<unknown>;
 
 export type FleetEnvironment = {
   readonly APP_SLUG: string;

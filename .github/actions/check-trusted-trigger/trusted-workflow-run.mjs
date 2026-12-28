@@ -1,3 +1,4 @@
+// @ts-check
 import { nextLink } from "./github-client.mjs";
 import {
   HEAD_REF,
@@ -11,6 +12,9 @@ import {
   splitTokens,
   stopped,
 } from "./pull-checks.mjs";
+
+/** @import { ActorCheck, Trigger, ScheduleFilter, WorkflowFilter } from "./types.ts" */
+/** @import { Attempt, Conclusions, Job, ParseTokens, TriggerEvent, UpstreamJob } from "./types.ts" */
 
 const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
 export const MERGE_QUEUE_BOT_ID = 118344674; // magic-id: allow GitHub platform github-merge-queue[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
@@ -28,8 +32,10 @@ const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
 const EVENT_NAME_TOKEN = /^[a-z][a-z0-9_]{0,39}$/;
 const WORKFLOW_FILE_PATH = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
 
+/** @param {string} token */
 const isWorkflowPath = (token) => WORKFLOW_FILE_PATH.test(token) && !token.includes("..");
 
+/** @type {ParseTokens} */
 function parseTokens(raw, isValid, { allowEmpty = false } = {}) {
   const tokens = splitTokens(String(raw ?? ""));
   if ((tokens.length === 0 && !allowEmpty) || !tokens.every(isValid)) {
@@ -38,6 +44,7 @@ function parseTokens(raw, isValid, { allowEmpty = false } = {}) {
   return new Set(tokens);
 }
 
+/** @param {ActorCheck} params */
 async function verifyRunActor({
   github,
   repository,
@@ -62,8 +69,10 @@ async function verifyRunActor({
   }
 }
 
+/** @param {Attempt} params */
 async function listAttemptJobs({ github, repository, runId, attempt }) {
   const basePath = `/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`;
+  /** @type {Job[]} */
   const jobs = [];
   let apiPath = `${basePath}?per_page=100`;
   let totalCount = null;
@@ -87,6 +96,7 @@ async function listAttemptJobs({ github, repository, runId, attempt }) {
   throw new Stop("upstream-job-skipped");
 }
 
+/** @param {UpstreamJob} options */
 async function requireMatchingUpstreamJob({
   github,
   repository,
@@ -114,6 +124,7 @@ async function requireMatchingUpstreamJob({
   }
 }
 
+/** @param {Trigger & ActorCheck & WorkflowFilter} options */
 export async function checkTrustedWorkflowRun({
   github,
   repository,
@@ -130,6 +141,7 @@ export async function checkTrustedWorkflowRun({
   runAttempt,
 }) {
   const allowedPaths = parseTokens(trustedWorkflowRunPath, isWorkflowPath);
+  /** @type {Conclusions} */
   const allowedConclusions = parseTokens(trustedWorkflowRunConclusions ?? "success", (token) =>
     KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token),
   );
@@ -201,16 +213,18 @@ export async function checkTrustedWorkflowRun({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+/** @param {TriggerEvent} event @param {string} repository @param {string | undefined} ref */
 export function isDefaultBranchRef(event, repository, ref) {
   const defaultBranch = event.repository?.default_branch;
   return (
     typeof defaultBranch === "string" &&
     HEAD_REF.test(defaultBranch) &&
-    event.repository.full_name === repository &&
+    event.repository?.full_name === repository &&
     ref === `refs/heads/${defaultBranch}`
   );
 }
 
+/** @param {Trigger & ActorCheck & ScheduleFilter} options */
 export async function checkScheduleTrigger({
   github,
   repository,
@@ -227,7 +241,7 @@ export async function checkScheduleTrigger({
   if (!isDefaultBranchRef(event, repository, ref)) {
     throw new Stop("untrusted-actor");
   }
-  const defaultBranch = event.repository.default_branch;
+  const defaultBranch = event.repository?.default_branch;
   if (sha !== "") {
     if (!SHA.test(sha)) {
       throw new Stop("untrusted-actor");

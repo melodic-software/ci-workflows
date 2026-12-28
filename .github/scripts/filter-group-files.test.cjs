@@ -163,7 +163,7 @@ for (const gated of gatedSteps) {
 for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
   test(`a change to a file the ${group} steps do not use skips them`, () => {
     const gated = gatedSteps.find(({ groups }) => groups.includes(group));
-    for (const file of ["docs/automation-policy.md", ".github/actions/typos/run.sh"]) {
+    for (const file of ["README.md", ".github/actions/typos/run.sh"]) {
       assert.deepEqual(groupsSkippedBy(file, gated), [group], file);
     }
   });

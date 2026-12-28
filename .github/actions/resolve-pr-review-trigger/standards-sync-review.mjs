@@ -1,9 +1,14 @@
+// @ts-check
 import process from "node:process";
+
+/** @import { Reader, SyncRequest } from "./types.ts" */
+/** @import { ChangedFile } from "../automerge-dependabot/types.ts" */
 
 const EXEMPTIONS_PATH = ".github/standards-sync-review-exempt.json";
 const FILES_PER_PAGE = 100;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 
+/** @param {Reader & { baseSha: string }} params */
 async function readExemptions({ request, repository, baseSha }) {
   if (!SHA_RE.test(baseSha)) return null;
   try {
@@ -14,15 +19,18 @@ async function readExemptions({ request, repository, baseSha }) {
     return await response.text();
   } catch (error) {
     process.stdout.write(
-      `No review of this standards sync pull request: ${EXEMPTIONS_PATH} at ${baseSha} was not read (${error.message}).\n`,
+      `No review of this standards sync pull request: ${EXEMPTIONS_PATH} at ${baseSha} was not read (${typeof error === "object" && error !== null && "message" in error ? error.message : undefined}).\n`,
     );
     return null;
   }
 }
 
+/** @param {string} text */
 function parseExemptPaths(text) {
   try {
-    const pattern = JSON.parse(text)?.exemptPathsPattern;
+    /** @type {{ exemptPathsPattern?: unknown } | null} */
+    const doc = JSON.parse(text);
+    const pattern = doc?.exemptPathsPattern;
     if (typeof pattern !== "string" || pattern === "") return null;
     RegExp(pattern, "u");
     return new RegExp(`^(?:${pattern})$`, "u");
@@ -31,8 +39,11 @@ function parseExemptPaths(text) {
   }
 }
 
+/** @param {SyncRequest} params */
 async function listChangedPaths({ request, repository, pullRequest }) {
+  /** @type {ChangedFile[]} */
   const files = [];
+  /** @type {ChangedFile[]} */
   let page = [];
   do {
     const pageNumber = files.length / FILES_PER_PAGE + 1;
@@ -45,9 +56,14 @@ async function listChangedPaths({ request, repository, pullRequest }) {
   if (files.length < pullRequest.changed_files) {
     throw new Error(`GitHub listed ${files.length} of ${pullRequest.changed_files} files`);
   }
-  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+  return files.flatMap((file) =>
+    [file.filename, file.previous_filename].filter(
+      /** @returns {name is string} */ (name) => Boolean(name),
+    ),
+  );
 }
 
+/** @param {SyncRequest} params */
 export async function standardsSyncNeedsReview({ request, repository, pullRequest }) {
   const baseSha = String(pullRequest.base?.sha ?? "");
   const text = await readExemptions({ request, repository, baseSha });
@@ -65,7 +81,7 @@ export async function standardsSyncNeedsReview({ request, repository, pullReques
     return !paths.every((changedPath) => exemptPaths.test(changedPath));
   } catch (error) {
     process.stdout.write(
-      `The changed files of pull request #${pullRequest.number} could not all be listed (${error.message}), so it is reviewed.\n`,
+      `The changed files of pull request #${pullRequest.number} could not all be listed (${typeof error === "object" && error !== null && "message" in error ? error.message : undefined}), so it is reviewed.\n`,
     );
     return true;
   }

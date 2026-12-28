@@ -19,5 +19,5 @@ if [[ "${AUTOMATION_CONFIG_BROKER:-}" == failure ]]; then
 fi
 report "${DEPENDABOT_CONFIG:-}" .github/dependabot.yml "the vendor.dependabot schema of check-jsonschema"
 report "${WORKFLOWS:-}" .github/workflows "the vendor.github-workflows schema of check-jsonschema"
-report "${REVIEW_PROMPTS:-}" docs/review 'the format of review prompt overrides in docs/automation-policy.md of ci-workflows'
+report "${REVIEW_PROMPTS:-}" docs/review 'the review prompt section format (## focus, ## skip, ## blocking, or ## risk, ## architecture, ## decisions; <!-- mode: replace -->, <!-- mode: off -->, or first-line <!-- review-base: replace -->; at most 3072 bytes)'
 exit 1
