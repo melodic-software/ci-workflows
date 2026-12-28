@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ''
   options-json:
-    description: JSON object carrying resolved PR context and review stage outcomes.
+    description: JSON object carrying resolved PR context and review stage outcomes. Set `codex-advisory-disabled` to true to omit the optional Codex summary.
     required: false
     default: '{}'
 
@@ -137,6 +137,7 @@ runs:
         OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
         OTEL_DIR: ${{ runner.temp }}/otel-outputs
         COMMENTS_FILE: ${{ runner.temp }}/pr-issue-comments.json
+        CODEX_ADVISORY_DISABLED: ${{ steps.opts.outputs.codex-advisory-disabled }}
         CODE_DISABLED: ${{ steps.opts.outputs.code-claude-disabled }}
         SEC_DISABLED: ${{ steps.opts.outputs.sec-claude-disabled }}
         CODE_LEGS: ${{ steps.opts.outputs.code-legs }}

@@ -35,6 +35,7 @@ import {
   readStagedIncrementalPlan,
 } from "./pr-verdict-incremental.ts";
 import {
+  buildCodexAdvisoryInput,
   buildDegradationInput,
   normalizeCodexComments,
   normalizeLegOutcomes,
@@ -345,6 +346,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     codeVerdictsByPartition,
     securityVerdictsByPartition: artifacts.securityVerdictsByPartition,
     codexFallback: codexConfig(payload, artifacts),
+    ...buildCodexAdvisoryInput(payload, CODEX_BOT_USER_ID),
     isSameRepo: degradation?.isSameRepo,
     degradation,
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,

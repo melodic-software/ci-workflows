@@ -1,7 +1,13 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { findLatestTrustedStickyComment, listIssueComments } from "#automation-core/code-hosting";
+import { latestBaseChange } from "#actions/run-automation-core/commands/codex-base-change.ts";
+import { isTrustedCodexCommentAuthor } from "#automation-core/capabilities/pull-request-review";
+import {
+  CODEX_BOT_USER_ID,
+  findLatestTrustedStickyComment,
+  listIssueComments,
+} from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
 import { asksOwner } from "../actions/_review-verdict/pass-file.mjs";
@@ -121,9 +127,18 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
     findLatestNeedsHumanLabelTimestamp(rawEvents),
     hold?.iso,
   );
+  const codexComments = rawComments
+    .filter((comment) => isTrustedCodexCommentAuthor(comment?.user, CODEX_BOT_USER_ID))
+    .map(({ user, body, created_at, updated_at }) => ({ user, body, created_at, updated_at }));
   return {
     reviews,
     comments,
+    ...(codexComments.length > 0 && {
+      codexAdvisoryReceipt: {
+        comments: codexComments,
+        baseChangedAt: latestBaseChange(rawEvents.filter(Boolean)).at,
+      },
+    }),
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
     ...(hold?.review ? { held: hold } : {}),
   };

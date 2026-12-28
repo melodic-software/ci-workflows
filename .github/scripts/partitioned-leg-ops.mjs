@@ -3,8 +3,17 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { providerSupportsFallbackCredential } from "#automation-core/agent-execution";
+import { resolveWorkflowOptions } from "#actions/resolve-workflow-options/resolve.ts";
+import { resolvePartitionFallback } from "#actions/run-automation-core/commands/provider-fallback.ts";
 import { appendGithubOutputRaw, formatGithubOutputEntry } from "#automation-core/runtime";
+
+import {
+  buildPartitionPlan,
+  buildSelectPendingInput,
+  isPrimaryKeyMissing,
+  resolvePriorFallbackReason,
+  shouldFallbackSinglePartition,
+} from "./partitioned-leg-plan-helpers.mjs";
 
 export const HANDOFF_FAILURE_CLASSES = new Set([
   "rate-limit",
@@ -311,78 +320,51 @@ function collectPendingMultiPartitions({
   return { pending, fallbackReason };
 }
 
-function buildPartitionPlan(candidatePartitions, pending, reason = "") {
-  const run = pending.length > 0;
-  return {
-    run,
-    pending,
-    pendingMatrix: {
-      partition: run ? pending : candidatePartitions.slice(0, 1),
-    },
-    fallbackReason: run ? reason : "",
-  };
-}
-
-function resolvePriorFallbackReason(priorHandoffReason) {
-  const trimmed = String(priorHandoffReason || "").trim();
-  return VALID_FALLBACK_REASONS.has(trimmed) ? trimmed : "limit-stop";
-}
-
-function isPrimaryKeyMissing(hasPrimaryKey, flags) {
-  return String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
-}
-
-function shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass) {
-  return (
-    priorHandoff === "true" || (priorResult === "failure" && priorFailureClass !== "max-turns")
-  );
-}
-
-function hasFallbackCredentialSupport(effectiveProvider, flags) {
-  const resolvedProvider = String(effectiveProvider || flags.provider || "").trim();
-  return !resolvedProvider || providerSupportsFallbackCredential(resolvedProvider);
-}
-
-export function selectPendingPartitionsPlan({
-  stage,
-  stageFlags = "",
-  effectiveProvider = "",
-  priorLeg,
-  priorResult,
-  priorHandoff = "",
-  priorHandoffReason = "",
-  priorFailureClass = "",
-  hasPrimaryKey = "true",
-  partitionMatrixJson = '{"partition":[]}',
-  outputsDir = "",
-  otelDir = "",
-  runAttempt = "1",
-}) {
+export function selectPendingPartitionsPlan(input) {
+  const {
+    stage,
+    stageFlags = "",
+    effectiveProvider = "",
+    optionsJson = "",
+    env = {},
+    priorLeg,
+    priorResult,
+    priorHandoff = "",
+    priorHandoffReason = "",
+    priorFailureClass = "",
+    hasPrimaryKey = "true",
+    partitionMatrixJson = '{"partition":[]}',
+    outputsDir = "",
+    otelDir = "",
+    runAttempt = "1",
+  } = input;
   const parsed = JSON.parse(partitionMatrixJson || '{"partition":[]}');
   const candidatePartitions = Array.isArray(parsed.partition) ? parsed.partition : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
-  const priorReason = resolvePriorFallbackReason(priorHandoffReason);
+  const priorReason = resolvePriorFallbackReason(priorHandoffReason, VALID_FALLBACK_REASONS);
   const flags = parseStageFlags(stageFlags);
-
-  if (!hasFallbackCredentialSupport(effectiveProvider, flags)) {
-    return buildPartitionPlan(candidatePartitions, []);
-  }
-
+  const fallback = resolvePartitionFallback({
+    stage,
+    primary: effectiveProvider.trim() || flags.provider,
+    metered: flags.metered === "true",
+    options: resolveWorkflowOptions({ optionsJson }),
+    env,
+  });
+  const plan = (pending, reason) =>
+    buildPartitionPlan(candidatePartitions, pending, fallback, reason);
+  if (!fallback) return plan([]);
   if (priorResult === "skipped" && isPrimaryKeyMissing(hasPrimaryKey, flags)) {
-    return buildPartitionPlan(candidatePartitions, [...candidatePartitions], "no-key");
+    return plan([...candidatePartitions], "no-key");
   }
-
   if (flags.partitions === "1") {
-    const pending = shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass)
-      ? [...candidatePartitions]
-      : [];
-    return buildPartitionPlan(candidatePartitions, pending, priorReason);
+    return plan(
+      shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass)
+        ? [...candidatePartitions]
+        : [],
+      priorReason,
+    );
   }
-
-  if (priorResult !== "success" && priorResult !== "failure") {
-    return buildPartitionPlan(candidatePartitions, []);
-  }
-
+  if (priorResult !== "success" && priorResult !== "failure") return plan([]);
   const outputFiles = outputsDir && fs.existsSync(outputsDir) ? fs.readdirSync(outputsDir) : [];
   const telemetryByPartition = readPartitionTelemetryRecords({
     otelDir,
@@ -390,7 +372,6 @@ export function selectPendingPartitionsPlan({
     priorLeg,
     maxAttempt,
   });
-
   const { pending, fallbackReason } = collectPendingMultiPartitions({
     candidatePartitions,
     outputFiles,
@@ -401,29 +382,21 @@ export function selectPendingPartitionsPlan({
     priorHandoff,
     maxAttempt,
   });
-
-  return buildPartitionPlan(candidatePartitions, pending, fallbackReason || priorReason);
+  return plan(pending, fallbackReason || priorReason);
 }
 
 export function selectPendingPartitions({ core, env = process.env }) {
-  const plan = selectPendingPartitionsPlan({
-    stage: env.STAGE || env.LANE || "",
-    stageFlags: env.STAGE_FLAGS || "",
-    effectiveProvider: env.EFFECTIVE_PROVIDER || "",
-    priorLeg: env.PRIOR_LEG || "",
-    priorResult: env.PRIOR_RESULT || "",
-    priorHandoff: env.PRIOR_HANDOFF || "",
-    priorHandoffReason: env.PRIOR_HANDOFF_REASON || "",
-    priorFailureClass: env.PRIOR_FAILURE_CLASS || "",
-    hasPrimaryKey: env.HAS_PRIMARY_KEY ?? "true",
-    partitionMatrixJson: env.PARTITION_MATRIX || '{"partition":[]}',
-    outputsDir: env.OUT_DIR || "",
-    otelDir: env.OTEL_DIR || "",
-    runAttempt: env.RUN_ATTEMPT || "1",
-  });
-  core.setOutput("run", String(plan.run));
-  core.setOutput("pending-matrix", JSON.stringify(plan.pendingMatrix));
-  core.setOutput("fallback-reason", plan.fallbackReason);
+  const plan = selectPendingPartitionsPlan(buildSelectPendingInput(env));
+  const outputs = [
+    ["run", String(plan.run)],
+    ["pending-matrix", JSON.stringify(plan.pendingMatrix)],
+    ["fallback-reason", plan.fallbackReason],
+    ["fallback-provider", plan.fallback?.provider ?? ""],
+    ["fallback-credential-kind", plan.fallback?.credentialKind ?? ""],
+    ["fallback-model", plan.fallback?.model ?? ""],
+    ["fallback-tool-profile", plan.fallback?.toolProfile ?? ""],
+  ];
+  for (const [key, value] of outputs) core.setOutput(key, value);
   return plan;
 }
 

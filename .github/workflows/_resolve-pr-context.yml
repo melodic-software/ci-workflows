@@ -70,6 +70,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-has-primary-key }}
       code-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.code-claude-disabled }}
+      codex-advisory-disabled:
+        value: ${{ jobs.resolve-pr-context.outputs.codex-advisory-disabled }}
       sec-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.sec-claude-disabled }}
       spec-claude-disabled:
@@ -221,6 +223,7 @@ jobs:
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
       spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
+      codex-advisory-disabled: ${{ steps.opts.outputs.codex-advisory-disabled }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
       all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}

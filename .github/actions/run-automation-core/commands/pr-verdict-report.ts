@@ -124,6 +124,14 @@ export function reviewerBadge(provenance: string): string {
   return "";
 }
 
+export function codexAdvisorySummary(advisory: ReducedPipelineVerdicts["codexAdvisory"]): string[] {
+  if (!advisory) return [];
+  const lanes = Object.entries(advisory).map(
+    ([lane, status]) => `${lane} ${status === "unresolved" ? "has unresolved findings" : "clean"}`,
+  );
+  return [`Codex advisory (non-blocking) · ${lanes.join(", ")}`];
+}
+
 export function formatFindingLine(
   finding: ReducedPipelineVerdicts["findingsSummary"][number],
 ): string {
@@ -225,6 +233,9 @@ export function renderVerdictArtifact(params: {
     `| Partitions | \`${sanitizeInlineText(ctx.partitionCount)}\` (${sanitizeInlineText(ctx.coverageMode)}) |`,
   ];
 
+  lines.push(
+    ...codexAdvisorySummary(reduced.codexAdvisory).map((line) => `| Advisory | ${line} |`),
+  );
   if (judgeProvenance !== undefined) {
     appendArtifactSection(lines, "Judge Provenance", [
       `- Model: \`${sanitizeInlineText(judgeProvenance.resolvedModelId)}\``,

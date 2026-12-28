@@ -1,3 +1,4 @@
+import { activeBreaker, type EffectiveSwitches } from "#shared/configuration/index.ts";
 import {
   type AgentCredential,
   type AuthMode,
@@ -61,12 +62,16 @@ const PROVIDER_ALIASES: Readonly<Record<string, ProviderId>> = Object.freeze({
   gemini: "google",
 });
 
-export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
+function lookupProvider(providerOrHarness: string): ProviderMetadata | undefined {
   const normalized = providerOrHarness.trim().toLowerCase();
   const providerId = Object.hasOwn(PROVIDER_ALIASES, normalized)
     ? PROVIDER_ALIASES[normalized]
     : undefined;
-  const metadata = providerId === undefined ? undefined : PROVIDER_CATALOG[providerId];
+  return providerId === undefined ? undefined : PROVIDER_CATALOG[providerId];
+}
+
+export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
+  const metadata = lookupProvider(providerOrHarness);
   if (metadata === undefined) {
     throw new SecurityGuardError(
       "UNKNOWN_PROVIDER",
@@ -77,14 +82,40 @@ export function getProviderMetadata(providerOrHarness: string): ProviderMetadata
 }
 
 export function providerSupportsFallbackCredential(providerOrHarness: string): boolean {
-  try {
-    return getProviderMetadata(providerOrHarness).supportsFallbackCredential;
-  } catch (error) {
-    if (error instanceof SecurityGuardError && error.code === "UNKNOWN_PROVIDER") {
-      return false;
+  return lookupProvider(providerOrHarness)?.supportsFallbackCredential ?? false;
+}
+
+interface PartitionFallback {
+  readonly provider: ProviderId;
+  readonly credentialKind: "fallback" | "api-key";
+}
+
+export function selectPartitionFallback(params: {
+  readonly primary: string;
+  readonly allowedHarnesses: readonly HarnessId[];
+  readonly switches: EffectiveSwitches;
+  readonly meteredAvailability: Readonly<Partial<Record<ProviderId, boolean>>>;
+}): PartitionFallback | undefined {
+  const primary = lookupProvider(params.primary);
+  const { allowedHarnesses, switches } = params;
+  if (!primary || !allowedHarnesses.includes(primary.defaultHarness)) return undefined;
+
+  for (const harness of allowedHarnesses) {
+    const candidate = getProviderMetadata(harness);
+    if (activeBreaker(candidate.id, switches)) continue;
+    if (candidate.supportsFallbackCredential) {
+      return { provider: candidate.id, credentialKind: "fallback" };
     }
-    throw error;
+    if (
+      candidate.id !== primary.id &&
+      candidate.defaultAuthMode === "metered-api-key" &&
+      switches.meteredApiKeysEnabled &&
+      params.meteredAvailability[candidate.id]
+    ) {
+      return { provider: candidate.id, credentialKind: "api-key" };
+    }
   }
+  return undefined;
 }
 
 export interface ProviderCredentialBinding {

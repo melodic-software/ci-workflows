@@ -8,13 +8,14 @@ import {
 import {
   EFFORT_LEVELS,
   type HarnessId,
+  type ModelLevel,
   type ResolvedAutomationConfig,
   SecurityGuardError,
   type StageExecutionConfig,
 } from "#automation-core/types";
 
 import { nonBlankString } from "./payload.ts";
-import { type DEFAULT_STAGE_ROUTING, MODEL_BY_LEVEL } from "./shared.ts";
+import { type DEFAULT_STAGE_ROUTING, MODELS_BY_HARNESS } from "./shared.ts";
 import type { TrustedSetup } from "./trusted-setup.ts";
 
 const effortRank = (effort: string): number => (EFFORT_LEVELS as readonly string[]).indexOf(effort);
@@ -102,7 +103,7 @@ export function resolveStageModel(params: {
   readonly harness: HarnessId;
   readonly overridden: boolean;
   readonly stageExec: StageExecutionConfig | undefined;
-  readonly defaultLevel: keyof typeof MODEL_BY_LEVEL;
+  readonly defaultLevel: ModelLevel;
   readonly payload: Readonly<Record<string, unknown>>;
 }): string {
   const requestedLevel = params.stageExec?.profile?.capabilityTier ?? params.defaultLevel;
@@ -111,10 +112,7 @@ export function resolveStageModel(params: {
   const explicitModel =
     nonBlankString(params.payload.model)?.trim() ??
     (preserveStageModel ? params.stageExec?.model : undefined);
-  if (params.harness !== "claude-code") {
-    return explicitModel ?? "";
-  }
-  return explicitModel ?? MODEL_BY_LEVEL[effectiveLevel];
+  return explicitModel ?? MODELS_BY_HARNESS[params.harness]?.[effectiveLevel] ?? "";
 }
 
 export function isStageConfigured(

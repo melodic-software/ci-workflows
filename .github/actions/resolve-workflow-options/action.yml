@@ -99,6 +99,9 @@ outputs:
   code-stage-config:
     description: Resolved `code-stage-config` option.
     value: ${{ steps.resolve.outputs.code-stage-config }}
+  codex-advisory-disabled:
+    description: Omit the optional Codex summary alongside the primary PR review.
+    value: ${{ steps.resolve.outputs.codex-advisory-disabled }}
   command-label:
     description: Resolved `command-label` option.
     value: ${{ steps.resolve.outputs.command-label }}

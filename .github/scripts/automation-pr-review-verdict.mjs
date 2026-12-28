@@ -156,6 +156,7 @@ export async function publishVerdictComment({ target, context, env, reduced, ver
         specProvenance !== "" ||
         secSkipReason !== "" ||
         reduced.hasUnseenFileLines ||
+        reduced.codexAdvisory ||
         (Array.isArray(reduced.advisoryReasons) && reduced.advisoryReasons.length > 0)
       ) {
         const body = withReviewHoldRecord({
