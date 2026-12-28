@@ -8,7 +8,7 @@ const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { resolveMergeGroup } = require("./merge-group.cjs");
-const { httpError } = require("./retry-test-helpers.cjs");
+const { fixedNow, httpError, primaryRateLimit } = require("./retry-test-helpers.cjs");
 
 const QUEUE_REF = "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567";
 
@@ -117,6 +117,14 @@ test("pulls.get: one 503 then success passes after 2 calls and a 2 s wait", asyn
   assert.deepEqual(result.warnings, [
     "could not read pull request #7: HTTP 503 Service Unavailable; retry 1 of 2 in 2 s",
   ]);
+});
+
+test("pulls.get: a primary rate limit waits until reset using the merge group's clock", async () => {
+  const github = fakeGithub({ get: [primaryRateLimit(300), PR] });
+  const result = await run(github, ["a.txt"], { now: fixedNow });
+  assert.equal(result.mode, "hand-edit", result.errors);
+  assert.equal(github.calls.get, 2);
+  assert.deepEqual(result.sleeps, [300_000]);
 });
 
 test("pulls.get: three 503s fail closed and name the 3 attempts", async () => {

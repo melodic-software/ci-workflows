@@ -1,10 +1,10 @@
 "use strict";
 
-const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { NO_GIT_CONFIG, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const actionDirectory = path.join(__dirname, "..", "actions", "psscriptanalyzer");
@@ -30,24 +30,17 @@ const stubAnalyzer = `function Invoke-ScriptAnalyzer {
 `;
 
 function commitThenChange(repository, { rename, edit, links }) {
-  const git = (...args) =>
-    assert.equal(
-      spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
-        cwd: repository,
-      }).status,
-      0,
-    );
-  git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "base");
-  git("branch", "-M", "main");
-  git("checkout", "-q", "-b", "change");
-  if (rename.length > 0) git("mv", ...rename);
+  git(repository, "commit", "-q", "-m", "base");
+  git(repository, "branch", "-M", "main");
+  git(repository, "checkout", "-q", "-b", "change");
+  if (rename.length > 0) git(repository, "mv", ...rename);
   for (const [name, content] of Object.entries(edit)) {
     fs.writeFileSync(path.join(repository, name), content);
   }
   for (const [link, target] of Object.entries(links)) {
     fs.symlinkSync(target, path.join(repository, link));
   }
-  git("add", ".");
+  git(repository, "add", ".");
 }
 
 function runPssa({
@@ -75,18 +68,14 @@ function runPssa({
     fs.writeFileSync(file, content);
   }
   if (isRepository) {
-    for (const gitArgs of [
-      ["init", "-q"],
-      ["add", "."],
-    ]) {
-      assert.equal(spawnSync("git", gitArgs, { cwd: repository }).status, 0);
-    }
+    git(repository, "init", "-q");
+    git(repository, "add", ".");
   }
   if (change) commitThenChange(repository, change);
   const { status, stdout, stderr } = spawnSync("pwsh", ["-NoProfile", "-File", script, ...args], {
     cwd: repository,
     encoding: "utf8",
-    env: { ...process.env, PSModulePath: modules, NO_COLOR: "1" },
+    env: { ...process.env, ...NO_GIT_CONFIG, PSModulePath: modules, NO_COLOR: "1" },
   });
   return { status, lines: stdout.trim().split(/\r?\n/u), stderr };
 }

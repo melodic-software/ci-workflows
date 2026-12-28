@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -193,6 +194,39 @@ test("a changed override changes the policy digest", async () => {
   assert.notEqual(extended, base);
   assert.notEqual(await digestOf({ [FILE]: REPLACE }), extended);
   assert.notEqual(await digestOf({ "docs/review/security-review.md": EXTEND }), base);
+});
+
+test("review prompts receive each configured path and run only when AI review is enabled", () => {
+  const workflow = readYaml(".github/workflows/_resolve-pr-context.yml");
+  const partition = workflow.jobs["resolve-pr-context"].steps.find(
+    (step) => step.uses === "$/.github/actions/collect-pr-review-context",
+  );
+  const action = readYaml(".github/actions/collect-pr-review-context/action.yml");
+  const prompts = action.runs.steps.find(
+    (step) => step.with?.script === "stage-workflow-payload:review-prompts",
+  );
+  const steps = {
+    "stage-configs": {
+      outputs: {
+        "code-prompt": "code.md",
+        "sec-prompt": "security.md",
+        "classifier-stage-config": JSON.stringify({ prompt: "risk.md" }),
+      },
+    },
+  };
+  const inputs = { "prompt-files": evaluate(partition.with["prompt-files"], { steps }) };
+  assert.deepEqual(JSON.parse(evaluate(prompts.env.PROMPT_FILES, { inputs })), {
+    "code-review": "code.md",
+    "security-review": "security.md",
+    "merge-risk-classifier": "risk.md",
+  });
+  for (const disabled of [false, true]) {
+    const cred = { outputs: { "all-ai-disabled": String(disabled) } };
+    const stage = evaluate(partition.with["stage-owner-threat-model"], { steps: { cred } });
+    assert.equal(stage, !disabled);
+    const actionInputs = { "stage-owner-threat-model": String(stage) };
+    assert.equal(evaluate(prompts.if, { inputs: actionInputs }), !disabled);
+  }
 });
 
 async function promptFilesOfTheJobs() {

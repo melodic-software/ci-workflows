@@ -16,6 +16,14 @@ test("policy cascade defaults to enabled and fails closed on self-edits", () => 
   assert.equal(overridden?.failClosedOnSelfEdit, false);
 });
 
+test("an enabled merge-risk classifier defaults to advisory mode", () => {
+  const config = loadConfigStrict({
+    schemaVersion: 1,
+    stages: { "merge-risk": { semanticClassifier: { enabled: true } } },
+  });
+  assert.equal(resolveSemanticClassifierConfig(config)?.mode, "advisory");
+});
+
 test("resolveSemanticClassifierConfig resolves semanticClassifier consistently from stages or execution.stages", () => {
   const fromStagesOnly = loadConfigStrict({
     schemaVersion: 1,

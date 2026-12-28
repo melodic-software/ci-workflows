@@ -382,6 +382,8 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
   }
 });
 
+const STOP_PROVISIONING = 7;
+
 function provisionWith(
   tmp: string,
   npmScript: readonly string[],
@@ -397,7 +399,7 @@ function provisionWith(
   writeFileSync(resultFile, "");
   for (const [name, lines] of [
     ["sleep", ["exec /usr/bin/env PATH=/usr/bin:/bin sleep 0.05"]],
-    ["npm", [...npmScript, "exit 7"]],
+    ["npm", [...npmScript, `exit ${STOP_PROVISIONING}`]],
     ...Object.entries(extraBins),
   ] as const) {
     writeFileSync(
@@ -419,7 +421,7 @@ function provisionWith(
       },
     },
   );
-  assert.equal(run.status, 7, run.stderr);
+  assert.equal(run.status, STOP_PROVISIONING, run.stderr);
   const [lock] = readdirSync(depsCache).filter((f) => f.endsWith(".lock"));
   return {
     result: readFileSync(resultFile, "utf8"),
@@ -469,6 +471,21 @@ test("ensure-runtime-deps.sh waits again when its new lock is removed before it 
     });
     assert.equal(result, "lost\ninstalled\n");
     assert.equal(lockOwner, null);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("ensure-runtime-deps.sh keeps a live lock when find succeeds without listing it", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-fresh-"));
+  try {
+    const { result, lockOwner } = provisionWith(tmp, ['echo installed >>"$RESULT_FILE"'], {
+      chmod: ['mkdir "$lock" && echo live >"$lock/owner"'],
+      find: ['echo checked >"$RESULT_FILE"'],
+      sleep: [`[[ ! -s "$RESULT_FILE" ]] || exit ${STOP_PROVISIONING}`],
+    });
+    assert.equal(result, "checked\n");
+    assert.equal(lockOwner, "live\n");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

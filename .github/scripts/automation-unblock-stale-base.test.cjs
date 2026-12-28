@@ -6,7 +6,9 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
@@ -203,6 +205,42 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("finalize receives each resolution input even when stale-base sync fails", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
+  );
+  const finalize = jobs["resolve-unblock"].steps.find(({ id }) => id === "finalize");
+  const steps = {
+    gate: { outputs: { enabled: "true" } },
+    evaluate: {
+      outputs: {
+        "unblock-eligible": "eligible",
+        "unblock-status": "pending",
+        "unblock-should-escalate": "escalate",
+        "unblock-deterministic-only": "deterministic",
+      },
+    },
+    mint: { outputs: { "skip-status": "skip" } },
+    "stale-base-sync": { outcome: "failure", outputs: { "stale-base-verdict": "conflict" } },
+    "deterministic-fix": { outputs: { "deterministic-fix-verdict": "fixed" } },
+  };
+  assert.deepEqual(JSON.parse(evaluate(finalize.env.RESOLUTION_JSON, { steps })), {
+    unblockEligible: "eligible",
+    unblockStatus: "pending",
+    unblockShouldEscalate: "escalate",
+    unblockDeterministicOnly: "deterministic",
+    mintSkipStatus: "skip",
+    staleBaseOutcome: "failure",
+    staleBaseVerdict: "conflict",
+    deterministicFixVerdict: "fixed",
+  });
+
+  const afterFailure = finalize.if.replaceAll("success()", "false");
+  assert.equal(evaluate(afterFailure, { steps }), true);
+  steps["stale-base-sync"].outcome = "skipped";
+  assert.equal(evaluate(afterFailure, { steps }), false);
 });
 
 test("computeUnblockResolution and unblock:finalize-resolution resolve eligible, eval-status, and should-escalate across all outcomes", async () => {

@@ -18,6 +18,7 @@ const {
 } = require("./pr-automerge-dependabot-fixtures.cjs");
 const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const {
@@ -33,26 +34,13 @@ const {
 Object.assign(process.env, NO_GIT_CONFIG);
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const workflowPath = path.join(__dirname, "..", "workflows", "pr-automerge-dependabot.yml");
-const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
-const gateStepIndex = workflowLines.findIndex((line) =>
-  line.includes("- name: Gate and arm auto-merge"),
-);
-const actionLines = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8").split(/\r?\n/u);
-
-function keyValue(lines, name, missing) {
-  const line = lines.find((candidate) => candidate.trim().startsWith(`${name}:`));
-  assert.ok(line, missing);
-  return line
-    .trim()
-    .slice(name.length + 1)
-    .trim();
-}
-
-const stepInput = (name) =>
-  keyValue(workflowLines.slice(gateStepIndex), name, `${name} must be passed to the gate step`);
-
-const actionEnv = (name) =>
-  keyValue(actionLines, name, `${name} must be set on the composite's step`);
+const workflow = parseWorkflow(fs.readFileSync(workflowPath, "utf8"));
+const job = workflow.jobs["enable-auto-merge"];
+const gateStep = job.steps.find((step) => step.uses === "$/.github/actions/automerge-dependabot");
+const action = parseWorkflow(fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"));
+const scriptStep = action.runs.steps.find((step) => step.with?.script);
+const stepInput = (name) => gateStep.with[name];
+const actionEnv = (name) => scriptStep.env[name];
 
 const foreignHead = { ...dependabotCommit(), author: { id: 12345 } };
 const commitVerifiedAs = (verification) => ({ ...dependabotCommit(), commit: { verification } });
@@ -71,7 +59,7 @@ async function runGate({
   body = Array.isArray(updates) ? updatesBody(updates) : "",
   packageAutoMerge = "true",
   reviewOnly = "[]",
-  publisherAllowlist = defaultAllowlist(),
+  publisherAllowlist = workflow.on.workflow_call.inputs["publisher-allowlist"].default,
   policy = policyText(),
   standardsPolicy = { text: policy },
   baseSourceControl = NAMES_STANDARDS,
@@ -500,14 +488,12 @@ test("the standards policy's reviewOnly entries for this repository are never ar
 });
 
 test("the job runs only on pull_request events authored by Dependabot's account id", () => {
-  const job = workflowLines.indexOf("  enable-auto-merge:");
-  const ifLine = workflowLines.slice(job, job + 4).find((line) => line.trim().startsWith("if:"));
-  assert.match(ifLine, /github\.event_name == 'pull_request'/u);
-  assert.match(ifLine, /github\.event\.pull_request\.user\.id == 49699333/u);
+  assert.match(job.if, /github\.event_name == 'pull_request'/u);
+  assert.match(job.if, /github\.event\.pull_request\.user\.id == 49699333/u);
 });
 
 test("the sender and metadata outcome come from the event and the metadata step", () => {
-  assert.notEqual(gateStepIndex, -1, "gate step must exist");
+  assert.ok(gateStep, "gate step must exist");
   assert.equal(stepInput("sender-id"), `\${{ github.event.sender.id }}`);
   assert.equal(stepInput("metadata-outcome"), `\${{ steps.metadata.outcome }}`);
   assert.equal(
@@ -517,12 +503,20 @@ test("the sender and metadata outcome come from the event and the metadata step"
   assert.equal(actionEnv("SENDER_ID"), `\${{ inputs.sender-id }}`);
   assert.equal(actionEnv("METADATA_OUTCOME"), `\${{ inputs.metadata-outcome }}`);
   assert.equal(actionEnv("UPDATED_DEPENDENCIES_JSON"), `\${{ inputs.updated-dependencies-json }}`);
+  for (const [input, env] of [
+    ["publisher-allowlist", "PUBLISHER_ALLOWLIST"],
+    ["package-auto-merge", "PACKAGE_AUTO_MERGE"],
+    ["review-only-dependencies", "REVIEW_ONLY_DEPENDENCIES"],
+  ]) {
+    const source = `\${{ inputs.${input} }}`;
+    assert.equal(stepInput(input), source);
+    assert.equal(actionEnv(env), source);
+  }
 });
 
 test("PR-derived values reach the script through env, never an expression", () => {
-  const script = actionLines.findIndex((line) => /^ {8}script: \|$/u.test(line));
-  assert.notEqual(script, -1, "the composite's script block must exist");
-  assert.doesNotMatch(actionLines.slice(script).join("\n"), /\$\{\{/u);
+  assert.ok(scriptStep, "the composite's script block must exist");
+  assert.doesNotMatch(scriptStep.with.script, /\$\{\{/u);
 });
 
 test("a vendor patch is armed for squash at the verified head", async () => {
@@ -646,15 +640,10 @@ test("a failed metadata fetch on an armed PR is skipped and disarmed", async () 
 });
 
 test("the gate step runs after a failed metadata fetch", () => {
-  const metadata = workflowLines.findIndex((line) =>
-    line.includes("- name: Fetch Dependabot metadata"),
-  );
-  assert.ok(
-    workflowLines
-      .slice(metadata, gateStepIndex)
-      .some((line) => line.trim() === "continue-on-error: true"),
-  );
-  assert.equal(workflowLines[gateStepIndex + 1].trim(), `if: \${{ !cancelled() }}`);
+  const metadata = job.steps.find((step) => step.id === "metadata");
+  assert.equal(metadata["continue-on-error"], true);
+  assert.ok(job.steps.indexOf(metadata) < job.steps.indexOf(gateStep));
+  assert.equal(gateStep.if, `\${{ !cancelled() }}`);
 });
 
 test("a head that moved after the event is skipped", async () => {
@@ -663,17 +652,6 @@ test("a head that moved after the event is skipped", async () => {
     /the PR head moved after this event/u,
   );
 });
-
-const defaultAllowlist = () => inputDefault("publisher-allowlist").replace(/^(['"])(.*)\1$/u, "$2");
-
-function inputDefault(name) {
-  const input = workflowLines.indexOf(`      ${name}:`);
-  assert.notEqual(input, -1, `${name} input must exist`);
-  const line = workflowLines
-    .slice(input + 1)
-    .find((candidate) => candidate.trim().startsWith("default:"));
-  return line.trim().slice("default:".length).trim();
-}
 
 for (const [ecosystem, name, updateType] of [
   ["npm_and_yarn", "lefthook", "version-update:semver-minor"],
@@ -979,12 +957,13 @@ test("the standards read checks out the resolved commit and fails closed without
 
 test("an unreadable standards repository fails the event path closed, a synced copy at the base notwithstanding", async () => {
   const root = makeTemporaryDirectory("gate-unreadable-");
+  fs.writeFileSync(path.join(root, "sleep"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   for (const standardsRef of ["main", "bad..ref"]) {
     const result = await runGate({
       autoMerge: { enabled_by: {} },
       baseSyncedCopy: policyText(),
       standardsEnv: {
-        PATH: process.env.PATH,
+        PATH: `${root}${path.delimiter}${process.env.PATH}`,
         RUNNER_TEMP: root,
         STANDARDS_REF: standardsRef,
         STANDARDS_URL: `file://${path.join(root, "absent")}`,

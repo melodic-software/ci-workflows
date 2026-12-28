@@ -228,6 +228,10 @@ class SumsTest(unittest.TestCase):
             with self.subTest(name=name, algo=algo), self.assertRaises(bump.BumpError):
                 bump.lookup_sum(sums, name, algo)
 
+    def test_digest_case(self) -> None:
+        self.assertEqual(bump.apply_case("ab", "upper"), "AB")
+        self.assertEqual(bump.apply_case("AB", None), "ab")
+
 
 class DecodedTextTest(unittest.TestCase):
     def test_utf16_with_a_bom_and_utf8(self) -> None:

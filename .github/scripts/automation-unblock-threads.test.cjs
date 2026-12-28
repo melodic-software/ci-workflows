@@ -412,35 +412,61 @@ test("the job that runs the patched repository code before the push holds read a
   assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
 });
 
-test("only a verified patch reaches the queue guard and push, bound to its digest", () => {
+test("only verified patches reach push and thread resolution waits for any patch to land", () => {
   const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
   const digest = "verified-patch-digest";
-  const guarded = ["mint", "merge-queue-guard", "push"];
-  for (const [verified, threadOnly, queued, expected] of [
-    ["", false, false, []],
-    ["false", false, false, []],
-    ["false", true, false, ["mint"]],
-    ["true", false, true, ["mint", "merge-queue-guard"]],
-    ["true", false, false, guarded],
+  const pushedHead = "b".repeat(40);
+  const validated = JSON.stringify([{ id: "PRRT_1", reply: "Fixed" }]);
+  const pushSteps = ["mint", "merge-queue-guard", "push"];
+  const threadSteps = ["standards", "resolve-threads"];
+  const guarded = [...pushSteps, ...threadSteps];
+  for (const [scenario, expected, expectedHead] of [
+    [{ verified: "" }, []],
+    [{ verified: "false" }, []],
+    [{ patch: "" }, ["mint", ...threadSteps], HEAD],
+    [{ verified: "true", queued: true }, ["mint", "merge-queue-guard"]],
+    [{ verified: "true", pushed: "false" }, pushSteps],
+    [{ verified: "true", pushed: "true" }, guarded, pushedHead],
+    [{ verified: "true", pushed: "true", threads: "[]" }, pushSteps],
+    [{ verified: "true", pushed: "true", threads: "" }, pushSteps],
   ]) {
+    const {
+      verified = "false",
+      patch = "unblock.patch",
+      queued = false,
+      pushed = "",
+      threads = validated,
+    } = scenario;
     const context = {
       needs: {
-        "resolve-unblock": { outputs: { "has-broker": "true" } },
+        "resolve-unblock": { outputs: { "has-broker": "true", "head-sha": HEAD } },
+        "unblock-pr": { outputs: { "patch-artifact": patch } },
         "verify-unblock": { outputs: { verified, "patch-sha256": digest } },
       },
       steps: {
-        "validate-threads": { outputs: { "has-thread-only-work": String(threadOnly) } },
+        "validate-threads": {
+          outputs: {
+            "has-thread-only-work": String(!patch && threads === validated),
+            "validated-threads-json": threads,
+          },
+        },
         "merge-queue-guard": { outputs: { "in-merge-queue": String(queued) } },
+        push: { outputs: { pushed, "head-sha": pushed === "true" ? pushedHead : "" } },
       },
     };
     assert.deepEqual(
       guarded.filter((id) => evaluate(step(id).if, context)),
       expected,
-      JSON.stringify({ verified, threadOnly, queued }),
+      JSON.stringify(scenario),
     );
     if (expected.includes("push")) {
       const options = JSON.parse(evaluate(step("push").with["options-json"], context));
       assert.equal(options["expected-patch-sha256"], digest);
+    }
+    if (expected.includes("resolve-threads")) {
+      const { env } = step("resolve-threads");
+      assert.equal(evaluate(env.EXPECTED_HEAD_SHA, context), expectedHead);
+      assert.equal(evaluate(env.VALIDATED_THREADS_JSON, context), validated);
     }
   }
 });
