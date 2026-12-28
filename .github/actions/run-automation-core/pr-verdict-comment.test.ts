@@ -305,7 +305,7 @@ test("the verdict names each file that no reviewer was shown in full", () => {
     readFileSync(file, "utf8").match(
       /- Not shown to a reviewer in full: vendor\/lib\d+\.js \(generated and media files are left out\)/gu,
     )?.length ?? 0;
-  const render = (unseen_files: unknown, output: Readonly<Record<string, string>>): void =>
+  const render = (unseen_files: unknown, output: Readonly<Record<string, string>>) =>
     renderVerdictCommentIfRequested(
       { commentOutFile, ...output, partitionSummary: { unseen_files } },
       BASE_REDUCED,
