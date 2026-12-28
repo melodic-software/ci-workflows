@@ -9,7 +9,6 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
-  canReleaseEscalation,
   countLaneFindings,
   failedContextStageState,
   releasedStageState,
@@ -126,12 +125,7 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
-  const warningsOnly = verdict === "escalate" && !hasBlockingFinding(params.securityFindings);
-  if (warningsOnly && canReleaseEscalation(params)) {
-    params.holdReasons.push(
-      "The new security review escalated. The earlier release covered only the previous hold. Ask the owner to review any warnings and decide whether to release this hold.",
-    );
-  } else if (warningsOnly) {
+  if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
     params.advisoryReasons.push(
       `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
     );

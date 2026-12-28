@@ -94,7 +94,7 @@ function publish(overrides, security = escalation) {
     codeVerdictsByPartition: lane(state.code_review),
     securityVerdictsByPartition: lane(state.security_review),
   });
-  publishReviewState(payload, reduced, headSha, state);
+  publishReviewState(payload, reduced, state, undefined, payload.incrementalPlan);
   return {
     outcome: reduced.pipelineOutcome,
     body: readFileSync(commentOutFile, "utf8"),
@@ -109,17 +109,31 @@ test("a Dependabot policy hold offers release after both reviews pass", () => {
   assert.doesNotMatch(body, / review=/u);
 });
 
-test("the publisher directs Dependabot escalations to a push without offering replay", () => {
-  const { body, outcome, stored } = publish({ dependabotTier: "review" });
+test("only an explicitly releasable plan permits an escalation offer", () => {
+  for (const incrementalPlan of [undefined, {}, { releasable: false }, { releasable: "true" }]) {
+    const { body, outcome, stored } = publish({ incrementalPlan });
+    assert.equal(outcome, "hold");
+    assert.ok(!stored.held);
+    assert.doesNotMatch(body, / (?:released|review)=|release-hold|push/iu);
+    assert.match(body, /by hand.*new pull request.*new branch/iu);
+  }
+});
+
+test("a releasable plan cannot clear a Dependabot escalation", () => {
+  const { body, outcome, stored } = publish({
+    dependabotTier: "review",
+    incrementalPlan: { releasable: true },
+  });
   assert.equal(outcome, "hold");
   assert.ok(!stored.held);
   assert.doesNotMatch(body, / (?:released|review)=|release-hold/u);
-  assert.match(body, /push any needed changes/iu);
+  assert.match(body, /by hand/iu);
 });
 
 for (const verdict of ["hold", failure]) {
   test(`an advisory spec ${verdict} permits proof and replay only in advisory mode`, () => {
     const spec = {
+      incrementalPlan: { releasable: true },
       specEnabled: true,
       runSpecVerify: true,
       specResult: "success",

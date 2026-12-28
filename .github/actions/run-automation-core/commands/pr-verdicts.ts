@@ -366,7 +366,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     reduced,
     plan: incrementalPlan,
   });
-  publishReviewState(payload, reduced, headSha, state, heldReview);
+  publishReviewState(payload, reduced, state, heldReview, incrementalPlan);
   const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {

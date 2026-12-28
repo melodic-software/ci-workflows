@@ -35,38 +35,41 @@ const basePass = {
   specResult: "skipped",
 };
 
-test("a prior release never clears a fresh review, including another error in the same review", () => {
-  const ownerRelease = {
-    valid: true,
-    matchedSha: HEAD_SHA,
-    reason: "released by owner",
-  };
-  const review = (verdict: string, severity = "error") => ({
-    [partitionId]: {
-      data: {
-        ...passingReview[partitionId].data,
-        verdict,
-        findings: [{ severity, message: "Different finding in this review" }],
-      },
+const ownerRelease = { valid: true, matchedSha: HEAD_SHA, reason: "released by owner" };
+const review = (verdict: string, severity = "error") => ({
+  [partitionId]: {
+    data: {
+      ...passingReview[partitionId].data,
+      verdict,
+      findings: [{ severity, message: "Different finding in this review" }],
     },
-  });
-  const reduce = (code: string, security: string) =>
+  },
+});
+
+test("a prior release never clears a fresh blocking finding", () => {
+  const reduce = (code: string, security: string, severity = "error") =>
     reducePrPipelineVerdicts({
       ...basePass,
       ownerRelease,
       ...(code ? { codeVerdictsByPartition: review(code) } : {}),
-      ...(security ? { securityVerdictsByPartition: review(security) } : {}),
+      ...(security ? { securityVerdictsByPartition: review(security, severity) } : {}),
     }).pipelineOutcome;
   assert.equal(reduce("", "escalate"), "hold");
+  assert.equal(reduce("", "escalate", "critical"), "hold");
   assert.equal(reduce("escalate", ""), "hold");
   assert.equal(reduce("", "fail"), "fail");
   assert.equal(reduce("changes-requested", ""), "fail");
+});
+
+test("a warnings-only security escalation is advisory with or without an owner release", () => {
   const warned = {
     ...basePass,
-    ownerRelease,
     securityVerdictsByPartition: review("escalate", "warning"),
   };
-  assert.equal(reducePrPipelineVerdicts(warned).pipelineOutcome, "hold");
-  const dependabot = { ...warned, dependabotTier: "review" };
-  assert.equal(reducePrPipelineVerdicts(dependabot).pipelineOutcome, "pass");
+  for (const options of [{}, { ownerRelease }, { ownerRelease, dependabotTier: "review" }]) {
+    const result = reducePrPipelineVerdicts({ ...warned, ...options });
+    assert.equal(result.pipelineOutcome, "pass");
+    assert.equal(result.securityVerdict, "pass");
+    assert.match(result.advisoryReasons.join(), /security-review.*advisory/u);
+  }
 });

@@ -181,18 +181,15 @@ export function buildHoldReleaseLines(
 ): readonly string[] {
   const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
   if (pipelineOutcome !== "hold") return [];
+  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) {
+    return ["- Review this change by hand or open a new pull request from a new branch."];
+  }
   if (coverageBlocked) {
     return [
       "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
     ];
   }
-  if (
-    reduced.releaseBlocked ||
-    !mergeRiskHold ||
-    !headSha ||
-    securityVerdict === "hold" ||
-    (asksOwner(codeVerdict, securityVerdict) && !fullReview)
-  ) {
+  if (reduced.releaseBlocked || !mergeRiskHold || !headSha || securityVerdict === "hold") {
     return [HOLD_RELEASE_LINE];
   }
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;

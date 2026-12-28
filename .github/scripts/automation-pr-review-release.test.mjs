@@ -72,14 +72,14 @@ const json = (file) => JSON.parse(read(file));
 const save = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
 const data = (result) => async () => ({ data: result });
 
-function githubFor(comments, state) {
+function githubFor(comments, state, options) {
   const source = { full_name: repository };
   const run = {
     id: runId,
     run_attempt: attempt,
     status: "completed",
-    conclusion: success,
-    event: "workflow_run",
+    conclusion: options.conclusion ?? success,
+    event: options.event ?? "workflow_run",
     display_title: headSha,
     head_branch: baseRef,
     head_sha: holdTip,
@@ -99,7 +99,7 @@ function githubFor(comments, state) {
     headRefName: headRef,
     baseRef: { target: { oid: holdTip } },
     baseRefName: baseRef,
-    baseChanges: { nodes: [] },
+    baseChanges: { nodes: options.baseChanges ?? [] },
   };
   const name = buildReviewNonPassStateArtifactName(prNumber, runId, attempt);
   return {
@@ -118,18 +118,21 @@ function githubFor(comments, state) {
   };
 }
 
-function fixture(t) {
-  mockReviewGit(t, { headSha, baseSha, holdTip, workflow: SHARED_REVIEW });
+function fixture(t, options = {}) {
+  if (!options.unreadableCriteria)
+    mockReviewGit(t, { headSha, baseSha, holdTip, workflow: SHARED_REVIEW });
   const tmp = makeTemporaryDirectory("held-review-");
   const ctx = path.join(tmp, "pr-context");
   fs.mkdirSync(ctx);
-  stageReviewContext(ctx);
+  stageReviewContext(ctx, options);
   const policyInputFile = path.join(ctx, "policy-input.json");
   save(policyInputFile, {
     ...json(policyInputFile),
     files: files.map((filename) => ({ filename })),
   });
   const env = {
+    EVENT_NAME: options.event,
+    GITHUB_WORKSPACE: tmp,
     RUNNER_TEMP: tmp,
     CONTEXT_DIR: ctx,
     STANDARDS_DIR,
@@ -187,6 +190,7 @@ function fixture(t) {
         runSecurityReview: true,
         specSkip: true,
         structuredOutputsDir: tmp,
+        incrementalPlan: { releasable: true },
         incrementalPlanFile,
         reviewStateOutFile,
         commentOutFile,
@@ -201,7 +205,7 @@ function fixture(t) {
   const resolve = async (body, state, currentSummary = summary) => {
     save(summaryFile, currentSummary);
     const sticky = { user: bot, body, updated_at: heldAt };
-    const github = githubFor([sticky, receipt], state);
+    const github = githubFor([sticky, receipt], state, options);
     await collectOwnerReleaseEvidence({ github, context, env });
     const logged = [];
     const core = { setOutput() {}, info: (line) => logged.push(line) };
@@ -234,6 +238,51 @@ function fixture(t) {
   return { tmp, env, reduce, write, resolve, reviewStateOutFile };
 }
 
+const dispatch = "workflow_dispatch";
+const baseChanges = [{ __typename: "BaseRefChangedEvent" }];
+for (const [reason, options] of [
+  ["truncated files", { filesTruncated: true }],
+  ["truncated commits", { commitsTruncated: true }],
+  ["unreadable head criteria", { unreadableCriteria: true }],
+  ["a changed base", { baseChanges }],
+  ["a changed base on dispatch", { baseChanges, event: dispatch }],
+]) {
+  test(`no escalation release for ${reason}`, async (t) => {
+    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, options);
+    const { plan } = await resolve();
+    write("code", pass);
+    write("security", escalate);
+    const held = await reduce();
+    assert.equal(held.pipelineOutcome, hold);
+    assert.doesNotMatch(held.body, /release-hold|push/iu);
+    assert.match(held.body, /by hand.*new pull request.*new branch/iu);
+    assert.ok(!json(reviewStateOutFile).held);
+    assert.equal(plan.releasable, false);
+  });
+}
+
+test("a label run releases a complete dispatched review that ended in failure", async (t) => {
+  const { env, resolve, write, reduce, reviewStateOutFile } = fixture(t, {
+    event: dispatch,
+    conclusion: "failure",
+  });
+  env.BASE_SHA = holdTip;
+  const { plan } = await resolve();
+  assert.equal(plan.releasable, true);
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  assert.ok(held.body.includes(command));
+  const state = json(reviewStateOutFile);
+  const fresh = await resolve(held.body, state);
+  assert.ok(!fresh.plan.heldReview);
+  delete env.EVENT_NAME;
+  const { replay } = await resolve(held.body, state);
+  const released = await reduce(replay);
+  assert.equal(released.pipelineOutcome, pass);
+  assert.equal(released.securityVerdict, escalate);
+});
+
 test("old, missing and mismatched proof start a normal review that can clear a rule hold", async (t) => {
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
   write("code", pass);
@@ -259,10 +308,14 @@ test("old, missing and mismatched proof start a normal review that can clear a r
   for (const severity of ["error", "warning"]) {
     write("security", escalate, { severity, text: "A new finding" });
     const fresh = await reduce({ ownerRelease: (await resolve(held.body)).replay.ownerRelease });
-    assert.equal(fresh.pipelineOutcome, hold);
     assert.match(fresh.body, /A new finding/u);
-    if (severity === "warning")
-      assert.match(fresh.body, /Hold: .*security review.*earlier release.*review.*warning/iu);
+    if (severity === "warning") {
+      assert.equal(fresh.pipelineOutcome, pass);
+      assert.match(fresh.body, /advisory pass/iu);
+      assert.ok(!fresh.body.includes(command));
+      continue;
+    }
+    assert.equal(fresh.pipelineOutcome, hold);
     assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
     const renewed = await resolve(fresh.body, json(reviewStateOutFile));
     assert.equal(renewed.plan.heldReview.security_review.verdict, escalate);
@@ -279,7 +332,7 @@ test("a rule hold with no escalation offers release without replay", async (t) =
   for (const lane of ["code", "security"]) write(lane, pass);
   assert.ok(!partial.body.includes(command));
   assert.match(partial.body, /push|split/iu);
-  const held = await reduce();
+  const held = await reduce({ incrementalPlan: { releasable: false } });
   assert.equal(held.pipelineOutcome, hold);
   assert.ok(held.body.includes(command));
   assert.doesNotMatch(held.body, / review=|fix the reported issue/iu);
@@ -333,8 +386,11 @@ for (const [code, security, skipped = false] of [
       runCodeReview: code !== cached,
       runSecurityReview: security !== skip,
       securitySkipReason: security === skip ? DOCS_ONLY_LOW_RISK_REASON : "",
-      incrementalPlan:
-        code === cached ? { codeCarriedForward: { originSha: baseSha, provenance: cached } } : {},
+      incrementalPlan: {
+        releasable: true,
+        codeCarriedForward:
+          code === cached ? { originSha: baseSha, provenance: cached } : undefined,
+      },
     });
     assert.equal(held.pipelineOutcome, hold);
     const state = json(reviewStateOutFile);

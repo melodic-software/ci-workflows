@@ -10,7 +10,6 @@ import path from "node:path";
 import process from "node:process";
 
 import {
-  BASE_BRANCH_REVIEW_EVENTS,
   evaluateSecurityCarryForward,
   isDependabotCarryForwardDisallowed,
   isReviewCoverageComplete,
@@ -120,6 +119,7 @@ function writeStagedIncrementalPlan(params) {
   if (!params.contextDir || !fs.existsSync(params.contextDir)) return;
   const { codePlan, secDecision, priorState } = params;
   const stagedPlan = {
+    releasable: params.releasable,
     round: codePlan.round,
     policyDigest: params.policyDigest,
     baseSha: params.baseSha,
@@ -221,6 +221,7 @@ function readIncrementalInputs({ env, context, cwd, gitEnv }) {
   );
   return {
     repository: `${context.repo.owner}/${context.repo.repo}`,
+    eventName: String(env.EVENT_NAME || context.eventName || ""),
     prNumber: Number(env.PR_NUMBER || "0"),
     headSha,
     headCriteriaRead: headCriteria !== null,
@@ -266,13 +267,12 @@ function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) 
   );
 }
 
-function mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core, env }) {
+function mayBuildOnPriorReview({ inputs, dependabotTier, core, env }) {
   if (inputs.truncation.filesTruncated || inputs.truncation.commitsTruncated) {
     core.info?.("The staged file or commit list is truncated or unreadable; running a full review");
     return false;
   }
   return (
-    eventName !== BASE_BRANCH_REVIEW_EVENTS.DISPATCH &&
     inputs.headCriteriaRead &&
     !isDependabotCarryForwardDisallowed(dependabotTier) &&
     (stageSelected(env) || inputs.codeIncremental.enabled || inputs.secIncremental.enabled)
@@ -315,12 +315,12 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
   const gitEnv = buildGitEnv(env);
   const inputs = readIncrementalInputs({ env, context, cwd, gitEnv });
-  const eventName = String(env.EVENT_NAME || context.eventName || "");
   const dependabotTier = String(env.DEPENDABOT_TIER || "not-dependabot");
   const { filesTruncated, commitsTruncated } = inputs.truncation;
-  let priorState = mayBuildOnPriorReview({ inputs, eventName, dependabotTier, core, env })
+  const { state, releasable } = mayBuildOnPriorReview({ inputs, dependabotTier, core, env })
     ? await loadStateOfAncestorReview({ github, context, core, env, inputs, cwd, gitEnv })
-    : null;
+    : { state: null, releasable: false };
+  let priorState = state;
 
   if (priorState?.held && !priorState.released && priorState.head_sha === inputs.headSha) {
     if (await stageReleasedReview({ github, context, core, env, inputs, priorState })) return;
@@ -335,7 +335,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
   );
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
-    eventName,
+    eventName: inputs.eventName,
     dependabotTier,
     priorState,
     originIsAncestor,
@@ -370,6 +370,6 @@ export async function resolveIncrementalReviewState({ github, context, core, env
     core,
   });
 
-  writeStagedIncrementalPlan({ ...inputs, codePlan, secDecision, priorState });
+  writeStagedIncrementalPlan({ ...inputs, codePlan, secDecision, priorState, releasable });
   emitIncrementalOutputs(core, env, inputs.policyDigest, codePlan, secDecision);
 }
