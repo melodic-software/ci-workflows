@@ -353,6 +353,44 @@ test("reconcileDependabot enqueues clean auto-tier Dependabot PR when merge queu
   assert.match(github.graphqlCalls[0].query, /enqueuePullRequest/u);
 });
 
+test("reconcileDependabot succeeds when the pull request was queued in the meantime", async () => {
+  const pr = makePr({ dep: "eslint", from: "9.1.0", to: "9.2.0" });
+  const commits = [makeDependabotCommit({ dep: "eslint", from: "9.1.0", to: "9.2.0" })];
+  const github = makeGithub({
+    pr,
+    commits,
+    onGraphql() {
+      throw new Error("Pull request is already in the queue");
+    },
+  });
+  const { core, outputs } = createFakeCore();
+  const payloadFile = writePayload({
+    id: pr.node_id,
+    isInMergeQueue: false,
+    mergeQueue: { id: "MQ_1" },
+    mergeStateStatus: "CLEAN",
+    labels: { nodes: [] },
+  });
+
+  await dependabot.reconcileDependabot({
+    github,
+    context: CONTEXT,
+    core,
+    readStandards: () => ({ text: V3_POLICY }),
+    env: {
+      PR_NUMBER: "101",
+      HEAD_SHA,
+      BASE_REF: "main",
+      PIPELINE_OUTCOME: "dependabot",
+      MERGE_ENABLED: "true",
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+
+  assert.equal(outputs["auto-merge-status"], "enqueued");
+  assert.match(github.graphqlCalls[0].query, /enqueuePullRequest/u);
+});
+
 test("reconcileDependabot blocks major update when DEPENDABOT_REVIEW_ENABLED is off and disarms stale auto-merge", async () => {
   const pr = makePr({
     dep: "eslint",

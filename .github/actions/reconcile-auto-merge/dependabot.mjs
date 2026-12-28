@@ -5,7 +5,7 @@ import process from "node:process";
 
 import { MERGE_HOLD_LABELS } from "#automation-core/work-tracking";
 
-import { clean, resolveReconcileEnv } from "./reconcile.mjs";
+import { clean, enqueuePullRequest, resolveReconcileEnv } from "./reconcile.mjs";
 
 /** @import { Core, MutationResponse, MutationVariables, Payload, PullState, Step } from "./types.ts" */
 /** @import { PullReader, PullRequest } from "../automerge-dependabot/types.ts" */
@@ -25,14 +25,6 @@ const ENABLE_AUTO_MERGE_MUTATION = `
   mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
     enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
       pullRequest { id autoMergeRequest { enabledAt } }
-    }
-  }
-`;
-
-const ENQUEUE_MUTATION = `
-  mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
-    enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) {
-      mergeQueueEntry { id }
     }
   }
 `;
@@ -206,13 +198,7 @@ async function applyBlockedOutcome({ github, core, pr, gqlPr, reason }) {
 
 /** @param {Step["github"]} github @param {MutationVariables} vars */
 async function enqueuePr(github, vars) {
-  /** @type {MutationResponse} */
-  const res = await github.graphql(ENQUEUE_MUTATION, vars);
-  return {
-    status: "enqueued",
-    reason: "",
-    detail: res?.enqueuePullRequest?.mergeQueueEntry?.id || "enqueued",
-  };
+  return { status: "enqueued", reason: "", detail: await enqueuePullRequest(github, vars) };
 }
 
 /** @param {Omit<OutcomeInput, "gqlPr"> & { hasMergeQueue: boolean }} params */
