@@ -7,6 +7,14 @@ import { resolveWorkflowOptions } from "#actions/resolve-workflow-options/resolv
 import { resolvePartitionFallback } from "#actions/run-automation-core/commands/provider-fallback.ts";
 import { appendGithubOutputRaw, formatGithubOutputEntry } from "#automation-core/runtime";
 
+import {
+  buildPartitionPlan,
+  buildSelectPendingInput,
+  isPrimaryKeyMissing,
+  resolvePriorFallbackReason,
+  shouldFallbackSinglePartition,
+} from "./partitioned-leg-plan-helpers.mjs";
+
 export const HANDOFF_FAILURE_CLASSES = new Set([
   "rate-limit",
   "limit-stop",
@@ -312,57 +320,29 @@ function collectPendingMultiPartitions({
   return { pending, fallbackReason };
 }
 
-function buildPartitionPlan(candidatePartitions, pending, fallback, reason = "") {
-  const run = pending.length > 0;
-  return {
-    run,
-    pending,
-    pendingMatrix: {
-      partition: run ? pending : candidatePartitions.slice(0, 1),
-    },
-    fallbackReason: run ? reason : "",
-    fallback: run ? fallback : undefined,
-  };
-}
-
-function resolvePriorFallbackReason(priorHandoffReason) {
-  const trimmed = String(priorHandoffReason || "").trim();
-  return VALID_FALLBACK_REASONS.has(trimmed) ? trimmed : "limit-stop";
-}
-
-function isPrimaryKeyMissing(hasPrimaryKey, flags) {
-  return String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
-}
-
-function shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass) {
-  return (
-    priorHandoff === "true" || (priorResult === "failure" && priorFailureClass !== "max-turns")
-  );
-}
-
-export function selectPendingPartitionsPlan({
-  stage,
-  stageFlags = "",
-  effectiveProvider = "",
-  optionsJson = "",
-  env = {},
-  priorLeg,
-  priorResult,
-  priorHandoff = "",
-  priorHandoffReason = "",
-  priorFailureClass = "",
-  hasPrimaryKey = "true",
-  partitionMatrixJson = '{"partition":[]}',
-  outputsDir = "",
-  otelDir = "",
-  runAttempt = "1",
-}) {
+export function selectPendingPartitionsPlan(input) {
+  const {
+    stage,
+    stageFlags = "",
+    effectiveProvider = "",
+    optionsJson = "",
+    env = {},
+    priorLeg,
+    priorResult,
+    priorHandoff = "",
+    priorHandoffReason = "",
+    priorFailureClass = "",
+    hasPrimaryKey = "true",
+    partitionMatrixJson = '{"partition":[]}',
+    outputsDir = "",
+    otelDir = "",
+    runAttempt = "1",
+  } = input;
   const parsed = JSON.parse(partitionMatrixJson || '{"partition":[]}');
   const candidatePartitions = Array.isArray(parsed.partition) ? parsed.partition : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
-  const priorReason = resolvePriorFallbackReason(priorHandoffReason);
+  const priorReason = resolvePriorFallbackReason(priorHandoffReason, VALID_FALLBACK_REASONS);
   const flags = parseStageFlags(stageFlags);
-
   const fallback = resolvePartitionFallback({
     stage,
     primary: effectiveProvider.trim() || flags.provider,
@@ -373,22 +353,18 @@ export function selectPendingPartitionsPlan({
   const plan = (pending, reason) =>
     buildPartitionPlan(candidatePartitions, pending, fallback, reason);
   if (!fallback) return plan([]);
-
   if (priorResult === "skipped" && isPrimaryKeyMissing(hasPrimaryKey, flags)) {
     return plan([...candidatePartitions], "no-key");
   }
-
   if (flags.partitions === "1") {
-    const pending = shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass)
-      ? [...candidatePartitions]
-      : [];
-    return plan(pending, priorReason);
+    return plan(
+      shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass)
+        ? [...candidatePartitions]
+        : [],
+      priorReason,
+    );
   }
-
-  if (priorResult !== "success" && priorResult !== "failure") {
-    return plan([]);
-  }
-
+  if (priorResult !== "success" && priorResult !== "failure") return plan([]);
   const outputFiles = outputsDir && fs.existsSync(outputsDir) ? fs.readdirSync(outputsDir) : [];
   const telemetryByPartition = readPartitionTelemetryRecords({
     otelDir,
@@ -396,7 +372,6 @@ export function selectPendingPartitionsPlan({
     priorLeg,
     maxAttempt,
   });
-
   const { pending, fallbackReason } = collectPendingMultiPartitions({
     candidatePartitions,
     outputFiles,
@@ -407,39 +382,21 @@ export function selectPendingPartitionsPlan({
     priorHandoff,
     maxAttempt,
   });
-
   return plan(pending, fallbackReason || priorReason);
-}
-
-function buildSelectPendingInput(env) {
-  return {
-    stage: env.STAGE || env.LANE || "",
-    stageFlags: env.STAGE_FLAGS || "",
-    effectiveProvider: env.EFFECTIVE_PROVIDER || "",
-    optionsJson: env.STAGE_OPTIONS_JSON,
-    env,
-    priorLeg: env.PRIOR_LEG || "",
-    priorResult: env.PRIOR_RESULT || "",
-    priorHandoff: env.PRIOR_HANDOFF || "",
-    priorHandoffReason: env.PRIOR_HANDOFF_REASON || "",
-    priorFailureClass: env.PRIOR_FAILURE_CLASS || "",
-    hasPrimaryKey: env.HAS_PRIMARY_KEY ?? "true",
-    partitionMatrixJson: env.PARTITION_MATRIX || '{"partition":[]}',
-    outputsDir: env.OUT_DIR || "",
-    otelDir: env.OTEL_DIR || "",
-    runAttempt: env.RUN_ATTEMPT || "1",
-  };
 }
 
 export function selectPendingPartitions({ core, env = process.env }) {
   const plan = selectPendingPartitionsPlan(buildSelectPendingInput(env));
-  core.setOutput("run", String(plan.run));
-  core.setOutput("pending-matrix", JSON.stringify(plan.pendingMatrix));
-  core.setOutput("fallback-reason", plan.fallbackReason);
-  core.setOutput("fallback-provider", plan.fallback?.provider ?? "");
-  core.setOutput("fallback-credential-kind", plan.fallback?.credentialKind ?? "");
-  core.setOutput("fallback-model", plan.fallback?.model ?? "");
-  core.setOutput("fallback-tool-profile", plan.fallback?.toolProfile ?? "");
+  const outputs = [
+    ["run", String(plan.run)],
+    ["pending-matrix", JSON.stringify(plan.pendingMatrix)],
+    ["fallback-reason", plan.fallbackReason],
+    ["fallback-provider", plan.fallback?.provider ?? ""],
+    ["fallback-credential-kind", plan.fallback?.credentialKind ?? ""],
+    ["fallback-model", plan.fallback?.model ?? ""],
+    ["fallback-tool-profile", plan.fallback?.toolProfile ?? ""],
+  ];
+  for (const [key, value] of outputs) core.setOutput(key, value);
   return plan;
 }
 

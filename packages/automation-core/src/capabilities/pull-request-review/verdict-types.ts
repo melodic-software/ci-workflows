@@ -89,7 +89,7 @@ export interface SpecArtifactPayload {
   readonly harness_problems?: readonly unknown[];
 }
 
-export interface CodexReviewReceipt {
+interface CodexReviewReceipt {
   readonly comments?: readonly CodexCommentInput[] | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
