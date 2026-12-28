@@ -20,6 +20,7 @@ import {
   isReviewCoverageComplete,
   REVIEW_CALLER_PATH,
   REVIEW_WORKFLOW_PATH,
+  type ReviewStatePayload,
   reducePrPipelineVerdicts,
   validatePriorReviewState,
   verifyPriorReviewRun,
@@ -425,18 +426,20 @@ test("evaluateSecurityCarryForward refuses a pass with an unknown finding count"
     }).valid,
     true,
   );
-  assert.equal(
+  const decide = (priorState: ReviewStatePayload) =>
     evaluateSecurityCarryForward({
       incremental: FOLLOW_UP_CONFIG,
       eventName: "pull_request",
       dependabotTier: "not-dependabot",
       currentMergeRiskTier: "low",
-      priorState: unknownSecCountState,
+      priorState,
       originIsAncestor: true,
-      deltaFiles: [{ filename: "README.md", status: "modified" }],
+      deltaFiles: [{ filename: "README.md", status: "M", oldMode: "100644", newMode: "100644" }],
       filesTruncated: false,
       commitsTruncated: false,
-    }).carryForward,
-    false,
-  );
+    });
+  assert.equal(decide(makeState()).carryForward, true);
+  const refused = decide(unknownSecCountState);
+  assert.equal(refused.carryForward, false);
+  assert.match(refused.reason, /did not pass cleanly/u);
 });

@@ -65,6 +65,10 @@ const COMPUTED_CODE_PATHS = new Map([
     [".github/actions/install-golangci-lint/action.yml", ".github/actions/ruff/action.yml"],
   ],
 ]);
+const MODULES_WITH_KNOWN_LOCATION_USES = new Set([
+  ".github/actions/report-lane-outcome/classify.cjs",
+  `${SCRIPTS_DIR}/review-contract-code-paths.mjs`,
+]);
 const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([".github/actions/install-agent-packages/dotnet.sh"]);
 
 const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
@@ -310,12 +314,12 @@ function resolveModuleRelativePaths(rootDir, fromRel, source, filesReadAsData) {
     resolveLocatedPath(rootDir, fromRel, path.resolve(moduleDir, reference), reference),
   );
   const imported = readImportedPathConstants(rootDir, fromRel, source);
-  const { paths, directoryVariable } = findModulePaths(
+  const { paths, unfollowed } = findModulePaths(
     source,
     findPathConstants(moduleDir, source, imported),
   );
-  if (directoryVariable !== undefined && !COMPUTED_LOADS.has(fromRel)) {
-    throw unresolved(fromRel, directoryVariable);
+  if (unfollowed !== undefined && !MODULES_WITH_KNOWN_LOCATION_USES.has(fromRel)) {
+    throw unresolved(fromRel, unfollowed);
   }
   const built = paths.flatMap(({ reference, target, isComplete }) => {
     if (isComplete) return resolveLocatedPath(rootDir, fromRel, target, reference);

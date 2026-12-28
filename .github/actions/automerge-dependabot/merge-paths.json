@@ -73,6 +73,8 @@
         ".github/scripts/automation-pr-*",
         ".github/scripts/merge-action-options.mts",
         ".github/scripts/partitioned-leg-ops.mjs",
+        ".github/scripts/review-base-trust.mjs",
+        ".github/scripts/review-contract-*",
         ".github/scripts/stage-*",
         ".github/scripts/standards-engines/dependabot-policy/**",
         ".github/scripts/standards-engines/github-api-client/**",

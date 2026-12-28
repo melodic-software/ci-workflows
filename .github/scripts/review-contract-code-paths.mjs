@@ -1,22 +1,28 @@
 import path from "node:path";
 
 const OWN_DIRECTORY = "import.meta.dirname";
-const URL_DIRECTORY_RE = /path\.dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)/gu;
+const OWN_FILE_DIRECTORY_RE =
+  /(?:path\.)?\bdirname\(\s*(?:__filename|import\.meta\.filename|fileURLToPath\(\s*import\.meta\.url\s*\))\s*\)/gu;
 const URL_PATH_RE =
   /fileURLToPath\(\s*new URL\(\s*(["'][^"']+["'])\s*,\s*import\.meta\.url\s*,?\s*\)\s*,?\s*\)/gu;
-const DIRECTORY_VARIABLE_RE = /\blet\s+\w+\s*=\s*(?:__dirname|import\.meta\.dirname)\b/u;
+const MODULE_URL_RE = /new URL\(\s*["']\.\.?\/[^"']+["'],\s*import\.meta\.url\s*,?\s*\)/gu;
+const ENTRY_POINT_RE =
+  /\bimport\.meta\.url\s*===|===\s*(?:fs\.realpathSync\()?fileURLToPath\(\s*import\.meta\.url\s*\)/gu;
+const CREATE_REQUIRE_RE = /\bcreateRequire\(\s*import\.meta\.url\s*\)/gu;
+const OWN_LOCATION_RE =
+  /.{0,40}(?:\b__(?:dirname|filename)\b|\bimport\.meta\.(?:dirname|filename|url)\b)/u;
 const DIRECTORY = String.raw`(__dirname|import\.meta\.dirname|[A-Za-z_]\w*)`;
-const JOIN = String.raw`path\.(?:join|resolve)\(\s*${DIRECTORY}((?:\s*,\s*["'][^"']+["'])*)\s*,?\s*`;
+const JOIN = String.raw`(?:path\.(?:posix\.)?)?\b(?:join|resolve)\(\s*${DIRECTORY}((?:\s*,\s*["'][^"']+["'])*)\s*,?\s*`;
 const JOIN_RE = new RegExp(String.raw`(?<![\w.])${JOIN}(\)?)`, "gu");
 const JOINED_CONSTANT_RE = new RegExp(String.raw`\bconst\s+(\w+)\s*=\s*${JOIN}\)\s*;`, "gu");
 const SAME_CONSTANT_RE = /\bconst\s+(\w+)\s*=\s*(__dirname|import\.meta\.dirname)\s*;/gu;
-const TEMPLATE_RE = /\$\{(\w+)\}(\/(?:\$\{[^}]*\}|[^`"'\s$])*)/gu;
+const TEMPLATE_RE = /\$\{(import\.meta\.dirname|\w+)\}(\/(?:\$\{[^}]*\}|[^`"'\s$])*)/gu;
 
 const segmentsOf = (list) => [...list.matchAll(/["']([^"']+)["']/gu)].map(([, text]) => text);
 
 function normalize(source) {
   return source
-    .replaceAll(URL_DIRECTORY_RE, OWN_DIRECTORY)
+    .replaceAll(OWN_FILE_DIRECTORY_RE, OWN_DIRECTORY)
     .replaceAll(URL_PATH_RE, `path.join(${OWN_DIRECTORY}, $1)`);
 }
 
@@ -49,8 +55,13 @@ export function findModulePaths(source, constants) {
       target: path.join(constants.get(base), suffix.split("$")[0]),
       isComplete: !suffix.includes("$"),
     }));
-  return {
-    paths: [...joined, ...templates],
-    directoryVariable: DIRECTORY_VARIABLE_RE.exec(text)?.[0],
-  };
+  const paths = [...joined, ...templates];
+  const rest = [
+    ...paths.map(({ reference }) => reference),
+    SAME_CONSTANT_RE,
+    MODULE_URL_RE,
+    ENTRY_POINT_RE,
+    CREATE_REQUIRE_RE,
+  ].reduce((left, followed) => left.replaceAll(followed, " "), text);
+  return { paths, unfollowed: OWN_LOCATION_RE.exec(rest)?.[0].trim() };
 }

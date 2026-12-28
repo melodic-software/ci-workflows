@@ -278,6 +278,19 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ["a template from a root constant", state, `${rootConstant}read(\`$\{ROOT}/gone.json\`);\n`],
     ["a computed path from a root constant", state, `${rootConstant}path.join(ROOT, name);\n`],
     ["a directory variable", state, "let current = import.meta.dirname;\n"],
+    ["a bare join", state, 'join(import.meta.dirname, "gone.json");\n'],
+    [
+      "a template from the module directory",
+      state,
+      `read(\`$\{import.meta.dirname}/gone.json\`);\n`,
+    ],
+    [
+      "a path from the module file",
+      state,
+      'path.join(path.dirname(import.meta.filename), "gone.json");\n',
+    ],
+    ["an unknown use of the module directory", state, "read(import.meta.dirname + name);\n"],
+    ["an unknown use of the module URL", state, "read(import.meta.url);\n"],
     [
       "a path in a shell script",
       ".github/actions/run-automation-core/install-provider-cli.sh",
