@@ -8,7 +8,7 @@ const { grants } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
-const LOCAL_ACTION = /^\$\/\.github\/actions\/([^/@]+)$/u;
+const LOCAL_ACTION = /^\$\/\.github\/actions\/([^@]+)$/u;
 const SCRIPT_ACTION = "run-automation-script";
 const TOKEN_INPUTS = ["github-token", "token"];
 const SOURCE_FILE = /\.(?:cjs|mjs|js|ts)$/u;

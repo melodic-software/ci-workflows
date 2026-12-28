@@ -1,5 +1,6 @@
 import { isPositiveInt } from "./merge-queue.mjs";
 
+const PASS_ARTIFACT_PREFIX = "automation-review-state-";
 const NONPASS_ARTIFACT_PREFIX = "automation-review-nonpass-state-";
 
 export function verifyPassingCommentIfConfigured({
@@ -42,12 +43,18 @@ export function assertExemptRunNotHeld({
 }) {
   const attempt = Number(run.run_attempt ?? 1) || 1;
   const expectedNonPass = `${NONPASS_ARTIFACT_PREFIX}${prNumber}-${run.id}-${attempt}`;
+  const expectedPass = `${PASS_ARTIFACT_PREFIX}${prNumber}-${run.id}-${attempt}`;
   const artifacts = listRunArtifacts(gh, options, run.id);
   if (artifacts.some((a) => !a.expired && String(a.name ?? "") === expectedNonPass)) {
     throw new Error(`review run (${runUrl}) ended in non-pass state`);
   }
-  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
+  if (artifacts.some((a) => !a.expired && String(a.name ?? "") === expectedPass)) {
     return;
+  }
+  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
+    throw new Error(
+      `review run (${runUrl}) has no pass artifact or configured verdict bot to prove an exempt run was not held`,
+    );
   }
   const commentEval = readVerdictComment({
     gh,
@@ -57,7 +64,7 @@ export function assertExemptRunNotHeld({
     verdictCheck,
     exempt: true,
   });
-  if (commentEval.status !== "missing" && commentEval.status !== "valid") {
+  if (commentEval.status !== "valid") {
     throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
   }
 }

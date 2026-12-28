@@ -160,6 +160,15 @@ describe("require-review-verdict when a review run finished green with outcome=h
       },
       /verdict comment invalid: not_pass/u,
     ],
+    [
+      "an exempt run with missing telemetry, no pass artifact, and no verdict bot",
+      {
+        includeTelemetryArtifact: false,
+        includeNonPassArtifact: false,
+        options: { exempt: true, "exempt-label": "test-exempt" },
+      },
+      /no pass artifact or configured verdict bot/u,
+    ],
   ]) {
     test(`refuses ${label}`, () => {
       assert.throws(() => verifyHeld(held), reason);

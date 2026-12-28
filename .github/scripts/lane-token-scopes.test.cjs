@@ -136,6 +136,20 @@ for (const [label, job, expected] of [
     ["collect / Resolve: resolve-pr-review-trigger needs checks: read"],
   ],
   [
+    "reads in a nested composite action without checks permission",
+    {
+      permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
+      steps: [
+        {
+          name: "Verdict",
+          uses: "$/.github/actions/pr-require-checks/require-review-verdict",
+          with: { "github-token": JOB_TOKEN },
+        },
+      ],
+    },
+    ["collect / Verdict: pr-require-checks/require-review-verdict needs checks: read"],
+  ],
+  [
     "the lanes App token, whatever the job may read",
     collectJob(MINTED_OR_JOB_TOKEN, READS),
     ["collect / Collect: collect-unblock-context needs checks: read"],
