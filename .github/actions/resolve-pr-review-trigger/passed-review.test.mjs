@@ -49,6 +49,7 @@ const OWN = reviewRun({ id: OWN_ID, status: "in_progress", conclusion: null });
 const RUNNING = reviewRun({ id: HELD_ID, status: "in_progress", conclusion: null });
 const CANCELLED = reviewRun({ id: HELD_ID, conclusion: "cancelled" });
 const HELD = reviewRun({ id: HELD_ID, conclusion: "failure" });
+const GREEN_HOLD = reviewRun({ id: HELD_ID });
 
 const stage = {
   verdict: "pass",
@@ -75,6 +76,7 @@ function judge({
   runs = [PASSED, OWN],
   file = reviewFile(),
   hasFile = true,
+  heldJob = "cancelled",
   baseSha = BASE,
   failing,
 } = {}) {
@@ -92,7 +94,7 @@ function judge({
   };
   const routes = [
     [`runs/${PASSED_ID}/jobs`, [{ jobs: [job] }]],
-    [`runs/${HELD_ID}/jobs`, [{ jobs: [{ ...job, run_id: HELD_ID, conclusion: "cancelled" }] }]],
+    [`runs/${HELD_ID}/jobs`, [{ jobs: [{ ...job, run_id: HELD_ID, conclusion: heldJob }] }]],
     [`runs/${PASSED_ID}/artifacts`, [{ artifacts: hasFile ? [artifact] : [] }]],
     [`runs/${HELD_ID}/artifacts`, [{ artifacts: [] }]],
     ["/runs?event=workflow_dispatch&", [{ workflow_runs: [] }]],
@@ -131,6 +133,11 @@ for (const [name, options, expected] of [
     false,
   ],
   ["a newer run held the commit", { runs: [PASSED, HELD, OWN] }, false],
+  [
+    "a newer run held the commit and finished green",
+    { runs: [PASSED, GREEN_HOLD, OWN], heldJob: "success" },
+    false,
+  ],
   ["a newer run is still reviewing the commit", { runs: [PASSED, RUNNING, OWN] }, false],
   ["a newer run was cancelled", { runs: [PASSED, CANCELLED, OWN] }, false],
   ["the review file is gone", { hasFile: false }, false],

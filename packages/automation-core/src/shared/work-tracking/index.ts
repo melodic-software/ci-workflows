@@ -16,4 +16,15 @@ export {
   type WorkItemComment,
   type WorkItemSnapshot,
 } from "./issue-reader.ts";
+export {
+  doesLabelRemovalStartReview,
+  findBlockingPrLabel,
+  MERGE_HOLD_LABELS,
+  PR_LABEL_POLICIES,
+  PR_LABELS,
+  PR_STOP_REASONS,
+  type PrLabelPolicy,
+  type PrLaneAction,
+  type PrStopReason,
+} from "./pr-label-policy.ts";
 export { PRIORITY_RANK } from "./priority.ts";

@@ -18,6 +18,7 @@ import {
   filterWorkflowRunCandidates,
   isDependabotCarryForwardDisallowed,
   isPriorReviewRunCandidate,
+  needsResolveContextCheck,
   PARTITION_MAX_BYTES,
   POLICY_DIGEST_MISMATCH,
   parseGitDiffNumstat,
@@ -324,9 +325,14 @@ async function readCandidateRun(run, params) {
     );
     return null;
   }
-  const origin = classifyReviewRunOrigin(run, baseRef);
-  const needsResolveCheck = origin === "base-branch-trusted" || run.conclusion !== "success";
-  const [checksRes, jobsRes, artifactsRes] = await Promise.all([
+  const artifactsRes = await github.rest.actions.listWorkflowRunArtifacts({
+    ...repo,
+    run_id: run.id,
+    per_page: GITHUB_MAX_PAGE_SIZE,
+  });
+  const artifacts = artifactsRes?.data?.artifacts || [];
+  const needsResolveCheck = needsResolveContextCheck({ run, prNumber, baseRef, artifacts });
+  const [checksRes, jobsRes] = await Promise.all([
     github.rest.checks.listForRef({
       ...repo,
       ref: run.head_sha,
@@ -339,11 +345,6 @@ async function readCandidateRun(run, params) {
       attempt_number: run.run_attempt,
       per_page: GITHUB_MAX_PAGE_SIZE,
     }),
-    github.rest.actions.listWorkflowRunArtifacts({
-      ...repo,
-      run_id: run.id,
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
   ]);
   const verified = verifyPriorReviewRun({
     repository,
@@ -353,7 +354,7 @@ async function readCandidateRun(run, params) {
     run,
     checkRuns: checksRes?.data?.check_runs || [],
     attemptJobs: jobsRes?.data?.jobs || [],
-    artifacts: artifactsRes?.data?.artifacts || [],
+    artifacts,
   });
   if (!verified.valid || !verified.artifactId) {
     core.info?.(`Ignored review run ${run.id}: ${verified.reason}`);

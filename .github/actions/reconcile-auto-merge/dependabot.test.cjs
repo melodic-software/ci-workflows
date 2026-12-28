@@ -500,6 +500,14 @@ test("reconcileDependabot fails closed and dequeues/disarms on hold labels, unre
       expectNoMutations: true,
     },
     {
+      name: "pipeline outcome hold of a green review run",
+      prOverrides: { auto_merge: { enabled_by: { login: "b" } } },
+      gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },
+      env: { PIPELINE_OUTCOME: "hold", VERIFY_HOLD: "false" },
+      expectedStatus: "disarmed",
+      expectedReason: /pipeline-hold/u,
+    },
+    {
       name: "pipeline outcome fail",
       prOverrides: {},
       gqlPr: { isInMergeQueue: false, labels: { nodes: [] } },

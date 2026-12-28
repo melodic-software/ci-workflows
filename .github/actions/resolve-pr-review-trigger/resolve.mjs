@@ -11,13 +11,14 @@ import { loadTrustedList, trustedListPath } from "../check-trusted-trigger/trust
 import { resolveDependabotReview } from "./dependabot-review.mjs";
 import {
   findUntrusted,
-  hasHoldLabel,
   isHoldRelease,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
   SHA_RE,
   STANDARDS_SYNC_STOP,
+  stopIfHeld,
+  stopIfNotOpen,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { hasPassedReview } from "./passed-review.mjs";
@@ -40,15 +41,13 @@ export function validateDispatchedPullRequest(
   if (!pr || typeof pr !== "object") {
     return { proceed: false, reason: "missing-pull-request" };
   }
-  if (pr.state !== "open") {
-    return { proceed: false, reason: "pull-request-not-open" };
-  }
+  const notOpen = stopIfNotOpen(pr);
+  if (notOpen) return notOpen;
   if (pr.draft) {
     return { proceed: false, reason: "draft-pr" };
   }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
+  const held = stopIfHeld(pr);
+  if (held) return held;
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }
@@ -99,6 +98,8 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (!pr) {
     return { proceed: false, reason: "missing-pull-request" };
   }
+  const notOpen = stopIfNotOpen(pr);
+  if (notOpen) return notOpen;
   if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }
@@ -111,10 +112,7 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "unlabeled" && !isHoldRelease(payload)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
-  if (hasHoldLabel(pr.labels)) {
-    return { proceed: false, reason: "hold-label-present" };
-  }
-  return null;
+  return stopIfHeld(pr, payload.action === "unlabeled" ? "reviewOnUnlabel" : "reviewOnPush");
 }
 
 function checkDependabotRouting({ eventName, sender, author }) {

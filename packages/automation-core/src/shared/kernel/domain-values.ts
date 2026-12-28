@@ -349,15 +349,6 @@ export const CHECK_SEVERITIES = Object.freeze({
 });
 export type CheckSeverity = (typeof CHECK_SEVERITIES)[keyof typeof CHECK_SEVERITIES];
 
-export const MERGE_HOLD_LABELS = Object.freeze([
-  "needs-human",
-  "needs-session",
-  "needs-owner-decision",
-  "security: outside-actor",
-  "do-not-merge",
-  "wip",
-] as const);
-
 export const PULL_REQUEST_STATE = Object.freeze({
   OPEN: "OPEN" as const,
   CLOSED: "CLOSED" as const,

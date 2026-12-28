@@ -233,23 +233,54 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   });
 }
 
+export const PIPELINE_OUTCOME = Object.freeze({ PASS: "pass", HOLD: "hold", FAIL: "fail" });
+export const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
+
+export function formatProvenanceSuffix(provenance) {
+  return provenance ? `, provenance: ${provenance}` : "";
+}
+
+export function resolveReviewStageStatus(outcome) {
+  return outcome === PIPELINE_OUTCOME.PASS || outcome === PIPELINE_OUTCOME.HOLD
+    ? outcome
+    : PIPELINE_OUTCOME.FAIL;
+}
+
+export async function tryApplyReviewHold(target) {
+  try {
+    return { hold: await applyReviewHold(target), holdError: "" };
+  } catch (error) {
+    return { hold: { sha: target.headSha, labelEventId: "" }, holdError: error.message };
+  }
+}
+
+export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
+  if (outcome === PIPELINE_OUTCOME.HOLD && hold && !holdError) {
+    core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
+    return;
+  }
+  const stopReasons = [...(reasons.length > 0 ? reasons : holdReasons), holdError].filter(Boolean);
+  core.setFailed(
+    `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
+  );
+}
+
 export async function applyReviewHold({ headSha, livePr, ...target }) {
   const { github, repo, core, prNum } = target;
   const hold = { sha: headSha, labelEventId: "" };
-  if (typeof github?.rest?.issues?.addLabels !== "function") return hold;
   try {
     await github.rest.issues.addLabels({
       ...repo,
       issue_number: prNum,
       labels: [NEEDS_HUMAN_LABEL],
     });
-    core.info?.(`Applied '${NEEDS_HUMAN_LABEL}' hold label on #${prNum}.`);
-  } catch (err) {
-    core.warning?.(
-      `Could not apply '${NEEDS_HUMAN_LABEL}' label on #${prNum}: ${err?.message || String(err)}`,
+  } catch (error) {
+    throw new Error(
+      `Could not add the '${NEEDS_HUMAN_LABEL}' label to #${prNum}: ${error?.message || String(error)}. Fix: add the label by hand, or give the lane token issues: write and run the review again.`,
+      { cause: error },
     );
-    return hold;
   }
+  core.info?.(`Applied '${NEEDS_HUMAN_LABEL}' hold label on #${prNum}.`);
   if (!livePr || findLabel(livePr, NEEDS_HUMAN_LABEL)) return hold;
   const labelEvent = await findLatestAutomationLabelEvent({
     ...target,

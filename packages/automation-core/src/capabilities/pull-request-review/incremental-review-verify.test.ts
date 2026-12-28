@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { CI_WORKFLOWS_REPOSITORY, FIRST_PARTY_WORKFLOW_REFS } from "#shared/code-hosting/index.ts";
+import {
+  CI_WORKFLOWS_REPOSITORY,
+  FIRST_PARTY_WORKFLOW_REFS,
+  RESOLVE_CONTEXT_CHECK_NAME,
+  REVIEW_CALLER_FILE,
+  REVIEW_CALLER_PATH,
+} from "#shared/code-hosting/index.ts";
 
 import {
   buildCanonicalReviewWorkflowRef,
@@ -12,9 +18,6 @@ import {
   filterWorkflowRunCandidates,
   isBaseBranchReviewEvent,
   isPriorReviewRunCandidate,
-  RESOLVE_CONTEXT_CHECK_NAME,
-  REVIEW_CALLER_FILE,
-  REVIEW_CALLER_PATH,
   REVIEW_WORKFLOW_PATH,
   verifyPriorReviewRun,
 } from "./index.ts";
@@ -218,7 +221,12 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
     }).valid,
     false,
   );
-  assert.equal(
+  const greenHoldArtifact = {
+    id: 13,
+    name: buildReviewNonPassStateArtifactName(42, 9101, 1),
+    expired: false,
+  };
+  const verifyGreenRun = (artifacts: { id: number; name: string; expired: boolean }[]) =>
     verifyPriorReviewRun({
       repository: repo,
       prNumber: 42,
@@ -227,18 +235,19 @@ test("verifyPriorReviewRun supports workflow_run pass-state and non-pass-state a
       run: baseWorkflowRun,
       checkRuns: [resolveCheck(9101)],
       attemptJobs: [resolveJob(9101)],
-      artifacts: [
-        { id: 13, name: buildReviewNonPassStateArtifactName(42, 9101, 1), expired: false },
-      ],
-    }).valid,
-    false,
-  );
+      artifacts,
+    });
+  const greenHold = verifyGreenRun([greenHoldArtifact]);
+  assert.equal(greenHold.valid, true, "a green run that ended on hold keeps its non-pass state");
+  assert.equal(greenHold.artifactKind, "non-pass-state");
+  assert.equal(greenHold.artifactId, greenHoldArtifact.id);
+  assert.equal(verifyGreenRun([{ ...greenHoldArtifact, expired: true }]).valid, false);
 });
 
 test("verifyPriorReviewRun needs the resolve check for a pull_request run that did not pass", () => {
   const repository = "acme/standards";
   const workflowsRepository = "acme/ci-workflows";
-  const verifyWithCheck = (name: string) =>
+  const verifyWithCheck = (name: string, conclusion: "failure" | "success") =>
     verifyPriorReviewRun({
       repository,
       prNumber: 42,
@@ -251,7 +260,7 @@ test("verifyPriorReviewRun needs the resolve check for a pull_request run that d
         event: "pull_request",
         head_branch: "feat/x",
         status: "completed",
-        conclusion: "failure",
+        conclusion,
         head_sha: PRIOR_HEAD_SHA,
         repository: { full_name: repository },
         head_repository: { full_name: repository },
@@ -273,13 +282,15 @@ test("verifyPriorReviewRun needs the resolve check for a pull_request run that d
         { id: 14, name: buildReviewNonPassStateArtifactName(42, 9103, 1), expired: false },
       ],
     });
-  const verified = verifyWithCheck(RESOLVE_CONTEXT_CHECK_NAME);
-  assert.equal(verified.valid, true);
-  assert.equal(verified.artifactKind, "non-pass-state");
-  assert.equal(verified.reviewedHeadSha, PRIOR_HEAD_SHA);
-  const refused = verifyWithCheck("Review Pull Request / Review Code / Run Agent");
-  assert.equal(refused.valid, false);
-  assert.match(refused.reason, /no passing github-actions Resolve PR Context/u);
+  for (const conclusion of ["failure", "success"] as const) {
+    const verified = verifyWithCheck(RESOLVE_CONTEXT_CHECK_NAME, conclusion);
+    assert.equal(verified.valid, true, conclusion);
+    assert.equal(verified.artifactKind, "non-pass-state");
+    assert.equal(verified.reviewedHeadSha, PRIOR_HEAD_SHA);
+    const refused = verifyWithCheck("Review Pull Request / Review Code / Run Agent", conclusion);
+    assert.equal(refused.valid, false, conclusion);
+    assert.match(refused.reason, /no passing github-actions Resolve PR Context/u);
+  }
 });
 
 test("verifyPriorReviewRun binds the check run to the run and the attempt, not to a URL that contains its number", () => {

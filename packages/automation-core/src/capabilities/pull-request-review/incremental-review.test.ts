@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { REVIEW_CALLER_PATH } from "#shared/code-hosting/index.ts";
+
 import {
   BASE_SHA,
   CURRENT_HEAD_SHA,
@@ -18,7 +20,6 @@ import {
   formatCarriedForwardProvenance,
   isPriorReviewRunCandidate,
   isReviewCoverageComplete,
-  REVIEW_CALLER_PATH,
   REVIEW_WORKFLOW_PATH,
   type ReviewStatePayload,
   reducePrPipelineVerdicts,

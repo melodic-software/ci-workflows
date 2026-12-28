@@ -7,6 +7,7 @@ import {
   matchesVerifyWorkflow,
   readVerifyTriggerCheck,
 } from "./dispatch-trigger.mjs";
+import { assertExemptRunNotHeld, verifyPassingCommentIfConfigured } from "./exempt-hold-guard.mjs";
 import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
@@ -500,32 +501,6 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
   return { latest, nonSkipped };
 }
 
-function verifyPassingCommentIfConfigured({
-  gh,
-  options,
-  prNumber,
-  headSha,
-  verdictCheck,
-  runUrl,
-  exempt,
-}) {
-  if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
-    return "fresh";
-  }
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt,
-  });
-  if (commentEval.status !== "valid") {
-    throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
-  }
-  return commentEval.provenance;
-}
-
 function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha, exemption }) {
   if (verdictCheck.status !== "completed" || verdictCheck.conclusion !== "success") {
     return null;
@@ -549,6 +524,17 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     exempt: exemption.exempt,
   });
   if (tel.status === "missing" && exemption.exempt) {
+    assertExemptRunNotHeld({
+      listRunArtifacts,
+      readVerdictComment,
+      gh,
+      options,
+      run,
+      prNumber,
+      headSha,
+      verdictCheck,
+      runUrl,
+    });
     return exemptResult(exemption, run);
   }
   if (tel.status !== "valid") {
@@ -556,6 +542,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
   }
   assertReviewedBase(options, runUrl, tel.baseRef);
   const provenance = verifyPassingCommentIfConfigured({
+    readVerdictComment,
     gh,
     options,
     prNumber,
@@ -647,11 +634,24 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       isNewer,
       exempt: exemption.exempt,
     });
+  const evaluateOwnOrNewerHand = () => {
+    try {
+      return evaluateOwn();
+    } catch (ownError) {
+      const blockingId = Math.max(
+        Number(resolved.blockingPrId ?? 0),
+        Number(resolved.run?.id ?? 0),
+      );
+      const hand = evaluateByHand((run) => run.id > blockingId);
+      if (hand) return hand;
+      throw ownError;
+    }
+  };
   const result = options.passFileOnly
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
       ) ?? evaluateOwn())
-    : (evaluateOwn() ??
+    : (evaluateOwnOrNewerHand() ??
       (isExemptWithoutVerdict(exemption, resolved, latest)
         ? exemptResult(exemption, latest)
         : evaluateByHand((run) => run.id > resolved.blockingPrId)));

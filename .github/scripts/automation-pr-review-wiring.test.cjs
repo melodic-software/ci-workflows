@@ -793,6 +793,14 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     true,
     "hold verdict must still run merge-pull-request to disarm auto-merge",
   );
+  assert.equal(
+    evalMergeIf({
+      result: "success",
+      outputs: { "pipeline-outcome": "hold", "mint-skip-status": "" },
+    }),
+    true,
+    "a green hold must still run merge-pull-request to disarm auto-merge",
+  );
 
   const verdictSteps = readAction("publish-pr-verdict").runs.steps;
   for (const stepName of [
