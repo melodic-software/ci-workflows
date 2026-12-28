@@ -28,6 +28,8 @@ const LOCAL_REVIEW_LINE =
 
 const HOLD_RELEASE_LINE =
   "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
+const NOT_RELEASABLE_LINE =
+  "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -186,15 +188,10 @@ export function buildHoldReleaseLines(
       "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
     ];
   }
-  if (
-    reduced.releaseBlocked ||
-    !mergeRiskHold ||
-    !headSha ||
-    securityVerdict === "hold" ||
-    (asksOwner(codeVerdict, securityVerdict) && !fullReview)
-  ) {
+  if (reduced.releaseBlocked || !mergeRiskHold || !headSha || securityVerdict === "hold") {
     return [HOLD_RELEASE_LINE];
   }
+  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) return [NOT_RELEASABLE_LINE];
   const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
   return [
     ...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]),

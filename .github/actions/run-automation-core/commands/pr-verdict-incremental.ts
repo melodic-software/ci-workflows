@@ -27,6 +27,7 @@ interface ReviewedPartitionSpec extends PartitionArtifactSpec {
 }
 
 export interface StagedIncrementalPlan {
+  readonly releasable?: boolean;
   readonly heldReview?: ReviewStatePayload;
   readonly round?: number | undefined;
   readonly policyDigest?: string | undefined;
