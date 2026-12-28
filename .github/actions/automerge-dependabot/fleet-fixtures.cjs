@@ -244,7 +244,7 @@ const DEFAULTS = {
 };
 
 /** Run both steps the way the workflow does, with one client that reads and one that writes. */
-async function run(overrides = {}) {
+async function run(overrides = {}, operate = runOperation) {
   const options = {
     pulls: [pull()],
     files: [overrides.sessions ? SOURCE_FILE : WORKFLOW_FILE],
@@ -277,7 +277,7 @@ async function run(overrides = {}) {
     readStandards: () => ({ text: policyWith(options.reviewOnly), actorsFile }),
     ...(options.realProver ? {} : { createProver: async () => () => async () => options.unproven }),
   };
-  const plan = await runOperation({
+  const plan = await operate({
     github,
     env: { ...env, OPERATION: "evaluate" },
     ...shared,
@@ -285,7 +285,7 @@ async function run(overrides = {}) {
   let counts = plan && { ...plan.counts, queued: plan.merges.length };
   if (outputs["has-work"] === "true" && !options.dryRun) {
     options.beforeMerge?.(options);
-    counts = await runOperation({
+    counts = await operate({
       github: createReader(options, seen.requestLog),
       env: { ...env, OPERATION: "merge", WRITE_TOKEN: "write" },
       getOctokit: () => createWriter(options, seen),
