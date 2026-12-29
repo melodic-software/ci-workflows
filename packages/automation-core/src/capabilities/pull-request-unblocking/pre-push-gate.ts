@@ -186,7 +186,7 @@ export function formatPrePushGateFailure(params: {
     .filter(Boolean)
     .slice(0, 4)
     .join("; ");
-  const rawDetail = Boolean(params.result.timedOut)
+  const rawDetail = params.result.timedOut
     ? "timed out"
     : params.result.errorMessage
       ? params.result.errorMessage

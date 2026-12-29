@@ -1,5 +1,6 @@
 import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
+import type { ReviewStatePayload } from "./incremental-review-types.ts";
 import { isReleasedByOwner } from "./owner-release-match.ts";
 import type { ReducePrPipelineVerdictsParams, ReviewFindingRecord } from "./verdict-types.ts";
 
@@ -34,15 +35,24 @@ function canReleaseEscalation(params: ReducePrPipelineVerdictsParams): boolean {
   );
 }
 
+export function refuseHeldReview(params: ReducePrPipelineVerdictsParams): string {
+  const { heldReview } = params;
+  if (!heldReview) return "";
+  if (heldReview.refusal !== undefined) return heldReview.refusal;
+  const { held, head_sha } = heldReview.state;
+  if (!held || head_sha !== params.headSha) return "it does not hold this commit";
+  if (!canReleaseEscalation(params)) return "no accepted release of this commit was found";
+  return params.runCodeReview || params.runSecurityReview || params.runSpecVerify
+    ? "this run reviews the commit again"
+    : "";
+}
+
 export function selectHeldReview(params: ReducePrPipelineVerdictsParams) {
-  const state = params.heldReview;
-  if (!state?.held || state.head_sha !== params.headSha || !canReleaseEscalation(params)) return;
-  if (params.runCodeReview || params.runSecurityReview || params.runSpecVerify) return;
-  return state;
+  return refuseHeldReview(params) ? undefined : params.heldReview?.state;
 }
 
 export function releasedStageState(
-  state: NonNullable<ReducePrPipelineVerdictsParams["heldReview"]>,
+  state: ReviewStatePayload,
   codeFindings: ReviewFindingRecord[],
   securityFindings: ReviewFindingRecord[],
 ) {
@@ -75,10 +85,10 @@ export function recordEscalation(escalatedLanes: readonly string[], holdReasons:
   holdReasons.push(`${escalatedLanes.join(" and ")} asked for a person to decide`);
 }
 
-export function recordLostHeldReview(lostReview: boolean, holdReasons: string[]): void {
-  if (!lostReview) return;
+export function recordLostHeldReview(refusal: string, holdReasons: string[]): void {
+  if (!refusal) return;
   holdReasons.push(
-    "The review or its release changed after planning. Remove the needs-human label to start a new review of this commit.",
+    `The held review could not be released: ${refusal}. Remove the needs-human label to start a new review of this commit.`,
   );
 }
 

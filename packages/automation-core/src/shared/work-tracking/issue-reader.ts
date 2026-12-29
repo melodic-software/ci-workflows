@@ -2,6 +2,7 @@ import {
   asWorkItemId,
   BoundaryParseError,
   isPlainObject,
+  omitUndefined,
   type WorkItemId,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
@@ -83,64 +84,63 @@ export function toWorkItemRef(snapshot: WorkItemSnapshot): WorkItemRef {
   };
 }
 
+interface IssueContext {
+  readonly owner?: string;
+  readonly repo?: string;
+  readonly provider?: string;
+}
+
+function readIssueTypeName(raw: Readonly<Record<string, unknown>>): string | undefined {
+  const typeName = isPlainObject(raw.type) ? readFirstString(raw.type, "name") : undefined;
+  return readFirstString(raw, "issueTypeName")?.trim() || typeName?.trim() || undefined;
+}
+
+function buildIssueUrl(id: unknown, number: number | undefined, context: IssueContext): string {
+  const { owner, repo } = context;
+  return owner !== undefined && repo !== undefined && number !== undefined
+    ? `https://github.com/${owner}/${repo}/issues/${number}`
+    : `work-item://${String(number ?? id)}`;
+}
+
+function readDate(snakeCase: unknown, camelCase: unknown): string | undefined {
+  const date = snakeCase === undefined ? camelCase : snakeCase;
+  return typeof date === "string" ? date : undefined;
+}
+
 export function normalizeGitHubIssueSnapshot(
   raw: unknown,
-  context: {
-    readonly owner?: string;
-    readonly repo?: string;
-    readonly provider?: string;
-  } = {},
+  context: IssueContext = {},
 ): WorkItemSnapshot {
   if (!isPlainObject(raw)) {
     throw new BoundaryParseError("GitHub issue payload must be an object");
   }
-  const rawNumber = raw.number;
-  const rawId = raw.id ?? rawNumber;
+  const rawId = raw.id ?? raw.number;
   if (rawId === undefined || rawId === null) {
     throw new BoundaryParseError("GitHub issue payload requires id or number");
   }
-  const number =
-    typeof rawNumber === "number" && Number.isInteger(rawNumber) ? rawNumber : undefined;
-  const title = typeof raw.title === "string" ? raw.title : "";
-  if (title.trim().length === 0) {
+  const number = Number.isInteger(raw.number) ? (raw.number as number) : undefined;
+  const title = readFirstString(raw, "title")?.trim() ?? "";
+  if (title === "") {
     throw new BoundaryParseError("GitHub issue payload requires title");
   }
-  const body = typeof raw.body === "string" ? raw.body : "";
-  const stateRaw = typeof raw.state === "string" ? raw.state.toLowerCase() : "open";
-  const state: "open" | "closed" = stateRaw === "closed" ? "closed" : "open";
-  const authorAssociation = readFirstString(raw, "author_association", "authorAssociation");
-  const rawType = isPlainObject(raw.type) ? raw.type.name : undefined;
-  const issueTypeName =
-    readFirstString(raw, "issueTypeName")?.trim() ||
-    (typeof rawType === "string" ? rawType.trim() : "") ||
-    undefined;
-  const fallbackUrl =
-    context.owner !== undefined && context.repo !== undefined && number !== undefined
-      ? `https://github.com/${context.owner}/${context.repo}/issues/${number}`
-      : `work-item://${String(number ?? rawId)}`;
-  const url = readFirstString(raw, "html_url", "url") ?? fallbackUrl;
+  const url = readFirstString(raw, "html_url", "url") ?? buildIssueUrl(rawId, number, context);
+  const isClosed = readFirstString(raw, "state")?.toLowerCase() === "closed";
 
-  return {
+  return omitUndefined({
     id: parseWorkItemId(number ?? String(rawId)),
     provider: context.provider ?? "github-issues",
-    ...(number === undefined ? {} : { number }),
-    title: title.trim(),
-    body,
-    state,
-    ...(issueTypeName === undefined ? {} : { issueTypeName }),
+    number,
+    title,
+    body: readFirstString(raw, "body") ?? "",
+    state: isClosed ? ("closed" as const) : ("open" as const),
+    issueTypeName: readIssueTypeName(raw),
     authorLogin: readAuthorLogin(raw),
-    ...(authorAssociation === undefined ? {} : { authorAssociation }),
+    authorAssociation: readFirstString(raw, "author_association", "authorAssociation"),
     labels: readLabelNames(raw.labels),
     url,
-    ...(typeof raw.created_at === "string" ? { createdAt: raw.created_at } : {}),
-    ...(typeof raw.createdAt === "string" && raw.created_at === undefined
-      ? { createdAt: raw.createdAt }
-      : {}),
-    ...(typeof raw.updated_at === "string" ? { updatedAt: raw.updated_at } : {}),
-    ...(typeof raw.updatedAt === "string" && raw.updated_at === undefined
-      ? { updatedAt: raw.updatedAt }
-      : {}),
-  };
+    createdAt: readDate(raw.created_at, raw.createdAt),
+    updatedAt: readDate(raw.updated_at, raw.updatedAt),
+  });
 }
 
 export function normalizeGitHubIssueComment(raw: unknown): WorkItemComment {
