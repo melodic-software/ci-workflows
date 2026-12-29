@@ -14,7 +14,6 @@ import {
   type PrSnapshotIR,
   parseLatestUnblockMarker,
   renderStageStepSummary,
-  renderUnblockStickyComment,
   resolveConflictAction,
   resolveStaleBaseSyncMode,
   type UnblockEligibilityDecision,
@@ -22,9 +21,10 @@ import {
 import { omitUndefined } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { nonBlankString, nonEmptyString, pickFields, readTrimmedString } from "./payload.ts";
-import { readPayload, writeRequestedOutputFile } from "./shared.ts";
+import { nonBlankString, pickFields, readTrimmedString } from "./payload.ts";
+import { readPayload } from "./shared.ts";
 import { buildMergeGroupExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
+import { handleRenderUnblockComment } from "./unblock-comment.ts";
 import {
   extractTrustedUnblockCommentBodies,
   handleValidateResolvedThreads,
@@ -364,50 +364,6 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
           summary: `${status}: ${reason}`,
           detailsBody: `rounds=${priorRounds}/${maxRounds}`,
         }),
-  };
-}
-
-function describeUnblockDetails(payload: Payload): string[] {
-  const { branch, verificationCommand, escalationReason } = payload;
-  const lines = [
-    nonEmptyString(branch) && `Branch: \`${branch}\``,
-    nonEmptyString(verificationCommand) && `Verification: \`${verificationCommand}\``,
-    nonEmptyString(escalationReason) && `Escalation: ${escalationReason}`,
-    ...(Array.isArray(payload.bulletItems) ? payload.bulletItems.map(String) : []),
-  ];
-  return lines.flatMap((line) => line || []);
-}
-
-function handleRenderUnblockComment(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const outcome = String(payload.outcome ?? payload.status ?? "info");
-  const status = String(payload.status ?? outcome);
-  const rawSha = payload.sha ?? payload.headSha;
-  const sha = typeof rawSha === "string" ? rawSha : undefined;
-  const bulletItems = describeUnblockDetails(payload);
-  const markers = [payload.marker, payload.pushFailureMarker].map(nonBlankString);
-
-  const rendered = renderUnblockStickyComment({
-    heading: readTrimmedString(payload.heading) || `PR Unblock (${status})`,
-    outcome,
-    ...omitUndefined({ sha }),
-    ...pickFields(payload, "string", ["summary"]),
-    meta: {
-      status,
-      round: Number(payload.round ?? 0),
-      ...(sha ? { sha } : {}),
-    },
-    ...(bulletItems.length > 0 ? { detailsSummary: "Details", bulletItems } : {}),
-  });
-  const body = [rendered, ...markers].filter((part) => part !== undefined).join("\n");
-
-  writeRequestedOutputFile(payload, body);
-  return {
-    outputs: {
-      "result-json": JSON.stringify({ length: body.length }),
-      "comment-body": body,
-    },
-    summaryMarkdown: "",
   };
 }
 
