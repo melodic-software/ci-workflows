@@ -26,10 +26,15 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve standards machine-path patterns
+      id: standards
+      uses: $/.github/actions/download-standards
+
     - name: Verify no machine-specific absolute paths
       id: scan
       shell: bash
       env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         EXTENSIONS: ${{ inputs.extensions }}
         EXCLUDE: ${{ inputs.exclude }}
       run: bash "$GITHUB_ACTION_PATH/check-machine-specific-paths.sh"

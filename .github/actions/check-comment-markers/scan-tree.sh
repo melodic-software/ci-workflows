@@ -3,10 +3,10 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-bundled_patterns="$action_dir/comment-hygiene-patterns.sh"
+organization_patterns="${STANDARDS_DIR:?name a checkout of melodic-software/standards}/components/comment-hygiene/comment-hygiene-patterns.sh"
 
-# shellcheck source=comment-hygiene-patterns.sh
-source "$bundled_patterns"
+# shellcheck source=/dev/null
+source "$organization_patterns"
 # shellcheck source=../_shared/workflow-command.sh
 source "$action_dir/../_shared/workflow-command.sh"
 
@@ -88,13 +88,13 @@ if [[ -n "${PATTERNS_FILE:-}" && -n "${PATTERNS_FILE// /}" ]]; then
     exit 2
   fi
   resolved_patterns="$(realpath -- "$PATTERNS_FILE")"
-  resolved_bundled="$(realpath -- "$bundled_patterns")"
-  if [[ "$resolved_patterns" == "$resolved_bundled" ]]; then
+  resolved_organization="$(realpath -- "$organization_patterns")"
+  if [[ "$resolved_patterns" == "$resolved_organization" ]]; then
     :
   elif [[ "$PATTERNS_FILE" == *.json ]]; then
     load_declarative_patterns "$PATTERNS_FILE"
   else
-    echo "comment-hygiene: refusing to source untrusted patterns file: $PATTERNS_FILE (use declarative .json or the bundled policy)" >&2
+    echo "comment-hygiene: refusing to source untrusted patterns file: $PATTERNS_FILE (use declarative .json or the organization policy)" >&2
     exit 2
   fi
 fi
@@ -147,8 +147,8 @@ done <"$matches"
 echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 if [[ "$reported" -eq 0 ]]; then
   echo "comment-hygiene: clean" >&2
-  exit 0
+else
+  echo "comment-hygiene: $reported violation(s)" >&2
+  explain_fix >&2
+  exit 1
 fi
-echo "comment-hygiene: $reported violation(s)" >&2
-explain_fix >&2
-exit 1

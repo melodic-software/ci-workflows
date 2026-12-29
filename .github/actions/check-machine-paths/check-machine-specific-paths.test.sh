@@ -5,6 +5,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 driver="$here/check-machine-specific-paths.sh"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+STANDARDS_DIR="${REAL_STANDARDS_ROOT:-$(STANDARDS_DIR='' RUNNER_TEMP="${RUNNER_TEMP:-$temporary_directory}" bash "$here/../download-standards/checkout.sh")}"
+export STANDARDS_DIR
 
 failures=0
 fail() {
@@ -237,11 +239,9 @@ else
 fi
 
 fail_closed="$(
-  # shellcheck source=machine-path-patterns.sh
-  source "$here/machine-path-patterns.sh"
   # shellcheck source=check-machine-specific-paths.sh
   source "$here/check-machine-specific-paths.sh"
-  filter_machine_path_hits "$HPP_WIN_USER_BODY" <<<"notes.md:1:nothing to see here"
+  filter_machine_path_hits "${HPP_WIN_USER_BODY:?}" <<<"notes.md:1:nothing to see here"
 )"
 if [[ "$fail_closed" == "notes.md:1:nothing to see here" ]]; then
   printf 'PASS: extractor miss fails closed\n'
