@@ -57,6 +57,8 @@ export const STATIC_ANALYSIS_TOOLS = [
   "jq",
 ] as const;
 
+const GIT_HOOK_KEYS = ["gitHookBudgetMs"];
+
 type Section = Readonly<Record<string, unknown>>;
 
 export interface CheckDefaults {
@@ -96,7 +98,7 @@ function problemsIn(document: unknown): string[] {
     return ["staticAnalysis and runChecks must both be objects"];
   }
   return [
-    ...unknownKeys(document, ["staticAnalysis", "runChecks"], ""),
+    ...unknownKeys(document, ["staticAnalysis", "runChecks", ...GIT_HOOK_KEYS], ""),
     ...unknownKeys(staticAnalysis, ["mode", "tools"], "staticAnalysis."),
     ...unknownKeys(runChecks, CHECK_TOGGLES, "runChecks."),
     ...modeProblems(staticAnalysis, "staticAnalysis."),
