@@ -70,6 +70,7 @@ function collectUnsupportedRestrictions(
     [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
     [invocation.toolProfile === "readonly-verify", "toolProfile=readonly-verify"],
+    [invocation.toolProfile === "readonly-research", "toolProfile=readonly-research"],
     [includesShell && invocation.sandbox.mode !== "external", "sandbox.mode=bwrap with shell"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);

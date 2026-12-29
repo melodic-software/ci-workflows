@@ -95,7 +95,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   },
   discovery: {
     crossRepoRead: false,
-    strictCleanRoom: false,
   },
   implementation: {
     inlineRefine: {

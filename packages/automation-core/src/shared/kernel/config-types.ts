@@ -273,7 +273,6 @@ export interface InvestigationConfig {
 
 export interface DiscoveryConfig {
   readonly crossRepoRead: boolean;
-  readonly strictCleanRoom: boolean;
 }
 
 export interface GardeningConfig {

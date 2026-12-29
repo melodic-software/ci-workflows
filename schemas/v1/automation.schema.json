@@ -305,10 +305,6 @@
         "crossRepoRead": {
           "type": "boolean",
           "description": "Enforced by the OIDC lanes token broker (melodic-software/azure-iac) to permit read-only cross-repo exploration tokens."
-        },
-        "strictCleanRoom": {
-          "type": "boolean",
-          "description": "Disable domain-allowlisted read-only WebFetch to primary documentation hosts in public trusted-issue research runs when true (private repos and untrusted issue contexts stay offline regardless)."
         }
       }
     },

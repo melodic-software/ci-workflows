@@ -2,6 +2,22 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+const PLAIN_LANGUAGE = /^(?!(?:mermaid|geojson|topojson|stl)$)[\w+#.-]+$/iu;
+
+// Why: a report must load nothing and hide no address, because a hostile page can shape it.
+// It changes code too, because skipping code needs a parser, which hostile text can fool.
+function toPlainReport(text) {
+  return String(text ?? "")
+    .replace(/<(https?:\/\/[^\s<>]+)>/giu, "$1")
+    .replace(/<(?=[a-z/!?])/giu, "< ")
+    .replaceAll("![", "! [")
+    .replaceAll("](", "] (")
+    .replaceAll("]:", "] :")
+    .replace(/(`{3,}|~{3,})([^\S\n]*)([^\s`]+)/gu, (all, fence, space, language) =>
+      PLAIN_LANGUAGE.test(language) ? all : `${fence}${space}text`,
+    );
+}
+
 export function stageInvestigationFiles({ core, env = process.env }) {
   fs.mkdirSync(env.STAGE_DIR, { recursive: true });
   let pivot = env.PRECHECK_PIVOT === "true";
@@ -20,12 +36,12 @@ export function stageInvestigationFiles({ core, env = process.env }) {
     if (typeof payload.markdown === "string" && payload.markdown.trim() !== "") {
       fs.writeFileSync(
         path.join(env.STAGE_DIR, targetName),
-        `${payload.markdown.trim()}\n`,
+        `${toPlainReport(payload.markdown).trim()}\n`,
         "utf8",
       );
       events.push(evt);
       summaries[targetName] = {
-        summary: payload.summary,
+        summary: toPlainReport(payload.summary),
         affectedFiles: payload.affected_files,
       };
     }

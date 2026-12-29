@@ -44,7 +44,9 @@ import {
   CLAUDE_MUTATING_TOOLS,
   CLAUDE_SHELL,
   resolveClaudeTools,
+  resolveWebLimits,
 } from "./tools.ts";
+import { inspectClaudeWebAccess } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
@@ -218,6 +220,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     });
   },
   parseLiveLogLine: parseClaudeLiveLogLine,
+  inspectWebAccess: inspectClaudeWebAccess,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
@@ -231,6 +234,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const invocation = applyClaudeToolProfile(input.invocation);
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
+    const webLimits = resolveWebLimits(invocation);
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
     assertRestrictedToolsLoaded(effectiveInput);
@@ -317,6 +321,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
             blockOutsideReads: invocation.blockOutsideReads,
+            denyRules: webLimits.denyRules,
           }),
           null,
           2,
@@ -361,6 +366,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          ...webLimits.env,
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
           CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",

@@ -32,6 +32,7 @@ import type {
   ExecutionRoutingInput,
   SchemaValidateFn,
 } from "./middleware/types.ts";
+import { withWebAccessCheck } from "./middleware/web-access-check.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
 import {
@@ -111,6 +112,7 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withCanonicalOutcomeWriter,
   withTraceContext,
   withWorkspacePatchValidator,
+  withWebAccessCheck,
   withStructuredOutputValidator,
   withSecretScrub,
 ]);

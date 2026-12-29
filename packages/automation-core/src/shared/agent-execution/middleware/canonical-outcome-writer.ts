@@ -105,6 +105,16 @@ function resolveFailureClassification(ctx: ExecutionContext): {
     }
     return { status, classified };
   }
+  if (ctx.webAccessProblem !== undefined) {
+    return {
+      status: "error",
+      classified: classifyExecutionFailure({
+        exitCode: 1,
+        explicitFailureClass: "incomplete",
+        explicitStopReason: "tool-error",
+      }),
+    };
+  }
   return { status: "pass" };
 }
 
