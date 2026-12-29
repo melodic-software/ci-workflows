@@ -3,7 +3,7 @@
 const { isDeepStrictEqual } = require("node:util");
 
 const ALLOWED = new Set(
-  ["standards", "ci-workflows", "games"].map(
+  ["standards", "ci-workflows", "tools"].map(
     (name) => `https://github.com/melodic-software/${name}`,
   ),
 );

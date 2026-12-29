@@ -18,7 +18,7 @@ const home = (name) => ({
 });
 const BASE = JSON.stringify({
   tool: { repository: `${OWNER}/standards`, commit: OLD, path: "fetch.mjs" },
-  homes: [home("ci-workflows"), home("games"), home("other")],
+  homes: [home("ci-workflows"), home("tools"), home("other")],
 });
 
 function change(edit, modifiedStarter) {
@@ -91,8 +91,8 @@ test("every head commit must be a full hexadecimal string", () => {
 test("the allowlist applies to each changed home and tool by exact repository address", () => {
   for (const repository of [
     home("other").repository,
-    `${OWNER}/games.git`,
-    `${OWNER}/games/extra`,
+    `${OWNER}/tools.git`,
+    `${OWNER}/tools/extra`,
     "file:///repo",
   ]) {
     const list = JSON.parse(BASE);

@@ -178,7 +178,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
   const fetchedCalls = [];
   const prepared = await runPrepare({
     env: {
-      GITHUB_REPOSITORY: "melodic-software/games",
+      GITHUB_REPOSITORY: "melodic-software/tools",
       EVENT_NAME: "workflow_dispatch",
       CAPABILITY: "scan-architecture",
       MODE: "readonly",
@@ -204,7 +204,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
       url: "https://threejs.org/docs/index.html",
       options: {
         allowedPrefetchHosts: '["threejs.org"]',
-        repository: "melodic-software/games",
+        repository: "melodic-software/tools",
       },
     },
   ]);
@@ -214,7 +214,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
   await assert.rejects(
     runPrepare({
       env: {
-        GITHUB_REPOSITORY: "melodic-software/games",
+        GITHUB_REPOSITORY: "melodic-software/tools",
         EVENT_NAME: "workflow_dispatch",
         CAPABILITY: "scan-architecture",
         MODE: "readonly",
@@ -237,7 +237,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
   await assert.rejects(
     runPrepare({
       env: {
-        GITHUB_REPOSITORY: "melodic-software/games",
+        GITHUB_REPOSITORY: "melodic-software/tools",
         EVENT_NAME: "workflow_dispatch",
         CAPABILITY: "scan-architecture",
         MODE: "readonly",
