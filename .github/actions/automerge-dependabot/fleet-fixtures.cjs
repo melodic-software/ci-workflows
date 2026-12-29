@@ -312,6 +312,7 @@ module.exports = {
   fakeCore,
   httpError,
   labels,
+  policyWith,
   pull,
   run,
   sessionPull,

@@ -3,22 +3,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import gate from "../automerge-dependabot/gate.cjs";
-import {
-  DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
-  matchesVerifyWorkflow,
-  readVerifyTriggerCheck,
-} from "./dispatch-trigger.mjs";
+import { matchesVerifyWorkflow, readVerifyTriggerCheck } from "./dispatch-trigger.mjs";
 import { assertExemptRunNotHeld, verifyPassingCommentIfConfigured } from "./exempt-hold-guard.mjs";
-import { requireMergeGroupExit } from "./merge-group-exit.mjs";
 import { flattenPages, isPlainObject, isPositiveInt, parseMergeGroupRef } from "./merge-queue.mjs";
 import {
   matchesReferencedWorkflow,
   PASS_FILE_MEMBER,
   passFileName,
   passFileRefusal,
-  SHARED_REVIEW,
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
+import { readQueuedPulls } from "./queued-pulls.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
 import { formatReviewFailure, resolveVerdictCandidate } from "./review-walkback.mjs";
 import {
@@ -124,6 +119,13 @@ function exemptResult(exemption, run) {
   };
 }
 
+/** @param {WorkflowRun} run */
+const describeRun = (run) => `${run.event} run (${run.html_url ?? run.id})`;
+
+/** @param {WorkflowRun} run */
+const provenanceOf = ({ event }) =>
+  event === "workflow_dispatch" ? "workflow-dispatch" : String(event);
+
 /** @param {WorkflowRun} run @param {string} provenance */
 const passResult = (run, provenance) => ({
   verdict: "pass",
@@ -216,9 +218,9 @@ function readPassFileVerdict({
 }
 
 /** @type {Verdict.AssertPassingCheck} */
-function assertPassingCheckRun(check, runUrl, label) {
+function assertPassingCheckRun(check, run, label) {
   if (check?.status !== "completed" || check?.conclusion !== "success") {
-    throw new Error(`workflow_dispatch run (${runUrl}) lacks passing ${label}`);
+    throw new Error(`${describeRun(run)} lacks passing ${label}`);
   }
 }
 
@@ -231,14 +233,14 @@ function readDispatchRecord({ gh, options, run, artifacts, prNumber, headSha, na
   const doc = text ? JSON.parse(text) : null;
   if (!isPlainObject(doc) || doc.pr_number !== prNumber || doc.head_sha !== headSha) {
     throw new Error(
-      `workflow_dispatch run (${run.html_url ?? run.id}) context artifact does not match PR #${prNumber} @ ${headSha}`,
+      `${describeRun(run)} context artifact does not match PR #${prNumber} @ ${headSha}`,
     );
   }
   return doc;
 }
 
 /** @param {Verdict.ReviewFile} state @param {Verdict.ReviewRequirements} params */
-function assertBothReviews(state, { options, runUrl, exempt }) {
+function assertBothReviews(state, { options, run, exempt }) {
   /** @type {[string, Verdict.Stage | undefined][]} */
   const stages = [
     ["code review", state.code_review],
@@ -256,7 +258,7 @@ function assertBothReviews(state, { options, runUrl, exempt }) {
       continue;
     }
     throw new Error(
-      `workflow_dispatch run (${runUrl}) is not a full review: its ${name} is '${String(stage?.verdict ?? "missing")}'`,
+      `${describeRun(run)} is not a full review: its ${name} is '${String(stage?.verdict ?? "missing")}'`,
     );
   }
 }
@@ -286,12 +288,10 @@ function verifyDispatchRunEvidence({
       member,
     });
   const reviewed = read(passFileName(prNumber, run), PASS_FILE_MEMBER);
-  if (reviewed) assertBothReviews(reviewed, { options, runUrl, exempt });
+  if (reviewed) assertBothReviews(reviewed, { options, run, exempt });
   const record = reviewed ?? read(contextArtifactName(prNumber, run), "partition-summary.json");
   if (!record && options.baseRef) {
-    throw new Error(
-      `workflow_dispatch run (${runUrl}): its record has expired, so start a new review`,
-    );
+    throw new Error(`${describeRun(run)}: its record has expired, so start a new review`);
   }
   const telemetry = record
     ? verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber, exempt })
@@ -302,7 +302,7 @@ function verifyDispatchRunEvidence({
     runUrl,
     String((hasTelemetry ? telemetry.baseRef : record?.base_ref) ?? ""),
   );
-  if (reviewed && hasTelemetry) return passResult(run, "workflow-dispatch");
+  if (reviewed && hasTelemetry) return passResult(run, provenanceOf(run));
   const commentEval = readVerdictComment({
     gh,
     options,
@@ -312,11 +312,9 @@ function verifyDispatchRunEvidence({
     exempt,
   });
   if (commentEval.status !== "valid") {
-    throw new Error(
-      `workflow_dispatch run (${runUrl}) verdict comment status: ${commentEval.status}`,
-    );
+    throw new Error(`${describeRun(run)} verdict comment status: ${commentEval.status}`);
   }
-  return passResult(run, hasTelemetry ? "workflow-dispatch" : commentEval.provenance);
+  return passResult(run, hasTelemetry ? provenanceOf(run) : commentEval.provenance);
 }
 
 /** @param {WorkflowRun} run @param {Verdict.Artifact[]} artifacts @param {number} prNumber */
@@ -338,11 +336,11 @@ function startedAfter(run, other) {
 }
 
 /** @param {Verdict.Options} options @returns {Verdict.RunOrder} */
-const runOrder = ({ passFileOnly }) =>
-  passFileOnly ? startedAfter : (a, b) => (a.id ?? 0) > (b.id ?? 0);
+const runOrder = ({ startsAfterChecks }) =>
+  startsAfterChecks ? startedAfter : (a, b) => (a.id ?? 0) > (b.id ?? 0);
 
 /** @param {Verdict.DispatchActor} params */
-function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck }) {
+function assertStartedByTrustedPerson({ options, run, humans, readCheck }) {
   if (options.trustedActorsFile || options.passFileOnly) {
     const actorOk =
       run.actor?.type === "User" &&
@@ -350,11 +348,11 @@ function assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck 
       humans.includes(run.actor.id) &&
       humans.includes(run.triggering_actor.id);
     if (!actorOk) {
-      throw new Error(`workflow_dispatch run (${runUrl}) was triggered by an untrusted actor`);
+      throw new Error(`${describeRun(run)} was triggered by an untrusted actor`);
     }
   }
   const trigger = readVerifyTriggerCheck(readCheck, options);
-  assertPassingCheckRun(trigger, runUrl, "Verify Trigger check");
+  assertPassingCheckRun(trigger, run, "Verify Trigger check");
 }
 
 /** @param {Verdict.DispatchCandidate} params */
@@ -369,17 +367,17 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
     ? mayReview(run, artifacts, prNumber)
     : artifacts.some((a) => ownNames.includes(a.name));
   if (!own) return null;
-  const runUrl = run.html_url ?? run.id;
   if (run.status !== "completed" || run.conclusion !== "success") {
     throw new Error(
-      `${run.event} run (${runUrl}) did not succeed (status=${run.status}, conclusion=${run.conclusion})`,
+      `${describeRun(run)} did not succeed (status=${run.status}, conclusion=${run.conclusion})`,
     );
   }
   const readCheck = createCheckReader(gh, options, run);
-  const byHand = run.event === "workflow_dispatch";
-  if (byHand) assertStartedByTrustedPerson({ options, run, humans, runUrl, readCheck });
+  if (run.event === "workflow_dispatch") {
+    assertStartedByTrustedPerson({ options, run, humans, readCheck });
+  }
   const verdictCheck = readCheck(options.verdictCheckName);
-  assertPassingCheckRun(verdictCheck, runUrl, "verdict check");
+  assertPassingCheckRun(verdictCheck, run, "verdict check");
   if (options.passFileOnly) {
     return readPassFileVerdict({
       gh,
@@ -388,7 +386,7 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
       artifacts,
       prNumber,
       headSha,
-      provenance: byHand ? "workflow-dispatch" : run.event,
+      provenance: provenanceOf(run),
     });
   }
   return verifyDispatchRunEvidence({
@@ -401,6 +399,14 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
     headSha,
     exempt,
   });
+}
+
+/** @param {Verdict.Options} options @param {WorkflowRun} run @param {string} headSha */
+function reviewsAfterChecks({ isDependabot }, run, headSha) {
+  if (run.display_title === DEPENDABOT_REVIEW_TITLE + headSha) {
+    return isDependabot !== false && run.actor?.id === DEPENDABOT_ID;
+  }
+  return !isDependabot && run.display_title === PULL_REQUEST_REVIEW_TITLE + headSha;
 }
 
 /** @param {Verdict.DispatchReview} params */
@@ -422,8 +428,7 @@ function tryWorkflowDispatchVerdict(params) {
       "workflow_runs",
     ).filter((run) => run.event === event);
   const actor = options.isDependabot ? "&actor=dependabot%5Bbot%5D" : "";
-  const startedByChecks = options.passFileOnly ? listRuns("workflow_run", actor) : [];
-  const title = options.isDependabot ? DEPENDABOT_REVIEW_TITLE : PULL_REQUEST_REVIEW_TITLE;
+  const startedByChecks = options.startsAfterChecks ? listRuns("workflow_run", actor) : [];
   const runs = [...listRuns("workflow_dispatch"), ...startedByChecks]
     .filter(
       (r) =>
@@ -434,8 +439,7 @@ function tryWorkflowDispatchVerdict(params) {
         isNewer(r) &&
         matchesReferencedWorkflow(r, options.referencedReviewWorkflow) &&
         (r.event === "workflow_run"
-          ? r.display_title === title + headSha &&
-            (!options.isDependabot || r.actor?.id === DEPENDABOT_ID)
+          ? reviewsAfterChecks(options, r, headSha)
           : matchesVerifyWorkflow(r, options, matchesReferencedWorkflow)),
     )
     .sort((a, b) => (isAfter(a, b) ? -1 : 1));
@@ -479,7 +483,8 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
 
   const nonSkipped = matched.filter((r) => r.conclusion !== "skipped");
   const completed = exempt ? nonSkipped.filter((r) => r.status === "completed").at(-1) : null;
-  const latest = completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
+  const skipped = options.startsAfterChecks ? null : matched.at(-1);
+  const latest = completed ?? nonSkipped.at(-1) ?? skipped ?? null;
   return { latest, nonSkipped };
 }
 
@@ -637,7 +642,7 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       throw ownError;
     }
   };
-  const result = options.passFileOnly
+  const result = options.startsAfterChecks
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
       ) ?? evaluateOwn())
@@ -747,7 +752,7 @@ export function verifySinglePr(params) {
         exemption,
       });
     }
-    if (exemption.exempt) {
+    if (exemption.exempt && !options.startsAfterChecks) {
       return exemptResult(exemption);
     }
     const dispatchResult = tryWorkflowDispatchVerdict({
@@ -756,27 +761,44 @@ export function verifySinglePr(params) {
       prNumber,
       headSha,
       isNewer: () => true,
-      exempt: false,
+      exempt: exemption.exempt,
     });
     if (dispatchResult) return dispatchResult;
+    if (exemption.exempt) return exemptResult(exemption);
     if (attempt < attempts) gh.sleep(options.pollIntervalSeconds);
   }
   throw new Error(`${headSha}: no passing trusted review run found for PR #${prNumber}`);
 }
 
-/** @param {Verdict.MergeGroupReview} params */
-function verifyMergeGroupEntries({ gh, options, eventName, parsedRef, queueEntries }) {
+/**
+ * `exemptions` maps the head commit of a pull request that needs no review to the reason.
+ * @param {Verdict.MergeGroupReview} params
+ */
+export function verifyMergeGroupEntries({
+  gh,
+  options,
+  eventName,
+  parsedRef,
+  queueEntries,
+  exemptions = new Map(),
+}) {
   const prOptions = { ...options, baseRef: options.baseRef || parsedRef.branch };
   let ownResult = null;
   for (const entry of queueEntries) {
     const prMeta = gh.rest(`repos/${options.repository}/pulls/${entry.prNumber}`);
+    const headSha = String(prMeta.head?.sha ?? "");
+    const exemptLabel = exemptions.get(headSha);
     try {
       const result = verifySinglePr({
         gh,
-        options: prOptions,
+        options: {
+          ...prOptions,
+          ...(exemptLabel && { exempt: true, exemptLabel }),
+          ...(options.startsAfterChecks && { reviewedSince: prMeta.created_at }),
+        },
         eventName,
         prNumber: entry.prNumber,
-        headSha: String(prMeta.head?.sha ?? ""),
+        headSha,
         headRepo: String(prMeta.head?.repo?.full_name ?? ""),
         prAuthor: String(prMeta.user?.login ?? ""),
       });
@@ -806,41 +828,11 @@ export function verifyReviewVerdict({ gh, eventName, prNumber, headSha, options 
       prAuthor: options.prAuthor,
     });
   }
-  const parsedRef = parseMergeGroupRef(options.githubRef);
-  if (!parsedRef) {
-    throw new Error(`cannot read pull request number from merge-group ref '${options.githubRef}'`);
-  }
-  const [owner, repo] = options.repository.split("/");
-  const queueRaw = gh.queryMergeQueue({
-    o: owner,
-    r: repo,
-    b: parsedRef.branch,
-  });
-  const queueEntries = extractMergeQueuePrs(queueRaw, parsedRef.ownPr);
-  if (!queueEntries) {
-    const notice = requireMergeGroupExit({
-      gh,
-      queuePayload: queueRaw,
-      owner,
-      repo,
-      branch: parsedRef.branch,
-      prNumber: parsedRef.ownPr,
-    });
-    return { ...exemptResult({ label: "not-queued" }), notice };
-  }
-  return verifyMergeGroupEntries({
-    gh,
-    options,
-    eventName,
-    parsedRef,
-    queueEntries,
-  });
+  const queued = readQueuedPulls({ gh, options });
+  return "left" in queued
+    ? queued.left
+    : verifyMergeGroupEntries({ gh, options, eventName, ...queued });
 }
-
-const REVIEW_WORKFLOWS = {
-  "referenced-review-workflow": SHARED_REVIEW,
-  "referenced-verify-workflow": DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
-};
 
 /** @type {Verdict.MarkFailure} */
 const markFailure =
@@ -872,7 +864,7 @@ export function proveReviewed({ gh, repository, pull, baseRef, trustedActorsFile
       repository,
       "base-ref": baseRef,
       "trusted-actors-file": trustedActorsFile,
-      ...REVIEW_WORKFLOWS,
+      "review-event": "workflow_run",
     }),
     {},
   );

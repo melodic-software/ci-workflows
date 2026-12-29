@@ -31,13 +31,13 @@ export const UNPROVEN_EXIT_ANSWERS = [
 export const GATE_FAILURE =
   /^::error::.*could not be validated.* Fix: if #\d+ is still open and not in the merge queue, .* already merged or queued again, .* Not a fix: .*$/mu;
 
-export function runGate(t, main, env, gh) {
+export async function runGate(t, main, env, gh) {
   const written = { stdout: [], stderr: [] };
   const mocks = Object.keys(written).map((stream) =>
     t.mock.method(process[stream], "write", (text) => written[stream].push(text)),
   );
   try {
-    return { status: main(env, gh), ...written };
+    return { status: await main(env, gh), ...written };
   } finally {
     for (const { mock } of mocks) mock.restore();
   }

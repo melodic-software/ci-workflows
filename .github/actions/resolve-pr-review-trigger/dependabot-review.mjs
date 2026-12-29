@@ -46,7 +46,7 @@ async function findPullRequest({ request, repository, workflowRun }) {
 }
 
 /** @param {Reader & { pr: DependabotPull, policyText: string }} params */
-async function readReviewNeed({ request, repository, pr, policyText }) {
+export async function readReviewNeed({ request, repository, pr, policyText }) {
   const policy = resolvePolicyInputs(
     { publisherAllowlist: "", packageAutoMerge: "true", reviewOnly: "[]" },
     policyText,

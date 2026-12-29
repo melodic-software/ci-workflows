@@ -1,12 +1,16 @@
 // @ts-check
 import { REVIEW_CALLER_PATH, REVIEW_VERDICT_JOB_NAME } from "#automation-core/code-hosting";
 
-import { parseDispatchTriggerOptions } from "./dispatch-trigger.mjs";
+import {
+  DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
+  parseDispatchTriggerOptions,
+} from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 import {
   asksOwner,
   CARRIED_FORWARD_RE,
   REVIEW_ID,
+  SHARED_REVIEW,
   skippedAsDocsOnly,
   validReleasedVerdict,
 } from "./pass-file.mjs";
@@ -45,6 +49,7 @@ const ALLOWED_OPTION_KEYS = new Set([
   "referenced-review-workflow",
   "referenced-verify-workflow",
   "repository",
+  "review-event",
   "review-workflow",
   "trusted-actors-file",
   "verdict-bot-id",
@@ -121,9 +126,32 @@ function parseWaitOptions(parsed, env) {
   };
 }
 
+const AFTER_CHECKS = "workflow_run";
+const REVIEW_EVENTS = new Set(["pull_request", AFTER_CHECKS]);
+
+const SHARED_WORKFLOWS = {
+  "referenced-review-workflow": SHARED_REVIEW,
+  "referenced-verify-workflow": DEFAULT_REFERENCED_VERIFY_WORKFLOWS,
+};
+
 /** @param {RawOptions} parsed */
-function parseReviewWorkflowOptions(parsed) {
+function parseReviewEvent(parsed) {
+  const event = String(parsed["review-event"] ?? "pull_request");
+  if (!REVIEW_EVENTS.has(event)) {
+    throw new Error(
+      `require-review-verdict: review-event must be one of ${[...REVIEW_EVENTS].join(", ")}, got '${event}'`,
+    );
+  }
+  return event;
+}
+
+/** @param {RawOptions} raw */
+function parseReviewWorkflowOptions(raw) {
+  const startsAfterChecks = parseReviewEvent(raw) === AFTER_CHECKS;
+  /** @type {RawOptions} */
+  const parsed = startsAfterChecks ? { ...SHARED_WORKFLOWS, ...raw } : raw;
   return {
+    startsAfterChecks,
     reviewWorkflow: String(parsed["review-workflow"] ?? REVIEW_CALLER_PATH),
     referencedReviewWorkflow: String(parsed["referenced-review-workflow"] ?? ""),
     verdictCheckName: String(parsed["verdict-check-name"] ?? REVIEW_VERDICT_JOB_NAME),

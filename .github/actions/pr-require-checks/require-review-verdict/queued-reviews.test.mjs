@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, test } from "node:test";
+
+import {
+  CI_WORKFLOWS_REPOSITORY,
+  DEPENDABOT_USER_ID,
+  FIRST_PARTY_WORKFLOW_REFS,
+  WEB_FLOW_USER_ID,
+} from "#automation-core/code-hosting";
+
+import { main, parseOptions, verifyReviewVerdict } from "./verify.mjs";
+import { makeReviewRun, makeTelemetry, SHA_A, SHA_B } from "./verify-test-fixtures.mjs";
+
+const require = createRequire(import.meta.url);
+const {
+  DEPENDENCY,
+  commitMessage,
+  policyWith,
+} = require("../../automerge-dependabot/fleet-fixtures.cjs");
+
+const REPO = "acme/app";
+const NUMBER = 9;
+const HUMAN = { id: 501, login: "maintainer", type: "User" };
+const SYNC = { id: 502, login: "melodic-standards-sync[bot]", type: "Bot" };
+const DEPENDABOT = { id: DEPENDABOT_USER_ID, login: "dependabot[bot]", type: "Bot" };
+const MANAGED = ".editorconfig";
+const RUN_ID = 100;
+const VERDICT_JOB = "Review Pull Request / Publish Pipeline Verdict";
+const TRIGGER_JOB = "Resolve Review Trigger / Resolve Dispatch Review";
+const shared = (name) => ({
+  path: `${CI_WORKFLOWS_REPOSITORY}/.github/workflows/${name}@${FIRST_PARTY_WORKFLOW_REFS.tag}`,
+});
+
+const standardsDir = mkdtempSync(path.join(os.tmpdir(), "queued-reviews-"));
+after(() => rmSync(standardsDir, { recursive: true, force: true }));
+for (const [file, content] of [
+  ["distribution/dest-paths.json", JSON.stringify({ targets: { [REPO]: [MANAGED] } })],
+  [
+    "components/trusted-actors/trusted-actors.json",
+    JSON.stringify({
+      version: 1,
+      actors: [
+        { id: HUMAN.id, login: HUMAN.login, kind: "human" },
+        { id: SYNC.id, login: SYNC.login, kind: "bot" },
+      ],
+    }),
+  ],
+  ["components/dependabot-policy/policy.json", policyWith([])],
+]) {
+  const target = path.join(standardsDir, file);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, content);
+}
+
+const pull = (overrides = {}) => ({
+  number: NUMBER,
+  created_at: "2026-12-21T09:00:00Z",
+  title: "feat: change the app",
+  user: HUMAN,
+  head: { sha: SHA_A, ref: "feat/change", repo: { full_name: REPO } },
+  base: { ref: "main", sha: SHA_B, repo: { default_branch: "main" } },
+  commits: 1,
+  changed_files: 1,
+  ...overrides,
+});
+const verification = { verified: true, reason: "valid" };
+const commitBy = (author, overrides = {}) => ({
+  sha: SHA_A,
+  author,
+  committer: { id: WEB_FLOW_USER_ID },
+  commit: { message: "chore: sync", verification },
+  ...overrides,
+});
+const afterChecks = (overrides = {}) =>
+  makeReviewRun(RUN_ID, {
+    event: "workflow_run",
+    head_branch: "main",
+    head_sha: SHA_B,
+    display_title: `PR review ${SHA_A}`,
+    run_started_at: "2026-12-21T10:00:00Z",
+    actor: HUMAN,
+    triggering_actor: HUMAN,
+    referenced_workflows: [
+      shared("review-pull-request.yml"),
+      shared("pr-review-resolve-trigger.yml"),
+    ],
+    ...overrides,
+  });
+const byHand = (overrides = {}) =>
+  afterChecks({
+    id: RUN_ID + 1,
+    event: "workflow_dispatch",
+    display_title: "Review",
+    ...overrides,
+  });
+const failed = { conclusion: "failure" };
+const rerunLater = { run_started_at: "2026-12-21T12:00:00Z" };
+const later = { id: RUN_ID + 5, run_started_at: "2026-12-21T11:00:00Z" };
+
+function artifactsOf(runs) {
+  return runs.flatMap(({ id }) =>
+    ["review-state", "otel-review"].map((kind, index) => ({
+      id: id * 10 + index,
+      name: `automation-${kind}-${NUMBER}-${id}-1`,
+      expired: false,
+      workflow_run: { id },
+    })),
+  );
+}
+
+function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPaths } = {}) {
+  const artifacts = artifactsOf(runs);
+  const job = (name) => ({ id: 1, name, status: "completed", conclusion: "success" });
+  const answers = [
+    [/\/runs\?head_sha=/u, () => ({ workflow_runs: runs.filter((run) => run.head_sha === SHA_A) })],
+    [
+      /\/runs\?event=(\w+)/u,
+      ([, event]) => ({ workflow_runs: runs.filter((run) => run.event === event) }),
+    ],
+    [
+      /\/runs\/(\d+)\/artifacts/u,
+      ([, id]) => ({ artifacts: artifacts.filter((a) => a.workflow_run.id === Number(id)) }),
+    ],
+    [
+      /\/runs\/\d+(\/attempts\/\d+)?\/jobs/u,
+      () => ({ jobs: [job(VERDICT_JOB), job(TRIGGER_JOB)] }),
+    ],
+    [
+      /check_name=([^&]+)/u,
+      ([, name]) => ({
+        check_runs: [{ ...job(decodeURIComponent(name)), app: { slug: "github-actions" } }],
+      }),
+    ],
+    [
+      /\/check-runs/u,
+      () => ({ check_runs: [{ ...job(VERDICT_JOB), app: { slug: "github-actions" } }] }),
+    ],
+    [/\/pulls\/\d+\/commits/u, () => commits],
+    [/\/pulls\/\d+\/files/u, () => files],
+    [/\/pulls\/\d+$/u, () => pr],
+    [/\/comments/u, () => []],
+  ];
+  function rest(endpoint) {
+    for (const [pattern, answer] of answers) {
+      const match = pattern.exec(endpoint);
+      if (match) return answer(match);
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`);
+  }
+  const gh = {
+    rest,
+    queryMergeQueue: () => ({
+      data: {
+        repository: {
+          mergeQueue: {
+            entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: NUMBER } }] },
+          },
+        },
+      },
+    }),
+    readArtifactFile(_repo, id, member) {
+      const runId = Math.floor(id / 10);
+      if (member === "telemetry.jsonl") {
+        return makeTelemetry({ runId, attempt: 1, pr: NUMBER, repo: REPO });
+      }
+      if (member !== "review-state.json") return "";
+      const passed = { verdict: "pass", provenance: "", findings_count: 0 };
+      return JSON.stringify({
+        pr_number: NUMBER,
+        head_sha: SHA_A,
+        base_ref: "main",
+        code_review: passed,
+        security_review: passed,
+      });
+    },
+  };
+  const request = async (route) => {
+    if (route.includes("/contents/")) {
+      if (!exemptPaths) throw new Error("GitHub answered 404");
+      return { text: async () => JSON.stringify({ exemptPathsPattern: exemptPaths }) };
+    }
+    return { json: async () => rest(route) };
+  };
+  return { gh, request };
+}
+
+async function runQueueCheck(t, scenario, { event = "merge_group", options = {} } = {}) {
+  const { gh, request } = fakeGitHub(scenario);
+  const errors = [];
+  t.mock.method(process.stdout, "write", () => true);
+  t.mock.method(process.stderr, "write", (text) => errors.push(text));
+  const env = {
+    EVENT_NAME: event,
+    GITHUB_REF: `refs/heads/gh-readonly-queue/main/pr-${NUMBER}-${SHA_B}`,
+    GITHUB_REPOSITORY: REPO,
+    OPTIONS_JSON: JSON.stringify({ "review-event": "workflow_run", ...options }),
+  };
+  const status = await main(env, gh, { request, checkOutStandards: () => standardsDir });
+  t.mock.restoreAll();
+  return { status, error: errors.join("") };
+}
+
+const syncFile = { filename: MANAGED, status: "modified" };
+const syncPull = (overrides = {}) =>
+  pull({
+    title: "chore: sync standards components",
+    user: SYNC,
+    head: { sha: SHA_A, ref: "chore/standards-sync", repo: { full_name: REPO } },
+    ...overrides,
+  });
+const sync = (overrides = {}) => ({
+  pr: syncPull(),
+  commits: [commitBy(SYNC)],
+  files: [syncFile],
+  ...overrides,
+});
+const update = (type, to) => ({
+  pr: pull({
+    title: `build: bump ${DEPENDENCY} from 6.0.0 to ${to}`,
+    user: DEPENDABOT,
+    head: {
+      sha: SHA_A,
+      ref: `dependabot/github_actions/${DEPENDENCY}-7`,
+      repo: { full_name: REPO },
+    },
+  }),
+  commits: [
+    commitBy(DEPENDABOT, {
+      commit: { message: commitMessage("6.0.0", to, type), verification },
+    }),
+  ],
+  files: [{ filename: ".github/workflows/ci.yml", status: "modified" }],
+});
+
+describe("a merge group whose reviews start after the checks", () => {
+  for (const [name, scenario] of [
+    ["the review that its checks started passed", { runs: [afterChecks()] }],
+    ["the review that a trusted person started passed", { runs: [byHand()] }],
+    ["a review passed after a failed one", { runs: [afterChecks(failed), afterChecks(later)] }],
+    [
+      "a skipped run follows the review that passed",
+      {
+        runs: [
+          afterChecks(),
+          afterChecks({
+            ...later,
+            event: "pull_request",
+            head_sha: SHA_A,
+            conclusion: "skipped",
+          }),
+        ],
+      },
+    ],
+    ["it is a standards sync", sync()],
+    ["it is a Dependabot update that merges without a review", update("minor", "6.1.0")],
+  ]) {
+    test(`passes when ${name}`, async (t) => {
+      assert.deepEqual(await runQueueCheck(t, scenario), { status: 0, error: "" });
+    });
+  }
+
+  for (const [name, scenario] of [
+    ["no review ran", {}],
+    ["its review failed", { runs: [afterChecks(failed)] }],
+    ["its review still runs", { runs: [afterChecks({ status: "in_progress", conclusion: null })] }],
+    [
+      "an older run ran again and failed",
+      { runs: [afterChecks(later), afterChecks({ ...rerunLater, ...failed })] },
+    ],
+    [
+      "a review failed after one that passed",
+      { runs: [afterChecks(), afterChecks({ ...later, ...failed })] },
+    ],
+    [
+      "the review read another commit",
+      { runs: [afterChecks({ display_title: `PR review ${SHA_B}` })] },
+    ],
+    [
+      "someone else started a review in the name of Dependabot",
+      { runs: [afterChecks({ display_title: `Dependabot review ${SHA_A}` })] },
+    ],
+    [
+      "an untrusted person started the review",
+      { runs: [byHand({ actor: { ...HUMAN, id: 999 } })] },
+    ],
+    ["a Dependabot update needs a review", update("major", "7.0.0")],
+    ["the review that a person started for a sync failed", sync({ runs: [byHand(failed)] })],
+    ["a sync has another author id", sync({ pr: syncPull({ user: { ...SYNC, id: 999 } }) })],
+    ["a sync has a commit of someone else", sync({ commits: [commitBy(HUMAN)] })],
+    [
+      "a sync has a commit that GitHub did not make",
+      sync({ commits: [commitBy(SYNC, { committer: { id: SYNC.id } })] }),
+    ],
+    [
+      "a sync has an unverified commit",
+      sync({
+        commits: [
+          commitBy(SYNC, { commit: { verification: { verified: false, reason: "unsigned" } } }),
+        ],
+      }),
+    ],
+    [
+      "a sync changes an unmanaged file",
+      sync({ files: [{ ...syncFile, filename: "src/app.js" }] }),
+    ],
+    ["a sync deletes a file", sync({ files: [{ ...syncFile, status: "removed" }] })],
+    ["the repository wants this sync reviewed", sync({ exemptPaths: "docs/.*" })],
+  ]) {
+    test(`fails with the way to correct it when ${name}`, async (t) => {
+      const { status, error } = await runQueueCheck(t, scenario);
+      assert.equal(status, 1);
+      assert.match(error, /Fix: .*trusted person.*Not a fix: /u);
+    });
+  }
+
+  test("refuses the event that the review waits for", async (t) => {
+    const { status, error } = await runQueueCheck(
+      t,
+      { runs: [afterChecks()] },
+      { event: "pull_request" },
+    );
+    assert.equal(status, 1);
+    assert.match(error, /each would wait for the other/u);
+  });
+
+  test("refuses an unknown review event", async (t) => {
+    const { status, error } = await runQueueCheck(t, {}, { options: { "review-event": "push" } });
+    assert.equal(status, 1);
+    assert.match(error, /review-event must be one of pull_request, workflow_run/u);
+  });
+});
+
+test("without the option, a review that the checks started does not count", () => {
+  const { gh } = fakeGitHub({ runs: [afterChecks()] });
+  const options = parseOptions(
+    JSON.stringify({
+      repository: REPO,
+      "github-ref": `refs/heads/gh-readonly-queue/main/pr-${NUMBER}-${SHA_B}`,
+    }),
+    {},
+  );
+  assert.throws(
+    () => verifyReviewVerdict({ gh, eventName: "merge_group", prNumber: "", headSha: "", options }),
+    /no passing trusted review run/u,
+  );
+});
