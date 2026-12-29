@@ -153,7 +153,7 @@ Fix: run sqruff fix ${file@Q} and correct by hand what it leaves. If the file is
 
 run_systemd() {
   local -a files=()
-  list_tracked files '*.service' '*.timer'
+  list_tracked files '*.service' '*.socket' '*.timer'
   ((${#files[@]} > 0)) || return 0
   if ! command -v systemd-analyze >/dev/null 2>&1; then
     record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"

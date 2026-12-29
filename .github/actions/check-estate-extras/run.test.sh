@@ -127,6 +127,15 @@ tpl_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash 
 [[ "$tpl_status" == 1 ]]
 [[ "$tpl_out" == *"::error file=demo@.service,title=estate-extras systemd::Unit demo@i.service has a bad unit file setting.%0AFix: "* ]]
 git -C "$repo3" rm -f -q 'demo@.service'
+printf '[Socket]\nListenStream=/run/demo.sock\n' >"$repo3/demo.socket"
+git -C "$repo3" add demo.socket
+make_stub "$bins" systemd-analyze 'case "$*" in *demo.socket) echo "demo.socket:3: Unknown key"; exit 1 ;; esac'
+socket_status=0
+socket_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || socket_status=$?
+[[ "$socket_status" == 1 ]]
+[[ "$socket_out" == "::error file=demo.socket,title=estate-extras systemd::demo.socket:3: Unknown key%0AFix: "* ]]
+git -C "$repo3" rm -f -q demo.socket
+make_stub "$bins" systemd-analyze 'exit 0'
 
 advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256="bad" CHECKS=sql MODE=advisory bash "$run_sh")"
 [[ "$advisory_sql" == *"::warning title=estate-extras sql::failed to install sqruff:"* ]]
