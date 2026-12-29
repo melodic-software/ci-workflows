@@ -1,3 +1,4 @@
+import { omitUndefined } from "#shared/kernel/index.ts";
 import {
   escapeMarkdownTableCell,
   normalizeEmDashes,
@@ -168,6 +169,46 @@ export function classifySurvivingMutants(input: ClassifySurvivorsInput): Classif
   };
 }
 
+function decideVerdict(
+  chainValid: boolean,
+  { actionableGapCount, noCoverageCount }: ClassifiedSurvivorsResult,
+): "pass" | "info" | "fail" {
+  if (!chainValid) return "fail";
+  return actionableGapCount > 0 || noCoverageCount > 0 ? "info" : "pass";
+}
+
+function describeResult(chainValid: boolean, c: ClassifiedSurvivorsResult): string {
+  if (!chainValid) {
+    return `Mutation verification failed integrity checks (${c.totalEvaluated} mutants evaluated).`;
+  }
+  return c.diffScopedSurvivors.length === 0
+    ? `No diff-scoped surviving mutants across ${c.totalEvaluated} evaluated mutants (advisory, zero % gate).`
+    : `${c.actionableGapCount} actionable gap(s), ${c.noCoverageCount} uncovered, ${c.equivalentCount} equivalent across ${c.totalEvaluated} mutants (advisory, zero % gate).`;
+}
+
+function renderSurvivorLines(
+  survivors: readonly ClassifiedSurvivorRecord[],
+  rowLimit: number,
+): readonly string[] {
+  if (survivors.length === 0) return ["Zero surviving diff mutants detected."];
+  const displayed = survivors.slice(0, rowLimit);
+  const lines = [
+    "| File | Line | Mutator | Disposition | Recommended Test |",
+    "| --- | ---: | --- | --- | --- |",
+    ...displayed.map(
+      (s) =>
+        `| ${escapeMarkdownTableCell(s.path)} | ${s.line} | ${escapeMarkdownTableCell(s.mutator)} | ${escapeMarkdownTableCell(s.disposition)} | ${escapeMarkdownTableCell(s.testRecommendation)} |`,
+    ),
+  ];
+  if (displayed.length < survivors.length) {
+    lines.push(
+      "",
+      `Showing ${displayed.length} of ${survivors.length} diff survivor(s); download the \`mutation-report\` artifact for the full classification list.`,
+    );
+  }
+  return lines;
+}
+
 export function renderMutationSummaryReport(input: MutationSummaryReportInput): {
   readonly cardMarkdown: string;
   readonly stepSummaryMarkdown: string;
@@ -178,38 +219,9 @@ export function renderMutationSummaryReport(input: MutationSummaryReportInput): 
     ? `SHA-256 chain verified (\`${shortDigest}\`) and per-partition \`git diff --quiet HEAD\` clean.`
     : `INTEGRITY FAILURE: ${input.chainErrors.map(sanitizeInlineText).join("; ")}`;
 
-  const verdict: "pass" | "info" | "fail" = input.chainValid
-    ? c.actionableGapCount > 0 || c.noCoverageCount > 0
-      ? "info"
-      : "pass"
-    : "fail";
-
-  const summary = input.chainValid
-    ? c.diffScopedSurvivors.length === 0
-      ? `No diff-scoped surviving mutants across ${c.totalEvaluated} evaluated mutants (advisory, zero % gate).`
-      : `${c.actionableGapCount} actionable gap(s), ${c.noCoverageCount} uncovered, ${c.equivalentCount} equivalent across ${c.totalEvaluated} mutants (advisory, zero % gate).`
-    : `Mutation verification failed integrity checks (${c.totalEvaluated} mutants evaluated).`;
-
+  const verdict = decideVerdict(input.chainValid, c);
+  const summary = describeResult(input.chainValid, c);
   const rowLimit = Math.max(1, Math.trunc(input.maxReportItems ?? 25));
-  const displayedSurvivors = c.diffScopedSurvivors.slice(0, rowLimit);
-  const omittedCount = c.diffScopedSurvivors.length - displayedSurvivors.length;
-  const tableLines =
-    c.diffScopedSurvivors.length === 0
-      ? ["Zero surviving diff mutants detected."]
-      : [
-          "| File | Line | Mutator | Disposition | Recommended Test |",
-          "| --- | ---: | --- | --- | --- |",
-          ...displayedSurvivors.map(
-            (s) =>
-              `| ${escapeMarkdownTableCell(s.path)} | ${s.line} | ${escapeMarkdownTableCell(s.mutator)} | ${escapeMarkdownTableCell(s.disposition)} | ${escapeMarkdownTableCell(s.testRecommendation)} |`,
-          ),
-          ...(omittedCount > 0
-            ? [
-                "",
-                `Showing ${displayedSurvivors.length} of ${c.diffScopedSurvivors.length} diff survivor(s); download the \`mutation-report\` artifact for the full classification list.`,
-              ]
-            : []),
-        ];
 
   const detailsBody = normalizeEmDashes(
     [
@@ -217,7 +229,7 @@ export function renderMutationSummaryReport(input: MutationSummaryReportInput): 
       `- Mutants evaluated: ${c.totalEvaluated} (killed: ${c.killedCount}, diff survivors: ${c.diffScopedSurvivors.length}, out-of-diff suppressed: ${c.suppressedOutsideDiffCount})`,
       "- Gate policy: advisory-only (zero numeric % kill-rate gate)",
       "",
-      ...tableLines,
+      ...renderSurvivorLines(c.diffScopedSurvivors, rowLimit),
     ].join("\n"),
   );
 
@@ -228,9 +240,11 @@ export function renderMutationSummaryReport(input: MutationSummaryReportInput): 
     sha: input.headSha,
     summary,
     meta: {
-      ...(input.model === undefined ? {} : { model: input.model }),
-      ...(input.provider === undefined ? {} : { provider: input.provider }),
-      ...(input.harness === undefined ? {} : { harness: input.harness }),
+      ...omitUndefined({
+        model: input.model,
+        provider: input.provider,
+        harness: input.harness,
+      }),
       evaluated: c.totalEvaluated,
       diffSurvivors: c.diffScopedSurvivors.length,
       chainDigest: shortDigest,

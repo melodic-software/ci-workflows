@@ -49,47 +49,51 @@ export function extractGeneratedBannerSource(copyContent: string): string | null
   return isSafeCanonicalPath(src) ? src : null;
 }
 
+function matchesAfterBlockBanner(split: PreambleSplit, banner: string, canonical: string): boolean {
+  return split.preamble + split.bannerStart.slice(banner.length) === canonical;
+}
+
+function matchesAfterHtmlBanner(split: PreambleSplit, banner: string, canonical: string): boolean {
+  if (matchesAfterBlockBanner(split, banner, canonical)) return true;
+  const afterBanner = split.bannerStart.slice(banner.length);
+  const afterBlank = skipOptionalBlankLine(afterBanner);
+  return afterBlank !== afterBanner && split.preamble + afterBlank === canonical;
+}
+
+function matchesAfterLineBanner(
+  { preamble, bannerStart }: PreambleSplit,
+  match: RegExpExecArray,
+  canonical: string,
+): boolean {
+  const prefix = match.groups?.prefix ?? "";
+  let offset = match[0].length;
+  for (let lineCount = 1; lineCount <= MAX_LINE_BANNER_LINES; lineCount += 1) {
+    const rest = bannerStart.slice(offset);
+    if (preamble + rest === canonical) return true;
+    if (!rest.startsWith(prefix)) return false;
+    const nlIdx = rest.indexOf("\n");
+    offset += nlIdx >= 0 ? nlIdx + 1 : rest.length;
+  }
+  return false;
+}
+
 export function verifyBannerOnlyCopyContent(
   copyContent: string,
   canonicalContent: string,
   expectedCanonicalPath: string,
 ): boolean {
-  if (!copyContent || !expectedCanonicalPath) return false;
-  if (!isSafeCanonicalPath(expectedCanonicalPath)) return false;
+  if (!copyContent || !isSafeCanonicalPath(expectedCanonicalPath)) return false;
 
-  const { preamble, bannerStart } = splitPreservedPreamble(copyContent);
+  const split = splitPreservedPreamble(copyContent);
+  const cssMatch = CSS_BANNER_RE.exec(split.bannerStart);
+  const htmlMatch = HTML_BANNER_RE.exec(split.bannerStart);
+  const lineMatch = LINE_BANNER_RE.exec(split.bannerStart);
+  const match = cssMatch ?? htmlMatch ?? lineMatch;
+  if (match?.groups?.src !== expectedCanonicalPath) return false;
 
-  const cssMatch = CSS_BANNER_RE.exec(bannerStart);
-  if (cssMatch) {
-    if (cssMatch.groups?.src !== expectedCanonicalPath) return false;
-    return preamble + bannerStart.slice(cssMatch[0].length) === canonicalContent;
-  }
-
-  const htmlMatch = HTML_BANNER_RE.exec(bannerStart);
-  if (htmlMatch) {
-    if (htmlMatch.groups?.src !== expectedCanonicalPath) return false;
-    const afterBanner = bannerStart.slice(htmlMatch[0].length);
-    if (preamble + afterBanner === canonicalContent) return true;
-    const afterBlank = skipOptionalBlankLine(afterBanner);
-    return afterBlank !== afterBanner && preamble + afterBlank === canonicalContent;
-  }
-
-  const lineMatch = LINE_BANNER_RE.exec(bannerStart);
-  if (lineMatch?.groups?.src !== expectedCanonicalPath) return false;
-  const prefix = lineMatch.groups.prefix ?? "";
-
-  let offset = lineMatch[0].length;
-  for (let lineCount = 1; lineCount <= MAX_LINE_BANNER_LINES; lineCount += 1) {
-    if (preamble + bannerStart.slice(offset) === canonicalContent) {
-      return true;
-    }
-    if (lineCount === MAX_LINE_BANNER_LINES) break;
-    const nextSlice = bannerStart.slice(offset);
-    if (!nextSlice.startsWith(prefix)) break;
-    const nlIdx = nextSlice.indexOf("\n");
-    offset += nlIdx >= 0 ? nlIdx + 1 : nextSlice.length;
-  }
-  return false;
+  if (match === cssMatch) return matchesAfterBlockBanner(split, match[0], canonicalContent);
+  if (match === htmlMatch) return matchesAfterHtmlBanner(split, match[0], canonicalContent);
+  return matchesAfterLineBanner(split, match, canonicalContent);
 }
 
 export interface VerifyBannerOnlyCopyPairParams {

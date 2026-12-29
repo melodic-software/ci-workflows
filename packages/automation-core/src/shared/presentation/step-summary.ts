@@ -77,6 +77,29 @@ export function formatSeverityBadge(severity: string): string {
   return SEVERITY_BADGES[normalized] ?? `[${sanitizeInlineText(severity).toUpperCase()}]`;
 }
 
+function renderMetadataLine(input: StageStepSummaryInput): string {
+  const findingsCount = input.findingsCount ?? input.findings?.length;
+  const parts: string[] = [];
+  if (findingsCount !== undefined) {
+    parts.push(`Findings: ${findingsCount}`);
+  }
+  if (input.durationMs !== undefined) {
+    parts.push(`Duration: ${Math.max(0, Math.round(input.durationMs))}ms`);
+  }
+  return parts.join(" | ");
+}
+
+function renderDetails(detailsBody: string, isExpanded: boolean): readonly string[] {
+  return [
+    isExpanded ? "<details open>" : "<details>",
+    "<summary>Stage details</summary>",
+    "",
+    sanitizeMultilineText(detailsBody),
+    "",
+    "</details>",
+  ];
+}
+
 export function renderStageStepSummary(input: StageStepSummaryInput): string {
   const stageName = input.stage ?? input.stageId ?? "unknown";
   const outcomeValue = input.outcome ?? input.status ?? "unknown";
@@ -84,46 +107,23 @@ export function renderStageStepSummary(input: StageStepSummaryInput): string {
   const lines: string[] = [
     `### ${sanitizeInlineText(stageName)} - ${badge}${formatShaSuffix(input.sha)}`,
   ];
-  const metadataParts: string[] = [];
-  const findingsCount = input.findingsCount ?? input.findings?.length;
-  if (findingsCount !== undefined) {
-    metadataParts.push(`Findings: ${findingsCount}`);
-  }
-  if (input.durationMs !== undefined) {
-    metadataParts.push(`Duration: ${Math.max(0, Math.round(input.durationMs))}ms`);
-  }
-  if (metadataParts.length > 0) {
-    lines.push("", metadataParts.join(" | "));
-  }
-  if (input.summary !== undefined && input.summary.trim().length > 0) {
-    lines.push("", sanitizeMultilineText(input.summary));
-  }
-  if (input.provenance !== undefined) {
-    lines.push("", renderProvenanceLine(input.provenance));
-  }
+  const addSection = (...section: readonly string[]) => lines.push("", ...section);
+
+  const metadataLine = renderMetadataLine(input);
+  if (metadataLine !== "") addSection(metadataLine);
+  if (input.summary?.trim()) addSection(sanitizeMultilineText(input.summary));
+  if (input.provenance !== undefined) addSection(renderProvenanceLine(input.provenance));
   const linksLine = input.links === undefined ? undefined : renderLinksLine(input.links);
-  if (linksLine !== undefined) {
-    lines.push("", linksLine);
-  }
-  if (input.partitions !== undefined && input.partitions.length > 0) {
-    lines.push(
-      "",
+  if (linksLine !== undefined) addSection(linksLine);
+  if (input.partitions?.length) {
+    addSection(
       ...renderPartitionTable(input.partitions, (outcome) =>
         escapeMarkdownTableCell(formatOutcomeBadge(outcome)),
       ),
     );
   }
-  if (input.detailsBody !== undefined && input.detailsBody.trim().length > 0) {
-    const openTag = shouldExpandStickyDetails(outcomeValue) ? "<details open>" : "<details>";
-    lines.push(
-      "",
-      openTag,
-      "<summary>Stage details</summary>",
-      "",
-      sanitizeMultilineText(input.detailsBody),
-      "",
-      "</details>",
-    );
+  if (input.detailsBody?.trim()) {
+    addSection(...renderDetails(input.detailsBody, shouldExpandStickyDetails(outcomeValue)));
   }
   return normalizeEmDashes(lines.join("\n"));
 }
