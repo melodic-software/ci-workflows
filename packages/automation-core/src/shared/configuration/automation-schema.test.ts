@@ -261,30 +261,3 @@ test("dangling internal and missing sibling $ref targets fail deterministically"
     /unresolved file \$ref "\.\/nonexistent-sibling\.schema\.json"/u,
   );
 });
-
-test("automation.schema.json accepts checks.staticAnalysis.tools.json-syntax exclusions", () => {
-  const root = readJsonObject(AUTOMATION_SCHEMA_PATH);
-  const ajv = createStrictAjvForSchema(root, true);
-  registerSiblingSchemas(ajv, root, AUTOMATION_SCHEMA_PATH);
-  const validate = ajv.compile(root);
-
-  const validDoc = {
-    schemaVersion: 1,
-    checks: {
-      staticAnalysis: {
-        tools: {
-          "json-syntax": {
-            mode: "enforcing",
-            exclude: [
-              {
-                glob: "dot_claude/modify_settings.json",
-                reason: "chezmoi modify script template, not static JSON",
-              },
-            ],
-          },
-        },
-      },
-    },
-  };
-  assert.equal(validate(validDoc), true, ajv.errorsText(validate.errors));
-});

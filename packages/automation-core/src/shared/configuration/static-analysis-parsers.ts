@@ -48,6 +48,7 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "gdscript",
   "sqruff",
   "jq",
+  "json-syntax",
   "psscriptanalyzer",
 ]);
 
@@ -68,6 +69,8 @@ export const CHECKS_WITH_EXCLUSIONS = [
   ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   "psscriptanalyzer",
 ] as const;
+
+const EXCLUSION_TOOL_IDS: ReadonlySet<string> = new Set([...CHECKS_WITH_EXCLUSIONS, "json-syntax"]);
 
 const UNSUPPORTED_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   psscriptanalyzer: ["mode", "includePlugins"],
@@ -140,8 +143,7 @@ function parseToolExclusions(
   rejections: Rejection[],
 ): readonly StaticAnalysisExclusion[] | undefined {
   if (raw === undefined) return undefined;
-  if ((CHECKS_WITH_EXCLUSIONS as readonly string[]).includes(toolId))
-    return parseStaticAnalysisExclusions(raw, path, rejections);
+  if (EXCLUSION_TOOL_IDS.has(toolId)) return parseStaticAnalysisExclusions(raw, path, rejections);
   rejections.push({
     path,
     message: `${toolId} reads the repository as a whole and takes no exclude list. Fix: remove it and correct what ${toolId} reports. Not a fix: turning ${toolId} off`,

@@ -18,7 +18,7 @@ test("a file-scoped static-analysis tool takes exclusions with a reason, in the 
     rule: "one-rule",
     reason: "false-positive: a Go template: https://example.invalid/why",
   };
-  for (const tool of CHECKS_WITH_EXCLUSIONS) {
+  for (const tool of [...CHECKS_WITH_EXCLUSIONS, "json-syntax"]) {
     const config = withExclusions(tool, [template, oneRule]);
     assert.deepEqual(loadConfigStrict(config).checks.staticAnalysis?.tools?.[tool]?.exclude, [
       template,
