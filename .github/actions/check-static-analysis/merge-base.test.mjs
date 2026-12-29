@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisBatch, runStaticAnalysisCheck } from "./run.mjs";
 import {
@@ -91,6 +92,7 @@ test("advancing origin/main fixes in untouched files do not fail biome or ruff o
     const batch = runStaticAnalysisBatch({
       tools: ["biome", "ruff"],
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "main",
       env: gitEnv,
@@ -118,6 +120,7 @@ test("PR regressions on modified files still block when origin/main has moved fo
     const batch = runStaticAnalysisBatch({
       tools: ["biome", "ruff"],
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "main",
       env: gitEnv,
@@ -166,6 +169,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
     const biomeResult = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: wsDepth2,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "main",
       env: gitEnv,

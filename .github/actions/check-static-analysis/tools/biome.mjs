@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
@@ -10,7 +11,7 @@ import { JS_TS_PATTERN, LOCKFILE_PATTERN, listIgnoredTrackedFiles } from "./git-
 import { parseJsonConfig } from "./json-config.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
-import { requireInStandardsIfSet } from "./standards-config.mjs";
+import { requireStandardsFile } from "./standards-config.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.11";
 export const BIOME = {
@@ -19,59 +20,12 @@ export const BIOME = {
   version: PINNED_BIOME_VERSION,
 };
 
-function resolveExtended(rootDir, entry) {
-  const file = path.resolve(rootDir, entry);
-  const isFile = entry.startsWith(".") || (/\.jsonc?$/u.test(entry) && fs.existsSync(file));
-  return isFile ? file : entry;
-}
+const LAYERS_SCRIPT = path.posix.join("components", "lefthook", "lib", "biome-layers.mjs");
 
-const isTextList = (value) =>
-  Array.isArray(value) && value.every((entry) => typeof entry === "string");
-
-function extendLiveRules(rootDir, standardsDir, config) {
-  if (!standardsDir || !isTextList(config.extends)) return undefined;
-  const synced = path.join(rootDir, ".github", "standards", path.sep);
-  const components = path.join(standardsDir, "components", path.sep);
-  const findLive = (file) => {
-    const live = path.join(components, path.relative(synced, file));
-    return file.startsWith(synced) && fs.existsSync(live) ? live : undefined;
-  };
-  const extended = config.extends.map((entry) => resolveExtended(rootDir, entry));
-  return extended.some(findLive)
-    ? { ...config, extends: extended.map((file) => findLive(file) ?? file) }
-    : undefined;
-}
-
-function allowOwnCatchAll(repositoryFile, config) {
-  if (config.files?.includes?.[0] !== "**") return [];
-  const rules = { suspicious: { noBiomeFirstException: "off" } };
-  return [{ includes: [path.basename(repositoryFile)], linter: { rules } }];
-}
-
-export function resolveBiomeInvocation(rootDir, standardsDir, env) {
-  const cmd = resolveTrustedNpmBinary(BIOME, env);
-  const rules = requireInStandardsIfSet("biome", standardsDir, "components", "biome", "biome.json");
-  const complexity = requireInStandardsIfSet(
-    "biome",
-    standardsDir,
-    "components",
-    "biome",
-    "biome-complexity.json",
-  );
-  const repositoryFile =
-    ["biome.json", "biome.jsonc"]
-      .map((name) => path.join(rootDir, name))
-      .find((p) => fs.existsSync(p)) ?? "";
-  const configPaths = [rules, repositoryFile, complexity].filter(Boolean);
-  const repositoryConfig = repositoryFile
-    ? parseOrEmpty(fs.readFileSync(repositoryFile, "utf8"))
-    : {};
+export function resolveBiomeInvocation(standardsDir, env) {
   return {
-    cmd,
-    configPaths,
-    repositoryFile,
-    liveRepositoryConfig: extendLiveRules(rootDir, standardsDir, repositoryConfig),
-    overrides: allowOwnCatchAll(repositoryFile, repositoryConfig),
+    cmd: resolveTrustedNpmBinary(BIOME, env),
+    layersScript: requireStandardsFile("biome", standardsDir, LAYERS_SCRIPT),
   };
 }
 
@@ -91,56 +45,21 @@ function relativeGitDir(cwd) {
 
 const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
 
-const LIVE_REPOSITORY_FILE = "biome-repository.jsonc";
-
-export function withLayeredConfig(cwd, invocation, run) {
-  const { configPaths, repositoryFile, liveRepositoryConfig, overrides } = invocation;
+export function withLayeredConfig(cwd, { layersScript }, run) {
   const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
   try {
-    const config = path.join(configDir, "biome.json");
-    const liveRepositoryFile = path.join(configDir, LIVE_REPOSITORY_FILE);
-    if (liveRepositoryConfig) {
-      fs.writeFileSync(liveRepositoryFile, JSON.stringify(liveRepositoryConfig));
-    }
-    const layers = {
-      root: true,
-      extends: configPaths.map((file) =>
-        liveRepositoryConfig && file === repositoryFile ? liveRepositoryFile : file,
-      ),
-      vcs: { enabled: true, clientKind: "git", useIgnoreFile: readsIgnoreFiles(cwd) },
-      overrides,
-    };
-    fs.writeFileSync(config, JSON.stringify(layers));
-    return run(path.relative(cwd, config));
+    const config = path.relative(cwd, path.join(configDir, "biome.json"));
+    execFileSync(process.execPath, [layersScript, config, "with-complexity"], { cwd });
+    return run(config);
   } finally {
     fs.rmSync(configDir, { recursive: true, force: true });
   }
 }
 
-function quoteConfig(config, folders) {
-  return Object.entries(folders)
-    .filter(([, folder]) => folder)
-    .reduce(
-      (quoted, [variable, folder]) =>
-        quoted.replaceAll(`"${path.join(folder, path.sep)}`, `"'"$${variable}"'/`),
-      shellQuote(JSON.stringify(config)),
-    );
-}
-
-function describeFormatFix(cwd, invocation, file) {
-  const { configPaths, repositoryFile, liveRepositoryConfig, standardsDir } = invocation;
-  const folders = { STANDARDS_DIR: standardsDir, PWD: cwd };
-  const layers = configPaths.map((config) =>
-    liveRepositoryConfig && config === repositoryFile ? `./${LIVE_REPOSITORY_FILE}` : config,
-  );
+function describeFormatFix(file) {
   const command = [
     `config="$(git ${RELATIVE_GIT_DIR.join(" ")})/biome-layers.json"`,
-    ...(liveRepositoryConfig
-      ? [
-          `printf %s ${quoteConfig(liveRepositoryConfig, folders)} >"$(dirname "$config")/${LIVE_REPOSITORY_FILE}"`,
-        ]
-      : []),
-    `printf %s ${quoteConfig({ root: true, extends: layers }, folders)} >"$config"`,
+    `node "$STANDARDS_DIR/${LAYERS_SCRIPT}" "$config" with-complexity`,
     `biome format --write --config-path="$config" -- ${shellQuote(file)}`,
   ].join(" && ");
   return `File is not formatted. Fix: run \`${command}\` with Biome ${PINNED_BIOME_VERSION} on PATH and STANDARDS_DIR set to a checkout of melodic-software/standards. Not a fix: a biome-ignore comment, excluding the file or turning Biome off.`;
@@ -183,7 +102,7 @@ function runBiome(cwd, targets, inv, env) {
     .filter(({ file }) => !LOCKFILE_PATTERN.test(file))
     .map((finding) =>
       finding.code === "format"
-        ? { ...finding, message: describeFormatFix(cwd, inv, finding.file) }
+        ? { ...finding, message: describeFormatFix(finding.file) }
         : finding,
     );
 }
@@ -267,8 +186,7 @@ function scanBiome(ctx) {
       includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),
     scanDir: (cwd, targets, _judged, base) => {
       if (targets.length === 0) return [];
-      const invocation = resolveBiomeInvocation(cwd, standardsDir, env);
-      const findings = runBiome(cwd, targets, { ...invocation, standardsDir }, env);
+      const findings = runBiome(cwd, targets, resolveBiomeInvocation(standardsDir, env), env);
       return base ? findings : [...findings, ...findHiddenFiles(cwd, targets)];
     },
   });

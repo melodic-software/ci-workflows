@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeBiomeStandards } from "./biome-fixture.mjs";
 import { changeFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
@@ -41,6 +41,7 @@ const check = ({ dir, env }, options) =>
     baseRef: "HEAD",
     mode: "auto",
     env,
+    ...(options.tool === "biome" ? { standardsDir: makeBiomeStandards() } : {}),
     ...options,
   });
 
@@ -745,12 +746,9 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
   test(`${tool} reads a file named like an option as a file`, (t) => {
     const other = `bad${path.extname(name)}`;
     const repository = change(t, { edit: { [name]: bad, [other]: bad } });
-    const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-named-"));
-    t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+    const standardsDir = makeBiomeStandards();
     writeFiles(standardsDir, {
       ".yamllint.yaml": "extends: default\n",
-      "components/biome/biome.json": '{ "root": false }\n',
-      "components/biome/biome-complexity.json": '{ "root": false }\n',
       "components/ty/ty.toml": "",
     });
     const result = check(repository, { tool, standardsDir });

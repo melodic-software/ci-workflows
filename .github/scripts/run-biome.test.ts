@@ -5,21 +5,20 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { writeBiomeStandards } from "../actions/check-static-analysis/biome-fixture.mjs";
 import { writePinnedTool } from "../actions/check-static-analysis/git-fixture.mjs";
 import { BIOME_PATTERN } from "../actions/check-static-analysis/tools/biome.mjs";
 import { runBiome } from "./run-biome.ts";
 
-function repository(t: TestContext, standards: Readonly<Record<string, object>>) {
+function repository(t: TestContext, { hasStandards = true } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "run-biome-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const rootDir = path.join(root, "repository");
   const standardsDir = path.join(root, "standards");
   const bin = path.join(root, "bin");
   const rules = path.join(standardsDir, "components", "biome");
-  for (const dir of [rootDir, rules, bin]) fs.mkdirSync(dir, { recursive: true });
-  for (const [file, content] of Object.entries(standards)) {
-    fs.writeFileSync(path.join(rules, file), JSON.stringify(content));
-  }
+  for (const dir of [rootDir, standardsDir, bin]) fs.mkdirSync(dir, { recursive: true });
+  if (hasStandards) writeBiomeStandards(standardsDir);
   fs.writeFileSync(path.join(rootDir, "biome.json"), JSON.stringify({ root: true }));
   for (const file of [
     "kept.ts",
@@ -55,10 +54,7 @@ function repository(t: TestContext, standards: Readonly<Record<string, object>>)
 }
 
 test("layers the rules as CI does, passes the chosen files that CI checks and returns Biome's status", (t) => {
-  const { rootDir, rules, run, readCall } = repository(t, {
-    "biome.json": {},
-    "biome-complexity.json": {},
-  });
+  const { rootDir, rules, run, readCall } = repository(t);
   assert.equal(run("check", "--write", "--", ":(exclude)left-out.ts", ":!ignored.ts"), 3);
   assert.deepEqual(readCall(), {
     args: ["check", "--write", "--no-errors-on-unmatched", "data.json", "kept.ts"],
@@ -75,13 +71,13 @@ test("layers the rules as CI does, passes the chosen files that CI checks and re
 });
 
 test("refuses to run without the standards rules or a command", (t) => {
-  const { run } = repository(t, {});
+  const { run } = repository(t, { hasStandards: false });
   assert.throws(() => run("check"), /set STANDARDS_DIR/u);
   assert.throws(() => run(), /^Error: Usage:/u);
 });
 
 test("refuses a path or a spaced option value before the separator instead of running on every file", (t) => {
-  const { run, readCall } = repository(t, { "biome.json": {}, "biome-complexity.json": {} });
+  const { run, readCall } = repository(t);
   assert.throws(() => run("format", "--write", "kept.ts"), /"kept\.ts" stands before "--"/u);
   assert.throws(() => run("format", "kept.ts"), /npm run biome -- .* \[-- <git pathspec>/u);
   assert.throws(() => run("search", "`a`", "--", "kept.ts"), /such as search, .* biome itself/u);
@@ -99,7 +95,7 @@ test("refuses a path or a spaced option value before the separator instead of ru
 });
 
 test("refuses the options that make Biome choose the files itself", (t) => {
-  const { run, readCall } = repository(t, { "biome.json": {}, "biome-complexity.json": {} });
+  const { run, readCall } = repository(t);
   for (const option of ["--staged", "--changed"]) {
     for (const paths of [[], ["--", "kept.ts"]]) {
       assert.throws(
@@ -115,10 +111,7 @@ test("refuses the options that make Biome choose the files itself", (t) => {
 });
 
 test("refuses a pathspec that selects no file for Biome, and a separator with nothing after it", (t) => {
-  const { rootDir, run, readCall } = repository(t, {
-    "biome.json": {},
-    "biome-complexity.json": {},
-  });
+  const { rootDir, run, readCall } = repository(t);
   const refusal = (pathspec: string) => ({
     message: new RegExp(`: no tracked file .* matches "${pathspec}"\\. Fix: `, "u"),
   });
@@ -146,7 +139,7 @@ test("refuses a pathspec that selects no file for Biome, and a separator with no
 });
 
 test("refuses a pathspec whose every file Biome ignores, even next to one that it checks", (t) => {
-  const { run, readCall } = repository(t, { "biome.json": {}, "biome-complexity.json": {} });
+  const { run, readCall } = repository(t);
   const refusal = /: Biome skips every file selected by "ignored\.ts"/u;
   assert.throws(() => run("format", "--write", "--", "kept.ts", "ignored.ts"), refusal);
   assert.throws(() => run("lint", "--", "ignored.ts", "kept.ts", ":!kept.ts"), refusal);
@@ -156,10 +149,7 @@ test("refuses a pathspec whose every file Biome ignores, even next to one that i
 });
 
 test("passes on Biome's error when Biome lists no files", (t) => {
-  const { rootDir, standardsDir, env } = repository(t, {
-    "biome.json": {},
-    "biome-complexity.json": {},
-  });
+  const { rootDir, standardsDir, env } = repository(t);
   const args = ["lint", "--", "kept.ts"];
   assert.throws(
     () => runBiome({ rootDir, standardsDir, env: { ...env, CONFIG_ERROR: "1" }, args }),

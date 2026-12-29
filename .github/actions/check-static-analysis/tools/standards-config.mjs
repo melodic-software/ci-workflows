@@ -17,10 +17,10 @@ export function requireInStandardsIfSet(tool, standardsDir, ...parts) {
   );
 }
 
-export function requireStandardsConfig(tool, standardsDir, relativePath) {
-  const configPath = path.join(standardsDir || "", relativePath);
-  if (standardsDir && fs.existsSync(configPath)) return configPath;
+export function requireStandardsFile(tool, standardsDir, relativePath) {
+  const file = findInStandards(standardsDir, relativePath);
+  if (file) return file;
   throw new Error(
-    `${tool} reads its rules only from ${relativePath} in melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(standardsDir || "")}) does not hold that file. In CI, restore the file on standards main, or correct its path in tools/${tool}.mjs of this action if it moved. In a local run, set STANDARDS_DIR to a standards checkout. A configuration in the checked repository is not read`,
+    `${tool} needs ${relativePath} of melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(standardsDir || "")}) does not hold that file. In CI, restore the file on standards main, or correct its path in tools/${tool}.mjs of this action if it moved. In a local run, set STANDARDS_DIR to a standards checkout. Not a fix: a configuration in the checked repository.`,
   );
 }
