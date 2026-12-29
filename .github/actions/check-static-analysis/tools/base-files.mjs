@@ -50,7 +50,8 @@ function splitByLength(paths) {
 }
 
 function listTree(rootDir, baseRef, paths) {
-  const tree = spawnSync("git", ["ls-tree", "-z", "--full-tree", baseRef, "--", ...paths], {
+  const options = ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", baseRef, "--"];
+  const tree = spawnSync("git", [...options, ...paths], {
     cwd: rootDir,
     encoding: "utf8",
     maxBuffer: Number.POSITIVE_INFINITY,

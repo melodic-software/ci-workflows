@@ -13,21 +13,37 @@ const isSettingsFile = (file) => {
   return SETTINGS_PATTERN.test(name) || KNIP_CONFIG_FILES.includes(name);
 };
 
-function hashSettings(rootDir, repoFiles) {
-  const hash = createHash("sha256");
-  for (const file of repoFiles.filter(isSettingsFile)) {
-    const content = fs.readFileSync(path.join(rootDir, file));
-    hash.update(`${file}\0${String(content.length)}\0`).update(content);
+const extendedNames = (content) =>
+  [...content.matchAll(/"extends"\s*:\s*(?:"[^"]*"|\[[^\]]*\])/gu)]
+    .flatMap(([setting]) => [...setting.matchAll(/"([^"]+)"/gu)].slice(1))
+    .map(([, target]) => `${path.posix.basename(target, ".json")}.json`);
+
+function readSettings(rootDir, repoFiles) {
+  const settings = new Map();
+  let files = repoFiles.filter(isSettingsFile);
+  while (files.length > 0) {
+    const names = new Set();
+    for (const file of files) {
+      const content = fs.readFileSync(path.join(rootDir, file), "utf8");
+      settings.set(file, content);
+      for (const name of extendedNames(content)) names.add(name);
+    }
+    files = repoFiles.filter((file) => names.has(path.posix.basename(file)) && !settings.has(file));
   }
-  return hash.digest("hex");
+  return settings;
 }
+
+const hashSettings = (rootDir, repoFiles) =>
+  createHash("sha256")
+    .update(JSON.stringify([...readSettings(rootDir, repoFiles)]))
+    .digest("hex");
 
 const readKey = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined);
 
 export function openKnipCache({ rootDir, env, snapshot }) {
   const parent = env.AUTOMATION_SA_RESULTS_CACHE_DIR;
   if (!parent) return undefined;
-  const cacheDir = path.join(parent, "knip");
+  const cacheDir = path.resolve(parent, "knip");
   const keyFile = path.join(cacheDir, KEY_FILE);
   const key = hashSettings(rootDir, snapshot.repoFiles);
   if (readKey(keyFile) !== key) {

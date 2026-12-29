@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
@@ -16,7 +17,11 @@ const FIXTURE = {
     imports: { "#part": "./src/one.mjs" },
   }),
   "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/**/*.mjs"] }),
-  "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/a/*"] } } }),
+  "tsconfig.json": JSON.stringify({ extends: ["./config/strict"] }),
+  "config/strict.json": JSON.stringify({ extends: "./paths.json" }),
+  "config/paths.json": JSON.stringify({
+    compilerOptions: { paths: { "@/*": ["../src/a/*"] } },
+  }),
   "src/index.mjs":
     'import "#part";\nimport "@/m.mjs";\nimport { used } from "./lib.mjs";\nused();\n',
   "src/lib.mjs": "export const used = () => {};\n",
@@ -59,7 +64,7 @@ test("knip reports with a cache what it reports without one, before and after ea
     { "src/lib.mjs": FIXTURE["src/lib.mjs"] },
     { "src/two.mjs": FIXTURE["src/two.mjs"], "src/b/m.mjs": FIXTURE["src/b/m.mjs"] },
     { "package.json": FIXTURE["package.json"].replace("one.mjs", "two.mjs") },
-    { "tsconfig.json": FIXTURE["tsconfig.json"].replace("src/a", "src/b") },
+    { "config/paths.json": FIXTURE["config/paths.json"].replace("src/a", "src/b") },
   ];
   const reports = edits.map((edit) => {
     writeFiles(dir, edit);
@@ -108,4 +113,22 @@ test("files of the base branch are read however long their list is", (t) => {
   const entries = readBaseEntries(dir, "HEAD", [...absent, "src/lib.mjs"]);
   assert.equal(String(entries.at(-1).content), CLEAN["src/lib.mjs"]);
   assert.equal(entries[0].content, null);
+});
+
+test("a folder named like a Git pattern hides no file of the base branch", (t) => {
+  const { dir } = createRunner(t, CLEAN);
+  const entries = readBaseEntries(dir, "HEAD", [":(glob)x/package.json", "knip.json"]);
+  assert.equal(entries[0].content, null);
+  assert.equal(String(entries[1].content), CLEAN["knip.json"]);
+});
+
+test("a relative cache folder is the same folder for every package", (t) => {
+  const { dir } = createRunner(t, CLEAN);
+  const relative = path.relative(process.cwd(), path.join(dir, "cache"));
+  const cacheDir = openKnipCache({
+    rootDir: dir,
+    env: { AUTOMATION_SA_RESULTS_CACHE_DIR: relative },
+    snapshot: createRepoSnapshot(dir, "HEAD"),
+  });
+  assert.equal(cacheDir, path.join(dir, "cache", "knip"));
 });
