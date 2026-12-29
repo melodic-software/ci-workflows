@@ -68,36 +68,30 @@ export function buildInvestigationFailureComment({
   return `${lines.join("\n")}\n`;
 }
 
-export async function compensateInvestigationTracker({ github, context, core, env = process.env }) {
-  const issueNumber = Number(env.ISSUE_NUMBER);
-  const actions = JSON.parse(env.COMPENSATION_ACTIONS || "[]");
-  for (const action of Array.isArray(actions) ? actions : []) {
-    if (typeof action !== "string") continue;
-    if (action.startsWith("revert-added-labels:")) {
-      const names = action.slice("revert-added-labels:".length).split(",").filter(Boolean);
-      for (const name of names) {
-        try {
-          await github.rest.issues.removeLabel({
-            ...context.repo,
-            issue_number: issueNumber,
-            name,
-          });
-        } catch (err) {
-          if (err?.status !== 404) {
-            core.warning(`Compensation failed removing label ${name}: ${err?.message || err}`);
-          }
-        }
-      }
-    } else if (action.startsWith("restore-command-labels:")) {
-      const labels = action.slice("restore-command-labels:".length).split(",").filter(Boolean);
-      if (labels.length > 0) {
-        await github.rest.issues.addLabels({
-          ...context.repo,
-          issue_number: issueNumber,
-          labels,
-        });
+function readNames(action, prefix) {
+  if (typeof action !== "string" || !action.startsWith(prefix)) return [];
+  return action.slice(prefix.length).split(",").filter(Boolean);
+}
+
+async function removeLabels({ github, issue, core, names }) {
+  for (const name of names) {
+    try {
+      await github.rest.issues.removeLabel({ ...issue, name });
+    } catch (err) {
+      if (err?.status !== 404) {
+        core.warning(`Compensation failed removing label ${name}: ${err?.message || err}`);
       }
     }
+  }
+}
+
+export async function compensateInvestigationTracker({ github, context, core, env = process.env }) {
+  const issue = { ...context.repo, issue_number: Number(env.ISSUE_NUMBER) };
+  const actions = JSON.parse(env.COMPENSATION_ACTIONS || "[]");
+  for (const action of Array.isArray(actions) ? actions : []) {
+    await removeLabels({ github, issue, core, names: readNames(action, "revert-added-labels:") });
+    const labels = readNames(action, "restore-command-labels:");
+    if (labels.length > 0) await github.rest.issues.addLabels({ ...issue, labels });
   }
   throw new Error(
     env.COMPENSATION_SUMMARY || "Investigation tracker write failed and required compensation.",

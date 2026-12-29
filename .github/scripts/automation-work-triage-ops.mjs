@@ -11,20 +11,29 @@ import {
   readIssueText,
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
-import { readIssueState, readLabelNames } from "./automation-work-markers.mjs";
+import { readIssueFieldValue, readIssueState, readLabelNames } from "./automation-work-markers.mjs";
 import { applyOrgIssueFields } from "./automation-work-ops.mjs";
 import {
   fetchIssueComments,
   listAllOpenPullRequests,
   loadQueuePolicyConfig,
 } from "./automation-work-queue.mjs";
+import {
+  assessTriage,
+  buildTriageComment,
+  describeSkippedTriage,
+  hasTrustedOrgAuthor,
+  INVESTIGATION_COMMAND_LABELS,
+  judgeTriageStage,
+  planInvestigation,
+  scopeExclusionReason,
+} from "./automation-work-triage-plan.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
 
 const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted"]);
 const FORBIDDEN_PREFIXES = ["work-class:", "status:", "post-merge:"];
-const INVESTIGATION_COMMAND_LABELS = new Set(["needs-exploration", "needs-research"]);
 
 export function isForbiddenLabel(label) {
   const lower = label.toLowerCase();
@@ -37,10 +46,103 @@ function writeJson(file, value, indent) {
   fs.writeFileSync(file, JSON.stringify(value, null, indent), "utf8");
 }
 
+function repositoryOf(context) {
+  const { owner, repo } = context?.repo ?? {};
+  return owner && repo ? `${owner}/${repo}` : "";
+}
+
+function defaultIssueUrl(context, issueNumber) {
+  const repository = repositoryOf(context);
+  return repository ? `https://github.com/${repository}/issues/${issueNumber}` : "";
+}
+
+function readAllowedLabels(env) {
+  return (env.ALLOWED_LABELS || "")
+    .split(",")
+    .map((label) => label.trim())
+    .filter(Boolean);
+}
+
+async function listPullRequestsForDedup({ github, context, core, trustedList }) {
+  if (typeof github.rest?.pulls?.list !== "function") return [];
+  try {
+    return await listAllOpenPullRequests(github, context.repo, trustedList);
+  } catch (error) {
+    core?.warning?.(
+      `Could not list open pull requests for triage deduplication (${error?.message || error}); skipping active-open-pr dedup.`,
+    );
+    return [];
+  }
+}
+
+function readTriageIssue({ issue, issueNumber, context, trustedList }) {
+  const htmlUrl = typeof issue.html_url === "string" ? issue.html_url.trim() : "";
+  return {
+    issueNumber,
+    title: issue.title || "",
+    body: issue.body || "",
+    state: readIssueState(issue),
+    issueTypeName: issue.type?.name || "",
+    url: htmlUrl || defaultIssueUrl(context, issueNumber),
+    labels: readLabelNames(issue.labels),
+    authorLogin: issue.user?.login || "",
+    authorTrusted: isTrustedPerson(issue.user, issue.author_association, trustedList),
+  };
+}
+
+function toDedupComment(comment) {
+  const actor = comment.author ?? comment.user;
+  return {
+    id: comment.databaseId ?? comment.id ?? "",
+    authorLogin: actor?.login || "",
+    authorType: actor?.__typename ?? actor?.type ?? "User",
+    authorTrusted: isTrustedAutomationBotComment(comment),
+    body: comment.body || "",
+    createdAt: comment.createdAt ?? comment.created_at ?? "",
+    updatedAt: comment.lastEditedAt ?? comment.updated_at ?? "",
+  };
+}
+
+function writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments }) {
+  const shown = selectReporterContextComments(comments, issue.user, corePkg, trustedList).slice(
+    0,
+    30,
+  );
+  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  writeJson(
+    path.join(env.CONTEXT_DIR, "context.json"),
+    {
+      kind: "work-triage",
+      issue_number: facts.issueNumber,
+      ...readIssueText(corePkg, issue, core, trustedList),
+      author_login: facts.authorLogin,
+      labels: facts.labels,
+      allowed_labels: readAllowedLabels(env),
+      comments: shown.map((comment) => {
+        const author = comment.author ?? comment.user;
+        return {
+          author_login: author.login,
+          author_type: author.__typename ?? author.type,
+          body: readCommentText(corePkg, comment, trustedList),
+        };
+      }),
+      comments_not_shown: comments.length - shown.length,
+    },
+    2,
+  );
+}
+
+function readScopeMemoryPaths(env) {
+  try {
+    const parsed = JSON.parse(env.SCOPE_MEMORY_PATHS || "[]");
+    if (Array.isArray(parsed)) return parsed;
+  } catch {}
+  return [".out-of-scope/", "SCOPE.md"];
+}
+
 export async function stageWorkTriageContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
-  const policyConfig = loadQueuePolicyConfig(env, core);
-  const statusFieldLower = policyConfig.statusField.toLowerCase();
+  const { statusField } = loadQueuePolicyConfig(env, core);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const [corePkg, issueRes, fieldData, threaded, openPullRequests] = await Promise.all([
     import("#automation-core"),
@@ -55,93 +157,23 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       number: issueNumber,
     }),
     fetchIssueComments(github, context.repo, issueNumber),
-    typeof github.rest?.pulls?.list === "function"
-      ? listAllOpenPullRequests(github, context.repo, trustedList).catch((error) => {
-          core?.warning?.(
-            `Could not list open pull requests for triage deduplication (${error?.message || error}); skipping active-open-pr dedup.`,
-          );
-          return [];
-        })
-      : Promise.resolve([]),
+    listPullRequestsForDedup({ github, context, core, trustedList }),
   ]);
   const issue = issueRes.data;
-  const authorTrusted = isTrustedPerson(issue.user, issue.author_association, trustedList);
-  const shown = selectReporterContextComments(threaded, issue.user, corePkg, trustedList).slice(
-    0,
-    30,
-  );
-  const title = issue.title || "";
-  const body = issue.body || "";
-  const state = readIssueState(issue);
-  const issueTypeName = issue.type?.name || "";
-  const url =
-    typeof issue.html_url === "string" && issue.html_url.trim() !== ""
-      ? issue.html_url.trim()
-      : context?.repo?.owner && context?.repo?.repo
-        ? `https://github.com/${context.repo.owner}/${context.repo.repo}/issues/${issueNumber}`
-        : "";
-  const labels = readLabelNames(issue.labels);
-  const fieldNodes = fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
-  const workStatus = String(
-    fieldNodes.find(
-      (n) =>
-        String(n?.field?.name || "")
-          .trim()
-          .toLowerCase() === statusFieldLower,
-    )?.name || "",
-  ).trim();
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
-  writeJson(
-    path.join(env.CONTEXT_DIR, "context.json"),
-    {
-      kind: "work-triage",
-      issue_number: issueNumber,
-      ...readIssueText(corePkg, issue, core, trustedList),
-      author_login: issue.user?.login || "",
-      labels,
-      allowed_labels: (env.ALLOWED_LABELS || "")
-        .split(",")
-        .map((l) => l.trim())
-        .filter(Boolean),
-      comments: shown.map((c) => {
-        const author = c.author ?? c.user;
-        return {
-          author_login: author.login,
-          author_type: author.__typename ?? author.type,
-          body: readCommentText(corePkg, c, trustedList),
-        };
-      }),
-      comments_not_shown: threaded.length - shown.length,
-    },
-    2,
-  );
-  const repository =
-    context?.repo?.owner && context?.repo?.repo
-      ? `${context.repo.owner}/${context.repo.repo}`
-      : String(env.GITHUB_REPOSITORY || "").trim();
+  const facts = readTriageIssue({ issue, issueNumber, context, trustedList });
+  const { title, body, state, issueTypeName, url, labels, authorLogin, authorTrusted } = facts;
+  writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments: threaded });
+  const repository = repositoryOf(context) || String(env.GITHUB_REPOSITORY || "").trim();
   writeJson(env.DEDUP_INPUT_FILE, {
     issueNumber,
     title,
     body,
     state,
-    workStatus,
+    workStatus: readIssueFieldValue(fieldData?.repository?.issue, statusField.toLowerCase()),
     url,
     ...(repository ? { repository } : {}),
     openPullRequests,
-    comments: threaded
-      .filter((c) => c && typeof c === "object")
-      .map((c) => {
-        const actor = c.author ?? c.user;
-        return {
-          id: c.databaseId ?? c.id ?? "",
-          authorLogin: actor?.login || "",
-          authorType: actor?.__typename ?? actor?.type ?? "User",
-          authorTrusted: isTrustedAutomationBotComment(c),
-          body: c.body || "",
-          createdAt: c.createdAt ?? c.created_at ?? "",
-          updatedAt: c.lastEditedAt ?? c.updated_at ?? "",
-        };
-      }),
+    comments: threaded.filter((c) => c && typeof c === "object").map(toDedupComment),
   });
   if (env.PRECHECK_INPUT_FILE) {
     writeJson(env.PRECHECK_INPUT_FILE, {
@@ -151,17 +183,12 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       labels,
       state,
       url,
-      authorLogin: issue.user?.login || "",
+      authorLogin,
       authorType: issue.user?.type || "User",
       authorTrusted,
     });
   }
   if (env.ADMISSION_INPUT_FILE) {
-    let scopeMemoryPaths = [".out-of-scope/", "SCOPE.md"];
-    try {
-      const parsed = JSON.parse(env.SCOPE_MEMORY_PATHS || "[]");
-      if (Array.isArray(parsed)) scopeMemoryPaths = parsed;
-    } catch {}
     // Only people count here: github-actions[bot] is any GITHUB_TOKEN workflow, which can copy an
     // outsider's text into an issue (https://docs.github.com/en/actions/concepts/security/github_token).
     writeJson(env.ADMISSION_INPUT_FILE, {
@@ -172,10 +199,10 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       state,
       issueTypeName,
       url,
-      authorLogin: issue.user?.login || "",
+      authorLogin,
       authorTrusted,
       needsHuman: false,
-      scopeMemoryPaths,
+      scopeMemoryPaths: readScopeMemoryPaths(env),
     });
   }
   core.setOutput(
@@ -193,10 +220,6 @@ export function planWorkTriage({ core, env = process.env }) {
   if (held) core.notice(`Issue #${env.ISSUE_NUMBER} has a hold label; not triaged.`);
   core.setOutput("run-apply", String(runApply));
   core.setOutput("run-agent", String(runAgent));
-}
-
-function scopeExclusionReason(env) {
-  return env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
 }
 
 function loadTriageData(env) {
@@ -286,198 +309,102 @@ async function applyNativeIssueTypeAndFields({
   });
 }
 
-export async function applyWorkTriage({ github, context, core, env = process.env }) {
-  const alreadyTriaged = env.ALREADY_TRIAGED === "true";
-  const deterministicFeature = env.DETERMINISTIC_FEATURE === "true";
-  const trustedOrgAuthor = env.TRUSTED_ORG_AUTHOR === "true";
-  const out = {
-    applied: false,
-    needsHuman: false,
-    conwipAdmitted: false,
-    investigationCommand: "",
-    investigationChainAllowed: false,
-    investigationChainReason: "no-investigation-command",
-    issueType: "unknown",
-    summary: alreadyTriaged ? "already triaged for current work item content" : "skipped",
-    labelsApplied: 0,
-  };
-  const data = loadTriageData(env);
-  if (data) {
-    const isFeature = data.issue_type === "Feature";
-    const needsHuman = isFeature || Boolean(data.needs_human);
-    const conwipAdmitted =
-      !isFeature &&
-      Boolean(data.conwip_eligible && !needsHuman) &&
-      trustedOrgAuthor &&
-      env.TRIAGE_ADMITTED === "true";
-    const allow = new Set(
-      (env.ALLOWED_LABELS || "")
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
-    const labels = [];
-    if (allow.size > 0) {
-      const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
-        ...context.repo,
-        per_page: 100,
-      });
-      const existing = new Set(repoLabels.map((l) => l.name));
-      for (const l of Array.isArray(data.labels) ? data.labels : []) {
-        if (
-          typeof l === "string" &&
-          !isForbiddenLabel(l) &&
-          allow.has(l) &&
-          existing.has(l) &&
-          !labels.includes(l)
-        ) {
-          labels.push(l);
-        }
-      }
-    }
-    const matchedCmd = labels.filter((l) => INVESTIGATION_COMMAND_LABELS.has(l));
-    out.investigationCommand =
-      matchedCmd.length === 0 ? "" : matchedCmd.length === 1 ? matchedCmd[0] : "all";
-    if (out.investigationCommand !== "") {
-      if (!trustedOrgAuthor) {
-        out.investigationChainReason = env.TRUSTED_ACTOR_REASON || "untrusted-author-association";
-      } else if (env.INVESTIGATION_ENABLED === "true") {
-        out.investigationChainAllowed = true;
-        out.investigationChainReason = "trusted-actor-handoff";
-      } else {
-        out.investigationChainReason = "investigation-stage-disabled";
-      }
-    }
-    const labelsToApply = trustedOrgAuthor
-      ? labels
-      : labels.filter((l) => !INVESTIGATION_COMMAND_LABELS.has(l));
-    const issueNumber = Number(env.ISSUE_NUMBER);
-    const policyConfig = loadQueuePolicyConfig(env, core);
-    const issueUrl =
-      String(env.ISSUE_URL || "").trim() ||
-      (context?.repo?.owner && context?.repo?.repo
-        ? `https://github.com/${context.repo.owner}/${context.repo.repo}/issues/${issueNumber}`
-        : "");
-    const investigationAction =
-      out.investigationCommand === "needs-research" ? "research" : "explore";
-    if (out.investigationCommand !== "" && out.investigationChainAllowed && env.HANDOFF_INPUT) {
-      writeJson(env.HANDOFF_INPUT, {
-        issueNumber,
-        commandLabel: out.investigationCommand,
-        nextAction: investigationAction,
-        bodySha256: env.BODY_SHA256 || "",
-        url: issueUrl,
-        outputFile: env.HANDOFF_OUT || "",
-      });
-    }
-    if (labelsToApply.length > 0) {
-      await github.rest.issues.addLabels({
-        ...context.repo,
-        issue_number: issueNumber,
-        labels: labelsToApply,
-      });
-    }
-    const fieldsApplied = await applyNativeIssueTypeAndFields({
-      github,
-      context,
-      core,
-      issueNumber,
-      data,
-      needsHuman,
-      conwipAdmitted,
-      investigationCommand: out.investigationCommand,
-      statusField: policyConfig.statusField,
-    });
-    const sanitizedSummary = String(data.triage_summary || "triage completed")
+async function selectTriageLabels({ github, context, env, data }) {
+  const allowed = new Set(readAllowedLabels(env));
+  if (allowed.size === 0) return [];
+  const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
+    ...context.repo,
+    per_page: 100,
+  });
+  const existing = new Set(repoLabels.map(({ name }) => name));
+  const proposed = new Set(Array.isArray(data.labels) ? data.labels : []);
+  return [...proposed].filter(
+    (label) =>
+      typeof label === "string" &&
+      !isForbiddenLabel(label) &&
+      allowed.has(label) &&
+      existing.has(label),
+  );
+}
+
+function writeInvestigationHandoff({ context, env, investigation }) {
+  if (!investigation.isAllowed || !env.HANDOFF_INPUT) return;
+  const issueNumber = Number(env.ISSUE_NUMBER);
+  writeJson(env.HANDOFF_INPUT, {
+    issueNumber,
+    commandLabel: investigation.command,
+    nextAction: investigation.action,
+    bodySha256: env.BODY_SHA256 || "",
+    url: String(env.ISSUE_URL || "").trim() || defaultIssueUrl(context, issueNumber),
+    outputFile: env.HANDOFF_OUT || "",
+  });
+}
+
+async function applyTriageData({ github, context, core, env, data }) {
+  const proposed = await selectTriageLabels({ github, context, env, data });
+  const investigation = planInvestigation(proposed, env);
+  const labels = hasTrustedOrgAuthor(env)
+    ? proposed
+    : proposed.filter((label) => !INVESTIGATION_COMMAND_LABELS.has(label));
+  const issueNumber = Number(env.ISSUE_NUMBER);
+  const { statusField } = loadQueuePolicyConfig(env, core);
+  const triage = {
+    ...assessTriage(data, env),
+    issueType: String(data.issue_type || "unknown"),
+    summary: String(data.triage_summary || "triage completed")
       .replace(/\s*\u2014\s*/gu, " - ")
-      .replaceAll(/@(?!\u200b)/gu, "@\u200b");
-    out.issueType = String(data.issue_type || "unknown");
-    out.labelsApplied = labelsToApply.length;
-    out.applied = true;
-    out.needsHuman = needsHuman;
-    out.conwipAdmitted = conwipAdmitted;
-    out.summary = sanitizedSummary;
-    const escalationReason =
-      typeof data.escalation_reason === "string" ? data.escalation_reason.trim() : "";
-    const investigationRecommendation =
-      out.investigationCommand !== "" && !out.investigationChainAllowed
-        ? out.investigationCommand
-        : "";
-    const nextAction = out.investigationChainAllowed
-      ? investigationAction
-      : conwipAdmitted
-        ? "implement"
-        : "hold-human";
-    writeJson(env.COMMENT_PAYLOAD, {
-      workItemId: String(issueNumber),
-      outcome: needsHuman
-        ? "needs-clarification"
-        : nextAction === "hold-human"
-          ? "blocked"
-          : "ready",
-      nextAction,
-      summary: sanitizedSummary,
-      bodySha256: fieldsApplied ? env.BODY_SHA256 || "" : "",
-      reasons: [
-        `Type: ${out.issueType}`,
-        ...(typeof data.priority === "string" ? [`Priority: ${data.priority}`] : []),
-        ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
-        `Labels applied: ${labelsToApply.join(", ") || "none"}`,
-        ...(fieldsApplied ? [] : ["Org issue fields could not be updated; next run will retry"]),
-        ...(needsHuman ? [`Escalation: ${escalationReason || "no reason given"}`] : []),
-        ...(!needsHuman && nextAction === "hold-human"
-          ? [
-              env.SCOPE_EXCLUDED === "true"
-                ? `Out of scope: ${scopeExclusionReason(env)}`
-                : env.TRIAGE_ADMITTED !== "true" && env.TRIAGE_ADMISSION_REASON
-                  ? `Not admitted for autonomous implementation: ${env.TRIAGE_ADMISSION_REASON}`
-                  : "Not admitted for autonomous implementation",
-            ]
-          : []),
-        ...(Number.isInteger(data.duplicate_of)
-          ? [`Possible duplicate: #${data.duplicate_of}`]
-          : []),
-        ...(investigationRecommendation
-          ? [`Recommended next: ${investigationRecommendation}`]
-          : []),
-      ],
-      details: typeof data.comment === "string" ? data.comment : "",
-      outputFile: env.COMMENT_OUT,
-    });
+      .replaceAll(/@(?!\u200b)/gu, "@\u200b"),
+  };
+  writeInvestigationHandoff({ context, env, investigation });
+  if (labels.length > 0) {
+    await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
   }
+  const fieldsApplied = await applyNativeIssueTypeAndFields({
+    github,
+    context,
+    core,
+    issueNumber,
+    data,
+    needsHuman: triage.needsHuman,
+    conwipAdmitted: triage.conwipAdmitted,
+    investigationCommand: investigation.command,
+    statusField,
+  });
+  writeJson(
+    env.COMMENT_PAYLOAD,
+    buildTriageComment({ data, env, triage, investigation, labels, fieldsApplied }),
+  );
+  return { ...triage, applied: true, investigation, labelsApplied: labels.length };
+}
 
-  core.setOutput("triage-applied", String(out.applied));
-  core.setOutput("needs-human", String(out.needsHuman));
-  core.setOutput("work-admission-admitted", String(out.conwipAdmitted));
-  core.setOutput("investigation-command", out.investigationCommand);
-  core.setOutput("investigation-chain-allowed", String(out.investigationChainAllowed));
-  core.setOutput("investigation-chain-reason", out.investigationChainReason);
-  core.setOutput("should-comment", String(out.applied));
+export async function applyWorkTriage({ github, context, core, env = process.env }) {
+  const data = loadTriageData(env);
+  const result = data
+    ? await applyTriageData({ github, context, core, env, data })
+    : describeSkippedTriage(env);
+  const { investigation, conwipAdmitted, needsHuman, issueType, labelsApplied } = result;
 
-  const triageLegMissing = env.ENABLED === "true" && !alreadyTriaged && data === null;
-  const triageFailed = triageLegMissing && env.TRIAGE_RESULT !== "skipped";
+  core.setOutput("triage-applied", String(result.applied));
+  core.setOutput("needs-human", String(needsHuman));
+  core.setOutput("work-admission-admitted", String(conwipAdmitted));
+  core.setOutput("investigation-command", investigation.command);
+  core.setOutput("investigation-chain-allowed", String(investigation.isAllowed));
+  core.setOutput("investigation-chain-reason", investigation.reason);
+  core.setOutput("should-comment", String(result.applied));
+
   writeJson(env.SUMMARY_PAYLOAD, {
     stageId: `triage-work-item (#${env.ISSUE_NUMBER})`,
-    status: triageFailed
-      ? "fail"
-      : env.ENABLED !== "true" || alreadyTriaged || triageLegMissing
-        ? "skip"
-        : out.needsHuman
-          ? "hold"
-          : "pass",
-    summary: triageFailed
-      ? "The triage stage returned no output, so this work item was not triaged. See annotations for the failure class."
-      : out.summary,
+    ...judgeTriageStage(env, result),
     metrics: {
       enabled: env.ENABLED === "true",
-      alreadyTriaged,
-      deterministicFeature,
-      trustedOrgAuthor,
-      investigationChainAllowed: out.investigationChainAllowed,
-      issueType: out.issueType,
-      labelsApplied: out.labelsApplied,
-      needsHuman: out.needsHuman,
-      conwipAdmitted: out.conwipAdmitted,
+      alreadyTriaged: env.ALREADY_TRIAGED === "true",
+      deterministicFeature: env.DETERMINISTIC_FEATURE === "true",
+      trustedOrgAuthor: hasTrustedOrgAuthor(env),
+      investigationChainAllowed: investigation.isAllowed,
+      issueType,
+      labelsApplied,
+      needsHuman,
+      conwipAdmitted,
     },
   });
 }

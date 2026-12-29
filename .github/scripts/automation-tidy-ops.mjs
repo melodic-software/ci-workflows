@@ -1,12 +1,12 @@
 import process from "node:process";
 
-import { ensureOpenPullRequest, upsertStickyComment } from "#automation-core/code-hosting";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
   hasOpenLanePullRequest,
   listFilenames,
-  readFileOrEmpty,
+  publishLanePullRequest,
+  readBaseBranch,
   splitTargets,
   writeJson,
 } from "./automation-periodic-lane.mjs";
@@ -192,6 +192,47 @@ export async function prepareTidyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
+const TIDY_LANE = {
+  publication: "chore/tidy-code PR creation",
+  branch: "chore/tidy-code",
+  title: "chore(tidy): clean up dead code and duplication",
+  emptyBody: "No related issue: periodic Loop 3 code tidying.",
+  marker: TIDY_STICKY_MARKER,
+};
+
+async function writeWatermarks({ github, context, core, env, now }) {
+  const selectedTargets = parseSelectedTargets(env.SELECTED_TARGETS);
+  const outcome = String(env.TIDY_OUTCOME || "")
+    .trim()
+    .toLowerCase();
+  const pushed = env.PUSHED === "true";
+  const shouldPublish = env.TIDY_SHOULD_PUBLISH === "true";
+  const isUnpushedDryRun =
+    env.HAS_WRITE_TOKEN === "false" && outcome === "changes-proposed" && shouldPublish && !pushed;
+  const isDiffRange = String(env.TIDY_MODE || "").trim() === "diff-range";
+  const isJudged = selectedTargets.length > 0 && !isDiffRange && outcome !== "";
+  if (!env.WATERMARKS_FILE || !isJudged || isUnpushedDryRun) return "";
+  const baseBranch = readBaseBranch(env);
+  const priorWatermarks = await readLatestTidyWatermarks({
+    github,
+    context,
+    core,
+    baseBranch,
+    now,
+  });
+  const nowIso = new Date(now()).toISOString();
+  const watermarks = mergeTidyWatermarks({
+    priorWatermarks,
+    selectedTargets,
+    outcome,
+    pushed,
+    shouldPublish,
+    nowIso,
+  });
+  writeJson(env.WATERMARKS_FILE, { baseBranch, recordedAt: nowIso, watermarks });
+  return env.WATERMARKS_FILE;
+}
+
 /** Open/reuse `chore/tidy-code` pull request and post sticky `<!-- automation-tidy-code -->` update. */
 export async function publishTidyResult({
   github,
@@ -200,80 +241,14 @@ export async function publishTidyResult({
   env = process.env,
   now = () => Date.now(),
 }) {
-  const pushed = env.PUSHED === "true";
-  const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
-  const branch = String(env.TARGET_BRANCH || "chore/tidy-code").trim();
-  const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const body = readFileOrEmpty(env.PR_BODY_FILE);
-  const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
-
-  let prNumber = "";
-  if (canPublishWithToken) {
-    if (pushed && branch) {
-      const pr = await ensureOpenPullRequest({
-        github,
-        repo: context.repo,
-        head: branch,
-        base: baseBranch,
-        title: "chore(tidy): clean up dead code and duplication",
-        body: body || "No related issue: periodic Loop 3 code tidying.",
-        retry: withBoundedRetry,
-      });
-      prNumber = String(pr.number);
-    }
-    if (prNumber && sticky) {
-      await upsertStickyComment({
-        github,
-        repo: context.repo,
-        issueNumber: Number(prNumber),
-        body: sticky,
-        markers: [TIDY_STICKY_MARKER],
-      });
-    }
-  } else {
-    core?.info?.(
-      "Skipping chore/tidy-code PR creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
-    );
-  }
-  let watermarksPath = "";
-  const selectedTargets = parseSelectedTargets(env.SELECTED_TARGETS);
-  const tidyMode = String(env.TIDY_MODE || "periodic-area").trim();
-  const outcome = String(env.TIDY_OUTCOME || "")
-    .trim()
-    .toLowerCase();
-  const shouldPublish = env.TIDY_SHOULD_PUBLISH === "true";
-  const skipDryRunUnpushed =
-    !canPublishWithToken && outcome === "changes-proposed" && shouldPublish && !pushed;
-  if (
-    env.WATERMARKS_FILE &&
-    selectedTargets.length > 0 &&
-    tidyMode !== "diff-range" &&
-    outcome !== "" &&
-    !skipDryRunUnpushed
-  ) {
-    const priorWatermarks = await readLatestTidyWatermarks({
-      github,
-      context,
-      core,
-      baseBranch,
-      now,
-    });
-    const nowIso = new Date(now()).toISOString();
-    const nextWatermarks = mergeTidyWatermarks({
-      priorWatermarks,
-      selectedTargets,
-      outcome,
-      pushed,
-      shouldPublish,
-      nowIso,
-    });
-    writeJson(env.WATERMARKS_FILE, {
-      baseBranch,
-      recordedAt: nowIso,
-      watermarks: nextWatermarks,
-    });
-    watermarksPath = env.WATERMARKS_FILE;
-  }
+  const prNumber = await publishLanePullRequest({
+    github,
+    repo: context.repo,
+    core,
+    env,
+    lane: TIDY_LANE,
+  });
+  const watermarksPath = await writeWatermarks({ github, context, core, env, now });
   core.setOutput("watermarks-path", watermarksPath);
   core.setOutput("pr-number", prNumber);
 }

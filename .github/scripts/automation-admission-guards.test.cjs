@@ -333,3 +333,74 @@ test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count c
   assert.equal(ctx.changed_files_truncated, true);
   assert.equal(getCommitCalls, 50);
 });
+
+test("publishSimplifyResult opens a pull request for pushed changes and records the run", async () => {
+  const { publishSimplifyResult } = await import("./automation-simplify-run.mjs");
+  const dir = makeTemporaryDirectory("simplify-publish-");
+  const CHECKPOINT_FILE = path.join(dir, "checkpoint.json");
+  const publish = async (env) => {
+    const created = [];
+    const outputs = {};
+    fs.rmSync(CHECKPOINT_FILE, { force: true });
+    await publishSimplifyResult({
+      github: {
+        rest: {
+          pulls: {
+            list: async () => ({ data: [] }),
+            create: async ({ title, body, head, base }) => {
+              created.push({ title, body, head, base });
+              return { data: { number: 12 } };
+            },
+          },
+        },
+      },
+      context: repoContext(),
+      core: { ...silentCore, setOutput: (name, value) => (outputs[name] = value) },
+      env: { CHECKPOINT_FILE, HEAD_SHA: "a".repeat(40), ...env },
+    });
+    const status = fs.existsSync(CHECKPOINT_FILE)
+      ? JSON.parse(fs.readFileSync(CHECKPOINT_FILE, "utf8")).status
+      : "";
+    return { created, status, number: outputs["pr-number"] };
+  };
+  assert.deepEqual(await publish({ PUSHED: "true", TARGET_BRANCH: "chore/simplify-batch" }), {
+    created: [
+      {
+        title: "chore(simplify): simplify recent changes",
+        body: "No related issue: periodic code simplification.",
+        head: "chore/simplify-batch",
+        base: "main",
+      },
+    ],
+    status: "opened",
+    number: "12",
+  });
+  for (const [status, env] of [
+    ["opened", { SIMPLIFY_OUTCOME: "Changes-Proposed" }],
+    ["clean", { SIMPLIFY_OUTCOME: "clean" }],
+    ["max-turns", { FAILURE_CLASS: "max-turns" }],
+    ["failed", {}],
+    ["", { SIMPLIFY_OUTCOME: "changes-proposed", HAS_WRITE_TOKEN: "false" }],
+    ["", { PR_NUMBER: "x" }],
+    ["", { HEAD_SHA: "main" }],
+    ["", { CHECKPOINT_FILE: "" }],
+  ]) {
+    const expected = { created: [], status, number: "" };
+    assert.deepEqual(await publish(env), expected, JSON.stringify(env));
+  }
+});
+
+test("the work queue and admission stop without a payload file", async () => {
+  const { fetchCandidateQueue } = await import("./automation-work-queue.mjs");
+  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
+  for (const fetchState of [fetchCandidateQueue, fetchAdmissionState]) {
+    const step = fetchState({
+      github: queueGithub([]),
+      context: repoContext(),
+      core: silentCore,
+      env: { STANDARDS_DIR },
+      now,
+    });
+    await assert.rejects(step, /PAYLOAD_FILE is required/u);
+  }
+});

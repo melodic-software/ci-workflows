@@ -1,16 +1,12 @@
 import process from "node:process";
 
-import {
-  ensureOpenPullRequest,
-  isRestrictedPath,
-  upsertStickyComment,
-} from "#automation-core/code-hosting";
+import { isRestrictedPath } from "#automation-core/code-hosting";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
   hasOpenLanePullRequest,
   listFilenames,
-  readFileOrEmpty,
+  publishLanePullRequest,
   splitTargets,
   writeJson,
 } from "./automation-periodic-lane.mjs";
@@ -71,6 +67,19 @@ async function preparePrSimplifyContext({ github, repo, prNumber, explicitHeadSh
   };
 }
 
+async function listCommitFiles({ github, repo, sha }) {
+  const names = [];
+  for (let page = 1; page <= COMMIT_FILES_MAX_PAGES; page += 1) {
+    const detail = await withBoundedRetry(() =>
+      github.rest.repos.getCommit({ ...repo, ref: sha, per_page: COMMIT_FILES_PER_PAGE, page }),
+    );
+    const files = Array.isArray(detail.data?.files) ? detail.data.files : [];
+    names.push(...listFilenames(files));
+    if (files.length < COMMIT_FILES_PER_PAGE) return { names, isTruncated: false };
+  }
+  return { names, isTruncated: true };
+}
+
 async function prepareBatchSimplifyContext({
   github,
   context,
@@ -102,21 +111,10 @@ async function prepareBatchSimplifyContext({
   for (let i = 0; i < windowCommits.length; i += batchSize) {
     const batch = windowCommits.slice(i, i + batchSize);
     await Promise.all(
-      batch.map(async (entry) => {
-        for (let page = 1; page <= COMMIT_FILES_MAX_PAGES; page += 1) {
-          const detail = await withBoundedRetry(() =>
-            github.rest.repos.getCommit({
-              ...context.repo,
-              ref: entry.sha,
-              per_page: COMMIT_FILES_PER_PAGE,
-              page,
-            }),
-          );
-          const files = Array.isArray(detail.data?.files) ? detail.data.files : [];
-          for (const name of listFilenames(files)) changedFiles.add(name);
-          if (files.length < COMMIT_FILES_PER_PAGE) break;
-          if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
-        }
+      batch.map(async ({ sha }) => {
+        const { names, isTruncated } = await listCommitFiles({ github, repo: context.repo, sha });
+        for (const name of names) changedFiles.add(name);
+        changedFilesTruncated ||= isTruncated;
       }),
     );
   }
@@ -241,70 +239,45 @@ export async function prepareSimplifyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
+const SIMPLIFY_LANE = {
+  publication: "PR branch creation",
+  branch: "",
+  title: "chore(simplify): simplify recent changes",
+  emptyBody: "No related issue: periodic code simplification.",
+  marker: SIMPLIFY_STICKY_MARKER,
+};
+
+function readCheckpointStatus(env, outcome) {
+  if (env.PUSHED === "true" || outcome === "changes-proposed") return "opened";
+  if (outcome === "clean") return "clean";
+  return env.FAILURE_CLASS === "max-turns" ? "max-turns" : "failed";
+}
+
+function writeCheckpoint(env) {
+  const outcome = String(env.SIMPLIFY_OUTCOME || "").toLowerCase();
+  const isUnpushedDryRun =
+    env.HAS_WRITE_TOKEN === "false" && outcome === "changes-proposed" && env.PUSHED !== "true";
+  const hasHead = /^[0-9a-f]{40}$/u.test(env.HEAD_SHA || "");
+  if (isUnpushedDryRun || !env.CHECKPOINT_FILE || !hasHead) return "";
+  writeJson(env.CHECKPOINT_FILE, {
+    headSha: env.HEAD_SHA,
+    status: readCheckpointStatus(env, outcome),
+    recordedAt: new Date().toISOString(),
+  });
+  return env.CHECKPOINT_FILE;
+}
+
 /** Open/reuse batch simplify PR or update sticky `<!-- automation-simplify-code -->` PR comment. */
 export async function publishSimplifyResult({ github, context, core, env = process.env }) {
   const prRaw = String(env.PR_NUMBER || "").trim();
-  let prNumber = /^[1-9][0-9]*$/u.test(prRaw) ? prRaw : "";
-  const pushed = env.PUSHED === "true";
-  const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
-  const branch = String(env.TARGET_BRANCH || "").trim();
-  const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const body = readFileOrEmpty(env.PR_BODY_FILE);
-  const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
-
-  if (canPublishWithToken) {
-    if (!prNumber && pushed && branch) {
-      const pr = await ensureOpenPullRequest({
-        github,
-        repo: context.repo,
-        head: branch,
-        base: baseBranch,
-        title: "chore(simplify): simplify recent changes",
-        body: body || "No related issue: periodic code simplification.",
-        retry: withBoundedRetry,
-      });
-      prNumber = String(pr.number);
-    }
-
-    if (prNumber && sticky) {
-      await upsertStickyComment({
-        github,
-        repo: context.repo,
-        issueNumber: Number(prNumber),
-        body: sticky,
-        markers: [SIMPLIFY_STICKY_MARKER],
-      });
-    }
-  } else {
-    core?.info?.(
-      "Skipping PR branch creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
-    );
-  }
-  let checkpointPath = "";
-  const outcome = String(env.SIMPLIFY_OUTCOME || "").toLowerCase();
-  const skipUnpushedDryRunCheckpoint =
-    !canPublishWithToken && outcome === "changes-proposed" && !pushed;
-  if (
-    !prRaw &&
-    !skipUnpushedDryRunCheckpoint &&
-    env.CHECKPOINT_FILE &&
-    /^[0-9a-f]{40}$/u.test(env.HEAD_SHA || "")
-  ) {
-    const status =
-      pushed || outcome === "changes-proposed"
-        ? "opened"
-        : outcome === "clean"
-          ? "clean"
-          : env.FAILURE_CLASS === "max-turns"
-            ? "max-turns"
-            : "failed";
-    writeJson(env.CHECKPOINT_FILE, {
-      headSha: String(env.HEAD_SHA).trim().toLowerCase(),
-      status,
-      recordedAt: new Date().toISOString(),
-    });
-    checkpointPath = env.CHECKPOINT_FILE;
-  }
-  core.setOutput("checkpoint-path", checkpointPath);
+  const prNumber = await publishLanePullRequest({
+    github,
+    repo: context.repo,
+    core,
+    env,
+    prNumber: /^[1-9][0-9]*$/u.test(prRaw) ? prRaw : "",
+    lane: SIMPLIFY_LANE,
+  });
+  core.setOutput("checkpoint-path", prRaw ? "" : writeCheckpoint(env));
   core.setOutput("pr-number", prNumber);
 }

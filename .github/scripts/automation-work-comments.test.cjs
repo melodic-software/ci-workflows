@@ -527,3 +527,39 @@ test("automation-feedback:v1 comments and issues are always treated as untrusted
   });
   assert.notEqual(botHold.reason, "");
 });
+
+test("compensateInvestigationTracker undoes the label changes and then fails the step", async () => {
+  const { compensateInvestigationTracker } = await import("./automation-investigation-failure.mjs");
+  const calls = [];
+  const warnings = [];
+  const refusals = { gone: 404, locked: 403 };
+  const issues = {
+    removeLabel: async ({ name }) => {
+      calls.push(`remove ${name}`);
+      if (refusals[name]) throw Object.assign(new Error("refused"), { status: refusals[name] });
+    },
+    addLabels: async ({ issue_number, labels }) => calls.push(`add ${labels} to ${issue_number}`),
+  };
+  const compensate = (env) =>
+    compensateInvestigationTracker({
+      github: { rest: { issues } },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { warning: (message) => warnings.push(message) },
+      env: { ISSUE_NUMBER: "7", ...env },
+    });
+  const actions = [
+    5,
+    "other",
+    "revert-added-labels:gone,locked,,a",
+    "restore-command-labels:",
+    "restore-command-labels:b,c",
+  ];
+  await assert.rejects(
+    compensate({ COMPENSATION_ACTIONS: JSON.stringify(actions), COMPENSATION_SUMMARY: "why" }),
+    /^Error: why$/u,
+  );
+  assert.deepEqual(calls, ["remove gone", "remove locked", "remove a", "add b,c to 7"]);
+  assert.deepEqual(warnings, ["Compensation failed removing label locked: refused"]);
+  await assert.rejects(compensate({ COMPENSATION_ACTIONS: "{}" }), /required compensation/u);
+  assert.equal(calls.length, 4);
+});

@@ -105,67 +105,74 @@ function workflowCallSurface(document) {
   };
 }
 
-/**
- * Compare one reusable's surface before and after the change against its
- * contract entry. Returns blocking findings and advisory warnings.
- */
-function compareSurface({ key, base, head, contract }) {
-  const empty = { inputs: new Map(), secrets: new Map() };
-  const before = base ?? empty;
-  const after = head ?? empty;
-  const allowedInputs = new Set(contract.allowedInputs ?? []);
-  const inputListed = (name) => allowedInputs.has(name);
-  const { allowedSecrets } = contract;
+function readContractNames({ allowedInputs, allowedSecrets }) {
+  const inputs = new Set(allowedInputs ?? []);
   const maps = Array.isArray(allowedSecrets) ? allowedSecrets : [allowedSecrets ?? {}];
-  const listedBy = {
-    input: { any: inputListed, every: inputListed },
+  const isInput = (name) => inputs.has(name);
+  const isIn = (name) => (map) => Object.hasOwn(map ?? {}, name);
+  return {
+    input: { any: isInput, every: isInput },
     secret: {
-      any: (name) => maps.some((map) => Object.hasOwn(map ?? {}, name)),
-      every: (name) => maps.every((map) => Object.hasOwn(map ?? {}, name)),
+      any: (name) => maps.some(isIn(name)),
+      every: (name) => maps.every(isIn(name)),
     },
   };
+}
+
+function isRetyped(prior, spec) {
+  const isTyped = [prior, spec].every((entry) => typeof entry?.type === "string");
+  return isTyped && prior.type !== spec.type;
+}
+
+function compareEntry({ key, kind, name, prior, spec, listed }) {
   const findings = [];
-  const warnings = [];
-  for (const [kind, field] of [
-    ["input", "inputs"],
-    ["secret", "secrets"],
-  ]) {
-    for (const name of before[field].keys()) {
-      if (after[field].has(name) || !listedBy[kind].any(name)) continue;
-      findings.push(
-        `${key}: ${kind} '${name}' was removed or renamed, but the standards runner-policy contract still lists it, so callers may still pass it and GitHub would refuse their call. Contract first: remove '${name}' from every caller, then from this path's contract in standards components/runner-policy/policy.json, let that standards change merge, then remove it from the reusable (${ORDER_SOURCE}).`,
-      );
-    }
-    for (const [name, spec] of after[field]) {
-      const prior = before[field].get(name);
-      if (
-        kind === "input" &&
-        prior &&
-        prior.type !== null &&
-        spec.type !== null &&
-        prior.type !== spec.type &&
-        listedBy.input.any(name)
-      ) {
-        findings.push(
-          `${key}: input '${name}' changed type from '${prior.type}' to '${spec.type}', but the standards runner-policy contract still lists it, so callers passing '${prior.type}' may fail. Treat a type change as a rename: add a new optional input, migrate callers and standards components/runner-policy/policy.json, then remove '${name}' (${ORDER_SOURCE}).`,
-        );
-      }
-      if (spec.required && !prior?.required) {
-        if (!listedBy[kind].every(name)) {
-          findings.push(
-            `${key}: required ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards components/runner-policy/policy.json, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
-          );
-        }
-        continue;
-      }
-      if (!prior && !spec.required && !listedBy[kind].any(name)) {
-        warnings.push(
-          `${key}: optional ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in any secret map" : ""} yet, so governed callers cannot pass it until it is added to this path's contract in standards components/runner-policy/policy.json (${ORDER_SOURCE}).`,
-        );
-      }
-    }
+  const isNewlyRequired = spec.required && !prior?.required;
+  if (isRetyped(prior, spec) && listed.any(name)) {
+    findings.push(
+      `${key}: input '${name}' changed type from '${prior.type}' to '${spec.type}', but the standards runner-policy contract still lists it, so callers passing '${prior.type}' may fail. Treat a type change as a rename: add a new optional input, migrate callers and standards components/runner-policy/policy.json, then remove '${name}' (${ORDER_SOURCE}).`,
+    );
   }
+  if (isNewlyRequired && !listed.every(name)) {
+    findings.push(
+      `${key}: required ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards components/runner-policy/policy.json, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
+    );
+  }
+  const isNewOptional = !prior && !spec.required;
+  const warnings =
+    isNewOptional && !listed.any(name)
+      ? [
+          `${key}: optional ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in any secret map" : ""} yet, so governed callers cannot pass it until it is added to this path's contract in standards components/runner-policy/policy.json (${ORDER_SOURCE}).`,
+        ]
+      : [];
   return { findings, warnings };
+}
+
+function findRemoved({ key, kind, before, after, listed }) {
+  return [...before.keys()]
+    .filter((name) => !after.has(name) && listed.any(name))
+    .map(
+      (name) =>
+        `${key}: ${kind} '${name}' was removed or renamed, but the standards runner-policy contract still lists it, so callers may still pass it and GitHub would refuse their call. Contract first: remove '${name}' from every caller, then from this path's contract in standards components/runner-policy/policy.json, let that standards change merge, then remove it from the reusable (${ORDER_SOURCE}).`,
+    );
+}
+
+function compareSurface({ key, base, head, contract }) {
+  const contractNames = readContractNames(contract);
+  const results = ["input", "secret"].flatMap((kind) => {
+    const before = base?.[`${kind}s`] ?? new Map();
+    const after = head?.[`${kind}s`] ?? new Map();
+    const listed = contractNames[kind];
+    return [
+      { findings: findRemoved({ key, kind, before, after, listed }), warnings: [] },
+      ...[...after].map(([name, spec]) =>
+        compareEntry({ key, kind, name, prior: before.get(name), spec, listed }),
+      ),
+    ];
+  });
+  return {
+    findings: results.flatMap(({ findings }) => findings),
+    warnings: results.flatMap(({ warnings }) => warnings),
+  };
 }
 
 /** Findings for each permission the change adds or raises that a caller may not grant. */

@@ -17,12 +17,12 @@ import {
   readIssueText,
   selectWorkContextComments,
 } from "./automation-work-comments.mjs";
+import { readParentIssue } from "./automation-work-eligibility.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
   fetchIssueComments,
   loadQueuePolicyConfig,
-  readParentIssue,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 

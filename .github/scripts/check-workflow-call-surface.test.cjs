@@ -306,6 +306,20 @@ test("untouched pre-existing unlisted optional inputs do not warn on unrelated w
   assert.deepEqual(warnings(output), []);
 });
 
+test("emptying the type of a contracted input fails", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string",
+        '      label:\n        type: ""',
+      ),
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(errors(output).join("\n"), /input 'label' changed type from 'string' to ''/u);
+});
+
 test("changing the type of a contracted input fails", () => {
   const { status, output } = check({
     base: { [REUSABLE]: BASE_REUSABLE },

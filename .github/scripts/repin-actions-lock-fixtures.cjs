@@ -10,6 +10,12 @@ const { compareCodeUnits } = require("#automation-core/types");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
+const {
+  renderLock,
+  simulateGhActionsLock,
+  simulateGitHubApi,
+  writeProgram,
+} = require("./repin-actions-lock-simulators.cjs");
 
 const actionsDir = path.join(__dirname, "..", "actions");
 const relockScript = path.join(actionsDir, "repin-actions-lock", "relock.sh");
@@ -23,301 +29,6 @@ const CI_REPOSITORY = "melodic-software/ci-workflows";
 const OLD = "1".repeat(40);
 const NEW = "2".repeat(40);
 const SETUP = `actions/setup-python@${"a".repeat(40)}`;
-
-function renderLock({ workflows, dependencies }) {
-  const lines = ["version: 'v0.0.3'", "workflows:"];
-  for (const [file, keys] of Object.entries(workflows)) {
-    lines.push(`    '${file}':`, ...keys.map((key) => `        - '${key}'`));
-  }
-  lines.push("dependencies:");
-  const sorted = Object.keys(dependencies).sort((a, b) => (a < b ? -1 : 1));
-  for (const key of sorted) {
-    const { commit, uses = [] } = dependencies[key];
-    lines.push(
-      `    '${key}':`,
-      `        ref: '${key.split("@")[1]}'`,
-      `        commit: 'sha1-${commit}'`,
-      "        repo_id: 7",
-    );
-    if (uses.length > 0) {
-      lines.push("        uses:", ...uses.map((use) => `            - '${use}'`));
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-function simulateGhActionsLock() {
-  const fs = require("node:fs");
-  const {
-    renderLock,
-    upstream: upstreamAtStart,
-    upstreamFromFirstReadOf = {},
-    failVerifyCall,
-    failVerifyFinding = { category: "not-pinned" },
-    driftOn,
-    rewritten,
-    incomplete = [],
-    nestedUses,
-    log,
-  } = JSON.parse(process.env.SIMULATION);
-  const render = new Function(`return (${renderLock})`)();
-  const { parseWorkflow } = require(process.env.SIMULATION_PARSER);
-  const args = process.argv.slice(2);
-  fs.appendFileSync(log, `${args.join(" ")}\n`);
-  const calls = fs.readFileSync(log, "utf8").trim().split("\n");
-  const upstream = { ...upstreamAtStart };
-  for (const [workflow, later] of Object.entries(upstreamFromFirstReadOf)) {
-    if (calls.some((call) => call.includes(workflow))) Object.assign(upstream, later);
-  }
-  const lockPath = ".github/workflows/actions.lock";
-  const lock = parseWorkflow(fs.readFileSync(lockPath, "utf8"));
-  const dependencies = {};
-  for (const [key, entry] of Object.entries(lock.dependencies ?? {})) {
-    dependencies[key] = { commit: entry.commit.slice(5), uses: entry.uses };
-  }
-  const paths = args.filter((arg) => !arg.startsWith("--"));
-  const scanned = paths.length
-    ? paths
-    : fs
-        .readdirSync(".github/workflows")
-        .filter((name) => name.endsWith(".yml"))
-        .map((name) => `.github/workflows/${name}`);
-  const usesIn = (file) =>
-    [
-      ...fs
-        .readFileSync(file, "utf8")
-        .matchAll(/^\s*(?:- )?uses:\s+(([^/\s]+\/[^/@\s]+)[^@\s]*)@(\S+)/gmu),
-    ].map(([, action, repo, ref]) => ({
-      key: `${repo}@${ref}`,
-      nested: nestedUses[action] ?? [],
-    }));
-  const used = (file) => usesIn(file).map(({ key }) => key);
-  const reached = new Set(scanned.flatMap(used));
-  for (const key of reached) {
-    for (const use of dependencies[key]?.uses ?? []) reached.add(use);
-  }
-  const findings = [
-    ...Object.entries(rewritten)
-      .filter(([key]) => reached.has(key))
-      .map(([dependency, category]) => ({
-        category,
-        severity: "error",
-        dependency,
-      })),
-    ...incomplete
-      .filter(
-        ({ dependency, required_by: requiredBy }) =>
-          reached.has(requiredBy) && dependencies[requiredBy] && !dependencies[dependency],
-      )
-      .map(({ dependency, required_by: requiredBy }) => ({
-        category: "incomplete-lockfile",
-        severity: "error",
-        dependency,
-        required_by: requiredBy,
-      })),
-  ];
-  const moved = [...reached]
-    .filter(
-      (key) =>
-        dependencies[key] && upstream[key] && dependencies[key].commit !== upstream[key].commit,
-    )
-    .map((dependency) => ({
-      category: "ref-moved",
-      severity: "warning",
-      dependency,
-    }));
-  const report = (found) => {
-    if (args.some((arg) => arg.startsWith("--json"))) {
-      fs.writeSync(1, `${JSON.stringify({ findings: [...found, ...moved] })}\n`);
-    }
-  };
-  if (args.includes("--verify-local")) {
-    const unlike = scanned.flatMap((workflow) => {
-      const listed = lock.workflows[workflow] ?? [];
-      const named = used(workflow);
-      const finding = (category) => (dependency) => ({
-        category,
-        severity: "error",
-        workflow,
-        dependency,
-      });
-      return [
-        ...listed.filter((key) => !named.includes(key)).map(finding("stale")),
-        ...named.filter((key) => !listed.includes(key)).map(finding("not-pinned")),
-      ];
-    });
-    report(unlike);
-    const complete = [...reached].every((key) => dependencies[key]);
-    process.exit(complete && unlike.length === 0 ? 0 : 1);
-  }
-  if (findings.length > 0) {
-    report(findings);
-    process.exit(1);
-  }
-  if (args.includes("--verify")) {
-    const call = calls.filter((line) => line.startsWith("--verify")).length;
-    const missing = scanned.flatMap(used).filter((key) => !dependencies[key]);
-    if (call === failVerifyCall && !failVerifyFinding) process.exit(2);
-    const failed = call === failVerifyCall || missing.length > 0;
-    report(
-      failed
-        ? [failVerifyFinding].flat().map((finding) => ({
-            severity: "error",
-            workflow: scanned[0],
-            ...finding,
-          }))
-        : [],
-    );
-    process.exit(failed ? 1 : 0);
-  }
-  const pinnedKeys = new Set(Object.values(lock.workflows).flat());
-  const discovered = [];
-  for (const file of scanned) {
-    const pinnedByFile = lock.workflows[file] ?? [];
-    for (const { key, nested } of usesIn(file)) {
-      const recorded = dependencies[key]?.uses ?? [];
-      const unrecorded = nested.filter((use) => !recorded.includes(use));
-      if (!pinnedByFile.includes(key)) {
-        discovered.push([key, unrecorded]);
-        if (!pinnedKeys.has(key) || !dependencies[key]) continue;
-        if (dependencies[key].commit === upstream[key].commit) continue;
-        report([{ category: "not-pinned", severity: "error", workflow: file, dependency: key }]);
-        process.stderr.write(`conflicting planned target ${key}\n`);
-        process.exit(2);
-      }
-      if (dependencies[key] && unrecorded.length > 0) {
-        report([
-          {
-            category: "incomplete-lockfile",
-            severity: "error",
-            dependency: key,
-          },
-        ]);
-        process.exit(1);
-      }
-    }
-  }
-  const pinned = scanned.map((file) => [
-    file,
-    [...new Set(used(file))].sort((a, b) => (a < b ? -1 : 1)),
-  ]);
-  const workflows = Object.fromEntries(
-    Object.entries({
-      ...lock.workflows,
-      ...Object.fromEntries(pinned),
-    }).sort(([a], [b]) => (a < b ? -1 : 1)),
-  );
-  const kept = {};
-  const keep = (key) => {
-    if (kept[key]) return;
-    const live = args.includes("--relock") || key === driftOn;
-    const entry = live ? upstream[key] : (dependencies[key] ?? upstream[key]);
-    const found = discovered.flatMap(([user, uses]) => (user === key ? uses : []));
-    const uses = [...new Set([...(entry.uses ?? []), ...found])];
-    kept[key] = { ...entry, uses };
-    for (const use of uses) keep(use);
-  };
-  for (const key of Object.values(workflows).flat()) keep(key);
-  fs.writeFileSync(`${lockPath}.tmp`, render({ workflows, dependencies: kept }));
-  fs.renameSync(`${lockPath}.tmp`, lockPath);
-  report([]);
-}
-
-function simulateGitHubApi() {
-  const fs = require("node:fs");
-  const url = process.argv.at(-1);
-  fs.appendFileSync(process.env.API_LOG, `${url}\n`);
-  if (!process.argv.includes("--path-as-is")) {
-    fs.appendFileSync(process.env.API_LOG, "curl may normalize the path\n");
-  }
-  const { releases, repositories, runs, compares, actionFiles, branches } = JSON.parse(
-    process.env.GITHUB_API,
-  );
-  const reply = (value, found) => {
-    if (value === "down") process.exit(28);
-    if (value === "moved") return process.stdout.write('{"message":"Moved"}\n301');
-    process.stdout.write(found ? `${JSON.stringify(found)}\n200` : '{"message":"Not Found"}\n404');
-  };
-  const api = "https://api.github.com/repos/";
-  const path = url.slice(api.length);
-  const release = /^(.+?\/.+?)\/releases\/tags\/(.+)$/u.exec(path);
-  const checks = /^(.+?\/.+?)\/actions\/runs\?head_sha=([0-9a-f]{40})&/u.exec(path);
-  if (release) {
-    const [, repository, tag] = release;
-    const value = releases[`${repository} ${decodeURIComponent(tag)}`];
-    const tries = fs
-      .readFileSync(process.env.API_LOG, "utf8")
-      .split("\n")
-      .filter((line) => line === url).length;
-    if (value?.failing >= tries) {
-      return process.stdout.write('{"message":"Bad Gateway"}\n502');
-    }
-    return reply(value, value && { tag_name: decodeURIComponent(tag), ...value });
-  }
-  const compare = /^(.+?\/.+?)\/compare\/(.+?)\.\.\.(.+?)\?per_page=1$/u.exec(path);
-  if (compare) {
-    const [, repository, base, head] = compare.map(decodeURIComponent);
-    const value = compares[`${repository} ${base}...${head}`] ?? compares[repository];
-    return reply(value, { status: value ?? "ahead" });
-  }
-  const refs = /^(.+?\/.+?)\/git\/matching-refs\/heads\/releases\/$/u.exec(path);
-  if (refs) {
-    return reply(
-      null,
-      Object.keys(branches[refs[1]] ?? {}).map((name) => ({
-        ref: `refs/heads/${name}`,
-      })),
-    );
-  }
-  const branch = /^(.+?\/.+?)\/branches\/(.+)$/u.exec(path);
-  if (branch) {
-    const [, repository, name] = branch;
-    const known = branches[repository]?.[decodeURIComponent(name)];
-    return reply(null, known !== undefined && { protected: known });
-  }
-  const file = /^(.+?\/.+?)\/contents\/(?:(.+)\/)?(action\.ya?ml)\?ref=([0-9a-f]{40})$/u.exec(path);
-  if (file) {
-    const [, repository, dir, name, commit] = file;
-    const text =
-      actionFiles[`${repository}/${decodeURIComponent(dir ?? "")}`] ??
-      actionFiles[`${repository} ${commit}`] ??
-      actionFiles[repository] ??
-      "runs:\n  using: node24\n";
-    return reply(
-      null,
-      name === "action.yml" && {
-        content: Buffer.from(text).toString("base64"),
-      },
-    );
-  }
-  if (checks) {
-    const [, repository, commit] = checks;
-    const value = runs[`${repository} ${commit}`] ?? runs[repository] ?? [];
-    if (value === "down") process.exit(28);
-    const page = Number(/[?&]page=(\d+)/u.exec(url)[1]);
-    const shown = value.slice((page - 1) * 100, page * 100);
-    return reply(null, {
-      total_count: value.length,
-      workflow_runs: shown.map((run) =>
-        typeof run === "string"
-          ? {
-              created_at: run,
-              event: "push",
-              head_branch: "main",
-              head_repository: { id: repositories[repository]?.id ?? 7 },
-            }
-          : run,
-      ),
-    });
-  }
-  const value = repositories[path];
-  reply(value, {
-    id: 7,
-    owner: { id: 3 },
-    default_branch: "main",
-    ...(value ?? {}),
-  });
-}
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -348,11 +59,7 @@ function simulatedApi(
 ) {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  fs.writeFileSync(
-    path.join(bin, "curl"),
-    `#!${process.execPath}\n(${simulateGitHubApi.toString()})();\n`,
-    { mode: 0o755 },
-  );
+  writeProgram(path.join(bin, "curl"), simulateGitHubApi);
   fs.writeFileSync(apiLog, "");
   return {
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
@@ -387,40 +94,19 @@ const UPSTREAM = {
   [SETUP]: { commit: "a".repeat(40) },
 };
 
-function advance(
-  t,
+function writeTarget(
+  dir,
   {
     committed = COMMITTED,
-    upstream = UPSTREAM,
-    upstreamFromFirstReadOf,
-    failVerifyCall,
-    failVerifyFinding,
-    driftOn,
     locked = true,
     quoted = true,
     appended = "",
     files = {},
     linkOutside,
     linkedDirs = {},
-    showDetails = false,
     steps = [],
-    policy,
-    rewritten = {},
-    incomplete = [],
-    nestedUses = {},
-    releases = {},
-    repositories = {},
-    runs = {},
-    compares = {},
-    actionFiles = {},
-    branches = {},
-    failOfficialCommand,
-    managedWorkflows = [],
-    retiredWorkflows = [],
-  } = {},
+  },
 ) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const target = path.join(dir, "target");
   fs.mkdirSync(path.join(target, ".github", "workflows"), { recursive: true });
   const write = (file, text) => fs.writeFileSync(path.join(target, file), text, "utf8");
@@ -454,13 +140,40 @@ function advance(
     fs.symlinkSync(real, path.join(target, link));
   }
   if (locked && linkOutside !== LOCK) write(LOCK, before);
+  return { target, outside, before };
+}
 
+function advance(t, options = {}) {
+  const {
+    upstream = UPSTREAM,
+    upstreamFromFirstReadOf,
+    failVerifyCall,
+    failVerifyFinding,
+    driftOn,
+    locked = true,
+    files = {},
+    showDetails = false,
+    policy,
+    rewritten = {},
+    incomplete = [],
+    nestedUses = {},
+    releases,
+    repositories,
+    runs,
+    compares,
+    actionFiles = {},
+    branches,
+    failOfficialCommand,
+    managedWorkflows = [],
+    retiredWorkflows = [],
+  } = options;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { target, outside, before } = writeTarget(dir, options);
   const inode = locked && fs.statSync(path.join(target, LOCK)).ino;
 
   const binary = path.join(dir, "gh-actions-lock");
-  fs.writeFileSync(binary, `#!${process.execPath}\n(${simulateGhActionsLock.toString()})();\n`, {
-    mode: 0o755,
-  });
+  writeProgram(binary, simulateGhActionsLock);
   const log = path.join(dir, "calls.log");
   const apiLog = path.join(dir, "api.log");
   const output = path.join(dir, "output");
@@ -503,7 +216,6 @@ function advance(
       ...(failOfficialCommand ? { NODE_OPTIONS: `--require ${preload}` } : {}),
       ...GITHUB_ENV,
       SIMULATION: JSON.stringify({
-        renderLock: renderLock.toString(),
         upstream,
         upstreamFromFirstReadOf,
         failVerifyCall,
@@ -514,7 +226,6 @@ function advance(
         nestedUses,
         log,
       }),
-      SIMULATION_PARSER: path.join(__dirname, "workflow-yaml.cjs"),
     },
   });
   const lockFile = path.join(target, LOCK);

@@ -58,6 +58,22 @@ function flattenSteps(steps) {
   return (steps ?? []).flatMap((s) => s?.parallel ?? [s]);
 }
 
+function listUses(steps) {
+  return flattenSteps(steps)
+    .map((step) => String(step?.uses || ""))
+    .filter((ref) => ref !== "");
+}
+
+function listJobs() {
+  return listWorkflowFiles().flatMap((file) =>
+    Object.entries(readYaml(file).jobs ?? {}).map(([jobId, job]) => ({
+      id: `${path.relative(REPO_ROOT, file)}#${jobId}`,
+      jobId,
+      job,
+    })),
+  );
+}
+
 const actionTextsByUses = new Map();
 function actionTexts({ uses }) {
   if (!String(uses ?? "").startsWith("$/")) return [];
@@ -85,26 +101,20 @@ test("workflows that an organization ruleset can require never cancel a run in p
 });
 
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
-  const ciStatusJobs = [];
-  for (const wfPath of listWorkflowFiles()) {
-    const rel = path.relative(REPO_ROOT, wfPath);
-    const doc = readYaml(wfPath);
-    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      if (jobId === "ci-status" || job.name === "CI Status") {
-        ciStatusJobs.push(`${rel}#${jobId}`);
-        const needs = Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
-        for (const dep of needs) {
-          assert.doesNotMatch(
-            String(dep),
-            ADVISORY_LANE_PATTERN,
-            `${rel}#${jobId} must not gate on advisory lane "${dep}"`,
-          );
-        }
-      }
+  const ciStatusJobs = listJobs().filter(
+    ({ jobId, job }) => jobId === "ci-status" || job.name === "CI Status",
+  );
+  for (const { id, job } of ciStatusJobs) {
+    for (const dep of [job.needs ?? []].flat()) {
+      assert.doesNotMatch(
+        String(dep),
+        ADVISORY_LANE_PATTERN,
+        `${id} must not gate on advisory lane "${dep}"`,
+      );
     }
   }
   assert.deepEqual(
-    ciStatusJobs,
+    ciStatusJobs.map(({ id }) => id),
     [".github/workflows/pr-require-checks.yml#ci-status"],
     "expected exactly one CI Status gateway job across workflows",
   );
@@ -346,38 +356,24 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
 });
 
 test("external uses require a commit pin except for approved shared workflow calls", () => {
-  const workflowFiles = listWorkflowFiles();
+  const jobs = listJobs();
   const actionFiles = listActionFiles();
-  assert.ok(workflowFiles.length > 0, "expected at least one workflow file");
+  assert.ok(jobs.length > 0, "expected at least one workflow job");
   assert.ok(actionFiles.length > 0, "expected at least one action file");
-  for (const wfPath of workflowFiles) {
-    const rel = path.relative(REPO_ROOT, wfPath);
-    const doc = readYaml(wfPath);
-    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      if (job.uses) {
-        const ref = String(job.uses);
-        assert.ok(
-          isPinnedUses(ref) || sharedWorkflowPath(ref),
-          `${rel}#${jobId} uses unpinned ref "${ref}"`,
-        );
-      }
-      const steps = flattenSteps(job.steps);
-      for (const step of steps) {
-        if (!step?.uses) continue;
-        const ref = String(step.uses);
-        assert.equal(isPinnedUses(ref), true, `${rel}#${jobId} step uses unpinned ref "${ref}"`);
-      }
-    }
+  for (const { id, job } of jobs) {
+    const ref = String(job.uses || "");
+    assert.ok(
+      ref === "" || isPinnedUses(ref) || sharedWorkflowPath(ref),
+      `${id} uses unpinned ref "${ref}"`,
+    );
   }
-
-  for (const actionPath of actionFiles) {
-    const rel = path.relative(REPO_ROOT, actionPath);
-    const doc = readYaml(actionPath);
-    const steps = flattenSteps(doc.runs?.steps);
-    for (const step of steps) {
-      if (!step?.uses) continue;
-      const ref = String(step.uses);
-      assert.equal(isPinnedUses(ref), true, `${rel} step uses unpinned ref "${ref}"`);
+  const stepLists = [
+    ...jobs.map(({ id, job }) => [id, job.steps]),
+    ...actionFiles.map((file) => [path.relative(REPO_ROOT, file), readYaml(file).runs?.steps]),
+  ];
+  for (const [id, steps] of stepLists) {
+    for (const ref of listUses(steps)) {
+      assert.equal(isPinnedUses(ref), true, `${id} step uses unpinned ref "${ref}"`);
     }
   }
 });
@@ -543,25 +539,16 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
   );
   assert.ok(helperWorkflows.length > 0, "expected internal helper workflows");
 
-  const collectCompositeUses = (steps, seen = new Set()) => {
-    const found = [];
-    for (const step of flattenSteps(steps)) {
-      const ref = String(step?.uses ?? "");
-      if (!ref) continue;
-      found.push(ref);
-      if (ref.startsWith("$/" + ".github/actions/")) {
-        const actionName = ref.slice(("$/" + ".github/actions/").length);
-        if (seen.has(actionName)) continue;
-        seen.add(actionName);
-        const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
-        if (fs.existsSync(actionPath)) {
-          const actionDoc = readYaml(actionPath);
-          found.push(...collectCompositeUses(actionDoc.runs?.steps, seen));
-        }
-      }
-    }
-    return found;
-  };
+  const compositeActionPrefix = "$/" + ".github/actions/";
+  const collectCompositeUses = (steps, seen = new Set()) =>
+    listUses(steps).flatMap((ref) => {
+      if (!ref.startsWith(compositeActionPrefix) || seen.has(ref)) return [ref];
+      seen.add(ref);
+      const actionName = ref.slice(compositeActionPrefix.length);
+      const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
+      if (!fs.existsSync(actionPath)) return [ref];
+      return [ref, ...collectCompositeUses(readYaml(actionPath).runs?.steps, seen)];
+    });
 
   for (const wfPath of helperWorkflows) {
     const rel = path.relative(REPO_ROOT, wfPath);
