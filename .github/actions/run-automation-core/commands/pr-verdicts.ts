@@ -81,6 +81,8 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
   });
+  const touchesProtectedPath = evaluateBlastRadius({ files }).radius !== "reversible-local";
+  const skipsSecurityReview = securitySkipDecision.skip && !touchesProtectedPath;
   const highRiskFiles = [
     ...new Set(assessment.signals.flatMap((signal) => signal.matchedPaths)),
   ].slice(0, MAX_HIGH_RISK_FILES);
@@ -101,17 +103,17 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
         isSecuritySensitiveChange({
           files,
           filesTruncated: Boolean(payload.filesTruncated),
-        }) || evaluateBlastRadius({ files }).radius !== "reversible-local",
+        }) || touchesProtectedPath,
       ),
       "spec-verify-skip": String(skipDecision.skip),
-      "security-review-skip": String(securitySkipDecision.skip),
-      "security-review-skip-reason": securitySkipDecision.skip ? securitySkipDecision.reason : "",
+      "security-review-skip": String(skipsSecurityReview),
+      "security-review-skip-reason": skipsSecurityReview ? securitySkipDecision.reason : "",
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: "merge-risk",
       status: "pass",
       summary: `Deterministic merge risk: ${assessment.tier} (${assessment.score}/100)`,
-      detailsBody: `files=${assessment.filesAnalyzed}, escalateToLlm=${String(assessment.escalateToLlm)}, specSkip=${String(skipDecision.skip)}, securitySkip=${String(securitySkipDecision.skip)}`,
+      detailsBody: `files=${assessment.filesAnalyzed}, escalateToLlm=${String(assessment.escalateToLlm)}, specSkip=${String(skipDecision.skip)}, securitySkip=${String(skipsSecurityReview)}`,
     }),
   };
 }

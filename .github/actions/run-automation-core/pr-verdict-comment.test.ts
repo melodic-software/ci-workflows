@@ -340,6 +340,7 @@ async function commentsOnCleanPass(partitionSummary: object): Promise<readonly s
       payload: {
         ctxResult: "success",
         stage: "all",
+        securitySensitive: false,
         specSkip: true,
         partitionSummary,
         commentOutFile,

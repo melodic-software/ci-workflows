@@ -243,7 +243,7 @@ for (const stage of ["code-review", "security-review"] as const) {
       outcome: "pass",
     });
     const sensitive = await review(legs, { stage, sensitive: true });
-    assert.equal(sensitive.outcome, stage === "code-review" ? "pass" : "hold");
+    assert.equal(sensitive.outcome, "hold");
   });
 }
 

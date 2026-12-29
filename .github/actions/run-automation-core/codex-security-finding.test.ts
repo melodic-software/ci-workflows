@@ -151,7 +151,7 @@ for (const [name, finding] of [
 test("review comments aren't read when no finding could change the result", async (t) => {
   for (const [payload, security] of [
     [{ securitySensitive: false }, "pass"],
-    [{ runSecurityReview: false }, "skip"],
+    [{ runSecurityReview: false, securitySensitive: false }, "skip"],
   ] as const) {
     const run = await runReview(t, { findings: [[FINDING]], payload });
     assert.equal(run.reads, 0);

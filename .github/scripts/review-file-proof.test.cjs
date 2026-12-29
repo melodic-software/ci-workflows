@@ -25,8 +25,8 @@ test("the review file of two passing reviews, or of a docs-only change, is proof
 
 test("the review file of a run with a review switched off is no proof", async () => {
   assert.match(await refusalOf({ CODE_EN: "false" }), /code review .*'skip'/u);
-  assert.match(await refusalOf({ SEC_EN: "false" }), /security review .*'skip'/u);
-  assert.match(await refusalOf({ ...DOCS_ONLY, SEC_EN: "false" }), /security review .*'skip'/u);
+  assert.match(await refusalOf({ SEC_EN: "false" }), /security review .*'hold'/u);
+  assert.match(await refusalOf({ ...DOCS_ONLY, SEC_EN: "false" }), /security review .*'hold'/u);
 });
 
 test("the review file of a run that does not know the unseen files is no proof", async () => {

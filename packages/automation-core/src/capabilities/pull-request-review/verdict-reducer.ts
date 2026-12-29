@@ -114,9 +114,33 @@ function sharedStageParams(params: ReviewStagesParams) {
   };
 }
 
+function isDependabotAutoSkip(params: ReducePrPipelineVerdictsParams): boolean {
+  const { dependabotTier, runCodeReview, runSecurityReview } = params;
+  return (
+    (dependabotTier === "auto-merge-candidate" || dependabotTier === "auto") &&
+    !runCodeReview &&
+    !runSecurityReview
+  );
+}
+
+function lacksPlannedSecurityReview(params: ReviewStagesParams): boolean {
+  return (
+    params.securitySensitive &&
+    params.stage === "all" &&
+    !params.securityCarriedForward &&
+    !params.securitySkipReason &&
+    params.heldReview === undefined &&
+    !isDependabotAutoSkip(params)
+  );
+}
+
 function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; provenance: string } {
   const initial = initialStageOutcome(params.securityCarriedForward);
-  if (!params.runSecurityReview) return initial;
+  if (!params.runSecurityReview) {
+    if (!lacksPlannedSecurityReview(params)) return initial;
+    params.holdReasons.push(SECURITY_REVIEW_OFF_REASON);
+    return { ...initial, verdict: "hold" };
+  }
   const degradedReasons: string[] = [];
   const { verdict, provenance, stoppedAtLimit } = resolvePartitionedReviewStage({
     ...sharedStageParams(params),
@@ -230,21 +254,11 @@ function reviewPolicy(
   notes: ReviewNotes,
   snapshot: ReturnType<typeof selectHeldReview>,
 ) {
-  const {
-    runCodeReview,
-    runSecurityReview,
-    expectedCoverageMode,
-    dependabotTier = "not-dependabot",
-    codexFallback,
-  } = params;
+  const { expectedCoverageMode, codexFallback } = params;
   const { holdReasons, codeFindings, securityFindings } = notes;
   const { codeProvenance, securityVerdict, securityProvenance } = stageState;
   let verifyHold = stageState.verifyHold;
-  const isDependabotAutoSkip =
-    (dependabotTier === "auto-merge-candidate" || dependabotTier === "auto") &&
-    !runCodeReview &&
-    !runSecurityReview;
-  if (expectedCoverageMode === "risk-prioritized" && !isDependabotAutoSkip) {
+  if (expectedCoverageMode === "risk-prioritized" && !isDependabotAutoSkip(params)) {
     verifyHold = true;
     holdReasons.push("risk-prioritized coverage mode inspected bulk files via stat/sampled hunks");
   }

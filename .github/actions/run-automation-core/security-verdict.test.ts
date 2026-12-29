@@ -222,8 +222,49 @@ for (const file of ["infra/runner.tf", "tailscale/policy.hujson", "docs/review/p
   });
 }
 
+test("a sensitive change without a planned security review is held", () => {
+  const reduce = (overrides: object = {}) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      securitySensitive: true,
+      partitions: [],
+      expectedCoverageMode: "full",
+      ...overrides,
+    }).pipelineOutcome;
+  assert.equal(reduce(), "hold");
+  for (const exempt of [
+    { securitySensitive: false },
+    { stage: "code-review" },
+    { securitySkipReason: "docs-only-low-risk" },
+    { securityCarriedForward: { provenance: "carried" } },
+    { dependabotTier: "auto" },
+  ]) {
+    assert.equal(reduce(exempt), "pass", JSON.stringify(exempt));
+  }
+});
+
+test("a review policy is never skipped as documentation", async () => {
+  const skips = async (filename: string) => {
+    const { outputs } = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: ROOT,
+      payload: { files: [{ filename, oldMode: "100644", newMode: "100644", status: "M" }] },
+    });
+    return outputs["security-review-skip"];
+  };
+  assert.equal(await skips("docs/guide/intro.md"), "true");
+  assert.equal(await skips("docs/guide/REVIEW-POLICY.md"), "false");
+});
+
 test("the code review keeps its own rules", async () => {
-  const reduced = await verdict(WORKFLOW_FILE, { stage: "code-review" });
+  const reduced = await verdict(ORDINARY_FILE, { stage: "code-review" });
   assert.equal(reduced.codeVerdict, "skip");
   assert.equal(reduced.pipelineOutcome, "pass");
   assert.equal(reduced.degradedReasons.length, 1);
