@@ -92,7 +92,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       "result-json": JSON.stringify({
         assessment,
         specVerifySkip: skipDecision,
-        securityReviewSkip: securitySkipDecision,
+        securityReviewSkip: { ...securitySkipDecision, skip: skipsSecurityReview },
         highRiskFiles,
       }),
       "merge-risk-tier": assessment.tier,

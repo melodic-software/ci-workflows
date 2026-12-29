@@ -111,6 +111,19 @@ test("a merge-risk hold names the command that releases this commit", () => {
   assert.equal(render({}), "");
 });
 
+test("a hold for a file that no reviewer was shown names the release command unless a reviewer asks for a person", () => {
+  const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
+    buildHoldReleaseLines(
+      { ...BASE_REDUCED, pipelineOutcome: "hold", mergeRiskHold: true, ...verdicts },
+      "a".repeat(40),
+      undefined,
+      true,
+    ).join("\n");
+  assert.match(render({}), /Split the change.*\n.*\/release-hold a{40}/u);
+  assert.doesNotMatch(render({ codeVerdict: "escalate" }), /release-hold/u);
+  assert.doesNotMatch(render({ mergeRiskHold: false }), /release-hold/u);
+});
+
 test("inlineText escapes # to prevent issue auto-linking without corrupting bracket entities", () => {
   assert.equal(inlineText("AC #6"), "AC &#35;6");
   assert.equal(

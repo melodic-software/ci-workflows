@@ -191,20 +191,20 @@ export function buildHoldReleaseLines(
 ): readonly string[] {
   const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
   if (pipelineOutcome !== "hold") return [];
+  const isReleasable =
+    !reduced.releaseBlocked && mergeRiskHold && headSha !== "" && securityVerdict !== "hold";
+  const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
+  const release = `- To release this commit, the owner comments \`${command}\`, then removes \`needs-human\`.`;
+  const needsOwnerDecision = asksOwner(codeVerdict, securityVerdict);
   if (coverageBlocked) {
     return [
       "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
+      ...(isReleasable && !needsOwnerDecision ? [release] : []),
     ];
   }
-  if (reduced.releaseBlocked || !mergeRiskHold || !headSha || securityVerdict === "hold") {
-    return [HOLD_RELEASE_LINE];
-  }
-  if (asksOwner(codeVerdict, securityVerdict) && !fullReview) return [NOT_RELEASABLE_LINE];
-  const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
-  return [
-    ...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]),
-    `- To release this commit, the owner comments \`${command}\`, then removes \`needs-human\`.`,
-  ];
+  if (!isReleasable) return [HOLD_RELEASE_LINE];
+  if (needsOwnerDecision && !fullReview) return [NOT_RELEASABLE_LINE];
+  return [...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]), release];
 }
 
 function appendArtifactSection(lines: string[], title: string, items: readonly string[]): void {
