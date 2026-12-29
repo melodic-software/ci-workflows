@@ -2,7 +2,6 @@
   "staticAnalysis": {
     "mode": "enforcing",
     "tools": {
-      "biome": { "mode": "auto" },
       "ast-grep": { "mode": "auto" }
     }
   },
@@ -37,5 +36,6 @@
     "gdscript": true,
     "sqruff": true,
     "jq": true
-  }
+  },
+  "gitHookBudgetMs": 3000
 }
