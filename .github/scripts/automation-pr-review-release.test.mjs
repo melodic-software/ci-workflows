@@ -117,7 +117,7 @@ function githubFor(comments, state, options) {
         listComments: data(comments),
         listEvents: data(options.labelEvents ?? [added, removed]),
       },
-      pulls: { listReviews: data([]) },
+      pulls: { listReviews: data(options.reviews ?? []) },
       checks: { listForRef: data({ check_runs: [check] }) },
       actions: {
         listWorkflowRunsForRepo: options.unreadableRuns
@@ -397,6 +397,36 @@ test("an accepted release is still known in the next review but does not clear a
   const unreleased = accepted.body.replace(" release=accepted", "");
   const without = await resolve(unreleased);
   assert.equal(without.replay.ownerRelease.labelRemoval, undefined);
+});
+
+test("an accepted release survives a review of the same commit that fails", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  const { replay } = await resolve(held.body, json(reviewStateOutFile));
+  const failed = await reduce({ ownerRelease: replay.ownerRelease, ctxResult: "failure" });
+  assert.equal(failed.pipelineOutcome, "fail");
+  const again = await resolve(failed.body);
+  assert.equal((await reduce({ ownerRelease: again.replay.ownerRelease })).ownerReleased, true);
+});
+
+test("an approval leaves no accepted release behind", async (t) => {
+  const approval = {
+    user: owner,
+    state: "APPROVED",
+    commit_id: headSha,
+    submitted_at: releasedAt,
+  };
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { reviews: [approval] });
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  const { replay } = await resolve(held.body, json(reviewStateOutFile));
+  const approved = await reduce(replay);
+  assert.equal(approved.ownerReleased, true);
+  assert.equal(approved.pipelineOutcome, pass);
+  assert.doesNotMatch(approved.body, /release=accepted/u);
 });
 
 test("removing the label from a hold that offers no release only starts a new review", async (t) => {

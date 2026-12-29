@@ -38,7 +38,7 @@ function readHold({ comment, body, meta }) {
 
 const isReleaseOfferedOrAccepted = (meta) =>
   (meta?.outcome === "hold" && meta.release === "offered") ||
-  (meta?.outcome === "pass" && meta.release === "accepted");
+  (["pass", "fail"].includes(meta?.outcome) && meta.release === "accepted");
 
 async function listPullRequestReviews(github, repo, pullNumber) {
   if (typeof github.paginate === "function") {
