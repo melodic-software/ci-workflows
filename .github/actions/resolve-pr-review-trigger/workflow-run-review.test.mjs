@@ -74,6 +74,12 @@ function makeWorkflowRun(overrides = {}) {
 function makeReviewRun(overrides = {}) {
   return {
     id: RUN_ID - 1,
+    referenced_workflows: [
+      {
+        path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@v1",
+        ref: "refs/tags/v1",
+      },
+    ],
     status: "completed",
     conclusion: "success",
     head_sha: BASE,
@@ -574,6 +580,24 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
     jobs: [VERDICT_JOB],
   });
   assert.equal(currentOrLaterRun.decision.proceed, true);
+});
+
+test("a run that called another workflow under the review's job names is no review", async () => {
+  const foreign = [
+    { path: "melodic-software/other/.github/workflows/review-pull-request.yml@main" },
+  ];
+  for (const scenario of [
+    { runs: [makeReviewRun({ referenced_workflows: foreign })], jobs: [VERDICT_JOB] },
+    { runs: [makeReviewRun({ referenced_workflows: [] })], jobs: [VERDICT_JOB] },
+    {
+      runs: [
+        makeReviewRun({ status: "in_progress", conclusion: null, referenced_workflows: foreign }),
+      ],
+      jobs: [{ name: "Review Pull Request / Code Review", conclusion: null }],
+    },
+  ]) {
+    assert.equal((await resolve(scenario)).decision.proceed, true);
+  }
 });
 
 test("rejects forged github-actions[bot] comments without a real review run and accepts confirmed ones", async () => {
