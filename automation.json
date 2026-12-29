@@ -29,8 +29,19 @@
       "zizmor",
       "gitleaks"
     ],
+    "staticAnalysis": {
+      "tools": {
+        "golangci": {
+          "enabled": false,
+          "reason": "outside-limit: the CI workflow runs golangci-lint with the shared settings in a job of its own: https://github.com/melodic-software/ci-workflows/blob/main/.github/workflows/_ci.yml"
+        }
+      }
+    },
     "runChecks": {
-      "actionlint": false,
+      "actionlint": {
+        "enabled": false,
+        "reason": "outside-limit: the test contracts job runs the actionlint action of this repository itself: https://github.com/melodic-software/ci-workflows/blob/main/.github/workflows/_pr-test-contracts.yml"
+      },
       "golangci": false,
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
@@ -86,34 +97,56 @@
     }
   },
   "stages": {
-    "checks": { "enabled": true },
-    "work-implementation": { "enabled": false },
-    "code-simplification": { "enabled": false },
-    "code-tidying": { "enabled": false },
+    "checks": {
+      "enabled": true
+    },
+    "work-implementation": {
+      "enabled": false
+    },
+    "code-simplification": {
+      "enabled": false
+    },
+    "code-tidying": {
+      "enabled": false
+    },
     "merge-risk": {
       "semanticClassifier": {
         "enabled": true,
         "mode": "advisory"
       }
     },
-    "pull-request-unblocking": { "enabled": true },
-    "pull-request-merging": { "enabled": false },
-    "merge": { "enabled": false },
-    "telemetry-analysis": { "enabled": true }
+    "pull-request-unblocking": {
+      "enabled": true
+    },
+    "pull-request-merging": {
+      "enabled": false
+    },
+    "merge": {
+      "enabled": false
+    },
+    "telemetry-analysis": {
+      "enabled": true
+    }
   },
   "capabilities": {
     "run-checks": {
       "enabled": true,
       "allowedEffects": ["read-only"],
       "activities": {
-        "run-checks": { "enabled": true, "effect": "read-only" }
+        "run-checks": {
+          "enabled": true,
+          "effect": "read-only"
+        }
       }
     },
     "verify-trigger": {
       "enabled": true,
       "allowedEffects": ["read-only"],
       "activities": {
-        "verify-trigger": { "enabled": true, "effect": "read-only" }
+        "verify-trigger": {
+          "enabled": true,
+          "effect": "read-only"
+        }
       }
     },
     "review-pull-request": {
@@ -124,11 +157,26 @@
           "enabled": true,
           "effect": "pull-request-write"
         },
-        "comment": { "enabled": true, "effect": "comment" },
-        "label": { "enabled": true, "effect": "label" },
-        "code-review": { "enabled": true, "effect": "read-only" },
-        "security-review": { "enabled": true, "effect": "read-only" },
-        "merge-risk-classifier": { "enabled": true, "effect": "read-only" }
+        "comment": {
+          "enabled": true,
+          "effect": "comment"
+        },
+        "label": {
+          "enabled": true,
+          "effect": "label"
+        },
+        "code-review": {
+          "enabled": true,
+          "effect": "read-only"
+        },
+        "security-review": {
+          "enabled": true,
+          "effect": "read-only"
+        },
+        "merge-risk-classifier": {
+          "enabled": true,
+          "effect": "read-only"
+        }
       }
     },
     "implement-work-item": {
@@ -142,34 +190,64 @@
         "pull-request-write"
       ],
       "activities": {
-        "implement-work-item": { "enabled": true, "effect": "branch-push" },
-        "resolve-issue": { "enabled": true, "effect": "branch-push" },
-        "open-pr": { "enabled": true, "effect": "pull-request-write" },
-        "comment": { "enabled": true, "effect": "comment" },
-        "label": { "enabled": true, "effect": "label" }
+        "implement-work-item": {
+          "enabled": true,
+          "effect": "branch-push"
+        },
+        "resolve-issue": {
+          "enabled": true,
+          "effect": "branch-push"
+        },
+        "open-pr": {
+          "enabled": true,
+          "effect": "pull-request-write"
+        },
+        "comment": {
+          "enabled": true,
+          "effect": "comment"
+        },
+        "label": {
+          "enabled": true,
+          "effect": "label"
+        }
       }
     },
     "unblock-pull-request": {
       "enabled": true,
       "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"],
       "activities": {
-        "unblock": { "enabled": true, "effect": "branch-push" },
-        "open-pr": { "enabled": true, "effect": "pull-request-write" },
-        "comment": { "enabled": true, "effect": "comment" }
+        "unblock": {
+          "enabled": true,
+          "effect": "branch-push"
+        },
+        "open-pr": {
+          "enabled": true,
+          "effect": "pull-request-write"
+        },
+        "comment": {
+          "enabled": true,
+          "effect": "comment"
+        }
       }
     },
     "merge-pull-request": {
       "enabled": false,
       "allowedEffects": ["read-only", "merge-queue"],
       "activities": {
-        "merge": { "enabled": true, "effect": "merge-queue" }
+        "merge": {
+          "enabled": true,
+          "effect": "merge-queue"
+        }
       }
     },
     "analyze-telemetry": {
       "enabled": true,
       "allowedEffects": ["read-only", "comment", "issue-write"],
       "activities": {
-        "analyze-telemetry": { "enabled": true, "effect": "issue-write" }
+        "analyze-telemetry": {
+          "enabled": true,
+          "effect": "issue-write"
+        }
       }
     },
     "recover-red-main": {
@@ -183,8 +261,14 @@
         "pull-request-write"
       ],
       "activities": {
-        "push-red-main-revert": { "enabled": true, "effect": "branch-push" },
-        "open-red-main-revert-pr": { "enabled": true, "effect": "pull-request-write" }
+        "push-red-main-revert": {
+          "enabled": true,
+          "effect": "branch-push"
+        },
+        "open-red-main-revert-pr": {
+          "enabled": true,
+          "effect": "pull-request-write"
+        }
       }
     },
     "ad-hoc-agent": {
