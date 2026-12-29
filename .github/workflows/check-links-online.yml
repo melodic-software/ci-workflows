@@ -51,6 +51,7 @@ permissions: {}
 jobs:
   check-links:
     name: Check Links
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:

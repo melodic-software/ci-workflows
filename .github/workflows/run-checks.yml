@@ -63,7 +63,8 @@ jobs:
       ${{ inputs.execution-mode != 'single'
       && (inputs.execution-mode != 'auto'
       || inputs.runner-role != 'LIGHT'
-      || !contains(',pull_request,merge_group,', format(',{0},', github.event_name))) }}
+      || !contains(',pull_request,merge_group,', format(',{0},', github.event_name)))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     timeout-minutes: 15
     permissions:
@@ -398,7 +399,8 @@ jobs:
       ${{ inputs.execution-mode != 'single'
       && (inputs.execution-mode != 'auto'
       || inputs.runner-role != 'LIGHT'
-      || !contains(',pull_request,merge_group,', format(',{0},', github.event_name))) }}
+      || !contains(',pull_request,merge_group,', format(',{0},', github.event_name)))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       contents: read
       pull-requests: read
@@ -414,10 +416,11 @@ jobs:
   run-checks-single:
     name: Run Checks Single
     if: >-
-      ${{ inputs.execution-mode == 'single'
+      ${{ (inputs.execution-mode == 'single'
       || (inputs.execution-mode == 'auto'
       && inputs.runner-role == 'LIGHT'
-      && contains(',pull_request,merge_group,', format(',{0},', github.event_name))) }}
+      && contains(',pull_request,merge_group,', format(',{0},', github.event_name))))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       contents: read
       pull-requests: read
@@ -433,7 +436,7 @@ jobs:
   check-late-hold:
     name: Check Late Hold
     needs: [run-checks, run-repo-code-checks, run-checks-single]
-    if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     cache-mode: none
     timeout-minutes: 5

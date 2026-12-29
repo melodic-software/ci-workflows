@@ -36,6 +36,7 @@ permissions:
 jobs:
   run-mutation-tests:
     name: Run .NET Mutation Tests
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:

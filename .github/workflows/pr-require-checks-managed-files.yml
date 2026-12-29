@@ -29,6 +29,7 @@ permissions: {}
 jobs:
   check-managed-files:
     name: Check Managed Files
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

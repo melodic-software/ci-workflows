@@ -51,6 +51,7 @@ concurrency:
 jobs:
   run-pr-review-evals:
     name: Run PR Review Evals
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -87,7 +88,7 @@ jobs:
 
   select-live-review-evals:
     name: Select Live Review Evals
-    if: ${{ github.event_name != 'pull_request' || github.event.sender.type == 'User' }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.sender.type == 'User') && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

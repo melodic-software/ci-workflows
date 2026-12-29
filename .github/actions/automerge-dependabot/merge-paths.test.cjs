@@ -130,6 +130,7 @@ for (const name of [
   "src/a/REVIEW-POLICY.md",
   ".github/CODEOWNERS",
   ".github/version-bump/policy.yaml",
+  ".github/workflows/_ci.yml",
   ".github/workflows/on-pull-request-review.yml",
   ".github/workflows/pr-check-contract.yml",
   ".github/workflows/pr-require-checks.yml",

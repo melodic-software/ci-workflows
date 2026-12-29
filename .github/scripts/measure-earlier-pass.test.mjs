@@ -38,7 +38,7 @@ test("each job is billed in whole minutes at the price of its runner", () => {
 
 test("a run counts as reused only when nothing but the lookup and the gate ran", () => {
   const gate = job("CI Status", 5);
-  for (const name of ["Detect Earlier Pass", "Detect Changes"]) {
+  for (const name of ["Detect Earlier Pass", "CI / Detect Earlier Pass", "CI / Detect Changes"]) {
     const lookup = job(name, 5);
     assert.equal(isReused([lookup, skipped("Test"), gate]), true);
     assert.equal(isReused([lookup, job("Test", 5), gate]), false);

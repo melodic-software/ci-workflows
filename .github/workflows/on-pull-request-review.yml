@@ -31,7 +31,7 @@ permissions: {}
 jobs:
   resolve-review-trigger:
     name: Resolve Review Trigger
-    if: ${{ !cancelled() && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+    if: ${{ !cancelled() && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read
       pull-requests: read

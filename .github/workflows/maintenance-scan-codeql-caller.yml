@@ -22,6 +22,7 @@ concurrency:
 jobs:
   maintenance-scan-codeql:
     name: Maintenance Scan CodeQL
+    if: vars.WORKFLOWS_DISABLED != 'true'
     permissions:
       actions: read
       contents: read

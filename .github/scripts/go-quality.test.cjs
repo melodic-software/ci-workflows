@@ -13,7 +13,7 @@ const root = path.join(__dirname, "..", "..");
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "utf8");
 const workflow = read(".github/workflows/pr-run-checks-go.yml");
 const parsedWorkflow = parseWorkflow(workflow);
-const ciWorkflow = read(".github/workflows/pr-require-checks.yml");
+const ciJobs = read(".github/workflows/_ci.yml");
 const windowsFixtureTest = read("fixtures/go/windows-race/windows_race_test.go");
 const linuxValidateScript = read(".github/actions/validate-go-paths/validate-paths.sh");
 const windowsValidateScript = read(".github/actions/validate-go-paths/validate-paths.ps1");
@@ -192,11 +192,10 @@ test("a file name in gofmt's own error cannot run a workflow command", () => {
 
 test("this exact workflow head is behaviorally dogfooded on native Windows", () => {
   assert.match(
-    ciWorkflow,
+    ciJobs,
     /^ {2}pr-run-checks-go:[\s\S]*?uses: \$\/\.github\/workflows\/pr-run-checks-go\.yml[\s\S]*?working-directory: fixtures\/go\/windows-race/mu,
   );
-  assert.match(ciWorkflow, /^ {4}needs: \[[^\n]*pr-run-checks-go[^\n]*\]$/mu);
-  assert.match(ciWorkflow, /^ {10}results: \$\{\{ toJSON\(needs\) \}\}$/mu);
+  assert.match(ciJobs, /^ {8}value: \$\{\{ toJSON\(jobs\) \}\}$/mu);
   assert.match(windowsFixtureTest, /^\/\/go:build windows$/mu);
   assert.match(windowsFixtureTest, /if !raceDetectorEnabled/u);
 });

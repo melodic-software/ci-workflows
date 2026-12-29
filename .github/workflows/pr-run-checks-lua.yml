@@ -17,6 +17,7 @@ permissions:
 jobs:
   check-lua:
     name: Check Lua
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

@@ -26,6 +26,7 @@ permissions: {}
 jobs:
   detect-changes:
     name: Detect Changes
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

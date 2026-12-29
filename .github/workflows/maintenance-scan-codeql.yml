@@ -29,7 +29,7 @@ permissions: {}
 jobs:
   resolve:
     name: Resolve CodeQL Scan
-    if: ${{ github.event.repository.private != true && github.event.repository.visibility != 'private' && github.event.repository.visibility != 'internal' }}
+    if: ${{ github.event.repository.private != true && github.event.repository.visibility != 'private' && github.event.repository.visibility != 'internal' && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     cache-mode: none
     timeout-minutes: 5

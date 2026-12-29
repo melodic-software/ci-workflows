@@ -15,7 +15,7 @@ const read = (file) => fs.readFileSync(path.join(repositoryRoot, file), "utf8");
 const isInRepository = (target) =>
   fs.existsSync(path.join(repositoryRoot, target)) && !target.startsWith("..");
 
-const gate = ".github/workflows/pr-require-checks.yml";
+const gate = ".github/workflows/_ci.yml";
 const { jobs } = parseWorkflow(read(gate));
 const jobFilters = jobs["detect-changes"].steps.find(({ id }) => id === "detect").with.filters;
 const checkFilters = jobs["pr-run-checks"].with.filters;
@@ -190,14 +190,16 @@ test("a change to a library the zizmor action loads starts the audit of the publ
 
 test("a Lua file in any folder starts the contract tests", () => {
   const { "scope-outputs": scopeOutputs } = JSON.parse(
-    jobs["ci-status"].steps.find(({ id }) => id === "report").with["options-json"],
+    parseWorkflow(read(".github/workflows/pr-require-checks.yml")).jobs["ci-status"].steps.find(
+      ({ id }) => id === "report",
+    ).with["options-json"],
   );
   for (const [file, starts] of [
     ["scripts/host.lua", true],
     ["LICENSE", false],
   ]) {
     const outputs = { "run-url": "", ...detectChanges(file, jobFilters) };
-    const needs = { "detect-changes": { outputs } };
+    const needs = { ci: { outputs }, "detect-changes": { outputs } };
     for (const condition of [jobs["test-contracts"].if, scopeOutputs["test-contracts"]]) {
       assert.equal(evaluate(condition, { needs }), starts, `${file}: ${condition}`);
     }
