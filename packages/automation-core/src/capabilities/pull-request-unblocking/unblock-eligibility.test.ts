@@ -63,6 +63,29 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
   assert.match(prompt.promptText, /Queue Check \(source: merge_group\)/u);
 });
 
+test("evaluateUnblockEligibility leaves standards-sync PRs alone, also when started by hand", () => {
+  const evaluate = (authorLogin: string) =>
+    evaluateUnblockEligibility({
+      snapshot: openSnapshot({
+        number: 448,
+        headSha: "445566778899",
+        checks: [{ name: "Run Checks", kind: "check", state: "FAILURE" }],
+      }),
+      labels: [],
+      authorLogin,
+      isBotAuthor: true,
+      attemptCount: 0,
+      triggerEvent: "workflow_dispatch",
+    });
+
+  for (const login of ["melodic-standards-sync", "melodic-standards-sync[bot]"]) {
+    const decision = evaluate(login);
+    assert.equal(decision.eligible, false, login);
+    assert.match(decision.reason, /melodic-software\/standards/u);
+  }
+  assert.equal(evaluate("melodic-automation-lanes[bot]").eligible, true);
+});
+
 test("evaluateUnblockEligibility rebases a PR whose merge state is DIRTY", () => {
   const decision = evaluateUnblockEligibility({
     snapshot: openSnapshot({

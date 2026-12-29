@@ -566,7 +566,7 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
 });
 
-test("unblock-pull-request.yml enforces non-public budget-tier guard and visibility-based max-rounds defaults", () => {
+test("unblock-pull-request.yml enforces non-public budget-tier guard and defaults to two rounds", () => {
   const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
@@ -608,10 +608,9 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and visibil
   );
 
   const collectStep = wf.jobs["resolve-unblock"].steps.find((s) => s.id === "collect");
-  const renderMaxRounds = (visibility, explicit) =>
+  const renderMaxRounds = (explicit) =>
     JSON.parse(
       evaluate(collectStep.with["options-json"], {
-        github: { event: { repository: { visibility } } },
         needs: { "resolve-pr": { outputs: { "head-sha": "" } } },
         steps: {
           config: { outputs: { "stage-enabled": "true", "reviewers-trusted-bots": "[]" } },
@@ -619,9 +618,8 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and visibil
         },
       }),
     )["max-rounds"];
-  assert.equal(renderMaxRounds("public", ""), "3");
-  assert.equal(renderMaxRounds("private", ""), "2");
-  assert.equal(renderMaxRounds("private", "4"), "4");
+  assert.equal(renderMaxRounds(""), "2");
+  assert.equal(renderMaxRounds("4"), "4");
 });
 
 test("unblock-pull-request.yml skips resolve-pr for an explicit pull request without bypassing the lane, trigger, or budget guards", () => {

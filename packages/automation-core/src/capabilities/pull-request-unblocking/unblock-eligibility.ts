@@ -1,4 +1,8 @@
-import { DEPENDABOT_USER_LOGIN, normalizeBotBaseLogin } from "#shared/code-hosting/index.ts";
+import {
+  DEPENDABOT_USER_LOGIN,
+  normalizeBotBaseLogin,
+  STANDARDS_SYNC_BOT_BASE_LOGIN,
+} from "#shared/code-hosting/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
   findBlockingPrLabel,
@@ -212,9 +216,7 @@ function rejectUnblock(
   return { eligible: false, targetMode: "none", reason, ...extra };
 }
 
-function checkPreconditionBlockers(
-  input: UnblockEligibilityInput,
-): UnblockEligibilityDecision | null {
+function checkPullRequestState(input: UnblockEligibilityInput): UnblockEligibilityDecision | null {
   if (input.snapshot.state !== "OPEN") {
     return rejectUnblock("PR is not open");
   }
@@ -223,6 +225,21 @@ function checkPreconditionBlockers(
   }
   if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
     return rejectUnblock("PR is already in the merge queue");
+  }
+  if (normalizeBotBaseLogin(input.authorLogin) === STANDARDS_SYNC_BOT_BASE_LOGIN) {
+    return rejectUnblock(
+      "The files of a standards-sync PR may only change in melodic-software/standards; fix the cause there",
+    );
+  }
+  return null;
+}
+
+function checkPreconditionBlockers(
+  input: UnblockEligibilityInput,
+): UnblockEligibilityDecision | null {
+  const stateBlocker = checkPullRequestState(input);
+  if (stateBlocker) {
+    return stateBlocker;
   }
   const blocking = findBlockingPrLabel(input.labels, "unblock");
   if (blocking?.stopReason === PR_STOP_REASONS.SESSION_OWNED) {

@@ -90,6 +90,8 @@ export const TRUSTED_ORG_BOT_BASE_LOGINS: readonly string[] = Object.freeze([
   "melodic-release",
 ]);
 
+export const STANDARDS_SYNC_BOT_BASE_LOGIN = "melodic-standards-sync";
+
 export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze(
   TRUSTED_AUTOMATION_BOT_BASE_LOGINS.map((login) => `${login}[bot]`),
 );

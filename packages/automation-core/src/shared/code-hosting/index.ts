@@ -25,6 +25,7 @@ export {
   isWebFlowBotActor,
   normalizeBotBaseLogin,
   type PullRequestOrigin,
+  STANDARDS_SYNC_BOT_BASE_LOGIN,
   TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
   TRUSTED_AUTOMATION_BOT_LOGINS,
   TRUSTED_ORG_BOT_BASE_LOGINS,
