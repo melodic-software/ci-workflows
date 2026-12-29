@@ -182,6 +182,30 @@ function mutateOrFail({ github, core, env, mutation, failure }) {
   return orFailureSummary(core, env, failure, () => github.graphql(mutation, mutationInput(env)));
 }
 
+/**
+ * @param {Step["github"]} github @param {{ owner: string, repo: string, number: number }} variables
+ * @param {Threads} first @returns {Promise<Threads>}
+ */
+async function readAllThreads(github, variables, first) {
+  const nodes = [...(first.nodes || [])];
+  /** @type {Threads | undefined} */
+  let last = first;
+  for (let page = 1; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
+    /** @type {Threads["pageInfo"]} */
+    const pageInfo = last.pageInfo;
+    if (!pageInfo?.hasNextPage || !pageInfo.endCursor) break;
+    /** @type {StateResponse} */
+    const next = await github.graphql(FETCH_THREADS_PAGE_QUERY, {
+      ...variables,
+      cursor: pageInfo.endCursor,
+    });
+    last = next?.repository?.pullRequest?.reviewThreads;
+    if (!last) break;
+    nodes.push(...(last.nodes || []));
+  }
+  return { ...first, pageInfo: last?.pageInfo ?? first.pageInfo, nodes };
+}
+
 /** @param {WithContext & Omit<Step, "core"> & { core?: Core }} params */
 export async function fetchState({ github, context, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
@@ -194,34 +218,14 @@ export async function fetchState({ github, context, core, env: rawEnv = process.
   const gql = await github.graphql(FETCH_STATE_QUERY, variables);
   const pullRequest = gql?.repository?.pullRequest || null;
   if (pullRequest?.reviewThreads) {
-    /** @type {Threads | undefined} */
-    let conn = pullRequest.reviewThreads;
-    const allNodes = [...(conn.nodes || [])];
-    for (let page = 1; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
-      if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
-      /** @type {StateResponse} */
-      const next = await github.graphql(FETCH_THREADS_PAGE_QUERY, {
-        ...variables,
-        cursor: conn.pageInfo.endCursor,
-      });
-      conn = next?.repository?.pullRequest?.reviewThreads;
-      if (!conn) break;
-      allNodes.push(...(conn.nodes || []));
-    }
-    pullRequest.reviewThreads = {
-      ...pullRequest.reviewThreads,
-      pageInfo: conn?.pageInfo ?? pullRequest.reviewThreads.pageInfo,
-      nodes: allNodes,
-    };
+    pullRequest.reviewThreads = await readAllThreads(github, variables, pullRequest.reviewThreads);
   }
+  const baseChanged = env.BASE_REF && pullRequest?.baseRefName !== env.BASE_REF;
   fs.writeFileSync(
     /** @type {string} */ (env.PAYLOAD_FILE),
     JSON.stringify({
       mergeEnabled: env.MERGE_ENABLED === "true",
-      pipelineOutcome:
-        env.BASE_REF && pullRequest?.baseRefName !== env.BASE_REF
-          ? "fail"
-          : env.PIPELINE_OUTCOME || "",
+      pipelineOutcome: baseChanged ? "fail" : env.PIPELINE_OUTCOME || "",
       verifyHold: env.VERIFY_HOLD === "true",
       headSha: env.HEAD_SHA || "",
       pullRequest,
