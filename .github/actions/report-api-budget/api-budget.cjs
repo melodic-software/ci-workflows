@@ -16,6 +16,7 @@ const REST_PATH_WORDS = new Set(
     " ",
   ),
 );
+const ROUTE_ROOTS = new Set(["api", "v3", "graphql"]);
 const PLACEHOLDERS = new Set(["{n}", "{sha}", "{repo}", "{x}"]);
 const routeOk = (route) =>
   typeof route === "string" &&
@@ -27,12 +28,41 @@ const routeOk = (route) =>
 const ROUTE_TAIL = /^(contents|ref|refs|matching-refs|readme|compare|trees)$/u;
 const ROUTE_NAME =
   /^(labels|branches|tags|users|orgs|teams|members|collaborators|assignees|environments|secrets|variables|workflows|commits|blobs|statuses|releases)$/u;
+function maskId(segment) {
+  if (/^[0-9]+$/u.test(segment)) return "{n}";
+  return /^[0-9a-f]{7,}$/iu.test(segment) ? "{sha}" : "{x}";
+}
+
+function maskSegments(segments) {
+  const isRepoRoute = segments[0] === "repos" && segments.length >= 3;
+  const route = isRepoRoute ? ["repos", "{repo}"] : [];
+  let isTail = false;
+  let isName = false;
+  for (const segment of segments.slice(isRepoRoute ? 3 : 0)) {
+    const masked = maskId(segment);
+    const isWord =
+      !isTail &&
+      !isName &&
+      masked === "{x}" &&
+      REST_PATH_WORDS.has(segment) &&
+      !ROUTE_ROOTS.has(segment);
+    route.push(isWord ? segment : masked);
+    isTail ||= isWord && ROUTE_TAIL.test(segment);
+    isName = isWord && ROUTE_NAME.test(segment);
+  }
+  return route.join("/");
+}
+
+function isGitHubUrl(text) {
+  const [, host, pathname] = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/iu.exec(text) ?? [];
+  return (
+    host === undefined || /^(api|uploads)\.github\.com$/iu.test(host) || /^\/api\//u.test(pathname)
+  );
+}
+
 function routeOf(url) {
   const text = String(url?.url ?? url ?? "");
-  const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/iu.exec(text);
-  if (host && !/^(api|uploads)\.github\.com$/iu.test(host[1]) && !/^\/api\//u.test(host[2])) {
-    return "other";
-  }
+  if (!isGitHubUrl(text)) return "other";
   const route = text
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/iu, "")
     .replace(/[?#][\s\S]*$/u, "")
@@ -41,32 +71,8 @@ function routeOf(url) {
     .replace(/\/+$/u, "");
   if (route === "graphql") return "graphql";
   if (route === "") return "other";
-  const segments = route.split("/");
-  const out = [];
-  let tail = false;
-  let name = false;
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (tail || name) {
-      out.push(/^[0-9]+$/u.test(seg) ? "{n}" : /^[0-9a-f]{7,}$/iu.test(seg) ? "{sha}" : "{x}");
-      name = false;
-    } else if (i === 1 && segments[0] === "repos" && segments.length >= 3) {
-      out.push("{repo}");
-      i++;
-    } else if (/^[0-9]+$/u.test(seg)) {
-      out.push("{n}");
-    } else if (/^[0-9a-f]{7,}$/iu.test(seg)) {
-      out.push("{sha}");
-    } else if (REST_PATH_WORDS.has(seg) && seg !== "api" && seg !== "v3" && seg !== "graphql") {
-      out.push(seg);
-      tail = ROUTE_TAIL.test(seg);
-      name = ROUTE_NAME.test(seg);
-    } else {
-      out.push("{x}");
-    }
-  }
-  const joined = out.join("/");
-  return joined.length > 80 ? "other" : joined;
+  const masked = maskSegments(route.split("/"));
+  return masked.length > 80 ? "other" : masked;
 }
 
 function readingLine(status, headers, route = "other") {

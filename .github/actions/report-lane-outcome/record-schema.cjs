@@ -12,89 +12,76 @@ const schema = JSON.parse(
 );
 
 const ANNOTATIONS = new Set(["$schema", "$id", "title", "description"]);
+const IGNORED = new Set([...ANNOTATIONS, "$defs", "then", "else"]);
+
+function typeOf(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return Number.isInteger(value) ? "integer" : typeof value;
+}
+
+const isObject = (value) => typeOf(value) === "object";
+const failIf = (failed, error) => (failed ? [error] : []);
+
+const KEYWORDS = {
+  type: ({ rule, value, at }) => {
+    const actual = typeOf(value);
+    const allowed = [rule].flat();
+    const isAllowed =
+      allowed.includes(actual) || (actual === "integer" && allowed.includes("number"));
+    return failIf(!isAllowed, `${at}: type ${actual}`);
+  },
+  $ref: ({ rule, value, at }) => {
+    const name = /^#\/\$defs\/(\w+)$/u.exec(rule)?.[1];
+    assert.ok(name && schema.$defs[name], `unsupported $ref ${rule}`);
+    return schemaErrors(schema.$defs[name], value, at);
+  },
+  const: ({ rule, value, at }) => failIf(value !== rule, `${at}: not ${rule}`),
+  enum: ({ rule, value, at }) => failIf(!rule.includes(value), `${at}: ${value} not in enum`),
+  pattern: ({ rule, value, at }) =>
+    failIf(
+      typeof value === "string" && !new RegExp(rule, "u").test(value),
+      `${at}: ${value} does not match ${rule}`,
+    ),
+  minimum: ({ rule, value, at }) =>
+    failIf(typeof value === "number" && value < rule, `${at}: < ${rule}`),
+  maximum: ({ rule, value, at }) =>
+    failIf(typeof value === "number" && value > rule, `${at}: > ${rule}`),
+  maxItems: ({ rule, value, at }) =>
+    failIf(Array.isArray(value) && value.length > rule, `${at}: > ${rule} items`),
+  items: ({ rule, value, at }) =>
+    Array.isArray(value)
+      ? value.flatMap((item, index) => schemaErrors(rule, item, `${at}[${index}]`))
+      : [],
+  required: ({ rule, value, at }) =>
+    isObject(value)
+      ? rule.filter((name) => !(name in value)).map((name) => `${at}: missing ${name}`)
+      : [],
+  additionalProperties: ({ rule }) => {
+    assert.equal(rule, true, "only additionalProperties: true is supported");
+    return [];
+  },
+  properties: ({ rule, value, at }) =>
+    isObject(value)
+      ? Object.entries(rule)
+          .filter(([name]) => name in value)
+          .flatMap(([name, child]) => schemaErrors(child, value[name], `${at}.${name}`))
+      : [],
+  if: ({ rule, value, at, node }) => {
+    const branch = schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
+    return branch ? schemaErrors(branch, value, at) : [];
+  },
+};
+
 function schemaErrors(node, value, at = "$") {
-  const errors = [];
-  const typeOf = (v) =>
-    v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
-  for (const [keyword, rule] of Object.entries(node)) {
-    if (
-      ANNOTATIONS.has(keyword) ||
-      keyword === "$defs" ||
-      keyword === "then" ||
-      keyword === "else"
-    ) {
-      continue;
-    }
-    const isObject = typeOf(value) === "object";
-    switch (keyword) {
-      case "type": {
-        const actual = typeOf(value);
-        const allowed = [rule].flat();
-        if (!allowed.includes(actual) && !(actual === "integer" && allowed.includes("number"))) {
-          errors.push(`${at}: type ${actual}`);
-        }
-        break;
-      }
-      case "$ref": {
-        const name = /^#\/\$defs\/(\w+)$/u.exec(rule)?.[1];
-        assert.ok(name && schema.$defs[name], `unsupported $ref ${rule}`);
-        errors.push(...schemaErrors(schema.$defs[name], value, at));
-        break;
-      }
-      case "const":
-        if (value !== rule) errors.push(`${at}: not ${rule}`);
-        break;
-      case "enum":
-        if (!rule.includes(value)) errors.push(`${at}: ${value} not in enum`);
-        break;
-      case "pattern":
-        if (typeof value === "string" && !new RegExp(rule, "u").test(value)) {
-          errors.push(`${at}: ${value} does not match ${rule}`);
-        }
-        break;
-      case "minimum":
-        if (typeof value === "number" && value < rule) errors.push(`${at}: < ${rule}`);
-        break;
-      case "maximum":
-        if (typeof value === "number" && value > rule) errors.push(`${at}: > ${rule}`);
-        break;
-      case "maxItems":
-        if (Array.isArray(value) && value.length > rule) errors.push(`${at}: > ${rule} items`);
-        break;
-      case "items":
-        if (Array.isArray(value)) {
-          value.forEach((item, i) => {
-            errors.push(...schemaErrors(rule, item, `${at}[${i}]`));
-          });
-        }
-        break;
-      case "required":
-        if (isObject) {
-          for (const name of rule) {
-            if (!(name in value)) errors.push(`${at}: missing ${name}`);
-          }
-        }
-        break;
-      case "additionalProperties":
-        assert.equal(rule, true, "only additionalProperties: true is supported");
-        break;
-      case "properties":
-        if (isObject) {
-          for (const [name, child] of Object.entries(rule)) {
-            if (name in value) errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
-          }
-        }
-        break;
-      case "if": {
-        const branch = schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
-        if (branch) errors.push(...schemaErrors(branch, value, at));
-        break;
-      }
-      default:
+  return Object.entries(node)
+    .filter(([keyword]) => !IGNORED.has(keyword))
+    .flatMap(([keyword, rule]) => {
+      if (!Object.hasOwn(KEYWORDS, keyword)) {
         throw new Error(`unsupported schema keyword ${keyword} at ${at}`);
-    }
-  }
-  return errors;
+      }
+      return KEYWORDS[keyword]({ rule, value, at, node });
+    });
 }
 
 module.exports = { schema, schemaErrors };

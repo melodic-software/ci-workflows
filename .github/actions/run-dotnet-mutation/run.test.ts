@@ -169,3 +169,35 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
   assert.deepEqual(["5.2.0", "5.2.0", "5.1.0"].map(runVersion), [0, 0, 0]);
   assert.deepEqual(calls, ["install", "5.2.0", "5.2.0", "uninstall", "install", "5.1.0"]);
 });
+
+test("runDotnetMutation stops without its directories, its tool or a report", () => {
+  const dir = makeTemporaryDirectory("dotnet-mutation-stop-");
+  const env = { TOOL_DIR: path.join(dir, "tools"), REPORT_DIR: path.join(dir, "report") };
+  const run = (over: NodeJS.ProcessEnv, statuses: (number | null)[]) => {
+    const stdout: string[] = [];
+    const rc = runDotnetMutation(
+      { ...env, ...over },
+      {
+        spawn: () => ({ status: statuses.shift() ?? null }),
+        writeStdout: (chunk) => stdout.push(chunk),
+      },
+    );
+    return { rc, text: stdout.join("") };
+  };
+  for (const missing of [{ TOOL_DIR: "" }, { REPORT_DIR: "" }]) {
+    const { rc, text } = run(missing, []);
+    assert.equal(rc, 1);
+    assert.match(text, /TOOL_DIR and REPORT_DIR are required/u);
+  }
+  assert.deepEqual(run({}, [7]), { rc: 7, text: "" });
+  assert.deepEqual(run({}, [null]), { rc: 1, text: "" });
+  for (const [status, rc] of [
+    [0, 1],
+    [3, 3],
+    [null, 1],
+  ] as const) {
+    const result = run({}, [0, status]);
+    assert.equal(result.rc, rc);
+    assert.match(result.text, /^::error::dotnet-stryker exited .* wrote no report/u);
+  }
+});

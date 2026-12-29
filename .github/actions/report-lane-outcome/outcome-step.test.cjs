@@ -150,17 +150,10 @@ function readRecord(message) {
   if (start === -1) return null;
   const text = message.slice(start + MARKER.length);
   let depth = 0;
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    if (inString) {
-      if (character === "\\") index += 1;
-      else if (character === '"') inString = false;
-    } else if (character === '"') inString = true;
-    else if (character === "{") depth += 1;
-    else if (character === "}" && --depth === 0) {
-      return JSON.parse(text.slice(0, index + 1));
-    }
+  for (const { 0: token, index } of text.matchAll(/"(?:[^"\\]|\\.)*(?:"|$)|[{}]/gsu)) {
+    if (token === "{") depth += 1;
+    if (token === "}") depth -= 1;
+    if (token === "}" && depth === 0) return JSON.parse(text.slice(0, index + 1));
   }
   return null;
 }

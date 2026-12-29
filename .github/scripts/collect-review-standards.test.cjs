@@ -736,3 +736,53 @@ test("E2E: publish-pipeline-verdict pr-reduce-payload succeeds with org-review.m
   assert.equal(payload.needSecurityReview, false);
   assert.equal(fs.readFileSync(path.join(prContext, "org-review.md"), "utf8"), "# Org Criteria\n");
 });
+
+test("readConfinedRegularFile reads only a regular file under its root", async () => {
+  const { readConfinedRegularFile } = await loadModule(COLLECT_CLI);
+  const rootDir = makeTemporaryDirectory("confined-");
+  writeFile(path.join(rootDir, "docs", "a.md"), "text");
+  const read = (relativePath, options) =>
+    readConfinedRegularFile({ rootDir, relativePath, ...options });
+  assert.equal(read("docs/./a.md"), "text");
+  assert.equal(read("docs/b.md"), null);
+  assert.equal(read("docs/a.md/b.md"), null);
+  const required = { required: true };
+  assert.throws(() => read("docs/b.md", required), /Required regular file not found: docs\/b\.md/u);
+  assert.throws(
+    () => read("docs/a.md/b.md", required),
+    /Expected directory segment before required file/u,
+  );
+  assert.throws(() => read("docs"), /Expected regular file at: docs/u);
+  assert.throws(() => read("docs/a.md", { rootDir: " " }), /rootDir must be a non-empty string/u);
+});
+
+test("stageTrustedFiles writes only plain files into real directories", async () => {
+  const { stageTrustedFiles } = await loadModule(COLLECT_CLI);
+  const root = makeTemporaryDirectory("stage-");
+  const dir = path.join(root, "out");
+  fs.mkdirSync(dir);
+  const entries = [{ filename: "a.md", content: "new" }];
+  const targetDirs = ["", null, dir, `${dir}/`, path.join(root, "absent")];
+  const destination = path.join(dir, "a.md");
+  assert.deepEqual(stageTrustedFiles({ entries, targetDirs }), {
+    stagedPaths: [destination],
+    targetDirs: [dir],
+  });
+  assert.equal(fs.readFileSync(destination, "utf8"), "new");
+  assert.deepEqual(stageTrustedFiles({ targetDirs }), { stagedPaths: [], targetDirs: [dir] });
+  assert.deepEqual(stageTrustedFiles({ targetDirs: "x" }), { stagedPaths: [], targetDirs: [] });
+  assert.throws(() => stageTrustedFiles({ entries: "a" }), /entries must be an array/u);
+  assert.throws(
+    () => stageTrustedFiles({ entries: [{ filename: "a.md" }], targetDirs }),
+    /Staged content must be a string for a\.md/u,
+  );
+
+  fs.symlinkSync(dir, path.join(root, "link"));
+  assert.throws(
+    () => stageTrustedFiles({ entries, targetDirs: [path.join(root, "link")] }),
+    /Refusing symlinked target directory/u,
+  );
+  fs.rmSync(destination);
+  fs.symlinkSync("elsewhere", destination);
+  assert.throws(() => stageTrustedFiles({ entries, targetDirs }), /Refusing to overwrite symlink/u);
+});

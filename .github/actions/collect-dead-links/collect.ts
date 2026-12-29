@@ -50,65 +50,53 @@ function compareLocations(a: DeadLinkLocation, b: DeadLinkLocation): number {
   );
 }
 
+function readStatus(status: RawLycheeEntry["status"]): { status: number | null; detail: string } {
+  const text = [status?.details, status?.text].find((value) => typeof value === "string");
+  return {
+    status: typeof status?.code === "number" ? status.code : null,
+    detail: (text ?? "").replace(/[\r\n]+/gu, " "),
+  };
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
+}
+
+function isLinkEntry(raw: unknown): raw is RawLycheeEntry & { url: string } {
+  return typeof raw === "object" && raw !== null && "url" in raw && typeof raw.url === "string";
+}
+
+function sortUnique(locations: readonly DeadLinkLocation[]): DeadLinkLocation[] {
+  return [...locations].sort(compareLocations).filter((location, index, sorted) => {
+    const previous = sorted[index - 1];
+    return previous === undefined || compareLocations(previous, location) !== 0;
+  });
+}
+
 export function extractDeadLinksFromReport(report: Record<string, unknown>): DeadLinkEntry[] {
   const errorMap = report.error_map;
   if (!errorMap || typeof errorMap !== "object" || Array.isArray(errorMap)) {
     return [];
   }
-
-  const byUrl = new Map<
-    string,
-    { status: number | null; detail: string; locations: DeadLinkLocation[] }
-  >();
-
-  for (const [sourcePath, entries] of Object.entries(errorMap)) {
-    if (!Array.isArray(entries)) continue;
-    for (const raw of entries as RawLycheeEntry[]) {
-      if (!raw || typeof raw !== "object" || typeof raw.url !== "string") {
-        continue;
-      }
-      const statusCode = typeof raw.status?.code === "number" ? raw.status.code : null;
-      const rawDetail =
-        typeof raw.status?.details === "string"
-          ? raw.status.details
-          : typeof raw.status?.text === "string"
-            ? raw.status.text
-            : "";
-      const detail = rawDetail.replace(/[\r\n]+/gu, " ");
-      const location: DeadLinkLocation = {
+  const links = Object.entries(errorMap).flatMap(([sourcePath, entries]) =>
+    (Array.isArray(entries) ? entries : []).filter(isLinkEntry).map((raw) => ({
+      url: raw.url,
+      ...readStatus(raw.status),
+      location: {
         path: sourcePath,
-        line: typeof raw.span?.line === "number" ? raw.span.line : null,
-        column: typeof raw.span?.column === "number" ? raw.span.column : null,
-      };
-      const existing = byUrl.get(raw.url);
-      if (existing) {
-        existing.locations.push(location);
-      } else {
-        byUrl.set(raw.url, {
-          status: statusCode,
-          detail,
-          locations: [location],
-        });
-      }
-    }
-  }
-
-  return [...byUrl.entries()]
+        line: numberOrNull(raw.span?.line),
+        column: numberOrNull(raw.span?.column),
+      },
+    })),
+  );
+  return [...Map.groupBy(links, ({ url }) => url)]
     .sort(([a], [b]) => compareStrings(a, b))
-    .map(([url, group]) => {
-      const sorted = [...group.locations].sort(compareLocations);
-      const unique: DeadLinkLocation[] = [];
-      for (const loc of sorted) {
-        const prev = unique.at(-1);
-        if (!prev || compareLocations(prev, loc) !== 0) unique.push(loc);
-      }
-      return {
-        url,
-        status: group.status,
-        detail: group.detail,
-        locations: unique,
-      };
-    });
+    .map(([url, group]) => ({
+      url,
+      status: group[0]?.status ?? null,
+      detail: group[0]?.detail ?? "",
+      locations: sortUnique(group.map(({ location }) => location)),
+    }));
 }
 
 function readReport(reportPath: string): Record<string, unknown> | null {

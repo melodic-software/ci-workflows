@@ -380,7 +380,8 @@ https://api.github.com/	other	-
 repos/o/r/issues/issues/issues/issues/issues/issues/issues/issues/issues/issues/issues/issues/comments	other	-
 repos/o/r/commits/ABCDEF0123/statuses	repos/{repo}/commits/{sha}/statuses	ABCDEF0123
 repos/o/r/actions/workflows/pr-require-checks.yml/runs?event=workflow_dispatch&branch=main&per_page=20	repos/{repo}/actions/workflows/{x}/runs	pr-require-checks,event,main
-repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
+repos/o/r/merge-async	repos/{repo}/{x}	merge-async
+repos/o/r/check-runs/abcdef0123	repos/{repo}/check-runs/{sha}	abcdef0123`
     .split("\n")
     .map((row) => row.split("\t"))
     .map(([url, route, names]) => [url, route, names && names !== "-" ? names.split(",") : []])

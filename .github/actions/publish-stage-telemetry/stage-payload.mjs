@@ -1,10 +1,7 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-
-import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
-import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
@@ -14,96 +11,38 @@ import {
   recordText,
   runContext,
 } from "../report-lane-outcome/classify.cjs";
+import {
+  assignPresent,
+  assignTrimmed,
+  parseHarnessProblemsJson,
+  parseInteger,
+  parseList,
+  parseNonNegInt,
+  parseNonNegNumber,
+  readJudgeProvenanceFromRunResult,
+  trimmed,
+} from "./payload-values.mjs";
 
-const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
+const ENTITY_ROUTES = new Map([
+  ["pr", "pull"],
+  ["issue", "issues"],
+]);
 
-function readJudgeProvenanceFromRunResult(env) {
-  const filePath = String(env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "").trim();
-  if (filePath === "") return undefined;
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
-    const jp = parsed?.judgeProvenance;
-    if (!jp || typeof jp !== "object" || Array.isArray(jp)) return undefined;
-    const catalogSha = typeof jp.catalogSha === "string" ? jp.catalogSha.trim() : "";
-    const rubricHash = typeof jp.rubricHash === "string" ? jp.rubricHash.trim() : "";
-    const rawModel = typeof jp.resolvedModelId === "string" ? jp.resolvedModelId : "";
-    if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
-      return undefined;
-    }
-    const resolvedModelId = redactShortAndSensitiveTokens(rawModel.replace(/\p{Cc}+/gu, " "))
-      .trim()
-      .slice(0, 120);
-    if (resolvedModelId === "") return undefined;
-    return {
-      catalogSha: catalogSha.toLowerCase(),
-      resolvedModelId,
-      rubricHash: rubricHash.toLowerCase(),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
-function parseHarnessProblemsJson(raw) {
-  const trimmed = (raw || "").trim();
-  if (!trimmed.startsWith("[")) return undefined;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (!Array.isArray(parsed)) return undefined;
-    const rawStrings = parsed.filter((item) => typeof item === "string");
-    return sanitizeTelemetryHarnessProblems(rawStrings);
-  } catch {
-    return undefined;
-  }
-}
-
-function parseNonNegInt(raw) {
-  const trimmed = (raw || "").trim();
-  if (!/^\d+$/u.test(trimmed)) return null;
-  const value = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(value) ? value : null;
-}
-
-function parseNonNegNumber(raw) {
-  const trimmed = (raw || "").trim();
-  if (!/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(trimmed)) {
-    return null;
-  }
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
-}
-
-function assignTrimmed(payload, env, pairs) {
-  for (const [envKey, prop] of pairs) {
-    const val = (env[envKey] || "").trim();
-    if (val) payload[prop] = val;
-  }
+function entityUrlOf(env, repoBase, runUrl) {
+  const entityId = trimmed(env.ENTITY_ID);
+  const route = ENTITY_ROUTES.get(trimmed(env.ENTITY_KIND));
+  const derived =
+    entityId && route ? `${repoBase}/${route}/${encodeURIComponent(entityId)}` : runUrl;
+  return trimmed(env.ENTITY_URL) || derived;
 }
 
 function assignTelemetryContextFields(payload, env) {
-  const serverUrl =
-    (env.GITHUB_SERVER_URL || "").trim().replace(/\/+$/u, "") || "https://github.com";
-  const repo = (env.GITHUB_REPOSITORY || "").trim();
+  const serverUrl = trimmed(env.GITHUB_SERVER_URL).replace(/\/+$/u, "") || "https://github.com";
+  const repo = trimmed(env.GITHUB_REPOSITORY);
   const repoBase = repo ? `${serverUrl}/${repo}` : serverUrl;
-  const runId = encodeURIComponent((env.RUN_ID || "1").trim() || "1");
-  const defaultRunUrl = `${repoBase}/actions/runs/${runId}`;
-  const runUrl = (env.RUN_URL || "").trim() || defaultRunUrl;
-  payload.runUrl = runUrl;
-
-  const explicitEntityUrl = (env.ENTITY_URL || "").trim();
-  const entityId = (env.ENTITY_ID || "").trim();
-  const entityKind = (env.ENTITY_KIND || "").trim();
-  let derivedEntityUrl = explicitEntityUrl;
-  if (!derivedEntityUrl) {
-    if (entityId && entityKind === "pr") {
-      derivedEntityUrl = `${repoBase}/pull/${encodeURIComponent(entityId)}`;
-    } else if (entityId && entityKind === "issue") {
-      derivedEntityUrl = `${repoBase}/issues/${encodeURIComponent(entityId)}`;
-    } else {
-      derivedEntityUrl = runUrl;
-    }
-  }
-  payload.entityUrl = derivedEntityUrl;
+  const runId = encodeURIComponent(trimmed(env.RUN_ID) || "1");
+  payload.runUrl = trimmed(env.RUN_URL) || `${repoBase}/actions/runs/${runId}`;
+  payload.entityUrl = entityUrlOf(env, repoBase, payload.runUrl);
 
   assignTrimmed(payload, env, [
     ["ENTITY_KIND", "entityKind"],
@@ -200,182 +139,150 @@ export function resolveTelemetryEnv(rawEnv) {
   return merged;
 }
 
-/** @returns {Record<string, unknown>} */
-export function buildTelemetryPayload(rawEnv) {
-  const env = resolveTelemetryEnv(rawEnv);
-  const models = (env.MODELS || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const turns = Number.parseInt(env.TURNS || "", 10);
-  const maxTurns = Number.parseInt(env.MAX_TURNS || "", 10);
-  const startTimeMs = parseNonNegInt(env.START_TIME_MS);
-  const explicitDurationMs = parseNonNegInt(env.DURATION_MS);
-  const nowMs = Date.now();
-  const durationMs =
-    explicitDurationMs === null
-      ? startTimeMs !== null && startTimeMs <= nowMs
-        ? Math.max(1, nowMs - startTimeMs)
-        : null
-      : explicitDurationMs;
-  const inputTokens = parseNonNegInt(env.INPUT_TOKENS);
-  const outputTokens = parseNonNegInt(env.OUTPUT_TOKENS);
-  const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
-  const cacheCreationTokens = parseNonNegInt(env.CACHE_CREATION_TOKENS);
-  const costUsd = parseNonNegNumber(env.COST_USD);
-  const rawHarnessProblemsCount = parseNonNegInt(env.HARNESS_PROBLEMS);
-  const harnessProblems = parseHarnessProblemsJson(env.HARNESS_PROBLEMS_JSON);
-  const harnessProblemsCount =
-    rawHarnessProblemsCount === null
-      ? (harnessProblems?.length ?? null)
-      : Math.max(rawHarnessProblemsCount, harnessProblems?.length ?? 0);
-  const rawResult = (env.TASK_RESULT || "failure").trim();
-  const taskResult =
-    rawResult === "success" || rawResult === "skipped" || rawResult === "cancelled"
-      ? rawResult
-      : "failure";
+const REPORTED_RESULTS = new Set(["success", "skipped", "cancelled"]);
 
+function describeStage(env) {
   const stage = env.STAGE || "automation";
-  const capability = (env.CAPABILITY || env.LANE || stage).trim();
-  const payload = {
+  const capability = trimmed(env.CAPABILITY || env.LANE || stage);
+  const result = trimmed(env.TASK_RESULT);
+  return {
     pipelineName: env.PIPELINE_NAME || "automation",
     taskName: env.TASK_NAME || capability || "stage",
     stage,
     capability,
-    taskResult,
+    taskResult: REPORTED_RESULTS.has(result) ? result : "failure",
     parentTraceparent: env.PARENT_TRACEPARENT || "",
     runId: env.RUN_ID || "1",
     runAttempt: env.RUN_ATTEMPT || "1",
     job: env.JOB_ID || "",
     otelOutputFile: env.OTEL_FILE || "",
   };
+}
 
-  const legId = (env.LEG_ID || "").trim();
-  const partitionId = (env.PARTITION_ID || "").trim();
-  if (legId) {
-    payload.legId = legId;
+function assignLeg(payload, env) {
+  const legId = trimmed(env.LEG_ID);
+  const handoff = trimmed(env.HANDOFF);
+  assignPresent(payload, {
+    legId: legId || null,
+    partitionId: trimmed(env.PARTITION_ID) || legId || null,
+  });
+  if (env.FAILURE_CLASS || env.PIPELINE_NAME === "run-agent-stage") {
+    payload.failureClass = env.FAILURE_CLASS || null;
   }
-  if (partitionId) {
-    payload.partitionId = partitionId;
-  } else if (legId) {
-    payload.partitionId = legId;
-  }
-  if (env.FAILURE_CLASS) {
-    payload.failureClass = env.FAILURE_CLASS;
-  } else if (env.PIPELINE_NAME === "run-agent-stage") {
-    payload.failureClass = null;
-  }
-  const rawHandoff = (env.HANDOFF || "").trim();
-  if (rawHandoff === "true") {
-    payload.handoff = true;
-  } else if (rawHandoff === "false") {
-    payload.handoff = false;
+  if (handoff === "true" || handoff === "false") {
+    payload.handoff = handoff === "true";
   }
   assignTrimmed(payload, env, [
     ["HANDOFF_REASON", "handoffReason"],
     ["FALLBACK_REASON", "fallbackReason"],
     ["STOP_REASON", "stopReason"],
+    ["TELEMETRY_BASE_REF", "baseRef"],
   ]);
-  assignTrimmed(payload, env, [["TELEMETRY_BASE_REF", "baseRef"]]);
-  assignTelemetryContextFields(payload, env);
-  if (models.length > 0) {
-    payload.models = models;
-  }
-  if (Number.isFinite(turns)) {
-    payload.turns = turns;
-  }
-  if (Number.isFinite(maxTurns)) {
-    payload.maxTurns = maxTurns;
-  }
-  assignTrimmed(payload, env, [["EFFORT", "effort"]]);
-  for (const [prop, value] of Object.entries({
-    startTimeMs,
-    durationMs,
-    inputTokens,
-    outputTokens,
-    cacheReadTokens,
-    cacheCreationTokens,
-    costUsd,
-    harnessProblemsCount,
-  })) {
-    if (value !== null) payload[prop] = value;
-  }
-  if (harnessProblems !== undefined) {
-    payload.harnessProblems = [...harnessProblems];
-  }
-  if (env.ENTITY_KIND === "pr" || env.VERIFY_HOLD === "true" || env.VERIFY_HOLD === "false") {
-    payload.kpiEvents = [
-      {
-        kind: "pr-ci-hold",
-        holdCount: env.VERIFY_HOLD === "true" ? 1 : 0,
-        recheckCount: 0,
-      },
-    ];
-  }
-  if (env.LIFECYCLE_FILE) {
-    payload.lifecycleOutputFile = env.LIFECYCLE_FILE;
-  }
-  if (env.ROLLUP_FILE) {
-    payload.rollupOutputFile = env.ROLLUP_FILE;
-  }
-  const judgeProvenance = readJudgeProvenanceFromRunResult(env);
-  if (judgeProvenance !== undefined) {
-    payload.judgeProvenance = judgeProvenance;
-  }
+}
 
+function measureDuration(env, startTimeMs) {
+  const explicit = parseNonNegInt(env.DURATION_MS);
+  const nowMs = Date.now();
+  if (explicit !== null || startTimeMs === null || startTimeMs > nowMs) return explicit;
+  return Math.max(1, nowMs - startTimeMs);
+}
+
+function readMeasures(env) {
+  const startTimeMs = parseNonNegInt(env.START_TIME_MS);
+  const harnessProblems = parseHarnessProblemsJson(env.HARNESS_PROBLEMS_JSON);
+  const counts = [parseNonNegInt(env.HARNESS_PROBLEMS), harnessProblems?.length ?? null];
+  const known = counts.filter((count) => count !== null);
+  return {
+    startTimeMs,
+    durationMs: measureDuration(env, startTimeMs),
+    inputTokens: parseNonNegInt(env.INPUT_TOKENS),
+    outputTokens: parseNonNegInt(env.OUTPUT_TOKENS),
+    cacheReadTokens: parseNonNegInt(env.CACHE_READ_TOKENS),
+    cacheCreationTokens: parseNonNegInt(env.CACHE_CREATION_TOKENS),
+    costUsd: parseNonNegNumber(env.COST_USD),
+    harnessProblemsCount: known.length > 0 ? Math.max(...known) : null,
+    harnessProblems: harnessProblems && [...harnessProblems],
+  };
+}
+
+function readKpiEvents(env) {
+  const isHeld = env.VERIFY_HOLD === "true";
+  if (env.ENTITY_KIND !== "pr" && !isHeld && env.VERIFY_HOLD !== "false") return null;
+  return [{ kind: "pr-ci-hold", holdCount: isHeld ? 1 : 0, recheckCount: 0 }];
+}
+
+/** @returns {Record<string, unknown>} */
+export function buildTelemetryPayload(rawEnv) {
+  const env = resolveTelemetryEnv(rawEnv);
+  const models = parseList(env.MODELS);
+  const payload = describeStage(env);
+  assignLeg(payload, env);
+  assignTelemetryContextFields(payload, env);
+  assignPresent(payload, {
+    models: models.length > 0 ? models : null,
+    turns: parseInteger(env.TURNS),
+    maxTurns: parseInteger(env.MAX_TURNS),
+    effort: trimmed(env.EFFORT) || null,
+    ...readMeasures(env),
+    kpiEvents: readKpiEvents(env),
+    lifecycleOutputFile: env.LIFECYCLE_FILE || null,
+    rollupOutputFile: env.ROLLUP_FILE || null,
+    judgeProvenance: readJudgeProvenanceFromRunResult(env),
+  });
   return payload;
 }
 
-export function laneRecordLine(rawEnv) {
-  const env = resolveTelemetryEnv(rawEnv);
-  if ((env.LANE_RECORD || "").trim() === "false") return "";
-  const laneId = (env.CAPABILITY || env.LANE || env.STAGE || "").trim();
-  const credential = (env.CREDENTIAL || "").trim();
-  const outcome = (env.TASK_RESULT || "").trim() || "failure";
-  const failureClass = (env.FAILURE_CLASS || "").trim();
-  const usage = Object.fromEntries(
-    [
-      ["input", parseNonNegInt(env.INPUT_TOKENS)],
-      ["output", parseNonNegInt(env.OUTPUT_TOKENS)],
-      ["cacheRead", parseNonNegInt(env.CACHE_READ_TOKENS)],
-      ["cacheCreation", parseNonNegInt(env.CACHE_CREATION_TOKENS)],
-    ].filter(([, value]) => value !== null),
-  );
-  const run = {
+function readLaneRun(env) {
+  const usage = {};
+  assignPresent(usage, {
+    input: parseNonNegInt(env.INPUT_TOKENS),
+    output: parseNonNegInt(env.OUTPUT_TOKENS),
+    cacheRead: parseNonNegInt(env.CACHE_READ_TOKENS),
+    cacheCreation: parseNonNegInt(env.CACHE_CREATION_TOKENS),
+  });
+  return {
     turns: parseNonNegInt(env.TURNS),
     durationMs: parseNonNegInt(env.DURATION_MS),
     costUsd: parseNonNegNumber(env.COST_USD),
-    models: (env.MODELS || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((model) => MODEL_PATTERN.test(model)),
+    models: parseList(env.MODELS).filter((model) => MODEL_PATTERN.test(model)),
     usage: Object.keys(usage).length > 0 ? usage : null,
   };
-  const { record } = laneReport(run, {
+}
+
+function readLaneFacts(env, laneId) {
+  const credential = trimmed(env.CREDENTIAL);
+  const outcome = trimmed(env.TASK_RESULT) || "failure";
+  const failureClass = trimmed(env.FAILURE_CLASS);
+  return {
     laneId,
     outcome,
     failureClass,
     recordClass: failureClass || (outcome === "success" ? "" : "other"),
-    maxTurns: (env.MAX_TURNS || "").trim(),
+    maxTurns: trimmed(env.MAX_TURNS),
     credential,
-    fallbackReason: (env.FALLBACK_REASON || "").trim(),
-    handoff: (env.HANDOFF || "").trim(),
+    fallbackReason: trimmed(env.FALLBACK_REASON),
+    handoff: trimmed(env.HANDOFF),
     context: runContext({
-      runId: env.RUN_ID || "",
-      runAttempt: env.RUN_ATTEMPT || "",
-      job: env.JOB_ID || "",
+      runId: env.RUN_ID,
+      runAttempt: env.RUN_ATTEMPT,
+      job: env.JOB_ID,
       laneId,
       credential,
-      budgetDir: env.API_BUDGET_DIR || "",
-      parentTraceparent: env.PARENT_TRACEPARENT || "",
+      budgetDir: env.API_BUDGET_DIR,
+      parentTraceparent: env.PARENT_TRACEPARENT,
     }),
-  });
+  };
+}
+
+export function laneRecordLine(rawEnv) {
+  const env = resolveTelemetryEnv(rawEnv);
+  if (trimmed(env.LANE_RECORD) === "false") return "";
+  const laneId = trimmed(env.CAPABILITY || env.LANE || env.STAGE);
+  const { record } = laneReport(readLaneRun(env), readLaneFacts(env, laneId));
   if (record === null) return "";
-  const level =
-    record.outcome === "success" || record.outcome === "skip" || record.handoff
-      ? "notice"
-      : "warning";
-  return `::${level}::${workflowCommands.escapeData(`${laneId} leg recorded. ${recordText(record)}`)}`;
+  const isFine = record.outcome === "success" || record.outcome === "skip" || record.handoff;
+  const text = workflowCommands.escapeData(`${laneId} leg recorded. ${recordText(record)}`);
+  return `::${isFine ? "notice" : "warning"}::${text}`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
