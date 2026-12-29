@@ -62,48 +62,50 @@ function unquoteYamlKey(raw) {
   return trimmed;
 }
 
+const YAML_SECTION = /^\s*(.+?):\s*$/;
+const YAML_FIELD_ID = /^\s*field-id:\s*"?([1-9][0-9]{0,14})"?\s*$/;
+const YAML_OPTIONS_KEY = /^\s*options:\s*$/;
+const YAML_OPTION = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*(.+?)\s*$/;
+
+/** @param {string} text @param {ReadonlySet<string>} names */
+function readYamlSection(text, names) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => raw.replace(/#.*$/, ""))
+    .filter((line) => line.trim() !== "")
+    .map((line) => ({ line, indent: line.search(/\S/) }));
+  const start = lines.findIndex(({ line }) => {
+    const header = YAML_SECTION.exec(line);
+    return header !== null && names.has(unquoteYamlKey(header[1] ?? ""));
+  });
+  const sectionIndent = lines[start]?.indent ?? 0;
+  const body = start === -1 ? [] : lines.slice(start + 1);
+  const end = body.findIndex(({ indent }) => indent <= sectionIndent);
+  return end === -1 ? body : body.slice(0, end);
+}
+
+/** @param {string} line @param {string} optionName */
+function matchYamlOption(line, optionName) {
+  const [, id, name = ""] = YAML_OPTION.exec(line) ?? [];
+  return unquoteYamlKey(name) === optionName ? id : undefined;
+}
+
 /** @param {string} text @param {FieldName} appFieldName */
 function parseYamlFieldConfig(text, appFieldName) {
-  const targets = new Set([appFieldName.name]);
-  if (appFieldName.name === "Work status") targets.add("issue-status");
-  const lines = text.split(/\r?\n/);
-  let sectionIndent = -1;
-  let inOptions = false;
-  let optionsIndent = -1;
-  let fieldId = null;
-  let optionId = null;
-  for (const raw of lines) {
-    const line = raw.replace(/#.*$/, "");
-    if (line.trim() === "") continue;
-    const indent = line.search(/\S/);
-    if (sectionIndent === -1) {
-      const hdr = /^(\s*)(.+?):\s*$/.exec(line);
-      if (hdr && targets.has(unquoteYamlKey(hdr[2] ?? ""))) {
-        sectionIndent = (hdr[1] ?? "").length;
-      }
-      continue;
-    }
-    if (indent <= sectionIndent) break;
-    const fid = /^\s*field-id:\s*"?([1-9][0-9]{0,14})"?\s*$/.exec(line);
-    if (fid && (!inOptions || indent <= optionsIndent)) {
-      fieldId = fid[1];
-      inOptions = false;
-      continue;
-    }
-    if (/^\s*options:\s*$/.test(line) && (!inOptions || indent <= optionsIndent)) {
-      inOptions = true;
-      optionsIndent = indent;
-      continue;
-    }
-    if (inOptions && indent <= optionsIndent) {
-      inOptions = false;
-      continue;
-    }
-    if (inOptions) {
-      const opt = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*(.+?)\s*$/.exec(line);
-      if (opt && unquoteYamlKey(opt[2] ?? "") === appFieldName.option) {
-        optionId = opt[1];
-      }
+  const names = new Set([appFieldName.name]);
+  if (appFieldName.name === "Work status") names.add("issue-status");
+  /** @type {number | null} */
+  let optionsIndent = null;
+  /** @type {string | undefined} */
+  let fieldId;
+  /** @type {string | undefined} */
+  let optionId;
+  for (const { line, indent } of readYamlSection(text, names)) {
+    if (optionsIndent !== null && indent > optionsIndent) {
+      optionId = matchYamlOption(line, appFieldName.option) ?? optionId;
+    } else {
+      optionsIndent = YAML_OPTIONS_KEY.test(line) ? indent : null;
+      fieldId = YAML_FIELD_ID.exec(line)?.[1] ?? fieldId;
     }
   }
   if (!fieldId || !optionId) {

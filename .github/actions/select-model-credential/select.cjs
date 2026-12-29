@@ -135,6 +135,56 @@ const SELECT_OPTION_SPECS = [
   { key: "probe-minutes", envVar: "INPUT_PROBE_MINUTES", defaultValue: "" },
 ];
 
+const text = (value) => String(value ?? "").trim();
+
+function runNext(env, state) {
+  const outputs = next({
+    state,
+    handoff: env.INPUT_HANDOFF,
+    handoffReason: env.INPUT_HANDOFF_REASON,
+  });
+  const line =
+    outputs["next-leg"] === ""
+      ? "select-model-credential: no next leg"
+      : `select-model-credential: the ${outputs["next-leg"]} job runs next (${outputs["next-reason"]})`;
+  return { outputs, lines: [line] };
+}
+
+async function runLeg(env, mode, fetchImpl, now) {
+  const role = text(env.INPUT_ROLE);
+  if (!ROLE.test(role)) {
+    throw new Error(`role ${JSON.stringify(role)} is not a lower-case kebab role name`);
+  }
+  const lines = [];
+  const selected = text(env.INPUT_SELECTED);
+  const readsCredit =
+    mode === "key" && selected !== "subscription" && text(env.INPUT_KEY_JOB) !== "";
+  const decided = leg({
+    leg: mode,
+    role,
+    selected,
+    credentialSet: env.INPUT_CREDENTIAL_SET,
+    fallbackSet: env.INPUT_FALLBACK_SET,
+    keyOff: env.INPUT_KEY_OFF,
+    held: readsCredit && (await readCredit(env, lines, fetchImpl, now)),
+    reason: env.INPUT_REASON,
+  });
+  return { outputs: decided.outputs, lines: [...lines, ...decided.lines] };
+}
+
+async function runStart(env, fetchImpl, now) {
+  const lines = [];
+  return { outputs: start({ skipKey: await readCredit(env, lines, fetchImpl, now) }), lines };
+}
+
+async function run(env, fetchImpl, now) {
+  const mode = text(env.INPUT_LEG);
+  if (mode === "") return runNext(env, text(env.INPUT_STATE));
+  if (mode === "start") return runStart(env, fetchImpl, now);
+  if (Object.hasOwn(NEXT, mode)) return runLeg(env, mode, fetchImpl, now);
+  throw new Error(`leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`);
+}
+
 async function main(rawEnv = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
   const env = mergeActionOptions({
     env: rawEnv,
@@ -143,52 +193,7 @@ async function main(rawEnv = process.env, fetchImpl = globalThis.fetch, now = ()
       rawEnv.INPUT_OPTIONS_JSON === undefined ? "OPTIONS_JSON" : "INPUT_OPTIONS_JSON",
     forbiddenKeys: ["github-token"],
   });
-  const lines = [];
-  const mode = String(env.INPUT_LEG ?? "").trim();
-  const state = String(env.INPUT_STATE ?? "").trim();
-  let outputs;
-  if (mode === "") {
-    outputs = next({
-      state,
-      handoff: env.INPUT_HANDOFF,
-      handoffReason: env.INPUT_HANDOFF_REASON,
-    });
-    lines.push(
-      outputs["next-leg"] === ""
-        ? "select-model-credential: no next leg"
-        : `select-model-credential: the ${outputs["next-leg"]} job runs next (${outputs["next-reason"]})`,
-    );
-  } else if (mode === "start") {
-    outputs = start({ skipKey: await readCredit(env, lines, fetchImpl, now) });
-  } else if (Object.hasOwn(NEXT, mode)) {
-    const role = String(env.INPUT_ROLE ?? "").trim();
-    if (!ROLE.test(role)) {
-      throw new Error(`role ${JSON.stringify(role)} is not a lower-case kebab role name`);
-    }
-    const selected = String(env.INPUT_SELECTED ?? "").trim();
-    let held = false;
-    if (
-      mode === "key" &&
-      selected !== "subscription" &&
-      String(env.INPUT_KEY_JOB ?? "").trim() !== ""
-    ) {
-      held = await readCredit(env, lines, fetchImpl, now);
-    }
-    const decided = leg({
-      leg: mode,
-      role,
-      selected,
-      credentialSet: env.INPUT_CREDENTIAL_SET,
-      fallbackSet: env.INPUT_FALLBACK_SET,
-      keyOff: env.INPUT_KEY_OFF,
-      held,
-      reason: env.INPUT_REASON,
-    });
-    outputs = decided.outputs;
-    lines.push(...decided.lines);
-  } else {
-    throw new Error(`leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`);
-  }
+  const { outputs, lines } = await run(env, fetchImpl, now);
   writeGithubOutputs(outputs, env.GITHUB_OUTPUT);
   return { outputs, lines };
 }

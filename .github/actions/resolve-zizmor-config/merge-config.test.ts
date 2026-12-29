@@ -651,3 +651,20 @@ test("a second workflows folder cannot redirect a step entry", () => {
   assert.equal(merge().status, 0);
   assert.deepEqual(ignoredLines(readFileSync(output, "utf8")), ["release.yml:8"]);
 });
+
+test("an overlay line that breaks the format is refused with its place and reason", () => {
+  const github = "rules:\n  github-app:\n";
+  const cases: [string, RegExp][] = [
+    ["other:\n", /zizmor overlay:1: .* top-level "rules:" \(found: "other:"\)/u],
+    ["# note\n\n  github-app:\n", /:3: unexpected indented line before "rules:": "github-app:"/u],
+    [`${github}    ignore: [a.yml:1]\n`, /:3: .*"github-app\.ignore" must use a block sequence/u],
+    [`${github}    ignore:\n      - ''\n`, /:4: .*ignore entries must be non-empty/u],
+    [`${github}    ignore:\n      - ../a.yml:1\n`, /:4: .*without wildcards or parent traversal/u],
+    [`${github}      - a.yml:1\n`, /:3: unsupported syntax under overlay rule "github-app"/u],
+    [`${github}    ignore:\n      a\n`, /:4: unsupported syntax .*"a"/u],
+    [ignoreOverlay("dangerous-triggers", "a.txt"), /:4: .*"a\.txt" is not a workflow file/u],
+  ];
+  for (const [overlay, pattern] of cases) {
+    assert.throws(() => mergeZizmorConfigs(BASE_CONFIG, overlay), pattern);
+  }
+});

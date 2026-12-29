@@ -189,6 +189,74 @@ async function writeFlag({ github, base, item, labelName, needsHumanLabel, comme
   return results[0].value;
 }
 
+function requireItem(item) {
+  if (!item) {
+    throw new Error("the event names no issue or pull request this workflow handles");
+  }
+}
+
+async function restoreLabel(context, remover, humans) {
+  requireItem(remover);
+  const { github, repository, labelName, needsHumanLabel, log } = context;
+  if (mayRemove(remover, humans)) {
+    log(
+      `security-outside-actor: #${remover.number} listed person id ${remover.id} removed ${labelName}; nothing changed`,
+    );
+    return;
+  }
+  const base = `/repos/${repository}/issues/${remover.number}`;
+  const outcome = await writeFlag({
+    github,
+    base,
+    item: remover,
+    labelName,
+    needsHumanLabel,
+    comment: commentOnce({
+      github,
+      base,
+      marker: removalMarkerFor(remover),
+      body: removalBody(remover, labelName, needsHumanLabel),
+      seen: "restored",
+      posted: "restored and commented",
+    }),
+    what: `restoring ${labelName} on #${remover.number}`,
+  });
+  log(
+    `::warning::security-outside-actor: #${remover.number} id ${remover.id ?? "unknown"} is not a listed person; ${labelName} ${outcome}`,
+  );
+}
+
+async function flagAuthor(context, author, trustedIds) {
+  requireItem(author);
+  const { github, repository, labelName, needsHumanLabel, log } = context;
+  if (isTrustedAccount(author, trustedIds)) {
+    log(
+      `security-outside-actor: #${author.number} author id ${author.id} is trusted; nothing changed`,
+    );
+    return;
+  }
+  const base = `/repos/${repository}/issues/${author.number}`;
+  const outcome = await writeFlag({
+    github,
+    base,
+    item: author,
+    labelName,
+    needsHumanLabel,
+    comment: commentOnce({
+      github,
+      base,
+      marker: markerFor(author),
+      body: commentBody(author),
+      seen: "labeled",
+      posted: "commented",
+    }),
+    what: `flagging #${author.number}`,
+  });
+  log(
+    `::warning::security-outside-actor: #${author.number} outside actor id ${author.id ?? "unknown"} ${outcome}`,
+  );
+}
+
 export async function main({
   env = process.env,
   github,
@@ -214,75 +282,21 @@ export async function main({
         token: env.GITHUB_TOKEN,
         apiUrl: env.GITHUB_API_URL || undefined,
       });
-
     const trusted = readTrustedList(env, (message) =>
       log(`::warning::security-outside-actor: ${message}`),
     );
-
-    if (payload.action === "unlabeled") {
-      const remover = readRemoval(payload);
-      if (!remover) {
-        throw new Error("the event names no issue or pull request this workflow handles");
-      }
-      if (mayRemove(remover, trusted.humans)) {
-        log(
-          `security-outside-actor: #${remover.number} listed person id ${remover.id} removed ${labelName}; nothing changed`,
-        );
-        return 0;
-      }
-      const base = `/repos/${env.GITHUB_REPOSITORY}/issues/${remover.number}`;
-      const outcome = await writeFlag({
-        github: client,
-        base,
-        item: remover,
-        labelName,
-        needsHumanLabel,
-        comment: commentOnce({
-          github: client,
-          base,
-          marker: removalMarkerFor(remover),
-          body: removalBody(remover, labelName, needsHumanLabel),
-          seen: "restored",
-          posted: "restored and commented",
-        }),
-        what: `restoring ${labelName} on #${remover.number}`,
-      });
-      log(
-        `::warning::security-outside-actor: #${remover.number} id ${remover.id ?? "unknown"} is not a listed person; ${labelName} ${outcome}`,
-      );
-      return 0;
-    }
-
-    const author = readEvent(env.GITHUB_EVENT_NAME, payload);
-    if (!author) {
-      throw new Error("the event names no issue or pull request this workflow handles");
-    }
-    if (isTrustedAccount(author, trusted.ids)) {
-      log(
-        `security-outside-actor: #${author.number} author id ${author.id} is trusted; nothing changed`,
-      );
-      return 0;
-    }
-    const base = `/repos/${env.GITHUB_REPOSITORY}/issues/${author.number}`;
-    const outcome = await writeFlag({
+    const context = {
       github: client,
-      base,
-      item: author,
+      repository: env.GITHUB_REPOSITORY,
       labelName,
       needsHumanLabel,
-      comment: commentOnce({
-        github: client,
-        base,
-        marker: markerFor(author),
-        body: commentBody(author),
-        seen: "labeled",
-        posted: "commented",
-      }),
-      what: `flagging #${author.number}`,
-    });
-    log(
-      `::warning::security-outside-actor: #${author.number} outside actor id ${author.id ?? "unknown"} ${outcome}`,
-    );
+      log,
+    };
+    if (payload.action === "unlabeled") {
+      await restoreLabel(context, readRemoval(payload), trusted.humans);
+    } else {
+      await flagAuthor(context, readEvent(env.GITHUB_EVENT_NAME, payload), trusted.ids);
+    }
     return 0;
   } catch (error) {
     log(`::error::security-outside-actor: ${error.message}`);

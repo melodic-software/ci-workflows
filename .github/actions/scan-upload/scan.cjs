@@ -108,24 +108,27 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     warned ||= Boolean(warn);
     return null;
   };
-  const walk = (at, name) => {
-    const stat = lstatOrNull(at);
-    if (!stat) return { label: "a path the scan cannot read" };
-    if (stat.isSymbolicLink()) return { label: "a link, which the upload would follow" };
-    if (stat.isDirectory()) {
-      for (const child of fs.readdirSync(at).sort()) {
-        const hit = walk(path.join(at, child), name ? `${name}/${child}` : child);
-        if (hit) return hit;
-      }
-      return null;
-    }
-    if (!stat.isFile()) return { label: "a file that is not a regular file" };
+  const judgeFile = (at, name) => {
     files += 1;
     const bytes = fs.readFileSync(at);
     if (COMPRESSED.some((magic) => bytes.subarray(0, magic.length).equals(magic))) {
       return { label: "a compressed file, whose bytes the scan cannot read" };
     }
     return judge(Buffer.from(name, "utf8"), "a file name") ?? judge(bytes, name, true);
+  };
+  const walkDirectory = (at, name) => {
+    for (const child of fs.readdirSync(at).sort()) {
+      const hit = walk(path.join(at, child), name ? `${name}/${child}` : child);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const walk = (at, name) => {
+    const stat = lstatOrNull(at);
+    if (!stat) return { label: "a path the scan cannot read" };
+    if (stat.isSymbolicLink()) return { label: "a link, which the upload would follow" };
+    if (stat.isDirectory()) return walkDirectory(at, name);
+    return stat.isFile() ? judgeFile(at, name) : { label: "a file that is not a regular file" };
   };
   for (const line of entries) {
     const entry = line.trim();
@@ -155,42 +158,45 @@ function lstatOrNull(at) {
   }
 }
 
-async function main(env = process.env, gatePath = null) {
-  let result;
+async function scan(env, gatePath) {
   try {
     const temp = env.RUNNER_TEMP || os.tmpdir();
     const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
     const gateModule = await import(pathToFileURL(gate).href);
     if (typeof gateModule.scanLeak !== "function") throw new Error("the gate exports no scanLeak");
-    result = scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), {
+    return scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), {
       telemetry: env.SCAN_TELEMETRY === "true",
     });
   } catch (error) {
-    result = {
-      withheld: {
-        label: `no finished scan (${error.name})`,
-        credential: false,
-      },
-      warned: false,
-      files: 0,
-    };
+    const withheld = { label: `no finished scan (${error.name})`, credential: false };
+    return { withheld, warned: false, files: 0 };
   }
-  const { withheld, warned, files } = result;
+}
+
+function summarizeHit(env, fingerprint) {
+  if (!env.GITHUB_STEP_SUMMARY) return;
+  const heading = env.SCAN_WITHHOLDS ? `hit: ${env.SCAN_WITHHOLDS}` : "withheld the upload";
+  try {
+    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `### scan-upload ${heading}\n\n${fingerprint}\n`);
+  } catch {}
+}
+
+function reportWithheld(env, { label, credential, fingerprint }) {
+  let hit = "";
+  if (fingerprint) {
+    summarizeHit(env, fingerprint);
+    hit = `; hit: ${escapeData(String(fingerprint).replace(/^- /u, "").trim())}`;
+  }
+  const rotate = credential ? ". Rotate this credential" : "";
+  process.stdout.write(
+    `::error::scan-upload: ${label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${rotate}${hit}\n`,
+  );
+}
+
+async function main(env = process.env, gatePath = null) {
+  const { withheld, warned, files } = await scan(env, gatePath);
   if (withheld) {
-    if (withheld.fingerprint && env.GITHUB_STEP_SUMMARY) {
-      try {
-        fs.appendFileSync(
-          env.GITHUB_STEP_SUMMARY,
-          `### scan-upload ${env.SCAN_WITHHOLDS ? `hit: ${env.SCAN_WITHHOLDS}` : "withheld the upload"}\n\n${withheld.fingerprint}\n`,
-        );
-      } catch {}
-    }
-    const hit = withheld.fingerprint
-      ? `; hit: ${escapeData(String(withheld.fingerprint).replace(/^- /u, "").trim())}`
-      : "";
-    process.stdout.write(
-      `::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`,
-    );
+    reportWithheld(env, withheld);
     return 1;
   }
   if (warned)

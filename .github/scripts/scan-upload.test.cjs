@@ -354,3 +354,38 @@ test("a listed path that is absent is skipped, and a listed link is withheld eve
   withheld(run(dir, path.join(dir, "dangling"), { SCAN_GATE: gate }), "a link");
   withheld(run(dir, path.join(dir, "link"), { SCAN_GATE: gate }), "a link");
 });
+
+test("a directory is scanned whole, up to the first file the scan cannot read", () => {
+  const dir = makeTemporaryDirectory("scan-directory-");
+  const gate = gateFile(dir);
+  const tree = path.join(dir, "tree");
+  fs.mkdirSync(path.join(tree, "sub"), { recursive: true });
+  fs.writeFileSync(path.join(tree, "a.txt"), "one\n");
+  fs.writeFileSync(path.join(tree, "sub", "b.txt"), "two\n");
+  const clean = run(dir, tree, { SCAN_GATE: gate });
+  assert.match(clean.stdout, /scan-upload: 2 file\(s\) clean/u);
+  assert.equal(clean.outputs, "clean=true\n");
+
+  withheld(run(dir, `${tree}/*`, { SCAN_GATE: gate }), "a glob or exclude pattern");
+  fs.writeFileSync(path.join(tree, "sub", "b.txt"), PLANTED);
+  const hit = run(dir, tree, { SCAN_GATE: gate });
+  withheld(hit, "GitHub token");
+  assert.match(hit.summary, /path `sub\/b\.txt`/u);
+  fs.writeFileSync(path.join(tree, "a.gz"), Buffer.from([0x1f, 0x8b, 0]));
+  withheld(run(dir, tree, { SCAN_GATE: gate }), "a compressed file");
+});
+
+test("a pipe is withheld, and a gate that only warns lets the upload go", () => {
+  const dir = makeTemporaryDirectory("scan-warn-");
+  const file = path.join(dir, "reply.txt");
+  fs.writeFileSync(file, "password=x\n");
+  const warns = 'export const scanLeak = () => ({ warn: "assignment" });\n';
+  const result = run(dir, file, { SCAN_GATE: gateFile(dir, warns) });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^::warning::scan-upload: a password or secret assignment/mu);
+
+  const pipe = path.join(dir, "pipe");
+  assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+  withheld(run(dir, pipe, { SCAN_GATE: gateFile(dir) }), "a file that is not a regular file");
+  withheld(run(dir, file, { SCAN_GATE: gateFile(dir, "export {};\n") }), "no finished scan");
+});

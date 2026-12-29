@@ -42,7 +42,7 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/report-lane-outcome/classify.cjs": 478,
   ".github/actions/resolve-codeql-scan/resolve.mjs": 836,
   ".github/actions/resolve-pr-review-trigger/resolve.mjs": 440,
-  ".github/actions/resolve-zizmor-config/merge-config.mjs": 585,
+  ".github/actions/resolve-zizmor-config/merge-config.mjs": 465,
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": 515,
   ".github/actions/run-automation-core/install-check-tools.sh": 405,
   ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs": 469,

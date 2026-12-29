@@ -1,4 +1,4 @@
-import { stripComment } from "../resolve-zizmor-config/merge-config.mjs";
+import { stripComment } from "../resolve-zizmor-config/overlay.mjs";
 
 const BLOCK_SCALAR =
   /^(?<dashes>\s*(?:-\s+)*)(?<key>\S.*?:\s+)?(?:[&!]\S+\s+)*[|>](?:[-+]|(?<depth>[1-9]))*$/u;

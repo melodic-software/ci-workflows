@@ -4,11 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 
-import {
-  isFullZizmorConfig,
-  listOverlayEntries,
-  mergeZizmorConfigs,
-} from "../resolve-zizmor-config/merge-config.mjs";
+import { isFullZizmorConfig, mergeZizmorConfigs } from "../resolve-zizmor-config/merge-config.mjs";
+import { listOverlayEntries } from "../resolve-zizmor-config/overlay.mjs";
 import { findDeadSuppressions, textWithOnly } from "./dead-suppressions.mjs";
 import { yamlCommentOffsets } from "./yaml-comments.mjs";
 
