@@ -486,14 +486,14 @@ function classify(lockFile, policy) {
     const official = parseOfficial(key, policy);
     if (!official) continue;
     try {
-      const target = tagTarget(official);
-      if (!target || entry.commit === `sha1-${target}`) continue;
+      const target = `sha1-${tagTarget(official) || ""}`;
+      if (target === "sha1-" || entry.commit === target) continue;
       const moved =
-        identityProblem(official, entry) ??
-        ancestryProblem(official, entry.commit, `sha1-${target}`);
-      const hold = moved ? { stuck: moved } : holdOf(official);
-      if (hold) printError(`${key} stays: ${hold.wait ?? hold.stuck}`);
-      printLine(`${hold ? Object.keys(hold)[0] : "move"}\t${key}`);
+        identityProblem(official, entry) ?? ancestryProblem(official, entry.commit, target);
+      const hold = moved ? { stuck: moved } : (holdOf(official) ?? { move: "" });
+      const [[verdict, reason]] = Object.entries(hold);
+      if (reason) printError(`${key} stays: ${reason}`);
+      printLine(`${verdict}\t${key}`);
     } catch (error) {
       printError(error.message);
       status = 1;

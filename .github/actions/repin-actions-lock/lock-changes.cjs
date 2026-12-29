@@ -38,19 +38,29 @@ function advances(history, from, to) {
   return isAncestor(old, next) && isAncestor(next, "FETCH_HEAD");
 }
 
-function officialProblem(official, old, next, { gained, lost, wait, sources }) {
+function moveProblem(official, old, next, sources) {
+  return (
+    identityProblem(official, next) ??
+    (old && ancestryProblem(official, old.commit, next.commit)) ??
+    usesProblem(official, old, next, sources)
+  );
+}
+
+function presenceProblem(old, next, { gained, lost }) {
   if (!next) return lost ? null : "removed while no changed entry stopped using it";
-  if (!old && !gained) return "added while no changed entry started using it";
-  if (old && old.commit === next.commit) return "changed without moving";
-  if (old && !keepsIdentity(old, next)) return "more than its commit and uses changed";
+  if (!old) return gained ? null : "added while no changed entry started using it";
+  if (old.commit === next.commit) return "changed without moving";
+  return keepsIdentity(old, next) ? null : "more than its commit and uses changed";
+}
+
+function officialProblem(official, old, next, { gained, lost, wait, sources }) {
+  const presence = presenceProblem(old, next, { gained, lost });
+  if (presence || !next) return presence;
   const target = tagTarget(official);
   if (!target || next.commit !== `sha1-${target}`) {
     return `${old?.commit ?? "absent"} -> ${next.commit} is not the commit its tag points to`;
   }
-  const moved =
-    identityProblem(official, next) ??
-    (old && ancestryProblem(official, old.commit, next.commit)) ??
-    usesProblem(official, old, next, sources);
+  const moved = moveProblem(official, old, next, sources);
   if (moved) return moved;
   const hold = wait && holdOf(official);
   return hold ? (hold.wait ?? hold.stuck) : null;
@@ -79,121 +89,140 @@ function restChangesAllowed(beforeRest, afterRest, addedWorkflows, retiredWorkfl
   );
 }
 
-function unexplainedChanges(
-  before,
-  after,
-  { repository, history, policy, wait, root, addedWorkflows, retiredWorkflows },
-) {
-  const problems = [];
-  if (!restChangesAllowed(before.rest, after.rest, addedWorkflows, retiredWorkflows)) {
-    problems.push("lines outside dependencies changed");
-  }
-  const keys = new Set([...Object.keys(before.dependencies), ...Object.keys(after.dependencies)]);
-  const sourcesOf = (key) => ({
-    root,
-    workflows: Object.entries(after.rest.workflows ?? {})
-      .filter(([, keys]) => (keys ?? []).includes(key))
-      .map(([file]) => file),
-  });
+const isOwnOrOfficial = (key, { repository, policy }) =>
+  Boolean(parseOfficial(key, policy) || ownsKey(repository, key));
+
+const usesOfWorkflows = (lock, files) =>
+  files.flatMap((file) => lock.rest.workflows?.[file] ?? []).map(lockKey);
+
+function addMissing(target, source, known) {
+  for (const use of source) if (!known.has(use)) target.add(use);
+}
+
+function changedUses(before, after, keys, scope) {
+  const { addedWorkflows, retiredWorkflows } = scope;
   const gained = new Set(
-    [...addedWorkflows]
-      .filter((file) => retiredWorkflows.has(file))
-      .flatMap((file) => after.rest.workflows?.[file] ?? [])
-      .map(lockKey),
+    usesOfWorkflows(
+      after,
+      [...addedWorkflows].filter((file) => retiredWorkflows.has(file)),
+    ),
   );
-  const lost = new Set(
-    [...retiredWorkflows].flatMap((file) => before.rest.workflows?.[file] ?? []).map(lockKey),
-  );
+  const lost = new Set(usesOfWorkflows(before, [...retiredWorkflows]));
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
-    const explained = parseOfficial(key, policy) || ownsKey(repository, key);
-    if (!old || !next || !explained || old.commit === next.commit) continue;
+    if (!old || !next || !isOwnOrOfficial(key, scope) || old.commit === next.commit) continue;
     const [was, is] = [old, next].map((entry) => new Set((entry.uses ?? []).map(lockKey)));
-    for (const use of is) if (!was.has(use)) gained.add(use);
-    for (const use of was) if (!is.has(use)) lost.add(use);
+    addMissing(gained, is, was);
+    addMissing(lost, was, is);
   }
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const key of keys) {
-      const old = before.dependencies[key];
-      const next = after.dependencies[key];
-      if (!parseOfficial(key, policy) || Boolean(old) === Boolean(next)) {
-        continue;
-      }
-      const [reached, uses] = old ? [lost, old.uses] : [gained, next.uses];
-      if (!reached.has(lockKey(key))) continue;
-      for (const use of (uses ?? []).map(lockKey)) {
-        if (reached.has(use)) continue;
-        reached.add(use);
-        grew = true;
-      }
+  return { gained, lost };
+}
+
+function reachUses(reached, entries) {
+  for (let size = -1; size !== reached.size; ) {
+    size = reached.size;
+    for (const [key, { uses }] of entries) {
+      if (reached.has(lockKey(key))) addMissing(reached, (uses ?? []).map(lockKey), reached);
     }
   }
-  const stillUsed = new Set(
-    [
-      ...Object.values(after.dependencies).flatMap((entry) => entry.uses ?? []),
-      ...Object.values(after.rest.workflows ?? {}).flatMap((keys) => keys ?? []),
-    ].map(lockKey),
-  );
+}
+
+function spreadUses(before, after, { gained, lost }, policy) {
+  const officialOnlyIn = (lock, other) =>
+    Object.entries(lock.dependencies).filter(
+      ([key, entry]) => entry && !other.dependencies[key] && parseOfficial(key, policy),
+    );
+  reachUses(lost, officialOnlyIn(before, after));
+  reachUses(gained, officialOnlyIn(after, before));
+}
+
+function findRenames(before, after, policy) {
   const afterKeys = new Map(Object.keys(after.dependencies).map((key) => [lockKey(key), key]));
   const renamed = new Map();
-  const renamedFrom = new Set();
-  for (const key of keys) {
-    const old = before.dependencies[key];
+  for (const [key, old] of Object.entries(before.dependencies)) {
     const twin = afterKeys.get(lockKey(key));
     if (
       old &&
-      !after.dependencies[key] &&
       twin &&
+      !after.dependencies[key] &&
       !renamed.has(twin) &&
       !before.dependencies[twin] &&
       parseOfficial(twin, policy) &&
       after.dependencies[twin].commit === old.commit
     ) {
       renamed.set(twin, key);
-      renamedFrom.add(key);
     }
   }
-  for (const key of keys) {
-    const old = before.dependencies[key];
-    const next = after.dependencies[key];
-    if (isDeepStrictEqual(old, next)) continue;
-    if (!next && renamedFrom.has(key)) continue;
-    if (!next && stillUsed.has(lockKey(key))) {
-      problems.push(`${key}: removed while the lock still uses it`);
-      continue;
-    }
+  return renamed;
+}
+
+function ownProblem(key, old, next, history, sources) {
+  if (!keepsIdentity(old, next)) return "more than its commit and uses changed";
+  if (history && !advances(history, old.commit, next.commit)) {
+    return `${old.commit} -> ${next.commit} is not an advance on main`;
+  }
+  const at = key.lastIndexOf("@");
+  return usesProblem({ repository: key.slice(0, at), ref: key.slice(at + 1) }, old, next, sources);
+}
+
+function thirdPartyProblem(key, old, next) {
+  if ((!old || !next) && keyFixesCommit(key, old ?? next)) return null;
+  return `${old?.commit ?? "absent"} -> ${next?.commit ?? "absent"}`;
+}
+
+function unexplainedChanges(before, after, scope) {
+  const { repository, history, policy, wait, root, addedWorkflows, retiredWorkflows } = scope;
+  const keys = new Set([...Object.keys(before.dependencies), ...Object.keys(after.dependencies)]);
+  const { gained, lost } = changedUses(before, after, keys, scope);
+  spreadUses(before, after, { gained, lost }, policy);
+  const afterWorkflows = Object.entries(after.rest.workflows ?? {});
+  const stillUsed = new Set(
+    [
+      ...Object.values(after.dependencies).flatMap((entry) => entry.uses ?? []),
+      ...afterWorkflows.flatMap(([, used]) => used ?? []),
+    ].map(lockKey),
+  );
+  const renamed = findRenames(before, after, policy);
+  const renamedFrom = new Set(renamed.values());
+  const sourcesOf = (key) => ({
+    root,
+    workflows: afterWorkflows
+      .filter(([, used]) => (used ?? []).includes(key))
+      .map(([file]) => file),
+  });
+
+  const entryProblem = (key, old, next) => {
     const official = parseOfficial(key, policy);
     if (official) {
-      const problem = officialProblem(official, old, next, {
+      return officialProblem(official, old, next, {
         gained: gained.has(lockKey(key)) || renamed.has(key),
         lost: lost.has(lockKey(key)),
         wait,
         sources: sourcesOf(key),
       });
-      if (problem) problems.push(`${key}: ${problem}`);
-      continue;
     }
-    if (!next && lost.has(lockKey(key))) continue;
+    if (!next && lost.has(lockKey(key))) return null;
     const pinned = old && next && fixesCommit(key);
-    if (ownsKey(repository, key) && !pinned) {
-      if (!keepsIdentity(old, next)) {
-        problems.push(`${key}: more than its commit and uses changed`);
-      } else if (history && !advances(history, old.commit, next.commit)) {
-        problems.push(`${key}: ${old.commit} -> ${next.commit} is not an advance on main`);
-      } else {
-        const at = key.lastIndexOf("@");
-        const entry = { repository: key.slice(0, at), ref: key.slice(at + 1) };
-        const problem = usesProblem(entry, old, next, sourcesOf(key));
-        if (problem) problems.push(`${key}: ${problem}`);
-      }
-      continue;
-    }
-    if ((!old || !next) && keyFixesCommit(key, old ?? next)) continue;
-    problems.push(`${key}: ${old?.commit ?? "absent"} -> ${next?.commit ?? "absent"}`);
-  }
-  return problems;
+    return ownsKey(repository, key) && !pinned
+      ? ownProblem(key, old, next, history, sourcesOf(key))
+      : thirdPartyProblem(key, old, next);
+  };
+  const problemOf = (key) => {
+    const old = before.dependencies[key];
+    const next = after.dependencies[key];
+    if (isDeepStrictEqual(old, next)) return null;
+    if (!next && renamedFrom.has(key)) return null;
+    if (!next && stillUsed.has(lockKey(key))) return "removed while the lock still uses it";
+    return entryProblem(key, old, next);
+  };
+  const problems = [...keys].flatMap((key) => {
+    const problem = problemOf(key);
+    return problem ? [`${key}: ${problem}`] : [];
+  });
+  return restChangesAllowed(before.rest, after.rest, addedWorkflows, retiredWorkflows)
+    ? problems
+    : ["lines outside dependencies changed", ...problems];
 }
 
 function main(args) {

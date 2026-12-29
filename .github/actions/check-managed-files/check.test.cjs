@@ -117,6 +117,7 @@ test("runMergeGroupStep watches API budget, resolves hand-edit PR, and sets outp
   assert.equal(outputs.mode, "hand-edit");
   assert.equal(outputs["paths-dir"], result.pathsDir);
   assert.equal(fs.readFileSync(path.join(result.pathsDir, "pr-55"), "utf8"), "app.js\0");
+  assert.ok(infos.includes("Merge group holds pull request(s) #55."));
   assert.ok(infos.includes("managed-files-guard merge-group mode: hand-edit"));
 });
 

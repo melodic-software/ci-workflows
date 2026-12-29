@@ -237,3 +237,44 @@ test("one merge-group run waits at most 120 s across all its reads", async () =>
   );
   assert.equal(result.mode, "hand-edit", result.errors);
 });
+
+const syncPull = (number, base) => ({
+  number,
+  user: { login: "melodic-standards-sync[bot]", id: 2 },
+  head: {
+    ref: "chore/standards-sync",
+    sha: "e".repeat(40),
+    repo: { full_name: "melodic-software/target" },
+  },
+  base: { ref: base, repo: { full_name: "melodic-software/target" } },
+});
+
+test("a sync pull request must be alone in its merge group", async () => {
+  const github = fakeGithub({
+    get: [{ ...PR, base: { ref: "chore/standards-sync" } }, syncPull(6, "main")],
+    list: [[{ number: 6 }]],
+  });
+  const result = await run(github);
+  assert.equal(result.mode, null);
+  assert.match(result.errors, /sync pull request #6 shares its merge group/u);
+  assert.match(result.failed, /1 problem\(s\)/u);
+});
+
+test("a sync pull request whose commits are refused gives no mode", async () => {
+  const github = fakeGithub({ get: [syncPull(7, "main")], commits: [[{}]] });
+  const result = await run(github);
+  assert.equal(result.mode, null);
+  assert.doesNotMatch(String(result.failed), /merge group's managed files/u);
+});
+
+test("a file of the merge group that no pull request lists is a problem", async () => {
+  const result = await run(fakeGithub(), ["a.txt", "b.txt"]);
+  assert.equal(result.mode, null);
+  assert.equal(result.errors, "b.txt changes in the merge group but in none of its pull requests");
+  assert.deepEqual(result.paths, []);
+});
+
+test("an unexpected error is thrown, not reported as a problem", async () => {
+  const github = fakeGithub({ get: [{ ...PR, base: { ref: "other" } }], list: [null] });
+  await assert.rejects(run(github), TypeError);
+});

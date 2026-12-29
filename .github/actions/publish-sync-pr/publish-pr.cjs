@@ -109,27 +109,31 @@ function rateLimitWait(error, retry, now) {
 // https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
 function apiCallers({ core, sleep, now }) {
   let waited = 0;
+  const waitForLimit = async (operation, error, retry) => {
+    if (retry >= RATE_LIMIT_RETRIES) {
+      throw PublishFailure.of(operation, error);
+    }
+    const wait = rateLimitWait(error, retry, now);
+    const seconds = Math.ceil(wait / 1000);
+    const limited = `${operation} hit a rate limit (HTTP ${error.status})`;
+    if (waited + wait > RATE_LIMIT_MAX_WAIT_MS) {
+      throw new PublishFailure(
+        `${limited} that needs a ${seconds} s wait, bringing this step's waits to ${Math.ceil((waited + wait) / 1000)} s, over the ${RATE_LIMIT_MAX_WAIT_MS / 1000} s limit`,
+      );
+    }
+    core.info(
+      `${limited}; waiting ${seconds} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
+    );
+    waited += wait;
+    await sleep(wait);
+  };
   const limit = async (operation, fn) => {
     for (let retry = 0; ; retry += 1) {
       try {
         return await fn();
       } catch (error) {
         if (!isRateLimited(error)) throw error;
-        if (retry >= RATE_LIMIT_RETRIES) {
-          throw PublishFailure.of(operation, error);
-        }
-        const wait = rateLimitWait(error, retry, now);
-        const seconds = Math.ceil(wait / 1000);
-        if (waited + wait > RATE_LIMIT_MAX_WAIT_MS) {
-          throw new PublishFailure(
-            `${operation} hit a rate limit (HTTP ${error.status}) that needs a ${seconds} s wait, bringing this step's waits to ${Math.ceil((waited + wait) / 1000)} s, over the ${RATE_LIMIT_MAX_WAIT_MS / 1000} s limit`,
-          );
-        }
-        core.info(
-          `${operation} hit a rate limit (HTTP ${error.status}); waiting ${seconds} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
-        );
-        waited += wait;
-        await sleep(wait);
+        await waitForLimit(operation, error, retry);
       }
     }
   };
@@ -513,157 +517,148 @@ const PUBLISH_OPTION_KEYS = {
   "body-path": "BODY_PATH",
 };
 
-function resolvePublishEnv(rawEnv) {
-  const resolved = { ...rawEnv };
-  if (typeof rawEnv.OPTIONS_JSON === "string" && rawEnv.OPTIONS_JSON.trim()) {
-    let parsed;
-    try {
-      parsed = JSON.parse(rawEnv.OPTIONS_JSON);
-    } catch {
-      throw new PublishFailure("OPTIONS_JSON is not valid JSON");
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new PublishFailure("OPTIONS_JSON must be a JSON object");
-    }
-    for (const [key, value] of Object.entries(parsed)) {
-      const envKey = PUBLISH_OPTION_KEYS[key];
-      if (!envKey) {
-        throw new PublishFailure(`OPTIONS_JSON contains unsupported key ${key}`);
-      }
-      if (value !== null && value !== undefined) {
-        resolved[envKey] = String(value);
-      }
-    }
+function readOptions(json) {
+  let options;
+  try {
+    options = JSON.parse(json);
+  } catch {
+    throw new PublishFailure("OPTIONS_JSON is not valid JSON");
   }
-  if ((!resolved.OWNER || !resolved.REPO) && resolved.REPOSITORY) {
-    const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/u.exec(resolved.REPOSITORY);
-    if (!match) {
-      throw new PublishFailure("REPOSITORY must be in owner/repo form");
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new PublishFailure("OPTIONS_JSON must be a JSON object");
+  }
+  const resolved = {};
+  for (const [key, value] of Object.entries(options)) {
+    const envKey = PUBLISH_OPTION_KEYS[key];
+    if (!envKey) {
+      throw new PublishFailure(`OPTIONS_JSON contains unsupported key ${key}`);
     }
-    resolved.OWNER = resolved.OWNER || match[1];
-    resolved.REPO = resolved.REPO || match[2];
-  }
-  if (!resolved.TARGET_PATH && resolved.DEFAULT_TARGET_PATH) {
-    resolved.TARGET_PATH = resolved.DEFAULT_TARGET_PATH;
-  }
-  if (!resolved.BODY_PATH && resolved.DEFAULT_BODY_PATH) {
-    resolved.BODY_PATH = resolved.DEFAULT_BODY_PATH;
+    if (value !== null && value !== undefined) {
+      resolved[envKey] = String(value);
+    }
   }
   return resolved;
 }
 
-async function publish({ github, core, env: rawEnv, sleep, now }) {
-  const env = resolvePublishEnv(rawEnv);
-  const owner = env.OWNER;
-  const repo = env.REPO;
-  const branch = env.BRANCH;
-  const malformed = malformedSyncIds(env);
-  if (malformed.length > 0) {
-    core.setFailed(`${malformed.join(", ")} is not a commit or tree id.`);
-    return;
+function splitRepository(repository) {
+  const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/u.exec(repository);
+  if (!match) {
+    throw new PublishFailure("REPOSITORY must be in owner/repo form");
   }
-  const api = apiCallers({ core, sleep, now });
-  const hasChanges = env.PREPARED_TREE !== env.BASE_TREE;
-  const startedAt = now();
-  core.setOutput("pull-request-branch", branch);
-  core.setOutput("pull-request-operation", "none");
+  return { OWNER: match[1], REPO: match[2] };
+}
 
-  const remoteHead = await readBranchHead({ github, api, owner, repo, branch });
-  let action;
-  let replaced = false;
-  let headSha = remoteHead ?? env.BASE_SHA;
-  if (remoteHead === null) {
-    action = hasChanges ? "created" : "none";
-  } else if (hasChanges) {
-    const { data: head } = await api.attempt("read sync branch commit", () =>
-      github.rest.git.getCommit({ owner, repo, commit_sha: remoteHead }),
-    );
-    const current = holdsPreparedSync({
-      env,
-      headTree: head.tree.sha,
-      headParents: head.parents.map((parent) => parent.sha),
-    });
-    action = current ? "not-updated" : "updated";
-  } else {
-    action = remoteHead === env.BASE_SHA ? "not-updated" : "updated";
+function resolvePublishEnv(rawEnv) {
+  const { OPTIONS_JSON: json } = rawEnv;
+  const hasOptions = typeof json === "string" && json.trim() !== "";
+  const env = { ...rawEnv, ...(hasOptions ? readOptions(json) : {}) };
+  const fallbacks = {
+    TARGET_PATH: env.DEFAULT_TARGET_PATH,
+    BODY_PATH: env.DEFAULT_BODY_PATH,
+    ...((!env.OWNER || !env.REPO) && env.REPOSITORY ? splitRepository(env.REPOSITORY) : {}),
+  };
+  for (const [key, fallback] of Object.entries(fallbacks)) {
+    if (!env[key] && fallback) env[key] = fallback;
   }
+  return env;
+}
 
-  if (action === "created" || action === "updated") {
-    headSha = hasChanges
-      ? await createSyncCommit({
-          github,
-          core,
-          owner,
-          repo,
-          env,
-          api,
-        })
-      : env.BASE_SHA;
-    if (remoteHead === null) {
-      await createBranch({ github, api, owner, repo, branch, sha: headSha });
-      core.info(`Created branch ${branch} at ${headSha}.`);
-    } else {
-      const move = await moveBranch({
-        github,
-        api,
-        core,
-        owner,
-        repo,
-        branch,
-        from: remoteHead,
-        to: headSha,
-        hasChanges,
-        startedAt,
-        workflow: env.GITHUB_WORKFLOW,
-      });
-      if (move.deferred) return;
-      replaced = move.replaced;
-    }
-  } else if (action === "not-updated") {
-    core.info(`Branch ${branch} already holds this sync and was not updated.`);
-  } else {
-    core.info(`No changes to sync; branch ${branch} was not created.`);
-  }
-  core.setOutput("pull-request-head-sha", headSha);
-
-  if (!hasChanges) {
-    if (remoteHead !== null && !replaced) {
-      core.info(`Branch ${branch} no longer differs from the default branch.`);
-    }
-    return;
-  }
-
-  const { data: target } = await api.attempt("read target repository", () =>
-    github.rest.repos.get({ owner, repo }),
+async function chooseBranchAction({ github, api, owner, repo, env, hasChanges, remoteHead }) {
+  if (remoteHead === null) return hasChanges ? "created" : "none";
+  if (!hasChanges) return remoteHead === env.BASE_SHA ? "not-updated" : "updated";
+  const { data: head } = await api.attempt("read sync branch commit", () =>
+    github.rest.git.getCommit({ owner, repo, commit_sha: remoteHead }),
   );
-  const pull = await createOrUpdatePull({
+  const current = holdsPreparedSync({
+    env,
+    headTree: head.tree.sha,
+    headParents: head.parents.map((parent) => parent.sha),
+  });
+  return current ? "not-updated" : "updated";
+}
+
+async function writeBranch({ remoteHead, startedAt, hasChanges, ...target }) {
+  const { github, core, owner, repo, env, api } = target;
+  const branch = env.BRANCH;
+  const headSha = hasChanges
+    ? await createSyncCommit({ github, core, owner, repo, env, api })
+    : env.BASE_SHA;
+  if (remoteHead === null) {
+    await createBranch({ github, api, owner, repo, branch, sha: headSha });
+    core.info(`Created branch ${branch} at ${headSha}.`);
+    return { headSha, replaced: false, deferred: false };
+  }
+  const move = await moveBranch({
     github,
     api,
     core,
     owner,
     repo,
-    env,
-    base: target.default_branch,
-    branchIsNew: remoteHead === null || replaced,
+    branch,
+    from: remoteHead,
+    to: headSha,
+    hasChanges,
+    startedAt,
+    workflow: env.GITHUB_WORKFLOW,
   });
+  return { headSha, ...move };
+}
+
+async function publishPull({ github, core, owner, repo, env, api, sleep, branchIsNew }) {
+  const { data: target } = await api.attempt("read target repository", () =>
+    github.rest.repos.get({ owner, repo }),
+  );
+  const base = target.default_branch;
+  const pull = await createOrUpdatePull({ github, api, core, owner, repo, env, base, branchIsNew });
   const labels = (env.LABELS ?? "")
     .split(/[\n,]/u)
     .map((label) => label.trim())
     .filter(Boolean);
   if (labels.length > 0) {
     await addLabels(
-      () =>
-        github.rest.issues.addLabels({
-          owner,
-          repo,
-          issue_number: pull.number,
-          labels,
-        }),
+      () => github.rest.issues.addLabels({ owner, repo, issue_number: pull.number, labels }),
       { api, retryUnresolvedPull: pull.created, sleep },
     );
   }
   core.setOutput("pull-request-number", String(pull.number));
   core.setOutput("pull-request-url", pull.url);
+  return pull;
+}
+
+async function publish({ github, core, env: rawEnv, sleep, now }) {
+  const env = resolvePublishEnv(rawEnv);
+  const { OWNER: owner, REPO: repo, BRANCH: branch } = env;
+  const malformed = malformedSyncIds(env);
+  if (malformed.length > 0) {
+    core.setFailed(`${malformed.join(", ")} is not a commit or tree id.`);
+    return;
+  }
+  const api = apiCallers({ core, sleep, now });
+  const target = { github, core, owner, repo, env, api };
+  const hasChanges = env.PREPARED_TREE !== env.BASE_TREE;
+  const startedAt = now();
+  core.setOutput("pull-request-branch", branch);
+  core.setOutput("pull-request-operation", "none");
+
+  const remoteHead = await readBranchHead({ github, api, owner, repo, branch });
+  const action = await chooseBranchAction({ ...target, hasChanges, remoteHead });
+  let written = { headSha: remoteHead ?? env.BASE_SHA, replaced: false, deferred: false };
+  if (action === "created" || action === "updated") {
+    written = await writeBranch({ ...target, remoteHead, startedAt, hasChanges });
+    if (written.deferred) return;
+  } else if (action === "not-updated") {
+    core.info(`Branch ${branch} already holds this sync and was not updated.`);
+  } else {
+    core.info(`No changes to sync; branch ${branch} was not created.`);
+  }
+  core.setOutput("pull-request-head-sha", written.headSha);
+
+  const branchIsNew = remoteHead === null || written.replaced;
+  if (!hasChanges) {
+    if (!branchIsNew) core.info(`Branch ${branch} no longer differs from the default branch.`);
+    return;
+  }
+  const pull = await publishPull({ ...target, sleep, branchIsNew });
   if (pull.created) {
     core.setOutput("pull-request-operation", "created");
   } else if (action === "updated") {

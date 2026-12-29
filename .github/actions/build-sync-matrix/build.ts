@@ -33,16 +33,37 @@ function parseMatrix(raw: string, label: string): MatrixDocument {
   return parsed;
 }
 
+function listTargets(matrix: MatrixDocument): string[] {
+  const repos = (matrix.include ?? []).map((entry) => {
+    if (typeof entry?.repo !== "string" || entry.repo.length === 0) {
+      throw new Error("manifest entry missing repo");
+    }
+    return entry.repo;
+  });
+  if (repos.length === 0) {
+    throw new Error("manifest contains no targets");
+  }
+  if (new Set(repos).size !== repos.length) {
+    throw new Error("manifest contains duplicate targets");
+  }
+  return repos.sort((a, b) => (a < b ? -1 : 1));
+}
+
+function reportFailure(
+  result: Pick<SpawnSyncReturns<string>, "status" | "stderr">,
+  writeStderr: (chunk: string) => void,
+): number {
+  if (result.stderr) writeStderr(result.stderr);
+  return result.status ?? 1;
+}
+
 export function buildSyncMatrix(
   env: NodeJS.ProcessEnv = process.env,
   deps: BuildSyncMatrixDeps = {},
 ): number {
-  const spawn = deps.spawn ?? defaultSpawn;
-  const writeStderr = deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
-
-  const manifest = env.MANIFEST ?? "";
-  const targets = env.TARGETS ?? "";
-
+  const { spawn = defaultSpawn, writeStderr = (chunk: string) => process.stderr.write(chunk) } =
+    deps;
+  const { MANIFEST: manifest = "", TARGETS: targets = "", GITHUB_OUTPUT: outputFile } = env;
   const filtered = spawn(
     "bash",
     [
@@ -57,45 +78,24 @@ export function buildSyncMatrix(
     ],
     { encoding: "utf8" },
   );
-  if (filtered.status !== 0) {
-    if (filtered.stderr) writeStderr(filtered.stderr);
-    return filtered.status ?? 1;
-  }
+  if (filtered.status !== 0) return reportFailure(filtered, writeStderr);
 
   const full = spawn(
     "bash",
     ["distribution/sync-manifest.sh", "matrix", "--source-root", ".", "--manifest", manifest],
     { encoding: "utf8" },
   );
-  if (full.status !== 0) {
-    if (full.stderr) writeStderr(full.stderr);
-    return full.status ?? 1;
-  }
+  if (full.status !== 0) return reportFailure(full, writeStderr);
 
   try {
-    const matrixRaw = (filtered.stdout ?? "").trim();
-    const matrixDoc = parseMatrix(matrixRaw, "filtered matrix");
-    const fullDoc = parseMatrix((full.stdout ?? "").trim(), "full matrix");
-    const repos = (fullDoc.include ?? []).map((entry) => {
-      if (typeof entry?.repo !== "string" || entry.repo.length === 0) {
-        throw new Error("manifest entry missing repo");
-      }
-      return entry.repo;
-    });
-    if (repos.length === 0) {
-      throw new Error("manifest contains no targets");
-    }
-    const unique = new Set(repos);
-    if (unique.size !== repos.length) {
-      throw new Error("manifest contains duplicate targets");
-    }
-    const expectedRepositories = JSON.stringify([...repos].sort((a, b) => (a < b ? -1 : 1)));
-    const targetCount = String((matrixDoc.include ?? []).length);
-
-    if (env.GITHUB_OUTPUT) {
+    const matrix = (filtered.stdout ?? "").trim();
+    const { include = [] } = parseMatrix(matrix, "filtered matrix");
+    const fullMatrix = parseMatrix((full.stdout ?? "").trim(), "full matrix");
+    const expectedRepositories = JSON.stringify(listTargets(fullMatrix));
+    if (outputFile) {
       fs.appendFileSync(
-        env.GITHUB_OUTPUT,
-        `expected-repositories=${expectedRepositories}\nmatrix=${matrixRaw}\ntarget-count=${targetCount}\n`,
+        outputFile,
+        `expected-repositories=${expectedRepositories}\nmatrix=${matrix}\ntarget-count=${include.length}\n`,
       );
     }
     return 0;
