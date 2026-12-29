@@ -149,9 +149,9 @@ describe("check-queue-holds", () => {
     const GATE_ENV = { GITHUB_REF: MG_REF, GITHUB_REPOSITORY: "acme/app" };
     const otherEntry = makeNode(1, { number: 21 });
 
-    function runMain(t, { queue = makeQueue([otherEntry]), answer }) {
+    async function runMain(t, { queue = makeQueue([otherEntry]), answer }) {
       const asked = [];
-      const result = runGate(t, main, GATE_ENV, {
+      const result = await runGate(t, main, GATE_ENV, {
         queryMergeQueue: () => queue,
         queryPullRequestState(vars) {
           asked.push(vars);
@@ -166,9 +166,9 @@ describe("check-queue-holds", () => {
       ["OPEN", "#20 is no longer in the merge queue"],
       ["CLOSED", "#20 is no longer in the merge queue"],
     ]) {
-      test(`passes with one notice when it is ${state} and not queued`, (t) => {
+      test(`passes with one notice when it is ${state} and not queued`, async (t) => {
         const answer = pullRequestAnswer({ state, isInMergeQueue: false });
-        assert.deepEqual(runMain(t, { answer }), {
+        assert.deepEqual(await runMain(t, { answer }), {
           status: 0,
           asked: [{ owner: "acme", repo: "app", prNumber: 20 }],
           stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
@@ -177,14 +177,15 @@ describe("check-queue-holds", () => {
       });
     }
 
-    test("passes when the merged pull request was the last entry", (t) => {
+    test("passes when the merged pull request was the last entry", async (t) => {
       const answer = pullRequestAnswer({ state: "MERGED", isInMergeQueue: false });
-      assert.equal(runMain(t, { queue: makeQueue([]), answer }).status, 0);
+      const { status } = await runMain(t, { queue: makeQueue([]), answer });
+      assert.equal(status, 0);
     });
 
     for (const [name, answer, cause] of UNPROVEN_EXIT_ANSWERS) {
-      test(`fails when ${name}`, (t) => {
-        const { status, stdout, stderr } = runMain(t, { answer });
+      test(`fails when ${name}`, async (t) => {
+        const { status, stdout, stderr } = await runMain(t, { answer });
         assert.equal(status, 1);
         assert.deepEqual(stdout, []);
         assert.match(stderr.join(""), GATE_FAILURE);
@@ -240,8 +241,8 @@ describe("check-queue-holds", () => {
       ["does not exist", { data: { repository: { mergeQueue: null } } }],
       ["lists the pull request twice", makeQueue([own, { ...own, position: 3 }])],
     ]) {
-      test(`fails without asking for the state when the queue ${name}`, (t) => {
-        const { status, asked, stderr } = runMain(t, { queue, answer: merged });
+      test(`fails without asking for the state when the queue ${name}`, async (t) => {
+        const { status, asked, stderr } = await runMain(t, { queue, answer: merged });
         assert.equal(status, 1);
         assert.match(stderr.join(""), GATE_FAILURE);
         assert.deepEqual(asked, []);

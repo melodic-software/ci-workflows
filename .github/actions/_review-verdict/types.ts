@@ -69,6 +69,7 @@ export type Artifact = {
 } & { workflow_run?: Pick<ReviewRun, "id"> };
 export type Comment = Partial<PullComment> & { id?: number; updated_at?: string };
 export type ExemptPull = Partial<Pick<PullRequest, "head" | "user">> & {
+  created_at?: string;
   commits?: number;
   changed_files?: number;
 };
@@ -132,7 +133,7 @@ export type LatestCheck = (
 export type CreateCheckReader = (gh: Gh, options: Options, run: WorkflowRun) => CheckReader;
 export type AssertPassingCheck = (
   check: ReviewCheck | null,
-  runUrl: string | number,
+  run: WorkflowRun,
   label: string,
 ) => asserts check is ReviewCheck;
 export type MarkFailure = <Args extends unknown[], Value>(
@@ -161,17 +162,15 @@ type CommentGuard = Review &
   };
 export type PassingComment = CommentGuard & Exempt;
 export type ExemptRun = CommentGuard & Run & { listRunArtifacts: ListRunArtifacts };
-export type ReviewRequirements = Pick<Context, "options"> & RunUrl & Exempt;
+export type ReviewRequirements = Pick<Context, "options"> & Run & Exempt;
 export type TelemetryRequest = Context & Pick<PullHead, "prNumber"> & Run & Artifacts & Exempt;
 export type PassFileRequest = Review & Run & Partial<Artifacts> & { provenance: string };
 type Dispatch = Review & Run & Artifacts;
 export type DispatchRecord = Dispatch & { name: string; member: string };
 export type DispatchEvidence = Dispatch & Checked & Exempt;
-export type DispatchActor = Pick<Context, "options"> &
-  Run &
-  Humans &
-  RunUrl & { readCheck: CheckReader };
+export type DispatchActor = Pick<Context, "options"> & Run & Humans & { readCheck: CheckReader };
 export type DispatchCandidate = Review & Exempt & Run & Humans;
+export type PossibleReview = Run & Artifacts & Exempt & Pick<PullHead, "prNumber">;
 export type Newer = (run: WorkflowRun) => boolean;
 export type SnapshotRequest = Review & Exempt;
 export type DispatchReview = SnapshotRequest & { isNewer: Newer };
@@ -181,10 +180,12 @@ export type MatchedRun = Review & WithExemption & Snapshot & { latest: WorkflowR
 export type PendingReview = Review & WithExemption & { eventName: string; snapshot: Snapshot };
 export type PullInputs = PullHead & Pick<PullReview, "headRepo"> & Pick<Options, "repository">;
 type EventReview = Context & { eventName: string };
-export type MergeGroupReview = EventReview & {
+export type QueuedPulls = {
   parsedRef: MergeRef;
   queueEntries: NonNullable<ReturnType<typeof extractMergeQueuePrs>>;
 };
+export type MergeGroupReview = EventReview &
+  QueuedPulls & { exemptions?: ReadonlyMap<string, string> };
 export type VerdictRequest = EventReview & { prNumber: number | string; headSha: string };
 
 export type RunOrder = (run: WorkflowRun, other: WorkflowRun) => boolean;

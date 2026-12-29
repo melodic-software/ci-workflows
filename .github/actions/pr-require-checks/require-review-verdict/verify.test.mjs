@@ -334,18 +334,21 @@ describe("require-review-verdict", () => {
       ["MERGED", "#12 is already merged"],
       ["OPEN", "#12 is no longer in the merge queue"],
     ]) {
-      test(`passes with one notice when it is ${state} and not queued`, (t) => {
-        assert.deepEqual(verifyWithAnswer(t, pullRequestAnswer({ state, isInMergeQueue: false })), {
-          status: 0,
-          stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
-          stderr: [],
-        });
+      test(`passes with one notice when it is ${state} and not queued`, async (t) => {
+        assert.deepEqual(
+          await verifyWithAnswer(t, pullRequestAnswer({ state, isInMergeQueue: false })),
+          {
+            status: 0,
+            stdout: [`::notice::${reason}, so this merge group has nothing left to hold back.\n`],
+            stderr: [],
+          },
+        );
       });
     }
 
     for (const [name, answer, cause] of UNPROVEN_EXIT_ANSWERS) {
-      test(`fails when ${name}`, (t) => {
-        const { status, stdout, stderr } = verifyWithAnswer(t, answer);
+      test(`fails when ${name}`, async (t) => {
+        const { status, stdout, stderr } = await verifyWithAnswer(t, answer);
         assert.equal(status, 1);
         assert.deepEqual(stdout, []);
         assert.match(stderr.join(""), GATE_FAILURE);
