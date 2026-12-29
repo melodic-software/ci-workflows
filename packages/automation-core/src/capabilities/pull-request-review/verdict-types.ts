@@ -15,6 +15,10 @@ export interface CarriedForwardStageInput {
   readonly provenance: string;
 }
 
+export type HeldReviewLookup =
+  | { readonly state: ReviewStatePayload; readonly refusal?: undefined }
+  | { readonly state?: undefined; readonly refusal: string };
+
 export type JudgedStageKey = "code-review" | "security-review" | "spec-verify";
 
 export interface StageLegOutcomeInput {
@@ -149,7 +153,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
-  readonly heldReview?: ReviewStatePayload | null | undefined;
+  readonly heldReview?: HeldReviewLookup | undefined;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
 }
 
