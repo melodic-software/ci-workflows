@@ -7,8 +7,8 @@ import type {
   StageLegOutcomeInput,
 } from "#automation-core";
 
-import { asRecord } from "./auto-merge-snapshot.ts";
-import { toStrings } from "./payload.ts";
+import { asRecord, readRecords } from "./auto-merge-snapshot.ts";
+import { pickFields, readTrimmedString, toStrings } from "./payload.ts";
 
 export { toStrings as toStringArray };
 
@@ -18,38 +18,36 @@ export type NormalizedPrFile = SecurityReviewFileInput & {
   readonly changes: number;
 };
 
+function pickNullableStrings<K extends string>(
+  record: Readonly<Record<string, unknown>>,
+  names: readonly K[],
+): { readonly [P in K]?: string | null } {
+  const found = names.filter((name) => typeof record[name] === "string" || record[name] === null);
+  return Object.fromEntries(found.map((name) => [name, record[name]])) as {
+    [P in K]?: string | null;
+  };
+}
+
+function readPrFile(rec: Readonly<Record<string, unknown>>): NormalizedPrFile | undefined {
+  const filename = String(rec.filename ?? rec.path ?? "").trim();
+  if (!filename) return undefined;
+  const status = readTrimmedString(rec.status);
+  const counts = pickFields(rec, "number", ["additions", "deletions", "changes"]);
+  const { additions = 0, deletions = 0, changes = additions + deletions } = counts;
+  return {
+    filename,
+    ...(status ? { status } : {}),
+    additions,
+    deletions,
+    changes,
+    ...pickNullableStrings(rec, ["oldFilename", "previousFilename"]),
+    ...pickFields(rec, "string", ["oldMode", "newMode"]),
+    ...pickFields(rec, "boolean", ["isBinary", "isSubmodule"]),
+  };
+}
+
 export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
-  if (!Array.isArray(raw)) return [];
-  const files: NormalizedPrFile[] = [];
-  for (const entry of raw) {
-    const rec = asRecord(entry);
-    if (rec === null) continue;
-    const filename = String(rec.filename ?? rec.path ?? "").trim();
-    if (!filename) continue;
-    const additions = typeof rec.additions === "number" ? rec.additions : 0;
-    const deletions = typeof rec.deletions === "number" ? rec.deletions : 0;
-    const changes = typeof rec.changes === "number" ? rec.changes : additions + deletions;
-    files.push({
-      filename,
-      ...(typeof rec.status === "string" && rec.status.trim() !== ""
-        ? { status: rec.status.trim() }
-        : {}),
-      additions,
-      deletions,
-      changes,
-      ...(typeof rec.oldFilename === "string" || rec.oldFilename === null
-        ? { oldFilename: rec.oldFilename }
-        : {}),
-      ...(typeof rec.previousFilename === "string" || rec.previousFilename === null
-        ? { previousFilename: rec.previousFilename }
-        : {}),
-      ...(typeof rec.oldMode === "string" ? { oldMode: rec.oldMode } : {}),
-      ...(typeof rec.newMode === "string" ? { newMode: rec.newMode } : {}),
-      ...(typeof rec.isBinary === "boolean" ? { isBinary: rec.isBinary } : {}),
-      ...(typeof rec.isSubmodule === "boolean" ? { isSubmodule: rec.isSubmodule } : {}),
-    });
-  }
-  return files;
+  return readRecords(raw, readPrFile);
 }
 
 export function normalizeOpenPrList(raw: unknown): readonly OpenPrChangedFiles[] {
@@ -71,49 +69,29 @@ export function normalizeOpenPrList(raw: unknown): readonly OpenPrChangedFiles[]
 }
 
 export function normalizeLegOutcomes(raw: unknown): readonly StageLegOutcomeInput[] {
-  if (!Array.isArray(raw)) return [];
-  const list: StageLegOutcomeInput[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
+  return readRecords(raw, (rec) => {
     const leg = String(rec.leg ?? "").trim();
-    if (!leg) continue;
-    list.push({
+    if (!leg) return undefined;
+    return {
       leg,
-      ...(typeof rec.result === "string" ? { result: rec.result } : {}),
-      ...(typeof rec.failureClass === "string" ? { failureClass: rec.failureClass } : {}),
-      ...(typeof rec.laneClass === "string" ? { laneClass: rec.laneClass } : {}),
-      ...(typeof rec.handoff === "boolean" ? { handoff: rec.handoff } : {}),
-      ...(typeof rec.handoffReason === "string" ? { handoffReason: rec.handoffReason } : {}),
-    });
-  }
-  return list;
+      ...pickFields(rec, "string", ["result", "failureClass", "laneClass"]),
+      ...pickFields(rec, "boolean", ["handoff"]),
+      ...pickFields(rec, "string", ["handoffReason"]),
+    };
+  });
 }
 
 export function normalizeCodexComments(raw: unknown): readonly CodexCommentInput[] {
-  if (!Array.isArray(raw)) return [];
-  const list: CodexCommentInput[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
-    const userObj = asRecord(rec.user);
-    list.push({
-      ...(typeof rec.id === "number" || typeof rec.id === "string" ? { id: rec.id } : {}),
-      ...(userObj
-        ? {
-            user: {
-              id: userObj.id,
-              login: userObj.login,
-              type: userObj.type,
-            },
-          }
-        : {}),
-      ...(typeof rec.body === "string" || rec.body === null ? { body: rec.body } : {}),
-      ...(typeof rec.created_at === "string" ? { created_at: rec.created_at } : {}),
-      ...(typeof rec.updated_at === "string" ? { updated_at: rec.updated_at } : {}),
-    });
-  }
-  return list;
+  return readRecords(raw, (rec) => {
+    const user = asRecord(rec.user);
+    return {
+      ...pickFields(rec, "number", ["id"]),
+      ...pickFields(rec, "string", ["id"]),
+      ...(user ? { user: { id: user.id, login: user.login, type: user.type } } : {}),
+      ...pickNullableStrings(rec, ["body"]),
+      ...pickFields(rec, "string", ["created_at", "updated_at"]),
+    };
+  });
 }
 
 export function toCoverageMode(raw: unknown): CoverageMode {

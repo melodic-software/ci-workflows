@@ -217,3 +217,25 @@ test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transien
     assert.equal(res.outputs["auto-merge-status"], "dequeue", item.name);
   }
 });
+
+test("evaluate-auto-merge leaves a pull request alone that is already armed, queued or held", async () => {
+  const status = async (...args: Parameters<typeof evaluate>) => {
+    const { outputs } = await evaluate(...args);
+    return [outputs["auto-merge-status"], outputs["mutation-input-json"]];
+  };
+  assert.deepEqual(await status(makePr(armed)), ["already-armed", ""]);
+  assert.deepEqual(await status(makeQueuedPr()), ["already-queued", ""]);
+  const labels = { pageInfo: { hasNextPage: false }, nodes: [{ name: "do-not-merge" }] };
+  assert.deepEqual(await status(makePr({ labels })), ["held", ""]);
+});
+
+test("evaluate-auto-merge names what is missing from the payload", async () => {
+  const reason = async (...args: Parameters<typeof evaluate>) =>
+    (await evaluate(...args)).outputs["auto-merge-reason"] ?? "";
+  assert.match(await reason(makePr({ id: "" })), /GraphQL node id is missing/);
+  assert.match(await reason(makePr({ labels: { nodes: null } })), /labels response was truncated/);
+  assert.equal(
+    await reason(makePr(), { pipelineOutcome: undefined, requireCleanVerdict: false }),
+    "All merge gates satisfied",
+  );
+});

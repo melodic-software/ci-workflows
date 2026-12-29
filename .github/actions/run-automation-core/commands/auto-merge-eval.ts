@@ -12,6 +12,7 @@ import {
   toMergeMethod,
 } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { pickFields } from "./payload.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface IneligibleMutationSignals {
@@ -20,6 +21,10 @@ interface IneligibleMutationSignals {
   readonly verifyHold: boolean;
   readonly failingCheckCount: number;
   readonly missingCleanVerdict: boolean;
+}
+
+function canMutate(parsed: ParsedEvalContext): boolean {
+  return parsed.snapshot.state === "OPEN" && parsed.pullRequestId !== "";
 }
 
 function hasBlockingSignal(signals: IneligibleMutationSignals): boolean {
@@ -43,18 +48,84 @@ function hasExplicitDisarmReason(signals: IneligibleMutationSignals): boolean {
   );
 }
 
+type AutoMergeStatus =
+  | "already-armed"
+  | "already-queued"
+  | "blocked"
+  | "dequeue"
+  | "disarm"
+  | "eligible"
+  | "enqueue"
+  | "held"
+  | "merge"
+  | "skipped-disabled";
+
+interface AutoMergePlan {
+  readonly status: AutoMergeStatus;
+  readonly shouldEnable?: boolean;
+  readonly shouldDisable?: boolean;
+  readonly shouldDequeue?: boolean;
+  readonly shouldEnqueue?: boolean;
+  readonly shouldMerge?: boolean;
+}
+
+const SUMMARY_STATUSES: Readonly<Partial<Record<AutoMergeStatus, string>>> = {
+  "already-armed": "pass",
+  "already-queued": "pass",
+  blocked: "blocked",
+  held: "hold",
+};
+
+function planMerge(parsed: ParsedEvalContext): AutoMergePlan {
+  if (parsed.inMergeQueue) return { status: "already-queued" };
+  if (!canMutate(parsed)) return { status: "blocked" };
+  if (READY_MERGE_STATE_STATUSES.has(parsed.mergeStateStatus)) {
+    return parsed.mergeQueueEnabled
+      ? { status: "enqueue", shouldEnqueue: true }
+      : { status: "merge", shouldMerge: true };
+  }
+  return parsed.autoMergeEnabledOnPr
+    ? { status: "already-armed" }
+    : { status: "eligible", shouldEnable: true };
+}
+
+function planWithdrawal(
+  signals: IneligibleMutationSignals,
+  mayDisarm: boolean,
+  idleStatus: AutoMergeStatus,
+): AutoMergePlan {
+  const { parsed } = signals;
+  const mutable = canMutate(parsed);
+  const shouldDequeue = mutable && parsed.inMergeQueue && hasExplicitDequeueReason(signals);
+  const shouldDisable =
+    mutable && parsed.autoMergeEnabledOnPr && (!parsed.inMergeQueue || shouldDequeue) && mayDisarm;
+  if (shouldDequeue) return { status: "dequeue", shouldDequeue, shouldDisable };
+  if (shouldDisable) return { status: "disarm", shouldDisable };
+  return { status: parsed.inMergeQueue ? "already-queued" : idleStatus };
+}
+
+function buildMutationVariables(plan: AutoMergePlan, parsed: ParsedEvalContext) {
+  const { pullRequestId } = parsed;
+  if (plan.shouldEnable || plan.shouldEnqueue || plan.shouldMerge) {
+    return { pullRequestId, expectedHeadOid: parsed.normalizedHeadSha };
+  }
+  return plan.shouldDequeue || plan.shouldDisable ? { pullRequestId } : null;
+}
+
+function readCleanVerdict(payload: Readonly<Record<string, unknown>>) {
+  const verifyHold = isExplicitTrue(payload.verifyHold);
+  const { requireCleanVerdict = true } = pickFields(payload, "boolean", ["requireCleanVerdict"]);
+  const isClean = ["pass", "clean"].includes(String(payload.pipelineOutcome ?? ""));
+  return { verifyHold, requireCleanVerdict, cleanVerdictOnHeadSha: !verifyHold && isClean };
+}
+
 export function handleEvaluateAutoMerge(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const parsed = buildPrEvaluationContext(payload);
 
   const mergeEnabled = isExplicitTrue(payload.mergeEnabled);
-  const verifyHold = isExplicitTrue(payload.verifyHold);
-  const pipelineOutcome = String(payload.pipelineOutcome ?? "");
-  const cleanVerdictOnHeadSha =
-    !verifyHold && (pipelineOutcome === "pass" || pipelineOutcome === "clean");
-  const requireCleanVerdict =
-    typeof payload.requireCleanVerdict === "boolean" ? payload.requireCleanVerdict : true;
+  const { verifyHold, requireCleanVerdict, cleanVerdictOnHeadSha } = readCleanVerdict(payload);
 
   const eligibility = evaluateAutoMergeEligibility({
     snapshot: parsed.snapshot,
@@ -68,7 +139,6 @@ export function handleEvaluateAutoMerge(ctx: CommandExecutionContext): CommandRe
   const allBlockingReasons = [...parsed.extraBlockingReasons, ...eligibility.blockingReasons];
   const isEligible = allBlockingReasons.length === 0;
   const holdPresent = hasHumanHoldLabel(parsed.labels);
-  const canMutate = parsed.snapshot.state === "OPEN" && parsed.pullRequestId !== "";
   const signals: IneligibleMutationSignals = {
     parsed,
     holdPresent,
@@ -76,85 +146,32 @@ export function handleEvaluateAutoMerge(ctx: CommandExecutionContext): CommandRe
     failingCheckCount: eligibility.failingCheckNames.length,
     missingCleanVerdict: requireCleanVerdict && !cleanVerdictOnHeadSha,
   };
-  const allowDequeue = canMutate && parsed.inMergeQueue && hasExplicitDequeueReason(signals);
 
-  let status = "blocked";
-  let shouldEnable = false;
-  let shouldDisable = false;
-  let shouldDequeue = false;
-  let shouldEnqueue = false;
-  let shouldMerge = false;
-
+  let plan: AutoMergePlan;
   if (!mergeEnabled) {
-    shouldDequeue = allowDequeue;
-    shouldDisable =
-      canMutate && parsed.autoMergeEnabledOnPr && (!parsed.inMergeQueue || shouldDequeue);
-    status = shouldDequeue
-      ? "dequeue"
-      : shouldDisable
-        ? "disarm"
-        : parsed.inMergeQueue
-          ? "already-queued"
-          : "skipped-disabled";
+    plan = planWithdrawal(signals, true, "skipped-disabled");
   } else if (isEligible) {
-    if (parsed.inMergeQueue) {
-      status = "already-queued";
-    } else if (!canMutate) {
+    plan = planMerge(parsed);
+    if (plan.status === "blocked") {
       allBlockingReasons.push("Pull request GraphQL node id is missing");
-    } else if (READY_MERGE_STATE_STATUSES.has(parsed.mergeStateStatus)) {
-      if (parsed.mergeQueueEnabled) {
-        status = "enqueue";
-        shouldEnqueue = true;
-      } else {
-        status = "merge";
-        shouldMerge = true;
-      }
-    } else if (parsed.autoMergeEnabledOnPr) {
-      status = "already-armed";
-    } else {
-      status = "eligible";
-      shouldEnable = true;
     }
   } else {
-    shouldDequeue = allowDequeue;
-    shouldDisable =
-      canMutate &&
-      parsed.autoMergeEnabledOnPr &&
-      (!parsed.inMergeQueue || shouldDequeue) &&
-      hasExplicitDisarmReason(signals);
-    status = shouldDequeue
-      ? "dequeue"
-      : shouldDisable
-        ? "disarm"
-        : parsed.inMergeQueue
-          ? "already-queued"
-          : holdPresent
-            ? "held"
-            : "blocked";
+    const mayDisarm = hasExplicitDisarmReason(signals);
+    plan = planWithdrawal(signals, mayDisarm, holdPresent ? "held" : "blocked");
   }
 
   const reason = mergeEnabled
     ? allBlockingReasons.join("; ") || "All merge gates satisfied"
     : "Auto-merge disabled in configuration or input";
-
-  const mutationVariables =
-    shouldEnable || shouldEnqueue || shouldMerge
-      ? {
-          pullRequestId: parsed.pullRequestId,
-          expectedHeadOid: parsed.normalizedHeadSha,
-        }
-      : shouldDequeue || shouldDisable
-        ? { pullRequestId: parsed.pullRequestId }
-        : null;
-
-  const summaryStatus =
-    status === "already-armed" || status === "already-queued"
-      ? "pass"
-      : status === "held"
-        ? "hold"
-        : status === "blocked"
-          ? "blocked"
-          : "skip";
+  const mutationVariables = buildMutationVariables(plan, parsed);
+  const {
+    status,
+    shouldEnable = false,
+    shouldDisable = false,
+    shouldDequeue = false,
+    shouldEnqueue = false,
+    shouldMerge = false,
+  } = plan;
 
   return {
     outputs: {
@@ -184,7 +201,7 @@ export function handleEvaluateAutoMerge(ctx: CommandExecutionContext): CommandRe
       ? ""
       : renderStageStepSummary({
           stageId: "auto-merge",
-          status: summaryStatus,
+          status: SUMMARY_STATUSES[status] ?? "skip",
           summary: `${status}: ${reason}`,
           detailsBody: `unresolvedThreads=${parsed.snapshot.unresolvedThreads.length}, pendingChecks=${eligibility.pendingCheckNames.length}, failingChecks=${eligibility.failingCheckNames.length}`,
         }),

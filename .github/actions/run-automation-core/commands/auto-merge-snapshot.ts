@@ -31,6 +31,20 @@ export function asRecord(value: unknown): Readonly<Record<string, unknown>> | nu
     : null;
 }
 
+export function readRecords<T>(
+  raw: unknown,
+  read: (record: Readonly<Record<string, unknown>>) => T | undefined,
+): T[] {
+  if (!Array.isArray(raw)) return [];
+  const results: T[] = [];
+  for (const item of raw) {
+    const record = asRecord(item);
+    const result = record === null ? undefined : read(record);
+    if (result !== undefined) results.push(result);
+  }
+  return results;
+}
+
 export function isExplicitTrue(value: unknown): boolean {
   return typeof value === "boolean" && value;
 }
@@ -221,79 +235,86 @@ function validateHeadBinding(
   return hasMismatch;
 }
 
+function findStructuralBlocks(facts: {
+  readonly isFork: boolean;
+  readonly labelsTruncated: boolean;
+  readonly threadsTruncated: boolean;
+}): string[] {
+  const reasons: string[] = [];
+  if (facts.isFork) reasons.push("Pull request originates from a fork repository");
+  if (facts.labelsTruncated) reasons.push("Pull request labels response was truncated");
+  if (facts.threadsTruncated) reasons.push("Pull request reviewThreads response was truncated");
+  return reasons;
+}
+
+function hasMergeQueue(
+  prRec: Readonly<Record<string, unknown>>,
+  payload: Readonly<Record<string, unknown>>,
+): boolean {
+  const id = asRecord(prRec.mergeQueue)?.id;
+  return (typeof id === "string" && id.length > 0) || Boolean(payload.mergeQueueEnabled);
+}
+
+function toPullRequestState(raw: unknown): PrSnapshotIR["state"] {
+  const state = String(raw).toUpperCase();
+  return state === "CLOSED" || state === "MERGED" ? state : "OPEN";
+}
+
 export function buildPrEvaluationContext(
   payload: Readonly<Record<string, unknown>>,
 ): ParsedEvalContext {
   const isGraphQlPayload = Object.hasOwn(payload, "pullRequest");
-  const rawPullRequest = isGraphQlPayload ? payload.pullRequest : payload.pr;
-  const prRec = asRecord(rawPullRequest) ?? {};
-  const missingPullRequest = isGraphQlPayload && asRecord(payload.pullRequest) === null;
+  const pullRequest = asRecord(isGraphQlPayload ? payload.pullRequest : payload.pr);
+  const prRec = pullRequest ?? {};
+  const read = (name: string): unknown => prRec[name] ?? payload[name];
 
-  const rawState = String(prRec.state ?? payload.state ?? "OPEN").toUpperCase();
-  const state: PrSnapshotIR["state"] =
-    rawState === "CLOSED" || rawState === "MERGED" ? rawState : "OPEN";
-  const mergeStateStatus = String(prRec.mergeStateStatus ?? payload.mergeStateStatus ?? "")
+  const mergeStateStatus = String(read("mergeStateStatus") ?? "")
     .trim()
     .toUpperCase();
   const explicitHeadSha = String(payload.headSha ?? "").trim();
   const normalizedHeadSha =
     explicitHeadSha || String(prRec.headSha ?? prRec.headRefOid ?? "").trim();
-  const headRefOid = String(prRec.headRefOid ?? "").trim();
 
   const extraBlockingReasons: string[] = [];
   const headBindingFailed = validateHeadBinding(
     isGraphQlPayload,
-    missingPullRequest,
+    isGraphQlPayload && pullRequest === null,
     normalizedHeadSha,
-    headRefOid,
+    String(prRec.headRefOid ?? "").trim(),
     extraBlockingReasons,
   );
-  let hasStructuralBlock = headBindingFailed;
-  if (isForkPullRequest(prRec, payload)) {
-    extraBlockingReasons.push("Pull request originates from a fork repository");
-    hasStructuralBlock = true;
-  }
   const labelSummary = extractLabels(prRec, payload);
-  if (labelSummary.truncated) {
-    extraBlockingReasons.push("Pull request labels response was truncated");
-    hasStructuralBlock = true;
-  }
   const threadSummary = extractThreads(prRec, payload);
-  if (threadSummary.truncated) {
-    extraBlockingReasons.push("Pull request reviewThreads response was truncated");
-    hasStructuralBlock = true;
-  }
-
-  const mergeQueue = asRecord(prRec.mergeQueue);
-  const mergeQueueEnabled =
-    (mergeQueue !== null && typeof mergeQueue.id === "string" && mergeQueue.id.length > 0) ||
-    Boolean(payload.mergeQueueEnabled);
+  const structuralBlocks = findStructuralBlocks({
+    isFork: isForkPullRequest(prRec, payload),
+    labelsTruncated: labelSummary.truncated,
+    threadsTruncated: threadSummary.truncated,
+  });
+  extraBlockingReasons.push(...structuralBlocks);
 
   return {
     snapshot: {
       number: Number(prRec.number ?? payload.prNumber ?? 0),
       headSha: normalizedHeadSha,
-      baseRef: String(prRec.baseRef ?? payload.baseRef ?? "main"),
-      state,
-      isDraft: Boolean(prRec.isDraft ?? payload.isDraft),
-      mergeable: deriveMergeable(prRec.mergeable ?? payload.mergeable, mergeStateStatus),
-      reviewDecision: toReviewDecision(prRec.reviewDecision ?? payload.reviewDecision),
+      baseRef: String(read("baseRef") ?? "main"),
+      state: toPullRequestState(read("state") ?? "OPEN"),
+      isDraft: Boolean(read("isDraft")),
+      mergeable: deriveMergeable(read("mergeable"), mergeStateStatus),
+      reviewDecision: toReviewDecision(read("reviewDecision")),
       checks: extractCheckRuns(prRec, payload),
       unresolvedThreads: threadSummary.unresolvedThreads,
-      hadPreviousPassingCi: Boolean(prRec.hadPreviousPassingCi ?? payload.hadPreviousPassingCi),
-      ownerGatePending: Boolean(prRec.ownerGatePending ?? payload.ownerGatePending),
+      hadPreviousPassingCi: Boolean(read("hadPreviousPassingCi")),
+      ownerGatePending: Boolean(read("ownerGatePending")),
     },
     labels: labelSummary.labels,
     pullRequestId: String(prRec.nodeId ?? prRec.id ?? payload.pullRequestId ?? "").trim(),
     normalizedHeadSha,
     mergeStateStatus,
-    autoMergeEnabledOnPr: Boolean(prRec.autoMergeRequest ?? payload.autoMergeRequest),
-    inMergeQueue:
-      isExplicitTrue(prRec.isInMergeQueue) ||
-      Boolean(prRec.mergeQueueEntry ?? payload.mergeQueueEntry),
-    mergeQueueEnabled,
+    autoMergeEnabledOnPr: Boolean(read("autoMergeRequest")),
+    inMergeQueue: isExplicitTrue(prRec.isInMergeQueue) || Boolean(read("mergeQueueEntry")),
+    mergeQueueEnabled: hasMergeQueue(prRec, payload),
     extraBlockingReasons,
-    hasStructuralBlock,
+    hasStructuralBlock: headBindingFailed || structuralBlocks.length > 0,
     headBindingFailed,
   };
 }
