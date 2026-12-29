@@ -9,11 +9,9 @@ import { sha256Hex } from "#automation-core/runtime";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { publishReviewState } from "../run-automation-core/commands/pr-verdict-release.ts";
 import { heldReviewRefusal, passFileRefusal, reviewId } from "./pass-file.mjs";
-import { evaluateVerdictComment } from "./verdict-schema.mjs";
 
 const carried = "carried-forward:0123456789ab";
 const escalation = "escalate";
-const refused = "not_pass";
 const requested = "changes-requested";
 const failure = "fail";
 const headSha = "a".repeat(40);
@@ -21,7 +19,6 @@ const repository = "acme/widgets";
 const run = { id: 200, run_attempt: 1 };
 const prNumber = 42;
 const baseRef = "main";
-const bot = { login: "melodic-automation-lanes[bot]", type: "Bot", id: 123 };
 const partitionId = "partition-01";
 const stage = (verdict, findings = []) => ({
   verdict,
@@ -185,34 +182,6 @@ test("the pass file permits only the exact released escalation, never a Dependab
   }
   assert.ok(refusal(withNewDigest({ security_review: stage("pass") })));
   assert.ok(refusal({ ...passFile, security_review: stage(escalation, [{ message: "Other" }]) }));
-});
-
-test("a trusted pass comment must identify the released review to answer an escalation", () => {
-  const evaluate = (extra, security = escalation, user = bot, options = {}) => {
-    const body = [
-      "<!-- automation-review-pull-request -->",
-      `<!-- automation-review-pull-request:v1 sha=${headSha} outcome=pass code=pass code_findings=0 security=${security} security_findings=1 ${extra} -->`,
-    ].join("\n");
-    return evaluateVerdictComment({
-      headSha,
-      botId: bot.id,
-      botLogin: bot.login,
-      comments: [{ user, body }],
-      ...options,
-    }).status;
-  };
-  const proof = `released=${released}`;
-  assert.equal(evaluate(proof), "valid");
-  const withCache = `${proof} code_provenance=${carried}`;
-  assert.equal(evaluate(withCache), "valid");
-  assert.equal(evaluate(withCache, escalation, bot, { allowCarriedForward: false }), refused);
-  assert.equal(evaluate(`${proof} code_provenance=degraded-deterministic`), refused);
-  assert.equal(evaluate("ownerReleased=true"), refused);
-  assert.equal(evaluate("released=bad"), refused);
-  for (const verdict of ["hold", failure, requested]) {
-    assert.equal(evaluate(proof, verdict), refused);
-  }
-  assert.equal(evaluate(proof, escalation, { ...bot, type: "User" }), "missing");
 });
 
 test("dotfiles#2789 f5c05196 keeps the same proof across a policy change", () => {

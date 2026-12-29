@@ -1,7 +1,7 @@
 // @ts-check
 import { isPositiveInt } from "./merge-queue.mjs";
 
-/** @import { ReviewCheck, Published, RunReaders, RunOrder, Candidate, Resolution, Options } from "./types.ts" */
+/** @import { ReviewCheck, Published, RunReaders, RunOrder, Candidate, Resolution } from "./types.ts" */
 /** @import { WorkflowRun } from "../check-trusted-trigger/types.ts" */
 
 const MAX_WALKBACK_RUNS = 20;
@@ -90,7 +90,7 @@ export function resolveVerdictCandidate({
   };
 }
 
-/** @param {Pick<Options, "verdictCheckName"> & { headSha: string, resolved: Resolution }} params */
+/** @param {{ headSha: string, verdictCheckName: string, resolved: Resolution }} params */
 export function formatReviewFailure({ headSha, verdictCheckName, resolved }) {
   const runUrl = String(resolved.run.html_url ?? resolved.run.id);
   if (resolved.kind === "invalid_suite") {

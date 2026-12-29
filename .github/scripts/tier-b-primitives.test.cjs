@@ -19,10 +19,6 @@ const TIER_B_ACTIONS = [
     expectedName: "Clean Merge Group Zombies",
   },
   {
-    dir: ".github/actions/pr-require-checks/require-review-verdict",
-    expectedName: "Require Review Verdict",
-  },
-  {
     dir: ".github/actions/pr-require-checks/check-queue-holds",
     expectedName: "Check Queue Holds",
   },

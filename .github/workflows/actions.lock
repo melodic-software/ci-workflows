@@ -146,7 +146,6 @@ workflows:
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
     '.github/workflows/pr-require-checks-queue-holds.yml': []
     '.github/workflows/pr-require-checks-report-status.yml': []
-    '.github/workflows/pr-require-checks-review-verdict.yml': []
     '.github/workflows/pr-require-checks.yml': []
     '.github/workflows/pr-review-report-status.yml': []
     '.github/workflows/pr-review-resolve-trigger.yml': []

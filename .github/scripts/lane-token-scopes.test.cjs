@@ -181,13 +181,13 @@ for (const [label, job, expected] of [
       permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
       steps: [
         {
-          name: "Verdict",
-          uses: "$/.github/actions/pr-require-checks/require-review-verdict",
+          name: "Status",
+          uses: "$/.github/actions/resolve-review-status",
           with: { "github-token": JOB_TOKEN },
         },
       ],
     },
-    ["collect / Verdict: pr-require-checks/require-review-verdict needs checks: read"],
+    ["collect / Status: resolve-review-status needs checks: read"],
   ],
   [
     "reads through a dynamic import() chain",

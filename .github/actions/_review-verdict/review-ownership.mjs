@@ -15,9 +15,9 @@ function numberInTitle({ event, display_title: title = "" }) {
 }
 
 /** @param {PossibleReview} params */
-export function mayReview({ run, artifacts, prNumber, exempt }) {
+export function mayReview({ run, artifacts, prNumber }) {
   const recorded = artifacts.flatMap(({ name }) => RECORD_NAME.exec(name)?.[1] ?? []).map(Number);
-  if (exempt || recorded.length > 0) return recorded.includes(prNumber);
+  if (recorded.length > 0) return recorded.includes(prNumber);
   const titled = numberInTitle(run);
   if (Number.isInteger(titled) && titled !== prNumber) return false;
   if (run.status !== "completed") return true;
