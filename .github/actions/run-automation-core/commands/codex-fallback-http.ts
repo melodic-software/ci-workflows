@@ -53,6 +53,43 @@ type FetchFailure = {
   readonly error: string;
 };
 
+type ListPage = {
+  readonly ok: true;
+  readonly items: readonly Record<string, unknown>[];
+  readonly nextUrl: string | null;
+};
+
+async function fetchListPage(
+  params: PullRequestReadParams,
+  resource: string,
+  url: string,
+): Promise<ListPage | FetchFailure> {
+  const { fetchImpl, token } = params;
+  try {
+    const response: Response = await fetchImpl(url, {
+      method: "GET",
+      headers: buildGithubApiHeaders({ token }),
+    });
+    const { status } = response;
+    if (!response.ok) return { ok: false, status, error: `HTTP ${status}` };
+    const data = (await response.json()) as unknown;
+    if (!Array.isArray(data)) {
+      return { ok: false, status, error: `${resource} response was not an array` };
+    }
+    return {
+      ok: true,
+      items: data.map((raw) => (raw && typeof raw === "object" ? raw : {})),
+      nextUrl: parseNextLink(response.headers?.get?.("link") ?? null),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 export async function fetchPullRequestList(
   params: PullRequestReadParams,
   resource: string,
@@ -64,46 +101,18 @@ export async function fetchPullRequestList(
     }
   | FetchFailure
 > {
-  const { fetchImpl, apiBaseUrl, owner, repo, token } = params;
+  const { apiBaseUrl, owner, repo } = params;
   const items: Record<string, unknown>[] = [];
   let url: string | null = `${apiBaseUrl}/repos/${owner}/${repo}/${resource}?per_page=100`;
 
   for (let page = 0; page < MAX_LIST_PAGES && url !== null; page += 1) {
-    try {
-      const response: Response = await fetchImpl(url, {
-        method: "GET",
-        headers: buildGithubApiHeaders({ token }),
-      });
-      if (!response.ok) {
-        return {
-          ok: false,
-          status: response.status,
-          error: `HTTP ${response.status}`,
-        };
-      }
-      const data = (await response.json()) as unknown;
-      if (!Array.isArray(data)) {
-        return {
-          ok: false,
-          status: response.status,
-          error: `${resource} response was not an array`,
-        };
-      }
-      for (const raw of data) {
-        items.push(raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {});
-      }
-      const nextUrl = parseNextLink(response.headers?.get?.("link") ?? null);
-      if (nextUrl && !isSameOrigin(apiBaseUrl, nextUrl)) {
-        return { ok: true, items, complete: false };
-      }
-      url = nextUrl;
-    } catch (error) {
-      return {
-        ok: false,
-        status: 0,
-        error: error instanceof Error ? error.message : String(error),
-      };
+    const result = await fetchListPage(params, resource, url);
+    if (!result.ok) return result;
+    items.push(...result.items);
+    if (result.nextUrl && !isSameOrigin(apiBaseUrl, result.nextUrl)) {
+      return { ok: true, items, complete: false };
     }
+    url = result.nextUrl;
   }
 
   return { ok: true, items, complete: url === null };

@@ -19,11 +19,11 @@ import {
   asWorkItemId,
   EFFORT_LEVELS,
   FAILURE_CLASSES,
-  type FailureClass,
   inferWorkTypeForStage,
   type LifecycleEventStatus,
   MODEL_LEVELS,
   type ModelLevel,
+  omitUndefined,
   ROUTING_ENFORCEMENTS,
   STOP_REASONS,
   type StopReason,
@@ -31,6 +31,7 @@ import {
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { ciSpanAttributes } from "./ci-span-attributes.ts";
+import { nonEmptyString, pickFields, readTrimmedString } from "./payload.ts";
 import { readOptionalPayload } from "./shared.ts";
 import {
   normalizeExtraKpiSample,
@@ -59,132 +60,197 @@ function handleDeriveTraceContext(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<CommandResult> {
-  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { runId, runAttempt, stage, capability, legId, partitionId, trace, parentSpanId } =
-    resolveScopedTrace(ctx, payload, true);
+type Payload = Readonly<Record<string, unknown>>;
 
-  const entityKind = stringField(
-    payload.entityKind,
-    ctx.entityKind || process.env.AUTOMATION_ENTITY_KIND || "",
-  ).trim();
-  const entityId = stringField(
-    payload.entityId,
-    ctx.entityId || process.env.AUTOMATION_ENTITY_ID || "",
-  ).trim();
+const UNKNOWN_REPOSITORY = "unknown/repo";
+
+const STAGE_OUTCOMES = {
+  cancelled: "cancellation",
+  failure: "failure",
+  skipped: "skip",
+  success: "success",
+} as const;
+
+function readTaskResult(payload: Payload): keyof typeof STAGE_OUTCOMES {
+  const raw = stringField(payload.taskResult, "success");
+  return raw === "failure" || raw === "skipped" || raw === "cancelled" ? raw : "success";
+}
+
+function readTiming(payload: Payload) {
+  const numbers = pickFields(payload, "number", ["durationMs", "startTimeMs", "endTimeMs"]);
+  const durationMs = Math.max(0, numbers.durationMs ?? 0);
+  const endMs = numbers.endTimeMs ?? Date.now();
+  const startMs = numbers.startTimeMs ?? Math.max(0, endMs - durationMs);
+  return { durationMs, startMs, endMs, recordedAt: new Date(endMs).toISOString() };
+}
+
+function readEntity(ctx: CommandExecutionContext, payload: Payload) {
+  const { AUTOMATION_ENTITY_KIND = "", AUTOMATION_ENTITY_ID = "" } = process.env;
+  return {
+    entityKind: stringField(payload.entityKind, ctx.entityKind || AUTOMATION_ENTITY_KIND).trim(),
+    entityId: stringField(payload.entityId, ctx.entityId || AUTOMATION_ENTITY_ID).trim(),
+  };
+}
+
+function readRun(ctx: CommandExecutionContext, payload: Payload) {
+  const rawFailureClass = stringField(payload.failureClass).trim();
   const credentialSecretName = (
     stringField(payload.credentialSecretName) || stringField(payload.credential)
   ).trim();
+  return {
+    ...resolveScopedTrace(ctx, payload, true),
+    ...readEntity(ctx, payload),
+    ...readTiming(payload),
+    repository:
+      stringField(payload.repository).trim() || process.env.GITHUB_REPOSITORY || UNKNOWN_REPOSITORY,
+    taskResult: readTaskResult(payload),
+    failureClass: rawFailureClass
+      ? sanitizeClosedToken(rawFailureClass, FAILURE_CLASSES, "other")
+      : undefined,
+    credentialSecretName,
+    metrics: normalizeTelemetryMetrics(payload, credentialSecretName),
+  };
+}
 
-  const rawResult = stringField(payload.taskResult, "success");
-  const taskResult =
-    rawResult === "failure" || rawResult === "skipped" || rawResult === "cancelled"
-      ? rawResult
-      : "success";
-  const nowMs = Date.now();
-  const durationMs =
-    typeof payload.durationMs === "number" && payload.durationMs >= 0 ? payload.durationMs : 0;
-  const endMs = typeof payload.endTimeMs === "number" ? payload.endTimeMs : nowMs;
-  const startMs =
-    typeof payload.startTimeMs === "number" ? payload.startTimeMs : Math.max(0, endMs - durationMs);
-  const startNs = `${Math.trunc(startMs)}000000`;
-  const endNs = `${Math.trunc(endMs)}000000`;
+type TelemetryRun = ReturnType<typeof readRun>;
 
-  const metrics = normalizeTelemetryMetrics(payload, credentialSecretName);
-  const {
-    harness,
-    provider: providerId,
-    genAiSystem,
-  } = resolveTelemetryProviderAndHarness({
+function readRouting(payload: Payload, run: TelemetryRun) {
+  const { harness, provider, genAiSystem } = resolveTelemetryProviderAndHarness({
     explicitProvider: stringField(payload.provider),
     explicitProviderSystem: stringField(payload.providerSystem),
     explicitHarness: stringField(payload.harness),
   });
-  const workType = inferWorkTypeForStage(capability || stage, stringField(payload.workType));
   const modelLevel: ModelLevel = sanitizeClosedToken(
     payload.modelLevel ?? payload.capabilityTier,
     MODEL_LEVELS,
     "balanced",
   );
-  const routingEnforcement = sanitizeClosedToken(
-    payload.routingEnforcement,
-    ROUTING_ENFORCEMENTS,
-    "catalog-enforced",
-  );
   const stopReason: StopReason = sanitizeClosedToken(
     payload.stopReason,
     STOP_REASONS,
-    taskResult === "cancelled" ? "cancelled" : "completed",
+    run.taskResult === "cancelled" ? "cancelled" : "completed",
   );
-  const rawFailureClass = stringField(payload.failureClass).trim();
-  const failureClass: FailureClass | undefined = rawFailureClass
-    ? sanitizeClosedToken(rawFailureClass, FAILURE_CLASSES, "other")
-    : undefined;
+  return {
+    harness,
+    provider,
+    genAiSystem,
+    modelLevel,
+    stopReason,
+    workType: inferWorkTypeForStage(run.capability || run.stage, stringField(payload.workType)),
+    routingEnforcement: sanitizeClosedToken(
+      payload.routingEnforcement,
+      ROUTING_ENFORCEMENTS,
+      "catalog-enforced",
+    ),
+  };
+}
 
-  const effort = EFFORT_LEVELS.find((level) => level === payload.effort);
-
-  const repository =
-    stringField(payload.repository).trim() || process.env.GITHUB_REPOSITORY || "unknown/repo";
-
-  const attrs = buildAutomationSpanAttributes({
+function buildRunSpan(payload: Payload, run: TelemetryRun) {
+  const { capability, stage, metrics } = run;
+  const attributes = buildAutomationSpanAttributes({
+    ...readRouting(payload, run),
     capability,
     stage,
-    harness,
-    provider: providerId,
-    workType,
-    modelLevel,
-    routingEnforcement,
-    stopReason,
-    status: toKpiStatus(taskResult),
-    ...(failureClass === undefined ? {} : { failureClass }),
-    ...(credentialSecretName ? { credentialRef: credentialSecretName } : {}),
-    runId,
+    status: toKpiStatus(run.taskResult),
+    runId: run.runId,
     model: metrics.primaryModel,
     responseModel: metrics.outputTokens > 0 ? metrics.effectiveModels[0] : undefined,
-    genAiSystem,
     turnsUsed: metrics.turnsUsed,
-    ...(metrics.maxTurns === undefined ? {} : { maxTurns: metrics.maxTurns }),
-    durationMs,
-    ...(metrics.costUsd === undefined ? {} : { costUsd: metrics.costUsd }),
+    durationMs: run.durationMs,
     inputTokens: metrics.inputTokens,
     outputTokens: metrics.outputTokens,
-    ...(metrics.cacheReadTokens === undefined ? {} : { cacheReadTokens: metrics.cacheReadTokens }),
-    ...(metrics.cacheWriteTokens === undefined
-      ? {}
-      : { cacheWriteTokens: metrics.cacheWriteTokens }),
-    ...(entityKind ? { entityKind } : {}),
-    ...(entityId ? { entityId } : {}),
-    ...(repository === "unknown/repo" ? {} : { repository }),
-    ...(metrics.harnessProblemsCount === undefined
-      ? {}
-      : { harnessProblemsCount: metrics.harnessProblemsCount }),
-    ...(metrics.harnessProblems === undefined ? {} : { harnessProblems: metrics.harnessProblems }),
+    ...omitUndefined({
+      failureClass: run.failureClass,
+      credentialRef: run.credentialSecretName || undefined,
+      maxTurns: metrics.maxTurns,
+      costUsd: metrics.costUsd,
+      cacheReadTokens: metrics.cacheReadTokens,
+      cacheWriteTokens: metrics.cacheWriteTokens,
+      entityKind: run.entityKind || undefined,
+      entityId: run.entityId || undefined,
+      repository: run.repository === UNKNOWN_REPOSITORY ? undefined : run.repository,
+      harnessProblemsCount: metrics.harnessProblemsCount,
+      harnessProblems: metrics.harnessProblems,
+    }),
   });
-
-  const spanRecord = buildOtlpSpanRecord({
-    traceparent: trace.traceparent,
-    ...(parentSpanId ? { parentSpanId } : {}),
+  return buildOtlpSpanRecord({
+    traceparent: run.trace.traceparent,
+    ...(run.parentSpanId ? { parentSpanId: run.parentSpanId } : {}),
     spanName: `automation.${stage}.${capability}`,
-    startTimeUnixNano: startNs,
-    endTimeUnixNano: endNs,
-    statusCode: taskResult === "failure" ? "ERROR" : "OK",
-    attributes: { ...attrs, ...ciSpanAttributes(payload, runAttempt) },
+    startTimeUnixNano: `${Math.trunc(run.startMs)}000000`,
+    endTimeUnixNano: `${Math.trunc(run.endMs)}000000`,
+    statusCode: run.taskResult === "failure" ? "ERROR" : "OK",
+    attributes: { ...attributes, ...ciSpanAttributes(payload, run.runAttempt) },
   });
+}
 
-  const recordedAt = new Date(endMs).toISOString();
-  const stageOutcome =
-    taskResult === "skipped" ? "skip" : taskResult === "cancelled" ? "cancellation" : taskResult;
-  const fallbackReason = stringField(payload.fallbackReason).trim();
-  const baseRef = stringField(payload.baseRef).trim();
-  const handoffReason = stringField(payload.handoffReason).trim();
-  const lifecycleStatus: LifecycleEventStatus =
-    stageOutcome === "success" || stageOutcome === "skip"
-      ? "completed"
-      : payload.handoff === true
-        ? "handed-off"
-        : stageOutcome === "cancellation"
-          ? "cancelled"
-          : "failed";
+function toLifecycleStatus(payload: Payload, run: TelemetryRun): LifecycleEventStatus {
+  if (run.taskResult === "success" || run.taskResult === "skipped") return "completed";
+  if (payload.handoff === true) return "handed-off";
+  return run.taskResult === "cancelled" ? "cancelled" : "failed";
+}
+
+function describeEntity(run: TelemetryRun, url: string) {
+  const { entityKind, entityId } = run;
+  if (entityId === "") return {};
+  if (entityKind === "issue") {
+    return { workItemRef: { provider: "github", id: asWorkItemId(entityId), url } };
+  }
+  return entityKind === "pr" ? { deepLinks: [{ label: `PR #${entityId}`, url }] } : {};
+}
+
+function describeUsage(metrics: TelemetryRun["metrics"]) {
+  return omitUndefined({
+    usage: metrics.hasUsage
+      ? {
+          inputTokens: metrics.inputTokens,
+          outputTokens: metrics.outputTokens,
+          cacheReadTokens: metrics.cacheReadTokens ?? 0,
+          cacheCreationTokens: metrics.cacheWriteTokens ?? 0,
+        }
+      : undefined,
+    costUsd: metrics.costUsd,
+    turns: metrics.hasTurns ? metrics.turnsUsed : undefined,
+    maxTurns: metrics.maxTurns,
+  });
+}
+
+function buildDispatchMetadata(payload: Payload, run: TelemetryRun) {
+  const { metrics } = run;
+  const readText = (name: string) => stringField(payload[name]).trim() || undefined;
+  return {
+    capability: run.capability,
+    ...omitUndefined({
+      partitionId: run.partitionId || undefined,
+      legId: run.legId || undefined,
+    }),
+    outcome: STAGE_OUTCOMES[run.taskResult],
+    ...omitUndefined({ failureClass: run.failureClass }),
+    ...pickFields(payload, "boolean", ["handoff"]),
+    ...omitUndefined({
+      handoffReason: readText("handoffReason"),
+      fallbackReason: readText("fallbackReason"),
+      stopReason: readTrimmedString(payload.stopReason) || undefined,
+      entityKind: run.entityKind || undefined,
+      entityId: run.entityId || undefined,
+      judgeProvenance: sanitizeJudgeProvenance(payload.judgeProvenance),
+      baseRef: readText("baseRef"),
+    }),
+    ...describeUsage(metrics),
+    ...omitUndefined({
+      effort: EFFORT_LEVELS.find((level) => level === payload.effort),
+      models: metrics.effectiveModels.length > 0 ? metrics.effectiveModels : undefined,
+      credential: metrics.sanitizedCredential || undefined,
+      harnessProblemsCount: metrics.harnessProblemsCount,
+      harnessProblems: metrics.harnessProblems,
+    }),
+    runId: run.runId,
+    runAttempt: run.runAttempt,
+  };
+}
+
+function buildOutcomeEvent(payload: Payload, run: TelemetryRun) {
+  const { repository, runId, entityKind, entityId } = run;
   const { runUrl, entityUrl } = resolveTelemetryUrls({
     repository,
     runId,
@@ -194,126 +260,77 @@ async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<Comman
     explicitRunUrl: stringField(payload.runUrl),
     explicitEntityUrl: stringField(payload.entityUrl),
   });
-
-  const judgeProvenance = sanitizeJudgeProvenance(payload.judgeProvenance);
-
-  const outcomeEvent = buildLifecycleEvent({
-    eventType:
-      stageOutcome === "success" || stageOutcome === "skip" ? "stage.completed" : "stage.failed",
-    timestamp: recordedAt,
-    traceparent: trace.traceparent,
+  const status = toLifecycleStatus(payload, run);
+  return buildLifecycleEvent({
+    eventType: status === "completed" ? "stage.completed" : "stage.failed",
+    timestamp: run.recordedAt,
+    traceparent: run.trace.traceparent,
     repository,
-    stage,
-    status: lifecycleStatus,
-    ...(entityKind === "issue" && entityId !== ""
-      ? {
-          workItemRef: {
-            provider: "github",
-            id: asWorkItemId(entityId),
-            url: entityUrl,
-          },
-        }
-      : {}),
-    ...(entityKind === "pr" && entityId !== ""
-      ? { deepLinks: [{ label: `PR #${entityId}`, url: entityUrl }] }
-      : {}),
+    stage: run.stage,
+    status,
+    ...describeEntity(run, entityUrl),
     runRef: {
       id: runId,
       url: runUrl,
       runner: stringField(payload.runner, process.env.RUNNER_OS || "linux"),
-      attempt: runAttempt,
+      attempt: run.runAttempt,
     },
-    dispatchMetadata: {
-      capability,
-      ...(partitionId ? { partitionId } : {}),
-      ...(legId ? { legId } : {}),
-      outcome: stageOutcome,
-      ...(failureClass === undefined ? {} : { failureClass }),
-      ...(typeof payload.handoff === "boolean" ? { handoff: payload.handoff } : {}),
-      ...(handoffReason ? { handoffReason } : {}),
-      ...(fallbackReason ? { fallbackReason } : {}),
-      ...(typeof payload.stopReason === "string" && payload.stopReason.trim()
-        ? { stopReason: payload.stopReason.trim() }
-        : {}),
-      ...(entityKind ? { entityKind } : {}),
-      ...(entityId ? { entityId } : {}),
-      ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
-      ...(baseRef ? { baseRef } : {}),
-      ...(metrics.hasUsage
-        ? {
-            usage: {
-              inputTokens: metrics.inputTokens,
-              outputTokens: metrics.outputTokens,
-              cacheReadTokens: metrics.cacheReadTokens ?? 0,
-              cacheCreationTokens: metrics.cacheWriteTokens ?? 0,
-            },
-          }
-        : {}),
-      ...(metrics.costUsd === undefined ? {} : { costUsd: metrics.costUsd }),
-      ...(metrics.hasTurns ? { turns: metrics.turnsUsed } : {}),
-      ...(metrics.maxTurns === undefined ? {} : { maxTurns: metrics.maxTurns }),
-      ...(effort ? { effort } : {}),
-      ...(metrics.effectiveModels.length > 0 ? { models: metrics.effectiveModels } : {}),
-      ...(metrics.sanitizedCredential ? { credential: metrics.sanitizedCredential } : {}),
-      ...(metrics.harnessProblemsCount === undefined
-        ? {}
-        : { harnessProblemsCount: metrics.harnessProblemsCount }),
-      ...(metrics.harnessProblems === undefined
-        ? {}
-        : { harnessProblems: metrics.harnessProblems }),
-      runId,
-      runAttempt,
-    },
+    dispatchMetadata: buildDispatchMetadata(payload, run),
   });
+}
 
-  const baseSample: KpiRunSample = {
+function buildRollup(payload: Payload, run: TelemetryRun) {
+  const { runId, stage, metrics, recordedAt } = run;
+  const ownSample: KpiRunSample = {
     runId,
     stageId: stage,
-    status: toKpiStatus(taskResult),
-    durationMs,
+    status: toKpiStatus(run.taskResult),
+    durationMs: run.durationMs,
     costUsd: metrics.costUsd ?? 0,
     inputTokens: metrics.inputTokens,
     outputTokens: metrics.outputTokens,
     cacheReadTokens: metrics.cacheReadTokens ?? 0,
   };
-  const extraSamples = Array.isArray(payload.kpiEvents)
-    ? payload.kpiEvents
-        .map((e) => normalizeExtraKpiSample(e, runId, stage))
-        .filter((s): s is KpiRunSample => s !== null)
-    : [];
-  const rollup = computeKpiRollup([baseSample, ...extraSamples], {
+  const extraSamples = (Array.isArray(payload.kpiEvents) ? payload.kpiEvents : [])
+    .map((event) => normalizeExtraKpiSample(event, runId, stage))
+    .filter((sample) => sample !== null);
+  return computeKpiRollup([ownSample, ...extraSamples], {
     startIso: recordedAt,
     endIso: recordedAt,
   });
+}
 
-  if (typeof payload.otelOutputFile === "string" && payload.otelOutputFile !== "") {
-    await appendJsonlRecord(payload.otelOutputFile, spanRecord);
-    await appendJsonlRecord(payload.otelOutputFile, outcomeEvent);
+async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<CommandResult> {
+  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
+  const run = readRun(ctx, payload);
+  const { trace, parentSpanId } = run;
+  const span = buildRunSpan(payload, run);
+  const lifecycleEvent = buildOutcomeEvent(payload, run);
+  const rollup = buildRollup(payload, run);
+
+  const otelOutputFile = nonEmptyString(payload.otelOutputFile);
+  if (otelOutputFile !== undefined) {
+    await appendJsonlRecord(otelOutputFile, span);
+    await appendJsonlRecord(otelOutputFile, lifecycleEvent);
   }
-  if (typeof payload.lifecycleOutputFile === "string" && payload.lifecycleOutputFile !== "") {
-    await appendLifecycleEventJsonl(payload.lifecycleOutputFile, outcomeEvent);
+  const lifecycleOutputFile = nonEmptyString(payload.lifecycleOutputFile);
+  if (lifecycleOutputFile !== undefined) {
+    await appendLifecycleEventJsonl(lifecycleOutputFile, lifecycleEvent);
   }
-  if (typeof payload.rollupOutputFile === "string" && payload.rollupOutputFile !== "") {
-    await appendJsonlRecord(payload.rollupOutputFile, rollup);
+  const rollupOutputFile = nonEmptyString(payload.rollupOutputFile);
+  if (rollupOutputFile !== undefined) {
+    await appendJsonlRecord(rollupOutputFile, rollup);
   }
 
-  const exportResult =
-    typeof payload.otlpEndpoint === "string" && payload.otlpEndpoint.trim() !== ""
-      ? await exportOtlpPayload({
-          endpoint: payload.otlpEndpoint.trim(),
-          payload: spanRecord,
-        })
-      : { ok: true, skipped: true };
+  const endpoint = readTrimmedString(payload.otlpEndpoint);
+  const otlpExport =
+    endpoint === ""
+      ? { ok: true, skipped: true }
+      : await exportOtlpPayload({ endpoint, payload: span });
 
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        trace,
-        span: spanRecord,
-        lifecycleEvent: outcomeEvent,
-        rollup,
-        otlpExport: exportResult,
-      }),
+      "result-json": JSON.stringify({ trace, span, lifecycleEvent, rollup, otlpExport }),
       traceparent: trace.traceparent,
       "trace-id": trace.traceId,
       "span-id": trace.spanId,

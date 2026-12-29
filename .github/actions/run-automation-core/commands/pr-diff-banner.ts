@@ -68,6 +68,53 @@ function metadataMatches(canonical: CombinedDiffFile, copy: CombinedDiffFile): b
   );
 }
 
+function readChangeKind(file: CombinedDiffFile) {
+  return {
+    isAdded: ZERO_GIT_OID_RE.test(file.oldBlob),
+    isDeleted: ZERO_GIT_OID_RE.test(file.newBlob),
+  };
+}
+
+function findBannerCanonical(
+  copy: CombinedDiffFile,
+  canonicalByPath: ReadonlyMap<string, CombinedDiffFile>,
+  readBlob: (oid: string) => string | null,
+): CombinedDiffFile | undefined {
+  const { isAdded, isDeleted } = readChangeKind(copy);
+  if (isAdded && isDeleted) return undefined;
+  const text = readBlob(isDeleted ? copy.oldBlob : copy.newBlob);
+  const canonical = canonicalByPath.get(extractGeneratedBannerSource(text ?? "") ?? "");
+  if (canonical === undefined || !metadataMatches(canonical, copy)) return undefined;
+  const kind = readChangeKind(canonical);
+  return kind.isAdded === isAdded && kind.isDeleted === isDeleted ? canonical : undefined;
+}
+
+function isBannerOnlyCopy(
+  copy: CombinedDiffFile,
+  canonical: CombinedDiffFile,
+  readBlob: (oid: string) => string | null,
+): boolean {
+  const copyOldText = readBlob(copy.oldBlob);
+  const copyNewText = readBlob(copy.newBlob);
+  const canonicalOldText = readBlob(canonical.oldBlob);
+  const canonicalNewText = readBlob(canonical.newBlob);
+  return (
+    copyOldText !== null &&
+    copyNewText !== null &&
+    canonicalOldText !== null &&
+    canonicalNewText !== null &&
+    verifyBannerOnlyCopyPair({
+      canonicalPath: canonical.filename,
+      copyPath: copy.filename,
+      canonicalOldText,
+      canonicalNewText,
+      copyOldText,
+      copyNewText,
+      ...readChangeKind(copy),
+    })
+  );
+}
+
 export function buildVerifiedBannerCopyMap(params: {
   readonly files: readonly CombinedDiffFile[];
   readonly patchesByPath: ReadonlyMap<string, string>;
@@ -75,76 +122,26 @@ export function buildVerifiedBannerCopyMap(params: {
   readonly explicitMap?: unknown;
 }): ReadonlyMap<string, string> {
   const verified = readExplicitVerifiedMap(params.explicitMap);
-  const classified = deduplicateSyncedPluginCopies(
+  const reviewable = deduplicateSyncedPluginCopies(
     params.files.map((f) => ({ ...f, ...classifyDiffFile(f) })),
-  );
-  const reviewable = classified.filter((f) => f.category === "reviewable");
+  ).filter((f) => f.category === "reviewable" && params.patchesByPath.get(f.filename));
 
-  const canonicalByPath = new Map<string, CombinedDiffFile>();
-  for (const entry of reviewable) {
-    if (!entry.filename.startsWith("plugins/")) {
-      canonicalByPath.set(entry.filename, entry);
-    }
-  }
-  if (canonicalByPath.size === 0) return verified;
-  const canonicals = [...canonicalByPath.values()];
+  const isCopyPath = (file: CombinedDiffFile) => file.filename.startsWith("plugins/");
+  const canonicals = reviewable.filter((file) => !isCopyPath(file));
+  const canonicalByPath = new Map(canonicals.map((file) => [file.filename, file]));
+  const copies = reviewable.filter(
+    (file) =>
+      isCopyPath(file) &&
+      !verified.has(file.filename) &&
+      canonicals.some((canonical) => metadataMatches(canonical, file)),
+  );
 
   const readBlob = createGitBlobReader(params.cwd);
-  for (const copy of reviewable) {
-    if (!copy.filename.startsWith("plugins/") || verified.has(copy.filename)) {
-      continue;
-    }
-    if (!params.patchesByPath.get(copy.filename)) continue;
-    if (!canonicals.some((canonical) => metadataMatches(canonical, copy))) {
-      continue;
-    }
-    const isAdded = ZERO_GIT_OID_RE.test(copy.oldBlob);
-    const isDeleted = ZERO_GIT_OID_RE.test(copy.newBlob);
-    if (isAdded && isDeleted) continue;
-
-    const probeOid = isDeleted ? copy.oldBlob : copy.newBlob;
-    const probeText = readBlob(probeOid);
-    if (probeText === null) continue;
-
-    const canonicalPath = extractGeneratedBannerSource(probeText);
-    if (!canonicalPath) continue;
-
-    const canonical = canonicalByPath.get(canonicalPath);
-    if (!canonical || !params.patchesByPath.get(canonicalPath)) continue;
-    if (!metadataMatches(canonical, copy)) continue;
-
-    const canonicalAdded = ZERO_GIT_OID_RE.test(canonical.oldBlob);
-    const canonicalDeleted = ZERO_GIT_OID_RE.test(canonical.newBlob);
-    if (canonicalAdded !== isAdded || canonicalDeleted !== isDeleted) continue;
-
-    const copyOldText = readBlob(copy.oldBlob);
-    const copyNewText = readBlob(copy.newBlob);
-    const canonicalOldText = readBlob(canonical.oldBlob);
-    const canonicalNewText = readBlob(canonical.newBlob);
-    if (
-      copyOldText === null ||
-      copyNewText === null ||
-      canonicalOldText === null ||
-      canonicalNewText === null
-    ) {
-      continue;
-    }
-
-    if (
-      verifyBannerOnlyCopyPair({
-        canonicalPath,
-        copyPath: copy.filename,
-        canonicalOldText,
-        canonicalNewText,
-        copyOldText,
-        copyNewText,
-        isAdded,
-        isDeleted,
-      })
-    ) {
-      verified.set(copy.filename, canonicalPath);
+  for (const copy of copies) {
+    const canonical = findBannerCanonical(copy, canonicalByPath, readBlob);
+    if (canonical !== undefined && isBannerOnlyCopy(copy, canonical, readBlob)) {
+      verified.set(copy.filename, canonical.filename);
     }
   }
-
   return verified;
 }
