@@ -182,26 +182,45 @@ export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string
   ];
 }
 
+const isReleasable = (reduced: ReducedPipelineVerdicts, headSha: string): boolean =>
+  reduced.pipelineOutcome === "hold" &&
+  !reduced.releaseBlocked &&
+  Boolean(reduced.mergeRiskHold) &&
+  headSha !== "" &&
+  reduced.securityVerdict !== "hold";
+
+/** Whether the hold comment tells the owner how to release this commit. */
+export function offersRelease(
+  reduced: ReducedPipelineVerdicts,
+  headSha: string,
+  fullReview?: string,
+  coverageBlocked = false,
+): boolean {
+  if (!isReleasable(reduced, headSha)) return false;
+  return (
+    !asksOwner(reduced.codeVerdict, reduced.securityVerdict) ||
+    (Boolean(fullReview) && !coverageBlocked)
+  );
+}
+
 export function buildHoldReleaseLines(
   reduced: ReducedPipelineVerdicts,
   headSha: string,
   fullReview?: string,
   coverageBlocked = false,
 ): readonly string[] {
-  const { pipelineOutcome, mergeRiskHold, codeVerdict, securityVerdict } = reduced;
-  if (pipelineOutcome !== "hold") return [];
-  const isReleasable =
-    !reduced.releaseBlocked && mergeRiskHold && headSha !== "" && securityVerdict !== "hold";
+  if (reduced.pipelineOutcome !== "hold") return [];
+  const isOffered = offersRelease(reduced, headSha, fullReview, coverageBlocked);
   const release = `- To release commit \`${formatShortSha(headSha)}\`, the owner removes the \`needs-human\` label.`;
-  const needsOwnerDecision = asksOwner(codeVerdict, securityVerdict);
   if (coverageBlocked) {
     return [
       "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
-      ...(isReleasable && !needsOwnerDecision ? [release] : []),
+      ...(isOffered ? [release] : []),
     ];
   }
-  if (!isReleasable) return [HOLD_RELEASE_LINE];
-  if (needsOwnerDecision && !fullReview) return [NOT_RELEASABLE_LINE];
+  if (!isOffered) {
+    return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
+  }
   return [...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]), release];
 }
 

@@ -25,6 +25,7 @@ import {
   inlineText,
   type NormalizedCommentContext,
   type OverlapItem,
+  offersRelease,
   renderVerdictArtifact,
   reviewerBadge,
 } from "./pr-verdict-report.ts";
@@ -191,7 +192,13 @@ function renderStickyCommentBody(options: {
   return renderPrVerdictComment({
     heading: headingForOutcome(reduced),
     outcome: reduced.pipelineOutcome,
-    meta: { ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome), ...options.proof },
+    meta: {
+      ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
+      ...options.proof,
+      ...(offersRelease(reduced, headSha, options.fullReview, ctx.coverageBlocked)
+        ? { release: "offered" }
+        : {}),
+    },
     ...(headSha === "" ? {} : { sha: headSha }),
     summary,
     ...(judgeProvenance === undefined ? {} : { judgeProvenance }),

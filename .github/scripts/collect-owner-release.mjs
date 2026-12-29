@@ -27,6 +27,7 @@ function findLatestHoldForSha(comments, headSha) {
   return {
     iso,
     review: asksOwner(meta.code, meta.security) ? meta.review : undefined,
+    offersRelease: meta.release === "offered",
     commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
   };
 }
@@ -136,7 +137,7 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
     findLatestNeedsHumanEvent(rawEvents, ["labeled"])?.created_at,
     hold?.iso,
   );
-  const labelRemoval = hold ? readLabelRemoval(rawEvents, headSha) : undefined;
+  const labelRemoval = hold?.offersRelease ? readLabelRemoval(rawEvents, headSha) : undefined;
   const codexComments = rawComments
     .filter((comment) => isTrustedCodexCommentAuthor(comment?.user, CODEX_BOT_USER_ID))
     .map(({ user, body, created_at, updated_at }) => ({ user, body, created_at, updated_at }));
@@ -150,7 +151,9 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
       },
     }),
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    ...(hold?.review ? { held: hold } : {}),
+    ...(hold?.review
+      ? { held: { iso: hold.iso, review: hold.review, commentDigest: hold.commentDigest } }
+      : {}),
     ...(labelRemoval ? { labelRemoval } : {}),
   };
 }

@@ -381,6 +381,24 @@ for (const [how, labelEvents, expected] of [
   });
 }
 
+test("removing the label from a hold that offers no release only starts a new review", async (t) => {
+  const { resolve, write, reduce } = fixture(t, {
+    labelEvents: [added, removed],
+    filesTruncated: true,
+  });
+  await resolve();
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  assert.ok(!held.body.includes(offer));
+  const { plan, replay } = await resolve(held.body);
+  assert.ok(!plan.heldReview);
+  assert.equal(replay.ownerRelease.labelRemoval, undefined);
+  const next = await reduce({ ownerRelease: replay.ownerRelease });
+  assert.equal(next.ownerReleased, false);
+  assert.equal(next.pipelineOutcome, hold);
+});
+
 const skip = "skip";
 const cached = formatCarriedForwardProvenance(baseSha);
 for (const [code, security, skipped = false] of [
