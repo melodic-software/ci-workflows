@@ -3,9 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { locate, runKnip } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
-import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 
 const FIXTURE = {
   "package.json": JSON.stringify({
@@ -15,7 +15,8 @@ const FIXTURE = {
   }),
   "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/**/*.mjs"] }),
   "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/a/*"] } } }),
-  "src/index.mjs": 'import "#part";\nimport "@/m.mjs";\nimport { used } from "./lib.mjs";\nused();\n',
+  "src/index.mjs":
+    'import "#part";\nimport "@/m.mjs";\nimport { used } from "./lib.mjs";\nused();\n',
   "src/lib.mjs": "export const used = () => {};\n",
   "src/one.mjs": "console.log(1);\n",
   "src/two.mjs": "console.log(2);\n",

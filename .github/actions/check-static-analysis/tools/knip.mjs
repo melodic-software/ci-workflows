@@ -72,8 +72,7 @@ function readReport({ stdout, stderr }, root) {
   );
 }
 
-// Raw transfer is faster, but reserves more memory than a slim runner has:
-// https://knip.dev/guides/performance
+// Why: raw transfer reserves a buffer of more than 4 GiB: https://knip.dev/guides/performance
 const RAW_TRANSFER_MIN_MEMORY_BYTES = 8 * 2 ** 30;
 
 export const isRawTransferDisabled = (env, memoryBytes = os.totalmem()) =>

@@ -13,8 +13,8 @@ const isSettingsFile = (file) => {
   return SETTINGS_PATTERN.test(name) || KNIP_CONFIG_FILES.includes(name);
 };
 
-// knip notices an edited source file by itself, but keeps results of unchanged files
-// when a setting such as tsconfig paths or package.json#imports changes what they mean.
+// Why: knip keeps results of unchanged files when tsconfig paths or package.json#imports change:
+// https://knip.dev/reference/cli#--cache
 function hashSettings(rootDir, repoFiles) {
   const hash = createHash("sha256");
   for (const file of repoFiles.filter(isSettingsFile)) {
