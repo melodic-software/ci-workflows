@@ -7,6 +7,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+STANDARDS_DIR="${REAL_STANDARDS_ROOT:-$(STANDARDS_DIR='' RUNNER_TEMP="${RUNNER_TEMP:-$temporary_directory}" bash "$action_dir/../download-standards/checkout.sh")}"
+export STANDARDS_DIR
+organization_patterns="$STANDARDS_DIR/components/comment-hygiene/comment-hygiene-patterns.sh"
 
 failures=0
 run_case() {
@@ -117,12 +120,12 @@ else
   printf 'PASS: declarative JSON did not execute shell metacharacters\n'
 fi
 
-run_case 'bundled policy flags TODO' 1 "$dirty" "$action_dir/comment-hygiene-patterns.sh"
-expect_stdout 'bundled policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
-expect_stderr 'bundled policy counts the hit' 'comment-hygiene: 1 violation(s)'
-expect_stderr 'bundled policy says how to fix a marker' 'Fix for warning-marker: '
-expect_stderr 'bundled policy says how to fix a reference' 'Fix for tracker-ref: '
-expect_stderr 'bundled policy says what is not a fix' 'Not a fix: '
+run_case 'organization policy flags TODO' 1 "$dirty" "$organization_patterns"
+expect_stdout 'organization policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
+expect_stderr 'organization policy counts the hit' 'comment-hygiene: 1 violation(s)'
+expect_stderr 'organization policy says how to fix a marker' 'Fix for warning-marker: '
+expect_stderr 'organization policy says how to fix a reference' 'Fix for tracker-ref: '
+expect_stderr 'organization policy says what is not a fix' 'Not a fix: '
 
 fixme="$temporary_directory/fixme"
 init_repo "$fixme"
@@ -137,7 +140,7 @@ printf '# TODO(#12): use the shared parser\necho ok\n' >"$followed/app.sh"
 commit_all "$followed"
 run_case 'a TODO that names its issue, as the fix says, passes' 0 "$followed" ''
 
-run_case 'empty PATTERNS_FILE defaults to bundled policy' 1 "$dirty" '   '
+run_case 'empty PATTERNS_FILE defaults to organization policy' 1 "$dirty" '   '
 expect_stdout 'defaulted policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
 expect_stderr 'defaulted policy counts the hit' 'comment-hygiene: 1 violation(s)'
 
@@ -194,7 +197,7 @@ clean="$temporary_directory/clean"
 init_repo "$clean"
 printf '# nothing deferred\necho ok\n' >"$clean/app.sh"
 commit_all "$clean"
-run_case 'clean tree is clean' 0 "$clean" "$action_dir/comment-hygiene-patterns.sh"
+run_case 'clean tree is clean' 0 "$clean" "$organization_patterns"
 expect_stderr 'clean tree prints the success line' 'comment-hygiene: clean'
 
 if [[ "$failures" -ne 0 ]]; then

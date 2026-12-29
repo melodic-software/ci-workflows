@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -111,6 +112,7 @@ function scan(script, cwd) {
       GIT_CEILING_DIRECTORIES: path.dirname(cwd),
       GITHUB_OUTPUT: outputFile,
       EXTENSIONS: ".",
+      STANDARDS_DIR: STANDARDS_ROOT,
     },
   });
   return {

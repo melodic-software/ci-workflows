@@ -2,14 +2,14 @@
 # POSIX ERE only: BSD grep lacks -P. https://man.freebsd.org/cgi/man.cgi?query=grep
 set -euo pipefail
 
-# shellcheck source=machine-path-patterns.sh
-source "${BASH_SOURCE[0]%/*}/machine-path-patterns.sh"
+# shellcheck source=/dev/null
+source "${STANDARDS_DIR:?name a checkout of melodic-software/standards}/components/path-detection/machine-path-patterns.sh"
 # shellcheck source=../_shared/workflow-command.sh
 source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
 
 PATH_BOUNDARY="(^|[[:space:]\"'\`(=]|file://)"
-MACOS_PATTERN="${PATH_BOUNDARY}${HPP_MACOS_USER_BODY}"
-LINUX_PATTERN="${PATH_BOUNDARY}${HPP_LINUX_USER_BODY}"
+MACOS_PATTERN="${PATH_BOUNDARY}${HPP_MACOS_USER_BODY:?}"
+LINUX_PATTERN="${PATH_BOUNDARY}${HPP_LINUX_USER_BODY:?}"
 ALLOW_MARKER='machine-path:allow'
 MAX_HITS_SHOWN=20
 
@@ -113,12 +113,12 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   read -ra excludes <<<"${EXCLUDE:-}"
 
   failed=0
-  run_check "Windows user path" "$HPP_WIN_USER_BODY"
+  run_check "Windows user path" "${HPP_WIN_USER_BODY:?}"
   run_check "macOS user path" "$MACOS_PATTERN"
   run_check "Linux user path" "$LINUX_PATTERN"
 
-  run_check "Windows repo path" "$HPP_WIN_REPO_BODY"
-  run_check "Escaped Windows repo path" "$HPP_ESCAPED_WIN_REPO_BODY"
+  run_check "Windows repo path" "${HPP_WIN_REPO_BODY:?}"
+  run_check "Escaped Windows repo path" "${HPP_ESCAPED_WIN_REPO_BODY:?}"
 
   echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
   if [[ "$failed" -ne 0 ]]; then

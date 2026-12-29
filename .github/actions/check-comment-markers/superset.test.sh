@@ -5,8 +5,11 @@ shopt -s inherit_errexit
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=coarse-prefilter.sh
 source "$here/coarse-prefilter.sh"
+temporary_directory="$(mktemp -d)"
+trap 'rm -rf -- "$temporary_directory"' EXIT
+standards="${REAL_STANDARDS_ROOT:-$(STANDARDS_DIR='' RUNNER_TEMP="${RUNNER_TEMP:-$temporary_directory}" bash "$here/../download-standards/checkout.sh")}"
 # shellcheck source=/dev/null
-source "$here/comment-hygiene-patterns.sh"
+source "$standards/components/comment-hygiene/comment-hygiene-patterns.sh"
 
 coarse_re="$(chp::coarse_re)"
 failures=0

@@ -243,6 +243,8 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
     {
       "run-checks": [
         "comment_lint",
+        "machine_specific_paths",
+        "comment_hygiene",
         "max_file_lines",
         "policy_ratchets",
         "workflow_policies",
@@ -255,6 +257,8 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
       "run-repo-code-checks": ["shared_files", "psscriptanalyzer", "static_analysis"],
       "run-checks-single": [
         "comment_lint",
+        "machine_specific_paths",
+        "comment_hygiene",
         "max_file_lines",
         "policy_ratchets",
         "workflow_policies",

@@ -1,14 +1,14 @@
 name: Check Comment Markers
 description: >-
   Scan code comments for deferred-work markers (TODO/FIXME/HACK/XXX) and
-  issue-tracker references. Uses the bundled organization policy by default;
+  issue-tracker references. Uses the organization policy by default;
   callers may supply their own.
 
 inputs:
   patterns-file:
     description: >-
       Optional path to a declarative JSON policy in the caller repo that
-      replaces the bundled one. Empty uses the policy bundled with this action.
+      replaces the organization one. Empty uses the policy of melodic-software/standards.
       Its rules see only comment lines that hold TODO, FIXME, HACK, XXX,
       cc-issue or an issue-style number such as #12, GH-12 or fixes 12.
     default: ''
@@ -32,10 +32,15 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve standards comment-hygiene patterns
+      id: standards
+      uses: $/.github/actions/download-standards
+
     - name: Scan comment hygiene
       id: scan
       shell: bash
       env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         PATTERNS_FILE: ${{ inputs.patterns-file }}
         EXTENSIONS: ${{ inputs.extensions }}
         EXCLUDE: ${{ inputs.exclude }}
