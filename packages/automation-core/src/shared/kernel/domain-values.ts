@@ -218,6 +218,7 @@ export type CanonicalToolPermission = (typeof CANONICAL_TOOL_PERMISSIONS)[number
 export const TOOL_PROFILES = Object.freeze([
   "readonly-inspect",
   "readonly-verify",
+  "readonly-research",
   "workspace-edit",
 ] as const);
 export type ToolProfile = (typeof TOOL_PROFILES)[number];

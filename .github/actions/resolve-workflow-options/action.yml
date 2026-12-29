@@ -530,7 +530,7 @@ outputs:
     description: Resolved `timeout-minutes` option.
     value: ${{ steps.resolve.outputs.timeout-minutes }}
   tool-profile:
-    description: Resolved `tool-profile` tool permission profile (`readonly-inspect`, `readonly-verify`, or `workspace-edit`).
+    description: Resolved `tool-profile` tool permission profile (`readonly-inspect`, `readonly-verify`, `readonly-research`, or `workspace-edit`).
     value: ${{ steps.resolve.outputs.tool-profile }}
   tools:
     description: Resolved `tools` option.

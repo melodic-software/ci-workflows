@@ -197,6 +197,7 @@ export function buildClaudeSettingsDocument(params: {
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
   readonly blockOutsideReads: boolean | undefined;
+  readonly denyRules: readonly string[];
 }): Record<string, unknown> {
   const readOnlyWriteDeny = params.readOnlyPaths.flatMap((dir) => [
     `Edit(/${dir}/**)`,
@@ -223,7 +224,7 @@ export function buildClaudeSettingsDocument(params: {
       : {}),
     permissions: {
       defaultMode: params.permissionMode ?? "acceptEdits",
-      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny],
+      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny, ...params.denyRules],
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },
   };

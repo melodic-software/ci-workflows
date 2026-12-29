@@ -17,7 +17,6 @@ const INVESTIGATION_KEYS: ReadonlySet<string> = new Set([
 
 const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
   "crossRepoRead",
-  "strictCleanRoom",
 ] satisfies (keyof ResolvedAutomationConfig["discovery"])[]);
 
 const GARDENING_KEYS: ReadonlySet<string> = new Set([
@@ -71,9 +70,6 @@ export function parseDiscoveryConfig(
   return {
     crossRepoRead:
       readOptionalBoolean(raw, "crossRepoRead", "discovery", rejections) ?? defaults.crossRepoRead,
-    strictCleanRoom:
-      readOptionalBoolean(raw, "strictCleanRoom", "discovery", rejections) ??
-      defaults.strictCleanRoom,
   };
 }
 

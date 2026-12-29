@@ -182,6 +182,8 @@ jobs:
           trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
 
       - name: Check out target repository
+        id: checkout
+        if: ${{ steps.opts.outputs.tool-profile != 'readonly-research' || github.event.repository.visibility == 'public' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
           GIT_CONFIG_COUNT: '1'
@@ -191,6 +193,13 @@ jobs:
           ref: ${{ steps.opts.outputs.checkout-ref }}
           clean: ${{ steps.pre-sandbox-setup.outcome != 'success' }}
           persist-credentials: false
+
+      - name: Start from an empty workspace when the checkout is withheld
+        if: ${{ steps.checkout.outcome == 'skipped' }}
+        uses: $/.github/actions/run-automation-script
+        with:
+          runner: bash
+          script: agent-stage-empty-workspace.sh
 
       - name: Remove setup outputs that the target commit does not ignore
         id: clean-setup

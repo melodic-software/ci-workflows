@@ -9,7 +9,6 @@ test("loadConfigStrict parses discovery defaults and explicit booleans while pre
   const defaults = loadConfigStrict({ schemaVersion: 1 });
   assert.deepEqual(defaults.discovery, {
     crossRepoRead: false,
-    strictCleanRoom: false,
   });
 
   const configured = loadConfigStrict({
@@ -20,12 +19,10 @@ test("loadConfigStrict parses discovery defaults and explicit booleans while pre
     },
     discovery: {
       crossRepoRead: true,
-      strictCleanRoom: true,
     },
   });
   assert.deepEqual(configured.discovery, {
     crossRepoRead: true,
-    strictCleanRoom: true,
   });
   assert.equal(configured.investigation.enabled, true);
   assert.equal(configured.investigation.branchPrefix, "investigation/item-");
@@ -36,9 +33,9 @@ test("loadConfigStrict rejects malformed discovery configuration", () => {
     () =>
       loadConfigStrict({
         schemaVersion: 1,
-        discovery: { strictCleanRoom: "true" },
+        discovery: { crossRepoRead: "true" },
       }),
-    /strictCleanRoom/u,
+    /crossRepoRead/u,
   );
   assert.throws(
     () =>

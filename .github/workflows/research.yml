@@ -66,8 +66,7 @@ jobs:
       investigation-branch: ''
       run-research: ${{ steps.plan.outputs.run-research }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
-      strict-clean-room: ${{ steps.config.outputs.discovery-strict-clean-room || 'false' }}
-      allow-web-research: ${{ steps.config.outputs.discovery-strict-clean-room != 'true' && steps.stage.outputs.trusted-issue-context == 'true' && github.event.repository.visibility == 'public' }}
+      trusted-issue-context: ${{ steps.stage.outputs.trusted-issue-context || 'false' }}
       existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -174,7 +173,7 @@ jobs:
   research-issue:
     name: Research Issue
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.trusted-issue-context == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -182,10 +181,7 @@ jobs:
       stage: research
       role: ${{ needs.resolve-config.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-config.outputs.provider || 'claude' }}
-      options-json: >-
-        ${{ needs.resolve-config.outputs.allow-web-research == 'true'
-        && format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob\nWebFetch","allowed-tools":"Read\nGrep\nGlob\nWebFetch(domain:docs.github.com)\nWebFetch(domain:developer.mozilla.org)\nWebFetch(domain:nodejs.org)\nWebFetch(domain:learn.microsoft.com)\nWebFetch(domain:www.typescriptlang.org)\nWebFetch(domain:biomejs.dev)","disallowed-tools":"Bash\nEdit\nWrite\nWebSearch","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha))
-        || format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/research/research.md","json-schema-file":"packages/automation-core/src/capabilities/research/research.schema.json","tool-profile":"readonly-research","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -231,7 +227,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2},"research-outcome":{3},"research-failure-class":{4},"run-research":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact), toJSON(needs.research-issue.outputs.outcome || (needs.research-issue.result == 'failure' && 'failure' || '')), toJSON(needs.research-issue.outputs.failure-class), toJSON(needs.resolve-config.outputs.run-research)) }}
+          options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2},"research-outcome":{3},"research-failure-class":{4},"run-research":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact), toJSON(needs.research-issue.outputs.outcome || (needs.research-issue.result == 'failure' && 'failure' || '')), toJSON(needs.research-issue.outputs.failure-class || (needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.trusted-issue-context != 'true' && 'untrusted-author') || ''), toJSON(needs.resolve-config.outputs.run-research)) }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

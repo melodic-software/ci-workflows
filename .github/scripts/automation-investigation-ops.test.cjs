@@ -10,6 +10,11 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+const PUBLIC_REPOSITORY = {
+  repo: { owner: "acme", repo: "demo" },
+  payload: { repository: { visibility: "public" } },
+};
+
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
@@ -218,7 +223,7 @@ test("stageInvestigationContext stages trusted explore.md in research mode via d
   const ctxDir = path.join(dir, "research-on");
   await stageInvestigationContext({
     github,
-    context: { repo: { owner: "acme", repo: "demo" } },
+    context: PUBLIC_REPOSITORY,
     core: { setOutput() {}, warning() {}, info() {} },
     env: {
       STANDARDS_DIR,
@@ -241,7 +246,7 @@ test("stageInvestigationContext stages trusted explore.md in research mode via d
   const disabledDir = path.join(dir, "research-disabled");
   await stageInvestigationContext({
     github,
-    context: { repo: { owner: "acme", repo: "demo" } },
+    context: PUBLIC_REPOSITORY,
     core: { setOutput() {}, warning() {}, info() {} },
     env: {
       STANDARDS_DIR,

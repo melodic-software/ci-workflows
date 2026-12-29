@@ -82,6 +82,7 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
+    [invocation.toolProfile === "readonly-research", "toolProfile=readonly-research"],
   ];
   return checks.filter(([failed]) => failed).map(([, name]) => name);
 }

@@ -137,14 +137,7 @@ test("claude-code driver writes the main conversation's prompt cache for 5 minut
 
 test("claude-code driver refuses an allowed Bash that --restricted would remove, and loads it through --tools", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
-  for (const allowedTools of [
-    ["Read", "Bash"],
-    ["shell"],
-    ["Bash(npm test)"],
-    ["WebFetch"],
-    ["web"],
-    ["PowerShell"],
-  ]) {
+  for (const allowedTools of [["Read", "Bash"], ["shell"], ["Bash(npm test)"], ["PowerShell"]]) {
     assert.throws(
       () =>
         driver.prepareInvocation({

@@ -45,6 +45,7 @@ export function buildInvestigationFailureComment({
   }
   const hitMaxTurns = exploreFailureClass === "max-turns" || researchFailureClass === "max-turns";
   const safeCommand = sanitizeFailureToken(commandLabel || "investigation");
+  const refusedAuthor = researchFailureClass === "untrusted-author";
   const lines = [
     INVESTIGATION_FAILURE_MARKER,
     `### Automation Investigation: Failed (\`${safeCommand}\`)`,
@@ -57,7 +58,12 @@ export function buildInvestigationFailureComment({
     lines.push("", `- **Run:** ${runUrl}`);
   }
   const rawCommand = String(commandLabel || "").trim();
-  if (rawCommand && rawCommand !== "prune" && rawCommand !== "all") {
+  if (refusedAuthor) {
+    lines.push(
+      "",
+      "Research reads the open web, so it runs only when trusted people or bots of the organization wrote the issue and the comments it reads. Someone trusted can open an issue with the question in their own words and request research there.",
+    );
+  } else if (rawCommand && rawCommand !== "prune" && rawCommand !== "all") {
     lines.push(
       "",
       `Removing \`${safeCommand}\` so this run does not stall silently. Re-apply the label or inspect the workflow run logs to retry.`,

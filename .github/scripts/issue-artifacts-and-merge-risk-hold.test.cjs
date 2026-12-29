@@ -148,38 +148,6 @@ test("publish-github-artifact fails closed when ARTIFACT_REQUIRED=true and gh fa
   assert.match(fs.readFileSync(outFile, "utf8"), /published=false/u);
 });
 
-test("research.yml enforces read-only contents permission, block-outside-reads, domain-allowlisted WebFetch, and trusted public web gating", () => {
-  const workflowText = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/workflows/research.yml"),
-    "utf8",
-  );
-  const wf = parseWorkflow(workflowText);
-  const resolveOutputs = wf.jobs["resolve-config"].outputs;
-  assert.match(
-    String(resolveOutputs["allow-web-research"]),
-    /discovery-strict-clean-room != 'true' && steps\.stage\.outputs\.trusted-issue-context == 'true' && github\.event\.repository\.visibility == 'public'/u,
-  );
-  const job = wf.jobs["research-issue"];
-  assert.deepEqual(job.permissions, { contents: "read" });
-  assert.equal(job.uses, "$/.github/workflows/_partitioned-agent-stage.yml");
-  assert.deepEqual(
-    Object.keys(job.secrets).sort((a, b) => a.localeCompare(b)),
-    [
-      "AGENT_CREDENTIAL",
-      "CLAUDE_API_KEY",
-      "CLAUDE_CODE_OAUTH_TOKEN",
-      "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-    ],
-  );
-  const optionsJson = String(job.with["options-json"]);
-  assert.match(optionsJson, /needs\.resolve-config\.outputs\.allow-web-research == 'true'/u);
-  assert.match(optionsJson, /WebFetch\(domain:docs\.github\.com\)/u);
-  assert.match(optionsJson, /"block-outside-reads":true/u);
-  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite\\nWebSearch"/u);
-  assert.match(optionsJson, /"disallowed-tools":"Bash\\nEdit\\nWrite\\nWebFetch\\nWebSearch"/u);
-  assert.doesNotMatch(workflowText, /investigation:prune-branch|run-prune/u);
-});
-
 test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and fails soft when absent or CLI fails", async () => {
   const { stageWorkContext, downloadIssueArtifacts } = await loadEsm(
     ".github/scripts/automation-work-ops.mjs",

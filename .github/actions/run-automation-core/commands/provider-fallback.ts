@@ -128,7 +128,7 @@ export function resolvePartitionFallback(params: {
   const allowedHarnesses = parseAllowedHarnesses(options["allowed-harnesses"], defaults.harnesses);
   const profile = parseToolProfile(options["tool-profile"]);
   const canUseProfile = profile
-    ? profile !== "readonly-verify"
+    ? profile !== "readonly-verify" && profile !== "readonly-research"
     : !options.tools && !options["allowed-tools"] && !options["disallowed-tools"];
   const toolsToInstall = options["tools-to-install"];
   const selected = selectPartitionFallback({

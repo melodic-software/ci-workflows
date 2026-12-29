@@ -9,6 +9,7 @@ import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
   isTrustedAuthor,
+  isTrustedPerson,
   isUntrustedFeedbackBody,
   readCommentText,
   readIssueText,
@@ -58,12 +59,28 @@ export async function stageInvestigationContext({
   const corePkg = await import("#automation-core");
   const rawComments = await fetchIssueComments(github, context.repo, issueNumber);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const isResearch =
+    String(env.INVESTIGATION_MODE || "")
+      .trim()
+      .toLowerCase() === "research";
+  // Why: research can send what it reads to any web address, and bots quote private code.
+  const peopleOnly = isResearch && context.payload?.repository?.visibility !== "public";
   const selectedRawComments = selectReporterContextComments(
     rawComments,
     issue.user,
     corePkg,
     trustedList,
-  ).slice(-MAX_COMMENTS);
+  )
+    .filter(
+      (c) =>
+        !peopleOnly ||
+        isTrustedPerson(
+          c.author ?? c.user,
+          c.authorAssociation ?? c.author_association,
+          trustedList,
+        ),
+    )
+    .slice(-MAX_COMMENTS);
   const trustedIssueContext =
     !isUntrustedFeedbackBody(issue.body) &&
     isTrustedAuthor(issue.user, issue.author_association, trustedList) &&
@@ -88,9 +105,7 @@ export async function stageInvestigationContext({
   });
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   const stagedArtifacts =
-    String(env.INVESTIGATION_MODE || "")
-      .trim()
-      .toLowerCase() === "research"
+    isResearch && !peopleOnly
       ? downloadIssueArtifacts({
           issueNumber,
           repo: context.repo,
