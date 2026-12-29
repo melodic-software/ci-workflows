@@ -196,24 +196,38 @@ export function canReleaseReview(state, expectedIds) {
   );
 }
 
-/** @param {ReviewFile | null} state @param {unknown} rawEvidence @param {HeldBinding} binding */
-export function matchesHeldReview(state, rawEvidence, binding) {
+/** @param {ReviewFile} state @param {HeldBinding} binding */
+const sameMergeBase = (state, binding) =>
+  state.merge_base === binding.mergeBase ||
+  (SHA.test(String(binding.mergeBaseTree)) && state.merge_base_tree === binding.mergeBaseTree);
+
+/**
+ * Why a release may not reuse this held review, or an empty string.
+ * @param {ReviewFile} state @param {unknown} rawEvidence @param {HeldBinding} binding
+ */
+export function heldReviewRefusal(state, rawEvidence, binding) {
   const evidence = /** @type {HeldEvidence | null | undefined} */ (rawEvidence);
-  return Boolean(
-    state &&
-      !state.released &&
-      state.repository === binding.repository &&
-      state.pr_number === binding.prNumber &&
-      state.head_sha === binding.headSha &&
-      state.base_ref === binding.baseRef &&
-      (state.merge_base === binding.mergeBase ||
-        (SHA.test(String(binding.mergeBaseTree)) &&
-          state.merge_base_tree === binding.mergeBaseTree)) &&
-      DIGEST.test(String(state.comment_digest)) &&
-      state.comment_digest === evidence?.commentDigest &&
-      reviewId(state) === evidence?.review &&
+  /** @type {[boolean, string][]} */
+  const conditions = [
+    [!state.released, "it was already released"],
+    [
+      state.repository === binding.repository && state.pr_number === binding.prNumber,
+      "it belongs to another pull request",
+    ],
+    [state.head_sha === binding.headSha, "the head commit changed"],
+    [state.base_ref === binding.baseRef, "the base branch changed"],
+    [sameMergeBase(state, binding), "the merge base changed"],
+    [
+      DIGEST.test(String(state.comment_digest)) && state.comment_digest === evidence?.commentDigest,
+      "the review comment differs from the one that was published with it",
+    ],
+    [reviewId(state) === evidence?.review, "the review comment names another review"],
+    [
       canReleaseReview(state, binding.partitionIds),
-  );
+      "its verdicts or partitions do not allow a release",
+    ],
+  ];
+  return conditions.find(([holds]) => !holds)?.[1] ?? "";
 }
 
 /** @param {ReviewFile} state @param {boolean | undefined} isDependabot */

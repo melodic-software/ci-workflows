@@ -8,7 +8,7 @@ import { sha256Hex } from "#automation-core/runtime";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { publishReviewState } from "../run-automation-core/commands/pr-verdict-release.ts";
-import { matchesHeldReview, passFileRefusal, reviewId } from "./pass-file.mjs";
+import { heldReviewRefusal, passFileRefusal, reviewId } from "./pass-file.mjs";
 import { evaluateVerdictComment } from "./verdict-schema.mjs";
 
 const carried = "carried-forward:0123456789ab";
@@ -134,7 +134,11 @@ for (const verdict of ["hold", failure]) {
     const { body, stored } = publish({ ...spec, specMode: "advisory" });
     assert.equal(stored.held?.specStatus, verdict);
     assert.ok(body.includes(`To release commit \`${headSha.slice(0, 7)}\``));
-    const replay = reducePrPipelineVerdicts({ ...review, ownerRelease, heldReview: stored });
+    const replay = reducePrPipelineVerdicts({
+      ...review,
+      ownerRelease,
+      heldReview: { state: stored },
+    });
     assert.equal(replay.pipelineOutcome, "pass");
     assert.equal(replay.specStatus, verdict);
     assert.equal(refusal({ ...stored, run_id: run.id, released: reviewId(stored) }), "");
@@ -234,10 +238,16 @@ test("dotfiles#2789 f5c05196 keeps the same proof across a policy change", () =>
     policyDigest: "ac349e83b0d0f3d3a603b337877d2fabae1ccaad42b7f7a680bd005f003ddeaa",
   };
   const evidence = { review: reviewId(state), commentDigest: state.comment_digest };
-  assert.ok(matchesHeldReview(state, evidence, binding));
+  assert.equal(heldReviewRefusal(state, evidence, binding), "");
   assert.equal(reviewId({ ...state, policy_digest: binding.policyDigest }), evidence.review);
-  for (const change of [{ repository }, { prNumber }, { headSha }, { mergeBase: headSha }]) {
-    assert.ok(!matchesHeldReview(state, evidence, { ...binding, ...change }));
+  for (const [change, reason] of [
+    [{ repository }, "it belongs to another pull request"],
+    [{ prNumber }, "it belongs to another pull request"],
+    [{ headSha }, "the head commit changed"],
+    [{ baseRef: "release" }, "the base branch changed"],
+    [{ mergeBase: headSha }, "the merge base changed"],
+  ]) {
+    assert.equal(heldReviewRefusal(state, evidence, { ...binding, ...change }), reason);
   }
 });
 
@@ -247,7 +257,7 @@ test("a different merge base must have the identical Git tree for the same head"
   const evidence = { review: reviewId(state), commentDigest: state.comment_digest };
   const binding = { repository, prNumber, baseRef, headSha, mergeBase: "e".repeat(40) };
   const matches = (mergeBaseTree) =>
-    matchesHeldReview(state, evidence, { ...binding, mergeBaseTree });
+    heldReviewRefusal(state, evidence, { ...binding, mergeBaseTree }) === "";
   assert.ok(matches(tree));
   assert.ok(!matches(undefined));
   assert.ok(!matches(headSha));
@@ -279,8 +289,10 @@ test("release preserves the clean Codex count without another Codex review", () 
     partitions: [{ id: "01", partitionId }],
     ownerRelease: { valid: true, matchedSha: headSha, reason: "approved" },
     heldReview: {
-      ...held,
-      code_review: { ...held.code_review, provenance: CODEX_FALLBACK_PROVENANCE },
+      state: {
+        ...held,
+        code_review: { ...held.code_review, provenance: CODEX_FALLBACK_PROVENANCE },
+      },
     },
   });
   assert.equal(result.pipelineOutcome, "pass");
