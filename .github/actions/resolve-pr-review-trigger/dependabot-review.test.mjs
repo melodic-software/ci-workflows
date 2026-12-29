@@ -55,6 +55,12 @@ const reviewRun = (sha, id = RUN_ID - 1, actor = { id: DEPENDABOT_ID }) => ({
   id,
   actor,
   display_title: `Dependabot review ${sha}`,
+  referenced_workflows: [
+    {
+      path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@v1",
+      ref: "refs/tags/v1",
+    },
+  ],
 });
 const otherRuns = (count, actor) =>
   Array.from({ length: count }, (_, index) =>
@@ -263,6 +269,20 @@ test("an earlier run that ended without a review does not use up the review of i
   assert.equal(await reasonOf({ runs, jobs: [skipped, reviewed] }), "already-started");
   const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
   assert.equal(await reasonOf({ runs: running, jobs: [] }), "already-started");
+});
+
+test("a finished run that called another workflow under the review's job names is no review", async () => {
+  const foreign = {
+    status: "completed",
+    referenced_workflows: [
+      { path: "melodic-software/other/.github/workflows/review-pull-request.yml@main" },
+    ],
+  };
+  const jobs = [{ name: "Review Pull Request / Code Review", conclusion: "success" }];
+  const sameCommit = [{ ...reviewRun(HEAD), ...foreign }];
+  assert.equal(await reasonOf({ runs: sameCommit, jobs }), "dependabot-review");
+  const others = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, ...foreign }));
+  assert.equal(await reasonOf({ runs: others, jobs }), "dependabot-review");
 });
 
 test("the daily limit stops the review and says so", async (t) => {

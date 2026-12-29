@@ -4,6 +4,7 @@ import process from "node:process";
 
 import { isPostContextReviewJob } from "#automation-core/code-hosting";
 
+import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
 import { readAll } from "./eligibility.mjs";
 
 /** @import { Decision, Stop, Reader, RunReader, DependabotPull, DependabotRequest } from "./types.ts" */
@@ -80,6 +81,7 @@ function isPostTriggerReviewJob(job) {
 /** @param {Reader & { run: WorkflowRun }} params */
 async function hasStartedReview({ request, repository, run }) {
   if (run.status !== "completed") return true;
+  if (!matchesReferencedWorkflow(run, SHARED_REVIEW)) return false;
   const response = await request(
     `/repos/${repository}/actions/runs/${run.id}/jobs?filter=all&per_page=${PAGE_SIZE}`,
   );
