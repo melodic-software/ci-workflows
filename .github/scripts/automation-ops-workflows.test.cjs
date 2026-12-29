@@ -566,7 +566,7 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
 });
 
-test("unblock-pull-request.yml enforces non-public budget-tier guard and defaults to two rounds", () => {
+test("unblock-pull-request.yml enforces non-public budget-tier guard and passes an explicit round limit on", () => {
   const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
@@ -618,7 +618,7 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and default
         },
       }),
     )["max-rounds"];
-  assert.equal(renderMaxRounds(""), "2");
+  assert.equal(renderMaxRounds(""), "");
   assert.equal(renderMaxRounds("4"), "4");
 });
 

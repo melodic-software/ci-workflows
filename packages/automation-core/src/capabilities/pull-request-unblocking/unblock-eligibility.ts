@@ -82,7 +82,7 @@ export interface UnblockEligibilityDecision {
   readonly cooldown?: ActiveAuthorCooldownDecision | undefined;
 }
 
-const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
+export const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 2;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
 const BOT_SUFFIX_RE = /\[bot\]$/iu;
 

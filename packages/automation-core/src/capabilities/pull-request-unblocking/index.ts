@@ -83,6 +83,7 @@ export {
   computeAttemptKey,
   DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES,
   DEFAULT_KNOWN_BOT_LOGINS,
+  DEFAULT_MAX_UNBLOCK_ATTEMPTS,
   evaluateActiveAuthorCooldown,
   evaluateUnblockEligibility,
   MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES,

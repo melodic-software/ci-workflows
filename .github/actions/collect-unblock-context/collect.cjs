@@ -578,7 +578,7 @@ async function collectTriggeredChecks({ github, repo, core, headSha, failedHeadS
 async function collectUnblockContext({ github, context, core, env }) {
   const effectiveEnv = resolveCollectEnv(env);
   const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
-  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
+  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "", 10);
   const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
 
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
@@ -669,7 +669,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     payloadFile,
     JSON.stringify({
       unblockEnabled: effectiveEnv.UNBLOCK_ENABLED === "true",
-      maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      ...(Number.isInteger(maxRounds) ? { maxRounds } : {}),
       pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       ...metadata,
