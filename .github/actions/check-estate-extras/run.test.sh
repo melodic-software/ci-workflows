@@ -134,6 +134,8 @@ socket_status=0
 socket_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || socket_status=$?
 [[ "$socket_status" == 1 ]]
 [[ "$socket_out" == "::error file=demo.socket,title=estate-extras systemd::demo.socket:3: Unknown key%0AFix: "* ]]
+make_stub "$bins" systemd-analyze 'case "$*" in *demo.socket) echo "demo.socket: service demo.service not loaded, socket cannot be started."; exit 1 ;; esac'
+(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
 git -C "$repo3" rm -f -q demo.socket
 make_stub "$bins" systemd-analyze 'exit 0'
 

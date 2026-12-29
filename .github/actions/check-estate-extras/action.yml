@@ -3,8 +3,8 @@ description: >-
   Run opt-in deterministic checks for specialized estate file types:
   `awk` (`gawk --sandbox --pretty-print=/dev/null`, which parses and never
   runs the program; installs gawk when the runner lacks it), `sql` (`sqruff`),
-  `systemd` (`systemd-analyze verify`, without its finding that a command is
-  not installed on the runner), and explicit opt-in `chezmoi` (`chezmoi
+  `systemd` (`systemd-analyze verify`, without its findings that a command is
+  not installed on the runner or that the service of a socket is not loaded), and explicit opt-in `chezmoi` (`chezmoi
   execute-template` plus rendered syntax checks).
   SECURITY NOTE: `chezmoi` evaluates Go template functions (including `output`)
   and executes repository code; it is excluded from `auto` and must only be
