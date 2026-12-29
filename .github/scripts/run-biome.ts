@@ -136,7 +136,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
       "STANDARDS_DIR is empty. Fix: set STANDARDS_DIR to a checkout of melodic-software/standards. Not a fix: copying the rules into biome.jsonc.",
     );
   }
-  const invocation = resolveBiomeInvocation(rootDir, standardsDir, env);
+  const invocation = resolveBiomeInvocation(standardsDir, env);
   if (files.length === 0) return 0;
   return withLayeredConfig(rootDir, invocation, (configPath: string) => {
     const [command = "", ...commandArgs] = invocation.cmd;

@@ -7,7 +7,7 @@ import workflowYaml from "#scripts/workflow-yaml";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { AST_GREP_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
-import { requireStandardsConfig } from "./standards-config.mjs";
+import { requireStandardsFile } from "./standards-config.mjs";
 
 const PINNED_AST_GREP_VERSION = "0.51.4";
 export const AST_GREP = {
@@ -90,7 +90,7 @@ export function checkAstGrep(ctx) {
     emptyMessage: "No files in a language with ast-grep rules",
     scanDir: (cwd, targets) => {
       if (!inv) {
-        const configPath = requireStandardsConfig(
+        const configPath = requireStandardsFile(
           "ast-grep",
           standardsDir,
           `${AST_GREP_DIR}/sgconfig.yaml`,

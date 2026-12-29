@@ -7,6 +7,7 @@ import { after, before, test } from "node:test";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 
+import { writeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
@@ -59,11 +60,10 @@ before(() => {
     ".hadolint.yaml": "",
     ".yamllint.yaml": "",
     "components/ast-grep/sgconfig.yaml": "",
-    "components/biome/biome.json": '{ "root": false }\n',
-    "components/biome/biome-complexity.json": '{ "root": false }\n',
     "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
     "components/ty/ty.toml": "",
   });
+  writeBiomeStandards(standardsDir);
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-bin-"));
   for (const [tool, stdout] of Object.entries(FAILING_RUNS)) {
     writePinnedTool(

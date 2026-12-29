@@ -4,7 +4,7 @@ import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { YAML_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
-import { requireStandardsConfig } from "./standards-config.mjs";
+import { requireStandardsFile } from "./standards-config.mjs";
 
 const PINNED_YAMLLINT_VERSION = "1.38.0";
 export const YAMLLINT = { binary: "yamllint", version: PINNED_YAMLLINT_VERSION };
@@ -12,7 +12,7 @@ export const YAMLLINT = { binary: "yamllint", version: PINNED_YAMLLINT_VERSION }
 function runYamllint(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
   const cmd = resolveUvTool(YAMLLINT, env);
-  const configPath = requireStandardsConfig("yamllint", standardsDir, ".yamllint.yaml");
+  const configPath = requireStandardsFile("yamllint", standardsDir, ".yamllint.yaml");
   return runScanner({
     tool: "yamllint",
     command: [...cmd, "-f", "parsable", "--config-file", configPath, "--", ...targets],

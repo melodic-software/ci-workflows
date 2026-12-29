@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
+import { makeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, runProbe, writePinnedTool } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
@@ -100,6 +101,7 @@ test("resolveGitBaseRef resolves refs/remotes/origin/<baseRef> on detached PR ch
     const biomeRegressed = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "main",
       includePlugins: true,
@@ -139,6 +141,7 @@ test("biome base scan resolves config includes, extends and sibling imports like
     const preexisting = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "HEAD",
       env: gitEnv,
@@ -154,6 +157,7 @@ test("biome base scan resolves config includes, extends and sibling imports like
     const regressed = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "auto",
       baseRef: "HEAD",
       env: gitEnv,
@@ -342,6 +346,7 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
     const res = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
+      standardsDir: makeBiomeStandards(),
       mode: "enforcing",
       env: isolatedNpmEnv(fakeBinDir, fakeRunnerTemp),
     });
@@ -590,6 +595,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
       const result = runStaticAnalysisCheck({
         tool: "biome",
         rootDir: dir,
+        standardsDir: makeBiomeStandards(),
         mode: "auto",
         baseRef,
         env: {
