@@ -51,9 +51,10 @@ jobs:
   verify-trigger:
     name: Verify Trigger
     if: >-
-      ${{ inputs.run-when-disabled
+      ${{ (inputs.run-when-disabled
       || (vars.AUTOMATION_LANES_ENABLED == 'true'
-      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

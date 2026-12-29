@@ -5,6 +5,7 @@ markdown:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
 actionlint:
   .github/**
   **/action.yml
@@ -30,6 +31,7 @@ golangci:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 biome:
   **/*.astro
@@ -80,6 +82,7 @@ ast-grep:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 knip:
   **/*.js
@@ -112,6 +115,7 @@ ruff:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 ty:
   **/*.py
@@ -123,6 +127,7 @@ ty:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 yamllint:
   **/*.yml
@@ -137,12 +142,14 @@ hadolint:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 tombi:
   **/*.toml
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 gdscript:
   **/*.gd
@@ -153,6 +160,7 @@ gdscript:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 sqruff:
   **/*.sql
@@ -162,12 +170,14 @@ sqruff:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 jq:
   **/*.jq
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
 psscriptanalyzer:
   **/*.ps1
@@ -175,6 +185,7 @@ psscriptanalyzer:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
 dotnet-format:
   **/*.cs
   **/*.csproj
@@ -196,6 +207,7 @@ dotnet-format:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
 osv-scanner:
   **/*.lock
   **/*.lockb
@@ -221,4 +233,5 @@ osv-scanner:
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json

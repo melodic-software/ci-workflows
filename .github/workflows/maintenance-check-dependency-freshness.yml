@@ -23,7 +23,7 @@ concurrency:
 jobs:
   scan-ecosystem-radar:
     name: Scan Quarterly Ecosystem Radar
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none

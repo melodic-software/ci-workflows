@@ -687,7 +687,8 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   assert.equal(unblocks({ prNumber: "0" }), false, "zero PR number rejected");
   assert.equal(unblocks({ prNumber: "42;evil" }), false, "non-integer PR number rejected");
   for (const result of ["failure", "cancelled"]) {
-    assert.equal(unblocks({ resolvePr: { result, outputs: { "pr-number": "" } } }), false, result);
+    const resolvePr = { result, outputs: { "pr-number": "42" } };
+    assert.equal(unblocks({ prNumber: "", resolvePr }), false, result);
   }
   assert.equal(
     unblocks({ prNumber: "", resolvePr: { result: "success", outputs: { "pr-number": "42" } } }),

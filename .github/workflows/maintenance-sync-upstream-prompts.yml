@@ -23,7 +23,7 @@ concurrency:
 jobs:
   sync:
     name: Sync Upstream Prompts
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.WORKFLOWS_DISABLED != 'true' }}
     environment:
       name: plugin-release
       deployment: false

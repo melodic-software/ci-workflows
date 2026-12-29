@@ -18,7 +18,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOW = ".github/workflows/_pr-test-contracts.yml";
-const LANE_WORKFLOW = ".github/workflows/pr-require-checks.yml";
+const LANE_WORKFLOW = ".github/workflows/_ci.yml";
 const LANE = "selector-contract";
 const TEST_FILE = /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
 const TEST_ROOTS = [".github/actions", ".github/scripts"];
@@ -264,7 +264,7 @@ test("detect-earlier-pass skippable-jobs matches unpartitioned called workflow j
   const valid = new Set();
   for (const job of Object.values(caller.jobs)) {
     if (!job.uses || !String(job.uses).startsWith("$/")) continue;
-    const callerName = String(job.name ?? "");
+    const callerName = `CI / ${String(job.name ?? "")}`;
     valid.add(callerName);
     const callee = readWorkflow(String(job.uses).slice(2));
     for (const [subId, subJob] of Object.entries(callee.jobs ?? {})) {

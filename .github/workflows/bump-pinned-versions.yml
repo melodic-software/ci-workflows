@@ -55,6 +55,7 @@ permissions: {}
 jobs:
   bump:
     name: Bump
+    if: vars.WORKFLOWS_DISABLED != 'true'
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 30
     cache-mode: none
@@ -123,7 +124,8 @@ jobs:
     needs: [bump]
     if: >-
       ${{ !cancelled() && (needs.bump.outputs.report == 'true'
-      || (needs.bump.outputs.report == '' && github.event_name == 'schedule')) }}
+      || (needs.bump.outputs.report == '' && github.event_name == 'schedule'))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

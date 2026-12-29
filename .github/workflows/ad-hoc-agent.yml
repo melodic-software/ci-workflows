@@ -100,7 +100,8 @@ jobs:
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && (github.event.repository.private != true || !vars.CI_BUDGET_ACTIVE_TIER
-      || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec') }}
+      || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec')
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read
       contents: read

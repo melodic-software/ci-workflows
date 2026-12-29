@@ -55,7 +55,8 @@ jobs:
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && (github.event.workflow_run.event == 'push'
       || github.event.workflow_run.event == 'schedule'
-      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
+      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true'))
+      && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none

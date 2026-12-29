@@ -47,8 +47,9 @@ export function jobCost(jobs) {
 }
 
 const ran = (job) => job.conclusion !== "skipped";
-const isReuseLookup = (job) => REUSE_LOOKUP_JOBS.has(job.name);
-const isDedicatedLookup = (job) => job.name === DEDICATED_LOOKUP_JOB;
+const nameInGate = (job) => job.name.replace(/^CI \/ /u, "");
+const isReuseLookup = (job) => REUSE_LOOKUP_JOBS.has(nameInGate(job));
+const isDedicatedLookup = (job) => nameInGate(job) === DEDICATED_LOOKUP_JOB;
 
 export const isReused = (jobs) =>
   jobs.some((job) => isReuseLookup(job) && job.conclusion === "success") &&
