@@ -126,6 +126,21 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
   }
 });
 
+test("evaluate-unblock tells a standards-sync pull request from another one of the same App by its branch", async () => {
+  const tmp = makeTempDir("unblock-standards-sync-");
+  try {
+    const evaluate = async (headRef: string) => {
+      const authorLogin = "melodic-standards-sync[bot]";
+      const { outputs } = await evaluateUnblock(tmp, { authorLogin, headRef });
+      return outputs["unblock-eligible"];
+    };
+    assert.equal(await evaluate("chore/standards-sync"), "false");
+    assert.equal(await evaluate("version-bump/ruff"), "true");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("evaluate-unblock reads the round count from rendered unblock comments", async () => {
   const tmp = makeTempDir("unblock-rounds-");
   try {

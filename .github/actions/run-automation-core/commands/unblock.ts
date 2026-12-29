@@ -197,6 +197,7 @@ function evaluateEligibility(unblock: UnblockCase): UnblockEligibilityDecision {
     snapshot,
     labels: toStringArray(payload.labels),
     authorLogin: String(payload.authorLogin ?? ""),
+    headRef: String(payload.headRef ?? ""),
     ...omitUndefined({ isBotAuthor }),
     attemptCount: rounds.priorRounds,
     maxAttempts: rounds.maxRounds,

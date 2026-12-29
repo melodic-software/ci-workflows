@@ -90,8 +90,6 @@ export const TRUSTED_ORG_BOT_BASE_LOGINS: readonly string[] = Object.freeze([
   "melodic-release",
 ]);
 
-export const STANDARDS_SYNC_BOT_BASE_LOGIN = "melodic-standards-sync";
-
 export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze(
   TRUSTED_AUTOMATION_BOT_BASE_LOGINS.map((login) => `${login}[bot]`),
 );
@@ -105,6 +103,19 @@ export function normalizeBotBaseLogin(login: string | undefined): string {
     .trim()
     .replace(/\[bot\]$/iu, "")
     .toLowerCase();
+}
+
+const STANDARDS_SYNC_BOT_BASE_LOGIN = "melodic-standards-sync";
+const STANDARDS_SYNC_HEAD_REF = "chore/standards-sync";
+
+export function isStandardsSyncPullRequest(pullRequest: {
+  readonly authorLogin: string;
+  readonly headRef?: string | undefined;
+}): boolean {
+  return (
+    normalizeBotBaseLogin(pullRequest.authorLogin) === STANDARDS_SYNC_BOT_BASE_LOGIN &&
+    pullRequest.headRef === STANDARDS_SYNC_HEAD_REF
+  );
 }
 
 export function isTrustedAutomationBotLogin(

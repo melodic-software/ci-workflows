@@ -1,7 +1,7 @@
 import {
   DEPENDABOT_USER_LOGIN,
+  isStandardsSyncPullRequest,
   normalizeBotBaseLogin,
-  STANDARDS_SYNC_BOT_BASE_LOGIN,
 } from "#shared/code-hosting/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
@@ -54,6 +54,7 @@ export interface UnblockEligibilityInput {
   readonly snapshot: PrSnapshotIR;
   readonly labels: readonly string[];
   readonly authorLogin: string;
+  readonly headRef?: string | undefined;
   readonly isBotAuthor?: boolean;
   readonly attemptCount: number;
   readonly maxAttempts?: number;
@@ -226,7 +227,7 @@ function checkPullRequestState(input: UnblockEligibilityInput): UnblockEligibili
   if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
     return rejectUnblock("PR is already in the merge queue");
   }
-  if (normalizeBotBaseLogin(input.authorLogin) === STANDARDS_SYNC_BOT_BASE_LOGIN) {
+  if (isStandardsSyncPullRequest(input)) {
     return rejectUnblock(
       "The files of a standards-sync PR may only change in melodic-software/standards; fix the cause there",
     );
