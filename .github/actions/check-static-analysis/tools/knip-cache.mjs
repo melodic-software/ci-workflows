@@ -40,8 +40,10 @@ export function openKnipCache({ rootDir, env, snapshot }) {
   return cacheDir;
 }
 
-export const cacheArgs = (cacheDir, root) => [
-  "--cache",
-  "--cache-location",
-  path.join(cacheDir, encodeURIComponent(root)),
-];
+export function openRootCache(cacheDir, root) {
+  const location = path.join(cacheDir, encodeURIComponent(root));
+  return {
+    args: ["--cache", "--cache-location", location],
+    isNew: !fs.existsSync(location),
+  };
+}

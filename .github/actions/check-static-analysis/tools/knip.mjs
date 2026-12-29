@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseKnipJsonFindings } from "#automation-core/checks";
@@ -7,6 +8,7 @@ import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base
 import { warn } from "./baseline.mjs";
 import { JS_TS_PATTERN, listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
+import { openKnipCache, openRootCache } from "./knip-cache.mjs";
 import {
   compareKnipConfigs,
   createBaseConfigLookup,
@@ -16,7 +18,6 @@ import {
   withKnipField,
   workingFile,
 } from "./knip-config-changes.mjs";
-import { cacheArgs, openKnipCache } from "./knip-cache.mjs";
 import { createExplainer, describeFolder, listSome, TO_CHECK_THEM } from "./knip-explanations.mjs";
 import { withInheritedConfig } from "./knip-inherited-config.mjs";
 import {
@@ -71,22 +72,22 @@ function readReport({ stdout, stderr }, root) {
   );
 }
 
+// Raw transfer is faster, but reserves more memory than a slim runner has:
+// https://knip.dev/guides/performance
+const RAW_TRANSFER_MIN_MEMORY_BYTES = 8 * 2 ** 30;
+
+export const isRawTransferDisabled = (env, memoryBytes = os.totalmem()) =>
+  env.KNIP_DISABLE_RAW_TRANSFER ?? (memoryBytes < RAW_TRANSFER_MIN_MEMORY_BYTES ? "1" : "0");
+
 function runKnip(cwd, env, { root, extraArgs }) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
-    command: [
-      ...cmd,
-      "--reporter",
-      "json",
-      "--no-config-hints",
-      "--no-suppressions",
-      ...extraArgs,
-    ],
+    command: [...cmd, "--reporter", "json", "--no-config-hints", "--no-suppressions", ...extraArgs],
     cwd,
     env: {
       ...env,
-      KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
+      KNIP_DISABLE_RAW_TRANSFER: isRawTransferDisabled(env),
     },
     findingsExitCodes: [1],
     parse: (output) => {
@@ -99,11 +100,12 @@ function runKnip(cwd, env, { root, extraArgs }) {
 function runKnipInPackages(rootDir, roots, env, cacheDir) {
   return roots.flatMap((root) =>
     withInheritedConfig(rootDir, root, (configArgs) => {
-      const run = (extraArgs) => runKnip(path.join(rootDir, root), env, { root, extraArgs });
-      const isClean =
-        cacheDir !== undefined &&
-        run([...configArgs, ...cacheArgs(cacheDir, root)]).length === 0;
-      return isClean ? [] : run(configArgs);
+      const run = (cacheArgs = []) =>
+        runKnip(path.join(rootDir, root), env, { root, extraArgs: [...configArgs, ...cacheArgs] });
+      if (cacheDir === undefined) return run();
+      const cache = openRootCache(cacheDir, root);
+      const findings = run(cache.args);
+      return findings.length === 0 || cache.isNew ? findings : run();
     })
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
       .filter(({ file }) => findOwningRoot(roots, file) === root),

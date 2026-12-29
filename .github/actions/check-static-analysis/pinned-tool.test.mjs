@@ -246,3 +246,18 @@ test("the probe asks for uv for every kind of file that a Python tool judges, an
     }
   }
 });
+
+test("an npm tool in node_modules/.bin is recognized by its package, without starting it", (t) => {
+  const installed = path.join(makeBin(t), "node_modules");
+  const bin = path.join(installed, ".bin");
+  const pin = { ...PIN, npmPackage: "@demo/lint" };
+  const install = (version) =>
+    writeFiles(installed, { "@demo/lint/package.json": JSON.stringify({ version }) });
+  fs.mkdirSync(bin, { recursive: true });
+  writeScript(bin, "demo-lint", "echo started >&2; exit 1");
+  const resolve = () => resolvePinnedTool(pin, { PATH: bin }, () => PINNED_COMMAND);
+  install("1.38.0");
+  assert.deepEqual(captureLog(t, resolve).result, ["demo-lint"]);
+  install("1.37.0");
+  assert.deepEqual(captureLog(t, resolve).result, PINNED_COMMAND);
+});
