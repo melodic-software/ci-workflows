@@ -1,6 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "schemaVersion": 1,
+  "conventions": {
+    "standardsRepository": "melodic-software/standards"
+  },
   "checks": {
     "languages": [
       "shell",
