@@ -9,6 +9,7 @@ import { compareCodeUnits } from "#automation-core/types";
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { executeCommandAsync } from "./cli.ts";
+import { buildVerifiedBannerCopyMap } from "./commands/pr-diff-banner.ts";
 
 Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 
@@ -185,5 +186,68 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
     });
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("a copy counts only when its canonical file has the same change and patch", (t) => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), "banner-map-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  git(cwd, ["init", "-q"]);
+  const blob = (content: string) => {
+    writeRepoFile(cwd, "blob", content);
+    return git(cwd, ["hash-object", "-w", "blob"]).trim();
+  };
+  const banner = "// GENERATED from lib/a.js by build\n";
+  const none = "0".repeat(40);
+  const [before, after, copyBefore, copyAfter] = [
+    blob("a\n1\n"),
+    blob("a\n2\n"),
+    blob(`${banner}a\n1\n`),
+    blob(`${banner}a\n2\n`),
+  ];
+  const change = (filename: string, oldBlob: string, newBlob: string, additions = 1) => ({
+    filename,
+    oldFilename: null,
+    status: "modified" as const,
+    oldMode: "100644",
+    newMode: "100644",
+    additions,
+    deletions: 1,
+    changes: additions + 1,
+    isBinary: false,
+    isSubmodule: false,
+    oldBlob,
+    newBlob,
+  });
+  const canonical = change("lib/a.js", before, after);
+  const other = change("lib/other.js", before, after, 2);
+  const copy = "plugins/p/a.js";
+  const isVerified = (files: ReturnType<typeof change>[], withoutPatch?: string) =>
+    buildVerifiedBannerCopyMap({
+      files,
+      patchesByPath: new Map(
+        files.map(({ filename }) => [filename, filename === withoutPatch ? "" : "@@"]),
+      ),
+      cwd,
+    }).get(copy) === "lib/a.js";
+
+  assert.equal(isVerified([canonical, change(copy, copyBefore, copyAfter)]), true);
+  assert.equal(
+    isVerified([change("lib/a.js", before, none), change(copy, copyBefore, none)]),
+    true,
+    "both deleted",
+  );
+  for (const [name, files, withoutPatch] of [
+    ["another size", [canonical, change(copy, copyBefore, copyAfter, 2)]],
+    ["the size of another file", [canonical, other, change(copy, copyBefore, copyAfter, 2)]],
+    ["no canonical file", [change(copy, copyBefore, copyAfter)]],
+    ["no canonical patch", [canonical, change(copy, copyBefore, copyAfter)], "lib/a.js"],
+    ["no copy patch", [canonical, change(copy, copyBefore, copyAfter)], copy],
+    ["only the copy added", [canonical, change(copy, none, copyAfter)]],
+    ["only the copy deleted", [canonical, change(copy, copyBefore, none)]],
+    ["neither side", [canonical, change(copy, none, none)]],
+    ["an unknown blob", [canonical, change(copy, "d".repeat(40), copyAfter)]],
+  ] as const) {
+    assert.equal(isVerified([...files], withoutPatch), false, name);
   }
 });

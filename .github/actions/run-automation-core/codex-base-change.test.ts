@@ -110,34 +110,36 @@ async function runReview(t: TestContext, world: World) {
   let clock = 0;
   let eventReads = 0;
   let commentReads = 0;
-  const fetchImpl = async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
-      const { body } = JSON.parse(String(init.body)) as { body: string };
-      posted.push(body);
-      if (posted.length > 4) clock = Number.MAX_SAFE_INTEGER;
-      comments.push(comment(OUR_BOT, body, 50));
-      const answer = world.answers?.[posted.length - 1];
-      if (answer) {
-        comments = comments.filter(({ id }) => id !== SUMMARY_ID);
-        comments.push(answer);
-      }
-      return Response.json({}, { status: 201 });
+  const takeRequest = (init: RequestInit) => {
+    const { body } = JSON.parse(String(init.body)) as { body: string };
+    posted.push(body);
+    if (posted.length > 4) clock = Number.MAX_SAFE_INTEGER;
+    comments.push(comment(OUR_BOT, body, 50));
+    const answer = world.answers?.[posted.length - 1];
+    if (answer) {
+      comments = comments.filter(({ id }) => id !== SUMMARY_ID);
+      comments.push(answer);
     }
-    const { pathname } = new URL(url);
-    if (pathname.endsWith("/comments")) {
-      commentReads += 1;
-      const stopped = world.commentsStop && commentReads > 1;
-      return Response.json(comments, { status: stopped ? 403 : 200 });
-    }
-    assert.equal(pathname, "/repos/octo/repo/issues/1/events");
+    return Response.json({}, { status: 201 });
+  };
+  const listComments = () => {
+    commentReads += 1;
+    const stopped = world.commentsStop && commentReads > 1;
+    return Response.json(comments, { status: stopped ? 403 : 200 });
+  };
+  const listEvents = (url: string) => {
     eventReads += 1;
-    if (eventReads <= (world.eventsFail ?? 0)) {
-      return Response.json({}, { status: 500 });
-    }
-    if (world.lateEvents && eventReads > 1) {
-      return Response.json(world.lateEvents);
-    }
-    return pagedResponse(url, pages, world);
+    if (eventReads <= (world.eventsFail ?? 0)) return Response.json({}, { status: 500 });
+    return world.lateEvents && eventReads > 1
+      ? Response.json(world.lateEvents)
+      : pagedResponse(url, pages, world);
+  };
+  const fetchImpl = async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return takeRequest(init);
+    const { pathname } = new URL(url);
+    if (pathname.endsWith("/comments")) return listComments();
+    assert.equal(pathname, "/repos/octo/repo/issues/1/events");
+    return listEvents(url);
   };
   const ctx = {
     payloadFile,

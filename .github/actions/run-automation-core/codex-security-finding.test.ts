@@ -36,6 +36,25 @@ const FINDING = {
   body: "<!-- codex-security-review-finding:v1 -->\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nA finding.",
 };
 
+test("without a repository or a token the wait ends at once and says why", async () => {
+  const wait = async (payload: Readonly<Record<string, unknown>>, token = "unused") => {
+    const warnings: string[] = [];
+    const ctx = { payload, token, warn: (message: string) => warnings.push(message) };
+    const { outputs } = await handleAwaitCodexFallback(
+      ctx as unknown as Parameters<typeof handleAwaitCodexFallback>[0],
+    );
+    assert.equal(warnings.length, 1);
+    return outputs["wait-reason"];
+  };
+  const complete = { repository: "octo/repo", prNumber: 1, needCodeReview: true };
+  assert.equal(await wait({ ...complete, repository: "octo" }), "missing-github-context");
+  assert.equal(await wait({ ...complete, prNumber: 1.5 }), "missing-github-context");
+  assert.equal(await wait(complete, ""), "missing-github-context");
+  assert.equal(await wait({ repository: "octo" }), "no-codex-fallback-needed");
+  const disabled = { ...complete, prNumber: 0, codexProviderDisabled: true };
+  assert.equal(await wait(disabled), "openai-provider-disabled");
+});
+
 interface World {
   readonly findings?: readonly (readonly object[])[];
   readonly failedReads?: number;
