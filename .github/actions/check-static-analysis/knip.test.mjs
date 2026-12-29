@@ -7,7 +7,7 @@ import { locate, runKnip } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
-import { checkKnip, compareKnipConfig } from "./tools/knip.mjs";
+import { checkKnip, compareKnipConfig, isRawTransferDisabled } from "./tools/knip.mjs";
 
 const KNIP_CONFIG = { entry: ["src/index.mjs"], project: ["src/**/*.mjs"] };
 const knipJson = (extra) => JSON.stringify({ ...KNIP_CONFIG, ...extra });
@@ -648,15 +648,18 @@ test("compareKnipConfig refuses a knip root that is reached through a symbolic l
   }
 });
 
-test("knip disables raw transfer by default for slim runners and surfaces stderr on empty output", () => {
+test("knip uses raw transfer only where it has the memory for it, unless told otherwise", () => {
+  const gibibytes = (count) => count * 2 ** 30;
+  assert.equal(isRawTransferDisabled({}, gibibytes(5)), "1");
+  assert.equal(isRawTransferDisabled({}, gibibytes(16)), "0");
+  assert.equal(isRawTransferDisabled({ KNIP_DISABLE_RAW_TRANSFER: "1" }, gibibytes(16)), "1");
+});
+
+test("knip surfaces stderr on empty output", () => {
   const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
   const binDir = path.join(dir, ".fake-bin");
   fs.mkdirSync(binDir, { recursive: true });
-  writePinnedTool(
-    binDir,
-    "knip",
-    '#!/usr/bin/env bash\necho "raw=$KNIP_DISABLE_RAW_TRANSFER" >&2\nexit 1\n',
-  );
+  writePinnedTool(binDir, "knip", '#!/usr/bin/env bash\necho "it broke" >&2\nexit 1\n');
   try {
     assert.throws(
       () =>
@@ -666,7 +669,7 @@ test("knip disables raw transfer by default for slim runners and surfaces stderr
           mode: "enforcing",
           snapshot: createRepoSnapshot(dir, "HEAD", gitEnv),
         }),
-      /knip did not finish its report for the repository root \(raw=1\)/u,
+      /knip did not finish its report for the repository root \(it broke\)/u,
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

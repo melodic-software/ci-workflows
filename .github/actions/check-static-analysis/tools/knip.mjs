@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseKnipJsonFindings } from "#automation-core/checks";
@@ -7,6 +8,7 @@ import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base
 import { warn } from "./baseline.mjs";
 import { JS_TS_PATTERN, listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
+import { openKnipCache, openRootCache } from "./knip-cache.mjs";
 import {
   compareKnipConfigs,
   createBaseConfigLookup,
@@ -70,22 +72,23 @@ function readReport({ stdout, stderr }, root) {
   );
 }
 
-function runKnip(cwd, env, { root, configArgs }) {
+const RAW_TRANSFER_MIN_MEMORY_BYTES = 8 * 2 ** 30;
+
+const usableMemory = () =>
+  Math.min(os.totalmem(), process.constrainedMemory() || Number.POSITIVE_INFINITY);
+
+export const isRawTransferDisabled = (env, memoryBytes = usableMemory()) =>
+  env.KNIP_DISABLE_RAW_TRANSFER ?? (memoryBytes < RAW_TRANSFER_MIN_MEMORY_BYTES ? "1" : "0");
+
+function runKnip(cwd, env, { root, extraArgs }) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
-    command: [
-      ...cmd,
-      "--reporter",
-      "json",
-      "--no-config-hints",
-      "--no-suppressions",
-      ...configArgs,
-    ],
+    command: [...cmd, "--reporter", "json", "--no-config-hints", "--no-suppressions", ...extraArgs],
     cwd,
     env: {
       ...env,
-      KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
+      KNIP_DISABLE_RAW_TRANSFER: isRawTransferDisabled(env),
     },
     findingsExitCodes: [1],
     parse: (output) => {
@@ -95,11 +98,16 @@ function runKnip(cwd, env, { root, configArgs }) {
   });
 }
 
-function runKnipInPackages(rootDir, roots, env) {
+function runKnipInPackages(rootDir, roots, env, cacheDir) {
   return roots.flatMap((root) =>
-    withInheritedConfig(rootDir, root, (configArgs) =>
-      runKnip(path.join(rootDir, root), env, { root, configArgs }),
-    )
+    withInheritedConfig(rootDir, root, (configArgs) => {
+      const run = (cacheArgs = []) =>
+        runKnip(path.join(rootDir, root), env, { root, extraArgs: [...configArgs, ...cacheArgs] });
+      if (cacheDir === undefined) return run();
+      const cache = openRootCache(cacheDir, root);
+      const findings = run(cache.args);
+      return findings.length === 0 || cache.isNew ? findings : run();
+    })
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
       .filter(({ file }) => findOwningRoot(roots, file) === root),
   );
@@ -229,7 +237,7 @@ function judgeTree(judged, isConfigEdited) {
         "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
     });
   }
-  const findings = runKnipInPackages(rootDir, roots, env)
+  const findings = runKnipInPackages(rootDir, roots, env, judged.cacheDir)
     .map(judged.explain)
     .filter((item) => !judged.clearedByNamedEntries?.has(findingKey(item)));
   const baseFindings =
@@ -351,7 +359,8 @@ export function checkKnip(ctx) {
     env,
     { log: ctx.log, renames: snapshot.renames },
   );
-  const checked = { ...ctx, explain, packages };
+  const cacheDir = isConfigEdited ? undefined : openKnipCache(ctx);
+  const checked = { ...ctx, explain, packages, cacheDir };
   const judge = (judged) => withPackages(judged, () => judgeTree(judged, isConfigEdited));
   if (incomparable.length > 0) {
     warn(
