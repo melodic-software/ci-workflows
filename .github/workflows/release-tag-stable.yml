@@ -15,7 +15,7 @@ concurrency:
 jobs:
   resolve-sandbox:
     name: Resolve Sandbox
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -49,7 +49,7 @@ jobs:
 
   verify-trigger:
     name: Verify Trigger
-    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     cache-mode: none
     permissions:
       actions: read
@@ -92,7 +92,7 @@ jobs:
   report-canary:
     name: Report Canary
     needs: [resolve-sandbox, check-sandbox, verify-trigger, promote-stable-tag]
-    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

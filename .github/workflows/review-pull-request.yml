@@ -101,7 +101,7 @@ permissions: {}
 jobs:
   resolve-pr-context:
     name: Resolve PR Context
-    if: vars.WORKFLOWS_DISABLED != 'true'
+    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
     permissions:
       actions: read
       checks: read
@@ -196,7 +196,7 @@ jobs:
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' && needs.resolve-pr-context.outputs.trigger-proceed != 'false' && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' && needs.resolve-pr-context.outputs.trigger-proceed != 'false' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

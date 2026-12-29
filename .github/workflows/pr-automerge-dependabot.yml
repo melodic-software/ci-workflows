@@ -61,7 +61,7 @@ jobs:
 
   enable-auto-merge-after-review:
     name: Enable Auto Merge After Review
-    if: ${{ github.event_name != 'pull_request' && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ github.event_name != 'pull_request' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

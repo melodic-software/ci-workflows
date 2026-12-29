@@ -64,7 +64,7 @@ jobs:
       && (inputs.execution-mode != 'auto'
       || inputs.runner-role != 'LIGHT'
       || !contains(',pull_request,merge_group,', format(',{0},', github.event_name)))
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (github.event.repository.visibility == 'public' && 'ubuntu-24.04-arm' || contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}
     timeout-minutes: 15
     permissions:
@@ -400,7 +400,7 @@ jobs:
       && (inputs.execution-mode != 'auto'
       || inputs.runner-role != 'LIGHT'
       || !contains(',pull_request,merge_group,', format(',{0},', github.event_name)))
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: read
       pull-requests: read
@@ -420,7 +420,7 @@ jobs:
       || (inputs.execution-mode == 'auto'
       && inputs.runner-role == 'LIGHT'
       && contains(',pull_request,merge_group,', format(',{0},', github.event_name))))
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: read
       pull-requests: read

@@ -686,18 +686,17 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   assert.equal(unblocks({ prNumber: "" }), false);
   assert.equal(unblocks({ prNumber: "0" }), false, "zero PR number rejected");
   assert.equal(unblocks({ prNumber: "42;evil" }), false, "non-integer PR number rejected");
-  for (const result of ["failure", "cancelled"]) {
-    const resolvePr = { result, outputs: { "pr-number": "42" } };
-    assert.equal(unblocks({ prNumber: "", resolvePr }), false, result);
-  }
-  assert.equal(
-    unblocks({ prNumber: "", resolvePr: { result: "success", outputs: { "pr-number": "42" } } }),
-    true,
-  );
-  assert.equal(
-    unblocks({ prNumber: "", resolvePr: { result: "success", outputs: { "pr-number": "" } } }),
-    false,
-  );
+  const resolver = read("_unblock-resolve-pr.yml");
+  const unblocksAfter = (result, prNumber) => {
+    const resolve = { result, outputs: { "pr-number": prNumber } };
+    const template = resolver.on.workflow_call.outputs["pr-number"].value;
+    const outputs = { "pr-number": evaluateTemplate(template, { jobs: { resolve } }) };
+    return unblocks({ prNumber: "", resolvePr: { result, outputs } });
+  };
+  assert.equal(unblocksAfter("success", "42"), true);
+  assert.equal(unblocksAfter("success", ""), false);
+  assert.equal(unblocksAfter("failure", "42"), false, "a failed resolver names no pull request");
+  assert.equal(unblocksAfter("cancelled", "42"), false, "a cancelled resolver names none");
 
   const coalesced = `\${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}`;
   assert.equal(

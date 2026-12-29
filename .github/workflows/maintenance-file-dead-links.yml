@@ -31,7 +31,7 @@ permissions: {}
 jobs:
   download-dead-links:
     name: Download Dead Links
-    if: ${{ (inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure') && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ (inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure') && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
