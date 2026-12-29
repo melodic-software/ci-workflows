@@ -153,14 +153,14 @@ Fix: run sqruff fix ${file@Q} and correct by hand what it leaves. If the file is
 
 run_systemd() {
   local -a files=()
-  list_tracked files '*.service' '*.timer'
+  list_tracked files '*.service' '*.socket' '*.timer'
   ((${#files[@]} > 0)) || return 0
   if ! command -v systemd-analyze >/dev/null 2>&1; then
     record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
     return 0
   fi
   local file output unit_name escaped_unit
-  local command_missing_here=': Command .+ is not executable: No such file or directory$'
+  local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
     output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" && continue
@@ -171,7 +171,7 @@ run_systemd() {
       escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
       escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
       output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
-      output="$(grep -Ev "$command_missing_here" <<<"$output")" || continue
+      output="$(grep -Ev "$missing_here" <<<"$output")" || continue
     fi
     record_finding systemd "$output
 Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
