@@ -37,6 +37,79 @@ export function readBaseFile(rootDir, baseRef, relPath) {
   return isRegularOrAbsent ? entry.content : BASE_FILE_UNREADABLE;
 }
 
+function readBlobs(rootDir, ids) {
+  if (ids.length === 0) return [];
+  const { status, stdout } = spawnSync("git", ["cat-file", "--batch"], {
+    cwd: rootDir,
+    input: `${ids.join("\n")}\n`,
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
+  if (status !== 0) return ids.map(() => BASE_FILE_UNREADABLE);
+  let position = 0;
+  return ids.map(() => {
+    const endOfHeader = stdout.indexOf("\n", position);
+    const [, type, size] = stdout.toString("utf8", position, endOfHeader).split(" ");
+    const start = endOfHeader + 1;
+    if (type !== "blob") {
+      position = start;
+      return BASE_FILE_UNREADABLE;
+    }
+    const end = start + Number(size);
+    position = end + 1;
+    return stdout.subarray(start, end);
+  });
+}
+
+function listBaseEntries(rootDir, baseRef) {
+  const { status, stdout } = spawnSync("git", ["ls-tree", "-r", "-t", "-z", "--full-tree", baseRef], {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
+  if (status !== 0) return undefined;
+  return new Map(
+    stdout
+      .split("\0")
+      .filter((entry) => entry !== "")
+      .map((entry) => {
+        const tab = entry.indexOf("\t");
+        const [mode, , id] = entry.slice(0, tab).split(" ");
+        return [entry.slice(tab + 1), { mode, id }];
+      }),
+  );
+}
+
+const isRegularFile = ({ mode }) => ![LINK_MODE, FOLDER_MODE, SUBMODULE_MODE].includes(mode);
+
+export function createBaseFileReader(rootDir, baseRef) {
+  const contents = new Map();
+  let entries;
+  const load = (files) => {
+    entries ??= { byPath: listBaseEntries(rootDir, baseRef) };
+    const toRead = [];
+    for (const file of files) {
+      if (contents.has(file)) continue;
+      const entry = entries.byPath?.get(file);
+      if (entries.byPath === undefined) contents.set(file, BASE_FILE_UNREADABLE);
+      else if (entry === undefined) contents.set(file, null);
+      else if (isRegularFile(entry)) toRead.push({ file, id: entry.id });
+      else contents.set(file, BASE_FILE_UNREADABLE);
+    }
+    const blobs = readBlobs(
+      rootDir,
+      toRead.map(({ id }) => id),
+    );
+    for (const [index, { file }] of toRead.entries()) contents.set(file, blobs[index]);
+  };
+  return {
+    load,
+    read: (file) => {
+      load([file]);
+      return contents.get(file);
+    },
+  };
+}
+
 export function isSameContent(one, other) {
   return one instanceof Buffer && other instanceof Buffer ? one.equals(other) : one === other;
 }

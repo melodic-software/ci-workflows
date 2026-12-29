@@ -22,7 +22,24 @@ const askVersion = (binary, env) =>
 
 const isMissing = ({ error }) => error?.code === "ENOENT";
 
-function describeFoundVersion(binary, env) {
+function readInstalledNpmVersion({ binary, npmPackage }, env) {
+  if (npmPackage === undefined) return undefined;
+  const folder = (env.PATH ?? "")
+    .split(path.delimiter)
+    .find((dir) => fs.existsSync(path.join(dir, binary)));
+  if (folder === undefined || !/[\\/]node_modules[\\/]\.bin$/u.test(folder)) return undefined;
+  try {
+    const manifest = path.join(folder, "..", npmPackage, "package.json");
+    return JSON.parse(fs.readFileSync(manifest, "utf8")).version;
+  } catch {
+    return undefined;
+  }
+}
+
+function describeFoundVersion(pin, env) {
+  const { binary } = pin;
+  const installed = readInstalledNpmVersion(pin, env);
+  if (installed !== undefined) return installed;
   const answer = askVersion(binary, env);
   if (isMissing(answer)) return "no such tool";
   const { status, stdout } = answer;
@@ -32,7 +49,7 @@ function describeFoundVersion(binary, env) {
 const isPin = ({ version, releaseSuffix = "" }, found) =>
   found === version || found === `${version}${releaseSuffix}`;
 
-export const isPinnedVersion = (pin, env) => isPin(pin, describeFoundVersion(pin.binary, env));
+export const isPinnedVersion = (pin, env) => isPin(pin, describeFoundVersion(pin, env));
 
 const logged = new Set();
 
@@ -44,7 +61,7 @@ function logOnce(line) {
 
 export function resolvePinnedTool(pin, env, findPinned) {
   const { binary, version } = pin;
-  const found = describeFoundVersion(binary, env);
+  const found = describeFoundVersion(pin, env);
   if (isPin(pin, found)) {
     logOnce(`${binary}: using ${version} from PATH`);
     return [binary];

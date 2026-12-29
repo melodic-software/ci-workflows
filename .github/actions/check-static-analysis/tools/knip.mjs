@@ -16,6 +16,7 @@ import {
   withKnipField,
   workingFile,
 } from "./knip-config-changes.mjs";
+import { cacheArgs, openKnipCache } from "./knip-cache.mjs";
 import { createExplainer, describeFolder, listSome, TO_CHECK_THEM } from "./knip-explanations.mjs";
 import { withInheritedConfig } from "./knip-inherited-config.mjs";
 import {
@@ -70,7 +71,7 @@ function readReport({ stdout, stderr }, root) {
   );
 }
 
-function runKnip(cwd, env, { root, configArgs }) {
+function runKnip(cwd, env, { root, extraArgs }) {
   const cmd = resolveTrustedNpmBinary(KNIP, env);
   return runScanner({
     tool: "knip",
@@ -80,7 +81,7 @@ function runKnip(cwd, env, { root, configArgs }) {
       "json",
       "--no-config-hints",
       "--no-suppressions",
-      ...configArgs,
+      ...extraArgs,
     ],
     cwd,
     env: {
@@ -95,11 +96,15 @@ function runKnip(cwd, env, { root, configArgs }) {
   });
 }
 
-function runKnipInPackages(rootDir, roots, env) {
+function runKnipInPackages(rootDir, roots, env, cacheDir) {
   return roots.flatMap((root) =>
-    withInheritedConfig(rootDir, root, (configArgs) =>
-      runKnip(path.join(rootDir, root), env, { root, configArgs }),
-    )
+    withInheritedConfig(rootDir, root, (configArgs) => {
+      const run = (extraArgs) => runKnip(path.join(rootDir, root), env, { root, extraArgs });
+      const isClean =
+        cacheDir !== undefined &&
+        run([...configArgs, ...cacheArgs(cacheDir, root)]).length === 0;
+      return isClean ? [] : run(configArgs);
+    })
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
       .filter(({ file }) => findOwningRoot(roots, file) === root),
   );
@@ -229,7 +234,7 @@ function judgeTree(judged, isConfigEdited) {
         "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
     });
   }
-  const findings = runKnipInPackages(rootDir, roots, env)
+  const findings = runKnipInPackages(rootDir, roots, env, judged.cacheDir)
     .map(judged.explain)
     .filter((item) => !judged.clearedByNamedEntries?.has(findingKey(item)));
   const baseFindings =
@@ -351,7 +356,8 @@ export function checkKnip(ctx) {
     env,
     { log: ctx.log, renames: snapshot.renames },
   );
-  const checked = { ...ctx, explain, packages };
+  const cacheDir = isConfigEdited ? undefined : openKnipCache(ctx);
+  const checked = { ...ctx, explain, packages, cacheDir };
   const judge = (judged) => withPackages(judged, () => judgeTree(judged, isConfigEdited));
   if (incomparable.length > 0) {
     warn(
