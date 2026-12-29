@@ -118,7 +118,15 @@ function artifactsOf(runs) {
     );
 }
 
-function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPaths } = {}) {
+function fakeGitHub({
+  pr = pull(),
+  ahead = [],
+  runs = [],
+  commits = [],
+  files = [],
+  exemptPaths,
+} = {}) {
+  const queued = [...ahead, pr];
   const artifacts = artifactsOf(runs);
   const job = (name) => ({ id: 1, name, status: "completed", conclusion: "success" });
   const answers = [
@@ -145,7 +153,7 @@ function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPa
     ],
     [/\/pulls\/\d+\/commits/u, () => commits],
     [/\/pulls\/\d+\/files/u, () => files],
-    [/\/pulls\/\d+$/u, () => pr],
+    [/\/pulls\/(\d+)$/u, ([, number]) => queued.find((entry) => entry.number === Number(number))],
     [/\/comments/u, () => []],
   ];
   function rest(endpoint) {
@@ -161,7 +169,13 @@ function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPa
       data: {
         repository: {
           mergeQueue: {
-            entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: NUMBER } }] },
+            entries: {
+              totalCount: queued.length,
+              nodes: queued.map(({ number }, index) => ({
+                position: index + 1,
+                pullRequest: { number },
+              })),
+            },
           },
         },
       },
@@ -347,6 +361,17 @@ describe("a merge group whose reviews start after the checks", () => {
     ["a Dependabot update needs a review", update("major", "7.0.0")],
     ["the review that a person started for a sync failed", sync({ runs: [byHand(failed)] })],
     ["the review of a sync still runs", sync({ runs: [byPullRequest(unfinished)] })],
+    [
+      "only the sync ahead of it needs no review",
+      sync({
+        pr: pull({ head: { ...pull().head, sha: SHA_B } }),
+        ahead: [syncPull({ number: 8 })],
+      }),
+    ],
+    [
+      "the pull request ahead of a sync has no review",
+      sync({ ahead: [pull({ number: 8, head: { ...pull().head, sha: SHA_B } })] }),
+    ],
     ["a sync has another author id", sync({ pr: syncPull({ user: { ...SYNC, id: 999 } }) })],
     ["a sync has a commit of someone else", sync({ commits: [commitBy(HUMAN)] })],
     [
