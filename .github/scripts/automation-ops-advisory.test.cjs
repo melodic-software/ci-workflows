@@ -185,6 +185,7 @@ test("pr-reduce-payload hydrates unarchived archive:false structured output file
       path.join(artifactsDir, "automation-pr-context-7-1", "partition-summary.json"),
       JSON.stringify({
         coverage_mode: "full",
+        unseen_files: [],
         partitions: [{ id: "01", partitionId: "p01" }],
       }),
     );

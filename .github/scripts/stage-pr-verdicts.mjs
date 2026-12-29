@@ -147,7 +147,6 @@ function buildOptionalIncrementalFields(env) {
   const { codexAdvisoryReceipt, ...ownerRelease } = evidence ?? {};
   return {
     ...(env.INCREMENTAL_PLAN_FILE ? { incrementalPlanFile: env.INCREMENTAL_PLAN_FILE } : {}),
-    ...(env.POLICY_INPUT_FILE ? { policyInputFile: env.POLICY_INPUT_FILE } : {}),
     ...(env.REVIEW_STATE_OUT_FILE ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE } : {}),
     ...(env.SEMANTIC_CLASSIFIER_JSON
       ? { semanticClassifier: JSON.parse(env.SEMANTIC_CLASSIFIER_JSON) }
@@ -156,18 +155,6 @@ function buildOptionalIncrementalFields(env) {
     ...(codexAdvisoryReceipt && { codexAdvisoryReceipt }),
     ...(env.CODEX_ADVISORY_DISABLED === "true" && { codexAdvisoryEnabled: false }),
   };
-}
-
-function parseJsonStringArray(raw) {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((item) => typeof item === "string" && item.trim() !== "")
-      : [];
-  } catch {
-    return [];
-  }
 }
 
 function buildReducePayloadObject({
@@ -187,8 +174,6 @@ function buildReducePayloadObject({
     mergeBase: str(env.MERGE_BASE),
     runId: Number(str(env.RUN_ID, "0")),
     mergeRiskTier: str(env.RISK_TIER, "medium"),
-    mergeRiskEscalated: env.RISK_ESC === "true",
-    mergeRiskEscalationReasons: parseJsonStringArray(env.RISK_ESC_REASONS),
     policyDigest: str(env.POLICY_DIGEST),
     ctxResult: env.CTX_RESULT,
     stage: env.STAGE,
@@ -202,7 +187,6 @@ function buildReducePayloadObject({
     securitySkipReason: str(env.SEC_SKIP_REASON),
     securitySensitive: env.SEC_SENSITIVE !== "false",
     dependabotTier: str(env.DEPENDABOT_TIER, "not-dependabot"),
-    dependabotCommitsVerified: env.DEPENDABOT_COMMITS_VERIFIED === "true",
     runAttempt: env.RUN_ATTEMPT,
     ...summarySource,
     ...buildOptionalIncrementalFields(env),
@@ -313,9 +297,6 @@ function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
       }),
     ),
     ...(omittedFindings > 0 ? [`- (cut) ${omittedFindings} more finding(s) not shown.`] : []),
-    ...(typeof r.riskDigestMarkdown === "string" && r.riskDigestMarkdown.trim() !== ""
-      ? ["", ...r.riskDigestMarkdown.trim().split(/\r?\n/u)]
-      : []),
   ];
 }
 

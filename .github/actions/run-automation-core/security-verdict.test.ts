@@ -87,6 +87,7 @@ async function verdict(file: string, setup: Setup = {}) {
     RUN_ATTEMPT: "1",
     PARTITION_SUMMARY_JSON: JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [],
       partitions: [{ id: "01", partitionId: "p01" }],
     }),
     OUTPUTS_DIR: path.join(tmp, "outputs"),
@@ -178,12 +179,18 @@ const CASES: readonly [string, Setup, string, string][] = [
       switches: { securityReviewDisabled: true },
       comments: codex(completed(true, { has_unresolved_findings: false })),
     },
+    "hold",
+    "pass",
+  ],
+  [
+    "security review switched off with a clean Codex review",
+    { switches: { securityReviewDisabled: true }, comments: codex(completed(false)) },
     "pass",
     "pass",
   ],
-  ["automation off", { switches: { automationOff: true } }, "pass", "pass"],
-  ["security provider off", { switches: { securityProviderDisabled: true } }, "pass", "pass"],
-  ["security review switched off", { switches: { securityReviewDisabled: true } }, "pass", "pass"],
+  ["automation off", { switches: { automationOff: true } }, "hold", "pass"],
+  ["security provider off", { switches: { securityProviderDisabled: true } }, "hold", "pass"],
+  ["security review switched off", { switches: { securityReviewDisabled: true } }, "hold", "pass"],
 ];
 
 for (const [name, setup, sensitive, ordinary] of CASES) {
@@ -209,8 +216,116 @@ test("a held security review says why and how to continue", async () => {
   assert.deepEqual(reduced.degradedReasons, []);
 });
 
+test("a security review that is switched off says why it holds", async () => {
+  const reduced = await verdict(WORKFLOW_FILE, { switches: { securityReviewDisabled: true } });
+  assert.equal(reduced.securityVerdict, "hold");
+  assert.equal(reduced.holdReasons.length, 1);
+  assert.match(reduced.holdReasons[0], /switched off.*Switch the review on/u);
+});
+
+for (const file of ["infra/runner.tf", "tailscale/policy.hujson", "docs/review/policy.md"]) {
+  test(`a limit stop holds a change to ${file}`, async () => {
+    assert.equal((await verdict(file)).pipelineOutcome, "hold");
+  });
+}
+
+test("a sensitive change without a planned security review is held", () => {
+  const reduce = (overrides: object = {}) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      securitySensitive: true,
+      partitions: [],
+      expectedCoverageMode: "full",
+      ...overrides,
+    }).pipelineOutcome;
+  assert.equal(reduce(), "hold");
+  for (const exempt of [
+    { securitySensitive: false },
+    { stage: "code-review" },
+    { securitySkipReason: "docs-only-low-risk" },
+    { securityCarriedForward: { provenance: "carried" } },
+    { dependabotTier: "auto" },
+  ]) {
+    assert.equal(reduce(exempt), "pass", JSON.stringify(exempt));
+  }
+});
+
+const unseen = (filename: string, extra: object = {}) => ({
+  unseen_files: [{ filename, reason: "git treats it as binary", ...extra }],
+});
+const cleanReview = (coverage: object) => {
+  const tmp: string = makeTemporaryDirectory("unseen-");
+  for (const lane of ["code-review", "security-review"]) {
+    writeFileSync(
+      path.join(tmp, `automation-structured-output-${lane}-p01-primary-1.json`),
+      JSON.stringify({
+        head_sha: HEAD,
+        partition_id: "p01",
+        coverage_mode: "full",
+        verdict: "pass",
+        files_reviewed: ["src/a.ts"],
+        findings: [],
+      }),
+    );
+  }
+  return executeCommandAsync({
+    command: "reduce-pr-verdicts",
+    workspaceDir: ROOT,
+    payload: {
+      headSha: HEAD,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      specSkip: true,
+      structuredOutputsDir: tmp,
+      partitionSummary: {
+        coverage_mode: "full",
+        partitions: [{ id: "01", partitionId: "p01", requiredFilesReviewed: ["src/a.ts"] }],
+        ...coverage,
+      },
+    },
+  }).then(({ outputs }) => JSON.parse(outputs["result-json"] ?? "{}"));
+};
+
+for (const [label, coverage, expected] of [
+  ["every file was shown", { unseen_files: [] }, "pass"],
+  ["a workflow was not shown", unseen(WORKFLOW_FILE), "hold"],
+  ["a moved workflow was not shown", unseen("src/ci.yml", { oldFilename: WORKFLOW_FILE }), "hold"],
+  ["the list of unseen files is missing", {}, "hold"],
+  ["an ordinary image was not shown", unseen("assets/logo.png"), "pass"],
+  ["a workflow is left out on purpose", unseen(WORKFLOW_FILE, { skipped: true }), "pass"],
+] as const) {
+  test(`two passing reviews lead to ${expected} when ${label}`, async () => {
+    const reduced = await cleanReview(coverage);
+    assert.deepEqual([reduced.codeVerdict, reduced.securityVerdict], ["pass", "pass"]);
+    assert.equal(reduced.pipelineOutcome, expected);
+    assert.equal(reduced.mergeRiskHold, expected === "hold");
+  });
+}
+
+test("a review policy is never skipped as documentation", async () => {
+  const skips = async (filename: string) => {
+    const { outputs } = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: ROOT,
+      payload: { files: [{ filename, oldMode: "100644", newMode: "100644", status: "M" }] },
+    });
+    return outputs["security-review-skip"];
+  };
+  assert.equal(await skips("docs/guide/intro.md"), "true");
+  assert.equal(await skips("docs/guide/REVIEW-POLICY.md"), "false");
+});
+
 test("the code review keeps its own rules", async () => {
-  const reduced = await verdict(WORKFLOW_FILE, { stage: "code-review" });
+  const reduced = await verdict(ORDINARY_FILE, { stage: "code-review" });
   assert.equal(reduced.codeVerdict, "skip");
   assert.equal(reduced.pipelineOutcome, "pass");
   assert.equal(reduced.degradedReasons.length, 1);

@@ -298,3 +298,15 @@ test("plugin skill reference doc exemption keeps guardrails, security, SKILL.md,
     );
   }
 });
+
+test("a rename into or out of an infrastructure folder names the infrastructure path", () => {
+  for (const [oldFilename, filename] of [
+    ["x.txt", "infra/gpu.tf"],
+    ["terraform/runner.yml", "scripts/runner.yml"],
+  ] as const) {
+    const { escalationReasons } = scoreMergeRisk({
+      files: [{ filename, oldFilename, status: "R100", additions: 0, deletions: 0, changes: 0 }],
+    });
+    assert.match(escalationReasons.join("\n"), /matched hard-IaC billing path/u, filename);
+  }
+});

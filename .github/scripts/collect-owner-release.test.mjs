@@ -35,6 +35,9 @@ function makePartitionArtifacts(tmpDir) {
     summaryFile,
     JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [
+        { filename: ".github/workflows/deploy.yml", reason: "git treats it as binary" },
+      ],
       partitions: [
         { id: "1", partitionId: "partition-01", requiredFilesReviewed: ["automation.json"] },
       ],
@@ -63,7 +66,7 @@ function makePartitionArtifacts(tmpDir) {
   return { summaryFile, outputsDir, otelDir };
 }
 
-test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts clears HOLD_PATH_FLOOR for unedited owner receipt and rejects edited/forged receipts", async () => {
+test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts accepts an unedited owner receipt and rejects edited/forged receipts", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-e2e-"));
   const standardsDir = setupTrustedStandardsDir(101);
   const { summaryFile, outputsDir, otelDir } = makePartitionArtifacts(tmpDir);
@@ -129,8 +132,6 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       BASE_REF: "main",
       RISK_TIER: "high",
       RISK_SCORE: "70",
-      RISK_ESC: "true",
-      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
       CTX_RESULT: "success",
       STAGE: "all",
       RUN_CODE: "true",
@@ -155,7 +156,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: reducePayloadFile,
     });
     const parsedPass = JSON.parse(reducedPass.outputs["result-json"]);
-    assert.equal(parsedPass.verifyHold, false);
+    assert.equal(parsedPass.ownerReleased, true);
     assert.equal(parsedPass.pipelineOutcome, "pass");
 
     const passStickyGithub = {
@@ -204,8 +205,6 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       BASE_REF: "main",
       RISK_TIER: "high",
       RISK_SCORE: "70",
-      RISK_ESC: "true",
-      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
       CTX_RESULT: "success",
       STAGE: "all",
       RUN_CODE: "true",
@@ -229,7 +228,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: rerunReducePayload,
     });
     const parsedRerun = JSON.parse(reducedRerun.outputs["result-json"]);
-    assert.equal(parsedRerun.verifyHold, false);
+    assert.equal(parsedRerun.ownerReleased, true);
     assert.equal(parsedRerun.pipelineOutcome, "pass");
 
     const editedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
@@ -241,7 +240,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: editedFile,
     });
     const parsedEdited = JSON.parse(reducedEdited.outputs["result-json"]);
-    assert.equal(parsedEdited.verifyHold, true);
+    assert.equal(parsedEdited.ownerReleased, false);
     assert.equal(parsedEdited.pipelineOutcome, "hold");
 
     const preHoldPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
@@ -254,7 +253,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: preHoldFile,
     });
     const parsedPreHold = JSON.parse(reducedPreHold.outputs["result-json"]);
-    assert.equal(parsedPreHold.verifyHold, true);
+    assert.equal(parsedPreHold.ownerReleased, false);
     assert.equal(parsedPreHold.pipelineOutcome, "hold");
 
     const appPostedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
@@ -266,7 +265,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: appPostedFile,
     });
     const parsedAppPosted = JSON.parse(reducedAppPosted.outputs["result-json"]);
-    assert.equal(parsedAppPosted.verifyHold, true);
+    assert.equal(parsedAppPosted.ownerReleased, false);
     assert.equal(parsedAppPosted.pipelineOutcome, "hold");
 
     const forgedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
@@ -282,7 +281,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: forgedFile,
     });
     const parsedForged = JSON.parse(reducedForged.outputs["result-json"]);
-    assert.equal(parsedForged.verifyHold, true);
+    assert.equal(parsedForged.ownerReleased, false);
     assert.equal(parsedForged.pipelineOutcome, "hold");
   } finally {
     if (prevStandardsDir === undefined) {

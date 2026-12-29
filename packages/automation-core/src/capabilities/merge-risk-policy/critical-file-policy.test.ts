@@ -7,7 +7,8 @@ import { evaluateMergeRiskPolicy, parseUnifiedDiffHunksStrict } from "./index.ts
 test("critical verdict/staging enforcement files always require hold-critical", () => {
   for (const criticalFile of [
     "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
-    ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
+    "packages/automation-core/src/capabilities/pull-request-review/owner-release-match.ts",
+    ".github/actions/run-automation-core/commands/pr-verdict-owner-release.ts",
     ".github/actions/run-automation-core/commands/pr-verdicts.ts",
     ".github/scripts/stage-policy-input.mjs",
     ".github/scripts/stage-pr-payloads.mjs",

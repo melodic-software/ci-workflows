@@ -120,6 +120,7 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
     path.join(artifactsDir, contextArtifact, "partition-summary.json"),
     JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [],
       partitions: [
         {
           id: "01",

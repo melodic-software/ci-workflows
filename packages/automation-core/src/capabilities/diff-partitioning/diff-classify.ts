@@ -42,16 +42,19 @@ export interface CombinedDiffFile {
   readonly isMarkedVendored?: boolean | undefined;
   readonly isSkippedPath?: boolean | undefined;
   readonly comesFromSkippedPath?: boolean | undefined;
+  readonly isProtectedPath?: boolean | undefined;
 }
 
-const REVIEW_POLICY_FOLDER = /^docs\/review\//iu;
-
-const TIER_A_PATTERNS = [
-  REVIEW_POLICY_FOLDER,
+const CONTROL_PATTERNS = [
+  /^docs\/review\//iu,
   /^\.github\/(?:workflows|actions|scripts|prompts)\//u,
   /(?:^|\/)\.(?:agents|claude|codex|cursor|gemini)\//iu,
   /(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI|SKILL)\.md$/iu,
   /(?:^|\/)\.mcp\.json$/iu,
+];
+
+const TIER_A_PATTERNS = [
+  ...CONTROL_PATTERNS,
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,
   /(?:^|\/).*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks|billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota|migration|\.sql$)/iu,
   /(?:^|\/)(?:schemas\/|(?:\.github\/)?automation\.json$|package\.json$|tsconfig\.json$|pyproject\.toml$|Cargo\.toml$|go\.mod$|lefthook[^/]*$)/u,
@@ -90,12 +93,19 @@ function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
   return isSkippedPath ? "skipped_path" : "reviewable";
 }
 
+export function movesIntoControl(entry: DiffFileInput): boolean {
+  return (
+    /^[RC]/u.test(entry.status ?? "") &&
+    (Boolean(entry.isProtectedPath) || CONTROL_PATTERNS.some((re) => re.test(entry.filename)))
+  );
+}
+
 function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
   const status = String(entry.status ?? "M");
   const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
   if (entry.isSubmodule) return "submodule";
   if (entry.isBinary) return "binary";
-  if (REVIEW_POLICY_FOLDER.test(entry.filename)) return contentCategory;
+  if (movesIntoControl(entry)) return contentCategory;
   if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
   if (status.startsWith("R") && isUnchanged) return "pure_rename";
   return contentCategory;

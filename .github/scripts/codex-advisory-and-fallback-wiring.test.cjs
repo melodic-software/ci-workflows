@@ -27,6 +27,7 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
     CTX_RESULT: "success",
     RUN_CODE: "true",
     CODE_LEGS: "primary,success,,,false",
+    SEC_SENSITIVE: "false",
     PARTITION_SUMMARY_JSON: JSON.stringify({
       coverage_mode: "full",
       unseen_files: [],

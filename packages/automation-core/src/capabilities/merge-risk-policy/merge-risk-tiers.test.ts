@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  buildRiskDigestPayload,
-  evaluateMergeRiskPolicy,
-  formatRiskDigestMarkdown,
-  parseOwnerReleaseCommand,
-} from "./index.ts";
+import { evaluateMergeRiskPolicy, parseOwnerReleaseCommand } from "./index.ts";
 import { HEAD_SHA, OLD_SHA } from "./merge-risk-policy.fixture.ts";
 
 test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadlock via SHA-bound owner release", () => {
@@ -249,17 +244,6 @@ test("evaluateMergeRiskPolicy produces 3-tier outcomes and resolves #23758 deadl
   });
   assert.equal(externalRenameSourceHeld.tier, "hold-critical");
   assert.equal(externalRenameSourceHeld.holdRequired, true);
-
-  const digest = buildRiskDigestPayload({
-    repository: "melodic-software/ci-workflows",
-    prNumber: 23758,
-    headSha: HEAD_SHA,
-    decision: releasedDeadlock,
-    generatedAt: "2026-12-25T18:31:00Z",
-  });
-  const md = formatRiskDigestMarkdown(digest);
-  assert.match(md, /allow-with-digest/u);
-  assert.match(md, /Owner Release/u);
 
   const externalForkHeld = evaluateMergeRiskPolicy({
     headSha: HEAD_SHA,

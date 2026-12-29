@@ -19,7 +19,7 @@ export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
 export interface ResolvedReviewStage {
   readonly verdict: string;
   readonly provenance: string;
-  readonly stoppedAtLimit?: boolean | undefined;
+  readonly securityGap?: "limit-stop" | "switched-off" | undefined;
 }
 
 export interface StageDegradationDecision {
@@ -197,7 +197,7 @@ function evaluateFallbackTier3Degradation(
     return {
       verdict: "skip",
       provenance: tier3.provenance,
-      stoppedAtLimit: quotaExhausted,
+      securityGap: quotaExhausted ? "limit-stop" : "switched-off",
     };
   }
   params.failureReasons.push(...params.laneFailureReasons);
@@ -225,13 +225,14 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     totalPartitionCount: params.emptyFastPath ? 1 : params.totalPartitionCount,
   });
   if (decision.satisfied) {
+    const isClean =
+      codexReviewFoundNothing(params.lane, params.codexFallback) &&
+      !params.codexFallback?.securityFindingOnHead;
+    const securityGap = laneInputs.disabledByFlag ? "switched-off" : "limit-stop";
     return {
       verdict: "pass",
       provenance: decision.provenance,
-      stoppedAtLimit:
-        !laneInputs.disabledByFlag &&
-        (!codexReviewFoundNothing(params.lane, params.codexFallback) ||
-          params.codexFallback?.securityFindingOnHead),
+      ...(isClean ? {} : { securityGap }),
     };
   }
   return evaluateFallbackTier3Degradation(params, decision);

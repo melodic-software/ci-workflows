@@ -195,19 +195,3 @@ export interface MergeRiskPolicyDecision {
   readonly reasons: readonly string[];
   readonly advisoryNotes: readonly string[];
 }
-
-export interface RiskDigestPayload {
-  readonly schemaVersion: 1;
-  readonly repository: string;
-  readonly prNumber: number;
-  readonly headSha: string;
-  readonly tier: RiskPolicyTier;
-  readonly actorTrust: ActorTrustLevel;
-  readonly changeDirection: ChangeDirection;
-  readonly blastRadius: BlastRadius;
-  readonly ownerReleaseApplied: boolean;
-  readonly ownerReleaseActor?: string | undefined;
-  readonly reasons: readonly string[];
-  readonly touchedCriticalOrDigestPaths: readonly string[];
-  readonly generatedAt: string;
-}

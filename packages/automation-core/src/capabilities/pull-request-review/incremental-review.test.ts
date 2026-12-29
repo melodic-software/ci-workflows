@@ -256,6 +256,11 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
     { filesTruncated: true },
     { commitsTruncated: true },
     {
+      deltaFiles: [
+        { filename: "docs/guide/REVIEW-POLICY.md", oldMode: "000000", newMode: "100644" },
+      ],
+    },
+    {
       priorState: makeState({
         security_review: { verdict: "pass", provenance: "", findings_count: 1, partitions: [] },
       }),

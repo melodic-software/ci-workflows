@@ -1,8 +1,9 @@
-import { classifyDiffFile } from "./diff-classify.ts";
+import { classifyDiffFile, movesIntoControl } from "./diff-classify.ts";
 import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
 
 export interface UnseenDiffFile {
   readonly filename: string;
+  readonly oldFilename?: string;
   readonly reason: string;
   readonly skipped?: true;
 }
@@ -32,6 +33,7 @@ const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
   file.category !== "reviewable" &&
+  !movesIntoControl(file) &&
   Boolean(file.oldBlob) &&
   file.oldBlob === file.newBlob &&
   file.oldMode === file.newMode;
@@ -85,6 +87,9 @@ export function findUnseenFiles(
     files
       .map((file) => ({
         filename: file.filename,
+        ...(file.oldFilename && file.oldFilename !== file.filename
+          ? { oldFilename: file.oldFilename }
+          : {}),
         reason: reasonFor(file),
         ...(isSkippedOnPurpose(file) ? { skipped: true as const } : {}),
       }))

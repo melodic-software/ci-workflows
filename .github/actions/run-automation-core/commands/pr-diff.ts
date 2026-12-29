@@ -16,6 +16,7 @@ import {
   sha256Hex,
   splitUnifiedDiffByFile,
   stripBiDiControlChars,
+  touchesProtectedPath,
   visibleText,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
@@ -34,7 +35,7 @@ function readTextIfPresent(file: unknown): string {
 
 type WorkspaceConfig = ReturnType<typeof loadWorkspaceConfig>["config"];
 
-function markSkippedPaths(
+function markPaths(
   files: readonly CombinedDiffFile[],
   { globs, usesSkipPaths }: { readonly globs: readonly string[]; readonly usesSkipPaths: boolean },
 ): readonly CombinedDiffFile[] {
@@ -44,6 +45,7 @@ function markSkippedPaths(
     isSkippedPath:
       usesSkipPaths && isSkipped(file.filename) && isSkipped(file.oldFilename ?? file.filename),
     comesFromSkippedPath: Boolean(file.oldFilename) && isSkipped(file.oldFilename ?? ""),
+    isProtectedPath: touchesProtectedPath([{ filename: file.filename }]),
   }));
 }
 
@@ -56,7 +58,7 @@ function readMergedDiff(
     parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
     parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
   );
-  return markSkippedPaths(markVendoredFiles(files, workspaceDir), {
+  return markPaths(markVendoredFiles(files, workspaceDir), {
     globs: stages["diff-partitioning"]?.skipPaths ?? [],
     usesSkipPaths: Boolean(payload.usesSkipPaths),
   });

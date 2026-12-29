@@ -151,7 +151,7 @@ for (const [name, finding] of [
 test("review comments aren't read when no finding could change the result", async (t) => {
   for (const [payload, security] of [
     [{ securitySensitive: false }, "pass"],
-    [{ runSecurityReview: false }, "skip"],
+    [{ runSecurityReview: false, securitySensitive: false }, "skip"],
   ] as const) {
     const run = await runReview(t, { findings: [[FINDING]], payload });
     assert.equal(run.reads, 0);
@@ -196,15 +196,21 @@ test("our own finished security review keeps its result", async (t) => {
   assert.equal(run.security, "pass");
 });
 
-test("a review that is switched off isn't put on hold by a finding", async (t) => {
-  const run = await runReview(t, {
-    findings: [[FINDING]],
-    payload: {
-      securityClaudeDisabled: true,
-      degradation: { isSameRepo: true, securityReviewDisabled: true },
-    },
-  });
-  assert.equal(run.security, "pass");
+test("a finding holds a sensitive change whose review is switched off, and no other change", async (t) => {
+  for (const [securitySensitive, security] of [
+    [true, "hold"],
+    [false, "pass"],
+  ] as const) {
+    const run = await runReview(t, {
+      findings: [[FINDING]],
+      payload: {
+        securitySensitive,
+        securityClaudeDisabled: true,
+        degradation: { isSameRepo: true, securityReviewDisabled: true },
+      },
+    });
+    assert.equal(run.security, security);
+  }
 });
 
 test("one failed read of the review comments is tried again", async (t) => {

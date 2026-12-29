@@ -23,13 +23,13 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/workflows/verify-trigger.yml",
   ".github/workflows/merge-pull-request.yml",
   "packages/automation-core/src/capabilities/merge-risk-policy/**",
-  "packages/automation-core/src/capabilities/pull-request-review/merge-risk-hold.ts",
+  "packages/automation-core/src/capabilities/pull-request-review/owner-release-match.ts",
   "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
   "packages/automation-core/src/capabilities/pull-request-review/partition-verdict.ts",
   "packages/automation-core/src/capabilities/pull-request-review/degradation.ts",
   "packages/automation-core/src/shared/kernel/routine-paths.ts",
   "packages/automation-core/src/shared/kernel/hard-billing-paths.ts",
-  ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
+  ".github/actions/run-automation-core/commands/pr-verdict-owner-release.ts",
   ".github/actions/run-automation-core/commands/pr-verdicts.ts",
   ".github/actions/run-automation-core/commands/pr-verdict-artifacts.ts",
   ".github/actions/_review-verdict/**",
@@ -163,4 +163,8 @@ export function evaluateBlastRadius(input: BlastRadiusInput): BlastRadiusAssessm
     matchedDigestPaths,
     reason,
   });
+}
+
+export function touchesProtectedPath(files: BlastRadiusInput["files"]): boolean {
+  return evaluateBlastRadius({ files }).radius !== "reversible-local";
 }

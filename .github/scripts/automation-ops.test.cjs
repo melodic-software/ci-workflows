@@ -739,6 +739,7 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
     summaryFile,
     JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [],
       partitions: [
         {
           id: "01",

@@ -4,6 +4,7 @@ export {
   DEFAULT_DIGEST_CI_PATHS,
   DEFAULT_TRUST_ROOT_PATHS,
   evaluateBlastRadius,
+  touchesProtectedPath,
 } from "./blast-radius.ts";
 export {
   evaluateChangeDirection,
@@ -11,11 +12,6 @@ export {
   isWorkflowOrActionPath,
 } from "./change-direction.ts";
 export { parseUnifiedDiffHunks, parseUnifiedDiffHunksStrict } from "./diff-hunks.ts";
-export {
-  type BuildRiskDigestInput,
-  buildRiskDigestPayload,
-  formatRiskDigestMarkdown,
-} from "./digest-renderer.ts";
 export {
   DEFAULT_OWNER_RELEASE_COMMAND,
   formatOwnerReleaseReceiptComment,
@@ -47,7 +43,6 @@ export type {
   OwnerReleaseVerification,
   OwnerReleaseVerificationInput,
   RepositoryTrustFacts,
-  RiskDigestPayload,
   RiskPolicyTier,
   WorkflowDocuments,
 } from "./types.ts";

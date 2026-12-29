@@ -314,22 +314,14 @@ test("old, missing and mismatched proof start a normal review that can clear a r
   }
 });
 
-test("a rule hold with no escalation offers release without replay", async (t) => {
-  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+test("a review with partial coverage holds without offering a release", async (t) => {
+  const { write, reduce } = fixture(t);
   const mode = "risk-prioritized";
   for (const lane of ["code", "security"]) write(lane, pass, { mode });
   const partial = await reduce({ partitionSummary: { ...summary, coverage_mode: mode } });
   assert.equal(partial.pipelineOutcome, hold);
-  for (const lane of ["code", "security"]) write(lane, pass);
   assert.ok(!partial.body.includes(command));
   assert.match(partial.body, /push|split/iu);
-  const held = await reduce({ incrementalPlan: { releasable: false } });
-  assert.equal(held.pipelineOutcome, hold);
-  assert.ok(held.body.includes(command));
-  assert.doesNotMatch(held.body, / review=|fix the reported issue/iu);
-  const { replay } = await resolve(held.body, json(reviewStateOutFile));
-  assert.ok(replay.runCodeReview && replay.runSecurityReview);
-  assert.equal((await reduce({ ownerRelease: replay.ownerRelease })).pipelineOutcome, pass);
 });
 
 test("a shortened finding binds the comment and points to the whole review", async (t) => {
@@ -347,12 +339,10 @@ test("a shortened finding binds the comment and points to the whole review", asy
     body.includes(`](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt})`),
   );
   assert.match(body, /whole review|all findings/iu);
-  for (const verdict of [escalate, pass]) {
-    write("security", verdict);
-    const incomplete = await reduce({ partitionSummary: { ...summary, unseen_files: [unseen] } });
-    assert.doesNotMatch(incomplete.body, /release-hold|remove.*needs-human/iu);
-    assert.match(incomplete.body, /split the change/iu);
-  }
+  write("security", escalate);
+  const incomplete = await reduce({ partitionSummary: { ...summary, unseen_files: [unseen] } });
+  assert.doesNotMatch(incomplete.body, /release-hold|remove.*needs-human/iu);
+  assert.match(incomplete.body, /split the change/iu);
   const { replay } = await resolve(body, state);
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });

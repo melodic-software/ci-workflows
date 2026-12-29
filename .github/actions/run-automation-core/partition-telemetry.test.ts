@@ -157,6 +157,7 @@ async function review(
     RUN_ATTEMPT: String(RUN_ATTEMPT),
     PARTITION_SUMMARY_JSON: JSON.stringify({
       coverage_mode: "partitioned",
+      unseen_files: [],
       partitions,
     }),
     OUTPUTS_DIR: outputsDir,
@@ -180,10 +181,12 @@ async function review(
     otelDir,
     runAttempt: String(RUN_ATTEMPT),
   });
+  const reduced = JSON.parse(outputs["result-json"] ?? "{}");
   return {
     classes: isCode ? loaded.codePartitionFailureClasses : loaded.securityPartitionFailureClasses,
     asksCodex: isCode ? payload.needCodeReview : payload.needSecurityReview,
-    outcome: JSON.parse(outputs["result-json"] ?? "{}").pipelineOutcome,
+    outcome: reduced.pipelineOutcome,
+    holdReasons: reduced.holdReasons.join("\n"),
   };
 }
 
@@ -241,9 +244,14 @@ for (const stage of ["code-review", "security-review"] as const) {
       classes: { p01: "credit-stop", p02: "rate-limit" },
       asksCodex: true,
       outcome: "pass",
+      holdReasons: "",
     });
     const sensitive = await review(legs, { stage, sensitive: true });
-    assert.equal(sensitive.outcome, stage === "code-review" ? "pass" : "hold");
+    assert.equal(sensitive.outcome, "hold");
+    assert.match(
+      sensitive.holdReasons,
+      stage === "security-review" ? /usage or credit limit/u : /was not planned/u,
+    );
   });
 }
 

@@ -166,6 +166,7 @@ for (const [label, overrides] of [
       held,
       files.slice(0, 3).map(({ filename }) => ({
         filename,
+        oldFilename: "captures/x.md",
         reason: "it comes from a path that no reviewer was shown",
       })),
     );
@@ -211,9 +212,32 @@ for (const [label, overrides] of [
 test("a review policy file that a pure rename brings in is unseen when its text is missing", () => {
   const files = [change("docs/review/code-review.md", RENAMED)];
   assert.deepEqual(partitionPrDiff({ files }).unseenFiles, [
-    { filename: "docs/review/code-review.md", reason: "it has no diff" },
+    { filename: "docs/review/code-review.md", oldFilename: "old", reason: "it has no diff" },
   ]);
 });
+
+for (const status of ["R100", "C100"]) {
+  test(`a ${status} onto a control path is unseen when its text is missing or binary`, () => {
+    const unseenAfterMove = (oldFilename: string, filename: string, overrides: object = {}) =>
+      partitionPrDiff({
+        files: [change(filename, { ...RENAMED, status, oldFilename, ...overrides })],
+      }).unseenFiles.map(({ reason }) => reason);
+    const missing = ["it has no diff"];
+    for (const [from, to] of [
+      ["docs/x.yml", ".github/workflows/x.yml"],
+      [".github/actions/a/fixtures/x.yml", ".github/workflows/x.yml"],
+      ["docs/x.md", ".claude/skills/x/SKILL.md"],
+      ["docs/x.md", "src/AGENTS.md"],
+    ] as const) {
+      assert.deepEqual(unseenAfterMove(from, to), missing, to);
+      assert.deepEqual(unseenAfterMove(from, to, { isBinary: true }), ["git treats it as binary"]);
+    }
+    const toOwners = ["docs/owners.txt", ".github/CODEOWNERS"] as const;
+    assert.deepEqual(unseenAfterMove(...toOwners, { isProtectedPath: true }), missing);
+    assert.deepEqual(unseenAfterMove("docs/x.yml", "src/x.ts"), []);
+    assert.deepEqual(unseenAfterMove("a.png", "b.png", { isBinary: true }), []);
+  });
+}
 
 test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {
   const files = [change("a.ts"), change("b.ts")];
