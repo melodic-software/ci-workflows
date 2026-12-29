@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { writeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
@@ -44,6 +45,7 @@ function fixture(t, files, tools) {
     writePinnedTool(bin, name, script);
   }
   writeFiles(bin, { ".yamllint.yaml": "" });
+  writeBiomeStandards(bin);
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const receivedYamlFiles = () =>
     fs
@@ -139,10 +141,10 @@ test("the tool never receives an excluded file, in a full scan or a comparison w
 });
 
 test("a tool that scans the whole folder leaves out and counts every excluded file, whatever its type", (t) => {
-  const { dir, env } = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
+  const repository = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
   const scan = (...globs) => {
     const result = checkExcluding(
-      { dir, env },
+      repository,
       "biome",
       globs.map((glob) => ({ glob, reason: "vendored" })),
     );
@@ -163,13 +165,13 @@ test("a tool that scans the whole folder leaves out and counts every excluded fi
 });
 
 test("an exclusion of one rule keeps the other rules and the other files", (t) => {
-  const { dir, env } = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
+  const repository = fixture(t, BIOME_FILES, { biome: FAKE_BIOME });
   for (const [glob, rule, judged, fileCount] of [
     ["**", "lint/x", [], 3],
     ["src/**", "lint/x", ["data.json", "vendored/left-out.js"], 1],
     ["**", "lint/y", ["data.json", "src/kept.js", "vendored/left-out.js"], 0],
   ]) {
-    const result = checkExcluding({ dir, env }, "biome", [
+    const result = checkExcluding(repository, "biome", [
       {
         glob,
         rule,

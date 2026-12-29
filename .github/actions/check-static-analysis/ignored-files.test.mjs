@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { makeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
@@ -38,6 +39,7 @@ test("a finding in a file that git ignores is left out, and a tracked file under
     tool: "biome",
     rootDir: dir,
     mode: "enforcing",
+    standardsDir: makeBiomeStandards(),
     env: { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` },
   });
 

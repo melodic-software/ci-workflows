@@ -4,7 +4,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { locate, runPrintedBiomeFix } from "./check-fixture.mjs";
+import { makeBiomeStandards, runPrintedBiomeFix } from "./biome-fixture.mjs";
+import { locate } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
@@ -59,19 +60,13 @@ const checkBiome = ({ dir, gitEnv }, options) =>
     mode: "auto",
     baseRef: "HEAD",
     env: gitEnv,
+    standardsDir: makeBiomeStandards(),
     ...options,
   });
 
-function standardsWithBiomePreset() {
-  const dir = makeTemporaryDirectory("sa-biome-std-");
-  writeFiles(dir, {
-    "components/biome/biome.json": JSON.stringify({ root: false }),
-    "components/biome/biome-complexity.json": COMPLEXITY_PRESET,
-  });
-  return dir;
-}
+const standardsWithBiomePreset = () => makeBiomeStandards({ limits: COMPLEXITY_PRESET });
 
-const WEAK_PRESET = ".github/standards/biome/biome-complexity.json";
+const WEAK_PRESET = "config/biome-complexity.json";
 
 for (const [source, files] of [
   ["with no preset of its own", {}],
@@ -93,10 +88,6 @@ for (const [source, files] of [
       "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
       ...files,
     });
-    assert.equal(
-      resolveBiomeInvocation(dir, standardsDir, gitEnv).configPaths.at(-1),
-      path.join(standardsDir, "components", "biome", "biome-complexity.json"),
-    );
 
     writeFiles(dir, { "src/ok.ts": SIX_PARAMETERS });
     git("add", "src/ok.ts");
@@ -118,8 +109,7 @@ const SIX_PARAMETERS_AND_CONSOLE =
   "export function report(a: number, b: number, c: number, d: number, e: number, f: number): void {\n  console.log(a + b + c + d + e + f);\n}\n";
 
 function blockedByStandardsUnder(rootFile, changedRootFile = rootFile) {
-  const standardsDir = standardsWithBiomePreset();
-  writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
+  const standardsDir = makeBiomeStandards({ rules: STANDARDS_RULES, limits: COMPLEXITY_PRESET });
   const { dir, gitEnv, git } = initFixtureRepo({
     "biome.json": JSON.stringify({ root: true, ...rootFile }),
   });
@@ -565,23 +555,13 @@ test("ty resolves standards defaults, and tools skip cleanly when no matching fi
   }
 });
 
-test("biome fails when standardsDir is given without its shared rule files, and keeps local fallback when omitted", () => {
-  const emptyStandards = makeTemporaryDirectory("sa-biome-empty-std-");
-  const { dir, gitEnv } = initFixtureRepo({
-    "biome.json": JSON.stringify({ root: true }),
-  });
-  assert.throws(
-    () => resolveBiomeInvocation(dir, emptyStandards, gitEnv),
-    /components\/biome\/biome\.json/u,
-  );
-  writeFiles(emptyStandards, { "components/biome/biome.json": JSON.stringify({ root: false }) });
-  assert.throws(
-    () => resolveBiomeInvocation(dir, emptyStandards, gitEnv),
-    /components\/biome\/biome-complexity\.json/u,
-  );
-  assert.deepEqual(resolveBiomeInvocation(dir, "", gitEnv).configPaths, [
-    path.join(dir, "biome.json"),
-  ]);
+test("biome fails without a standards checkout that builds its configuration", () => {
+  for (const standardsDir of ["", makeTemporaryDirectory("sa-biome-empty-std-")]) {
+    assert.throws(
+      () => resolveBiomeInvocation(standardsDir, process.env),
+      /biome needs components\/lefthook\/lib\/biome-layers\.mjs of melodic-software\/standards/u,
+    );
+  }
 });
 
 test("ty fails when standardsDir is given without ty.toml, and leaves env unchanged when omitted", () => {

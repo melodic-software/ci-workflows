@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { writeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, runProbe, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { HADOLINT } from "./tools/hadolint.mjs";
@@ -156,11 +157,10 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
       ".hadolint.yaml": "",
       ".yamllint.yaml": "",
       "components/ast-grep/sgconfig.yaml": "",
-      "components/biome/biome.json": '{ "root": false }\n',
-      "components/biome/biome-complexity.json": '{ "root": false }\n',
       "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
       "components/ty/ty.toml": "",
     });
+    writeBiomeStandards(bin);
     const calls = path.join(bin, "calls");
     writeScript(bin, binary, `echo "$*" >>'${calls}'; echo 0.0.1`);
     for (const installer of ["curl", "npm", "uvx"]) writeScript(bin, installer, "exit 1");
