@@ -1,0 +1,115 @@
+// @ts-check
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+
+import { writeGithubOutputs } from "#automation-core/runtime";
+
+import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
+import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
+import { SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
+import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
+import { findExemption, POLICY } from "./exemption.mjs";
+
+/** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
+/** @import { CommitStatus, Pull, Report, ReportRequest } from "./types.ts" */
+
+const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
+const NOT_REVIEWED =
+  "No passing review of the queued commit. Start the review by hand, then queue again.";
+
+/** @param {ReportRequest} params @param {string} route @returns {Promise<Pull>} */
+const readPull = async ({ request, repository }, route) =>
+  (await request(`/repos/${repository}/${route}`)).json();
+
+/** @param {ReportRequest} params @returns {Promise<Pull | undefined>} */
+async function findPull({ request, repository, headSha }) {
+  const response = await request(`/repos/${repository}/commits/${headSha}/pulls?per_page=100`);
+  /** @type {Pull[]} */
+  const pulls = await response.json();
+  return pulls.find(
+    ({ state, head, base }) =>
+      state === "open" &&
+      head.sha === headSha &&
+      head.repo?.full_name === repository &&
+      base.ref === base.repo?.default_branch,
+  );
+}
+
+/** @param {ReportRequest & { mergeGroup: { ref: string, sha: string } }} params @returns {Promise<Report>} */
+async function carryToMergeGroup(params) {
+  const { request, repository, mergeGroup, statusWriterId } = params;
+  const entry = parseMergeGroupRef(mergeGroup.ref);
+  if (!entry) throw new Error(`'${mergeGroup.ref}' is not the branch of a merge group`);
+  const { head } = await readPull(params, `pulls/${entry.ownPr}`);
+  const response = await request(`/repos/${repository}/commits/${head.sha}/statuses?per_page=100`);
+  /** @type {CommitStatus[]} */
+  const statuses = await response.json();
+  const newest = statuses.find(
+    ({ context, creator }) => context === POLICY.context && creator?.id === statusWriterId,
+  );
+  const isPassed = statusWriterId !== undefined && newest?.state === "success";
+  return {
+    prNumber: entry.ownPr,
+    sha: mergeGroup.sha,
+    state: isPassed ? "success" : "failure",
+    description: (isPassed && newest.description) || NOT_REVIEWED,
+  };
+}
+
+/** @param {ReportRequest} params @returns {Promise<Report | null>} */
+export async function resolveReport(params) {
+  const { mergeGroup, reviewOutcome, headSha } = params;
+  if (mergeGroup) return carryToMergeGroup({ ...params, mergeGroup });
+  if (!SHA_RE.test(headSha)) throw new Error(`'${headSha}' is not a full commit SHA`);
+  const found = await findPull(params);
+  if (!found) return null;
+  const report = { prNumber: found.number, sha: headSha };
+  if (reviewOutcome) {
+    const state = Object.hasOwn(POLICY.states, reviewOutcome) && POLICY.states[reviewOutcome];
+    if (!state) throw new Error(`policy.json has no state for review outcome '${reviewOutcome}'`);
+    return { ...report, state, description: `Review outcome: ${reviewOutcome}` };
+  }
+  const pull = await readPull(params, `pulls/${found.number}`);
+  const reason = pull.head.sha === headSha ? await findExemption({ ...params, pull }) : "";
+  return reason
+    ? { ...report, state: "success", description: `No review needed: ${reason}` }
+    : null;
+}
+
+/** @param {NodeJS.ProcessEnv} env */
+async function main(env) {
+  /** @type {TriggerEvent} */
+  const { workflow_run: run } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH ?? "", "utf8"));
+  const standardsDir = env.STANDARDS_DIR ?? "";
+  const { logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
+  const report = await resolveReport({
+    request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
+    repository: env.GITHUB_REPOSITORY ?? "",
+    reviewOutcome: env.REVIEW_OUTCOME ?? "",
+    headSha: env.HEAD_SHA || run?.head_sha || "",
+    mergeGroup:
+      run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha } : null,
+    statusWriterId: logins.get(STATUS_WRITER_LOGIN),
+    standardsDir,
+  });
+  process.stdout.write(`${report ? JSON.stringify(report) : "No review status to report"}\n`);
+  writeGithubOutputs(
+    {
+      context: POLICY.context,
+      state: report?.state,
+      description: report?.description,
+      sha: report?.sha,
+      "pr-number": report?.prNumber,
+    },
+    env.GITHUB_OUTPUT,
+  );
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main(process.env).catch((error) => {
+    process.stderr.write(`::error::${error.message}\n`);
+    process.exitCode = 1;
+  });
+}

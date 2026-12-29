@@ -1,0 +1,60 @@
+name: Resolve Review Status
+description: >-
+  Decide the commit status that the ruleset requires for the review of a pull
+  request: the outcome of a review that ran, a success with its reason for a
+  pull request that needs no review (`policy.json`), or, for a merge group, the
+  status that the same App wrote on the head commit of the queued pull request.
+  It writes nothing; the outputs are empty when there is nothing to report.
+
+inputs:
+  review-outcome:
+    description: Outcome of the review pipeline (`pass`, `hold` or `fail`), or empty when no full review ran.
+    required: false
+    default: ''
+  head-sha:
+    description: 40-hex head commit of the pull request; defaults to the commit of the `workflow_run` event.
+    required: false
+    default: ''
+  token:
+    description: "GitHub token with `contents: read`, `pull-requests: read` and `statuses: read`."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  context:
+    description: Name of the commit status.
+    value: ${{ steps.resolve.outputs.context }}
+  state:
+    description: "`success`, `failure`, or empty when there is nothing to report."
+    value: ${{ steps.resolve.outputs.state }}
+  description:
+    description: One line that explains the state.
+    value: ${{ steps.resolve.outputs.description }}
+  sha:
+    description: Commit that gets the status.
+    value: ${{ steps.resolve.outputs.sha }}
+  pr-number:
+    description: Pull request that the status is about.
+    value: ${{ steps.resolve.outputs.pr-number }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: 'true'
+
+    - name: Download standards
+      id: standards
+      uses: $/.github/actions/download-standards
+
+    - name: Resolve review status
+      id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REVIEW_OUTCOME: ${{ inputs.review-outcome }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/resolve.mjs"
