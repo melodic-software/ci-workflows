@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import { DEFAULT_MAX_UNBLOCK_ATTEMPTS } from "#automation-core/capabilities/pull-request-unblocking";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
 import { mergeHarnessProblems, parseProblemList } from "./automation-harness-problems.mjs";
@@ -108,7 +109,7 @@ function writePublishPayloads({
   });
   const stageStatus = computeStageStatus(final.status, escalationLabel);
   const round = Number(env.ROUND || "0");
-  const maxRounds = Number(env.MAX_ROUNDS || "3");
+  const maxRounds = Number(env.MAX_ROUNDS || DEFAULT_MAX_UNBLOCK_ATTEMPTS);
   const headSha = (env.NEW_HEAD_SHA || flags.staleBaseCommitSha || env.OLD_HEAD_SHA || "").slice(
     0,
     12,
@@ -143,7 +144,7 @@ function writePublishPayloads({
       summary: final.summary,
       metrics: {
         unblockStatus: final.status,
-        round: `${env.ROUND || "0"}/${env.MAX_ROUNDS || "3"}`,
+        round: `${round}/${maxRounds}`,
         pushed: effectivePushed,
         resolvedThreads: flags.resolvedThreadCount,
         headSha: headSha || "none",
