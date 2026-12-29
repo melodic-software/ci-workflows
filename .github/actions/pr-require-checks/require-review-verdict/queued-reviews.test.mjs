@@ -313,6 +313,10 @@ describe("a merge group whose reviews start after the checks", () => {
       { runs: [afterChecks(), byHand({ ...later, ...unfinished, ...withoutRecords })] },
     ],
     [
+      "a person's newer review failed before its first record",
+      { runs: [afterChecks(), byHand({ ...later, ...failed, ...withoutRecords })] },
+    ],
+    [
       "a newer review failed before its first record",
       { runs: [afterChecks(), afterChecks({ ...later, ...failed, ...withoutRecords })] },
     ],

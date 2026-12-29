@@ -21,5 +21,6 @@ export function mayReview({ run, artifacts, prNumber, exempt }) {
   const titled = numberInTitle(run);
   if (Number.isInteger(titled) && titled !== prNumber) return false;
   if (run.status !== "completed") return true;
-  return run.event === "workflow_run" && !ENDS_WITHOUT_REVIEW.has(String(run.conclusion));
+  const isOwn = run.event === "workflow_run" || titled === prNumber;
+  return isOwn && !ENDS_WITHOUT_REVIEW.has(String(run.conclusion));
 }
