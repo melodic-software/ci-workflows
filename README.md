@@ -51,4 +51,4 @@ Turn the check back on once fixed. Loosening the caller workflow, raising a limi
 3. Store `SECURITY_TRIAGE_APP_CLIENT_ID` and `SECURITY_TRIAGE_APP_PRIVATE_KEY` only in the `security-triage` environment, limited to the default branch in `github-iac`.
 4. Start with one repository and the default dry run.
 
-If a marker conflicts, restore the label or merge the duplicate issues. After a stop for quota, run again later or choose fewer repositories. What it may publish: [ADR 0010](docs/adr/0010-say-in-public-only-that-an-alert-exists.md).
+If a marker conflicts, restore the label or merge the duplicate issues. After a stop for quota, run again later or choose fewer repositories. Public repositories receive neutral trackers linking to the Security tab without alert details; private repositories receive counts and links without raw secrets or code.

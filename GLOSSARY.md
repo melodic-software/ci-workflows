@@ -8,4 +8,4 @@ One bounded slice of a pull request diff or mutant set evaluated independently b
 
 ## Tool permission
 
-Canonical abstract action (defined as `CANONICAL_TOOL_PERMISSIONS` in [`packages/automation-core/src/shared/kernel/domain-values.ts`](packages/automation-core/src/shared/kernel/domain-values.ts)) that an agent's tools may perform inside its sandbox, translated to harness-specific tool names and checked against read-only effects.
+Canonical abstract action that an agent's tools may perform inside its sandbox, translated to harness-specific tool names and checked against read-only effects.
