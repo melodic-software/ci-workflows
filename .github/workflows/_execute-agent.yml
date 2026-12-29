@@ -285,7 +285,7 @@ jobs:
           write-summary: 'false'
 
       - name: Verify bubblewrap on self-hosted runners
-        if: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' }}
+        if: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && steps.opts.outputs.tool-profile != 'readonly-research' && (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' }}
         shell: bash
         run: |
           bwrap --unshare-pid --dev-bind / / true && exit 0

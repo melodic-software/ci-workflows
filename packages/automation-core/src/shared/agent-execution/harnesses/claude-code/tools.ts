@@ -30,17 +30,20 @@ export function resolveClaudeTools(requestedTools: readonly string[]): readonly 
 
 const RESEARCH_PROFILE = "readonly-research";
 
-const researchesWeb = (invocation: AgentInvocation): boolean =>
+export const researchesWeb = (invocation: AgentInvocation): boolean =>
   invocation.toolProfile === RESEARCH_PROFILE;
 
 // WebFetch connects to private addresses unless a rule denies them. Rule syntax:
 // https://code.claude.com/docs/en/permissions#webfetch
 const PRIVATE_FETCH_DENY_RULES: readonly string[] = Object.freeze(
   [
+    "localhost",
+    "*.localhost",
     "0.*.*.*",
     "10.*.*.*",
     "100.*.*.*",
     "127.*.*.*",
+    "168.63.129.16",
     "169.254.*.*",
     "172.*.*.*",
     "192.168.*.*",
@@ -55,7 +58,8 @@ export function resolveWebLimits(invocation: AgentInvocation): {
 } {
   if (!researchesWeb(invocation)) return { denyRules: [], env: {} };
   return {
-    denyRules: PRIVATE_FETCH_DENY_RULES,
+    // Agent(web-fetch): https://code.claude.com/docs/en/tools-reference#turn-off-the-web-fetch-subagent
+    denyRules: ["Agent(web-fetch)", ...PRIVATE_FETCH_DENY_RULES],
     env: {
       // Why: the scrub turns auto mode off, and research has no shell or hook that needs it.
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "0",

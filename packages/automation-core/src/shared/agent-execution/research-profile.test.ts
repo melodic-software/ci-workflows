@@ -52,11 +52,26 @@ test("auto mode checks each web request of a research agent", () => {
   );
 });
 
-test("a research agent cannot fetch private network addresses", () => {
+test("a research agent opens pages itself, and never on the runner's network", () => {
   const { deny } = prepareClaude({ toolProfile: "readonly-research" }).settings.permissions;
-  for (const host of ["10.*.*.*", "127.*.*.*", "169.254.*.*", "172.*.*.*", "192.168.*.*"]) {
-    assert.ok(deny.includes(`WebFetch(domain:${host})`), host);
-  }
+  const hosts = [
+    "localhost",
+    "*.localhost",
+    "*.internal",
+    "*.local",
+    "0.*.*.*",
+    "10.*.*.*",
+    "100.*.*.*",
+    "127.*.*.*",
+    "168.63.129.16",
+    "169.254.*.*",
+    "172.*.*.*",
+    "192.168.*.*",
+  ];
+  assert.deepEqual(
+    new Set(deny.filter((rule: string) => /^(?:Agent|WebFetch)\b/u.test(rule))),
+    new Set(["Agent(web-fetch)", ...hosts.map((host) => `WebFetch(domain:${host})`)]),
+  );
 });
 
 test("every other profile keeps the credential scrub and gets no web tool", () => {

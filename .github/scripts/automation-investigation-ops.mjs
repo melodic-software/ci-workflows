@@ -8,9 +8,6 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
-  isTrustedAuthor,
-  isTrustedPerson,
-  isUntrustedFeedbackBody,
   readCommentText,
   readIssueText,
   selectReporterContextComments,
@@ -18,6 +15,7 @@ import {
 import { readLabelNames } from "./automation-work-markers.mjs";
 import { downloadIssueArtifacts } from "./automation-work-ops.mjs";
 import { fetchIssueComments } from "./automation-work-queue.mjs";
+import { selectWebContext } from "./research-web-context.mjs";
 
 export { stageInvestigationFiles } from "./automation-investigation-files.mjs";
 
@@ -63,36 +61,22 @@ export async function stageInvestigationContext({
     String(env.INVESTIGATION_MODE || "")
       .trim()
       .toLowerCase() === "research";
-  // Why: research can send what it reads to any web address, and bots quote private code.
-  const peopleOnly = isResearch && context.payload?.repository?.visibility !== "public";
-  const selectedRawComments = selectReporterContextComments(
-    rawComments,
-    issue.user,
-    corePkg,
-    trustedList,
-  )
-    .filter(
-      (c) =>
-        !peopleOnly ||
-        isTrustedPerson(
-          c.author ?? c.user,
-          c.authorAssociation ?? c.author_association,
-          trustedList,
-        ),
-    )
-    .slice(-MAX_COMMENTS);
-  const trustedIssueContext =
-    !isUntrustedFeedbackBody(issue.body) &&
-    isTrustedAuthor(issue.user, issue.author_association, trustedList) &&
-    selectedRawComments.every(
-      (c) =>
-        !isUntrustedFeedbackBody(c.body) &&
-        isTrustedAuthor(
-          c.author ?? c.user,
-          c.authorAssociation ?? c.author_association,
-          trustedList,
-        ),
-    );
+  const web = isResearch
+    ? await selectWebContext({
+        github,
+        repo: context.repo,
+        visibility: context.payload?.repository?.visibility,
+        issue: { ...issue, number: issueNumber },
+        comments: rawComments,
+        corePkg,
+        trustedList,
+      })
+    : null;
+  if (web) core.setOutput("trusted-issue-context", String(web.allowed));
+  if (web && !web.allowed) return;
+  const selectedRawComments = (
+    web?.comments ?? selectReporterContextComments(rawComments, issue.user, corePkg, trustedList)
+  ).slice(-MAX_COMMENTS);
   const comments = selectedRawComments.map((c) => {
     const author = c.author ?? c.user;
     return {
@@ -104,20 +88,19 @@ export async function stageInvestigationContext({
     };
   });
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
-  const stagedArtifacts =
-    isResearch && !peopleOnly
-      ? downloadIssueArtifacts({
-          issueNumber,
-          repo: context.repo,
-          artifactsDir: env.CONTEXT_DIR,
-          token: env.GH_TOKEN,
-          disabled: env.GH_ARTIFACTS_DISABLED === "true",
-          ghBin: env.GH_BIN || "gh",
-          execFileSyncFn,
-          core,
-          allowedNames: EXPLORE_ONLY_ARTIFACTS,
-        })
-      : [];
+  const stagedArtifacts = web?.botText
+    ? downloadIssueArtifacts({
+        issueNumber,
+        repo: context.repo,
+        artifactsDir: env.CONTEXT_DIR,
+        token: env.GH_TOKEN,
+        disabled: env.GH_ARTIFACTS_DISABLED === "true",
+        ghBin: env.GH_BIN || "gh",
+        execFileSyncFn,
+        core,
+        allowedNames: EXPLORE_ONLY_ARTIFACTS,
+      })
+    : [];
   const exploreFile = stagedArtifacts.includes("explore.md")
     ? path.join(env.CONTEXT_DIR, "explore.md")
     : "";
@@ -128,7 +111,7 @@ export async function stageInvestigationContext({
     command_label: env.COMMAND_LABEL,
     ...(env.INVESTIGATION_BRANCH ? { investigation_branch: env.INVESTIGATION_BRANCH } : {}),
     ...readIssueText(corePkg, issue, core, trustedList),
-    labels: readLabelNames(issue.labels),
+    ...(web && !web.botText ? {} : { labels: readLabelNames(issue.labels) }),
     comments,
     comments_not_shown: rawComments.length - comments.length,
     ...(stagedArtifacts.length > 0 ? { staged_artifacts: stagedArtifacts } : {}),
@@ -139,7 +122,6 @@ export async function stageInvestigationContext({
     JSON.stringify(payload, null, 2),
     "utf8",
   );
-  core.setOutput("trusted-issue-context", String(trustedIssueContext));
   core.setOutput(
     "artifact-name",
     `automation-investigation-context-${issueNumber}-${env.RUN_ATTEMPT}`,

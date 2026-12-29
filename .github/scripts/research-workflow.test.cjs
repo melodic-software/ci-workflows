@@ -173,10 +173,15 @@ test("a withheld checkout empties the workspace before anything else reads it", 
 });
 
 test("research runs only for trusted issue text, and the refusal says why", async () => {
-  const runs = (outputs) => evaluate(research["research-issue"].if, resolved(outputs));
-  assert.equal(runs({}), true);
+  const runs = (stageOutputs) => {
+    const trusted = evaluate(research["resolve-config"].outputs["trusted-issue-context"], {
+      steps: { stage: { outputs: stageOutputs } },
+    });
+    return evaluate(research["research-issue"].if, resolved({ "trusted-issue-context": trusted }));
+  };
+  assert.equal(runs({ "trusted-issue-context": "true" }), true);
   assert.equal(runs({ "trusted-issue-context": "false" }), false);
-  assert.equal(runs({ "trusted-issue-context": "" }), false);
+  assert.equal(runs({}), false, "a collection step that did not run proves nothing");
 
   const publish = research["publish-investigation"].steps.find((step) => step.id === "publish");
   const failureClass = (outputs) =>
@@ -197,78 +202,243 @@ test("research runs only for trusted issue text, and the refusal says why", asyn
       runResearch: true,
       researchFailureClass,
     });
-  assert.match(comment("untrusted-author"), /only when trusted people/u);
+  assert.match(comment("untrusted-author"), /only for issues by trusted people/u);
+  assert.match(
+    comment("untrusted-author"),
+    /private repository it needs an issue that only people wrote/u,
+  );
   assert.doesNotMatch(comment("untrusted-author"), /Re-apply the label/u);
   assert.match(comment("max-turns"), /Re-apply the label/u);
+  assert.match(comment("incomplete"), /open no web page/u);
+  assert.doesNotMatch(comment("max-turns"), /open no web page/u);
 });
 
-test("in a private repository research gets what people wrote, not what bots derived from the code", async () => {
+const PERSON = { type: "User", login: "listed-person", id: 2 };
+const BOT = { type: "Bot", login: "melodic-automation-lanes[bot]", id: 337595936 };
+const OUTSIDER = { __typename: "User", login: "outsider", databaseId: 99 };
+const editors = (...types) => ({
+  totalCount: types.length,
+  nodes: types.map((type) => ({ editor: type && { __typename: type } })),
+});
+const renames = (...types) => ({
+  filteredCount: types.length,
+  nodes: types.map((type) => ({ actor: type && { __typename: type } })),
+});
+const PRIVATE = { visibility: "private" };
+
+async function stageContext({
+  mode = "research",
+  repository = PRIVATE,
+  issue = {},
+  history = {},
+  comments = [],
+}) {
   const { stageInvestigationContext } = await import("./automation-investigation-ops.mjs");
-  const at = { createdAt: "2026-01-01T00:00:00Z", lastEditedAt: null, authorAssociation: "MEMBER" };
-  const comments = [
-    { ...at, databaseId: 1, author: LISTED_PERSON, body: "By a person", bodyText: "By a person" },
-    { ...at, databaseId: 2, author: LANES_BOT, body: "By a bot", bodyText: "By a bot" },
-  ];
-  const stage = async (mode, repository) => {
-    const outputs = {};
-    const contextDir = makeTemporaryDirectory("research-context-");
-    await stageInvestigationContext({
-      github: {
-        graphql: async () => ({
-          repository: {
-            issue: { comments: { pageInfo: { hasPreviousPage: false }, nodes: comments } },
-          },
-        }),
-        rest: {
-          issues: {
-            get: async () => ({
-              data: {
-                title: "Question",
-                body: "Body",
-                body_text: "Body",
-                labels: [],
-                user: { type: "User", login: "listed-person", id: 2 },
-                author_association: "MEMBER",
-              },
-            }),
-          },
+  const outputs = {};
+  const contextDir = makeTemporaryDirectory("research-context-");
+  const numbered = comments.map((comment, index) => ({
+    databaseId: index + 1,
+    author: LISTED_PERSON,
+    authorAssociation: "MEMBER",
+    createdAt: "2026-01-01T00:00:00Z",
+    lastEditedAt: null,
+    bodyText: comment.body,
+    app: null,
+    edits: editors(),
+    ...comment,
+  }));
+  await stageInvestigationContext({
+    github: {
+      graphql: async (query) => ({
+        repository: {
+          issue: query.includes("RENAMED_TITLE_EVENT")
+            ? {
+                userContentEdits: editors(),
+                timelineItems: renames(),
+                comments: {
+                  nodes: numbered
+                    .filter(({ edits }) => edits)
+                    .map(({ databaseId, edits }) => ({ databaseId, userContentEdits: edits })),
+                },
+                ...history,
+              }
+            : { comments: { pageInfo: { hasPreviousPage: false }, nodes: numbered } },
+        },
+      }),
+      rest: {
+        issues: {
+          get: async () => ({
+            data: {
+              title: "Question",
+              body: "Body",
+              body_text: "Body",
+              labels: [{ name: "from-a-bot" }],
+              user: PERSON,
+              author_association: "MEMBER",
+              performed_via_github_app: null,
+              ...issue,
+            },
+          }),
+          listComments: async () => ({
+            data: numbered.map(({ databaseId, app }) => ({
+              id: databaseId,
+              performed_via_github_app: app,
+            })),
+          }),
         },
       },
-      context: { repo: { owner: "acme", repo: "demo" }, payload: { repository } },
-      core: { setOutput: (key, value) => (outputs[key] = value), warning() {}, info() {} },
-      env: {
-        STANDARDS_DIR,
-        ISSUE_NUMBER: "42",
-        COMMAND_LABEL: "needs-research",
-        INVESTIGATION_MODE: mode,
-        RUN_ATTEMPT: "1",
-        CONTEXT_DIR: contextDir,
-        GH_TOKEN: "tok",
-      },
-      execFileSyncFn: () =>
-        JSON.stringify([
-          {
-            number: 1,
-            name: "explore.md",
-            body: "# Findings",
-            creator: { login: "melodic-automation-lanes[bot]" },
-            updatedByActor: null,
-          },
-        ]),
-    });
-    const context = JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"));
-    assert.equal(outputs["trusted-issue-context"], "true");
-    return [context.comments.map((comment) => comment.body), context.explore_artifact];
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, payload: { repository } },
+    core: { setOutput: (key, value) => (outputs[key] = value), warning() {}, info() {} },
+    env: {
+      STANDARDS_DIR,
+      ISSUE_NUMBER: "42",
+      COMMAND_LABEL: "needs-research",
+      INVESTIGATION_MODE: mode,
+      RUN_ATTEMPT: "1",
+      CONTEXT_DIR: contextDir,
+      GH_TOKEN: "tok",
+    },
+    execFileSyncFn: () =>
+      JSON.stringify([
+        {
+          number: 1,
+          name: "explore.md",
+          body: "# Findings",
+          creator: { login: "melodic-automation-lanes[bot]" },
+          updatedByActor: null,
+        },
+      ]),
+  });
+  const file = path.join(contextDir, "context.json");
+  return {
+    trusted: outputs["trusted-issue-context"],
+    context: fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null,
   };
-  assert.deepEqual(await stage("research", { visibility: "public" }), [
-    ["By a person", "By a bot"],
-    "# Findings",
-  ]);
-  for (const repository of [{ visibility: "private" }, { visibility: "internal" }, undefined]) {
-    assert.deepEqual(await stage("research", repository), [["By a person"], undefined]);
+}
+
+const NOT_PUBLIC = [PRIVATE, { visibility: "internal" }, {}, undefined];
+
+test("outside public repositories the web agent gets no issue that a bot wrote or changed", async () => {
+  for (const [name, change] of Object.entries({
+    "bot author": { issue: { user: BOT } },
+    "posted through an app": { issue: { performed_via_github_app: { slug: "some-app" } } },
+    "unknown posting app": { issue: { performed_via_github_app: undefined } },
+    "body edited by a bot": { history: { userContentEdits: editors("User", "Bot", "User") } },
+    "body edited by a deleted account": { history: { userContentEdits: editors(null) } },
+    "more edits than were read": {
+      history: { userContentEdits: { ...editors("User"), totalCount: 101 } },
+    },
+    "unreadable edits": { history: { userContentEdits: null } },
+    "title changed by a bot": { history: { timelineItems: renames("User", "Bot") } },
+    "more title changes than were read": {
+      history: { timelineItems: { ...renames("User"), filteredCount: 101 } },
+    },
+    "unreadable title changes": { history: { timelineItems: null } },
+  })) {
+    for (const repository of NOT_PUBLIC) {
+      const refused = await stageContext({ ...change, repository });
+      assert.deepEqual(refused, { trusted: "false", context: null }, name);
+    }
+    const inPublic = await stageContext({ ...change, repository: { visibility: "public" } });
+    assert.equal(inPublic.trusted, "true", name);
   }
-  assert.deepEqual((await stage("explore", { visibility: "private" }))[0], [
-    "By a person",
-    "By a bot",
-  ]);
+});
+
+test("outside public repositories the web agent gets only text that people wrote and edited", async () => {
+  const comments = [
+    { body: "By a person" },
+    { body: "Edited by a person", edits: editors("User") },
+    { body: "By a bot", author: LANES_BOT },
+    { body: "Edited by a bot", edits: editors("User", "Bot") },
+    { body: "Posted through an app", app: { slug: "some-app" } },
+    { body: "Without a record of edits", edits: null },
+  ];
+  const history = { userContentEdits: editors("User"), timelineItems: renames("User") };
+  for (const repository of NOT_PUBLIC) {
+    const { trusted, context } = await stageContext({ repository, history, comments });
+    assert.equal(trusted, "true");
+    assert.deepEqual(
+      context.comments.map(({ body }) => body),
+      ["By a person", "Edited by a person"],
+    );
+    assert.equal(context.comments_not_shown, 4);
+    assert.equal(context.explore_artifact, undefined);
+    assert.equal(context.labels, undefined);
+  }
+
+  for (const [mode, repository] of [
+    ["research", { visibility: "public" }],
+    ["explore", PRIVATE],
+  ]) {
+    const { context } = await stageContext({ mode, repository, history, comments });
+    assert.equal(context.comments.length, comments.length, mode);
+    assert.deepEqual(context.labels, ["from-a-bot"], mode);
+    assert.equal(context.explore_artifact, mode === "research" ? "# Findings" : undefined);
+  }
+});
+
+test("research never reads an outsider's issue or comment, in any repository", async () => {
+  const issue = { user: { type: "User", login: "outsider", id: 99 }, author_association: "NONE" };
+  const comments = [
+    { body: "By a person" },
+    { body: "By an outsider", author: OUTSIDER, authorAssociation: "NONE" },
+    {
+      body: "By a new account under the reporter's old name",
+      author: { ...OUTSIDER, login: PERSON.login },
+      authorAssociation: "NONE",
+    },
+    { body: "By an unknown bot", author: { __typename: "Bot", login: "other", databaseId: 5 } },
+  ];
+  for (const repository of [{ visibility: "public" }, ...NOT_PUBLIC]) {
+    assert.deepEqual(await stageContext({ repository, issue }), {
+      trusted: "false",
+      context: null,
+    });
+    const relayed = { body: "<!-- automation-intake:v1 -->\nFrom a visitor" };
+    assert.equal((await stageContext({ repository, issue: relayed })).trusted, "false");
+    const { context } = await stageContext({ repository, comments });
+    assert.deepEqual(
+      context.comments.map(({ body }) => body),
+      ["By a person"],
+    );
+  }
+});
+
+test("a published report loads nothing and shows the address of each link", async () => {
+  const { stageInvestigationFiles } = await import("./automation-investigation-files.mjs");
+  const directory = makeTemporaryDirectory("research-report-");
+  const publish = (text) => {
+    writeFiles(directory, { "art.json": JSON.stringify({ markdown: text, summary: text }) });
+    const outputs = {};
+    stageInvestigationFiles({
+      core: { setOutput: (key, value) => (outputs[key] = value) },
+      env: { STAGE_DIR: directory, ARTIFACT_DIR: directory, RESEARCH_ART: "art.json" },
+    });
+    const { summary } = JSON.parse(outputs.summaries)["research.md"];
+    assert.equal(fs.readFileSync(path.join(directory, "research.md"), "utf8"), `${summary}\n`);
+    return summary;
+  };
+  // Why: GitHub's own renderer showed an image, a drawing or a hidden address for each left side.
+  for (const [written, published] of [
+    ["![a](https://a.example/x)", "! [a] (https://a.example/x)"],
+    [
+      "[![a](https://a.example/x)](https://a.example/y)",
+      "[! [a] (https://a.example/x)] (https://a.example/y)",
+    ],
+    ["![a][b]\n\n[b]: https://a.example/x", "! [a][b]\n\n[b] : https://a.example/x"],
+    ['<img src="https://a.example/x">', '< img src="https://a.example/x">'],
+    ["<IMG\nSRC='https://a.example/x'>", "< IMG\nSRC='https://a.example/x'>"],
+    ["<!-- hidden -->", "< !-- hidden -->"],
+    ["</details>", "< /details>"],
+    ["```mermaid\nA\n```", "```text\nA\n```"],
+    ["> ~~~ GeoJSON\n> {}\n> ~~~", "> ~~~ text\n> {}\n> ~~~"],
+    ["```&#109;ermaid\nA\n```", "```text\nA\n```"],
+    ["[text](https://a.example/x)", "[text] (https://a.example/x)"],
+    ["See <https://a.example/x>.", "See https://a.example/x."],
+  ]) {
+    assert.equal(publish(written), published);
+  }
+  const harmless = "Use `a < b` [1], see https://a.example/x.\n\n```js\nlet a = 1 < 2;\n```";
+  assert.equal(publish(harmless), harmless);
 });

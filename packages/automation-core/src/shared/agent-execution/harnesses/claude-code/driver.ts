@@ -46,6 +46,7 @@ import {
   resolveClaudeTools,
   resolveWebLimits,
 } from "./tools.ts";
+import { inspectClaudeWebAccess } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
@@ -219,6 +220,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     });
   },
   parseLiveLogLine: parseClaudeLiveLogLine,
+  inspectWebAccess: inspectClaudeWebAccess,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {

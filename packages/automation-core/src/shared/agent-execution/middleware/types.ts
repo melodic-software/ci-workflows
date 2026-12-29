@@ -88,6 +88,7 @@ export interface ExecutionContext {
   parsedStream?: ParsedStreamResult | undefined;
   validatedStructuredOutput?: unknown;
   schemaValidationError?: string | undefined;
+  webAccessProblem?: string | undefined;
   patchPath?: string | undefined;
   workspaceViolations: string[];
   classifiedFailure?: ClassifiedExecutionFailure | undefined;

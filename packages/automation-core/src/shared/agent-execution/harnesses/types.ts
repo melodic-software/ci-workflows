@@ -50,6 +50,11 @@ export interface HarnessManagedSettingsCheckInput {
   readonly io?: Readonly<Record<string, unknown>> | undefined;
 }
 
+export interface WebAccessReport {
+  readonly evidence: string;
+  readonly problem: string | undefined;
+}
+
 export interface HarnessDriver {
   readonly id: HarnessId;
   readonly supportsNativeOutputSchema: boolean;
@@ -59,6 +64,7 @@ export interface HarnessDriver {
   readonly mutatingTools: readonly string[];
   resolveTools(requestedTools: readonly string[]): readonly string[];
   parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
+  inspectWebAccess?(stdout: string): WebAccessReport;
   parseLiveLogLine?(rawLine: string): LiveLogParsedLine | null;
   normalizeStructuredOutput?(
     rawOutput: unknown,
