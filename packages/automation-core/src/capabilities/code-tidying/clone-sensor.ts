@@ -68,39 +68,62 @@ function buildCanonicalWindowKey(windowTokens: readonly IndexedToken[]): string 
   return normalized.join("\u0001");
 }
 
+interface TokenizedFile {
+  readonly path: string;
+  readonly tokens: readonly IndexedToken[];
+}
+
+interface WindowSize {
+  readonly minTokens: number;
+  readonly minLines: number;
+}
+
+function* findCloneWindows(
+  tokens: readonly IndexedToken[],
+  { minTokens, minLines }: WindowSize,
+): Generator<{ readonly key: string; readonly span: Omit<RawMatchSpan, "fileIndex"> }> {
+  let prevLine = -1;
+  for (let i = 0; i <= tokens.length - minTokens; i += 1) {
+    const startTok = tokens[i];
+    if (!startTok || startTok.line === prevLine) continue;
+    prevLine = startTok.line;
+    const slice = tokens.slice(i, i + minTokens);
+    const endTok = slice[slice.length - 1];
+    if (!endTok || endTok.line - startTok.line + 1 < minLines) continue;
+    if (isLowSignalCloneWindow(slice)) continue;
+    yield {
+      key: buildCanonicalWindowKey(slice),
+      span: { tokenOffset: i, startLine: startTok.line, endLine: endTok.line },
+    };
+  }
+}
+
 function indexWindows(
-  tokenized: readonly {
-    readonly path: string;
-    readonly tokens: readonly IndexedToken[];
-  }[],
-  minTokens: number,
-  minLines: number,
+  tokenized: readonly TokenizedFile[],
+  size: WindowSize,
 ): Map<string, RawMatchSpan[]> {
   const buckets = new Map<string, RawMatchSpan[]>();
-  for (let fileIndex = 0; fileIndex < tokenized.length; fileIndex += 1) {
-    const entry = tokenized[fileIndex];
-    if (!entry || entry.tokens.length < minTokens) continue;
-    let prevLine = -1;
-    for (let i = 0; i <= entry.tokens.length - minTokens; i += 1) {
-      const startTok = entry.tokens[i];
-      if (!startTok || startTok.line === prevLine) continue;
-      prevLine = startTok.line;
-      const slice = entry.tokens.slice(i, i + minTokens);
-      const endTok = slice[slice.length - 1];
-      if (!endTok || endTok.line - startTok.line + 1 < minLines) continue;
-      if (isLowSignalCloneWindow(slice)) continue;
-      const key = buildCanonicalWindowKey(slice);
+  for (const [fileIndex, { tokens }] of tokenized.entries()) {
+    for (const { key, span } of findCloneWindows(tokens, size)) {
       const list = buckets.get(key) ?? [];
-      list.push({
-        fileIndex,
-        tokenOffset: i,
-        startLine: startTok.line,
-        endLine: endTok.line,
-      });
+      list.push({ fileIndex, ...span });
       buckets.set(key, list);
     }
   }
   return buckets;
+}
+
+function createIdentifierPairing(): (left: string, right: string) => boolean {
+  const rightOfLeft = new Map<string, string>();
+  const leftOfRight = new Map<string, string>();
+  return (left, right) => {
+    if (!rightOfLeft.has(left) && !leftOfRight.has(right)) {
+      rightOfLeft.set(left, right);
+      leftOfRight.set(right, left);
+      return true;
+    }
+    return rightOfLeft.get(left) === right;
+  };
 }
 
 function measureMaximalMatch(
@@ -109,30 +132,14 @@ function measureMaximalMatch(
   rightTokens: readonly IndexedToken[],
   rightStart: number,
 ): number {
+  const isPaired = createIdentifierPairing();
   let len = 0;
-  const leftId = new Map<string, string>();
-  const rightId = new Map<string, string>();
-  let nextSlot = 0;
   while (leftStart + len < leftTokens.length && rightStart + len < rightTokens.length) {
     const a = leftTokens[leftStart + len];
     const b = rightTokens[rightStart + len];
     if (!a || !b || a.kind !== b.kind) break;
-    if (a.kind === "id") {
-      let aNorm = leftId.get(a.text);
-      let bNorm = rightId.get(b.text);
-      if (aNorm === undefined && bNorm === undefined) {
-        const tag = `V${nextSlot}`;
-        nextSlot += 1;
-        aNorm = tag;
-        bNorm = tag;
-        leftId.set(a.text, tag);
-        rightId.set(b.text, tag);
-      } else if (aNorm !== bNorm) {
-        break;
-      }
-    } else if (a.text !== b.text) {
-      break;
-    }
+    const isSame = a.kind === "id" ? isPaired(a.text, b.text) : a.text === b.text;
+    if (!isSame) break;
     len += 1;
   }
   return len;
@@ -156,17 +163,14 @@ function overlapsExisting(
   );
 }
 
-function compareAndBuildClone(params: {
-  readonly eligible: readonly {
-    readonly path: string;
-    readonly tokens: readonly IndexedToken[];
-  }[];
+interface CloneComparison extends WindowSize {
+  readonly eligible: readonly TokenizedFile[];
   readonly first: RawMatchSpan;
   readonly second: RawMatchSpan;
   readonly candidates: readonly AdvisoryCloneCandidate[];
-  readonly minTokens: number;
-  readonly minLines: number;
-}): AdvisoryCloneCandidate | null {
+}
+
+function compareAndBuildClone(params: CloneComparison): AdvisoryCloneCandidate | null {
   if (
     params.first.fileIndex === params.second.fileIndex &&
     Math.abs(params.second.tokenOffset - params.first.tokenOffset) < params.minTokens
@@ -211,6 +215,28 @@ function compareAndBuildClone(params: {
   };
 }
 
+function* pairOccurrences(
+  occurrences: readonly RawMatchSpan[],
+): Generator<readonly [RawMatchSpan, RawMatchSpan]> {
+  for (const [index, first] of occurrences.entries()) {
+    for (const second of occurrences.slice(index + 1)) yield [first, second];
+  }
+}
+
+function findClones(
+  eligible: readonly TokenizedFile[],
+  size: WindowSize,
+): AdvisoryCloneCandidate[] {
+  const candidates: AdvisoryCloneCandidate[] = [];
+  for (const occurrences of indexWindows(eligible, size).values()) {
+    for (const [first, second] of pairOccurrences(occurrences)) {
+      const candidate = compareAndBuildClone({ eligible, first, second, candidates, ...size });
+      if (candidate !== null) candidates.push(candidate);
+    }
+  }
+  return candidates;
+}
+
 export function detectAdvisoryClones(
   files: readonly CloneSourceFile[],
   options: CloneDetectionOptions = {},
@@ -223,29 +249,7 @@ export function detectAdvisoryClones(
     .filter((f) => isCloneScanEligiblePath(f.path))
     .map((f) => ({ path: f.path, tokens: tokenizeSourceForClones(f.content) }));
   const filesSkipped = files.length - eligible.length;
-  const buckets = indexWindows(eligible, minTokens, minLines);
-
-  const candidates: AdvisoryCloneCandidate[] = [];
-  for (const occurrences of buckets.values()) {
-    if (occurrences.length < 2) continue;
-    for (let i = 0; i < occurrences.length; i += 1) {
-      const first = occurrences[i];
-      if (!first) continue;
-      for (let j = i + 1; j < occurrences.length; j += 1) {
-        const second = occurrences[j];
-        if (!second) continue;
-        const candidate = compareAndBuildClone({
-          eligible,
-          first,
-          second,
-          candidates,
-          minTokens,
-          minLines,
-        });
-        if (candidate !== null) candidates.push(candidate);
-      }
-    }
-  }
+  const candidates = findClones(eligible, { minTokens, minLines });
 
   candidates.sort(
     (a, b) =>

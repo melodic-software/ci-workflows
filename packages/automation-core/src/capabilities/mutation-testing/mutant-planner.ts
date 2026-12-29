@@ -1,7 +1,9 @@
-import type {
-  MutationPartitionRule,
-  MutationTestingConfig,
-  ResolvedAutomationConfig,
+import {
+  isPlainObject,
+  type MutationPartitionRule,
+  type MutationTestingConfig,
+  omitUndefined,
+  type ResolvedAutomationConfig,
 } from "#shared/kernel/index.ts";
 import { globMatchesPath, sha256ShortHex } from "#shared/runtime/index.ts";
 
@@ -217,56 +219,65 @@ export function applyValidatedMutantEdit(
   return { applied: true, content: mutated };
 }
 
+interface MutantBucket {
+  readonly id: string;
+  readonly rule: MutationPartitionRule | undefined;
+  readonly items: MutantCandidate[];
+}
+
+function findPartitionRule(
+  mutantPath: string,
+  rules: readonly MutationPartitionRule[],
+): MutationPartitionRule | undefined {
+  const filePath = normalizeRepoPath(mutantPath);
+  return rules.find(
+    (rule) =>
+      rule.paths.some((glob) => globMatchesPath(glob, filePath)) &&
+      !(rule.excludePaths ?? []).some((glob) => globMatchesPath(glob, filePath)),
+  );
+}
+
+function nameBucket(rule: MutationPartitionRule | undefined): string {
+  if (rule === undefined) return "default";
+  return rule.name ?? `rule-${sha256ShortHex(rule.paths.join("|"), 6)}`;
+}
+
+function groupByPartitionRule(
+  candidates: readonly MutantCandidate[],
+  settings: EffectiveMutationSettings,
+): readonly MutantBucket[] {
+  const buckets = new Map<string, MutantBucket>();
+  for (const mutant of candidates) {
+    const rule = findPartitionRule(mutant.path, settings.partitionRules);
+    const id = nameBucket(rule);
+    const bucket = buckets.get(id) ?? { id, rule, items: [] };
+    buckets.set(id, bucket);
+    if (bucket.items.length < (rule?.maxMutants ?? settings.maxMutants)) {
+      bucket.items.push(mutant);
+    }
+  }
+  return [...buckets.values()];
+}
+
 export function partitionMutantCandidates(
   candidates: readonly MutantCandidate[],
   settings: EffectiveMutationSettings,
 ): readonly PlannedMutationPartition[] {
-  const bounded = candidates.slice(0, settings.maxMutants);
-  interface Bucket {
-    readonly id: string;
-    readonly rule?: MutationPartitionRule | undefined;
-    readonly items: MutantCandidate[];
-  }
-  const buckets = new Map<string, Bucket>();
-
-  for (const mutant of bounded) {
-    const filePath = normalizeRepoPath(mutant.path);
-    const matchingRule = settings.partitionRules.find(
-      (rule) =>
-        rule.paths.some((glob) => globMatchesPath(glob, filePath)) &&
-        !(rule.excludePaths ?? []).some((glob) => globMatchesPath(glob, filePath)),
-    );
-    const key =
-      matchingRule === undefined
-        ? "default"
-        : (matchingRule.name ?? `rule-${sha256ShortHex(matchingRule.paths.join("|"), 6)}`);
-    let bucket = buckets.get(key);
-    if (bucket === undefined) {
-      bucket = { id: key, rule: matchingRule, items: [] };
-      buckets.set(key, bucket);
-    }
-    const ruleCap = matchingRule?.maxMutants ?? settings.maxMutants;
-    if (bucket.items.length < ruleCap) {
-      bucket.items.push(mutant);
-    }
-  }
-
+  const size = settings.maxMutantsPerPartition;
   const partitions: PlannedMutationPartition[] = [];
-  for (const bucket of buckets.values()) {
-    const setupCommand = bucket.rule?.setupCommand ?? settings.setupCommand;
-    const coveringTestCommand = bucket.rule?.coveringTestCommand ?? settings.coveringTestCommand;
-    for (let offset = 0; offset < bucket.items.length; offset += settings.maxMutantsPerPartition) {
-      const slice = bucket.items.slice(offset, offset + settings.maxMutantsPerPartition);
-      const chunkSuffix =
-        bucket.items.length > settings.maxMutantsPerPartition
-          ? `-${Math.floor(offset / settings.maxMutantsPerPartition) + 1}`
-          : "";
+  const buckets = groupByPartitionRule(candidates.slice(0, settings.maxMutants), settings);
+  for (const { id, rule, items } of buckets) {
+    const commands = omitUndefined({
+      setupCommand: rule?.setupCommand ?? settings.setupCommand,
+      coveringTestCommand: rule?.coveringTestCommand ?? settings.coveringTestCommand,
+    });
+    for (let offset = 0; offset < items.length; offset += size) {
+      const chunkSuffix = items.length > size ? `-${Math.floor(offset / size) + 1}` : "";
       partitions.push({
         partitionIndex: partitions.length,
-        partitionId: `${bucket.id}${chunkSuffix}`,
-        ...(setupCommand === undefined ? {} : { setupCommand }),
-        ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-        mutants: slice,
+        partitionId: `${id}${chunkSuffix}`,
+        ...commands,
+        mutants: items.slice(offset, offset + size),
       });
     }
   }
@@ -280,42 +291,37 @@ export function firstString(
   return keys.map((key) => record[key]).find((value) => typeof value === "string");
 }
 
+function parseMutantCandidate(rec: Readonly<Record<string, unknown>>): MutantCandidate {
+  const path = firstString(rec, "path") ?? "";
+  const line = typeof rec.line === "number" ? Math.trunc(rec.line) : 0;
+  const oldString = firstString(rec, "old_string", "oldString") ?? "";
+  const newString = firstString(rec, "new_string", "newString") ?? "";
+  const explicitInDiff = rec.in_changed_diff ?? rec.inChangedDiff;
+  return {
+    id:
+      firstString(rec, "id")?.trim() ||
+      `m-${sha256ShortHex(`${path}:${line}:${oldString}=>${newString}`, 8)}`,
+    path: normalizeRepoPath(path),
+    line,
+    mutator: firstString(rec, "mutator") ?? "custom",
+    description: firstString(rec, "description") ?? "Diff mutant",
+    oldString,
+    newString,
+    inChangedDiff: typeof explicitInDiff === "boolean" ? explicitInDiff : true,
+  };
+}
+
 export function normalizeRawMutantCandidates(raw: unknown): {
   readonly mutants: readonly MutantCandidate[];
   readonly harnessProblems: readonly string[];
 } {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { mutants: [], harnessProblems: [] };
-  }
-  const obj = raw as Readonly<Record<string, unknown>>;
-  const rawMutants = Array.isArray(obj.mutants) ? obj.mutants : [];
-  const mutants: MutantCandidate[] = [];
-  for (const entry of rawMutants) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-      continue;
-    }
-    const rec = entry as Readonly<Record<string, unknown>>;
-    const pathVal = typeof rec.path === "string" ? rec.path : "";
-    const lineVal = typeof rec.line === "number" ? Math.trunc(rec.line) : 0;
-    const oldVal = firstString(rec, "old_string", "oldString") ?? "";
-    const newVal = firstString(rec, "new_string", "newString") ?? "";
-    const explicitInDiff = rec.in_changed_diff ?? rec.inChangedDiff;
-    mutants.push({
-      id:
-        typeof rec.id === "string" && rec.id.trim().length > 0
-          ? rec.id.trim()
-          : `m-${sha256ShortHex(`${pathVal}:${lineVal}:${oldVal}=>${newVal}`, 8)}`,
-      path: normalizeRepoPath(pathVal),
-      line: lineVal,
-      mutator: typeof rec.mutator === "string" ? rec.mutator : "custom",
-      description: typeof rec.description === "string" ? rec.description : "Diff mutant",
-      oldString: oldVal,
-      newString: newVal,
-      inChangedDiff: typeof explicitInDiff === "boolean" ? explicitInDiff : true,
-    });
-  }
-  const problems = Array.isArray(obj.harness_problems)
-    ? obj.harness_problems.filter((v): v is string => typeof v === "string")
+  if (!isPlainObject(raw)) return { mutants: [], harnessProblems: [] };
+  const rawMutants: readonly unknown[] = Array.isArray(raw.mutants) ? raw.mutants : [];
+  const problems: readonly unknown[] = Array.isArray(raw.harness_problems)
+    ? raw.harness_problems
     : [];
-  return { mutants, harnessProblems: problems };
+  return {
+    mutants: rawMutants.filter(isPlainObject).map(parseMutantCandidate),
+    harnessProblems: problems.filter((v): v is string => typeof v === "string"),
+  };
 }

@@ -105,39 +105,21 @@ export function tokenizeSourceForClones(content: string): readonly IndexedToken[
     );
 }
 
+const LOGIC_KEYWORDS = new Set(["if", "for", "while", "return", "switch"]);
+const LOGIC_OPERATORS = new Set(["=>", "===", "!==", "&&", "||", "="]);
+
+function isLogicToken({ kind, text }: IndexedToken): boolean {
+  return (
+    (kind === "kw" && LOGIC_KEYWORDS.has(text)) || (kind === "op" && LOGIC_OPERATORS.has(text))
+  );
+}
+
 export function isLowSignalCloneWindow(windowTokens: readonly IndexedToken[]): boolean {
-  let boilerplateHits = 0;
-  let logicOpHits = 0;
-  const distinctIds = new Set<string>();
-  const distinctKws = new Set<string>();
-  for (const tok of windowTokens) {
-    if (tok.kind === "kw") {
-      distinctKws.add(tok.text);
-      if (BOILERPLATE_HEAD_TOKENS.has(tok.text)) boilerplateHits += 1;
-      if (
-        tok.text === "if" ||
-        tok.text === "for" ||
-        tok.text === "while" ||
-        tok.text === "return" ||
-        tok.text === "switch"
-      ) {
-        logicOpHits += 1;
-      }
-    } else if (tok.kind === "id") {
-      distinctIds.add(tok.text);
-    } else if (
-      tok.kind === "op" &&
-      (tok.text === "=>" ||
-        tok.text === "===" ||
-        tok.text === "!==" ||
-        tok.text === "&&" ||
-        tok.text === "||" ||
-        tok.text === "=")
-    ) {
-      logicOpHits += 1;
-    }
-  }
+  const keywords = windowTokens.filter(({ kind }) => kind === "kw").map(({ text }) => text);
+  const identifiers = windowTokens.filter(({ kind }) => kind === "id").map(({ text }) => text);
+  const boilerplateHits = keywords.filter((text) => BOILERPLATE_HEAD_TOKENS.has(text)).length;
+  const logicOpHits = windowTokens.filter(isLogicToken).length;
   if (boilerplateHits >= 3 && logicOpHits <= 2) return true;
-  if (distinctIds.size < 3 && distinctKws.size < 2) return true;
+  if (new Set(identifiers).size < 3 && new Set(keywords).size < 2) return true;
   return logicOpHits < 2;
 }

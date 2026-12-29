@@ -61,6 +61,56 @@ function collectMetricHotspots(
   }
 }
 
+interface FailureMetrics {
+  readonly failureRate: number | undefined;
+  readonly failures: number | undefined;
+}
+
+function severityFromFailures({
+  failureRate,
+  failures,
+}: FailureMetrics): "high" | "medium" | "low" {
+  if (failureRate !== undefined) return severityFromRatio(failureRate);
+  return (failures ?? 0) >= 5 ? "high" : "medium";
+}
+
+function describeFailures({ failureRate, failures }: FailureMetrics): string {
+  const ratePart =
+    failureRate === undefined ? "" : `${(failureRate * 100).toFixed(0)}% failure rate`;
+  const countPart = failures === undefined ? "" : `${failures} recent failures`;
+  return [ratePart, countPart].filter(Boolean).join(", ");
+}
+
+function readFailureHotspot(
+  item: Readonly<Record<string, unknown>>,
+  kind: "workflow" | "stage",
+): TelemetryHotspot | undefined {
+  const name =
+    readString(item, "name") ??
+    readString(item, "stage") ??
+    readString(item, "workflow") ??
+    readString(item, "id");
+  if (name === undefined) return undefined;
+  const metrics = {
+    failureRate: readNumber(item, "failureRate") ?? readNumber(item, "failRate"),
+    failures: readNumber(item, "failureCount") ?? readNumber(item, "failures"),
+  };
+  const explicitSignal = readString(item, "signal") ?? readString(item, "summary");
+  const isHotspot =
+    (metrics.failureRate ?? 0) >= 0.08 ||
+    (metrics.failures ?? 0) >= 2 ||
+    explicitSignal !== undefined;
+  if (!isHotspot) return undefined;
+  return {
+    name,
+    kind,
+    severity: severityFromFailures(metrics),
+    signal: sanitizeInlineText(
+      explicitSignal ?? `${kind} "${name}" showed ${describeFailures(metrics)}`,
+    ),
+  };
+}
+
 function collectArrayHotspots(
   entries: unknown,
   kind: "workflow" | "stage",
@@ -68,38 +118,8 @@ function collectArrayHotspots(
 ): void {
   if (!Array.isArray(entries)) return;
   for (const item of entries) {
-    if (!isPlainObject(item)) continue;
-    const name =
-      readString(item, "name") ??
-      readString(item, "stage") ??
-      readString(item, "workflow") ??
-      readString(item, "id");
-    if (name === undefined) continue;
-    const failureRate = readNumber(item, "failureRate") ?? readNumber(item, "failRate");
-    const failures = readNumber(item, "failureCount") ?? readNumber(item, "failures");
-    const explicitSignal = readString(item, "signal") ?? readString(item, "summary");
-    if (
-      (failureRate !== undefined && failureRate >= 0.08) ||
-      (failures !== undefined && failures >= 2) ||
-      explicitSignal !== undefined
-    ) {
-      const ratePart =
-        failureRate === undefined ? "" : `${(failureRate * 100).toFixed(0)}% failure rate`;
-      const countPart = failures === undefined ? "" : `${failures} recent failures`;
-      const metricPart = [ratePart, countPart].filter(Boolean).join(", ");
-      const signal = explicitSignal ?? `${kind} "${name}" showed ${metricPart}`;
-      hotspots.push({
-        name,
-        kind,
-        severity:
-          failureRate === undefined
-            ? (failures ?? 0) >= 5
-              ? "high"
-              : "medium"
-            : severityFromRatio(failureRate),
-        signal: sanitizeInlineText(signal),
-      });
-    }
+    const hotspot = isPlainObject(item) ? readFailureHotspot(item, kind) : undefined;
+    if (hotspot !== undefined) hotspots.push(hotspot);
   }
 }
 

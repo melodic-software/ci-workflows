@@ -172,6 +172,26 @@ function elapsedMsSince(startNs: bigint, monotonicNs: () => bigint): number {
   return Number(deltaNs / NS_PER_MS);
 }
 
+interface FailedAttempt {
+  readonly error: unknown;
+  readonly attempt: number;
+  readonly maxDelayMs: number;
+}
+
+function planRetry(
+  { error, attempt, maxDelayMs }: FailedAttempt,
+  options: RetryOptions,
+): { readonly delayMs: number; readonly reason: string } | undefined {
+  const decision = evaluateRetryDecision(error, attempt, options);
+  if (!decision.retry) return undefined;
+  const nowMs = (options.nowMs ?? Date.now)();
+  const headerDelay = extractHeaderDelayMs(readHeadersFromError(error), maxDelayMs, nowMs);
+  return {
+    delayMs: decision.delayMs ?? headerDelay ?? calculateBackoffMs(attempt, options),
+    reason: decision.reason ?? "retry",
+  };
+}
+
 export async function withBoundedRetryDetailed<T>(
   operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},
@@ -179,7 +199,6 @@ export async function withBoundedRetryDetailed<T>(
   const maxAttempts = Math.max(1, Math.trunc(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
   const maxDelayMs = Math.max(0, options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
   const monotonicNs = options.monotonicNs ?? (() => process.hrtime.bigint());
-  const nowMs = options.nowMs ?? Date.now;
   const sleep = options.sleep ?? abortableSleep;
   const startNs = monotonicNs();
 
@@ -199,25 +218,21 @@ export async function withBoundedRetryDetailed<T>(
       };
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (attempt >= maxAttempts) {
+      const plan =
+        attempt >= maxAttempts ? undefined : planRetry({ error, attempt, maxDelayMs }, options);
+      if (plan === undefined) {
         throw error;
       }
-      const decision = evaluateRetryDecision(error, attempt, options);
-      if (!decision.retry) {
-        throw error;
-      }
-      const headerDelay = extractHeaderDelayMs(readHeadersFromError(error), maxDelayMs, nowMs());
-      const delayMs = decision.delayMs ?? headerDelay ?? calculateBackoffMs(attempt, options);
       const elapsedMs = elapsedMsSince(startNs, monotonicNs);
       options.onRetry?.({
         attempt,
         maxAttempts,
-        delayMs,
+        delayMs: plan.delayMs,
         elapsedMs,
-        reason: decision.reason ?? "retry",
+        reason: plan.reason,
         error,
       });
-      await sleep(delayMs, options.signal);
+      await sleep(plan.delayMs, options.signal);
     }
   }
   throw new Error("Retry loop terminated unexpectedly");

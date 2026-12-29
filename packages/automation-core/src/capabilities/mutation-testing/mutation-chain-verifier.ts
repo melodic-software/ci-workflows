@@ -9,65 +9,79 @@ import {
   type MutationChainVerificationResult,
 } from "./mutation-chain.ts";
 
+type PartitionReceipt = MutationChainVerificationInput["partitionReceipts"][number];
+
+function verifyReceipt(receipt: PartitionReceipt, generationDigest: string): readonly string[] {
+  const errors: string[] = [];
+  if (receipt.previousDigest !== generationDigest) {
+    errors.push(
+      `Partition "${receipt.partitionId}" previousDigest does not match generation chainDigest`,
+    );
+  }
+  if (!receipt.preRunGitDiffClean || !receipt.partitionGitDiffClean) {
+    errors.push(
+      `Partition "${receipt.partitionId}" violated clean git diff invariant (git diff --quiet HEAD)`,
+    );
+  }
+  const expectedPayload = computePartitionPayloadHash(receipt);
+  const expectedChain = computeChainDigest("execution", receipt.previousDigest, expectedPayload);
+  if (receipt.payloadHash !== expectedPayload || receipt.chainDigest !== expectedChain) {
+    errors.push(
+      `Partition "${receipt.partitionId}" receipt SHA-256 digest mismatch (tampered execution receipt)`,
+    );
+  }
+  return errors;
+}
+
+function verifyOutcomes(
+  outcomes: PartitionReceipt["outcomes"],
+  knownMutantIds: ReadonlySet<string>,
+  seenOutcomes: Set<string>,
+): readonly string[] {
+  const errors: string[] = [];
+  for (const { mutantId, restored } of outcomes) {
+    if (!restored) {
+      errors.push(`Mutant "${mutantId}" failed restore check`);
+    }
+    if (!knownMutantIds.has(mutantId)) {
+      errors.push(`Execution receipt references unknown mutant "${mutantId}"`);
+    }
+    if (seenOutcomes.has(mutantId)) {
+      errors.push(`Duplicate execution outcome recorded for mutant "${mutantId}"`);
+    }
+    seenOutcomes.add(mutantId);
+  }
+  return errors;
+}
+
 function verifyPartitionsAndOutcomes(
   input: MutationChainVerificationInput,
   errors: string[],
 ): void {
-  const knownMutantIds = new Set(input.mutants.map((m) => m.id));
-  const seenOutcomes = new Set<string>();
-  const seenPartitions = new Set<string>();
-  const expectedGenDigest = input.generation.chainDigest;
-
-  if (input.mutants.length !== input.generation.mutantCount) {
+  const { generation, mutants, partitionReceipts } = input;
+  if (mutants.length !== generation.mutantCount) {
     errors.push(
-      `Generation mutant count mismatch: expected ${input.generation.mutantCount}, got ${input.mutants.length}`,
+      `Generation mutant count mismatch: expected ${generation.mutantCount}, got ${mutants.length}`,
     );
   }
 
-  for (const receipt of input.partitionReceipts) {
-    seenPartitions.add(receipt.partitionId);
-    if (receipt.previousDigest !== expectedGenDigest) {
-      errors.push(
-        `Partition "${receipt.partitionId}" previousDigest does not match generation chainDigest`,
-      );
-    }
-    if (!receipt.preRunGitDiffClean || !receipt.partitionGitDiffClean) {
-      errors.push(
-        `Partition "${receipt.partitionId}" violated clean git diff invariant (git diff --quiet HEAD)`,
-      );
-    }
-    const expectedPayload = computePartitionPayloadHash(receipt);
-    const expectedChain = computeChainDigest("execution", receipt.previousDigest, expectedPayload);
-    if (receipt.payloadHash !== expectedPayload || receipt.chainDigest !== expectedChain) {
-      errors.push(
-        `Partition "${receipt.partitionId}" receipt SHA-256 digest mismatch (tampered execution receipt)`,
-      );
-    }
-    for (const outcome of receipt.outcomes) {
-      if (!outcome.restored) {
-        errors.push(`Mutant "${outcome.mutantId}" failed restore check`);
-      }
-      if (!knownMutantIds.has(outcome.mutantId)) {
-        errors.push(`Execution receipt references unknown mutant "${outcome.mutantId}"`);
-      }
-      if (seenOutcomes.has(outcome.mutantId)) {
-        errors.push(`Duplicate execution outcome recorded for mutant "${outcome.mutantId}"`);
-      }
-      seenOutcomes.add(outcome.mutantId);
-    }
+  const mutantIds = new Set(mutants.map(({ id }) => id));
+  const seenOutcomes = new Set<string>();
+  for (const receipt of partitionReceipts) {
+    errors.push(
+      ...verifyReceipt(receipt, generation.chainDigest),
+      ...verifyOutcomes(receipt.outcomes, mutantIds, seenOutcomes),
+    );
   }
 
-  for (const expectedPartitionId of input.expectedPartitionIds ?? []) {
-    if (!seenPartitions.has(expectedPartitionId)) {
-      errors.push(`Missing execution receipt for partition "${expectedPartitionId}"`);
-    }
-  }
-
-  for (const mutant of input.mutants) {
-    if (!seenOutcomes.has(mutant.id)) {
-      errors.push(`Missing execution outcome for mutant "${mutant.id}"`);
-    }
-  }
+  const seenPartitions = new Set(partitionReceipts.map(({ partitionId }) => partitionId));
+  const expectedPartitions = input.expectedPartitionIds ?? [];
+  const missingPartitions = expectedPartitions.filter((id) => !seenPartitions.has(id));
+  const missingOutcomes = mutants.filter(({ id }) => !seenOutcomes.has(id));
+  errors.push(
+    ...missingPartitions.map((id) => `Missing execution receipt for partition "${id}"`),
+    ...missingOutcomes.map(({ id }) => `Missing execution outcome for mutant "${id}"`),
+  );
 }
 
 export function verifyMutationChain(
