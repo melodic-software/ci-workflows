@@ -14,7 +14,7 @@ concurrency:
 jobs:
   maintenance-file-recurring-issues:
     name: Maintenance File Recurring Issues
-    if: ${{ github.ref == 'refs/heads/main' && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: read
       issues: write

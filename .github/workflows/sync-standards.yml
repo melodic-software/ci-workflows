@@ -58,7 +58,7 @@ concurrency:
 jobs:
   build-sync-matrix:
     name: Build Sync Matrix
-    if: vars.WORKFLOWS_DISABLED != 'true'
+    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none

@@ -53,10 +53,10 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-      && (github.event.workflow_run.event == 'push'
-      || github.event.workflow_run.event == 'schedule'
-      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true'))
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (((github.event.workflow_run.event == 'push'
+      || github.event.workflow_run.event == 'schedule')
+      && vars.WORKFLOWS_DISABLED != 'true')
+      || (github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none

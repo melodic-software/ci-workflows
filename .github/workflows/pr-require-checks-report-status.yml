@@ -39,7 +39,7 @@ permissions: {}
 jobs:
   report-ci-status:
     name: Report CI Status
-    if: vars.WORKFLOWS_DISABLED != 'true'
+    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

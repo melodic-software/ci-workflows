@@ -16,7 +16,7 @@ on:
     outputs:
       pr-number:
         description: Resolved positive integer pull request number, or empty when ineligible.
-        value: ${{ jobs.resolve.outputs.pr-number }}
+        value: ${{ jobs.resolve.result == 'success' && jobs.resolve.outputs.pr-number || '' }}
       head-sha:
         description: Resolved 40-hex pull request head commit SHA, or empty.
         value: ${{ jobs.resolve.outputs.head-sha }}

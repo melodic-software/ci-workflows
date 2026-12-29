@@ -35,7 +35,7 @@ permissions: {}
 jobs:
   verify:
     name: Verify Stateful
-    if: vars.WORKFLOWS_DISABLED != 'true'
+    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 25
     cache-mode: none
@@ -84,7 +84,7 @@ jobs:
     name: Publish PR Evidence Preview
     needs:
       - verify
-    if: ${{ always() && inputs.attach-pr-artifact && github.event.pull_request.head.repo.full_name == github.repository && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ always() && inputs.attach-pr-artifact && github.event.pull_request.head.repo.full_name == github.repository && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

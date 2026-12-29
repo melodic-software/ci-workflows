@@ -64,7 +64,7 @@ jobs:
   resolve-unblock:
     name: Resolve Unblock
     needs: [resolve-pr]
-    if: ${{ !cancelled() && ((needs.resolve-pr.result == 'success' && needs.resolve-pr.outputs.pr-number != '') || (inputs.pr-number != '' && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && vars.WORKFLOWS_DISABLED != 'true')) }}
+    if: ${{ !cancelled() && (needs.resolve-pr.outputs.pr-number != '' || (inputs.pr-number != '' && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch'))) }}
     concurrency:
       group: pull-request-unblocking-pr-${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}${{ (github.event_name != 'workflow_run' && !(github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) && format('-refused-{0}', github.run_id) || '' }}
       cancel-in-progress: false
