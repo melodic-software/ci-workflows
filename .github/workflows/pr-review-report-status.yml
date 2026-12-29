@@ -1,4 +1,4 @@
-name: PR Report Review Status
+name: PR Review Report Status
 
 on:
   workflow_call:
@@ -47,7 +47,7 @@ jobs:
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
           broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
-          lane: pr-report-review-status
+          lane: pr-review-report-status
           activity: report-review-status
           pr-number: ${{ steps.status.outputs.pr-number }}
           options-json: '{"require-broker":true,"closed-pr-ok":true}'
