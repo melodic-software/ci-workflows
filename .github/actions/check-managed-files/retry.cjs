@@ -63,99 +63,103 @@ function formatReset(resetSec) {
   return resetSec === undefined ? "" : `; resets at ${new Date(resetSec * 1000).toISOString()}`;
 }
 
+const seconds = (ms) => Math.ceil(ms / 1000);
+
+function planServerRetry({ error, tried, job, now }) {
+  if (tried.server >= BACKOFF_MS.length) return { problem: "" };
+  const asked = retryAfterMs(error, now);
+  if (asked > MAX_WAIT_MS) {
+    return {
+      problem: `; Retry-After ${seconds(asked)} s exceeds the ${MAX_WAIT_MS / 1000} s cap`,
+    };
+  }
+  const wait = asked ?? BACKOFF_MS[tried.server];
+  if (tried.serverWaited + wait > READ_WAIT_BUDGET_MS) {
+    return { problem: `; the next wait would pass ${READ_WAIT_BUDGET_MS / 1000} s` };
+  }
+  if (job.serverWaited + wait > SERVER_JOB_WAIT_BUDGET_MS) {
+    return {
+      problem: `; the job's ${SERVER_JOB_WAIT_BUDGET_MS / 1000} s retry wait budget is spent`,
+    };
+  }
+  if (job.waited + wait > JOB_WAIT_BUDGET_MS) {
+    return { problem: `; the job's ${JOB_WAIT_BUDGET_MS / 1000} s wait budget is spent` };
+  }
+  tried.server++;
+  tried.serverWaited += wait;
+  job.serverWaited += wait;
+  return { wait, next: `retry ${tried.server} of ${BACKOFF_MS.length} in ${seconds(wait)} s` };
+}
+
+function overBudget(wait, job, reset) {
+  const left = JOB_WAIT_BUDGET_MS - job.waited;
+  if (wait <= left) return undefined;
+  const budget = `the ${JOB_WAIT_BUDGET_MS / 1000} s wait budget`;
+  const scope = job.waited === 0 ? budget : `the ${Math.floor(left / 1000)} s left of ${budget}`;
+  return `; rate-limit wait ${seconds(wait)} s exceeds ${scope}${formatReset(reset)}`;
+}
+
+function untilResetMs(reset, now) {
+  if (reset === undefined) return SECONDARY_BACKOFF_MS[0];
+  return Math.max(1, reset - Math.floor(now() / 1000)) * 1000;
+}
+
+function planPrimaryLimitRetry({ error, tried, job, now }) {
+  const reset = rateLimitResetSec(error);
+  if (tried.primary >= 1) {
+    return { problem: `; still rate limited after waiting${formatReset(reset)}` };
+  }
+  const wait = retryAfterMs(error, now) ?? untilResetMs(reset, now);
+  const problem = overBudget(wait, job, reset);
+  if (problem !== undefined) return { problem };
+  tried.primary++;
+  const until = reset === undefined ? "" : ` (${new Date(reset * 1000).toISOString()})`;
+  return {
+    wait,
+    next: `waiting ${seconds(wait)} s for primary rate limit reset${until} before retrying`,
+  };
+}
+
+function planSecondaryLimitRetry({ error, tried, job, now }) {
+  const reset = rateLimitResetSec(error);
+  if (tried.secondary >= SECONDARY_BACKOFF_MS.length) return { problem: formatReset(reset) };
+  const wait = retryAfterMs(error, now) ?? SECONDARY_BACKOFF_MS[tried.secondary];
+  const problem = overBudget(wait, job, reset);
+  if (problem !== undefined) return { problem };
+  tried.secondary++;
+  return {
+    wait,
+    next: `secondary rate limit retry ${tried.secondary} of ${SECONDARY_BACKOFF_MS.length} in ${seconds(wait)} s`,
+  };
+}
+
+function planRetry(status, state) {
+  if (RETRY_STATUSES.has(status)) return planServerRetry(state);
+  if (!isRateLimit(state.error, status)) return { problem: "" };
+  return isPrimaryRateLimit(state.error)
+    ? planPrimaryLimitRetry(state)
+    : planSecondaryLimitRetry(state);
+}
+
 function createRetry({ sleep = realSleep, log = () => {}, now = () => Date.now() } = {}) {
-  let jobServerWaited = 0;
-  let jobWaited = 0;
+  const job = { serverWaited: 0, waited: 0 };
   return async function withRetry(read, describe) {
-    let serverRetries = 0;
-    let serverWaited = 0;
-    let primaryRetries = 0;
-    let secondaryRetries = 0;
+    const tried = { server: 0, serverWaited: 0, primary: 0, secondary: 0 };
     for (let attempt = 1; ; attempt++) {
       try {
         return await read();
       } catch (error) {
         const status = error.status ?? error.response?.status;
-        const tries = `${attempt} attempt${attempt === 1 ? "" : "s"}`;
-        const fail = (why = "") =>
-          new ReadError(`${describe}: ${error.message} (${tries}${why})`, {
+        const { problem, wait, next } = planRetry(status, { error, tried, job, now });
+        if (problem !== undefined) {
+          const tries = `${attempt} attempt${attempt === 1 ? "" : "s"}`;
+          throw new ReadError(`${describe}: ${error.message} (${tries}${problem})`, {
             cause: error,
           });
-        if (RETRY_STATUSES.has(status)) {
-          if (serverRetries >= BACKOFF_MS.length) {
-            throw fail();
-          }
-          const asked = retryAfterMs(error, now);
-          if (asked > MAX_WAIT_MS) {
-            throw fail(
-              `; Retry-After ${Math.ceil(asked / 1000)} s exceeds the ${MAX_WAIT_MS / 1000} s cap`,
-            );
-          }
-          const wait = asked ?? BACKOFF_MS[serverRetries];
-          if (serverWaited + wait > READ_WAIT_BUDGET_MS) {
-            throw fail(`; the next wait would pass ${READ_WAIT_BUDGET_MS / 1000} s`);
-          }
-          if (jobServerWaited + wait > SERVER_JOB_WAIT_BUDGET_MS) {
-            throw fail(
-              `; the job's ${SERVER_JOB_WAIT_BUDGET_MS / 1000} s retry wait budget is spent`,
-            );
-          }
-          if (jobWaited + wait > JOB_WAIT_BUDGET_MS) {
-            throw fail(`; the job's ${JOB_WAIT_BUDGET_MS / 1000} s wait budget is spent`);
-          }
-          serverRetries++;
-          serverWaited += wait;
-          jobServerWaited += wait;
-          jobWaited += wait;
-          log(
-            `${describe}: HTTP ${status} ${error.message}; retry ${serverRetries} of ${BACKOFF_MS.length} in ${Math.ceil(wait / 1000)} s`,
-          );
-          await sleep(wait);
-          continue;
         }
-        if (isRateLimit(error, status)) {
-          const reset = rateLimitResetSec(error);
-          const asked = retryAfterMs(error, now);
-          const primary = isPrimaryRateLimit(error);
-          if (primary && primaryRetries >= 1) {
-            throw fail(`; still rate limited after waiting${formatReset(reset)}`);
-          }
-          if (!primary && secondaryRetries >= SECONDARY_BACKOFF_MS.length) {
-            throw fail(formatReset(reset));
-          }
-          const wait = primary
-            ? (asked ??
-              (reset === undefined
-                ? SECONDARY_BACKOFF_MS[0]
-                : Math.max(1, reset - Math.floor(now() / 1000)) * 1000))
-            : (asked ?? SECONDARY_BACKOFF_MS[secondaryRetries]);
-          const left = JOB_WAIT_BUDGET_MS - jobWaited;
-          if (wait > left) {
-            const scope =
-              jobWaited === 0
-                ? `the ${JOB_WAIT_BUDGET_MS / 1000} s wait budget`
-                : `the ${Math.floor(left / 1000)} s left of the ${JOB_WAIT_BUDGET_MS / 1000} s wait budget`;
-            throw fail(
-              `; rate-limit wait ${Math.ceil(wait / 1000)} s exceeds ${scope}${formatReset(reset)}`,
-            );
-          }
-          jobWaited += wait;
-          if (primary) {
-            primaryRetries++;
-            const until = reset === undefined ? "" : ` (${new Date(reset * 1000).toISOString()})`;
-            log(
-              `${describe}: HTTP ${status} ${error.message}; waiting ${Math.ceil(wait / 1000)} s for primary rate limit reset${until} before retrying`,
-            );
-          } else {
-            secondaryRetries++;
-            log(
-              `${describe}: HTTP ${status} ${error.message}; secondary rate limit retry ${secondaryRetries} of ${SECONDARY_BACKOFF_MS.length} in ${Math.ceil(wait / 1000)} s`,
-            );
-          }
-          await sleep(wait);
-          continue;
-        }
-        throw fail();
+        job.waited += wait;
+        log(`${describe}: HTTP ${status} ${error.message}; ${next}`);
+        await sleep(wait);
       }
     }
   };

@@ -563,6 +563,19 @@ for (const [name, duplicate] of [
   });
 }
 
+test("fails closed when a page is empty too early or holds more than total_count", async () => {
+  const [full] = secondPageCase(repository("repository-101", 101)).pages;
+  const expected = expectedRepositories(101);
+  await assert.rejects(
+    runAttestation({ expected, pages: [full, { total_count: 101, repositories: [] }] }),
+    /pagination ended early on page 2/u,
+  );
+  await assert.rejects(
+    runAttestation({ expected, pages: [{ ...full, total_count: 99 }] }),
+    /pagination exceeded total_count on page 1/u,
+  );
+});
+
 test("fails closed when total_count changes", async () => {
   await assert.rejects(
     runAttestation(secondPageCase(repository("repository-101", 101), 102)),

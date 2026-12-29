@@ -66,6 +66,7 @@ async function runArming({
   readErrors = [],
   disarmErrors = [],
   armErrors = [],
+  retryMs,
 } = {}) {
   let reads = 0;
   let readAttempts = 0;
@@ -148,6 +149,7 @@ async function runArming({
       OPERATION: operation,
       HEAD_SHA: headSha,
       HEAD_RETRY_SECONDS: "0",
+      ...(retryMs === undefined ? {} : { GRAPHQL_RETRY_MS: retryMs }),
     },
     sleep: async (ms) => {
       sleepCalls.push(ms);
@@ -420,5 +422,27 @@ test("non-transient HTTP 422 on arm is not retried", async () => {
   });
   assert.equal(mutationCalls(graphqlCalls).length, 1);
   assert.deepEqual(sleepCalls, []);
+  assert.equal(warnings.length, 1);
+});
+
+test("the retry delay comes from the environment when it is a number that is not negative", async () => {
+  for (const [retryMs, expected] of [
+    ["10", 10],
+    ["0", 0],
+    ["", 2000],
+    ["-1", 2000],
+    ["soon", 2000],
+  ]) {
+    const { sleepCalls } = await runArming({ readErrors: [httpError(500)], retryMs });
+    assert.deepEqual(sleepCalls, [expected], retryMs);
+  }
+});
+
+test("a head that is gone on the second read keeps the first error", async () => {
+  const { warnings, outputs } = await runArming({
+    headRefOids: ["1111111111111111111111111111111111111111", ""],
+    armErrors: [new Error("Expected head OID does not match the current head OID")],
+  });
+  assert.equal(outputs.armed, "false");
   assert.equal(warnings.length, 1);
 });

@@ -44,131 +44,136 @@ async function enableSyncAutomerge({ github, core, env = process.env, sleep = de
   }
 }
 
-async function armAutomerge({ github, core, env, sleep }) {
-  const owner = env.OWNER;
-  const repo = env.REPO;
-  const pullNumber = Number(env.PR_NUMBER);
-  const headChanged = ["created", "updated"].includes(env.OPERATION);
-  const pushedHeadOid = env.HEAD_SHA;
-  const retrySeconds = Number(env.HEAD_RETRY_SECONDS);
-  const parsedBackoff = Number(env.GRAPHQL_RETRY_MS);
-  const backoffMs =
-    env.GRAPHQL_RETRY_MS !== undefined &&
-    env.GRAPHQL_RETRY_MS !== "" &&
-    Number.isFinite(parsedBackoff) &&
-    parsedBackoff >= 0
-      ? parsedBackoff
-      : DEFAULT_TRANSIENT_BACKOFF_MS;
-  const headMismatch = /expected head oid does not match the current head oid/iu;
-  const retryTransient = (operation) => withTransientRetry({ core, sleep, backoffMs }, operation);
+const HEAD_MISMATCH = /expected head oid does not match the current head oid/iu;
 
-  const readPull = async () => {
-    const { repository } = await retryTransient(() =>
-      github.graphql(
-        `query($owner: String!, $repo: String!, $number: Int!) {
-        repository(owner: $owner, name: $repo) {
-          pullRequest(number: $number) {
-            id
-            headRefOid
-            autoMergeRequest { enabledAt }
-            timelineItems(first: 1, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
-              nodes { __typename }
-            }
-          }
-        }
-      }`,
-        { owner, repo, number: pullNumber },
-      ),
-    );
-    return repository?.pullRequest;
-  };
-  const pull = await readPull();
-  if (!pull) {
-    core.setOutput("armed", "false");
-    core.warning(`Could not read ${owner}/${repo}#${pullNumber} to arm auto-merge.`);
-    return;
+const READ_PULL = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      id
+      headRefOid
+      autoMergeRequest { enabledAt }
+      timelineItems(first: 1, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
+        nodes { __typename }
+      }
+    }
   }
+}`;
+
+const DISARM = `mutation($pullRequestId: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
+    pullRequest { id }
+  }
+}`;
+
+const ARM = `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+  enablePullRequestAutoMerge(input: {
+    pullRequestId: $pullRequestId
+    mergeMethod: SQUASH
+    expectedHeadOid: $expectedHeadOid
+  }) {
+    pullRequest { autoMergeRequest { enabledAt } }
+  }
+}`;
+
+class ForeignHead extends Error {}
+
+function readBackoffMs(raw) {
+  const backoffMs = raw === undefined || raw === "" ? Number.NaN : Number(raw);
+  return Number.isFinite(backoffMs) && backoffMs >= 0 ? backoffMs : DEFAULT_TRANSIENT_BACKOFF_MS;
+}
+
+function createPullRequestApi({ github, core, env, sleep }) {
+  const { OWNER: owner, REPO: repo } = env;
+  const retry = { core, sleep, backoffMs: readBackoffMs(env.GRAPHQL_RETRY_MS) };
+  const call = (query, variables) =>
+    withTransientRetry(retry, () => github.graphql(query, variables));
+  return {
+    read: async () => {
+      const { repository } = await call(READ_PULL, { owner, repo, number: Number(env.PR_NUMBER) });
+      return repository?.pullRequest;
+    },
+    disarm: (pullRequestId) => call(DISARM, { pullRequestId }),
+    arm: (pullRequestId, expectedHeadOid) => call(ARM, { pullRequestId, expectedHeadOid }),
+  };
+}
+
+function findReasonToLeave(pull, { name, headChanged }) {
+  if (!pull) return { warning: `Could not read ${name} to arm auto-merge.` };
   const everArmed = pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
   if (everArmed && !headChanged) {
-    core.setOutput("armed", pull.autoMergeRequest ? "true" : "false");
-    core.info(
-      `Auto-merge was already armed on ${owner}/${repo}#${pullNumber} and its head is unchanged; leaving its current state alone.`,
-    );
-    return;
+    return {
+      armed: Boolean(pull.autoMergeRequest),
+      info: `Auto-merge was already armed on ${name} and its head is unchanged; leaving its current state alone.`,
+    };
   }
   if (!pull.headRefOid) {
-    core.setOutput("armed", "false");
-    core.warning(
-      `No head oid for ${owner}/${repo}#${pullNumber}; not arming auto-merge without a head check.`,
-    );
+    return {
+      warning: `No head oid for ${name}; not arming auto-merge without a head check.`,
+    };
+  }
+  return undefined;
+}
+
+async function armAtCurrentHead(api, pull, { requireOwnHead, waitForHead }) {
+  try {
+    await api.arm(pull.id, pull.headRefOid);
+    return pull.headRefOid;
+  } catch (error) {
+    if (!HEAD_MISMATCH.test(error.message)) throw error;
+    await waitForHead();
+    const headOid = (await api.read())?.headRefOid;
+    if (!headOid) throw error;
+    requireOwnHead(headOid);
+    await api.arm(pull.id, headOid);
+    return headOid;
+  }
+}
+
+async function armAutomerge({ github, core, env, sleep }) {
+  const name = `${env.OWNER}/${env.REPO}#${Number(env.PR_NUMBER)}`;
+  const api = createPullRequestApi({ github, core, env, sleep });
+  const pull = await api.read();
+  const headChanged = ["created", "updated"].includes(env.OPERATION);
+  const leave = findReasonToLeave(pull, { name, headChanged });
+  if (leave) {
+    core.setOutput("armed", String(leave.armed ?? false));
+    if (leave.info) core.info(leave.info);
+    if (leave.warning) core.warning(leave.warning);
     return;
   }
-  const refuseForeignHead = (headOid) => {
-    if (!pushedHeadOid || headOid === pushedHeadOid) return false;
-    core.setOutput("armed", "false");
-    core.setFailed(
-      `${owner}/${repo}#${pullNumber} reports head ${headOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
+
+  const requireOwnHead = (headOid) => {
+    if (!env.HEAD_SHA || headOid === env.HEAD_SHA) return;
+    throw new ForeignHead(
+      `${name} reports head ${headOid}, not the ${env.HEAD_SHA} this run pushed; refusing to arm auto-merge on a foreign commit.`,
     );
-    return true;
   };
-  if (refuseForeignHead(pull.headRefOid)) return;
-
-  const arm = (expectedHeadOid) =>
-    retryTransient(() =>
-      github.graphql(
-        `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
-        enablePullRequestAutoMerge(input: {
-          pullRequestId: $pullRequestId
-          mergeMethod: SQUASH
-          expectedHeadOid: $expectedHeadOid
-        }) {
-          pullRequest { autoMergeRequest { enabledAt } }
-        }
-      }`,
-        { pullRequestId: pull.id, expectedHeadOid },
-      ),
-    );
-
+  const waitForHead = async () => {
+    core.info(`Head of ${name} moved before the arm; re-reading it once.`);
+    await sleep(Number(env.HEAD_RETRY_SECONDS) * 1000);
+  };
   let disarmed = false;
   try {
+    requireOwnHead(pull.headRefOid);
     if (pull.autoMergeRequest) {
-      await retryTransient(() =>
-        github.graphql(
-          `mutation($pullRequestId: ID!) {
-          disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
-            pullRequest { id }
-          }
-        }`,
-          { pullRequestId: pull.id },
-        ),
-      );
+      await api.disarm(pull.id);
       disarmed = true;
     }
-    let armedHeadOid = pull.headRefOid;
-    try {
-      await arm(armedHeadOid);
-    } catch (error) {
-      if (!headMismatch.test(error.message)) throw error;
-      core.info(`Head of ${owner}/${repo}#${pullNumber} moved before the arm; re-reading it once.`);
-      await sleep(retrySeconds * 1000);
-      armedHeadOid = (await readPull())?.headRefOid;
-      if (!armedHeadOid) throw error;
-      if (refuseForeignHead(armedHeadOid)) return;
-      await arm(armedHeadOid);
-    }
-    core.info(`Armed auto-merge on ${owner}/${repo}#${pullNumber} at ${armedHeadOid}.`);
+    const armedHeadOid = await armAtCurrentHead(api, pull, { requireOwnHead, waitForHead });
+    core.info(`Armed auto-merge on ${name} at ${armedHeadOid}.`);
     core.setOutput("armed", "true");
   } catch (error) {
     core.setOutput("armed", "false");
-    if (disarmed) {
-      core.setFailed(
-        `Disarmed auto-merge on ${owner}/${repo}#${pullNumber} but could not re-arm it: ${describeApiFailure("arm auto-merge", error)}.`,
-      );
+    if (error instanceof ForeignHead) {
+      core.setFailed(error.message);
       return;
     }
-    core.warning(
-      `Could not arm auto-merge on ${owner}/${repo}#${pullNumber}: ${describeApiFailure("arm auto-merge", error)}.`,
-    );
+    const failure = describeApiFailure("arm auto-merge", error);
+    if (disarmed) {
+      core.setFailed(`Disarmed auto-merge on ${name} but could not re-arm it: ${failure}.`);
+      return;
+    }
+    core.warning(`Could not arm auto-merge on ${name}: ${failure}.`);
   }
 }
 

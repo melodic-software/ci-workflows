@@ -102,69 +102,71 @@ function groupDiff({ workspace, baseSha, headSha }) {
   }
 }
 
+function readQueuedPull(headRef) {
+  const match = QUEUE_REF.exec(headRef ?? "");
+  if (!match) {
+    throw new GroupError(
+      `cannot read a pull request number from the merge-group head ref '${headRef ?? ""}'`,
+    );
+  }
+  return Number(match[1]);
+}
+
+async function checkPull(args, pr) {
+  const files = await pullFiles(args, pr.number);
+  const commitArgs = { ...args, pullNumber: pr.number, headSha: pr.head?.sha };
+  const selected = selectMode(pr);
+  const mode = selected === "dependabot" ? await dependabotMode(commitArgs) : selected;
+  args.core.info(`#${pr.number}: managed-files-guard mode ${mode}`);
+  return { number: pr.number, files, mode, commitArgs };
+}
+
+// Why: null means the commit check already reported its own failure.
+async function resolveMode(args, pulls, problems) {
+  const checked = [];
+  for (const pr of pulls) {
+    const pull = await checkPull(args, pr);
+    checked.push(pull);
+    if (pull.mode !== "sync") continue;
+    if (pulls.length > 1) {
+      problems.push(
+        `sync pull request #${pr.number} shares its merge group with other pull requests; a sync pull request must be queued alone`,
+      );
+    } else if (!(await verifySyncCommits(pull.commitArgs))) {
+      return null;
+    }
+  }
+
+  const covered = new Set(checked.flatMap(({ files }) => files.paths));
+  for (const file of groupDiff(args)) {
+    if (!covered.has(file)) {
+      problems.push(`${file} changes in the merge group but in none of its pull requests`);
+    }
+  }
+  if (problems.length > 0) return null;
+  if (checked.some(({ mode }) => mode === "sync")) return "sync";
+  const handEdited = checked.filter(({ mode }) => mode === "hand-edit");
+  for (const { number, files } of handEdited) writePathList(args.pathsDir, number, files);
+  return handEdited.length === 0 ? "skip" : "hand-edit";
+}
+
 async function resolveMergeGroup(input) {
+  const { core, headRef, baseRef } = input;
   const withRetry = createRetry({
     sleep: input.sleep,
     now: input.now,
-    log: (message) => input.core.warning(message),
+    log: (message) => core.warning(message),
   });
   const args = { ...input, withRetry };
-  const { core, headRef, baseRef, pathsDir } = args;
   const problems = [];
   try {
-    const match = QUEUE_REF.exec(headRef ?? "");
-    if (!match) {
-      throw new GroupError(
-        `cannot read a pull request number from the merge-group head ref '${headRef ?? ""}'`,
-      );
-    }
     const target = (baseRef ?? "").replace(/^refs\/heads\//u, "");
-    const pulls = await groupPulls(args, Number(match[1]), target);
+    const pulls = await groupPulls(args, readQueuedPull(headRef), target);
     core.info(
       `Merge group holds pull request(s) ${pulls.map((pr) => `#${pr.number}`).join(", ")}.`,
     );
-
-    const covered = new Set();
-    const checked = [];
-    let sync = false;
-    for (const pr of pulls) {
-      const files = await pullFiles(args, pr.number);
-      for (const file of files.paths) covered.add(file);
-      const commitArgs = {
-        ...args,
-        pullNumber: pr.number,
-        headSha: pr.head?.sha,
-      };
-      let mode = selectMode(pr);
-      if (mode === "dependabot") mode = await dependabotMode(commitArgs);
-      core.info(`#${pr.number}: managed-files-guard mode ${mode}`);
-      if (mode === "sync") {
-        if (pulls.length > 1) {
-          problems.push(
-            `sync pull request #${pr.number} shares its merge group with other pull requests; a sync pull request must be queued alone`,
-          );
-        } else if (!(await verifySyncCommits(commitArgs))) {
-          return null;
-        }
-        sync = true;
-      } else if (mode === "hand-edit") {
-        checked.push({ number: pr.number, files });
-      }
-    }
-
-    for (const file of groupDiff(args)) {
-      if (!covered.has(file)) {
-        problems.push(`${file} changes in the merge group but in none of its pull requests`);
-      }
-    }
-    if (problems.length === 0) {
-      if (sync) return "sync";
-      if (checked.length === 0) return "skip";
-      for (const { number, files } of checked) {
-        writePathList(pathsDir, number, files);
-      }
-      return "hand-edit";
-    }
+    const mode = await resolveMode(args, pulls, problems);
+    if (problems.length === 0) return mode;
   } catch (error) {
     if (!(error instanceof GroupError || error instanceof ReadError)) {
       throw error;
