@@ -161,54 +161,70 @@ function requireValue(flag: string, value: string | undefined): string {
   return value;
 }
 
+interface MergeCliOptions {
+  readonly specs: ActionOptionSpec[];
+  readonly forbiddenKeys: string[];
+  optionsJsonEnvVar: string;
+  payloadFileEnvVar: string;
+}
+
+function parseMergeArgs(argv: readonly string[]): MergeCliOptions {
+  const options: MergeCliOptions = {
+    specs: [],
+    forbiddenKeys: [],
+    optionsJsonEnvVar: "OPTIONS_JSON",
+    payloadFileEnvVar: "OPTIONS_PAYLOAD_FILE",
+  };
+  const readers = new Map<string, (value: string) => void>([
+    ["--map", (value) => options.specs.push(parseMapArg(value))],
+    [
+      "--forbid",
+      (value) => {
+        const keys = value.split(",").map((key) => key.trim());
+        options.forbiddenKeys.push(...keys.filter((key) => key !== ""));
+      },
+    ],
+    [
+      "--options-env",
+      (value) => {
+        options.optionsJsonEnvVar = value;
+      },
+    ],
+    [
+      "--payload-env",
+      (value) => {
+        options.payloadFileEnvVar = value;
+      },
+    ],
+  ]);
+  let shellMode = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
+    const read = readers.get(arg);
+    if (arg === "--shell") {
+      shellMode = true;
+    } else if (read === undefined) {
+      throw new Error(`Unknown flag: ${arg}`);
+    } else {
+      read(requireValue(arg, argv[++i]));
+    }
+  }
+  if (!shellMode) {
+    throw new Error("Expected --shell output mode");
+  }
+  return options;
+}
+
 export function runMergeCli(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  const specs: ActionOptionSpec[] = [];
-  const forbiddenKeys: string[] = [];
-  let optionsJsonEnvVar = "OPTIONS_JSON";
-  let payloadFileEnvVar = "OPTIONS_PAYLOAD_FILE";
-  let shellMode = false;
-
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i];
-    if (arg === "--shell") {
-      shellMode = true;
-    } else if (arg === "--map") {
-      specs.push(parseMapArg(requireValue(arg, argv[++i])));
-    } else if (arg === "--forbid") {
-      for (const item of requireValue(arg, argv[++i]).split(",")) {
-        const trimmed = item.trim();
-        if (trimmed !== "") forbiddenKeys.push(trimmed);
-      }
-    } else if (arg === "--options-env") {
-      optionsJsonEnvVar = requireValue(arg, argv[++i]);
-    } else if (arg === "--payload-env") {
-      payloadFileEnvVar = requireValue(arg, argv[++i]);
-    } else {
-      throw new Error(`Unknown flag: ${arg ?? ""}`);
-    }
-  }
-
-  if (!shellMode) {
-    throw new Error("Expected --shell output mode");
-  }
-
-  const merged = mergeActionOptions({
-    env,
-    specs,
-    optionsJsonEnvVar,
-    payloadFileEnvVar,
-    forbiddenKeys,
-  });
-
+  const options = parseMergeArgs(argv);
+  const merged = mergeActionOptions({ env, ...options });
   const assignments: Record<string, string> = {};
-  for (const spec of specs) {
-    const value = merged[spec.envVar];
-    if (value !== undefined && value !== env[spec.envVar]) {
-      assignments[spec.envVar] = value;
-    }
+  for (const { envVar } of options.specs) {
+    const value = merged[envVar];
+    if (value !== undefined && value !== env[envVar]) assignments[envVar] = value;
   }
   return formatShellExports(assignments);
 }

@@ -9,17 +9,18 @@ import { parseFailureMarkers } from "./work-failure-markers.mjs";
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
 
+export function readIssueFieldValue(item, fieldName) {
+  const field = (item?.issueFieldValues?.nodes || []).find(
+    (node) =>
+      String(node?.field?.name || "")
+        .trim()
+        .toLowerCase() === fieldName,
+  );
+  return String(field?.name || "").trim();
+}
+
 export function readIssueField(item, fieldName) {
-  return String(
-    (item?.issueFieldValues?.nodes || []).find(
-      (f) =>
-        String(f?.field?.name || "")
-          .trim()
-          .toLowerCase() === fieldName,
-    )?.name || "",
-  )
-    .trim()
-    .toLowerCase();
+  return readIssueFieldValue(item, fieldName).toLowerCase();
 }
 
 export function readIssuePriority(item, labels) {

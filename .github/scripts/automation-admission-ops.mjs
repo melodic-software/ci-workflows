@@ -1,43 +1,41 @@
-import fs from "node:fs";
 import process from "node:process";
 
 import {
   ADMISSION_ACTIVE_WORK_STATUSES,
   ADMISSION_SOURCE_WORK_STATUS,
   ADMISSION_TARGET_WORK_STATUS,
-  evaluateWorkEligibility,
 } from "#automation-core/capabilities/work-admission";
-import { asWorkItemId } from "#automation-core/types";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { isTrustedPromotionAuthor } from "./automation-work-comments.mjs";
 import {
+  judgeWorkItem,
+  readQueuedItem,
+  toCandidate,
+  toWorkItemIds,
+} from "./automation-work-eligibility.mjs";
+import {
   parseLatestFailureMarker,
   readIssueField,
-  readIssuePriority,
   readIssueSize,
-  readIssueState,
-  readLabelNames,
-  UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
 import { applyOrgIssueFields, fetchOrgIssueFieldNodes } from "./automation-work-ops.mjs";
 import {
   buildOpenNumberSet,
-  collectIssueDependencies,
   fetchExplicitIssueNode,
   fetchIssueCommentsByRest,
   fetchReadyOpenIssueNodes,
   isIssueHeld,
+  isManualDispatch,
   isPrivateRepoWithoutReadToken,
   listActiveWork,
   listAllOpenPullRequests,
+  loadExplicitIssue,
   loadQueuePolicyConfig,
   readExplicitIssue,
+  readExplicitItem,
   readLatestFailure,
-  readOpenSubIssuesCount,
-  readParentIssue,
-  resolveExplicitOpenIssueNumbers,
-  withBoundedRetry,
+  writePayload,
 } from "./automation-work-queue.mjs";
 
 const ACTIVE_WORK_STATUS_SET = new Set(ADMISSION_ACTIVE_WORK_STATUSES);
@@ -87,14 +85,6 @@ function splitCsvOrLines(raw) {
     .filter(Boolean);
 }
 
-function toEligibilityFailure(latestFailure) {
-  if (!latestFailure) return null;
-  if (latestFailure === UNREAD_COMMENTS) {
-    return { failureClass: "unread-comments", attempt: 0, unreadComments: true };
-  }
-  return latestFailure;
-}
-
 function resolveCooldownIso(eligibility, latestFailure, nowMs) {
   if (eligibility.reasonCode !== "active-cooldown") {
     return "";
@@ -107,124 +97,85 @@ function resolveCooldownIso(eligibility, latestFailure, nowMs) {
   return nextAfter;
 }
 
-async function fetchExplicitAdmissionCandidate({
-  github,
-  repo,
-  issueNumber,
-  isManualDispatch,
-  core,
-  nowMs,
-  trustedList,
-  policyConfig,
-}) {
-  const statusField = policyConfig.statusField;
-  const statusFieldLower = statusField.toLowerCase();
-  const res = await withBoundedRetry(() =>
-    github.rest.issues.get({ ...repo, issue_number: issueNumber }),
-  );
-  const issue = res.data;
-  const labels = readLabelNames(issue.labels);
-  let workStatus = "";
-  let statusLookupSucceeded = false;
-  let latestFailure;
-  let gqlBlockedByNodes = [];
-  let openSubIssuesCount = 0;
-  let parent = null;
-  try {
-    const node = await fetchExplicitIssueNode(github, repo, issueNumber);
-    if (node) {
-      statusLookupSucceeded = true;
-      workStatus = readIssueField(node, statusFieldLower);
-      gqlBlockedByNodes = node.blockedBy?.nodes || [];
-      openSubIssuesCount = readOpenSubIssuesCount(node);
-      parent = readParentIssue(node);
-      latestFailure = await readLatestFailure(github, repo, issueNumber, node.comments);
-    }
-  } catch {
-    latestFailure = undefined;
+function pickAdmissible({ item, name, openIds, core, policyConfig, nowMs }) {
+  const eligibility = judgeWorkItem(item, {
+    policyConfig,
+    requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
+    openIds,
+    nowMs,
+  });
+  const isManual = item.dispatch?.explicitManualDispatch === true;
+  if (!isManual && HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
+    core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
+    return [];
   }
-  if (!isManualDispatch && !statusLookupSucceeded) {
+  const cooldownUntilIso = resolveCooldownIso(eligibility, item.latestFailure, nowMs);
+  return [{ ...toCandidate(item), ...(cooldownUntilIso ? { cooldownUntilIso } : {}) }];
+}
+
+function explainOutsiderSkip(name, number) {
+  return `Skipping ${name} #${number}: outsider-authored issue requires human promotion to ${ADMISSION_TARGET_WORK_STATUS}.`;
+}
+
+function findExplicitSkip({ item, issue, trustedList, statusField }) {
+  const name = "explicit work item";
+  if (ACTIVE_WORK_STATUS_SET.has(item.workStatus)) {
+    return `Skipping ${name} #${item.number}: ${statusField} is already '${item.workStatus}'.`;
+  }
+  return isTrustedIssueItem(issue, trustedList) ? null : explainOutsiderSkip(name, item.number);
+}
+
+async function pickExplicitIssue({ github, repo, number, isManual, trustedList, ...rules }) {
+  const { core, policyConfig } = rules;
+  const { statusField } = policyConfig;
+  const issue = await loadExplicitIssue({ github, repo, number });
+  const node = await fetchExplicitIssueNode(github, repo, number).catch(() => null);
+  if (!isManual && !node) {
     core?.warning?.(
       `Skipping explicit work item #${issue.number}: could not verify current ${statusField} via GraphQL.`,
     );
     return [];
   }
-  if (latestFailure === undefined) {
-    latestFailure = parseLatestFailureMarker(
-      await fetchIssueCommentsByRest(github, repo, issueNumber),
-    );
-  }
-  const size = readIssueSize(issue, labels);
-  const rawDeps = collectIssueDependencies(issue.body, labels, gqlBlockedByNodes, null);
-  const explicitOpenNumbers = await resolveExplicitOpenIssueNumbers({
-    github,
-    repo,
-    candidateNumbers: rawDeps.blockedByIds,
-    gqlBlockedByNodes,
-  });
-  const deps = collectIssueDependencies(issue.body, labels, gqlBlockedByNodes, explicitOpenNumbers);
-  const sourceReady = isMarkedSourceReady(workStatus, labels);
-  if (!isManualDispatch && ACTIVE_WORK_STATUS_SET.has(workStatus)) {
-    core?.info?.(
-      `Skipping explicit work item #${issue.number}: ${statusField} is already '${workStatus}'.`,
-    );
+  const latestFailure = node
+    ? await readLatestFailure(github, repo, number, node.comments)
+    : parseLatestFailureMarker(await fetchIssueCommentsByRest(github, repo, number));
+  const { item, openIds } = await readExplicitItem({ github, repo, issue, node, statusField });
+  const skip = isManual ? null : findExplicitSkip({ item, issue, trustedList, statusField });
+  if (skip !== null) {
+    core?.info?.(skip);
     return [];
   }
-  if (!isManualDispatch && !isTrustedIssueItem(issue, trustedList)) {
-    core?.info?.(
-      `Skipping explicit work item #${issue.number}: outsider-authored issue requires human promotion to ${ADMISSION_TARGET_WORK_STATUS}.`,
-    );
-    return [];
-  }
-  const eligibility = evaluateWorkEligibility(
-    {
-      workItemId: asWorkItemId(String(issue.number)),
-      state: readIssueState(issue),
-      priority: readIssuePriority(issue, labels),
-      labels,
-      ...(workStatus ? { workStatus } : {}),
-      ...(size ? { size } : {}),
-      ready: isManualDispatch || sourceReady,
-      explicitManualDispatch: isManualDispatch,
-      blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
-      blockedByCount: deps.blockedByCount,
-      openSubIssuesCount,
-      latestFailure: toEligibilityFailure(latestFailure),
-    },
-    {
-      policy: {
-        ...policyConfig.workAdmission,
-        enabled: true,
-        statusField,
-        requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
+  return pickAdmissible({
+    ...rules,
+    item: {
+      ...item,
+      size: readIssueSize(issue, item.labels),
+      latestFailure,
+      dispatch: {
+        ready: isManual || isMarkedSourceReady(item.workStatus, item.labels),
+        explicitManualDispatch: isManual,
       },
-      readyLabels: [ADMISSION_SOURCE_WORK_STATUS],
-      openIds: new Set([...explicitOpenNumbers].map((id) => asWorkItemId(id))),
-      nowMs,
     },
-  );
-  const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
-  if (!isManualDispatch && HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
-    core?.info?.(`Skipping explicit work item #${issue.number}: ${eligibility.reason}.`);
+    name: "explicit work item",
+    openIds,
+  });
+}
+
+async function pickQueuedIssue({ github, repo, issue, openIssueNumbers, trustedList, ...rules }) {
+  const { core, policyConfig } = rules;
+  const { statusField } = policyConfig;
+  const item = readQueuedItem(issue, { statusField, openIssueNumbers });
+  if (ACTIVE_WORK_STATUS_SET.has(item.workStatus)) return [];
+  const isReady = isMarkedSourceReady(item.workStatus, item.labels);
+  if (isReady && !isTrustedIssueItem(issue, trustedList)) {
+    core?.info?.(explainOutsiderSkip("work item", issue.number));
     return [];
   }
-  return [
-    {
-      number: issue.number,
-      state: readIssueState(issue),
-      priority: readIssuePriority(issue, labels),
-      labels,
-      ...(workStatus ? { workStatus } : {}),
-      ...(size ? { size } : {}),
-      ready: isManualDispatch || sourceReady,
-      explicitManualDispatch: isManualDispatch,
-      blockedByIds: deps.blockedByIds,
-      blockedByCount: deps.blockedByCount,
-      openSubIssuesCount,
-      ...(parent ? { parent } : {}),
-      ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
-    },
-  ];
+  const latestFailure =
+    isReady && item.size !== "large" && item.openSubIssuesCount === 0
+      ? await readLatestFailure(github, repo, issue.number, issue.comments)
+      : parseLatestFailureMarker(issue.comments?.nodes);
+  return pickAdmissible({ ...rules, item: { ...item, latestFailure }, name: "work item" });
 }
 
 async function isQueuedAgentReadyOccupied({
@@ -232,44 +183,21 @@ async function isQueuedAgentReadyOccupied({
   repo,
   core,
   item,
-  labels,
   openIssueNumbers,
   openIds,
   trustedList,
   policyConfig,
   nowMs,
 }) {
-  const statusField = policyConfig.statusField;
-  const size = readIssueSize(item, labels);
-  const openSubIssuesCount = readOpenSubIssuesCount(item);
-  const deps = collectIssueDependencies(item.body, labels, item.blockedBy?.nodes, openIssueNumbers);
-  const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
-  const eligibility = evaluateWorkEligibility(
+  const { statusField } = policyConfig;
+  const { eligible } = judgeWorkItem(
     {
-      workItemId: asWorkItemId(String(item.number)),
-      state: "open",
-      workStatus: ADMISSION_TARGET_WORK_STATUS,
-      ...(size ? { size } : {}),
-      priority: readIssuePriority(item, labels),
-      labels,
-      blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
-      blockedByCount: deps.blockedByCount,
-      openSubIssuesCount,
-      latestFailure: toEligibilityFailure(latestFailure),
+      ...readQueuedItem(item, { statusField, openIssueNumbers }),
+      latestFailure: parseLatestFailureMarker(item.comments?.nodes),
     },
-    {
-      policy: {
-        ...policyConfig.workAdmission,
-        enabled: true,
-        statusField,
-        requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS,
-      },
-      readyLabels: [ADMISSION_TARGET_WORK_STATUS],
-      openIds,
-      nowMs,
-    },
+    { policyConfig, requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS, openIds, nowMs },
   );
-  if (!eligibility.eligible) return false;
+  if (!eligible) return false;
   return !(await isIssueHeld({ github, repo, core, item, trustedList, statusField }));
 }
 
@@ -298,7 +226,6 @@ async function collectQueuedActiveOccupancy({
     if (seenActive.has(item.number)) continue;
     const workStatus = readIssueField(item, statusFieldLower);
     if (!ACTIVE_WORK_STATUS_SET.has(workStatus)) continue;
-    const labels = readLabelNames(item.labels?.nodes);
     const occupied =
       workStatus !== ADMISSION_TARGET_WORK_STATUS ||
       (await isQueuedAgentReadyOccupied({
@@ -306,7 +233,6 @@ async function collectQueuedActiveOccupancy({
         repo,
         core,
         item,
-        labels,
         openIssueNumbers,
         openIds,
         trustedList,
@@ -318,6 +244,18 @@ async function collectQueuedActiveOccupancy({
       activeWork.push({ issueNumber: item.number });
     }
   }
+}
+
+async function fetchOpenIssues(github, repo, isExplicit) {
+  if (!isExplicit) return fetchReadyOpenIssueNodes(github, repo);
+  if (typeof github.graphql !== "function") return [];
+  return fetchReadyOpenIssueNodes(github, repo).catch(() => []);
+}
+
+function canListRuns({ rest }) {
+  return [rest?.actions?.listWorkflowRunsForRepo, rest?.actions?.getWorkflowRun].some(
+    (method) => typeof method === "function",
+  );
 }
 
 export async function fetchAdmissionState({
@@ -334,145 +272,46 @@ export async function fetchAdmissionState({
       "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
     );
   }
+  const { repo } = context;
   const policyConfig = loadQueuePolicyConfig(env, core);
-  const statusField = policyConfig.statusField;
-  const statusFieldLower = statusField.toLowerCase();
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const openPullRequests = await listAllOpenPullRequests(github, context.repo, trustedList);
-  const activeWork =
-    typeof github.rest?.actions?.listWorkflowRunsForRepo === "function" ||
-    typeof github.rest?.actions?.getWorkflowRun === "function"
-      ? await listActiveWork({ github, context, core })
-      : [];
+  const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
+  const activeWork = canListRuns(github) ? await listActiveWork({ github, context, core }) : [];
 
-  const isManualDispatch =
-    String(env.IS_MANUAL_DISPATCH || "")
-      .trim()
-      .toLowerCase() === "true";
-  const issues =
-    explicitIssue === ""
-      ? await fetchReadyOpenIssueNodes(github, context.repo)
-      : typeof github.graphql === "function"
-        ? await fetchReadyOpenIssueNodes(github, context.repo).catch(() => [])
-        : [];
+  const isExplicit = explicitIssue !== "";
+  const isManual = isManualDispatch(env);
+  const issues = await fetchOpenIssues(github, repo, isExplicit);
   const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
-  const openIds = new Set([...openIssueNumbers].map((id) => asWorkItemId(id)));
+  const openIds = toWorkItemIds(openIssueNumbers);
+  const intake = { github, repo, core, trustedList, policyConfig, nowMs };
   await collectQueuedActiveOccupancy({
-    github,
-    repo: context.repo,
-    core,
+    ...intake,
     issues,
     openIssueNumbers,
     openIds,
     activeWork,
-    trustedList,
-    policyConfig,
-    nowMs,
-    excludeIssueNumber: isManualDispatch && explicitIssue !== "" ? Number(explicitIssue) : null,
+    excludeIssueNumber: isManual && isExplicit ? Number(explicitIssue) : null,
   });
 
-  const candidates = [];
-  if (explicitIssue === "") {
-    for (const item of issues) {
-      if (!item) continue;
-      const workStatus = readIssueField(item, statusFieldLower);
-      if (ACTIVE_WORK_STATUS_SET.has(workStatus)) continue;
-      const labels = readLabelNames(item.labels?.nodes);
-      const sourceReady = isMarkedSourceReady(workStatus, labels);
-      if (sourceReady && !isTrustedIssueItem(item, trustedList)) {
-        core?.info?.(
-          `Skipping work item #${item.number}: outsider-authored issue requires human promotion to ${ADMISSION_TARGET_WORK_STATUS}.`,
-        );
-        continue;
-      }
-      const size = readIssueSize(item, labels);
-      const openSubIssuesCount = readOpenSubIssuesCount(item);
-      const parent = readParentIssue(item);
-      const latestFailure =
-        sourceReady && size !== "large" && openSubIssuesCount === 0
-          ? await readLatestFailure(github, context.repo, item.number, item.comments)
-          : parseLatestFailureMarker(item.comments?.nodes);
-      const deps = collectIssueDependencies(
-        item.body,
-        labels,
-        item.blockedBy?.nodes,
-        openIssueNumbers,
-      );
-      const eligibility = evaluateWorkEligibility(
-        {
-          workItemId: asWorkItemId(String(item.number)),
-          state: "open",
-          ...(workStatus ? { workStatus } : {}),
-          ...(size ? { size } : {}),
-          priority: readIssuePriority(item, labels),
-          labels,
-          blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
-          blockedByCount: deps.blockedByCount,
-          openSubIssuesCount,
-          latestFailure: toEligibilityFailure(latestFailure),
-        },
-        {
-          policy: {
-            ...policyConfig.workAdmission,
-            enabled: true,
-            statusField,
-            requiredWorkStatus: ADMISSION_SOURCE_WORK_STATUS,
-          },
-          readyLabels: [ADMISSION_SOURCE_WORK_STATUS],
-          openIds,
-          nowMs,
-        },
-      );
-      const cooldownUntilIso = resolveCooldownIso(eligibility, latestFailure, nowMs);
-      if (HARD_SKIP_REASONS.has(eligibility.reasonCode)) {
-        core?.info?.(`Skipping work item #${item.number}: ${eligibility.reason}.`);
-        continue;
-      }
-      candidates.push({
-        number: item.number,
-        state: "open",
-        ...(workStatus ? { workStatus } : {}),
-        ...(size ? { size } : {}),
-        priority: readIssuePriority(item, labels),
-        labels,
-        blockedByIds: deps.blockedByIds,
-        blockedByCount: deps.blockedByCount,
-        openSubIssuesCount,
-        ...(parent ? { parent } : {}),
-        ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
-      });
-    }
-  } else {
-    candidates.push(
-      ...(await fetchExplicitAdmissionCandidate({
-        github,
-        repo: context.repo,
-        issueNumber: Number(explicitIssue),
-        isManualDispatch,
-        core,
-        nowMs,
-        trustedList,
-        policyConfig,
-      })),
-    );
+  const candidates = isExplicit
+    ? await pickExplicitIssue({ ...intake, number: Number(explicitIssue), isManual })
+    : [];
+  for (const issue of isExplicit ? [] : issues.filter(Boolean)) {
+    candidates.push(...(await pickQueuedIssue({ ...intake, issue, openIssueNumbers, openIds })));
   }
 
   const parsedMax = Number(env.MAX_CONCURRENT || "");
-  const payload = {
+  writePayload(env, {
     candidates,
     activeWork,
     openPullRequests,
     nowIso: new Date(nowMs).toISOString(),
-    statusField,
+    statusField: policyConfig.statusField,
     targetsFilter: splitCsvOrLines(env.TARGETS),
     scopeFilter: String(env.SCOPE || "").trim(),
     commandLabel: String(env.COMMAND_LABEL || "").trim(),
     ...(Number.isInteger(parsedMax) && parsedMax > 0 ? { maxConcurrent: parsedMax } : {}),
-  };
-  if (!env.PAYLOAD_FILE) {
-    throw new Error("PAYLOAD_FILE is required.");
-  }
-  fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
+  });
   core?.setOutput?.("artifact-name", `automation-admission-${env.RUN_ATTEMPT}`);
 }
 

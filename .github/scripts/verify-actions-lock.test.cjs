@@ -56,42 +56,39 @@ function runCli(args = [], env = {}) {
   });
 }
 
+function yamlBlock(name, entries, render) {
+  const pairs = Object.entries(entries);
+  return pairs.length === 0
+    ? [`${name}: {}`]
+    : [`${name}:`, ...pairs.flatMap(([key, value]) => render(key, value))];
+}
+
+function renderWorkflow(workflow, dependencies) {
+  if (dependencies.length === 0) return [`    '${workflow}': []`];
+  return [`    '${workflow}':`, ...dependencies.map((name) => `        - '${name}'`)];
+}
+
+function renderDependency(key, { ref, commit, owner_id: ownerId, repo_id: repoId, uses }) {
+  const quoted = (value) => (value === undefined ? undefined : `'${value}'`);
+  const fields = Object.entries({
+    ref: quoted(ref),
+    commit: quoted(commit),
+    owner_id: ownerId,
+    repo_id: repoId,
+  }).filter(([, value]) => value !== undefined);
+  const used = Array.isArray(uses)
+    ? ["        uses:", ...uses.map((use) => `            - '${use}'`)]
+    : [];
+  return [`    '${key}':`, ...fields.map(([name, value]) => `        ${name}: ${value}`), ...used];
+}
+
 function lockYaml({ workflows, dependencies, version = "v0.0.3" }) {
-  const lines = [`version: '${version}'`];
-  if (Object.keys(workflows).length === 0) {
-    lines.push("workflows: {}");
-  } else {
-    lines.push("workflows:");
-    for (const [wf, deps] of Object.entries(workflows)) {
-      if (deps.length === 0) {
-        lines.push(`    '${wf}': []`);
-      } else {
-        lines.push(`    '${wf}':`);
-        for (const dep of deps) {
-          lines.push(`        - '${dep}'`);
-        }
-      }
-    }
-  }
-  if (Object.keys(dependencies).length === 0) {
-    lines.push("dependencies: {}");
-  } else {
-    lines.push("dependencies:");
-    for (const [key, rec] of Object.entries(dependencies)) {
-      lines.push(`    '${key}':`);
-      if (rec.ref !== undefined) lines.push(`        ref: '${rec.ref}'`);
-      if (rec.commit !== undefined) lines.push(`        commit: '${rec.commit}'`);
-      if (rec.owner_id !== undefined) lines.push(`        owner_id: ${rec.owner_id}`);
-      if (rec.repo_id !== undefined) lines.push(`        repo_id: ${rec.repo_id}`);
-      if (Array.isArray(rec.uses)) {
-        lines.push("        uses:");
-        for (const u of rec.uses) {
-          lines.push(`            - '${u}'`);
-        }
-      }
-    }
-  }
-  return `${lines.join("\n")}\n`;
+  return [
+    `version: '${version}'`,
+    ...yamlBlock("workflows", workflows, renderWorkflow),
+    ...yamlBlock("dependencies", dependencies, renderDependency),
+    "",
+  ].join("\n");
 }
 
 function checkoutLock() {

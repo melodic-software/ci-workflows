@@ -703,3 +703,12 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
     /name: Set up Python\n\s+if: \$\{\{ inputs\.command == 'prepare' \|\| inputs\.command == 'arm' \}\}/u,
   );
 });
+
+test("runMergeCli requires --shell and known flags with a value", () => {
+  assert.throws(() => runMergeCli(["--map", "a=A"]), /Expected --shell output mode/u);
+  assert.throws(() => runMergeCli(["--shell", "--other"]), /Unknown flag: --other/u);
+  assert.throws(() => runMergeCli(["--shell", "--forbid"]), /--forbid requires a value/u);
+  const args = ["--shell", "--map", "a=A", "--forbid", " token ,,", "--options-env", "MINE"];
+  assert.equal(runMergeCli(args, { MINE: '{"a":"1"}' }), "A='1'\n");
+  assert.throws(() => runMergeCli(args, { MINE: '{"token":"1"}' }), /Secret input "token"/u);
+});

@@ -23,78 +23,79 @@ function toBuffer(raw) {
   return null;
 }
 
-function extractFirstJsonFromZip(raw) {
-  if (
+function isParsedJson(raw) {
+  return (
     raw &&
     typeof raw === "object" &&
     !Buffer.isBuffer(raw) &&
     !(raw instanceof ArrayBuffer) &&
     !ArrayBuffer.isView(raw)
-  ) {
-    return raw;
-  }
-  const buf = toBuffer(raw);
-  if (!buf || buf.length === 0) return null;
-  if (buf[0] === 0x7b) {
-    return JSON.parse(buf.toString("utf8"));
-  }
+  );
+}
+
+function findEndOfDirectory(buf) {
   const minOffset = Math.max(0, buf.length - 65557);
-  let eocdOffset = -1;
   for (let i = buf.length - 22; i >= minOffset; i -= 1) {
-    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) {
-      eocdOffset = i;
-      break;
-    }
+    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) return i;
   }
-  if (eocdOffset < 0) return null;
-  const cdEntries = buf.readUInt16LE(eocdOffset + 10);
-  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
-  let pos = cdOffset;
-  let fallbackEntry = null;
-  let chosenEntry = null;
-  for (let idx = 0; idx < cdEntries && pos + 46 <= buf.length; idx += 1) {
-    if (buf.readUInt32LE(pos) !== ZIP_CD_SIG) break;
-    const method = buf.readUInt16LE(pos + 10);
-    const compressedSize = buf.readUInt32LE(pos + 20);
-    const uncompressedSize = buf.readUInt32LE(pos + 24);
-    const nameLen = buf.readUInt16LE(pos + 28);
-    const extraLen = buf.readUInt16LE(pos + 30);
-    const commentLen = buf.readUInt16LE(pos + 32);
-    const localOffset = buf.readUInt32LE(pos + 42);
-    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
-    pos += 46 + nameLen + extraLen + commentLen;
-    if (name.endsWith("/")) continue;
-    const entry = { method, compressedSize, uncompressedSize, localOffset };
-    if (!fallbackEntry) fallbackEntry = entry;
-    if (name.endsWith(".json")) {
-      chosenEntry = entry;
-      break;
-    }
+  return -1;
+}
+
+function* readDirectory(buf, end) {
+  const count = buf.readUInt16LE(end + 10);
+  let pos = buf.readUInt32LE(end + 16);
+  for (let idx = 0; idx < count && pos + 46 <= buf.length; idx += 1) {
+    if (buf.readUInt32LE(pos) !== ZIP_CD_SIG) return;
+    const nameEnd = pos + 46 + buf.readUInt16LE(pos + 28);
+    yield {
+      name: buf.subarray(pos + 46, nameEnd).toString("utf8"),
+      method: buf.readUInt16LE(pos + 10),
+      compressedSize: buf.readUInt32LE(pos + 20),
+      uncompressedSize: buf.readUInt32LE(pos + 24),
+      localOffset: buf.readUInt32LE(pos + 42),
+    };
+    pos = nameEnd + buf.readUInt16LE(pos + 30) + buf.readUInt16LE(pos + 32);
   }
-  const target = chosenEntry || fallbackEntry;
+}
+
+function chooseEntry(buf, end) {
+  let first = null;
+  for (const entry of readDirectory(buf, end)) {
+    if (entry.name.endsWith(".json")) return entry;
+    if (!entry.name.endsWith("/")) first ??= entry;
+  }
+  return first;
+}
+
+function readEntry(buf, { method, compressedSize, uncompressedSize, localOffset }) {
   if (
-    !target ||
-    target.compressedSize > MAX_CHECKPOINT_BYTES ||
-    target.uncompressedSize > MAX_CHECKPOINT_BYTES ||
-    target.localOffset + 30 > buf.length ||
-    buf.readUInt32LE(target.localOffset) !== ZIP_LOCAL_SIG
+    compressedSize > MAX_CHECKPOINT_BYTES ||
+    uncompressedSize > MAX_CHECKPOINT_BYTES ||
+    localOffset + 30 > buf.length ||
+    buf.readUInt32LE(localOffset) !== ZIP_LOCAL_SIG
   ) {
     return null;
   }
-  const localNameLen = buf.readUInt16LE(target.localOffset + 26);
-  const localExtraLen = buf.readUInt16LE(target.localOffset + 28);
-  const dataStart = target.localOffset + 30 + localNameLen + localExtraLen;
-  const dataEnd = dataStart + target.compressedSize;
+  const dataStart =
+    localOffset + 30 + buf.readUInt16LE(localOffset + 26) + buf.readUInt16LE(localOffset + 28);
+  const dataEnd = dataStart + compressedSize;
   if (dataEnd > buf.length) return null;
   const slice = buf.subarray(dataStart, dataEnd);
-  const decoded =
-    target.method === 0
-      ? slice
-      : target.method === 8
-        ? zlib.inflateRawSync(slice, { maxOutputLength: MAX_CHECKPOINT_BYTES })
-        : null;
-  if (!decoded) return null;
-  return JSON.parse(decoded.toString("utf8"));
+  if (method === 0) return slice;
+  return method === 8
+    ? zlib.inflateRawSync(slice, { maxOutputLength: MAX_CHECKPOINT_BYTES })
+    : null;
+}
+
+function extractFirstJsonFromZip(raw) {
+  if (isParsedJson(raw)) return raw;
+  const buf = toBuffer(raw);
+  if (!buf || buf.length === 0) return null;
+  if (buf[0] === 0x7b) return JSON.parse(buf.toString("utf8"));
+  const end = findEndOfDirectory(buf);
+  const target = end < 0 ? null : chooseEntry(buf, end);
+  const decoded = target && readEntry(buf, target);
+  return decoded ? JSON.parse(decoded.toString("utf8")) : null;
 }
 
 function isTrustedCheckpointArtifact(artifact, baseBranch, artifactName) {
@@ -210,6 +211,30 @@ const COMMIT_LIST_PER_PAGE = 100;
 const COMMIT_LIST_MAX_PAGES = 5;
 const MAX_SIMPLIFY_CONTEXT_COMMITS = 50;
 
+function readCommit(item) {
+  const { message, committer, author } = item?.commit ?? {};
+  return {
+    sha: String(item?.sha || "").trim(),
+    title: (message || "").split("\n")[0] || "",
+    date: committer?.date || author?.date || "",
+  };
+}
+
+function readLastRunTime({ sha, title, date }, checkpoint) {
+  if (/^chore\(simplify\):/u.test(title)) return date;
+  const isCheckpoint =
+    checkpoint?.status === "clean" && sha !== "" && sha.toLowerCase() === checkpoint.headSha;
+  return isCheckpoint ? checkpoint.recordedAt || "" : null;
+}
+
+function addPendingCommit(result, { sha, title, date }) {
+  result.oldestPendingTimestampIso = date || result.oldestPendingTimestampIso;
+  result.totalPendingCount += 1;
+  if (result.contextCommits.length < MAX_SIMPLIFY_CONTEXT_COMMITS) {
+    result.contextCommits.push({ sha, title });
+  }
+}
+
 export async function collectPendingBatchCommits({
   github,
   repo,
@@ -217,14 +242,13 @@ export async function collectPendingBatchCommits({
   checkpoint,
   withRetry,
 }) {
-  const checkpointSha = checkpoint?.status === "clean" ? checkpoint.headSha : "";
-  let headSha = "";
-  let totalPendingCount = 0;
-  let lastTimestampIso = "";
-  let oldestPendingTimestampIso = "";
-  const contextCommits = [];
-  let reachedBoundary = false;
-
+  const result = {
+    headSha: "",
+    contextCommits: [],
+    totalPendingCount: 0,
+    lastTimestampIso: "",
+    oldestPendingTimestampIso: "",
+  };
   for (let page = 1; page <= COMMIT_LIST_MAX_PAGES; page += 1) {
     const res = await withRetry(() =>
       github.rest.repos.listCommits({
@@ -234,42 +258,14 @@ export async function collectPendingBatchCommits({
         page,
       }),
     );
-    const batch = res?.data || [];
-    if (page === 1) {
-      headSha = String(batch[0]?.sha || "").trim();
+    const batch = (res?.data || []).map(readCommit);
+    if (page === 1) result.headSha = batch[0]?.sha ?? "";
+    for (const commit of batch) {
+      const lastRunTime = readLastRunTime(commit, checkpoint);
+      if (lastRunTime !== null) return { ...result, lastTimestampIso: lastRunTime };
+      addPendingCommit(result, commit);
     }
-    for (const item of batch) {
-      const sha = String(item?.sha || "").trim();
-      const title = (item?.commit?.message || "").split("\n")[0] || "";
-      if (/^chore\(simplify\):/u.test(title)) {
-        lastTimestampIso = item.commit?.committer?.date || item.commit?.author?.date || "";
-        reachedBoundary = true;
-        break;
-      }
-      if (checkpointSha && sha.toLowerCase() === checkpointSha) {
-        if (checkpoint?.recordedAt) {
-          lastTimestampIso = checkpoint.recordedAt;
-        }
-        reachedBoundary = true;
-        break;
-      }
-      const commitDate = item?.commit?.committer?.date || item?.commit?.author?.date || "";
-      if (commitDate) {
-        oldestPendingTimestampIso = commitDate;
-      }
-      totalPendingCount += 1;
-      if (contextCommits.length < MAX_SIMPLIFY_CONTEXT_COMMITS) {
-        contextCommits.push({ sha, title });
-      }
-    }
-    if (reachedBoundary || batch.length < COMMIT_LIST_PER_PAGE) break;
+    if (batch.length < COMMIT_LIST_PER_PAGE) break;
   }
-
-  return {
-    headSha,
-    contextCommits,
-    totalPendingCount,
-    lastTimestampIso,
-    oldestPendingTimestampIso,
-  };
+  return result;
 }

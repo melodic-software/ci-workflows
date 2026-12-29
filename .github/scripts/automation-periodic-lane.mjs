@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { ensureOpenPullRequest, upsertStickyComment } from "#automation-core/code-hosting";
+
 import { withBoundedRetry } from "./automation-work-queue.mjs";
 
 export function splitTargets(raw) {
@@ -42,4 +44,41 @@ export async function hasOpenLanePullRequest({ github, context, core, branch, pr
     }),
   );
   return openPrs.data.length > 0;
+}
+
+export const readBaseBranch = (env) => String(env.BASE_BRANCH || "main").trim() || "main";
+
+export async function publishLanePullRequest({ github, repo, core, env, prNumber = "", lane }) {
+  if (env.HAS_WRITE_TOKEN === "false") {
+    core?.info?.(
+      `Skipping ${lane.publication} and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).`,
+    );
+    return prNumber;
+  }
+  const body = readFileOrEmpty(env.PR_BODY_FILE);
+  const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
+  const head = String(env.TARGET_BRANCH || lane.branch).trim();
+  let published = prNumber;
+  if (!published && env.PUSHED === "true" && head) {
+    const pr = await ensureOpenPullRequest({
+      github,
+      repo,
+      head,
+      base: readBaseBranch(env),
+      title: lane.title,
+      body: body || lane.emptyBody,
+      retry: withBoundedRetry,
+    });
+    published = String(pr.number);
+  }
+  if (published && sticky) {
+    await upsertStickyComment({
+      github,
+      repo,
+      issueNumber: Number(published),
+      body: sticky,
+      markers: [lane.marker],
+    });
+  }
+  return published;
 }

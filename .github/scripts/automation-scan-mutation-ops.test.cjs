@@ -263,3 +263,40 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
   assert.equal(fs.existsSync(payloadPath), true);
   assert.match(fs.readFileSync(ghOutputPath, "utf8"), /mutation-gen-context-101-1/);
 });
+
+test("publishMutationReport finds its target from the event, then from the commit", async () => {
+  const { publishMutationReport } = await import("./automation-mutation-ops.mjs");
+  const targetOf = async ({ context, env, find }) => {
+    const outputs = {};
+    await publishMutationReport({
+      github: {
+        paginate: async () => [],
+        rest: {
+          issues: { listComments() {}, createComment: async () => ({ data: { id: 9 } }) },
+          repos: { listPullRequestsAssociatedWithCommit: find },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" }, ...context },
+      core: { setOutput: (name, value) => (outputs[name] = value) },
+      env: { COMMENT_BODY: "report", ...env },
+    });
+    return outputs["target-number"];
+  };
+  const found = (data) => async () => ({ data });
+  const open = { state: "open", number: 5 };
+  const HEAD_SHA = "a";
+  for (const [expected, given] of [
+    ["8", { env: { ISSUE_NUMBER: "8" }, context: { issue: { number: 3 } } }],
+    ["3", { context: { payload: { issue: { number: 3 } } } }],
+    ["4", { context: { issue: { number: 4 } } }],
+    ["5", { env: { HEAD_SHA }, find: found([{ state: "closed", number: 2 }, open]) }],
+    ["5", { context: { sha: "b" }, find: found([open]) }],
+    ["", { find: found([open]) }],
+    ["", { env: { HEAD_SHA } }],
+    ["", { env: { HEAD_SHA }, find: found(null) }],
+    ["", { env: { HEAD_SHA }, find: found([{ ...open, number: 0 }]) }],
+    ["", { env: { HEAD_SHA }, find: async () => Promise.reject(new Error("down")) }],
+  ]) {
+    assert.equal(await targetOf(given), expected, JSON.stringify(given));
+  }
+});
