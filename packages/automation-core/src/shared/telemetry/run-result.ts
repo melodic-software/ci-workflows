@@ -14,6 +14,7 @@ import {
   type HarnessId,
   isJudgedStageId,
   type JudgeProvenance,
+  omitUndefined,
   type ProviderId,
   type RecoveryMetrics,
   type RemediationKind,
@@ -121,74 +122,68 @@ function assertJudgedStageProvenance(input: BuildRunResultInput): void {
   }
 }
 
+function collectArtifacts(outcome: AgentOutcome): AgentExecutionArtifacts {
+  return omitUndefined({
+    structuredOutputPath: outcome.structuredOutputPath,
+    transcriptPath: outcome.transcriptPath,
+    sealedTranscriptPath: outcome.sealedTranscriptPath,
+    otelPath: outcome.otelFile,
+    sealedOtelPath: outcome.sealedOtelPath,
+    patchPath: outcome.patchPath,
+  });
+}
+
 export function buildRunResult(input: BuildRunResultInput): AgentExecutionResult {
   assertJudgedStageProvenance(input);
+  const { outcome } = input;
   const trace = deriveTraceContext({
     traceparent: input.traceparent,
     runId: input.runId,
     runAttempt: input.runAttempt,
     stage: input.stage,
   });
-  const cost = resolveCostAttribution({
-    costUsd: input.outcome.costUsd,
-    authMode: input.authMode,
-    explicitSource: input.explicitCostSource,
-  });
-  const harnessProblems = sanitizeHarnessProblems(input.outcome.harnessProblems);
-  const artifacts = input.artifacts ?? {
-    ...(input.outcome.structuredOutputPath === undefined
-      ? {}
-      : { structuredOutputPath: input.outcome.structuredOutputPath }),
-    transcriptPath: input.outcome.transcriptPath,
-    ...(input.outcome.sealedTranscriptPath === undefined
-      ? {}
-      : { sealedTranscriptPath: input.outcome.sealedTranscriptPath }),
-    ...(input.outcome.otelFile === undefined ? {} : { otelPath: input.outcome.otelFile }),
-    ...(input.outcome.sealedOtelPath === undefined
-      ? {}
-      : { sealedOtelPath: input.outcome.sealedOtelPath }),
-    ...(input.outcome.patchPath === undefined ? {} : { patchPath: input.outcome.patchPath }),
-  };
-
-  return Object.freeze({
-    schemaVersion: 1 as const,
-    runId: input.runId,
-    ...(input.runAttempt === undefined ? {} : { runAttempt: input.runAttempt }),
-    traceId: trace.traceId,
-    spanId: trace.spanId,
-    traceparent: trace.traceparent,
-    ...(input.capability === undefined ? {} : { capability: input.capability }),
-    stage: input.stage,
-    ...(input.partition === undefined ? {} : { partition: input.partition }),
-    status: input.status,
-    ...(input.failureClass === undefined ? {} : { failureClass: input.failureClass }),
-    harness: input.harness,
-    provider: input.provider,
-    model: input.model,
-    ...(input.outcome.modelsUsed === undefined ? {} : { modelsUsed: input.outcome.modelsUsed }),
-    routing: input.routing,
-    stopReason: resolveStopReason(input),
-    usage: normalizeUsage(input.outcome.usage),
-    cost,
-    durationMs: toNonNegativeInt(input.outcome.durationMs ?? 0),
-    turnsUsed: toNonNegativeInt(input.outcome.turnsUsed),
-    ...(input.maxTurns === undefined ? {} : { maxTurns: input.maxTurns }),
-    ...(input.outcome.resetsAt === undefined ? {} : { resetsAt: input.outcome.resetsAt }),
-    ...(input.outcome.handoffReason === undefined
-      ? {}
-      : { handoff: true, handoffReason: input.outcome.handoffReason }),
-    ...(harnessProblems === undefined ? {} : { harnessProblems }),
-    ...(input.outcome.discloseLimits === undefined
-      ? {}
-      : { discloseLimits: input.outcome.discloseLimits }),
-    ...(input.remediationKind === undefined ? {} : { remediationKind: input.remediationKind }),
-    ...(input.judgeProvenance === undefined ? {} : { judgeProvenance: input.judgeProvenance }),
-    ...(input.workItemRef === undefined ? {} : { workItemRef: input.workItemRef }),
-    ...(input.changeRef === undefined ? {} : { changeRef: input.changeRef }),
-    ...(input.delivery === undefined ? {} : { delivery: input.delivery }),
-    ...(input.recovery === undefined ? {} : { recovery: input.recovery }),
-    ...(input.rework === undefined ? {} : { rework: input.rework }),
-    artifacts: Object.freeze(artifacts),
-    recordedAt: input.recordedAt ?? new Date().toISOString(),
-  });
+  return Object.freeze(
+    omitUndefined({
+      schemaVersion: 1 as const,
+      runId: input.runId,
+      runAttempt: input.runAttempt,
+      traceId: trace.traceId,
+      spanId: trace.spanId,
+      traceparent: trace.traceparent,
+      capability: input.capability,
+      stage: input.stage,
+      partition: input.partition,
+      status: input.status,
+      failureClass: input.failureClass,
+      harness: input.harness,
+      provider: input.provider,
+      model: input.model,
+      modelsUsed: outcome.modelsUsed,
+      routing: input.routing,
+      stopReason: resolveStopReason(input),
+      usage: normalizeUsage(outcome.usage),
+      cost: resolveCostAttribution({
+        costUsd: outcome.costUsd,
+        authMode: input.authMode,
+        explicitSource: input.explicitCostSource,
+      }),
+      durationMs: toNonNegativeInt(outcome.durationMs ?? 0),
+      turnsUsed: toNonNegativeInt(outcome.turnsUsed),
+      maxTurns: input.maxTurns,
+      resetsAt: outcome.resetsAt,
+      handoff: outcome.handoffReason === undefined ? undefined : true,
+      handoffReason: outcome.handoffReason,
+      harnessProblems: sanitizeHarnessProblems(outcome.harnessProblems),
+      discloseLimits: outcome.discloseLimits,
+      remediationKind: input.remediationKind,
+      judgeProvenance: input.judgeProvenance,
+      workItemRef: input.workItemRef,
+      changeRef: input.changeRef,
+      delivery: input.delivery,
+      recovery: input.recovery,
+      rework: input.rework,
+      artifacts: Object.freeze(input.artifacts ?? collectArtifacts(outcome)),
+      recordedAt: input.recordedAt ?? new Date().toISOString(),
+    }),
+  );
 }

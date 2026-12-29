@@ -77,28 +77,46 @@ export function parseIssueBodySections(markdown: string): Readonly<Record<string
   return result;
 }
 
+interface CommentSplit {
+  readonly before: string;
+  readonly comment?: string;
+  readonly isClosed?: boolean;
+}
+
+function* splitAtHtmlComments(text: string): Generator<CommentSplit> {
+  let position = 0;
+  for (;;) {
+    const open = text.indexOf("<!--", position);
+    if (open < 0) {
+      yield { before: text.slice(position) };
+      return;
+    }
+    const before = text.slice(position, open);
+    const close = text.indexOf("-->", open + 2);
+    if (close < 0) {
+      yield { before, comment: text.slice(open), isClosed: false };
+      return;
+    }
+    position = close + 3;
+    yield { before, comment: text.slice(open, position), isClosed: true };
+  }
+}
+
 function replaceHtmlCommentsEvenInCode(raw: string, shown = ""): string {
   const text = stripBiDiControlChars(raw).replaceAll("\r\n", "\n");
   const parts: string[] = [];
   let hasText = false;
-  let position = 0;
-  for (;;) {
-    const open = text.indexOf("<!--", position);
-    const part = text.slice(position, open < 0 ? undefined : open);
-    parts.push(part);
-    if (open < 0) break;
-    hasText ||= /[^ \n]| {4}/.test(part);
-    const close = text.indexOf("-->", open + 2);
-    const comment = text.slice(open, close < 0 ? undefined : close + 3);
-    const isShownByGitHub = close >= 0 && shown.includes(comment);
+  for (const { before, comment, isClosed } of splitAtHtmlComments(text)) {
+    parts.push(before);
+    if (comment === undefined) break;
+    hasText ||= /[^ \n]| {4}/.test(before);
+    const isShownByGitHub = isClosed && shown.includes(comment);
     if (isShownByGitHub) {
       hasText = true;
       parts.push(comment);
     } else if (hasText) {
-      parts.push(close < 0 ? REMOVED_REST : REMOVED_COMMENT);
+      parts.push(isClosed ? REMOVED_COMMENT : REMOVED_REST);
     }
-    if (close < 0) break;
-    position = close + 3;
   }
   return parts.join("");
 }
@@ -150,27 +168,38 @@ const flagLettersOf = (text: string): string =>
 const UNNAMED_DETAILS = /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
 
+type FoundReference = Readonly<Record<string, string | undefined>>;
+
+function describeReferencedPart({ part, partNumber }: FoundReference): string {
+  if (part === undefined) return "";
+  return ` (${part.startsWith("pull") ? "review" : "comment"} ${partNumber})`;
+}
+
+function shortenReference(
+  reference: string,
+  found: FoundReference,
+  references: ReadonlySet<string>,
+  isCode: boolean,
+): string {
+  if (found.address !== undefined) return reference;
+  const number = found.urlNumber ?? found.number;
+  const short = number === undefined ? `@${found.commit ?? found.id}` : `#${number}`;
+  const repo = found.urlRepo ?? found.commitRepo ?? found.numberRepo ?? found.idRepo;
+  const plain = short.replace("@", "");
+  const shortForms = [`${repo}${short}`, `${repo?.split("/")[0]}${short}`, plain];
+  const form = shortForms.find((one) => references.has(one));
+  const isKept = references.has(reference) && (isCode || form === undefined);
+  return isKept ? reference : `${form ?? plain}${describeReferencedPart(found)}`;
+}
+
 function shortenUnshown(text: string, shown: string, isShortInText: boolean): string {
   const references = new Set(shown.match(REFERENCE));
   const emoji = new Set(shown.match(EMOJI_OR_NAME));
   const areFlagsShown = flagLettersOf(text) === flagLettersOf(shown);
   const shorten = (part: string, isCode: boolean): string =>
-    part.replace(REFERENCE, (reference, ...rest) => {
-      const found = rest.at(-1) as Record<string, string | undefined>;
-      if (found.address !== undefined) return reference;
-      const number = found.urlNumber ?? found.number;
-      const short = number === undefined ? `@${found.commit ?? found.id}` : `#${number}`;
-      const repo = found.urlRepo ?? found.commitRepo ?? found.numberRepo ?? found.idRepo;
-      const shortForms = [repo, repo?.split("/")[0]].map((name) => `${name}${short}`);
-      shortForms.push(short.replace("@", ""));
-      const form = shortForms.find((one) => references.has(one));
-      const isKept = references.has(reference) && (isCode || form === undefined);
-      if (isKept) return reference;
-      const shortened = form ?? short.replace("@", "");
-      if (found.part === undefined) return shortened;
-      const kind = found.part.startsWith("pull") ? "review" : "comment";
-      return `${shortened} (${kind} ${found.partNumber})`;
-    });
+    part.replace(REFERENCE, (reference, ...rest) =>
+      shortenReference(reference, rest.at(-1) as FoundReference, references, isCode),
+    );
   const parts = isShortInText ? text.split(CODE) : [text];
   return parts
     .map((part, index) => shorten(part, !isShortInText || index % 2 === 1))

@@ -38,30 +38,31 @@ export interface PaginatedResult<T> {
   readonly lastCursor?: string;
 }
 
+function hasNextRelation(linkParams: string): boolean {
+  if (!linkParams.startsWith(";")) return false;
+  return linkParams
+    .slice(1)
+    .split(";")
+    .some((param) => {
+      const relations = /^[ \t]*rel[ \t]*=[ \t]*"([^"]+)"[ \t]*$/i.exec(param)?.[1];
+      return relations?.trim().split(/\s+/).includes("next") ?? false;
+    });
+}
+
 export function parseNextLink(linkHeader: string | null | undefined): string | null {
-  if (linkHeader === undefined || linkHeader === null || linkHeader.trim().length === 0) {
-    return null;
-  }
+  const header = linkHeader ?? "";
   let cursor = 0;
-  while (cursor < linkHeader.length) {
-    const openIdx = linkHeader.indexOf("<", cursor);
+  while (cursor < header.length) {
+    const openIdx = header.indexOf("<", cursor);
     if (openIdx < 0) break;
-    const closeIdx = linkHeader.indexOf(">", openIdx + 1);
+    const closeIdx = header.indexOf(">", openIdx + 1);
     if (closeIdx < 0) break;
-    const url = linkHeader.slice(openIdx + 1, closeIdx).trim();
-    const nextComma = linkHeader.indexOf(",", closeIdx + 1);
-    const segmentEnd = nextComma < 0 ? linkHeader.length : nextComma;
-    const afterUrl = linkHeader.slice(closeIdx + 1, segmentEnd).trimStart();
-    if (afterUrl.startsWith(";") && url.length > 0) {
-      for (const param of afterUrl.slice(1).split(";")) {
-        const relMatch = /^[ \t]*rel[ \t]*=[ \t]*"([^"]+)"[ \t]*$/i.exec(param);
-        const relTokens = relMatch?.[1]?.trim().split(/\s+/) ?? [];
-        if (relTokens.includes("next")) {
-          return url;
-        }
-      }
-    }
-    cursor = nextComma < 0 ? linkHeader.length : nextComma + 1;
+    const url = header.slice(openIdx + 1, closeIdx).trim();
+    const nextComma = header.indexOf(",", closeIdx + 1);
+    const segmentEnd = nextComma < 0 ? header.length : nextComma;
+    const linkParams = header.slice(closeIdx + 1, segmentEnd).trimStart();
+    if (url.length > 0 && hasNextRelation(linkParams)) return url;
+    cursor = segmentEnd + 1;
   }
   return null;
 }
@@ -95,6 +96,14 @@ function normalizeLimit(raw: number | undefined, fallback: number): number {
   return Math.max(1, Math.trunc(raw));
 }
 
+function findCursorProblem(
+  nextCursor: string | null,
+  seenCursors: ReadonlySet<string | null>,
+): PaginationStopReason | undefined {
+  if (nextCursor === null || nextCursor.length === 0) return "missing-cursor";
+  return seenCursors.has(nextCursor) ? "cursor-loop-detected" : undefined;
+}
+
 export async function paginateGraphqlConnection<T>(
   fetchPage: (after: string | null, pageIndex: number) => Promise<GraphqlConnectionPage<T>>,
   options: PaginationOptions = {},
@@ -102,7 +111,7 @@ export async function paginateGraphqlConnection<T>(
   const maxPages = normalizeLimit(options.maxPages, DEFAULT_MAX_PAGES);
   const maxItems = options.maxItems === undefined ? undefined : normalizeLimit(options.maxItems, 1);
   const items: T[] = [];
-  const seenCursors = new Set<string>();
+  const seenCursors = new Set<string | null>();
   let cursor: string | null = null;
   let pagesFetched = 0;
   let totalCount: number | undefined;
@@ -124,12 +133,9 @@ export async function paginateGraphqlConnection<T>(
       break;
     }
     const nextCursor = page.pageInfo.endCursor;
-    if (nextCursor === null || nextCursor.length === 0) {
-      stopReason = "missing-cursor";
-      break;
-    }
-    if (seenCursors.has(nextCursor)) {
-      stopReason = "cursor-loop-detected";
+    const cursorProblem = findCursorProblem(nextCursor, seenCursors);
+    if (cursorProblem !== undefined) {
+      stopReason = cursorProblem;
       break;
     }
     if (pagesFetched >= maxPages) {
