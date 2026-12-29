@@ -213,6 +213,31 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
     [true, false, false, false],
   );
 
+  const [firstOutcome] = outcomes;
+  assert.ok(firstOutcome);
+  const unknownOutcome = { ...firstOutcome, mutantId: "x" };
+  const { errors: brokenErrors } = verifyMutationChain({
+    ...chain,
+    generation: { ...gen, mutantCount: 9 },
+    expectedPartitionIds: ["core", "extra"],
+    partitionReceipts: [
+      {
+        ...partReceipt,
+        previousDigest: "other",
+        outcomes: [firstOutcome, { ...firstOutcome, restored: false }, unknownOutcome],
+      },
+    ],
+  });
+  assert.deepEqual(brokenErrors.slice(0, 7), [
+    `Generation mutant count mismatch: expected 9, got ${validList.length}`,
+    'Partition "core" previousDigest does not match generation chainDigest',
+    'Partition "core" receipt SHA-256 digest mismatch (tampered execution receipt)',
+    `Mutant "${firstOutcome.mutantId}" failed restore check`,
+    `Duplicate execution outcome recorded for mutant "${firstOutcome.mutantId}"`,
+    'Execution receipt references unknown mutant "x"',
+    'Missing execution receipt for partition "extra"',
+  ]);
+
   const emptyMergeReceipt = buildMergedExecutionReceipt({
     partitionReceipts: [],
   });

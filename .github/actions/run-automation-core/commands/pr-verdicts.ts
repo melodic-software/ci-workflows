@@ -306,7 +306,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   });
   const heldReview = prepareHeldReview(payload, incrementalPlan, artifacts, partitionSummary);
   const semanticClassifierOutcome =
-    heldReview?.held?.semanticClassifierOutcome ??
+    heldReview?.state?.held?.semanticClassifierOutcome ??
     resolveSemanticClassifierOutcomeFromPayload(payload, headSha, artifacts.classifierArtifactData);
   const inputs = stageInputs(payload);
   const reduced = reducePrPipelineVerdicts({
@@ -341,7 +341,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     reduced,
     plan: incrementalPlan,
   });
-  publishReviewState(payload, reduced, state, heldReview, incrementalPlan);
+  publishReviewState(payload, reduced, state, heldReview?.state, incrementalPlan);
   const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {

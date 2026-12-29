@@ -1,3 +1,5 @@
+import { omitUndefined } from "#shared/kernel/index.ts";
+
 import { acceptsList, readOptionalStringArray } from "./list-readers.ts";
 import type {
   ArchitectureScanningConfig,
@@ -51,62 +53,46 @@ export const ARCHITECTURE_KEYS = [
 
 const MAX_MUTANTS_RANGE = { min: 1, max: 500 };
 
+function parsePartitionRule(
+  item: unknown,
+  itemPath: string,
+  rejections: Rejection[],
+): MutationPartitionRule | undefined {
+  if (!acceptsObject(item, itemPath, "partition rule", rejections)) return undefined;
+  rejectUnknownKeys(item, PARTITION_RULE_KEYS, itemPath, rejections, "partition rule property");
+  if (item.paths === undefined) {
+    rejections.push({
+      path: `${itemPath}.paths`,
+      message:
+        "Expected the paths of this partition rule, found nothing. Fix: list the globs it covers. Not a fix: a glob that matches no file",
+      code: "missing-required-field",
+    });
+    return undefined;
+  }
+  const paths = readOptionalStringArray(item, "paths", itemPath, rejections, { minItems: 1 });
+  if (paths === undefined) return undefined;
+  const readText = (key: string) => readOptionalString(item, key, itemPath, rejections);
+  return omitUndefined({
+    name: readText("name"),
+    paths,
+    excludePaths: readOptionalStringArray(item, "excludePaths", itemPath, rejections),
+    setupCommand: readText("setupCommand"),
+    coveringTestCommand: readText("coveringTestCommand"),
+    maxMutants: readOptionalInteger(item, "maxMutants", itemPath, rejections, MAX_MUTANTS_RANGE),
+  });
+}
+
 function parsePartitionRules(
   rawRules: unknown,
   pathPrefix: string,
   rejections: Rejection[],
 ): readonly MutationPartitionRule[] | undefined {
-  if (rawRules === undefined) {
-    return undefined;
-  }
-  if (!acceptsList(rawRules, `${pathPrefix}.partitionRules`, "partition rules", rejections)) {
-    return undefined;
-  }
-  const rules: MutationPartitionRule[] = [];
-  for (let index = 0; index < rawRules.length; index += 1) {
-    const item = rawRules[index];
-    const itemPath = `${pathPrefix}.partitionRules[${index}]`;
-    if (!acceptsObject(item, itemPath, "partition rule", rejections)) continue;
-    rejectUnknownKeys(item, PARTITION_RULE_KEYS, itemPath, rejections, "partition rule property");
-    if (item.paths === undefined) {
-      rejections.push({
-        path: `${itemPath}.paths`,
-        message:
-          "Expected the paths of this partition rule, found nothing. Fix: list the globs it covers. Not a fix: a glob that matches no file",
-        code: "missing-required-field",
-      });
-      continue;
-    }
-    const paths = readOptionalStringArray(item, "paths", itemPath, rejections, {
-      minItems: 1,
-    });
-    if (paths === undefined) continue;
-    const name = readOptionalString(item, "name", itemPath, rejections);
-    const excludePaths = readOptionalStringArray(item, "excludePaths", itemPath, rejections);
-    const setupCommand = readOptionalString(item, "setupCommand", itemPath, rejections);
-    const coveringTestCommand = readOptionalString(
-      item,
-      "coveringTestCommand",
-      itemPath,
-      rejections,
-    );
-    const maxMutants = readOptionalInteger(
-      item,
-      "maxMutants",
-      itemPath,
-      rejections,
-      MAX_MUTANTS_RANGE,
-    );
-    rules.push({
-      ...(name === undefined ? {} : { name }),
-      paths,
-      ...(excludePaths === undefined ? {} : { excludePaths }),
-      ...(setupCommand === undefined ? {} : { setupCommand }),
-      ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-      ...(maxMutants === undefined ? {} : { maxMutants }),
-    });
-  }
-  return rules;
+  if (rawRules === undefined) return undefined;
+  const rulesPath = `${pathPrefix}.partitionRules`;
+  if (!acceptsList(rawRules, rulesPath, "partition rules", rejections)) return undefined;
+  return rawRules
+    .map((item, index) => parsePartitionRule(item, `${rulesPath}[${index}]`, rejections))
+    .filter((rule) => rule !== undefined);
 }
 
 export function parseMutationTestingConfig(
@@ -119,41 +105,25 @@ export function parseMutationTestingConfig(
     return Object.keys(base).length === 0 ? undefined : base;
   }
   if (!acceptsObject(raw, pathPrefix, "mutation settings", rejections)) return undefined;
-  const setupCommand =
-    readOptionalString(raw, "setupCommand", pathPrefix, rejections) ?? base.setupCommand;
-  const coveringTestCommand =
-    readOptionalString(raw, "coveringTestCommand", pathPrefix, rejections) ??
-    base.coveringTestCommand;
-  const mutateGlobs =
-    readOptionalStringArray(raw, "mutateGlobs", pathPrefix, rejections) ?? base.mutateGlobs;
-  const excludePaths =
-    readOptionalStringArray(raw, "excludePaths", pathPrefix, rejections) ?? base.excludePaths;
-  const partitionRules =
-    parsePartitionRules(raw.partitionRules, pathPrefix, rejections) ?? base.partitionRules;
-  const maxMutants =
-    readOptionalInteger(raw, "maxMutants", pathPrefix, rejections, MAX_MUTANTS_RANGE) ??
-    base.maxMutants;
-  const maxMutantsPerPartition =
-    readOptionalInteger(raw, "maxMutantsPerPartition", pathPrefix, rejections, {
-      min: 1,
-      max: 100,
-    }) ?? base.maxMutantsPerPartition;
-  const timeoutMs =
-    readOptionalInteger(raw, "timeoutMs", pathPrefix, rejections, {
-      min: 1000,
-      max: 1800000,
-    }) ?? base.timeoutMs;
-
-  return {
-    ...(setupCommand === undefined ? {} : { setupCommand }),
-    ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
-    ...(mutateGlobs === undefined ? {} : { mutateGlobs }),
-    ...(excludePaths === undefined ? {} : { excludePaths }),
-    ...(partitionRules === undefined ? {} : { partitionRules }),
-    ...(maxMutants === undefined ? {} : { maxMutants }),
-    ...(maxMutantsPerPartition === undefined ? {} : { maxMutantsPerPartition }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  const readText = (key: string) => readOptionalString(raw, key, pathPrefix, rejections);
+  const readGlobs = (key: string) => readOptionalStringArray(raw, key, pathPrefix, rejections);
+  const readInteger = (key: string, bounds: { min: number; max: number }) =>
+    readOptionalInteger(raw, key, pathPrefix, rejections, bounds);
+  const own: MutationTestingConfig = {
+    setupCommand: readText("setupCommand"),
+    coveringTestCommand: readText("coveringTestCommand"),
+    mutateGlobs: readGlobs("mutateGlobs"),
+    excludePaths: readGlobs("excludePaths"),
+    partitionRules: parsePartitionRules(raw.partitionRules, pathPrefix, rejections),
+    maxMutants: readInteger("maxMutants", MAX_MUTANTS_RANGE),
+    maxMutantsPerPartition: readInteger("maxMutantsPerPartition", { min: 1, max: 100 }),
+    timeoutMs: readInteger("timeoutMs", { min: 1000, max: 1800000 }),
   };
+  return Object.fromEntries(
+    MUTATION_KEYS.map((key) => [key, own[key] ?? base[key]]).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
 }
 
 export function parseArchitectureStageConfig(

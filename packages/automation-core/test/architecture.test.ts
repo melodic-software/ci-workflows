@@ -197,57 +197,75 @@ function auditKernelPurity(kernelRoot: string, srcRoot: string): string[] {
   return violations;
 }
 
-function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: string): string[] {
-  const violations: string[] = [];
-  for (const file of walkFiles(sharedRoot)) {
-    const rel = toPosixRelative(srcRoot, file);
-    const sharedDir = rel.split("/")[1] ?? "";
-    for (const spec of extractImports(readFileSync(file, "utf8"))) {
-      if (ZERO_IO_SHARED_DIRS.has(sharedDir) && isNodeBuiltin(spec)) {
-        violations.push(`${rel} must stay zero-I/O (imported ${spec})`);
-      }
-      const resolved = resolveModuleImport(file, spec, sharedRoot);
-      if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
-        violations.push(`${rel} imported capability module ${spec}`);
-      }
-    }
-  }
+interface ImportSite {
+  readonly rel: string;
+  readonly spec: string;
+}
 
-  for (const capName of listDirs(capsRoot)) {
-    for (const file of walkFiles(path.join(capsRoot, capName), {
-      includeTests: true,
-    })) {
-      const isTestFile = /\.test\.(?:mjs|ts)$/u.test(file);
-      const relFile = toPosixRelative(srcRoot, file);
-      for (const spec of extractImports(readFileSync(file, "utf8"))) {
-        if (isNodeBuiltin(spec)) {
-          if (!isTestFile && !IO_ALLOWED_CAPABILITIES.has(capName)) {
-            violations.push(`${relFile} must stay zero-I/O (imported ${spec})`);
-          }
-          continue;
-        }
-        if (spec.startsWith("#shared/")) continue;
-        const resolved = resolveModuleImport(file, spec, sharedRoot);
-        if (resolved === null) continue;
-        const relTarget = toPosixRelative(srcRoot, resolved);
-        if (relTarget === "index.ts" || relTarget === "index.mjs") {
-          violations.push(`${relFile} imported root barrel ${spec}`);
-          continue;
-        }
-        if (relTarget.startsWith("capabilities/")) {
-          const targetCap = relTarget.split("/")[1] ?? "";
-          if (targetCap !== capName) {
-            violations.push(
-              `${relFile} imported sibling capability ${targetCap} (${spec}); move shared logic to #shared/* or a cross-capability test to test/`,
-            );
-          }
-        } else if (!relTarget.startsWith("shared/")) {
-          violations.push(`${relFile} imported disallowed path ${relTarget}`);
-        }
-      }
-    }
+function auditSharedImport(
+  { rel, spec }: ImportSite,
+  resolved: string | null,
+  capsRoot: string,
+): string[] {
+  const violations: string[] = [];
+  const sharedDir = rel.split("/")[1] ?? "";
+  if (ZERO_IO_SHARED_DIRS.has(sharedDir) && isNodeBuiltin(spec)) {
+    violations.push(`${rel} must stay zero-I/O (imported ${spec})`);
+  }
+  if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
+    violations.push(`${rel} imported capability module ${spec}`);
   }
   return violations;
+}
+
+function auditCapabilityBuiltin({ rel, spec }: ImportSite, capName: string): string[] {
+  const isTestFile = /\.test\.(?:mjs|ts)$/u.test(rel);
+  return isTestFile || IO_ALLOWED_CAPABILITIES.has(capName)
+    ? []
+    : [`${rel} must stay zero-I/O (imported ${spec})`];
+}
+
+function auditCapabilityTarget(
+  { rel, spec }: ImportSite,
+  relTarget: string,
+  capName: string,
+): string[] {
+  if (relTarget === "index.ts" || relTarget === "index.mjs") {
+    return [`${rel} imported root barrel ${spec}`];
+  }
+  const [area, targetCap = ""] = relTarget.split("/");
+  if (area === "shared" || (area === "capabilities" && targetCap === capName)) return [];
+  return area === "capabilities"
+    ? [
+        `${rel} imported sibling capability ${targetCap} (${spec}); move shared logic to #shared/* or a cross-capability test to test/`,
+      ]
+    : [`${rel} imported disallowed path ${relTarget}`];
+}
+
+function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: string): string[] {
+  const auditImports = (file: string, audit: (site: ImportSite) => string[]) => {
+    const rel = toPosixRelative(srcRoot, file);
+    return extractImports(readFileSync(file, "utf8")).flatMap((spec) => audit({ rel, spec }));
+  };
+  const sharedViolations = walkFiles(sharedRoot).flatMap((file) =>
+    auditImports(file, (site) =>
+      auditSharedImport(site, resolveModuleImport(file, site.spec, sharedRoot), capsRoot),
+    ),
+  );
+  const auditCapabilityFile = (file: string, capName: string) =>
+    auditImports(file, (site) => {
+      if (isNodeBuiltin(site.spec)) return auditCapabilityBuiltin(site, capName);
+      if (site.spec.startsWith("#shared/")) return [];
+      const resolved = resolveModuleImport(file, site.spec, sharedRoot);
+      if (resolved === null) return [];
+      return auditCapabilityTarget(site, toPosixRelative(srcRoot, resolved), capName);
+    });
+  const capabilityViolations = listDirs(capsRoot).flatMap((capName) =>
+    walkFiles(path.join(capsRoot, capName), { includeTests: true }).flatMap((file) =>
+      auditCapabilityFile(file, capName),
+    ),
+  );
+  return [...sharedViolations, ...capabilityViolations];
 }
 
 function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
@@ -348,56 +366,66 @@ function auditCapabilities(capsRoot: string): string[] {
   return violations;
 }
 
+interface MutableMember {
+  readonly interfaceName: string;
+  readonly lineNumber: number;
+  readonly text: string;
+}
+
+function countOpenParens(line: string, openBefore: number): number {
+  let open = openBefore;
+  for (const ch of line) {
+    if (ch === "(") open += 1;
+    else if (ch === ")") open = Math.max(0, open - 1);
+  }
+  return open;
+}
+
+function isMutableMember(line: string): boolean {
+  return /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(line) && !/^\s+readonly\s/u.test(line);
+}
+
+function findMutableMembers(source: string): MutableMember[] {
+  const members: MutableMember[] = [];
+  let interfaceName = "";
+  let openParens = 0;
+  for (const [index, line] of source.split("\n").entries()) {
+    const opened = /^export interface\s+([A-Za-z_][A-Za-z0-9_]*)/u.exec(line)?.[1];
+    if (opened !== undefined || line.startsWith("}")) {
+      interfaceName = opened ?? "";
+      openParens = 0;
+    } else if (interfaceName !== "") {
+      if (openParens === 0 && isMutableMember(line)) {
+        members.push({ interfaceName, lineNumber: index + 1, text: line.trim() });
+      }
+      openParens = countOpenParens(line, openParens);
+    }
+  }
+  return members;
+}
+
 function auditReadonlyInterfaces(
   srcRoot: string,
   allowlist: ReadonlyMap<string, string> = MUTABLE_INTERFACE_ALLOWLIST,
 ): string[] {
   const violations: string[] = [];
   const usedAllowlistKeys = new Set<string>();
-  for (const file of walkFiles(srcRoot)) {
-    if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
+  const sourceFiles = walkFiles(srcRoot).filter((file) => /\.m?ts$/u.test(file));
+  for (const file of sourceFiles) {
     const rel = toPosixRelative(srcRoot, file);
-    const lines = readFileSync(file, "utf8").split("\n");
-    let currentInterface = "";
-    let parenDepth = 0;
-    for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i] ?? "";
-      const headerMatch = /^export interface\s+([A-Za-z_][A-Za-z0-9_]*)/u.exec(line);
-      if (headerMatch) {
-        currentInterface = headerMatch[1] ?? "";
-        parenDepth = 0;
-        continue;
-      }
-      if (currentInterface === "") continue;
-      if (/^\}/u.test(line)) {
-        currentInterface = "";
-        parenDepth = 0;
-        continue;
-      }
-      const key = `${rel}#${currentInterface}`;
-      if (
-        parenDepth === 0 &&
-        /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(line) &&
-        !/^\s+readonly\s/u.test(line)
-      ) {
-        if (allowlist.has(key)) {
-          usedAllowlistKeys.add(key);
-        } else {
-          violations.push(`${rel}:${i + 1}: ${line.trim()}`);
-        }
-      }
-      for (const ch of line) {
-        if (ch === "(") parenDepth += 1;
-        else if (ch === ")" && parenDepth > 0) parenDepth -= 1;
-      }
+    for (const { interfaceName, lineNumber, text } of findMutableMembers(
+      readFileSync(file, "utf8"),
+    )) {
+      const key = `${rel}#${interfaceName}`;
+      if (allowlist.has(key)) usedAllowlistKeys.add(key);
+      else violations.push(`${rel}:${lineNumber}: ${text}`);
     }
   }
-  for (const key of allowlist.keys()) {
-    if (!usedAllowlistKeys.has(key)) {
-      violations.push(`stale MUTABLE_INTERFACE_ALLOWLIST entry: ${key}`);
-    }
-  }
-  return violations;
+  const staleKeys = [...allowlist.keys()].filter((key) => !usedAllowlistKeys.has(key));
+  return [
+    ...violations,
+    ...staleKeys.map((key) => `stale MUTABLE_INTERFACE_ALLOWLIST entry: ${key}`),
+  ];
 }
 
 function auditArchitecture({
