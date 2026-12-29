@@ -166,6 +166,7 @@ for (const [label, overrides] of [
       held,
       files.slice(0, 3).map(({ filename }) => ({
         filename,
+        oldFilename: "captures/x.md",
         reason: "it comes from a path that no reviewer was shown",
       })),
     );
@@ -211,7 +212,7 @@ for (const [label, overrides] of [
 test("a review policy file that a pure rename brings in is unseen when its text is missing", () => {
   const files = [change("docs/review/code-review.md", RENAMED)];
   assert.deepEqual(partitionPrDiff({ files }).unseenFiles, [
-    { filename: "docs/review/code-review.md", reason: "it has no diff" },
+    { filename: "docs/review/code-review.md", oldFilename: "old", reason: "it has no diff" },
   ]);
 });
 

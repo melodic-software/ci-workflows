@@ -164,3 +164,7 @@ export function evaluateBlastRadius(input: BlastRadiusInput): BlastRadiusAssessm
     reason,
   });
 }
+
+export function touchesProtectedPath(files: BlastRadiusInput["files"]): boolean {
+  return evaluateBlastRadius({ files }).radius !== "reversible-local";
+}

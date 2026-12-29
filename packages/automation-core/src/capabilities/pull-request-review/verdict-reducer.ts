@@ -123,6 +123,17 @@ function isDependabotAutoSkip(params: ReducePrPipelineVerdictsParams): boolean {
   );
 }
 
+function recordUnseenProtectedFile(
+  params: ReducePrPipelineVerdictsParams,
+  holdReasons: string[],
+): boolean {
+  const { ctxResult, unseenProtectedFileReason: reason } = params;
+  if (!reason || ctxResult !== "success") return false;
+  if (isDependabotAutoSkip(params) || isReleasedByOwner(params)) return false;
+  holdReasons.push(reason);
+  return true;
+}
+
 function lacksPlannedSecurityReview(params: ReviewStagesParams): boolean {
   return (
     params.securitySensitive &&
@@ -142,15 +153,17 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   const degradedReasons: string[] = [];
-  const { verdict, provenance, stoppedAtLimit } = resolvePartitionedReviewStage({
+  const { verdict, provenance, securityGap } = resolvePartitionedReviewStage({
     ...sharedStageParams(params),
     lane: "security-review",
     verdictsByPartition: params.securityVerdictsByPartition,
     degradedReasons,
     findingsOut: params.securityFindings,
   });
-  if (params.securitySensitive && (stoppedAtLimit || verdict === "skip")) {
-    params.holdReasons.push(stoppedAtLimit ? SECURITY_HOLD_REASON : SECURITY_REVIEW_OFF_REASON);
+  if (params.securitySensitive && securityGap !== undefined) {
+    params.holdReasons.push(
+      securityGap === "limit-stop" ? SECURITY_HOLD_REASON : SECURITY_REVIEW_OFF_REASON,
+    );
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
@@ -311,7 +324,8 @@ export function reducePrPipelineVerdicts(
     outcome: semanticClassifierOutcome,
     released: isReleasedByOwner(params),
   });
-  const mergeRiskHold = lostReview || (escalation && !snapshot) || classifierHolds;
+  const unseenHolds = recordUnseenProtectedFile(params, notes.holdReasons);
+  const mergeRiskHold = lostReview || (escalation && !snapshot) || classifierHolds || unseenHolds;
   const verifyHold = stageHold || mergeRiskHold;
   const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
   const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);

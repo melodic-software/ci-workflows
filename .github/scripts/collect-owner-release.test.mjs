@@ -35,6 +35,7 @@ function makePartitionArtifacts(tmpDir) {
     summaryFile,
     JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [],
       partitions: [
         { id: "1", partitionId: "partition-01", requiredFilesReviewed: ["automation.json"] },
       ],

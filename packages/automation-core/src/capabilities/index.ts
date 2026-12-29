@@ -70,6 +70,7 @@ export type {
   SecurityReviewFileInput,
   SpecArtifactPayload,
   StageLegOutcomeInput,
+  UnseenFileRecord,
   ValidatePriorReviewStateParams,
   VerifyPriorRunParams,
 } from "./pull-request-review/index.ts";

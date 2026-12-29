@@ -128,6 +128,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly securitySensitive?: boolean | undefined;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
+  readonly unseenProtectedFileReason?: string | undefined;
   readonly codeVerdictsByPartition?:
     | Readonly<Record<string, PartitionVerdictEntry | null>>
     | undefined;

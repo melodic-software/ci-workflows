@@ -4,6 +4,7 @@ export {
   DEFAULT_DIGEST_CI_PATHS,
   DEFAULT_TRUST_ROOT_PATHS,
   evaluateBlastRadius,
+  touchesProtectedPath,
 } from "./blast-radius.ts";
 export {
   evaluateChangeDirection,

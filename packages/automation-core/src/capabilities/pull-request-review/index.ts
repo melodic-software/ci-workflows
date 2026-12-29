@@ -87,6 +87,7 @@ export {
   type ReviewStatePayload,
   type ReviewStateStageSnapshot,
   type SecurityCarryForwardDecision,
+  type UnseenFileRecord,
   type ValidatePriorReviewStateParams,
   type VerifyPriorRunParams,
 } from "./incremental-review-types.ts";

@@ -6,7 +6,7 @@ export const SECURITY_HOLD_REASON =
   "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit or may have made a security finding on it. Re-run all jobs of this run once the limit has reset or credit is available.";
 
 export const SECURITY_REVIEW_OFF_REASON =
-  "security-review held: this change counts as security-sensitive, and the security review is switched off, so nothing reviewed it. Switch the review on and re-run all jobs of this run.";
+  "security-review held: this change counts as security-sensitive, and the security review is switched off and Codex gave no clean security review of this commit. Switch the review on and re-run all jobs of this run.";
 
 const BLOCKING_SEVERITIES = new Set(["error", "critical"]);
 

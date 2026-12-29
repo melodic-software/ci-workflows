@@ -3,6 +3,7 @@ import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from ".
 
 export interface UnseenDiffFile {
   readonly filename: string;
+  readonly oldFilename?: string;
   readonly reason: string;
   readonly skipped?: true;
 }
@@ -85,6 +86,9 @@ export function findUnseenFiles(
     files
       .map((file) => ({
         filename: file.filename,
+        ...(file.oldFilename && file.oldFilename !== file.filename
+          ? { oldFilename: file.oldFilename }
+          : {}),
         reason: reasonFor(file),
         ...(isSkippedOnPurpose(file) ? { skipped: true as const } : {}),
       }))

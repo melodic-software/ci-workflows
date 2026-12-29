@@ -67,6 +67,13 @@ export interface HeldReviewVerdicts {
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
 }
 
+export interface UnseenFileRecord {
+  readonly filename: string;
+  readonly oldFilename?: string | undefined;
+  readonly reason: string;
+  readonly skipped?: true | undefined;
+}
+
 export interface ReviewStatePayload {
   readonly held?: HeldReviewVerdicts | undefined;
   readonly comment_digest?: string | undefined;
@@ -87,13 +94,7 @@ export interface ReviewStatePayload {
   readonly policy_digest: string;
   readonly security_reviewed_separately?: boolean | undefined;
   readonly coverage_complete?: boolean | undefined;
-  readonly unseen_files?:
-    | readonly {
-        readonly filename: string;
-        readonly reason: string;
-        readonly skipped?: true | undefined;
-      }[]
-    | undefined;
+  readonly unseen_files?: readonly UnseenFileRecord[] | undefined;
   readonly code_review: ReviewStateStageSnapshot;
   readonly security_review: ReviewStateStageSnapshot;
 }

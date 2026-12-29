@@ -266,6 +266,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       tier: 2,
       coverage_mode: "partitioned",
       partition_count: 2,
+      unseen_files: [],
       partitions: [
         {
           id: "01",

@@ -4,7 +4,6 @@ import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
   detectOpenPrOverlap,
-  evaluateBlastRadius,
   isSecuritySensitiveChange,
   reducePrPipelineVerdicts,
   renderPrVerdictComment,
@@ -15,6 +14,7 @@ import {
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
+  touchesProtectedPath,
   verifyOwnerReleaseReceipt,
 } from "#automation-core";
 
@@ -48,6 +48,7 @@ import {
 import { buildOwnerReleaseInput } from "./pr-verdict-owner-release.ts";
 import { prepareHeldReview, publishReviewState } from "./pr-verdict-release.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
+import { unseenProtectedFileReason } from "./pr-verdict-unseen-file.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
 
@@ -81,8 +82,8 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
   });
-  const touchesProtectedPath = evaluateBlastRadius({ files }).radius !== "reversible-local";
-  const skipsSecurityReview = securitySkipDecision.skip && !touchesProtectedPath;
+  const isProtected = touchesProtectedPath(files);
+  const skipsSecurityReview = securitySkipDecision.skip && !isProtected;
   const highRiskFiles = [
     ...new Set(assessment.signals.flatMap((signal) => signal.matchedPaths)),
   ].slice(0, MAX_HIGH_RISK_FILES);
@@ -103,7 +104,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
         isSecuritySensitiveChange({
           files,
           filesTruncated: Boolean(payload.filesTruncated),
-        }) || touchesProtectedPath,
+        }) || isProtected,
       ),
       "spec-verify-skip": String(skipDecision.skip),
       "security-review-skip": String(skipsSecurityReview),
@@ -307,13 +308,18 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const semanticClassifierOutcome =
     heldReview?.held?.semanticClassifierOutcome ??
     resolveSemanticClassifierOutcomeFromPayload(payload, headSha, artifacts.classifierArtifactData);
+  const inputs = stageInputs(payload);
   const reduced = reducePrPipelineVerdicts({
     heldReview,
     headSha,
-    ...stageInputs(payload),
+    ...inputs,
     specArtifactData: artifacts.specArtifactData,
     partitions,
     expectedCoverageMode,
+    unseenProtectedFileReason: unseenProtectedFileReason(
+      partitionSummary,
+      inputs.securitySensitive,
+    ),
     codeVerdictsByPartition,
     securityVerdictsByPartition: artifacts.securityVerdictsByPartition,
     codexFallback: codexConfig(payload, artifacts),

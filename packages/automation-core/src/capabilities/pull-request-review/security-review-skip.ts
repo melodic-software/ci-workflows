@@ -16,7 +16,7 @@ export const NEVER_SKIP_SECURITY_PATTERNS = Object.freeze([
   ...NEVER_SKIP_SPEC_PATTERNS,
   GITHUB_DIRECTORY_PATTERN,
   /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
-  /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
+  /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|REVIEW-POLICY|SECURITY)\.md$/iu,
   /^docs\/(?:conventions|contracts|review)\//iu,
 ]);
 

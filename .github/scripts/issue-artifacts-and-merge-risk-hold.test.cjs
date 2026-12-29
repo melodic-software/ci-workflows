@@ -439,6 +439,7 @@ test("a high risk rating does not hold a reviewed pull request, while needs-huma
     RUN_ATTEMPT: "1",
     PARTITION_SUMMARY_JSON: JSON.stringify({
       coverage_mode: "full",
+      unseen_files: [],
       partitions: [{ id: "1" }],
     }),
     OUTPUTS_DIR: outputsDir,

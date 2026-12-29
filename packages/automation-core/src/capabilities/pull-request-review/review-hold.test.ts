@@ -74,3 +74,13 @@ test("a review that did not see every file in full still holds", () => {
   assert.equal(pipelineOutcome, "hold");
   assert.match(holdReasons.join("\n"), /risk-prioritized/u);
 });
+
+test("a protected file that no reviewer was shown holds until the owner releases it", () => {
+  const unseenProtectedFileReason = `no reviewer was shown all of '${workflowPath}'`;
+  const held = reduce({ unseenProtectedFileReason });
+  assert.equal(held.pipelineOutcome, "hold");
+  assert.equal(held.mergeRiskHold, true);
+  assert.deepEqual(held.holdReasons, [unseenProtectedFileReason]);
+  const ownerRelease = { valid: true, matchedSha: HEAD_SHA, reason: "released by owner" };
+  assert.equal(reduce({ unseenProtectedFileReason, ownerRelease }).pipelineOutcome, "pass");
+});

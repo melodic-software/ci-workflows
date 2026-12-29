@@ -168,6 +168,7 @@ async function verdictOf(
       structuredOutputsDir: path.join(tmp, "documents"),
       partitionSummary: {
         coverage_mode: "full",
+        unseen_files: [],
         partitions: [{ id: "01", partitionId: "p01", requiredFilesReviewed: ["a.ts"] }],
       },
     },

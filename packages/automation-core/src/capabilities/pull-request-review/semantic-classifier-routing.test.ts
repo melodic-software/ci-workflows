@@ -97,3 +97,36 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   assert.equal(released.pipelineOutcome, "pass");
   assert.match(released.advisoryReasons[0] ?? "", /policySelfEdit/u);
 });
+
+test("a break-glass note from the semantic classifier stays visible and doesn't hold", () => {
+  const reduced = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: PARTITIONS,
+    expectedCoverageMode: "full",
+    codeVerdictsByPartition: PASS_VERDICT,
+    securityVerdictsByPartition: PASS_VERDICT,
+    semanticClassifierOutcome: {
+      mode: "enforcing",
+      status: "pass",
+      humanReviewRequired: true,
+      axis: "security-critical",
+      confidence: 0.92,
+      scopeDeltaChanged: true,
+      policySelfEdit: false,
+      breakGlassApplied: true,
+      reason: "restores a broken gate",
+    },
+  });
+  assert.equal(reduced.pipelineOutcome, "pass");
+  assert.equal(reduced.mergeRiskHold, false);
+  assert.deepEqual(reduced.advisoryReasons, [
+    "[break-glass semantic-classifier] restores a broken gate",
+  ]);
+});
