@@ -14,7 +14,7 @@ import {
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { readQueuedPulls } from "./queued-pulls.mjs";
-import { mayReview } from "./review-ownership.mjs";
+import { assertRanFromBaseBranch, mayReview } from "./review-ownership.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
 import { formatReviewFailure, resolveVerdictCandidate } from "./review-walkback.mjs";
 import {
@@ -347,17 +347,6 @@ function assertStartedByTrustedPerson({ options, run, humans, readCheck }) {
   assertPassingCheckRun(trigger, run, "Verify Trigger check");
 }
 
-/** @param {Pick<Verdict.DispatchCandidate, "gh" | "options" | "run">} params */
-function assertRanFromBaseBranch({ gh, options, run }) {
-  const repo = `repos/${options.repository}`;
-  const branch = options.baseRef || "main";
-  const tip = gh.rest(`${repo}/git/ref/heads/${branch}`).object?.sha;
-  const { status } = gh.rest(`${repo}/compare/${tip}...${run.head_sha}?per_page=1`);
-  if (status !== "identical" && status !== "behind") {
-    throw new Error(`${describeRun(run)} used a workflow file that is not on ${branch}`);
-  }
-}
-
 /** @param {Verdict.DispatchCandidate} params */
 function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, exempt }) {
   const artifacts = listRunArtifacts(gh, options, run.id);
@@ -466,7 +455,6 @@ function tryWorkflowDispatchVerdict(params) {
 
 /** @param {Verdict.SnapshotRequest} params */
 function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
-  if (options.defaultBranchRunsOnly) return { latest: null, nonSkipped: [] };
   const isAfter = runOrder(options);
   const wfName = path.basename(options.reviewWorkflow);
   const runsPayload = gh.rest(
@@ -487,6 +475,14 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
     .sort((a, b) => (isAfter(a, b) ? 1 : -1));
 
   const nonSkipped = matched.filter((r) => r.conclusion !== "skipped");
+  if (options.startsAfterChecks) {
+    const reviews = exempt
+      ? nonSkipped.filter((run) =>
+          mayReview({ run, artifacts: listRunArtifacts(gh, options, run.id), prNumber, exempt }),
+        )
+      : nonSkipped;
+    return { latest: reviews.at(-1) ?? null, nonSkipped: reviews };
+  }
   const completed = exempt ? nonSkipped.filter((r) => r.status === "completed").at(-1) : null;
   const latest = completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
   return { latest, nonSkipped };
@@ -600,7 +596,11 @@ function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
 
 /** @param {Verdict.MatchedRun} params */
 function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha, exemption }) {
-  if (exemption.exempt && (latest.conclusion === "skipped" || latest.status !== "completed")) {
+  if (
+    !options.startsAfterChecks &&
+    exemption.exempt &&
+    (latest.conclusion === "skipped" || latest.status !== "completed")
+  ) {
     return exemptResult(exemption, latest);
   }
   const resolved = resolveVerdictCandidate({
@@ -646,10 +646,18 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       throw ownError;
     }
   };
+  const evaluateAfterChecks = () => {
+    const newer = evaluateByHand(
+      (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
+    );
+    const own = newer ?? evaluateOwn();
+    if (newer || !own || !options.defaultBranchRunsOnly) return own;
+    const older = evaluateByHand(() => true);
+    if (older || exemption.exempt) return older ?? own;
+    throw new Error(`${headSha}: only a run that its own branch defines reports a passed review`);
+  };
   const result = options.startsAfterChecks
-    ? (evaluateByHand(
-        (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
-      ) ?? evaluateOwn())
+    ? evaluateAfterChecks()
     : (evaluateOwnOrNewerHand() ??
       (isExemptWithoutVerdict(exemption, resolved, latest)
         ? exemptResult(exemption, latest)

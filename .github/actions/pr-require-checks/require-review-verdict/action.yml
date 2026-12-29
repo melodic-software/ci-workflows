@@ -33,9 +33,9 @@ inputs:
       `poll-interval-seconds`, `wait-budget-seconds`,
       `fallback-poll-interval-seconds`, `event-listen-slice-seconds`).
       Set `review-event` to `workflow_run` when `review-workflow` starts after the checks end.
-      Only a `merge_group` run may then call this action. The newest review that the checks or a
-      trusted person started decides. A review that the pull request started never counts, because
-      its branch can change the workflow file. `trusted-actors-file` is refused. A standards sync
+      Only a `merge_group` run may then call this action. The newest review decides. A review that
+      the pull request started can block but never proves a pass, because its branch can change the
+      workflow file. `trusted-actors-file` is refused. A standards sync
       pull request and a Dependabot update that merges without a review need none.
     required: false
     default: '{}'

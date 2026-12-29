@@ -1,7 +1,7 @@
 // @ts-check
 import gate from "../automerge-dependabot/gate.cjs";
 
-/** @import { PossibleReview } from "./types.ts" */
+/** @import { DispatchCandidate, PossibleReview } from "./types.ts" */
 /** @import { WorkflowRun } from "../check-trusted-trigger/types.ts" */
 
 const RECORD_NAME = /^automation-[a-z-]+-(\d+)-/u;
@@ -23,4 +23,20 @@ export function mayReview({ run, artifacts, prNumber, exempt }) {
   if (run.status !== "completed") return true;
   const isOwn = run.event === "workflow_run" || titled === prNumber;
   return isOwn && !ENDS_WITHOUT_REVIEW.has(String(run.conclusion));
+}
+
+/**
+ * A tag with the name of the branch also shows that name as the run's `head_branch`.
+ * @param {Pick<DispatchCandidate, "gh" | "options" | "run">} params
+ */
+export function assertRanFromBaseBranch({ gh, options, run }) {
+  const repo = `repos/${options.repository}`;
+  const branch = options.baseRef || "main";
+  const tip = gh.rest(`${repo}/git/ref/heads/${branch}`).object?.sha;
+  const { status } = gh.rest(`${repo}/compare/${tip}...${run.head_sha}?per_page=1`);
+  if (status !== "identical" && status !== "behind") {
+    throw new Error(
+      `review run (${run.html_url ?? run.id}) used a workflow file that is not on ${branch}`,
+    );
+  }
 }

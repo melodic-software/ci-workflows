@@ -99,7 +99,7 @@ export async function verifyQueuedReviews({ gh, options, eventName, request, che
   }
   if (options.trustedActorsFile) {
     throw new Error(
-      "trusted-actors-file has no effect with review-event workflow_run, which always reads the list of melodic-software/standards. Fix: remove the option",
+      "trusted-actors-file has no effect with review-event workflow_run, which always reads the shared standards list. Fix: remove the option",
     );
   }
   const queued = readQueuedPulls({ gh, options });

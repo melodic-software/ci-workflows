@@ -274,6 +274,10 @@ describe("a merge group whose reviews start after the checks", () => {
       },
     ],
     [
+      "a review that it started passed after one that the checks started",
+      { runs: [afterChecks(), byPullRequest()] },
+    ],
+    [
       "a later run was cancelled before its review",
       {
         runs: [
@@ -366,8 +370,16 @@ describe("a merge group whose reviews start after the checks", () => {
     ],
     ["a Dependabot update needs a review", update("major", "7.0.0")],
     ["the review that a person started for a sync failed", sync({ runs: [byHand(failed)] })],
-    ["the review of a sync still runs", sync({ runs: [afterChecks(unfinished)] })],
+    ["the review of a sync still runs", sync({ runs: [byPullRequest(unfinished)] })],
     ["only its own branch reports a passed review", { runs: [byPullRequest()] }],
+    [
+      "a review that it started failed after one that passed",
+      { runs: [afterChecks(), byPullRequest(failed)] },
+    ],
+    [
+      "a review that it started still runs after one that passed",
+      { runs: [afterChecks(), byPullRequest(unfinished)] },
+    ],
     [
       "its own branch reports a pass after the review failed",
       { runs: [afterChecks(failed), byPullRequest()] },

@@ -14,6 +14,7 @@ const GATES = path.resolve(__dirname, "..", "actions", "pr-require-checks");
 const CHECK = path.join(GATES, "check-queue-holds", "check.mjs");
 const VERIFY = path.join(GATES, "require-review-verdict", "verify.mjs");
 const SHA = "a".repeat(40);
+const BASE_TIP = "c".repeat(40);
 const RUN_URL = "https://example.test/runs/100";
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
 
@@ -81,6 +82,8 @@ function gateGh({
   const routes = [
     ["event=workflow_dispatch", { workflow_runs: isDispatch ? [run] : [] }],
     ["head_sha=", { workflow_runs: run && !isDispatch ? [run] : [] }],
+    ["git/ref/heads/", { object: { sha: BASE_TIP } }],
+    [`compare/${BASE_TIP}...${SHA}`, { status: "behind" }],
     [
       "runs/100/artifacts",
       {

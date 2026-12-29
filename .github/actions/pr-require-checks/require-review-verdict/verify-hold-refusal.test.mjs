@@ -59,6 +59,8 @@ describe("require-review-verdict when a review run finished green with outcome=h
       ["event=workflow_dispatch", { workflow_runs: isDispatched ? [run] : [] }],
       [`head_sha=${SHA_A}`, { workflow_runs: isDispatched ? [] : [run] }],
       ["check-suites/200/", { check_runs: checks }],
+      ["git/ref/heads/main", { object: { sha: SHA_B } }],
+      [`compare/${SHA_B}...${SHA_A}`, { status: "behind" }],
       ["runs/100/artifacts", { artifacts }],
       ["issues/9/comments", [makeVerdictComment(500, comment)]],
       ["pulls/9", pullRequest],
@@ -252,6 +254,8 @@ describe("require-review-verdict when a review run finished green with outcome=h
         ["event=workflow_dispatch", { workflow_runs: [passDispatchRun] }],
         [`head_sha=${SHA_A}`, { workflow_runs: [heldPrRun] }],
         ["check-suites/200/", { check_runs: [makeVerdictCheck(300)] }],
+        ["git/ref/heads/main", { object: { sha: SHA_B } }],
+        [`compare/${SHA_B}...${SHA_A}`, { status: "behind" }],
         [
           `check-suites/${dispatchRunId + 100}/`,
           {
