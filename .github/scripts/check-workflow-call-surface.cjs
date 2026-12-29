@@ -120,7 +120,8 @@ function readContractNames({ allowedInputs, allowedSecrets }) {
 }
 
 function isRetyped(prior, spec) {
-  return Boolean(prior?.type && spec.type) && prior.type !== spec.type;
+  const isTyped = [prior, spec].every((entry) => typeof entry?.type === "string");
+  return isTyped && prior.type !== spec.type;
 }
 
 function compareEntry({ key, kind, name, prior, spec, listed }) {
