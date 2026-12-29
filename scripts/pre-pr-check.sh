@@ -138,7 +138,7 @@ resolve_test_concurrency() {
 if ((${#script_tests[@]} > 0)); then
   test_concurrency=4
   resolve_test_concurrency
-  node --test --test-concurrency="$test_concurrency" "${script_tests[@]}"
+  bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency="$test_concurrency" "${script_tests[@]}"
 fi
 
 if [[ -d "$repo_root/packages/automation-core/node_modules" || -d "$repo_root/node_modules" ]]; then

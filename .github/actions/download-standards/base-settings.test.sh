@@ -10,7 +10,8 @@ export RUNNER_TEMP="$temporary_directory/runner"
 export GH_LOG="$temporary_directory/gh.log"
 export ORIGIN="$temporary_directory/origin"
 export GITHUB_REPOSITORY=o/r
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 unset BASE_SETTINGS GITHUB_STEP_SUMMARY STANDARDS_DIR
 mkdir -p "$RUNNER_TEMP" "$temporary_directory/bin"
 

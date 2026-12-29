@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE CONFIG_DIR LINT_MODE STANDARDS_REF STANDARDS_DIR STANDARDS_URL
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"

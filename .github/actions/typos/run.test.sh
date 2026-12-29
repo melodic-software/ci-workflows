@@ -2,6 +2,8 @@
 # shellcheck shell=bash
 set -euo pipefail
 shopt -s inherit_errexit
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"

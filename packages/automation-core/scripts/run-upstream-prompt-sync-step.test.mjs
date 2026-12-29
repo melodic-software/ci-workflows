@@ -35,7 +35,15 @@ const promptPath = (entry) => `packages/automation-core/prompts/upstream/${entry
 function git(cwd, ...args) {
   return execFileSync(
     "git",
-    ["-c", "user.email=test@example.com", "-c", "user.name=Test", ...args],
+    [
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
     { cwd, encoding: "utf8" },
   ).trim();
 }

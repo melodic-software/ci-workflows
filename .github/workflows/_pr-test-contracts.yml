@@ -22,6 +22,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Set up Node
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -134,7 +136,7 @@ jobs:
             if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-            run: node --test .github/actions/check-workflow-policies/run.test.ts
+            run: bash .github/scripts/with-test-git-settings.sh node --test .github/actions/check-workflow-policies/run.test.ts
           - name: Test where the comment lint reads its policy
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
@@ -174,17 +176,17 @@ jobs:
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-            run: node --test .github/scripts/load-standards-module.test.cjs
+            run: bash .github/scripts/with-test-git-settings.sh node --test .github/scripts/load-standards-module.test.cjs
           - name: Test language coverage against real standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-            run: node --test .github/actions/check-language-coverage/run.test.mjs
+            run: bash .github/scripts/with-test-git-settings.sh node --test .github/actions/check-language-coverage/run.test.mjs
           - name: Test dead-suppression detector against real zizmor
             if: ${{ steps.zizmor.outputs.zizmor-path != '' }}
             env:
               ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
-            run: node --test .github/actions/detect-dead-suppressions/run.test.mjs
+            run: bash .github/scripts/with-test-git-settings.sh node --test .github/actions/detect-dead-suppressions/run.test.mjs
           - name: Test automation-core unit, schema, and architecture suites
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core test
@@ -204,7 +206,7 @@ jobs:
             run: bash .github/actions/repin-actions-lock/advance-live.test.sh
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+            run: bash .github/scripts/with-test-git-settings.sh python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
       - name: Validate composite actions
         if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
         uses: $/.github/actions/check-jsonschema
@@ -239,6 +241,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -255,7 +259,7 @@ jobs:
           - name: Test shell scripts
             run: npm run test:shell
           - name: Test review outcome evals
-            run: node --test 'evals/**/*.test.mjs'
+            run: bash .github/scripts/with-test-git-settings.sh node --test 'evals/**/*.test.mjs'
 
   test-actions:
     name: Test Composite Actions (${{ matrix.partition }})
@@ -279,6 +283,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -300,7 +306,7 @@ jobs:
           - name: Install test dependencies
             run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test composite actions
-        run: node --test --test-shard=${{ matrix.test-shard }} '.github/actions/**/*.test.{cjs,mjs,ts}'
+        run: bash .github/scripts/with-test-git-settings.sh node --test --test-shard=${{ matrix.test-shard }} '.github/actions/**/*.test.{cjs,mjs,ts}'
 
   test-scripts:
     name: Test Scripts (${{ matrix.partition }})
@@ -322,6 +328,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -337,7 +345,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test selector and generated workflow contracts
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        run: node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
+        run: bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
 
   check-callers:
     name: Check Callers
@@ -417,6 +425,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Give the tests user Git settings that cannot sign
+        run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
       - name: Check the tracked fixture
         uses: $/.github/actions/check-lua
       - name: Test the action with the real tools

@@ -5,10 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import gitFixtures from "#scripts/git-fixtures.cjs";
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 import workflowYaml from "#scripts/workflow-yaml";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { runPreSandboxSetup } from "./run.mjs";
 
 const { commitFiles, git, writeFiles } = gitFixtures;
@@ -173,7 +173,7 @@ test("setup checks the actual index and reads tracked files even with stale inde
 
 test("setup refuses to leave HEAD on another commit even if its tree is identical", async () => {
   const { setup } = setupWith(
-    "git -c user.name=a -c user.email=a@b.c commit --allow-empty -qm x\n",
+    "git -c user.name=a -c user.email=a@b.c commit --no-gpg-sign --allow-empty -qm x\n",
   );
   await assert.rejects(setup(), /trusted default-branch commit/u);
 });
@@ -206,7 +206,7 @@ for (const [name, script] of [
   ],
   [
     "commits its output",
-    "echo x >>tracked.txt; git -c user.name=a -c user.email=a@b.c commit -qam x",
+    "echo x >>tracked.txt; git -c user.name=a -c user.email=a@b.c commit --no-gpg-sign -qam x",
   ],
   [
     "hides its output in .git/info/exclude",

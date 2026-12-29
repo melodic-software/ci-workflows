@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 shopt -s inherit_errexit
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 resolve_sh="$script_dir/resolve.sh"

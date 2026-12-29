@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export TIME_LIMIT=60s

@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import tempDirs from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { findContentRejection } from "./content-scan.mjs";
@@ -39,8 +40,7 @@ function createGitRepo(files) {
   const dir = makeTemporaryDirectory("automation-vc-test-");
   const gitEnv = {
     ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    ...gitFixtures.NO_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",

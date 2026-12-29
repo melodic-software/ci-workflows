@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { initFixtureRepo, runProbe, writePinnedTool } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
@@ -734,8 +735,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));
   const noGoBinDir = path.join(dir, "no-go-bin");
   const fakeBinDir = path.join(dir, "fake-bin");
-  const noGitConfig = { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" };
-  const gitEnv = { ...process.env, ...noGitConfig };
+  const gitEnv = { ...process.env, ...gitFixtures.NO_GIT_CONFIG };
   const resolveBinary = (name) =>
     execFileSync("bash", ["-c", 'command -v "$1"', "_", name], {
       encoding: "utf8",
@@ -747,7 +747,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     fs.symlinkSync(resolveBinary(name), path.join(noGoBinDir, name));
   }
   const probeGo = (env) =>
-    runProbe(dir, { ...noGitConfig, TOOLS_LIST: "golangci", ...env }, bashBin);
+    runProbe(dir, { ...gitFixtures.NO_GIT_CONFIG, TOOLS_LIST: "golangci", ...env }, bashBin);
 
   try {
     execFileSync("git", ["init", "-q"], { cwd: dir, env: gitEnv });

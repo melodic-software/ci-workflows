@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import os from "node:os";
 import { test } from "node:test";
 
 import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-red-main-ops.mjs";
+import gitFixtures from "./git-fixtures.cjs";
 import temporaryDirectories from "./temporary-directories.cjs";
 
 const CHECK = "PR Require Checks";
@@ -18,8 +18,7 @@ function repositoryWithCommits(count) {
   const dir = temporaryDirectories.makeTemporaryDirectory("red-main-ops-");
   const env = {
     PATH: process.env.PATH,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: os.devNull,
+    ...gitFixtures.NO_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",

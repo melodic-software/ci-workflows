@@ -9,6 +9,7 @@ const path = require("node:path");
 const { compareCodeUnits } = require("#automation-core/types");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 
 const actionsDir = path.join(__dirname, "..", "actions");
 const relockScript = path.join(actionsDir, "repin-actions-lock", "relock.sh");
@@ -553,8 +554,7 @@ function publish(repository, tags) {
       encoding: "utf8",
       env: {
         ...process.env,
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
+        ...NO_GIT_CONFIG,
         GIT_AUTHOR_NAME: "fixture",
         GIT_AUTHOR_EMAIL: "fixture@example.invalid",
         GIT_COMMITTER_NAME: "fixture",

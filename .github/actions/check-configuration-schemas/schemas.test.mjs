@@ -12,6 +12,7 @@ import {
 } from "#automation-core/capabilities/pull-request-review";
 import { parseAutomationConfig } from "#automation-core/config";
 
+import gitFixtures from "../../scripts/git-fixtures.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { readContract } from "./token-broker-rules.mjs";
 
@@ -19,6 +20,8 @@ const ACTION_DIRECTORY = import.meta.dirname;
 const readAction = (directory) =>
   workflowYaml.parseWorkflow(fs.readFileSync(path.join(directory, "action.yml"), "utf8"));
 const action = readAction(ACTION_DIRECTORY);
+Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
+
 const uvIsMissing = spawnSync("uvx", ["--version"]).status !== 0;
 
 function runInRepository(files, command, args, env) {
@@ -31,7 +34,13 @@ function runInRepository(files, command, args, env) {
     const { status, stdout, stderr } = spawnSync(command, args, {
       cwd: root,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: os.tmpdir(), ...env },
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        TMPDIR: os.tmpdir(),
+        ...gitFixtures.NO_GIT_CONFIG,
+        ...env,
+      },
     });
     return { passed: status === 0, log: stdout + stderr };
   } finally {
@@ -550,7 +559,7 @@ test("the validator, which prints refused values, starts only after the loader a
 const REVIEW_FILE = "docs/review/code-review.md";
 const COMPOSE = `
   git init --quiet && git config user.name t && git config user.email t@example.com
-  git config core.hooksPath /dev/null && git config commit.gpgsign false
+  git config core.hooksPath /dev/null
   git add --all && git commit --quiet --allow-empty --message change && "$NODE" "$LOADER"`;
 
 const composePrompts = (files, prepare = "") =>

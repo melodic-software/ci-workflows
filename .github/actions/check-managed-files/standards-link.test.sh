@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT HEAD_TREE CHANGED_PATHS_FILE SUBJECT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 if [[ -z ${REAL_STANDARDS_ROOT:-} ]]; then
   echo "REAL_STANDARDS_ROOT unset: skipped the link to standards cases."

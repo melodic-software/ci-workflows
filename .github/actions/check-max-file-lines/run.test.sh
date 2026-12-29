@@ -2,6 +2,8 @@
 # shellcheck shell=bash
 set -euo pipefail
 shopt -s inherit_errexit
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
@@ -27,7 +29,6 @@ init_repo() {
   git -C "$dir" -c init.defaultBranch=main init -q
   git -C "$dir" config user.name "CI Test"
   git -C "$dir" config user.email "ci-test@example.invalid"
-  git -C "$dir" config commit.gpgsign false
 }
 
 run_check() {

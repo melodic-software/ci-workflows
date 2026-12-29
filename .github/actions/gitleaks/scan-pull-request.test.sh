@@ -16,7 +16,8 @@ export PATH="$RUNNER_TEMP/ci-workflows/bin:$PATH"
 
 export GIT_AUTHOR_NAME='CI Test' GIT_AUTHOR_EMAIL=ci-test@example.invalid
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-export GIT_CONFIG_GLOBAL=/dev/null
+# shellcheck source=.github/scripts/with-test-git-settings.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 
 origin="$temporary_directory/origin"
 git -c init.defaultBranch=main init -q "$origin"
