@@ -146,6 +146,22 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
   });
 });
 
+test("fetchState writes null for a pull request that cannot be read", async () => {
+  const payloadFile = path.join(makeTemporaryDirectory("reconcile-fetch-"), "payload.json");
+  await reconcile.fetchState({
+    github: { graphql: async () => ({ repository: null }) },
+    context,
+    env: { PR_NUMBER: "42", PAYLOAD_FILE: payloadFile },
+  });
+  assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), {
+    mergeEnabled: false,
+    pipelineOutcome: "",
+    verifyHold: false,
+    headSha: "",
+    pullRequest: null,
+  });
+});
+
 test("fetchState keeps a verdict only for the base branch it was given", async () => {
   for (const [baseRef, liveBase, expected] of [
     ["feat/parent", "main", "fail"],
@@ -750,6 +766,20 @@ test("dequeue posts no stale-SHA diagnostic for current-SHA needs-human, untrust
         },
       ],
     },
+    ...[
+      ["another status", "status=fixed round=1 sha=c1c26319b3e2"],
+      ["a SHA that is not hexadecimal", "status=needs-human round=1 sha=unknown"],
+    ].map(([name, meta]) => ({
+      name: `unblock comment with ${name}`,
+      labels: ["needs-human"],
+      comments: [
+        {
+          id: 4,
+          user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+          body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 ${meta} -->`,
+        },
+      ],
+    })),
     {
       name: "human-applied needs-human with no unblock comment",
       labels: ["needs-human"],

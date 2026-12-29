@@ -25,16 +25,18 @@ function readPayloadNeedsHumanState(payloadFile) {
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
     const nodes = payload?.pullRequest?.labels?.nodes;
     if (!Array.isArray(nodes)) return "unknown";
-    const found = nodes.some(
-      (node) =>
-        String(node?.name ?? "")
-          .trim()
-          .toLowerCase() === NEEDS_HUMAN_LABEL,
-    );
+    const found = nodes.some((node) => normalizeToken(node?.name) === NEEDS_HUMAN_LABEL);
     return found ? "present" : "absent";
   } catch {
     return "unknown";
   }
+}
+
+/** @param {unknown} value */
+function normalizeToken(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase();
 }
 
 /** @param {string} token @param {string} normalizedHeadSha */
@@ -47,31 +49,14 @@ function extractSupersededNeedsHumanSha(comments, normalizedHeadSha) {
   if (!Array.isArray(comments) || !SHA_HEX_RE.test(normalizedHeadSha)) {
     return null;
   }
-  let latestSupersededSha = null;
-  for (const comment of comments) {
-    if (!isTrustedAutomationBotComment(comment) || typeof comment.body !== "string") {
-      continue;
-    }
-    const markers = listStickyMarkers(comment.body, "unblock-pull-request");
-    for (const marker of markers) {
-      if (
-        String(marker.meta?.status ?? "")
-          .trim()
-          .toLowerCase() !== NEEDS_HUMAN_LABEL
-      ) {
-        continue;
-      }
-      const token = String(marker.meta?.sha ?? "")
-        .trim()
-        .toLowerCase();
-      if (!SHA_HEX_RE.test(token)) continue;
-      if (shaMatchesHead(token, normalizedHeadSha)) {
-        return null;
-      }
-      latestSupersededSha = token;
-    }
-  }
-  return latestSupersededSha;
+  const heldShas = comments
+    .filter((comment) => isTrustedAutomationBotComment(comment) && typeof comment.body === "string")
+    .flatMap((comment) => listStickyMarkers(comment.body, "unblock-pull-request"))
+    .filter(({ meta }) => normalizeToken(meta?.status) === NEEDS_HUMAN_LABEL)
+    .map(({ meta }) => normalizeToken(meta?.sha))
+    .filter((sha) => SHA_HEX_RE.test(sha));
+  if (heldShas.some((sha) => shaMatchesHead(sha, normalizedHeadSha))) return null;
+  return heldShas.at(-1) ?? null;
 }
 
 /** @param {{ staleSha: string, headSha: string }} params */

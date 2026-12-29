@@ -4,7 +4,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { BudgetSpent, budgetedClient, pages } from "../_shared/github-rest.mjs";
-import { excluded, laneIssue, lastPull, linkedIssues, maxDeletes } from "./rules.mjs";
+import { evaluate, refPath } from "./evaluate.mjs";
+import { excluded, maxDeletes } from "./rules.mjs";
+import { describePlan, describeRemoval } from "./summary.mjs";
 
 export function client(
   env,
@@ -25,81 +27,7 @@ export function client(
   return call;
 }
 
-const refPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 const readTip = (call, repo, name) => call("GET", `/repos/${repo}/git/ref/heads/${refPath(name)}`);
-
-export async function evaluate(call, { repo, owner, defaultBranch }, branch) {
-  const { name, sha } = branch;
-  const keep = (reason, extra = {}) => ({ verdict: "keep", reason, ...extra });
-  const report = (reason, extra = {}) => ({
-    verdict: "report",
-    reason,
-    ...extra,
-  });
-  if (branch.protected) return keep("protected");
-  const pulls = await pages(
-    call,
-    `/repos/${repo}/pulls?state=all&head=${encodeURIComponent(`${owner}:${name}`)}`,
-  );
-  const openPull = pulls.find((p) => p.state === "open");
-  if (openPull) return keep("open pull request", { pr: openPull.number });
-  const pull = lastPull(pulls);
-  const pr = pull?.number ?? null;
-  let issue = laneIssue(name);
-  if (issue) {
-    const read = await call("GET", `/repos/${repo}/issues/${issue}`);
-    if (!read) return report("its issue could not be read", { issue, pr });
-    if (read.state !== "closed") return keep("its issue is open", { issue, pr });
-  } else {
-    if (!pull) return report("never had a pull request", {});
-    for (const number of linkedIssues(pull.body, repo)) {
-      const read = await call("GET", `/repos/${repo}/issues/${number}`);
-      if (!read)
-        return report(`linked issue #${number} could not be read`, {
-          issue: number,
-          pr,
-        });
-      if (read.state !== "closed")
-        return keep(`linked issue #${number} is open`, { issue: number, pr });
-      issue ??= number;
-    }
-  }
-
-  let rule;
-  if (pull) {
-    const tipMoved = pull.head?.sha !== sha;
-    if (pull.merged_at && !tipMoved) {
-      rule = "pr-merged";
-    } else if (pull.merged_at) {
-      const compare = await call(
-        "GET",
-        `/repos/${repo}/compare/${encodeURIComponent(defaultBranch)}...${encodeURIComponent(sha)}`,
-      );
-      if (!Number.isSafeInteger(compare?.ahead_by))
-        return report("its commits ahead of the default branch could not be read", { issue, pr });
-      if (compare.ahead_by > 0)
-        return report(`merged, then ${compare.ahead_by} commit(s) ahead of ${defaultBranch}`, {
-          issue,
-          pr,
-        });
-      rule = "pr-merged-no-commits-ahead";
-    } else if (tipMoved) {
-      return report("pull request closed unmerged, then the tip moved", {
-        issue,
-        pr,
-      });
-    } else {
-      rule = "pr-closed";
-    }
-  } else {
-    rule = "lane-issue-closed";
-  }
-
-  const rules = await call("GET", `/repos/${repo}/rules/branches/${refPath(name)}`);
-  if (!Array.isArray(rules)) return report("the rules for it could not be read", { issue, pr });
-  if (rules.length > 0) return keep("a ruleset applies to it", { issue, pr });
-  return { verdict: "delete", rule, issue, pr };
-}
 
 async function stillDeletable(call, { repo, owner }, { name, sha }) {
   const ref = await readTip(call, repo, name);
@@ -147,22 +75,6 @@ const RULES = new Set([
 const SHA = /^[0-9a-f]{40}$/;
 const issueRef = (value) => value === null || (Number.isSafeInteger(value) && value > 0);
 
-const row = (cells) =>
-  `| ${cells.map((c) => String(c ?? "").replaceAll("|", "\\|")).join(" | ")} |`;
-const TABLE_HEAD = [
-  row(["Branch", "SHA", "Rule", "Issue", "PR"]),
-  row(["---", "---", "---", "---", "---"]),
-];
-const candidateRow = (c) =>
-  row([
-    `\`${c.name}\``,
-    c.sha.slice(0, 12),
-    c.rule,
-    c.issue ? `#${c.issue}` : "",
-    c.pr ? `#${c.pr}` : "",
-  ]);
-const reasons = (list) => list.map((r) => `- \`${r.name}\`: ${r.reason}`);
-
 const printLine = (line) => process.stdout.write(`${line}\n`);
 
 const isDryRun = (env) => env.DRY_RUN !== "false";
@@ -173,6 +85,60 @@ const checkRepo = (repo) => {
   return repo;
 };
 
+async function readDefaultBranch(call, repo) {
+  const repository = await call("GET", `/repos/${repo}`);
+  const defaultBranch = repository?.default_branch;
+  if (typeof defaultBranch !== "string" || defaultBranch === "")
+    throw new Error("the default branch could not be read");
+  return { defaultBranch, repositoryId: repository.node_id };
+}
+
+function limitReads(call, limit) {
+  let used = 0;
+  return async (method, path) => {
+    if (used >= limit) throw new BudgetSpent(`the evaluation share of ${limit} calls is spent`);
+    used += 1;
+    return call(method, path);
+  };
+}
+
+const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+
+function rotate(branches, evalLimit, runNumber) {
+  if (branches.length === 0) return [];
+  const stride = Number.isFinite(evalLimit) ? Math.max(1, Math.floor(evalLimit / 4)) : 0;
+  let step = stride % branches.length;
+  while (stride > 0 && branches.length > 1 && gcd(step, branches.length) !== 1) step += 1;
+  const start = ((Number.parseInt(runNumber ?? "", 10) || 0) * step) % branches.length;
+  return [...branches.slice(start), ...branches.slice(0, start)];
+}
+
+async function evaluateBranch(read, context, branch) {
+  const { name } = branch;
+  const sha = branch.commit?.sha;
+  const skip = excluded(name, context.defaultBranch);
+  if (skip) return { name, sha, verdict: "excluded", reason: skip };
+  try {
+    const found = await evaluate(read, context, { name, sha, protected: branch.protected });
+    return { name, sha, ...found };
+  } catch (error) {
+    if (error instanceof BudgetSpent) return null;
+    return { name, sha, verdict: "report", reason: `a read failed: ${error.message}` };
+  }
+}
+
+async function evaluateBranches(read, context, branches, cap) {
+  const results = [];
+  let found = 0;
+  for (const branch of branches) {
+    const result = cap > 0 && found >= cap ? null : await evaluateBranch(read, context, branch);
+    if (result === null) break;
+    if (result.verdict === "delete") found += 1;
+    results.push(result);
+  }
+  return { results, unevaluated: branches.length - results.length };
+}
+
 export async function plan(env, { call, log = printLine }) {
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
@@ -181,64 +147,15 @@ export async function plan(env, { call, log = printLine }) {
   const evalLimit = (call.remaining?.() ?? Number.POSITIVE_INFINITY) - deleteBudget(cap);
   if (evalLimit <= 0)
     throw new Error(`the call budget does not cover ${cap} deletes and any reads`);
-  let evalUsed = 0;
-  const read = async (method, path) => {
-    if (evalUsed >= evalLimit)
-      throw new BudgetSpent(`the evaluation share of ${evalLimit} calls is spent`);
-    evalUsed += 1;
-    return call(method, path);
-  };
-  const defaultBranch = (await read("GET", `/repos/${repo}`))?.default_branch;
-  if (typeof defaultBranch !== "string" || defaultBranch === "")
-    throw new Error("the default branch could not be read");
-  const context = { repo, owner, defaultBranch };
-
+  const read = limitReads(call, evalLimit);
+  const { defaultBranch } = await readDefaultBranch(read, repo);
   const branches = await pages(read, `/repos/${repo}/branches`);
-  const stride = Number.isFinite(evalLimit) ? Math.max(1, Math.floor(evalLimit / 4)) : 0;
-  const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
-  let step = branches.length === 0 ? 0 : stride % branches.length;
-  while (stride > 0 && branches.length > 1 && gcd(step, branches.length) !== 1) step += 1;
-  const start =
-    branches.length === 0
-      ? 0
-      : ((Number.parseInt(env.GITHUB_RUN_NUMBER ?? "", 10) || 0) * step) % branches.length;
-  const ordered = [...branches.slice(start), ...branches.slice(0, start)];
-  const results = [];
-  let unevaluated = 0;
-  let found = 0;
-  for (const [index, branch] of ordered.entries()) {
-    if (cap > 0 && found >= cap) {
-      unevaluated = ordered.length - index;
-      break;
-    }
-    const name = branch.name;
-    const sha = branch.commit?.sha;
-    const skip = excluded(name, defaultBranch);
-    if (skip) {
-      results.push({ name, sha, verdict: "excluded", reason: skip });
-      continue;
-    }
-    try {
-      const verdict = await evaluate(read, context, {
-        name,
-        sha,
-        protected: branch.protected,
-      });
-      if (verdict.verdict === "delete") found += 1;
-      results.push({ name, sha, ...verdict });
-    } catch (error) {
-      if (error instanceof BudgetSpent) {
-        unevaluated = ordered.length - index;
-        break;
-      }
-      results.push({
-        name,
-        sha,
-        verdict: "report",
-        reason: `a read failed: ${error.message}`,
-      });
-    }
-  }
+  const { results, unevaluated } = await evaluateBranches(
+    read,
+    { repo, owner, defaultBranch },
+    rotate(branches, evalLimit, env.GITHUB_RUN_NUMBER),
+    cap,
+  );
 
   const candidates = results.filter((r) => r.verdict === "delete");
   const planned = candidates.slice(0, cap).map(({ name, sha, rule, issue, pr }) => ({
@@ -251,36 +168,7 @@ export async function plan(env, { call, log = printLine }) {
   log(
     `${dryRun ? "dry-run: would delete" : "will delete"} ${planned.length} of ${candidates.length} deletable branch(es) (cap ${cap}); ${branches.length} branch(es) listed`,
   );
-
-  const withVerdict = (verdict) => results.filter((r) => r.verdict === verdict);
-  const reported = withVerdict("report");
-  const kept = withVerdict("keep");
-  const lines = [
-    `### Branch cleanup plan${dryRun ? " (dry-run: nothing deleted)" : ""}`,
-    "",
-    `${branches.length} branches: ${candidates.length} deletable, ${kept.length} kept, ${reported.length} for a person, ${withVerdict("excluded").length} excluded. Cap ${cap}.`,
-    "",
-    `#### ${dryRun ? "Would delete" : "Listed for the delete job"} (${planned.length})`,
-    "",
-    ...TABLE_HEAD,
-    ...planned.map(candidateRow),
-  ];
-  if (unevaluated > 0) {
-    lines.push(
-      "",
-      `${unevaluated} branch(es) not evaluated this run (cap ${cap} reached or call budget spent); the next run starts at a different point in the listing.`,
-    );
-  }
-  lines.push(
-    "",
-    `#### For a person (${reported.length})`,
-    "",
-    ...reasons(reported),
-    "",
-    `#### Kept (${kept.length})`,
-    "",
-    ...reasons(kept),
-  );
+  const listed = branches.length;
   return {
     dryRun,
     results,
@@ -288,7 +176,7 @@ export async function plan(env, { call, log = printLine }) {
     planned,
     unevaluated,
     list: { repo, planned },
-    summary: lines.join("\n"),
+    summary: describePlan({ dryRun, cap, results, planned, unevaluated, listed }),
   };
 }
 
@@ -319,16 +207,46 @@ export function readList(list, { repo, cap, defaultBranch }) {
   return list.planned;
 }
 
+async function deleteCandidate(options, target, candidate) {
+  const { call, clock, append } = options;
+  const { context, repositoryId } = target;
+  const { repo } = context;
+  const { name: branch, sha, rule, issue, pr } = candidate;
+  const entry = { repo, branch, sha, rule, issue, pr, deletedAt: clock() };
+  append(entry);
+  try {
+    await deleteRef(call, repositoryId, candidate);
+    return { entry };
+  } catch (error) {
+    const tip = await readTip(call, repo, branch).catch(() => undefined);
+    const tipSha = tip?.object?.sha;
+    const tipMoved = tip !== undefined && tipSha !== sha;
+    const reason = tipMoved
+      ? `the tip moved to ${tipSha ?? "nothing"} before the delete; GitHub refused it`
+      : `the delete failed: ${error.message}`;
+    if (typeof tipSha === "string") {
+      append({ repo, branch, sha, notDeletedAt: clock(), reason });
+    }
+    return { reason, failed: !tipMoved };
+  }
+}
+
+async function removeCandidate(options, target, candidate) {
+  let reason;
+  try {
+    reason = await stillDeletable(options.call, target.context, candidate);
+  } catch (error) {
+    reason = `a re-read failed: ${error.message}`;
+  }
+  return reason ? { reason } : deleteCandidate(options, target, candidate);
+}
+
 export async function remove(env, options) {
-  const { call, clock, append, list, log = printLine } = options;
+  const { call, list, log = printLine } = options;
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
   const cap = maxDeletes(env.MAX_DELETES_PER_RUN);
-  const repository = await call("GET", `/repos/${repo}`);
-  const defaultBranch = repository?.default_branch;
-  const repositoryId = repository?.node_id;
-  if (typeof defaultBranch !== "string" || defaultBranch === "")
-    throw new Error("the default branch could not be read");
+  const { defaultBranch, repositoryId } = await readDefaultBranch(call, repo);
   if (typeof repositoryId !== "string" || repositoryId === "")
     throw new Error("the repository id could not be read");
   const planned = readList(list, { repo, cap, defaultBranch });
@@ -338,63 +256,11 @@ export async function remove(env, options) {
   const deleted = [];
   const skipped = [];
   let failed = 0;
-  for (const candidate of planned) {
-    if (dryRun) continue;
-    let reason;
-    try {
-      reason = await stillDeletable(call, context, candidate);
-    } catch (error) {
-      reason = `a re-read failed: ${error.message}`;
-    }
-    if (reason) {
-      skipped.push({ ...candidate, reason });
-      continue;
-    }
-    const entry = {
-      repo,
-      branch: candidate.name,
-      sha: candidate.sha,
-      rule: candidate.rule,
-      issue: candidate.issue,
-      pr: candidate.pr,
-      deletedAt: clock(),
-    };
-    append(entry);
-    try {
-      await deleteRef(call, repositoryId, candidate);
-      deleted.push(entry);
-    } catch (error) {
-      const tip = await readTip(call, repo, candidate.name).catch(() => undefined);
-      const tipMoved = tip !== undefined && tip?.object?.sha !== candidate.sha;
-      if (!tipMoved) failed += 1;
-      const reason = tipMoved
-        ? `the tip moved to ${tip?.object?.sha ?? "nothing"} before the delete; GitHub refused it`
-        : `the delete failed: ${error.message}`;
-      skipped.push({ ...candidate, reason });
-      if (typeof tip?.object?.sha === "string") {
-        append({
-          repo,
-          branch: candidate.name,
-          sha: candidate.sha,
-          notDeletedAt: clock(),
-          reason,
-        });
-      }
-    }
-  }
-
-  const lines = [
-    `### Branch cleanup${dryRun ? " (dry-run: nothing deleted)" : ""}`,
-    "",
-    dryRun ? `#### Would delete (${planned.length})` : `#### Deleted (${deleted.length})`,
-    "",
-    ...TABLE_HEAD,
-    ...(dryRun ? planned : planned.filter((c) => deleted.some((d) => d.branch === c.name))).map(
-      candidateRow,
-    ),
-  ];
-  if (skipped.length > 0) {
-    lines.push("", "#### Skipped at delete time", "", ...reasons(skipped));
+  for (const candidate of dryRun ? [] : planned) {
+    const outcome = await removeCandidate(options, { context, repositoryId }, candidate);
+    if (outcome.entry) deleted.push(outcome.entry);
+    else skipped.push({ ...candidate, reason: outcome.reason });
+    if (outcome.failed) failed += 1;
   }
   return {
     dryRun,
@@ -402,7 +268,7 @@ export async function remove(env, options) {
     deleted,
     skipped,
     failed,
-    summary: lines.join("\n"),
+    summary: describeRemoval({ dryRun, planned, deleted, skipped }),
   };
 }
 

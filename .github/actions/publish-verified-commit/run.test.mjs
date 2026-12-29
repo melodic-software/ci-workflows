@@ -260,6 +260,64 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   assert.equal(gqlCount, 2);
 });
 
+for (const [name, moved, expected] of [
+  ["the moved head", "d".repeat(40), "d".repeat(40)],
+  ["the expected head when the branch is gone", null, null],
+]) {
+  test(`a lost race on an existing branch reports ${name}`, async (t) => {
+    const { dir, headSha, stageAll } = createGitRepo({ "src/app.mjs": "export const x = 1;\n" });
+    let remote = headSha;
+    const mock = await startMockGitHub(t, (method, url) => {
+      if (url === "/graphql") {
+        remote = moved;
+        const message = `Expected branch to point to "${headSha}" but it was "${moved}"`;
+        return { status: 200, body: { errors: [{ message }] } };
+      }
+      return remote
+        ? { status: 200, body: { object: { sha: remote } } }
+        : { status: 404, body: { message: `${method} not found` } };
+    });
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const x = 2;\n");
+    stageAll();
+    const result = await commitTo(mock, dir, {
+      branch: "feat/pr",
+      expectedHeadOid: headSha,
+      headline: "fix: x",
+    });
+    assert.deepEqual(result, {
+      pushed: false,
+      branch: "feat/pr",
+      headSha: expected ?? headSha,
+      rejectedReason: "",
+    });
+  });
+}
+
+test("a lost race on a branch it may create is an error, as is any other refusal", async (t) => {
+  const { dir, headSha, stageAll } = createGitRepo({ "src/app.mjs": "export const x = 1;\n" });
+  let message = `Expected branch to point to "${headSha}" but it was "x"`;
+  const mock = await startMockGitHub(t, (_method, url) =>
+    url === "/graphql"
+      ? { status: 200, body: { errors: [{ message }] } }
+      : { status: 200, body: { object: { sha: headSha } } },
+  );
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const x = 2;\n");
+  stageAll();
+  const options = { branch: "b", headline: "fix: x", maxAttempts: 2 };
+  await assert.rejects(commitTo(mock, dir, { ...options, createBranch: true }), /Expected branch/u);
+  assert.equal(mock.requests.filter((r) => r.url === "/graphql").length, 2);
+  message = "no access";
+  await assert.rejects(commitTo(mock, dir, options), /no access/u);
+  assert.equal(mock.requests.filter((r) => r.url === "/graphql").length, 3);
+});
+
+test("createVerifiedCommit needs a repository and a token", async () => {
+  for (const repository of [undefined, "o", "/r"]) {
+    await assert.rejects(createVerifiedCommit({ repository, token: "t" }), /Invalid repository/u);
+  }
+  await assert.rejects(createVerifiedCommit({ repository: "o/r" }), /GH_TOKEN is required/u);
+});
+
 test("createVerifiedCommit rejects restricted paths without calling GitHub API", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "automation.json": "{}\n",
