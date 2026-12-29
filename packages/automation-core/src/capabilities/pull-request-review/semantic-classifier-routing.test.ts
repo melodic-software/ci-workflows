@@ -25,7 +25,7 @@ const PASS_VERDICT = {
   },
 };
 
-test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocking and enforcing as hold", () => {
+test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocking in every mode", () => {
   const advisory = reducePrPipelineVerdicts({
     headSha: HEAD_SHA,
     ctxResult: "success",
@@ -81,8 +81,8 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       reason: "policySelfEdit: a session that did not write it merges it by hand",
     },
   });
-  assert.equal(enforcing.pipelineOutcome, "hold");
-  assert.equal(enforcing.verifyHold, true);
-  assert.equal(enforcing.shouldSetFailed, true);
-  assert.match(enforcing.holdReasons[0] ?? "", /policySelfEdit/u);
+  assert.equal(enforcing.pipelineOutcome, "pass");
+  assert.equal(enforcing.verifyHold, false);
+  assert.deepEqual(enforcing.holdReasons, []);
+  assert.match(enforcing.advisoryReasons[0] ?? "", /policySelfEdit/u);
 });

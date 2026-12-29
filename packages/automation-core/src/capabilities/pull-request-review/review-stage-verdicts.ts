@@ -1,6 +1,6 @@
 import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fallback.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
-import { isReleasedByOwner } from "./merge-risk-hold.ts";
+import { isReleasedByOwner } from "./owner-release-match.ts";
 import type { ReducePrPipelineVerdictsParams, ReviewFindingRecord } from "./verdict-types.ts";
 
 export function failedContextStageState(ctxResult: string, failureReasons: string[]) {
@@ -15,13 +15,6 @@ export function failedContextStageState(ctxResult: string, failureReasons: strin
     verifyHold: true,
     specBlocking: true,
   };
-}
-
-export function shouldRouteSemanticClassifier(
-  resolvedPolicyDecision: ReducePrPipelineVerdictsParams["policyDecision"],
-  semanticClassifierOutcome: ReducePrPipelineVerdictsParams["semanticClassifierOutcome"],
-): boolean {
-  return resolvedPolicyDecision === undefined || semanticClassifierOutcome?.status !== "hold";
 }
 
 export function countLaneFindings(
@@ -75,6 +68,11 @@ export function resolveSecuritySkipReason(
   securitySkipReason: string,
 ): string {
   return snapshot?.security_review.skip_reason ?? (runSecurityReview ? "" : securitySkipReason);
+}
+
+export function recordEscalation(escalatedLanes: readonly string[], holdReasons: string[]): void {
+  if (escalatedLanes.length === 0) return;
+  holdReasons.push(`${escalatedLanes.join(" and ")} asked for a person to decide`);
 }
 
 export function recordLostHeldReview(lostReview: boolean, holdReasons: string[]): void {

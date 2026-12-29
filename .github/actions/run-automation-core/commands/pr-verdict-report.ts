@@ -245,9 +245,6 @@ export function renderVerdictArtifact(params: {
   }
 
   appendArtifactSection(lines, "Policy Notes", buildPolicyReasonLines(reduced));
-  if (reduced.riskDigestMarkdown?.trim()) {
-    appendArtifactSection(lines, "Risk Digest", reduced.riskDigestMarkdown.trim().split(/\r?\n/u));
-  }
   appendArtifactSection(
     lines,
     "High-Risk Files",

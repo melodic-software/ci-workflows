@@ -65,7 +65,6 @@ const review = {
   partitions: [{ id: "01", partitionId }],
   partitionSummary: { unseen_files: [] },
   expectedCoverageMode: "full",
-  mergeRiskEscalated: true,
 };
 const ownerRelease = { valid: true, matchedSha: headSha, reason: "approved" };
 
@@ -101,13 +100,6 @@ function publish(overrides, security = escalation) {
     stored: JSON.parse(readFileSync(reviewStateOutFile, "utf8")),
   };
 }
-
-test("a Dependabot policy hold offers release after both reviews pass", () => {
-  const { body, outcome } = publish({ dependabotTier: "review" }, "pass");
-  assert.equal(outcome, "hold");
-  assert.ok(body.includes(`/release-hold ${headSha}`));
-  assert.doesNotMatch(body, / review=/u);
-});
 
 test("only an explicitly releasable plan permits an escalation offer", () => {
   for (const incrementalPlan of [undefined, {}, { releasable: false }, { releasable: "true" }]) {

@@ -214,7 +214,7 @@ export function handleOwnerThreatModel(env) {
     fs.writeFileSync(path.join(dir, POLICY_CONTEXT_FILE_NAME), mergedPolicy.markdown, "utf8");
   }
   stageClassifierContextFile(env, plan, breakGlass);
-  stagePolicyInputFile(env, resolveTrustedPrBaseSha(env));
+  stagePolicyInputFile(env);
   return `policy-self-edit=${String(mergedPolicy.policySelfEdit)}\n`;
 }
 

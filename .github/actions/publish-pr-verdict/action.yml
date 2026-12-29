@@ -103,8 +103,6 @@ runs:
         BASE_REF: ${{ steps.opts.outputs.base-ref }}
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
         RISK_SCORE: ${{ steps.opts.outputs.merge-risk-score }}
-        RISK_ESC: ${{ steps.opts.outputs.merge-risk-escalated }}
-        RISK_ESC_REASONS: ${{ steps.opts.outputs.merge-risk-escalation-reasons }}
         HIGH_RISK_FILES: ${{ steps.opts.outputs.high-risk-files }}
         OVERLAP_FINDINGS_JSON: ${{ steps.opts.outputs.overlap-findings-json }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}
@@ -128,7 +126,6 @@ runs:
         CONTEXT_ARTIFACT: ${{ steps.opts.outputs.context-artifact }}
         SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
         INCREMENTAL_PLAN_FILE: ${{ runner.temp }}/pr-context/incremental-plan.json
-        POLICY_INPUT_FILE: ${{ runner.temp }}/pr-context/policy-input.json
         REVIEW_STATE_OUT_FILE: ${{ runner.temp }}/review-state/review-state.json
         COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
         ARTIFACT_OUT: ${{ runner.temp }}/pr-verdict-artifact.md

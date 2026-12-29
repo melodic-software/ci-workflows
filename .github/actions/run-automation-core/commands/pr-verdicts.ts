@@ -44,11 +44,7 @@ import {
   toCoverageMode,
   toFailureClassMap,
 } from "./pr-verdict-normalize.ts";
-import {
-  buildOwnerReleaseInput,
-  buildPolicyEvaluator,
-  loadPolicyInputFromPayload,
-} from "./pr-verdict-policy.ts";
+import { buildOwnerReleaseInput } from "./pr-verdict-owner-release.ts";
 import { prepareHeldReview, publishReviewState } from "./pr-verdict-release.ts";
 import { buildUnseenFileLines } from "./pr-verdict-report.ts";
 
@@ -177,33 +173,17 @@ function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult
   };
 }
 
-function resolvePolicyAndOwnerRelease(
-  payload: Record<string, unknown>,
-  headSha: string,
-  semanticClassifierOutcome: ReturnType<typeof resolveSemanticClassifierOutcomeFromPayload>,
-) {
+function resolveOwnerRelease(payload: Record<string, unknown>, headSha: string) {
   const rawOwnerRelease = asRecord(payload.ownerRelease);
-  const loadedPolicy = loadPolicyInputFromPayload(payload);
-  const needsTrustedHumans = rawOwnerRelease !== null || loadedPolicy.status === "loaded";
-  const trustedOwnerIds = needsTrustedHumans
-    ? [
-        ...readTrustedList(process.env, (message: string) => {
-          process.stderr.write(`::warning::${message}\n`);
-        }).humans,
-      ]
-    : [];
-  const ownerReleaseInput = buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds);
-  const ownerRelease =
-    ownerReleaseInput === undefined ? undefined : verifyOwnerReleaseReceipt(ownerReleaseInput);
-  const evaluatePolicy = buildPolicyEvaluator({
-    payload,
-    loaded: loadedPolicy,
-    headSha,
-    semanticClassifierOutcome,
-    ownerReleaseInput,
-    trustedOwnerIds,
-  });
-  return { ownerRelease, evaluatePolicy };
+  if (rawOwnerRelease === null) return undefined;
+  const trustedOwnerIds = [
+    ...readTrustedList(process.env, (message: string) => {
+      process.stderr.write(`::warning::${message}\n`);
+    }).humans,
+  ];
+  return verifyOwnerReleaseReceipt(
+    buildOwnerReleaseInput(rawOwnerRelease, headSha, trustedOwnerIds),
+  );
 }
 
 type Payload = Readonly<Record<string, unknown>>;
@@ -325,17 +305,6 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const semanticClassifierOutcome =
     heldReview?.held?.semanticClassifierOutcome ??
     resolveSemanticClassifierOutcomeFromPayload(payload, headSha, artifacts.classifierArtifactData);
-  const rawSemanticConfig = asRecord(payload.semanticClassifier);
-  const semanticClearConfidenceThreshold =
-    typeof rawSemanticConfig?.confidenceThreshold === "number"
-      ? rawSemanticConfig.confidenceThreshold
-      : undefined;
-  const changedPaths = [
-    ...new Set([
-      ...partitions.flatMap((partition) => partition.requiredFilesReviewed ?? []),
-      ...toStrings(payload.changedPaths),
-    ]),
-  ];
   const reduced = reducePrPipelineVerdicts({
     heldReview,
     headSha,
@@ -352,12 +321,8 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     judgeProvenanceByStage: artifacts.judgeProvenanceByStage,
     codeCarriedForward: incrementalPlan?.codeCarriedForward,
     securityCarriedForward: incrementalPlan?.securityCarriedForward,
-    mergeRiskEscalated: Boolean(payload.mergeRiskEscalated),
-    mergeRiskEscalationReasons: toStrings(payload.mergeRiskEscalationReasons),
     semanticClassifierOutcome,
-    semanticClearConfidenceThreshold,
-    changedPaths,
-    ...resolvePolicyAndOwnerRelease(payload, headSha, semanticClassifierOutcome),
+    ownerRelease: resolveOwnerRelease(payload, headSha),
   });
   const state = buildReviewStateIfRequested({
     payload,

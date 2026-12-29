@@ -100,12 +100,6 @@ export {
   shouldSkipSpecVerify,
 } from "./merge-risk.ts";
 export {
-  DEFAULT_SEMANTIC_CLEAR_CONFIDENCE_THRESHOLD,
-  DEFAULT_SEMANTICALLY_CLEARABLE_SIGNALS,
-  evaluateMergeRiskHold,
-  type MergeRiskHoldParams,
-} from "./merge-risk-hold.ts";
-export {
   BILLING_PATH_MATCHER_RULES,
   BILLING_PATH_PATTERN,
   compilePathTokenPattern,

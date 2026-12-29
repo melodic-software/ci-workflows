@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { HOLD_PATH_FLOOR, reducePrPipelineVerdicts, scoreMergeRisk } from "./index.ts";
-import { HEAD_SHA } from "./merge-risk-hold.fixture.ts";
+import { HOLD_PATH_FLOOR, scoreMergeRisk } from "./index.ts";
 
 test("HOLD_PATH_FLOOR always escalates deterministic merge risk on every trust-root path", () => {
   assert.deepEqual(
@@ -37,57 +36,6 @@ test("HOLD_PATH_FLOOR always escalates deterministic merge risk on every trust-r
       `expected HOLD_PATH_FLOOR reason for ${filePath}, got: ${assessment.escalationReasons.join("; ")}`,
     );
   }
-});
-
-test("reducePrPipelineVerdicts enforces real verifyHold when mergeRiskEscalated is true", () => {
-  const reduced = reducePrPipelineVerdicts({
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: "all",
-    runCodeReview: true,
-    runSecurityReview: true,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions: [{ id: "1", partitionId: "p1" }],
-    expectedCoverageMode: "full",
-    codeVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          partition_id: "p1",
-          coverage_mode: "full",
-          files_reviewed: ["automation.json"],
-          findings: [],
-        },
-      },
-    },
-    securityVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          partition_id: "p1",
-          coverage_mode: "full",
-          files_reviewed: ["automation.json"],
-          findings: [],
-        },
-      },
-    },
-    specResult: "skipped",
-    mergeRiskEscalated: true,
-    mergeRiskEscalationReasons: ["Changed path matches HOLD_PATH_FLOOR: automation.json"],
-  });
-
-  assert.equal(reduced.verifyHold, true);
-  assert.equal(reduced.mergeRiskHold, true);
-  assert.equal(reduced.pipelineOutcome, "hold");
-  assert.equal(reduced.shouldSetFailed, true);
-  assert.ok(
-    reduced.holdReasons.some((reason) => reason.includes("HOLD_PATH_FLOOR")),
-    `expected holdReasons to cite HOLD_PATH_FLOOR, got: ${reduced.holdReasons.join("; ")}`,
-  );
 });
 
 test("HOLD_PATH_FLOOR catches renames out of protected paths while ignoring unchanged copy sources", () => {
@@ -148,112 +96,4 @@ test("mergeRiskEnabled false skips escalateOn and score holds while preserving H
   });
   assert.equal(floor.escalateToLlm, true);
   assert.ok(floor.escalationReasons.some((reason) => reason.includes("HOLD_PATH_FLOOR")));
-});
-
-test("clean verified Dependabot review-tier PRs are exempt from merge-risk hold while unverified commits or findings still block", () => {
-  const baseDependabot = {
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: "all",
-    runCodeReview: true,
-    runSecurityReview: true,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    dependabotTier: "manual-review",
-    dependabotCommitsVerified: true,
-    partitions: [{ id: "1", partitionId: "p1" }],
-    expectedCoverageMode: "full" as const,
-    codeVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          partition_id: "p1",
-          coverage_mode: "full" as const,
-          files_reviewed: [".github/workflows/ci.yml"],
-          findings: [],
-        },
-      },
-    },
-    securityVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          partition_id: "p1",
-          coverage_mode: "full" as const,
-          files_reviewed: [".github/workflows/ci.yml"],
-          findings: [],
-        },
-      },
-    },
-    specResult: "skipped",
-    mergeRiskEscalated: true,
-    mergeRiskEscalationReasons: ["matched HOLD_PATH_FLOOR (.github/workflows/ci.yml)"],
-  };
-
-  const cleanDependabot = reducePrPipelineVerdicts(baseDependabot);
-  assert.equal(cleanDependabot.verifyHold, false);
-  assert.equal(cleanDependabot.mergeRiskHold, false);
-  assert.equal(cleanDependabot.pipelineOutcome, "pass");
-
-  const foreignCommit = reducePrPipelineVerdicts({
-    ...baseDependabot,
-    dependabotCommitsVerified: false,
-  });
-  assert.equal(foreignCommit.verifyHold, true);
-  assert.equal(foreignCommit.mergeRiskHold, true);
-  assert.equal(foreignCommit.pipelineOutcome, "hold");
-
-  const withFinding = reducePrPipelineVerdicts({
-    ...baseDependabot,
-    codeVerdictsByPartition: {
-      p1: {
-        data: {
-          verdict: "pass",
-          head_sha: HEAD_SHA,
-          partition_id: "p1",
-          coverage_mode: "full",
-          files_reviewed: [".github/workflows/ci.yml"],
-          findings: [
-            {
-              path: ".github/workflows/ci.yml",
-              line: 10,
-              severity: "warning",
-              message: "major bump review note",
-            },
-          ],
-        },
-      },
-    },
-  });
-  assert.equal(withFinding.verifyHold, true);
-  assert.equal(withFinding.mergeRiskHold, true);
-  assert.equal(withFinding.pipelineOutcome, "hold");
-
-  const codexWithFindings = reducePrPipelineVerdicts({
-    ...baseDependabot,
-    codeVerdictsByPartition: { p1: null },
-    codexFallback: {
-      comments: [
-        {
-          id: 1,
-          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${HEAD_SHA}","status":"completed","has_any_findings":true,"has_unresolved_findings":false}} -->`,
-          created_at: "2026-01-01T00:00:00Z",
-          user: { id: 199175422, login: "chatgpt-codex-connector[bot]" },
-        },
-      ],
-      expectedBotUserId: 199175422,
-      expectedBotLogin: "chatgpt-codex-connector[bot]",
-      codeClaudeDisabled: true,
-      securityClaudeDisabled: false,
-      codeLegOutcomes: [],
-      securityLegOutcomes: [],
-    },
-  });
-  assert.equal(codexWithFindings.codeFindingsCount, null);
-  assert.equal(codexWithFindings.verifyHold, true);
-  assert.equal(codexWithFindings.mergeRiskHold, true);
-  assert.equal(codexWithFindings.pipelineOutcome, "hold");
 });

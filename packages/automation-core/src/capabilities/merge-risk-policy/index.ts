@@ -12,11 +12,6 @@ export {
 } from "./change-direction.ts";
 export { parseUnifiedDiffHunks, parseUnifiedDiffHunksStrict } from "./diff-hunks.ts";
 export {
-  type BuildRiskDigestInput,
-  buildRiskDigestPayload,
-  formatRiskDigestMarkdown,
-} from "./digest-renderer.ts";
-export {
   DEFAULT_OWNER_RELEASE_COMMAND,
   formatOwnerReleaseReceiptComment,
   MIN_OWNER_RELEASE_SHA_PREFIX_LEN,
@@ -47,7 +42,6 @@ export type {
   OwnerReleaseVerification,
   OwnerReleaseVerificationInput,
   RepositoryTrustFacts,
-  RiskDigestPayload,
   RiskPolicyTier,
   WorkflowDocuments,
 } from "./types.ts";

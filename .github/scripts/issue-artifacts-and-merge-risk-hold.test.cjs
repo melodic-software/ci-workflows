@@ -390,7 +390,7 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
   assert.equal(uploadStep.with.path, `\${{ runner.temp }}/work-context`);
 });
 
-test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVerdict (needs-human) -> evaluate-auto-merge (blocked)", async () => {
+test("a high risk rating does not hold a reviewed pull request, while needs-human or a fork still stops its automatic merge", async () => {
   const { stageWorkflowPayload } = await loadEsm(".github/scripts/stage-workflow-payload.mjs");
   const { publishPrVerdict } = await loadEsm(".github/scripts/automation-pr-review-ops.mjs");
   const dir = makeTemporaryDirectory("merge-risk-e2e-");
@@ -452,9 +452,9 @@ test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVe
     JSON.parse(fs.readFileSync(reducePayloadFile, "utf8")),
   );
   const reduced = JSON.parse(reduceOut["result-json"]);
-  assert.equal(reduced.verifyHold, true);
-  assert.equal(reduced.pipelineOutcome, "hold");
-  assert.equal(reduced.shouldSetFailed, true);
+  assert.equal(reduced.verifyHold, false);
+  assert.equal(reduced.pipelineOutcome, "pass");
+  assert.equal(reduced.shouldSetFailed, false);
 
   const appliedLabels = [];
   const failedMessages = [];
@@ -490,9 +490,9 @@ test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVe
     },
   });
 
-  assert.equal(verdictOutputs["verify-hold"], "true");
-  assert.equal(verdictOutputs["pipeline-outcome"], "hold");
-  assert.deepEqual(appliedLabels, [{ issue_number: 77, labels: ["needs-human"] }]);
+  assert.equal(verdictOutputs["verify-hold"], "false");
+  assert.equal(verdictOutputs["pipeline-outcome"], "pass");
+  assert.deepEqual(appliedLabels, []);
   assert.deepEqual(failedMessages, []);
 
   const specHoldLabels = [];
@@ -532,33 +532,39 @@ test("merge-risk HOLD_PATH_FLOOR flows through reduce-pr-verdicts -> publishPrVe
   });
   assert.deepEqual(specHoldLabels, []);
 
-  const autoMergeOut = runCore("evaluate-auto-merge", {
-    prNumber: 77,
-    headSha,
-    pipelineOutcome: verdictOutputs["pipeline-outcome"],
-    verifyHold: verdictOutputs["verify-hold"] === "true",
-    mergeEnabled: true,
-    isFork: false,
-    isDraft: false,
-    snapshot: {
-      id: "PR_77",
-      number: 77,
-      state: "OPEN",
-      isDraft: false,
-      headRefOid: headSha,
-      baseRefName: "main",
-      mergeable: "MERGEABLE",
-      mergeStateStatus: "CLEAN",
-      reviewDecision: "APPROVED",
-      autoMergeRequest: null,
-      labels: { nodes: [{ name: "needs-human" }] },
-      reviewThreads: { nodes: [] },
-      commits: {
-        nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS", contexts: { nodes: [] } } } }],
+  const evaluateAutoMerge = ({ labels = [], isFork = false } = {}) =>
+    runCore("evaluate-auto-merge", {
+      headSha,
+      pipelineOutcome: verdictOutputs["pipeline-outcome"],
+      verifyHold: verdictOutputs["verify-hold"] === "true",
+      mergeEnabled: true,
+      pullRequest: {
+        id: "PR_77",
+        state: "OPEN",
+        isDraft: false,
+        isCrossRepository: isFork,
+        headRefOid: headSha,
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "CLEAN",
+        isInMergeQueue: false,
+        mergeQueue: null,
+        headRepository: { nameWithOwner: isFork ? "outsider/demo" : "melodic-software/demo" },
+        baseRepository: { nameWithOwner: "melodic-software/demo" },
+        autoMergeRequest: null,
+        labels: { pageInfo: { hasNextPage: false }, nodes: labels.map((name) => ({ name })) },
+        reviewThreads: {
+          totalCount: 0,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [],
+        },
       },
-    },
-  });
-  assert.equal(autoMergeOut["should-enable"], "false");
-  assert.equal(autoMergeOut["should-merge"], "false");
-  assert.equal(autoMergeOut["should-enqueue"], "false");
+    });
+  const mergeOutputs = ["should-enable", "should-merge", "should-enqueue"];
+  const startsMerge = (overrides) => {
+    const outputs = evaluateAutoMerge(overrides);
+    return mergeOutputs.some((name) => outputs[name] === "true");
+  };
+  assert.equal(startsMerge(), true);
+  assert.equal(startsMerge({ labels: ["needs-human"] }), false);
+  assert.equal(startsMerge({ isFork: true }), false);
 });

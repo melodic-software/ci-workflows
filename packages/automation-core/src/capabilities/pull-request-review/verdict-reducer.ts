@@ -3,7 +3,7 @@ import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degra
 import { summarizeFindings } from "./finding-summary.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
-import { evaluateMergeRiskHold, isReleasedByOwner } from "./merge-risk-hold.ts";
+import { isReleasedByOwner } from "./owner-release-match.ts";
 import {
   normalizeReviewedPath,
   reducePartitionLane,
@@ -13,15 +13,15 @@ import {
   computePipelineOutcome,
   countLaneFindings,
   failedContextStageState,
+  recordEscalation,
   recordLostHeldReview,
   releasedStageState,
   resolveSecuritySkipReason,
   selectHeldReview,
-  shouldRouteSemanticClassifier,
 } from "./review-stage-verdicts.ts";
 import {
+  addSemanticClassifierAdvisory,
   hasBlockingFinding,
-  routeSemanticClassifierOutcome,
   SECURITY_HOLD_REASON,
 } from "./semantic-classifier-routing.ts";
 import { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
@@ -230,18 +230,15 @@ function reviewPolicy(
   snapshot: ReturnType<typeof selectHeldReview>,
 ) {
   const {
-    headSha,
-    ctxResult,
     runCodeReview,
     runSecurityReview,
     expectedCoverageMode,
     dependabotTier = "not-dependabot",
-    dependabotCommitsVerified = false,
     codexFallback,
     semanticClassifierOutcome,
   } = params;
   const { holdReasons, advisoryReasons, codeFindings, securityFindings } = notes;
-  const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
+  const { codeProvenance, securityVerdict, securityProvenance } = stageState;
   let verifyHold = stageState.verifyHold;
   const isDependabotAutoSkip =
     (dependabotTier === "auto-merge-candidate" || dependabotTier === "auto") &&
@@ -260,53 +257,8 @@ function reviewPolicy(
       : (snapshot?.security_review.findings_count ??
         countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback));
   const securityReviewInfraFailed = securityVerdict === "fail" && securityFindings.length === 0;
-  const resolvedPolicyDecision =
-    params.policyDecision ??
-    params.evaluatePolicy?.({
-      securityVerdict,
-      securityFindingsCount,
-      securityReviewInfraFailed,
-      codeVerdict,
-      codeFindingsCount,
-    });
-  if (
-    shouldRouteSemanticClassifier(resolvedPolicyDecision, semanticClassifierOutcome) &&
-    routeSemanticClassifierOutcome({
-      outcome: semanticClassifierOutcome,
-      holdReasons,
-      advisoryReasons,
-    }).verifyHold
-  ) {
-    verifyHold = true;
-  }
-  const policyHold = evaluateMergeRiskHold({
-    headSha,
-    dependabotTier,
-    dependabotCommitsVerified,
-    isDependabotAutoSkip,
-    ctxResult,
-    codeVerdict,
-    securityVerdict,
-    codeFindingsCount,
-    securityFindingsCount,
-    mergeRiskEscalated: params.mergeRiskEscalated ?? false,
-    mergeRiskEscalationReasons: params.mergeRiskEscalationReasons ?? [],
-    holdReasons,
-    semanticClassifierOutcome,
-    semanticClearConfidenceThreshold: params.semanticClearConfidenceThreshold,
-    changedPaths: params.changedPaths,
-    advisoryReasons,
-    ownerRelease: params.ownerRelease,
-    policyDecision: resolvedPolicyDecision,
-  });
-  return {
-    policyHold,
-    verifyHold,
-    codeFindingsCount,
-    securityFindingsCount,
-    securityReviewInfraFailed,
-    resolvedPolicyDecision,
-  };
+  addSemanticClassifierAdvisory(semanticClassifierOutcome, advisoryReasons);
+  return { verifyHold, codeFindingsCount, securityFindingsCount, securityReviewInfraFailed };
 }
 
 export function reducePrPipelineVerdicts(
@@ -326,19 +278,22 @@ export function reducePrPipelineVerdicts(
   const stageState = resolveStages(params, notes, snapshot);
   const lostReview = params.heldReview !== undefined && !snapshot;
   const {
-    policyHold,
     verifyHold: stageHold,
     codeFindingsCount,
     securityFindingsCount,
     securityReviewInfraFailed,
-    resolvedPolicyDecision,
   } = reviewPolicy(params, stageState, notes, snapshot);
   const { codeVerdict, codeProvenance, securityVerdict, securityProvenance } = stageState;
   const { specStatus, specProvenance, specBlocking } = stageState;
-  const escalation = codeVerdict === "escalate" || securityVerdict === "escalate";
+  const escalatedLanes = [
+    ...(codeVerdict === "escalate" ? ["code-review"] : []),
+    ...(securityVerdict === "escalate" ? ["security-review"] : []),
+  ];
+  const escalation = escalatedLanes.length > 0;
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
   recordLostHeldReview(lostReview, notes.holdReasons);
-  const mergeRiskHold = policyHold || lostReview || (escalation && !snapshot);
+  if (!snapshot) recordEscalation(escalatedLanes, notes.holdReasons);
+  const mergeRiskHold = lostReview || (escalation && !snapshot);
   const verifyHold = stageHold || mergeRiskHold;
   const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
   const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);
@@ -374,9 +329,5 @@ export function reducePrPipelineVerdicts(
     partitionsEvaluated: params.partitions.length,
     ...(semanticClassifierOutcome === undefined ? {} : { semanticClassifierOutcome }),
     ...(judge === undefined ? {} : { judgeProvenance: judge }),
-    ...(resolvedPolicyDecision === undefined ? {} : { policyTier: resolvedPolicyDecision.tier }),
-    ...(resolvedPolicyDecision?.digestMarkdown === undefined
-      ? {}
-      : { riskDigestMarkdown: resolvedPolicyDecision.digestMarkdown }),
   });
 }

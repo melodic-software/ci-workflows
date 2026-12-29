@@ -17,25 +17,14 @@ export function hasBlockingFinding(findings: readonly ReviewFindingRecord[]): bo
   );
 }
 
-export function routeSemanticClassifierOutcome(params: {
-  readonly outcome?: SemanticClassifierOutcome | undefined;
-  readonly holdReasons: string[];
-  readonly advisoryReasons: string[];
-}): { readonly verifyHold: boolean } {
-  const { outcome, holdReasons, advisoryReasons } = params;
-  if (!outcome || outcome.status === "skip") {
-    return { verifyHold: false };
-  }
-  if (outcome.status === "hold") {
-    holdReasons.push(outcome.reason);
-    return { verifyHold: true };
-  }
-  if (outcome.status === "advisory-hold") {
+export function addSemanticClassifierAdvisory(
+  outcome: SemanticClassifierOutcome | undefined,
+  advisoryReasons: string[],
+): void {
+  if (!outcome) return;
+  if (outcome.status === "hold" || outcome.status === "advisory-hold") {
     advisoryReasons.push(`[advisory semantic-classifier] ${outcome.reason}`);
-    return { verifyHold: false };
-  }
-  if (outcome.breakGlassApplied) {
+  } else if (outcome.status !== "skip" && outcome.breakGlassApplied) {
     advisoryReasons.push(`[break-glass semantic-classifier] ${outcome.reason}`);
   }
-  return { verifyHold: false };
 }

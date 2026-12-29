@@ -63,7 +63,7 @@ function makePartitionArtifacts(tmpDir) {
   return { summaryFile, outputsDir, otelDir };
 }
 
-test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts clears HOLD_PATH_FLOOR for unedited owner receipt and rejects edited/forged receipts", async () => {
+test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts accepts an unedited owner receipt and rejects edited/forged receipts", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-e2e-"));
   const standardsDir = setupTrustedStandardsDir(101);
   const { summaryFile, outputsDir, otelDir } = makePartitionArtifacts(tmpDir);
@@ -129,8 +129,6 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       BASE_REF: "main",
       RISK_TIER: "high",
       RISK_SCORE: "70",
-      RISK_ESC: "true",
-      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
       CTX_RESULT: "success",
       STAGE: "all",
       RUN_CODE: "true",
@@ -155,8 +153,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: reducePayloadFile,
     });
     const parsedPass = JSON.parse(reducedPass.outputs["result-json"]);
-    assert.equal(parsedPass.verifyHold, false);
-    assert.equal(parsedPass.pipelineOutcome, "pass");
+    assert.equal(parsedPass.ownerReleased, true);
 
     const passStickyGithub = {
       ...mockGithub,
@@ -204,8 +201,6 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       BASE_REF: "main",
       RISK_TIER: "high",
       RISK_SCORE: "70",
-      RISK_ESC: "true",
-      RISK_ESC_REASONS: JSON.stringify(["matched HOLD_PATH_FLOOR (automation.json)"]),
       CTX_RESULT: "success",
       STAGE: "all",
       RUN_CODE: "true",
@@ -229,8 +224,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: rerunReducePayload,
     });
     const parsedRerun = JSON.parse(reducedRerun.outputs["result-json"]);
-    assert.equal(parsedRerun.verifyHold, false);
-    assert.equal(parsedRerun.pipelineOutcome, "pass");
+    assert.equal(parsedRerun.ownerReleased, true);
 
     const editedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     editedPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T18:15:00Z";
@@ -241,8 +235,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: editedFile,
     });
     const parsedEdited = JSON.parse(reducedEdited.outputs["result-json"]);
-    assert.equal(parsedEdited.verifyHold, true);
-    assert.equal(parsedEdited.pipelineOutcome, "hold");
+    assert.equal(parsedEdited.ownerReleased, false);
 
     const preHoldPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     preHoldPayload.ownerRelease.comments[1].createdAt = "2026-12-25T12:00:00Z";
@@ -254,8 +247,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: preHoldFile,
     });
     const parsedPreHold = JSON.parse(reducedPreHold.outputs["result-json"]);
-    assert.equal(parsedPreHold.verifyHold, true);
-    assert.equal(parsedPreHold.pipelineOutcome, "hold");
+    assert.equal(parsedPreHold.ownerReleased, false);
 
     const appPostedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     appPostedPayload.ownerRelease.comments[1].performedViaGithubApp = true;
@@ -266,8 +258,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: appPostedFile,
     });
     const parsedAppPosted = JSON.parse(reducedAppPosted.outputs["result-json"]);
-    assert.equal(parsedAppPosted.verifyHold, true);
-    assert.equal(parsedAppPosted.pipelineOutcome, "hold");
+    assert.equal(parsedAppPosted.ownerReleased, false);
 
     const forgedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
     forgedPayload.ownerRelease = {
@@ -282,8 +273,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
       payloadFile: forgedFile,
     });
     const parsedForged = JSON.parse(reducedForged.outputs["result-json"]);
-    assert.equal(parsedForged.verifyHold, true);
-    assert.equal(parsedForged.pipelineOutcome, "hold");
+    assert.equal(parsedForged.ownerReleased, false);
   } finally {
     if (prevStandardsDir === undefined) {
       delete process.env.STANDARDS_DIR;

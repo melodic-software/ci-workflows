@@ -29,7 +29,7 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   "packages/automation-core/src/capabilities/pull-request-review/degradation.ts",
   "packages/automation-core/src/shared/kernel/routine-paths.ts",
   "packages/automation-core/src/shared/kernel/hard-billing-paths.ts",
-  ".github/actions/run-automation-core/commands/pr-verdict-policy.ts",
+  ".github/actions/run-automation-core/commands/pr-verdict-owner-release.ts",
   ".github/actions/run-automation-core/commands/pr-verdicts.ts",
   ".github/actions/run-automation-core/commands/pr-verdict-artifacts.ts",
   ".github/actions/_review-verdict/**",
