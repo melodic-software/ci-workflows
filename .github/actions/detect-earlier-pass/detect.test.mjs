@@ -148,10 +148,9 @@ const otherRun = (path, values, jobs) => (state) => {
 const GATE_FAILED = ["CI Status", "failure"];
 
 const accepted = {
-  "a draft run that only the gate refused": otherRun(COMMIT_RUNS, {}, [
-    ["Core", "success"],
-    ["Test", "skipped"],
-    GATE_FAILED,
+  "a draft run that skipped every job": otherRun(COMMIT_RUNS, { conclusion: "skipped" }, [
+    ["Core", "skipped"],
+    ["CI Status", "skipped"],
   ]),
   "an older run that a newer one cancelled": otherRun(COMMIT_RUNS, { conclusion: "cancelled" }, [
     ["Core", "cancelled"],

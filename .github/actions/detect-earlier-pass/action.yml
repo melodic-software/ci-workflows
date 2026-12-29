@@ -16,9 +16,9 @@ description: >-
 
   The caller's workflow needs a `run-name` that starts, on a pull request, with
   `github.sha`, a colon and a space. GitHub sets that name before any job
-  starts, so code of the pull request cannot change it. The caller's CI Status
-  job has to refuse drafts, because a draft skips jobs that the queue runs, and
-  passes this job's id to `report-ci-status` as `earlier-pass-job`.
+  starts, so code of the pull request cannot change it. The caller has to
+  skip every job on a draft, so that no draft run counts as a pass. Its CI
+  Status job passes this job's id to `report-ci-status` as `earlier-pass-job`.
 
 inputs:
   skippable-jobs:
