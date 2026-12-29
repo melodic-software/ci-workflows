@@ -7,6 +7,7 @@ Use read-only repository inspection to classify one work item, set its `size`, a
 ## Inputs
 
 - `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`. If `comments_not_shown` is above 0, say comments were not shown; Rule 3 still applies.
+- `.automation-context/owner-stops.md` (trusted): what the owner reserves.
 - Repository configuration in `automation.json` and conventions in `AGENTS.md`.
 
 ## Rules
@@ -16,7 +17,7 @@ Use read-only repository inspection to classify one work item, set its `size`, a
 3. **Strict Fail-Closed Auto-Promotion:**
    - **Features never auto-promote** to `agent-ready`: when `issue_type` is `Feature`, always set `needs_human: true` and `conwip_eligible: false` with a concise `escalation_reason` (human approval required after optional AFK investigation prep).
    - **Bugs & Maintenance Tasks (`Bug`, `Task`):** Set `needs_human: false` and `conwip_eligible: true` only for narrow, single-solution Bugs or deterministic Maintenance tasks with unambiguous acceptance criteria.
-   - **Fail Closed on Ambiguity:** Set `needs_human: true`, `conwip_eligible: false`, and propose `needs-owner-decision` (when allowlisted) on any ambiguity, multi-approach design choice, trust-boundary/security/permission/cost change, or missing repro.
+   - **Fail Closed on Ambiguity:** Set `needs_human: true`, `conwip_eligible: false`, and propose `needs-owner-decision` (when allowlisted) on any ambiguity, missing repro, or anything that `owner-stops.md` reserves. A result that the owner judges at the end is not a reason.
 4. **Investigation Command -> Event Labels:** Pair imperative commands with past-tense events (`needs-exploration` -> `explored`, `needs-research` -> `researched`). Propose command labels when AFK investigation prep helps owner review; never re-propose a command whose past-tense event label is already present.
 5. **Governance Labels:** Propose only `allowed_labels`; never emit `agent-ready`, `provenance: untrusted`, or `work-class:*`/`status:*`/`post-merge:*`.
 6. **Duplicates & JSON:** Set `duplicate_of` only to an issue or PR named in the staged text, otherwise `null`; this run cannot search GitHub. If the task or environment is broken (unreadable context, broken tool, blocked command), call `report_harness_problem` (if available) and list each problem in `harness_problems`; omit it otherwise. Return JSON matching the supplied output schema.

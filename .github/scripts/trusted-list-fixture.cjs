@@ -30,5 +30,11 @@ fs.writeFileSync(
     ],
   }),
 );
+const policyDirectory = path.join(STANDARDS_DIR, "standards/review");
+fs.mkdirSync(policyDirectory, { recursive: true });
+fs.writeFileSync(
+  path.join(policyDirectory, "policy-defaults.md"),
+  "# Policy\n\n## Owner stop contract\n\n- **Cost:** anything new.\n",
+);
 
 module.exports = { LANES_BOT, LISTED_PERSON, STANDARDS_DIR };

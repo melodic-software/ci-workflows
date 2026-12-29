@@ -28,6 +28,7 @@ import {
   planInvestigation,
   scopeExclusionReason,
 } from "./automation-work-triage-plan.mjs";
+import { stageOwnerStops } from "./stage-owner-stops.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
@@ -108,7 +109,7 @@ function writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comm
     0,
     30,
   );
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  stageOwnerStops(env);
   writeJson(
     path.join(env.CONTEXT_DIR, "context.json"),
     {
