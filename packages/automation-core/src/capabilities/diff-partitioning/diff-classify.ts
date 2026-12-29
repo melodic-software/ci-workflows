@@ -46,10 +46,14 @@ export interface CombinedDiffFile {
 
 const REVIEW_POLICY_FOLDER = /^docs\/review\//iu;
 
-const TIER_A_PATTERNS = [
-  REVIEW_POLICY_FOLDER,
+const CONTROL_FOLDERS = [
   /^\.github\/(?:workflows|actions|scripts|prompts)\//u,
   /(?:^|\/)\.(?:agents|claude|codex|cursor|gemini)\//iu,
+];
+
+const TIER_A_PATTERNS = [
+  REVIEW_POLICY_FOLDER,
+  ...CONTROL_FOLDERS,
   /(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI|SKILL)\.md$/iu,
   /(?:^|\/)\.mcp\.json$/iu,
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,
@@ -90,12 +94,17 @@ function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
   return isSkippedPath ? "skipped_path" : "reviewable";
 }
 
+function takesEffectByMove({ filename, oldFilename }: DiffFileInput): boolean {
+  const isControl = (name: string) => CONTROL_FOLDERS.some((re) => re.test(name));
+  return isControl(filename) && !isControl(oldFilename ?? "");
+}
+
 function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
   const status = String(entry.status ?? "M");
   const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
   if (entry.isSubmodule) return "submodule";
   if (entry.isBinary) return "binary";
-  if (REVIEW_POLICY_FOLDER.test(entry.filename)) return contentCategory;
+  if (REVIEW_POLICY_FOLDER.test(entry.filename) || takesEffectByMove(entry)) return contentCategory;
   if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
   if (status.startsWith("R") && isUnchanged) return "pure_rename";
   return contentCategory;

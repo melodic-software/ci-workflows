@@ -216,6 +216,20 @@ test("a review policy file that a pure rename brings in is unseen when its text 
   ]);
 });
 
+for (const status of ["R100", "C100"]) {
+  test(`a ${status} that puts a file where it takes effect is unseen when its text is missing`, () => {
+    const unseenAfterMove = (oldFilename: string, filename: string) =>
+      partitionPrDiff({
+        files: [change(filename, { ...RENAMED, status, oldFilename })],
+      }).unseenFiles.map(({ reason }) => reason);
+    for (const target of [".github/workflows/x.yml", ".claude/skills/x/SKILL.md"]) {
+      assert.deepEqual(unseenAfterMove("docs/x.yml", target), ["it has no diff"]);
+    }
+    assert.deepEqual(unseenAfterMove(".github/workflows/old.yml", ".github/workflows/x.yml"), []);
+    assert.deepEqual(unseenAfterMove("docs/x.yml", "src/x.ts"), []);
+  });
+}
+
 test("a file without a diff or with bytes that are not UTF-8 has unseen content", () => {
   const files = [change("a.ts"), change("b.ts")];
   const { unseenFiles } = partitionPrDiff({
