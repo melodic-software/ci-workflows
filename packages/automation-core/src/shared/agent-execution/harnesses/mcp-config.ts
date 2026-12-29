@@ -1,4 +1,4 @@
-import { type McpServerConfig, SecurityGuardError } from "#shared/kernel/index.ts";
+import { type McpServerConfig, omitUndefined, SecurityGuardError } from "#shared/kernel/index.ts";
 import { validateOtlpEndpoint } from "#shared/telemetry/index.ts";
 
 import type { IsolatedHomeLayout } from "./isolated-home.ts";
@@ -33,41 +33,45 @@ function resolveServerEnv(
   return Object.freeze(resolved);
 }
 
-export function selectMcpServersForStage(params: {
+interface McpServerSelection {
   readonly servers: readonly McpServerConfig[] | undefined;
   readonly stage: string;
   readonly mcpSecrets?: Readonly<Record<string, string>> | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
-}): readonly ResolvedMcpServerEntry[] {
-  if (params.servers === undefined || params.servers.length === 0) {
-    return Object.freeze([]);
+}
+
+function isAllowedInStage({ allowedStages }: McpServerConfig, stage: string): boolean {
+  return allowedStages === undefined || allowedStages.length === 0 || allowedStages.includes(stage);
+}
+
+function resolveServerEntry(
+  server: McpServerConfig,
+  { allowInsecureLocalHttp, mcpSecrets }: McpServerSelection,
+): ResolvedMcpServerEntry {
+  const isRemote = server.transport === "http" || server.transport === "sse";
+  if (isRemote && server.url !== undefined) {
+    validateOtlpEndpoint(server.url, { allowInsecureLocalHttp });
   }
-  const selected: ResolvedMcpServerEntry[] = [];
-  for (const server of params.servers) {
-    if (
-      server.allowedStages !== undefined &&
-      server.allowedStages.length > 0 &&
-      !server.allowedStages.includes(params.stage)
-    ) {
-      continue;
-    }
-    if ((server.transport === "http" || server.transport === "sse") && server.url !== undefined) {
-      validateOtlpEndpoint(server.url, {
-        allowInsecureLocalHttp: params.allowInsecureLocalHttp,
-      });
-    }
-    selected.push(
-      Object.freeze({
-        name: server.name,
-        transport: server.transport,
-        ...(server.command === undefined ? {} : { command: server.command }),
-        ...(server.args === undefined ? {} : { args: Object.freeze([...server.args]) }),
-        ...(server.url === undefined ? {} : { url: server.url }),
-        env: resolveServerEnv(server.envSecretRefs, params.mcpSecrets),
-      }),
-    );
-  }
-  return Object.freeze(selected);
+  return Object.freeze({
+    name: server.name,
+    transport: server.transport,
+    ...omitUndefined({
+      command: server.command,
+      args: server.args && Object.freeze([...server.args]),
+      url: server.url,
+    }),
+    env: resolveServerEnv(server.envSecretRefs, mcpSecrets),
+  });
+}
+
+export function selectMcpServersForStage(
+  params: McpServerSelection,
+): readonly ResolvedMcpServerEntry[] {
+  return Object.freeze(
+    (params.servers ?? [])
+      .filter((server) => isAllowedInStage(server, params.stage))
+      .map((server) => resolveServerEntry(server, params)),
+  );
 }
 
 function buildJsonMcpServerMap(

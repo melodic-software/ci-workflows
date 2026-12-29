@@ -155,6 +155,7 @@ export type {
   CarriedForwardStageInput,
   CoverageMode,
   DegradationContextInput,
+  HeldReviewLookup,
   IndexedPartitionContract,
   JudgedStageKey,
   PartitionContract,

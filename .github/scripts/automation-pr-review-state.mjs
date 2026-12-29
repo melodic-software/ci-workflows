@@ -18,7 +18,7 @@ import {
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
-import { matchesHeldReview } from "../actions/_review-verdict/pass-file.mjs";
+import { heldReviewRefusal } from "../actions/_review-verdict/pass-file.mjs";
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
 import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
@@ -294,9 +294,8 @@ async function stageReleasedReview({ github, context, core, env, inputs, priorSt
     return null;
   });
   const partitionIds = inputs.summaryPartitions.map((part) => part.partitionId);
-  if (!matchesHeldReview(priorState, evidence?.held, { ...inputs, partitionIds })) {
-    return refuse("it does not match the comment that the owner saw, the diff or the partitions");
-  }
+  const refusal = heldReviewRefusal(priorState, evidence?.held, { ...inputs, partitionIds });
+  if (refusal) return refuse(refusal);
   const { contextDir, headSha, policyDigest, baseSha, mergeBase, mergeBaseTree } = inputs;
   const release = verifyOwnerReleaseReceipt({
     ...evidence,

@@ -52,18 +52,17 @@ export function sortAdmissionCandidates(
   candidates: readonly AdmissionCandidateInput[],
   bypassTags: readonly string[],
 ): readonly AdmissionCandidateInput[] {
-  return [...candidates].sort((left, right) => {
-    const leftManual = left.explicitManualDispatch ? 0 : 1;
-    const rightManual = right.explicitManualDispatch ? 0 : 1;
-    if (leftManual !== rightManual) return leftManual - rightManual;
-    const leftBypass = hasBypassTag(left.labels ?? [], bypassTags) ? 0 : 1;
-    const rightBypass = hasBypassTag(right.labels ?? [], bypassTags) ? 0 : 1;
-    if (leftBypass !== rightBypass) return leftBypass - rightBypass;
-    const leftPrio = priorityRank(left);
-    const rightPrio = priorityRank(right);
-    if (leftPrio !== rightPrio) return leftPrio - rightPrio;
-    return compareWorkItemIds(left.workItemId, right.workItemId);
-  });
+  const manualRank = ({ explicitManualDispatch }: AdmissionCandidateInput): number =>
+    explicitManualDispatch ? 0 : 1;
+  const bypassRank = ({ labels }: AdmissionCandidateInput): number =>
+    hasBypassTag(labels ?? [], bypassTags) ? 0 : 1;
+  return [...candidates].sort(
+    (left, right) =>
+      manualRank(left) - manualRank(right) ||
+      bypassRank(left) - bypassRank(right) ||
+      priorityRank(left) - priorityRank(right) ||
+      compareWorkItemIds(left.workItemId, right.workItemId),
+  );
 }
 
 export function classifyPreCapacityRejection(params: {
