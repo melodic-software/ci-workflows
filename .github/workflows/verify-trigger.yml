@@ -54,7 +54,7 @@ jobs:
       ${{ (inputs.run-when-disabled
       || (vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'))
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

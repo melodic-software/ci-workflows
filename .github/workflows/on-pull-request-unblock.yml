@@ -20,7 +20,6 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && vars.WORKFLOWS_DISABLED != 'true'
     permissions:
       actions: read
       contents: read
@@ -37,7 +36,7 @@ jobs:
       ${{ !cancelled()
       && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure')
       && (github.event.repository.private != true || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec')
-      && vars.WORKFLOWS_DISABLED != 'true' }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     concurrency:
       group: ${{ github.workflow }}-${{ inputs['pr-number'] || github.event.workflow_run.pull_requests[0].number || github.run_id }}-refused-${{ (github.event_name == 'workflow_dispatch') != (needs.verify-trigger.outputs.proceed == 'true') }}
       cancel-in-progress: false

@@ -39,7 +39,7 @@ concurrency:
 jobs:
   validate-dockerfiles:
     name: Validate Dockerfiles
-    if: vars.WORKFLOWS_DISABLED != 'true'
+    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
