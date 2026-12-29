@@ -13,8 +13,6 @@ const isSettingsFile = (file) => {
   return SETTINGS_PATTERN.test(name) || KNIP_CONFIG_FILES.includes(name);
 };
 
-// Why: knip keeps results of unchanged files when tsconfig paths or package.json#imports change:
-// https://knip.dev/reference/cli#--cache
 function hashSettings(rootDir, repoFiles) {
   const hash = createHash("sha256");
   for (const file of repoFiles.filter(isSettingsFile)) {
@@ -41,7 +39,7 @@ export function openKnipCache({ rootDir, env, snapshot }) {
 }
 
 export function openRootCache(cacheDir, root) {
-  const location = path.join(cacheDir, encodeURIComponent(root));
+  const location = path.join(cacheDir, `root-${encodeURIComponent(root)}`);
   return {
     args: ["--cache", "--cache-location", location],
     isNew: !fs.existsSync(location),

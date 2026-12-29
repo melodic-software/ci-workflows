@@ -72,10 +72,12 @@ function readReport({ stdout, stderr }, root) {
   );
 }
 
-// Why: raw transfer reserves a buffer of more than 4 GiB: https://knip.dev/guides/performance
 const RAW_TRANSFER_MIN_MEMORY_BYTES = 8 * 2 ** 30;
 
-export const isRawTransferDisabled = (env, memoryBytes = os.totalmem()) =>
+const usableMemory = () =>
+  Math.min(os.totalmem(), process.constrainedMemory() || Number.POSITIVE_INFINITY);
+
+export const isRawTransferDisabled = (env, memoryBytes = usableMemory()) =>
   env.KNIP_DISABLE_RAW_TRANSFER ?? (memoryBytes < RAW_TRANSFER_MIN_MEMORY_BYTES ? "1" : "0");
 
 function runKnip(cwd, env, { root, extraArgs }) {

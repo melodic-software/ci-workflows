@@ -6,6 +6,7 @@ export const BASE_FILE_UNREADABLE = Symbol("base file unreadable");
 
 const FOLDER_MODE = "040000";
 const SUBMODULE_MODE = "160000";
+const MAX_ARGUMENTS_LENGTH = 16_000;
 
 function readBlobs(rootDir, ids) {
   const { status, stdout } = spawnSync("git", ["cat-file", "--batch"], {
@@ -34,22 +35,42 @@ const withoutBlob = new Map([
   [SUBMODULE_MODE, { content: null, isSubmodule: true }],
 ]);
 
-export function readBaseEntries(rootDir, baseRef, relPaths) {
-  const paths = relPaths.map((relPath) => relPath.replace(/\/+$/u, ""));
-  if (paths.length === 0) return [];
+function splitByLength(paths) {
+  const groups = [];
+  let length = MAX_ARGUMENTS_LENGTH;
+  for (const file of paths) {
+    length += file.length + 1;
+    if (length > MAX_ARGUMENTS_LENGTH) {
+      groups.push([]);
+      length = file.length + 1;
+    }
+    groups.at(-1).push(file);
+  }
+  return groups;
+}
+
+function listTree(rootDir, baseRef, paths) {
   const tree = spawnSync("git", ["ls-tree", "-z", "--full-tree", baseRef, "--", ...paths], {
     cwd: rootDir,
     encoding: "utf8",
     maxBuffer: Number.POSITIVE_INFINITY,
   });
-  if (tree.status !== 0) return paths.map(() => BASE_FILE_UNREADABLE);
-  const listed = tree.stdout
+  if (tree.error) throw new Error(`git ls-tree could not start: ${tree.error.message}`);
+  if (tree.status !== 0) return undefined;
+  return tree.stdout
     .split("\0")
     .slice(0, -1)
     .map((line) => {
       const [, mode, id, file] = /^(\d+) \w+ (\w+)\t(.*)$/su.exec(line);
       return { mode, id, file };
     });
+}
+
+export function readBaseEntries(rootDir, baseRef, relPaths) {
+  const paths = relPaths.map((relPath) => relPath.replace(/\/+$/u, ""));
+  const lists = splitByLength(paths).map((group) => listTree(rootDir, baseRef, group));
+  if (lists.includes(undefined)) return paths.map(() => BASE_FILE_UNREADABLE);
+  const listed = lists.flat();
   const stored = listed.filter(({ mode }) => !withoutBlob.has(mode));
   const blobs =
     stored.length === 0

@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { locate, runKnip } from "./check-fixture.mjs";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { createRepoSnapshot, readBaseEntries } from "./tools/git-snapshots.mjs";
+import { openKnipCache, openRootCache } from "./tools/knip-cache.mjs";
 
 const FIXTURE = {
   "package.json": JSON.stringify({
@@ -80,4 +82,30 @@ test("a finding that only the cache still has is not reported", (t) => {
   fs.utimesSync(lib, atime, mtime);
   assert.deepEqual(withCache(), []);
   assert.ok(fs.readdirSync(cache, { recursive: true }).some((file) => file.includes("root-graph")));
+});
+
+test("the cache of a package is new until knip has filled it", (t) => {
+  const { dir, cache, withCache } = createRunner(t, CLEAN);
+  const isNew = () => {
+    const env = { AUTOMATION_SA_RESULTS_CACHE_DIR: cache };
+    const cacheDir = openKnipCache({
+      rootDir: dir,
+      env,
+      snapshot: createRepoSnapshot(dir, "HEAD"),
+    });
+    return openRootCache(cacheDir, ".").isNew;
+  };
+  assert.equal(isNew(), true);
+  withCache();
+  assert.equal(isNew(), false);
+  writeFiles(dir, { "tsconfig.json": "{}" });
+  assert.equal(isNew(), true);
+});
+
+test("files of the base branch are read however long their list is", (t) => {
+  const { dir } = createRunner(t, CLEAN);
+  const absent = Array.from({ length: 40_000 }, (_, index) => `${"folder/".repeat(10)}${index}`);
+  const entries = readBaseEntries(dir, "HEAD", [...absent, "src/lib.mjs"]);
+  assert.equal(String(entries.at(-1).content), CLEAN["src/lib.mjs"]);
+  assert.equal(entries[0].content, null);
 });
