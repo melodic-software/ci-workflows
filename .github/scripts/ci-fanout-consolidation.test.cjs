@@ -511,17 +511,14 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
     /^ {10}results: \$\{\{ needs\.ci\.outputs\.jobs \|\| toJSON\(needs\) \}\}$/mu,
     "ci-status must pass every lane by name",
   );
-  assert.equal(parseFile(ciJobsPath).on.workflow_call.outputs.jobs.value, "${{ toJSON(jobs) }}");
+  assert.match(ciJobs, /^ {8}value: \$\{\{ toJSON\(jobs\) \}\}$/mu);
   const aggAction = parseWorkflow(ciStatusAction);
   assert.equal(aggAction.runs.steps.length, 1);
 });
 
 test("ci-status passes a skipped lane only when change detection or the event explains it", () => {
-  const { jobs, on: triggers } = parseFile(ciJobsPath);
-  assert.equal(
-    triggers.workflow_call.outputs.skipped.value,
-    "${{ jobs.detect-changes.outputs.skipped }}",
-  );
+  const { jobs } = parseFile(ciJobsPath);
+  assert.match(ciJobs, /^ {8}value: \$\{\{ jobs\.detect-changes\.outputs\.skipped \}\}$/mu);
   const optionsTemplate =
     parseFile(ciWorkflowPath).jobs["ci-status"].steps[0].with["options-json"].toString();
   const parsedOptions = JSON.parse(optionsTemplate);
