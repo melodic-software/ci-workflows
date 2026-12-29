@@ -66,7 +66,7 @@ function makePartitionArtifacts(tmpDir) {
   return { summaryFile, outputsDir, otelDir };
 }
 
-test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts accepts an unedited owner receipt and rejects edited/forged receipts", async () => {
+test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verdicts accepts the label removal by the owner and rejects any other", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-e2e-"));
   const standardsDir = setupTrustedStandardsDir(101);
   const { summaryFile, outputsDir, otelDir } = makePartitionArtifacts(tmpDir);
@@ -96,23 +96,21 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
               label: { name: "needs-human" },
               created_at: "2026-12-25T10:00:00Z",
             },
+            {
+              event: "unlabeled",
+              label: { name: "needs-human" },
+              actor: { id: 101, login: "owner" },
+              created_at: "2026-12-25T18:10:00Z",
+            },
           ];
         }
         return [
           {
             id: 1,
             user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
-            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=hold -->`,
+            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=hold release=offered -->`,
             created_at: "2026-12-25T10:00:00Z",
             updated_at: "2026-12-25T18:00:00Z",
-          },
-          {
-            id: 2,
-            user: { id: 101, login: "owner", type: "User" },
-            body: `/release-hold ${HEAD_SHA}`,
-            created_at: "2026-12-25T18:10:00Z",
-            updated_at: "2026-12-25T18:10:00Z",
-            performed_via_github_app: null,
           },
         ];
       },
@@ -170,23 +168,21 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
               label: { name: "needs-human" },
               created_at: "2026-12-25T10:00:00Z",
             },
+            {
+              event: "unlabeled",
+              label: { name: "needs-human" },
+              actor: { id: 101, login: "owner" },
+              created_at: "2026-12-25T18:10:00Z",
+            },
           ];
         }
         return [
           {
             id: 1,
             user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
-            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=pass -->`,
+            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=pass release=accepted -->`,
             created_at: "2026-12-25T10:00:00Z",
             updated_at: "2026-12-25T18:12:00Z",
-          },
-          {
-            id: 2,
-            user: { id: 101, login: "owner", type: "User" },
-            body: `/release-hold ${HEAD_SHA}`,
-            created_at: "2026-12-25T18:10:00Z",
-            updated_at: "2026-12-25T18:10:00Z",
-            performed_via_github_app: null,
           },
         ];
       },
@@ -231,21 +227,20 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     assert.equal(parsedRerun.ownerReleased, true);
     assert.equal(parsedRerun.pipelineOutcome, "pass");
 
-    const editedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
-    editedPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T18:15:00Z";
-    const editedFile = path.join(tmpDir, "reduce-payload-edited.json");
-    fs.writeFileSync(editedFile, JSON.stringify(editedPayload), "utf8");
-    const reducedEdited = await executeCommandAsync({
+    const otherShaPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
+    otherShaPayload.ownerRelease.labelRemoval.heldSha = "b".repeat(40);
+    const otherShaFile = path.join(tmpDir, "reduce-payload-other-sha.json");
+    fs.writeFileSync(otherShaFile, JSON.stringify(otherShaPayload), "utf8");
+    const reducedOtherSha = await executeCommandAsync({
       command: "reduce-pr-verdicts",
-      payloadFile: editedFile,
+      payloadFile: otherShaFile,
     });
-    const parsedEdited = JSON.parse(reducedEdited.outputs["result-json"]);
-    assert.equal(parsedEdited.ownerReleased, false);
-    assert.equal(parsedEdited.pipelineOutcome, "hold");
+    const parsedOtherSha = JSON.parse(reducedOtherSha.outputs["result-json"]);
+    assert.equal(parsedOtherSha.ownerReleased, false);
+    assert.equal(parsedOtherSha.pipelineOutcome, "hold");
 
     const preHoldPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
-    preHoldPayload.ownerRelease.comments[1].createdAt = "2026-12-25T12:00:00Z";
-    preHoldPayload.ownerRelease.comments[1].updatedAt = "2026-12-25T12:00:00Z";
+    preHoldPayload.ownerRelease.labelRemoval.removedAt = "2026-12-25T12:00:00Z";
     const preHoldFile = path.join(tmpDir, "reduce-payload-prehold.json");
     fs.writeFileSync(preHoldFile, JSON.stringify(preHoldPayload), "utf8");
     const reducedPreHold = await executeCommandAsync({
@@ -257,7 +252,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     assert.equal(parsedPreHold.pipelineOutcome, "hold");
 
     const appPostedPayload = JSON.parse(fs.readFileSync(reducePayloadFile, "utf8"));
-    appPostedPayload.ownerRelease.comments[1].performedViaGithubApp = true;
+    appPostedPayload.ownerRelease.labelRemoval.performedViaGithubApp = true;
     const appPostedFile = path.join(tmpDir, "reduce-payload-app.json");
     fs.writeFileSync(appPostedFile, JSON.stringify(appPostedPayload), "utf8");
     const reducedAppPosted = await executeCommandAsync({

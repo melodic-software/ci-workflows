@@ -167,6 +167,14 @@ function fullReviewLink(payload: Readonly<Record<string, unknown>>): string {
   return `- This summary may shorten findings or show only their count. A release covers the [whole review](${url}) in \`${artifact}\`.`;
 }
 
+function releaseMeta(
+  reduced: ReducedPipelineVerdicts,
+  isOffered: boolean,
+): Readonly<Record<string, string>> {
+  if (isOffered) return { release: "offered" };
+  return reduced.pipelineOutcome === "pass" && reduced.ownerReleased ? { release: "accepted" } : {};
+}
+
 function renderStickyCommentBody(options: {
   reduced: ReducedPipelineVerdicts;
   headSha: string;
@@ -195,9 +203,10 @@ function renderStickyCommentBody(options: {
     meta: {
       ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
       ...options.proof,
-      ...(offersRelease(reduced, headSha, options.fullReview, ctx.coverageBlocked)
-        ? { release: "offered" }
-        : {}),
+      ...releaseMeta(
+        reduced,
+        offersRelease(reduced, headSha, options.fullReview, ctx.coverageBlocked),
+      ),
     },
     ...(headSha === "" ? {} : { sha: headSha }),
     summary,

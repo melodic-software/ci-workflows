@@ -120,12 +120,7 @@ export interface SemanticClassifierOutcome {
 
 export interface OwnerReleaseVerification {
   readonly valid: boolean;
-  readonly source?:
-    | "owner-review-approval"
-    | "owner-release-command"
-    | "owner-release-marker"
-    | "owner-label-removal"
-    | undefined;
+  readonly source?: "owner-review-approval" | "owner-label-removal" | undefined;
   readonly actorLogin?: string | undefined;
   readonly matchedSha?: string | undefined;
   readonly reason: string;

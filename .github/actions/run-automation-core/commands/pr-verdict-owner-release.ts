@@ -17,14 +17,10 @@ export function buildOwnerReleaseInput(
   return {
     expectedHeadSha: headSha,
     reviews: Array.isArray(rawOwnerRelease.reviews) ? rawOwnerRelease.reviews : [],
-    comments: Array.isArray(rawOwnerRelease.comments) ? rawOwnerRelease.comments : [],
     trustedOwnerIds,
     labelRemoval: readLabelRemoval(rawOwnerRelease.labelRemoval),
     ...(typeof rawOwnerRelease.holdCreatedAt === "string"
       ? { holdCreatedAt: rawOwnerRelease.holdCreatedAt }
-      : {}),
-    ...(rawOwnerRelease.policy && typeof rawOwnerRelease.policy === "object"
-      ? { policy: rawOwnerRelease.policy as OwnerReleaseVerificationInput["policy"] }
       : {}),
   };
 }
