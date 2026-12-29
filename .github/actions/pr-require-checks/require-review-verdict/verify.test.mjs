@@ -666,31 +666,19 @@ describe("require-review-verdict", () => {
       actor,
       triggering_actor: actor,
     });
+    const context = { ...makeVerdictArtifact(100, 9), id: 401, name: "automation-pr-context-9-1" };
+    const trigger = makeVerdictCheck(301, { name: "Verify Trigger / Verify Trigger" });
+    const answers = [
+      ["event=workflow_dispatch", { workflow_runs: [run] }],
+      ["check-suites/200/", { check_runs: [makeVerdictCheck(300), trigger] }],
+      ["runs/100/artifacts", { artifacts: [makeVerdictArtifact(100, 9), context] }],
+      ["issues/9/comments", [makeVerdictComment(500, passMeta(SHA_A))]],
+      ["git/ref/heads/main", { object: { sha: SHA_B } }],
+      [`compare/${SHA_B}...${SHA_A}`, { status: "identical" }],
+    ];
     const gh = {
-      rest(endpoint) {
-        if (endpoint.includes("event=workflow_dispatch")) return { workflow_runs: [run] };
-        if (endpoint.includes("check-suites/200/")) {
-          return {
-            check_runs: [
-              makeVerdictCheck(300),
-              makeVerdictCheck(301, { name: "Verify Trigger / Verify Trigger" }),
-            ],
-          };
-        }
-        if (endpoint.includes("runs/100/artifacts")) {
-          const context = { ...makeVerdictArtifact(100, 9), id: 401 };
-          return {
-            artifacts: [
-              makeVerdictArtifact(100, 9),
-              { ...context, name: "automation-pr-context-9-1" },
-            ],
-          };
-        }
-        if (endpoint.includes("issues/9/comments")) {
-          return [makeVerdictComment(500, passMeta(SHA_A))];
-        }
-        return { workflow_runs: [] };
-      },
+      rest: (endpoint) =>
+        answers.find(([part]) => endpoint.includes(part))?.[1] ?? { workflow_runs: [] },
       readArtifactFile(_repo, _id, member) {
         if (member === "partition-summary.json") {
           return JSON.stringify({ pr_number: 9, head_sha: SHA_A, base_ref: "main" });

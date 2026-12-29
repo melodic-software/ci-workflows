@@ -99,6 +99,7 @@ const byHand = (overrides = {}) =>
   });
 const byPullRequest = (overrides = {}) =>
   afterChecks({ ...later, event: "pull_request", head_sha: SHA_A, ...overrides });
+const OFF_MAIN = "d".repeat(40);
 const unfinished = { status: "in_progress", conclusion: null };
 const withoutRecords = { hasRecords: false };
 const failed = { conclusion: "failure" };
@@ -155,6 +156,11 @@ function fakeGitHub({
     [/\/pulls\/\d+\/files/u, () => files],
     [/\/pulls\/(\d+)$/u, ([, number]) => queued.find((entry) => entry.number === Number(number))],
     [/\/comments/u, () => []],
+    [/\/git\/ref\/heads\/main$/u, () => ({ object: { sha: SHA_B } })],
+    [
+      new RegExp(`/compare/${SHA_B}\\.\\.\\.(\\w+)`, "u"),
+      ([, sha]) => ({ status: sha === SHA_B ? "identical" : "diverged" }),
+    ],
   ];
   function rest(endpoint) {
     for (const [pattern, answer] of answers) {
@@ -360,7 +366,16 @@ describe("a merge group whose reviews start after the checks", () => {
     ],
     ["a Dependabot update needs a review", update("major", "7.0.0")],
     ["the review that a person started for a sync failed", sync({ runs: [byHand(failed)] })],
-    ["the review of a sync still runs", sync({ runs: [byPullRequest(unfinished)] })],
+    ["the review of a sync still runs", sync({ runs: [afterChecks(unfinished)] })],
+    ["only its own branch reports a passed review", { runs: [byPullRequest()] }],
+    [
+      "its own branch reports a pass after the review failed",
+      { runs: [afterChecks(failed), byPullRequest()] },
+    ],
+    [
+      "a person started the review from a commit outside main",
+      { runs: [byHand({ head_sha: OFF_MAIN })] },
+    ],
     [
       "only the sync ahead of it needs no review",
       sync({
@@ -408,6 +423,16 @@ describe("a merge group whose reviews start after the checks", () => {
     );
     assert.equal(status, 1);
     assert.match(error, /each would wait for the other/u);
+  });
+
+  test("refuses a list of trusted actors that it would not read", async (t) => {
+    const { status, error } = await runQueueCheck(
+      t,
+      { runs: [afterChecks()] },
+      { options: { "trusted-actors-file": "trusted-actors.json" } },
+    );
+    assert.equal(status, 1);
+    assert.match(error, /trusted-actors-file has no effect.*Fix: remove the option/u);
   });
 
   test("refuses an unknown review event", async (t) => {

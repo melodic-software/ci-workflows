@@ -70,6 +70,8 @@ export type Artifact = {
 export type Comment = Partial<PullComment> & { id?: number; updated_at?: string };
 export type ExemptPull = Partial<Pick<PullRequest, "head" | "user">> & {
   created_at?: string;
+  status?: string;
+  object?: { sha: string };
   commits?: number;
   changed_files?: number;
 };
@@ -104,6 +106,7 @@ export interface Gh {
 export type Options = ReturnType<typeof parseOptions> & {
   headRef?: string | undefined;
   reviewedSince?: string | undefined;
+  defaultBranchRunsOnly?: boolean;
   passFileOnly?: boolean;
   isDependabot?: boolean;
 };

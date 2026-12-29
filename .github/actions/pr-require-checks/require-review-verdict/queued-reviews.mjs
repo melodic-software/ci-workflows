@@ -29,7 +29,7 @@ const MANAGED_PATHS = "distribution/dest-paths.json";
 const MOVED_BY_SYNC = [".github/workflows/actions.lock", "shared-files.json", "shared-files.mjs"];
 
 const FIX =
-  "Fix: if the review still runs, wait for it. If it failed, correct what it found and push. If none ran, or it was cancelled, a trusted person runs the review workflow by hand with the number of the pull request. When the review has passed, add the pull request to the merge queue again. Not a fix: merging without the queue.";
+  "Fix: if the review still runs, wait for it. If it failed, correct what it found and push. If none ran, it was cancelled, or a hold label was removed after it, a trusted person runs the review workflow by hand with the number of the pull request. When the review has passed, add the pull request to the merge queue again. Not a fix: merging without the queue.";
 
 /** @param {string} text */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -97,6 +97,11 @@ export async function verifyQueuedReviews({ gh, options, eventName, request, che
       `review-event workflow_run needs a merge_group event, not ${eventName}: the review starts when this check ends, so each would wait for the other`,
     );
   }
+  if (options.trustedActorsFile) {
+    throw new Error(
+      "trusted-actors-file has no effect with review-event workflow_run, which always reads the list of melodic-software/standards. Fix: remove the option",
+    );
+  }
   const queued = readQueuedPulls({ gh, options });
   if ("left" in queued) return queued.left;
   const { repository } = options;
@@ -113,7 +118,7 @@ export async function verifyQueuedReviews({ gh, options, eventName, request, che
   try {
     return verifyMergeGroupEntries({
       gh,
-      options: { ...options, trustedActorsFile },
+      options: { ...options, trustedActorsFile, defaultBranchRunsOnly: true },
       eventName,
       ...queued,
       exemptions,
