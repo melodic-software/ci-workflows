@@ -90,7 +90,7 @@ async function main(env) {
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
     headSha: env.HEAD_SHA || run?.head_sha || "",
     mergeGroup:
-      run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha } : null,
+      run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha ?? "" } : null,
     statusWriterId: logins.get(STATUS_WRITER_LOGIN),
     standardsDir,
   });

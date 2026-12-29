@@ -16,7 +16,7 @@ inputs:
     required: false
     default: ''
   token:
-    description: "GitHub token with `contents: read`, `pull-requests: read` and `statuses: read`."
+    description: "GitHub token with `actions: read`, `checks: read`, `contents: read`, `pull-requests: read` and `statuses: read`."
     required: false
     default: ${{ github.token }}
 
