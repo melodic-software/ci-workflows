@@ -171,92 +171,105 @@ async function decide({
   };
 }
 
-function readEnv(env) {
-  const keyJob = env.KEY_JOB ?? "";
-  const window = String(env.WINDOW_HOURS ?? "").trim();
-  const hours = window === "" ? DEFAULT_WINDOW_HOURS : Number(window);
-  const probe = String(env.PROBE_MINUTES ?? "").trim();
-  const probeMinutes = probe === "" ? DEFAULT_PROBE_MINUTES : Number(probe);
+function readNumber(value, fallback) {
+  const text = String(value ?? "").trim();
+  return text === "" ? fallback : Number(text);
+}
+
+function readMarkerNames(env, keyJob, repository) {
   const workflow = (env.WORKFLOW_REF ?? "").match(WORKFLOW_REF)?.[1] ?? null;
   const secretText = String(env.KEY_SECRET ?? "").trim();
   const secret = SECRET.test(secretText) ? secretText : "";
-  const repository = env.GITHUB_REPOSITORY ?? "";
   const valid =
     /^[a-z][a-z0-9-]{0,99}$/u.test(keyJob) &&
     /^[\w.-]+\/[\w.-]+$/u.test(repository) &&
     (secret !== "" || workflow !== null);
   const key = keyOf(secret, workflow, keyJob);
+  return valid
+    ? { valid, marker: markerName(key), probe: probeName(key) }
+    : { valid, marker: "", probe: "" };
+}
+
+function readEnv(env) {
+  const { KEY_JOB: keyJob = "", GITHUB_REPOSITORY: repository = "" } = env;
+  const { GITHUB_TOKEN: token = "", RUNNER_TEMP: runnerTemp = "" } = env;
+  const probeMinutes = readNumber(env.PROBE_MINUTES, DEFAULT_PROBE_MINUTES);
   return {
     keyJob,
-    hours,
+    hours: readNumber(env.WINDOW_HOURS, DEFAULT_WINDOW_HOURS),
     probeMinutes: probeMinutes > 0 && probeMinutes <= MAX_PROBE_MINUTES ? probeMinutes : 0,
     repository,
-    marker: valid ? markerName(key) : "",
-    probe: valid ? probeName(key) : "",
+    ...readMarkerNames(env, keyJob, repository),
     api: env.GITHUB_API_URL || "https://api.github.com",
     server: env.GITHUB_SERVER_URL || "https://github.com",
-    token: env.GITHUB_TOKEN ?? "",
-    runnerTemp: env.RUNNER_TEMP ?? "",
+    token,
+    runnerTemp,
     resetMs: parseReset(env.RESET_AT),
-    valid,
   };
+}
+
+// The API's name filter takes one exact name, so each marker is a call:
+// https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
+async function listArtifacts({ api, repository, token, runnerTemp }, fetchImpl, name) {
+  const response = await fetchImpl(
+    `${api}/repos/${repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`,
+    {
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(15000),
+    },
+  );
+  recordBudget(response, runnerTemp);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json())?.artifacts;
+}
+
+async function judge(config, fetchImpl, now) {
+  if (!(config.hours > 0 && config.hours <= MAX_WINDOW_HOURS)) {
+    return { skip: false, reason: "the window is off" };
+  }
+  if (!config.valid || config.token === "") {
+    return { skip: false, reason: "the workflow, job or token is unreadable" };
+  }
+  const nowMs = now().getTime();
+  return decide({
+    name: config.marker,
+    sinceMs: nowMs - config.hours * 3600 * 1000,
+    probe: config.probeMinutes > 0 ? config.probe : null,
+    probeSinceMs: nowMs - config.probeMinutes * 60 * 1000,
+    nowMs,
+    resetMs: config.resetMs,
+    listArtifacts: (name) => listArtifacts(config, fetchImpl, name),
+  });
+}
+
+function describe(config, verdict) {
+  const { keyJob } = config;
+  if (!verdict.skip) {
+    return `check-key-credit: ${keyJob || "the key job"} runs the key: ${verdict.reason}`;
+  }
+  const origin = `run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin})`;
+  const skips = `::notice title=check-key-credit::${keyJob} skips the key:`;
+  if (verdict.probing !== undefined) {
+    return `${skips} ${origin} is probing the key, ${verdict.probing} minutes ago, inside the ${config.probeMinutes}-minute probe window; the subscription job reviews`;
+  }
+  const steps = verdict.steps ? ` (credit stop ${verdict.steps} in a row)` : "";
+  return `${skips} the key's credit stop in ${origin} is inside the ${verdict.hours ?? config.hours}-hour window${steps}; the subscription job reviews`;
 }
 
 async function main(env = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
   const config = readEnv(env);
-  let verdict;
-  if (!(config.hours > 0 && config.hours <= MAX_WINDOW_HOURS)) {
-    verdict = { skip: false, reason: "the window is off" };
-  } else if (!config.valid || config.token === "") {
-    verdict = {
-      skip: false,
-      reason: "the workflow, job or token is unreadable",
-    };
-  } else {
-    const nowMs = now().getTime();
-    verdict = await decide({
-      name: config.marker,
-      sinceMs: nowMs - config.hours * 3600 * 1000,
-      probe: config.probeMinutes > 0 ? config.probe : null,
-      probeSinceMs: nowMs - config.probeMinutes * 60 * 1000,
-      nowMs,
-      resetMs: config.resetMs,
-      // The API's name filter takes one exact name, so each marker is a call:
-      // https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
-      listArtifacts: async (name) => {
-        const response = await fetchImpl(
-          `${config.api}/repos/${config.repository}/actions/artifacts?name=${encodeURIComponent(name)}&per_page=100`,
-          {
-            headers: {
-              Accept: "application/vnd.github+json",
-              Authorization: `Bearer ${config.token}`,
-              "X-GitHub-Api-Version": "2022-11-28",
-            },
-            signal: AbortSignal.timeout(15000),
-          },
-        );
-        recordBudget(response, config.runnerTemp);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return (await response.json())?.artifacts;
-      },
-    });
-  }
-  const origin = `run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin})`;
-  let line;
-  if (verdict.skip && verdict.probing !== undefined) {
-    line = `::notice title=check-key-credit::${config.keyJob} skips the key: ${origin} is probing the key, ${verdict.probing} minutes ago, inside the ${config.probeMinutes}-minute probe window; the subscription job reviews`;
-  } else if (verdict.skip) {
-    line = `::notice title=check-key-credit::${config.keyJob} skips the key: the key's credit stop in ${origin} is inside the ${verdict.hours ?? config.hours}-hour window${verdict.steps ? ` (credit stop ${verdict.steps} in a row)` : ""}; the subscription job reviews`;
-  } else {
-    line = `check-key-credit: ${config.keyJob || "the key job"} runs the key: ${verdict.reason}`;
-  }
+  const verdict = await judge(config, fetchImpl, now);
   if (env.GITHUB_OUTPUT) {
     fs.appendFileSync(
       env.GITHUB_OUTPUT,
       `skip-key=${verdict.skip}\norigin-run=${verdict.skip ? verdict.origin : ""}\nmarker=${config.marker}\nprobing-marker=${verdict.probe ? config.probe : ""}\n`,
     );
   }
-  return { verdict, lines: [line] };
+  return { verdict, lines: [describe(config, verdict)] };
 }
 
 if (require.main === module) {

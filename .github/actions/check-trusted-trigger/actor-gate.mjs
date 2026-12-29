@@ -17,7 +17,8 @@ import {
 export { stopped };
 
 /** @import { Account, ActorIds, ActorOptions, Trigger } from "./types.ts" */
-/** @import { AppCheck, IssueFilter, PushCheck } from "./types.ts" */
+/** @import { AppCheck, IssueFilter, IssueSenderCheck, PushCheck } from "./types.ts" */
+/** @import { SenderCheck, TriggerEvent } from "./types.ts" */
 
 export function parseDeniedIds(value = "") {
   const tokens = splitTokens(value);
@@ -120,6 +121,62 @@ async function checkPush({
   return { ...stopped("ok"), proceed: "true" };
 }
 
+/** @param {SenderCheck} params */
+function requireTrustedSender({ event: { sender }, pool, botSenderIds }) {
+  const isTrustedBot = sender?.type === "Bot" && isListed(botSenderIds, sender);
+  if (!isListed(pool, sender) && !isTrustedBot) {
+    throw new Stop("untrusted-actor");
+  }
+}
+
+/** @param {SenderCheck} params */
+async function allowSender({ event: { sender }, pool, botSenderIds, ...request }) {
+  const isBotSender = String(request.runAttempt) === "1" && botSenderIds.has(sender?.id);
+  await checkRerunner({ ...request, pool: isBotSender ? new Set([...pool, sender?.id]) : pool });
+  return { ...stopped("ok"), proceed: "true" };
+}
+
+/** @param {SenderCheck} params */
+async function checkSender(params) {
+  requireTrustedSender(params);
+  return allowSender(params);
+}
+
+/** @param {TriggerEvent} event */
+function requireOpenedByAuthor({ action, sender, issue }) {
+  const isAuthor = Number.isInteger(sender?.id) && sender?.id === issue?.user?.id;
+  if (action !== "opened" || !isAuthor) {
+    throw new Stop("untrusted-actor");
+  }
+}
+
+/** @param {Trigger & IssueFilter} params */
+async function requireMatchingTrigger(params) {
+  if ((await resolveMatchingIssueTrigger(params)) === null) {
+    throw new Stop("unmatched-trigger");
+  }
+  if (!PR_NUMBER.test(String(params.event.issue?.number ?? ""))) {
+    throw new Stop("untrusted-actor");
+  }
+}
+
+/** @param {IssueSenderCheck} params */
+async function checkIssueSender({ issueAuthor, requireKind, lanesAppId, ...params }) {
+  const { event, appLabel, appField, appFieldName } = params;
+  if (issueAuthor) requireOpenedByAuthor(event);
+  const hasFilter =
+    parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
+  const isLanesApp = lanesAppId !== null && event.sender?.id === lanesAppId;
+  if (hasFilter && requireKind === "human" && isLanesApp) {
+    return checkAppLabel({ ...params, lanesAppId });
+  }
+  requireTrustedSender(params);
+  if (hasFilter && (event.action === "labeled" || event.action === "field_added")) {
+    await requireMatchingTrigger(params);
+  }
+  return allowSender(params);
+}
+
 /** @param {ActorOptions} params */
 export async function evaluateActors({
   github,
@@ -147,128 +204,33 @@ export async function evaluateActors({
   runId,
   runAttempt,
 }) {
+  const request = { github, repository, event, deniedIds, runId, runAttempt };
+  const actorCheck = { ...request, list, requireKind, lanesAppId };
   if (eventName === "workflow_run" && trustedWorkflowRunPath !== "") {
     return checkTrustedWorkflowRun({
-      github,
-      repository,
-      event,
-      list,
-      deniedIds,
-      requireKind,
-      lanesAppId,
+      ...actorCheck,
       trustedWorkflowRunPath,
       trustedWorkflowRunJob,
       trustedWorkflowRunConclusions,
       trustedWorkflowRunEvents,
-      runId,
-      runAttempt,
     });
   }
   if (eventName === "schedule" && allowSchedule) {
-    return checkScheduleTrigger({
-      github,
-      repository,
-      event,
-      list,
-      deniedIds,
-      requireKind,
-      lanesAppId,
-      ref,
-      sha,
-      runId,
-      runAttempt,
-    });
+    return checkScheduleTrigger({ ...actorCheck, ref, sha });
   }
   if (eventName !== "workflow_dispatch" && eventName !== "issues" && eventName !== "push") {
     throw new Stop("no-pr");
   }
   const pool = requireKind === "human" ? list.humans : list.ids;
   if (eventName === "push") {
-    return checkPush({
-      github,
-      repository,
-      event,
-      pool,
-      deniedIds,
-      allowMergeQueuePush,
-      runId,
-      runAttempt,
-    });
+    return checkPush({ ...request, pool, allowMergeQueuePush });
   }
   if (isListed(deniedIds, event.sender)) {
     throw new Stop("bot-actor");
   }
-  if (
-    eventName === "issues" &&
-    issueAuthor &&
-    (event.action !== "opened" ||
-      !Number.isInteger(event.sender?.id) ||
-      event.sender?.id !== event.issue?.user?.id)
-  ) {
-    throw new Stop("untrusted-actor");
+  if (eventName === "issues") {
+    const filter = { appLabel, appField, appFieldName, appFieldConfig };
+    return checkIssueSender({ ...actorCheck, ...filter, pool, botSenderIds, issueAuthor });
   }
-  const hasIssueFilter =
-    parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
-  if (
-    eventName === "issues" &&
-    requireKind === "human" &&
-    hasIssueFilter &&
-    lanesAppId !== null &&
-    event.sender?.id === lanesAppId
-  ) {
-    return checkAppLabel({
-      github,
-      repository,
-      event,
-      list,
-      deniedIds,
-      lanesAppId,
-      appLabel,
-      appField,
-      appFieldName,
-      appFieldConfig,
-      runId,
-      runAttempt,
-    });
-  }
-  if (
-    !isListed(pool, event.sender) &&
-    !(event.sender?.type === "Bot" && isListed(botSenderIds, event.sender))
-  ) {
-    throw new Stop("untrusted-actor");
-  }
-  if (
-    eventName === "issues" &&
-    hasIssueFilter &&
-    (event.action === "labeled" || event.action === "field_added")
-  ) {
-    const trigger = await resolveMatchingIssueTrigger({
-      github,
-      repository,
-      event,
-      appLabel,
-      appField,
-      appFieldName,
-      appFieldConfig,
-    });
-    if (trigger === null) {
-      throw new Stop("unmatched-trigger");
-    }
-    if (!PR_NUMBER.test(String(event.issue?.number ?? ""))) {
-      throw new Stop("untrusted-actor");
-    }
-  }
-  const rerunPool =
-    String(runAttempt) === "1" && botSenderIds.has(event.sender?.id)
-      ? new Set([...pool, event.sender?.id])
-      : pool;
-  await checkRerunner({
-    github,
-    repository,
-    runId,
-    runAttempt,
-    pool: rerunPool,
-    deniedIds,
-  });
-  return { ...stopped("ok"), proceed: "true" };
+  return checkSender({ ...request, pool, botSenderIds });
 }

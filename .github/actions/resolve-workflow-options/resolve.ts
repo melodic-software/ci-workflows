@@ -122,69 +122,66 @@ export interface ResolveWorkflowOptionsInput {
   readonly topLevelOnlyKeysJson?: string | undefined;
 }
 
-export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
-  const legacyInputs = parseJsonObject(input.inputsJson, "inputs-json");
-  const legacyOptionsField = legacyInputs["options-json"];
-  const optionsJson = input.optionsJson ?? "";
-  const rawOptionsField =
-    optionsJson.trim() === "" && typeof legacyOptionsField === "string"
-      ? legacyOptionsField
-      : optionsJson;
-  const parsedOptions = parseJsonObject(rawOptionsField, "options-json");
-  const effectiveOptions = flattenOptionsObject(parsedOptions);
-  const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
+type Options = Record<string, unknown>;
+
+function rejectKeys(keys: string[], reason: string): void {
+  if (keys.length > 0) {
+    throw new Error(`${reason}: ${keys.sort(compareKeys).join(", ")}`);
+  }
+}
+
+function checkOptionKeys(options: Options, input: ResolveWorkflowOptionsInput): void {
   const allowedKeys = parseKeyList(input.strictKeysJson, "strict-keys");
   const topLevelOnlyKeys = parseKeyList(input.topLevelOnlyKeysJson, "top-level-only-keys");
+  const keys = Object.keys(options);
+  rejectKeys(
+    keys.filter((key) => topLevelOnlyKeys?.has(key) && stringifyOptionValue(options[key]) !== ""),
+    "options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group)",
+  );
+  rejectKeys(
+    allowedKeys === null ? [] : keys.filter((key) => !allowedKeys.has(key)),
+    "options-json contains unsupported key(s)",
+  );
+}
 
-  if (topLevelOnlyKeys !== null) {
-    const forbiddenOverrides = Object.keys(effectiveOptions).filter(
-      (key) => topLevelOnlyKeys.has(key) && stringifyOptionValue(effectiveOptions[key]) !== "",
-    );
-    if (forbiddenOverrides.length > 0) {
-      throw new Error(
-        `options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group): ${forbiddenOverrides.sort(compareKeys).join(", ")}`,
-      );
-    }
-  }
+function readOption(source: Options, key: string): string {
+  return Object.hasOwn(source, key) ? stringifyOptionValue(source[key]) : "";
+}
 
-  if (allowedKeys !== null) {
-    const unknownKeys = Object.keys(effectiveOptions).filter((key) => !allowedKeys.has(key));
-    if (unknownKeys.length > 0) {
-      throw new Error(
-        `options-json contains unsupported key(s): ${unknownKeys.sort(compareKeys).join(", ")}`,
-      );
-    }
-  }
+function resolveOption(
+  key: string,
+  { inputs, defaults, options }: Record<"inputs" | "defaults" | "options", Options>,
+): string {
+  const input = readOption(inputs, key);
+  const fallback = readOption(defaults, key);
+  if (input !== "" && input !== fallback) return input;
+  return readOption(options, key) || input || fallback;
+}
 
-  const candidateKeys = new Set<string>();
-  for (const source of [legacyInputs, defaults, effectiveOptions]) {
-    for (const key of Object.keys(source)) {
-      if (key !== "options-json" && isSafeKey(key)) {
-        candidateKeys.add(key);
-      }
-    }
-  }
+export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
+  const inputs = parseJsonObject(input.inputsJson, "inputs-json");
+  const legacyOptions = inputs["options-json"];
+  const optionsJson = input.optionsJson ?? "";
+  const usesLegacyOptions = optionsJson.trim() === "" && typeof legacyOptions === "string";
+  const parsedOptions = parseJsonObject(
+    usesLegacyOptions ? legacyOptions : optionsJson,
+    "options-json",
+  );
+  const options = flattenOptionsObject(parsedOptions);
+  const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
+  checkOptionKeys(options, input);
 
+  const sources = { inputs, defaults, options };
+  const keys = new Set(Object.values(sources).flatMap((source) => Object.keys(source)));
   const resolved: Record<string, string> = {};
-  for (const key of [...candidateKeys].sort(compareKeys)) {
-    const rawLegacy = Object.hasOwn(legacyInputs, key)
-      ? stringifyOptionValue(legacyInputs[key])
-      : "";
-    const defaultVal = Object.hasOwn(defaults, key) ? stringifyOptionValue(defaults[key]) : "";
-    const optionVal = Object.hasOwn(effectiveOptions, key)
-      ? stringifyOptionValue(effectiveOptions[key])
-      : "";
-
-    resolved[key] =
-      rawLegacy !== "" && rawLegacy !== defaultVal
-        ? rawLegacy
-        : optionVal || rawLegacy || defaultVal;
+  for (const key of [...keys].sort(compareKeys)) {
+    if (key !== "options-json" && isSafeKey(key)) {
+      resolved[key] = resolveOption(key, sources);
+    }
   }
-
   if (!resolved["tools-to-install"] && resolved["check-tools"]) {
     resolved["tools-to-install"] = resolved["check-tools"];
   }
-
   return resolved;
 }
 

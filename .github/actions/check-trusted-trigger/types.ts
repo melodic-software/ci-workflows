@@ -155,6 +155,8 @@ export type ActorOptions = Omit<ActorCheck, "lanesAppId"> &
     issueAuthor?: boolean;
   };
 export type AppCheck = Trigger & Rerun & IssueFilter & { list: TrustedList; lanesAppId: number };
+export type SenderCheck = Trigger & Rerun & { pool: ActorIds; botSenderIds: ActorIds };
+export type IssueSenderCheck = SenderCheck & ActorCheck & IssueFilter & { issueAuthor: boolean };
 export type PushCheck = Trigger & Rerun & { pool: ActorIds; allowMergeQueuePush: boolean };
 export type TriggerOptions = Partial<Omit<ActorOptions, "repository">> &
   Pick<ActorOptions, "event" | "github" | "list"> & {
@@ -165,6 +167,10 @@ export type TriggerOptions = Partial<Omit<ActorOptions, "repository">> &
     sleep?: Sleep;
     attemptTimeoutMs?: number | undefined;
   };
+
+export type PullRequestTrigger = Trigger &
+  Pick<TriggerOptions, "eventName" | "prNumber" | "attemptTimeoutMs"> & { sleep: Sleep };
+export type PullActors = Rerun & { ids: ActorIds; actors: Account[]; author: Account };
 
 export type AutomationConfig = {
   triggers?: unknown;

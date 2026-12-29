@@ -32,12 +32,68 @@ import { loadTrustedList, trustedListPath } from "./trusted-actors.mjs";
 export { loadTrustedList, parseDeniedIds, REPOSITORY, Stop };
 
 /** @import { Dependencies, GitHub, Sleep, TriggerEvent, TriggerOptions } from "./types.ts" */
-/** @import { AutomationConfig, Options, ReadPublicOption, TrustedList } from "./types.ts" */
+/** @import { AutomationConfig, Options, ReadPublicOption } from "./types.ts" */
+/** @import { Account, PullActors, PullDetails, PullRequestTrigger } from "./types.ts" */
 
 const ENV_ID = /^[1-9][0-9]{0,14}$/;
 export const FAULT_REASON = "read-fault";
 /** @type {Sleep} */
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** @param {PullRequestTrigger} params @returns {Promise<{ pull: PullDetails, actors: Account[] }>} */
+async function readPull({
+  eventName,
+  event,
+  repository,
+  prNumber,
+  github,
+  sleep,
+  attemptTimeoutMs,
+}) {
+  if (eventName === "pull_request") {
+    if (!isPlainObject(event.pull_request)) throw new Stop("no-pr");
+    return { pull: event.pull_request, actors: [event.sender] };
+  }
+  if (eventName === "workflow_dispatch") {
+    if (!PR_NUMBER.test(prNumber ?? "")) throw new Stop("no-pr");
+    const pull = await fetchPull(github, repository, prNumber, sleep);
+    return { pull, actors: [event.sender] };
+  }
+  if (eventName !== "workflow_run") {
+    throw new Stop("no-pr");
+  }
+  const run = event.workflow_run;
+  if (run?.head_repository?.full_name !== repository) {
+    throw new Stop("fork");
+  }
+  const pull = await resolveRunPull(github, repository, run, attemptTimeoutMs);
+  return { pull, actors: [event.sender, run.actor, run.triggering_actor] };
+}
+
+/** @param {PullDetails} pull @param {string} repository */
+function readHead({ head, base }, repository) {
+  if (head?.repo?.full_name !== repository) {
+    throw new Stop("fork");
+  }
+  if (!HEAD_REF.test(head.ref ?? "") || !SHA.test(head.sha ?? "") || !SHA.test(base?.sha ?? "")) {
+    throw new Stop("no-pr");
+  }
+  return head;
+}
+
+/** @param {PullActors} params */
+async function checkPullActors({ ids, actors, author, ...request }) {
+  if (actors.some((actor) => isListed(request.deniedIds, actor))) {
+    throw new Stop("bot-actor");
+  }
+  if (!actors.every((actor) => isListed(ids, actor))) {
+    throw new Stop("untrusted-actor");
+  }
+  await checkRerunner({ ...request, pool: ids });
+  if (!isListed(ids, author)) {
+    throw new Stop("untrusted-author");
+  }
+}
 
 /** @param {TriggerOptions} params */
 export async function evaluateTrigger({
@@ -56,7 +112,6 @@ export async function evaluateTrigger({
   attemptTimeoutMs,
   ...actorOptions
 }) {
-  const { ids } = list;
   if (
     typeof repository !== "string" ||
     !repository.includes("/") ||
@@ -64,78 +119,32 @@ export async function evaluateTrigger({
   ) {
     throw new Stop("no-pr");
   }
+  const request = { github, repository, event, deniedIds, runId, runAttempt };
   if (requirePr === "false") {
-    return evaluateActors({
-      github,
-      repository,
-      eventName,
-      event,
-      list,
-      deniedIds,
-      requireKind,
-      runId,
-      runAttempt,
-      ...actorOptions,
-    });
+    return evaluateActors({ ...request, eventName, list, requireKind, ...actorOptions });
   }
   if (requirePr !== "true") {
     throw new Stop("no-pr");
   }
-  let pull;
-  let actors = [event.sender];
-  if (eventName === "pull_request") {
-    pull = event.pull_request;
-    if (!isPlainObject(pull)) throw new Stop("no-pr");
-  } else if (eventName === "workflow_dispatch") {
-    if (!PR_NUMBER.test(prNumber ?? "")) throw new Stop("no-pr");
-    pull = await fetchPull(github, repository, prNumber, sleep);
-  } else if (eventName === "workflow_run") {
-    const run = event.workflow_run;
-    if (run?.head_repository?.full_name !== repository) {
-      throw new Stop("fork");
-    }
-    actors = [event.sender, run.actor, run.triggering_actor];
-    pull = await resolveRunPull(github, repository, run, attemptTimeoutMs);
-  } else {
-    throw new Stop("no-pr");
-  }
-  if (pull.head?.repo?.full_name !== repository) {
-    throw new Stop("fork");
-  }
-  if (
-    !HEAD_REF.test(pull.head.ref ?? "") ||
-    !SHA.test(pull.head.sha ?? "") ||
-    !SHA.test(pull.base?.sha ?? "")
-  ) {
-    throw new Stop("no-pr");
-  }
+  const { pull, actors } = await readPull({
+    ...request,
+    eventName,
+    prNumber,
+    sleep,
+    attemptTimeoutMs,
+  });
+  const head = readHead(pull, repository);
   const baseSha = trustedBaseSha(pull, event.repository?.default_branch);
   if (baseSha === "") {
     throw new Stop("untrusted-base");
   }
-  if (actors.some((actor) => isListed(deniedIds, actor))) {
-    throw new Stop("bot-actor");
-  }
-  if (!actors.every((actor) => isListed(ids, actor))) {
-    throw new Stop("untrusted-actor");
-  }
-  await checkRerunner({
-    github,
-    repository,
-    runId,
-    runAttempt,
-    pool: ids,
-    deniedIds,
-  });
-  if (!isListed(ids, pull.user)) {
-    throw new Stop("untrusted-author");
-  }
+  await checkPullActors({ ...request, ids: list.ids, actors, author: pull.user });
   return {
     proceed: "true",
     reason: "ok",
     "pr-number": String(pull.number),
-    "head-ref": pull.head.ref,
-    "head-sha": pull.head.sha,
+    "head-ref": head.ref,
+    "head-sha": head.sha,
     "base-sha": baseSha,
     "pr-base-sha": pull.base?.sha,
   };
@@ -286,6 +295,75 @@ export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   });
 }
 
+/** @template Value @param {string} reason @param {() => Value} read */
+function readOrStop(reason, read) {
+  try {
+    return read();
+  } catch {
+    throw new Stop(reason);
+  }
+}
+
+/** @param {NodeJS.ProcessEnv} env */
+function readActorLists(env) {
+  return {
+    list: loadTrustedList(trustedListPath(env, env.TRUSTED_ACTORS_PATH)),
+    deniedIds: parseDeniedIds(env.DENIED_ACTOR_IDS),
+    botSenderIds: parseDeniedIds(env.BOT_SENDER_IDS ?? ""),
+  };
+}
+
+/** @param {NodeJS.ProcessEnv} env */
+function readTriggerOptions(env) {
+  /** @param {string} name */
+  const text = (name, fallback = "") => env[name] ?? fallback;
+  const lanesAppId = text("LANES_APP_ID");
+  const appField = { id: text("APP_FIELD_ID"), option: text("APP_FIELD_OPTION") };
+  const hasAppField = ENV_ID.test(appField.id) && ENV_ID.test(appField.option);
+  return {
+    ...readOrStop("list-unreadable", () => readActorLists(env)),
+    eventName: env.EVENT_NAME,
+    repository: env.REPOSITORY,
+    prNumber: env.PR_NUMBER,
+    lanesAppId: ENV_ID.test(lanesAppId) ? Number(lanesAppId) : null,
+    requirePr: text("REQUIRE_PR", "true"),
+    requireKind: text("REQUIRE_KIND"),
+    appLabel: text("APP_LABEL"),
+    appField: hasAppField ? appField : null,
+    appFieldConfig: text("APP_FIELD_CONFIG").trim(),
+    trustedWorkflowRunPath: text("TRUSTED_WORKFLOW_RUN_PATH").trim(),
+    trustedWorkflowRunJob: text("TRUSTED_WORKFLOW_RUN_JOB").trim(),
+    trustedWorkflowRunConclusions: text("TRUSTED_WORKFLOW_RUN_CONCLUSIONS", "success").trim(),
+    trustedWorkflowRunEvents: text("TRUSTED_WORKFLOW_RUN_EVENTS").trim(),
+    allowSchedule: env.ALLOW_SCHEDULE === "true",
+    allowMergeQueuePush: env.ALLOW_MERGE_QUEUE_PUSH === "true",
+    ref: text("TRIGGER_REF", text("GITHUB_REF")).trim(),
+    sha: text("TRIGGER_SHA").trim(),
+    issueAuthor: env.ISSUE_AUTHOR === "true",
+    runId: text("GITHUB_RUN_ID"),
+    runAttempt: text("GITHUB_RUN_ATTEMPT"),
+  };
+}
+
+/** @param {unknown} error @param {NodeJS.ProcessEnv} env */
+function readStopReason(error, env) {
+  const isStop = error instanceof Stop;
+  if (!isStop) {
+    const name = isPlainObject(error) ? error.name : undefined;
+    printLine(`check-trusted-trigger: unexpected ${name ?? "error"}; stopping`);
+  }
+  const fault = isStop ? error.fault : isFault(error);
+  if (env.FAULT_REASON === "true" && fault) return FAULT_REASON;
+  return isStop ? error.reason : "no-pr";
+}
+
+/** @param {NodeJS.ProcessEnv} env */
+function readSwitchOutputs(env) {
+  const { VERIFY_TRIGGER_SWITCH_NAME: name, VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE: value } = env;
+  if (name === undefined && value === undefined) return {};
+  return { "switch-name": (name ?? "").trim(), "switch-expected-value": (value ?? "").trim() };
+}
+
 /** @param {Dependencies} [options] */
 export async function main({
   env: rawEnv = process.env,
@@ -296,100 +374,27 @@ export async function main({
   let env = rawEnv;
   let result;
   try {
-    try {
-      env = resolveTrustedTriggerEnv(rawEnv);
-    } catch {
-      throw new Stop("list-unreadable");
-    }
+    env = readOrStop("list-unreadable", () => resolveTrustedTriggerEnv(rawEnv));
+    const { EVENT_PATH = "", GITHUB_TOKEN: token, GITHUB_API_URL } = env;
     /** @type {TriggerEvent} */
-    let event;
-    try {
-      event = JSON.parse(readFileSync(env.EVENT_PATH ?? "", "utf8"));
-    } catch {
-      throw new Stop("no-pr");
-    }
+    const event = readOrStop("no-pr", () => JSON.parse(readFileSync(EVENT_PATH, "utf8")));
     /** @type {GitHub} */
-    const client =
-      github ??
-      createGitHub({
-        token: env.GITHUB_TOKEN,
-        apiUrl: env.GITHUB_API_URL || undefined,
-      });
-    const localDefaults = loadAutomationTriggerDefaults(rawEnv);
-    let remoteDefaults = {};
-    if (Object.keys(localDefaults).length === 0) {
-      remoteDefaults = await loadRemoteAutomationTriggerDefaults(env, event, client);
-      if (Object.keys(remoteDefaults).length > 0) {
-        env = resolveTrustedTriggerEnv(rawEnv, remoteDefaults);
-      }
+    const client = github ?? createGitHub({ token, apiUrl: GITHUB_API_URL || undefined });
+    let defaults = loadAutomationTriggerDefaults(rawEnv);
+    if (Object.keys(defaults).length === 0) {
+      defaults = await loadRemoteAutomationTriggerDefaults(env, event, client);
+      if (Object.keys(defaults).length > 0) env = resolveTrustedTriggerEnv(rawEnv, defaults);
     }
-    const effectiveDefaults =
-      Object.keys(localDefaults).length > 0 ? localDefaults : remoteDefaults;
-    const appFieldName = resolveAppFieldName(rawEnv, effectiveDefaults);
-    /** @type {TrustedList} */
-    let list;
-    let deniedIds;
-    let botSenderIds;
-    try {
-      list = loadTrustedList(trustedListPath(env, env.TRUSTED_ACTORS_PATH));
-      deniedIds = parseDeniedIds(env.DENIED_ACTOR_IDS);
-      botSenderIds = parseDeniedIds(env.BOT_SENDER_IDS ?? "");
-    } catch {
-      throw new Stop("list-unreadable");
-    }
-    result = await evaluateTrigger({
-      eventName: env.EVENT_NAME,
-      event,
-      repository: env.REPOSITORY,
-      list,
-      deniedIds,
-      prNumber: env.PR_NUMBER,
-      lanesAppId: ENV_ID.test(env.LANES_APP_ID ?? "") ? Number(env.LANES_APP_ID) : null,
-      requirePr: env.REQUIRE_PR ?? "true",
-      requireKind: env.REQUIRE_KIND ?? "",
-      appLabel: env.APP_LABEL ?? "",
-      appField:
-        ENV_ID.test(env.APP_FIELD_ID ?? "") && ENV_ID.test(env.APP_FIELD_OPTION ?? "")
-          ? { id: env.APP_FIELD_ID ?? "", option: env.APP_FIELD_OPTION ?? "" }
-          : null,
-      appFieldName,
-      appFieldConfig: (env.APP_FIELD_CONFIG ?? "").trim(),
-      botSenderIds,
-      trustedWorkflowRunPath: (env.TRUSTED_WORKFLOW_RUN_PATH ?? "").trim(),
-      trustedWorkflowRunJob: (env.TRUSTED_WORKFLOW_RUN_JOB ?? "").trim(),
-      trustedWorkflowRunConclusions: (env.TRUSTED_WORKFLOW_RUN_CONCLUSIONS ?? "success").trim(),
-      trustedWorkflowRunEvents: (env.TRUSTED_WORKFLOW_RUN_EVENTS ?? "").trim(),
-      allowSchedule: env.ALLOW_SCHEDULE === "true",
-      allowMergeQueuePush: env.ALLOW_MERGE_QUEUE_PUSH === "true",
-      ref: (env.TRIGGER_REF ?? env.GITHUB_REF ?? "").trim(),
-      sha: (env.TRIGGER_SHA ?? "").trim(),
-      issueAuthor: env.ISSUE_AUTHOR === "true",
-      runId: env.GITHUB_RUN_ID ?? "",
-      runAttempt: env.GITHUB_RUN_ATTEMPT ?? "",
-      github: client,
-      sleep,
-      attemptTimeoutMs,
-    });
+    const appFieldName = resolveAppFieldName(rawEnv, defaults);
+    const options = readTriggerOptions(env);
+    const connection = { github: client, sleep, attemptTimeoutMs };
+    result = await evaluateTrigger({ ...options, ...connection, event, appFieldName });
   } catch (error) {
-    const stop = error instanceof Stop;
-    if (!stop) {
-      const name = isPlainObject(error) ? error.name : undefined;
-      printLine(`check-trusted-trigger: unexpected ${name ?? "error"}; stopping`);
-    }
-    const fault = stop ? error.fault : isFault(error);
-    result = stopped(
-      env.FAULT_REASON === "true" && fault ? FAULT_REASON : stop ? error.reason : "no-pr",
-    );
+    result = stopped(readStopReason(error, env));
   }
   const outputs = {
     ...result,
-    ...(env.VERIFY_TRIGGER_SWITCH_NAME !== undefined ||
-    env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE !== undefined
-      ? {
-          "switch-name": (env.VERIFY_TRIGGER_SWITCH_NAME ?? "").trim(),
-          "switch-expected-value": (env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE ?? "").trim(),
-        }
-      : {}),
+    ...readSwitchOutputs(env),
     traceparent: (env.VERIFY_TRIGGER_TRACEPARENT ?? "").trim(),
   };
   try {

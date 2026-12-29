@@ -7,134 +7,14 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
+import { listOverlayEntries, STEP_ENTRY, stripComment, unquote } from "./overlay.mjs";
+
 const LOCAL_OVERLAY_NAME = "zizmor-local.yaml";
-const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
-const LINE_ENTRY = /^[\w.-]+\.ya?ml:\d+$/u;
-const STEP_ENTRY =
-  /^(?<workflow>[\w.-]+\.ya?ml)#(?:(?<job>[a-z_][\w-]*)\.)?(?<step>[a-z_][\w-]*)$/iu;
 const NEW_ENTRY_ORDER =
   "a new entry works only once it is on the base branch. For a new or renamed step, first merge its entry together with a step that has that id and a scoped token (`repositories:` or no `owner:`, and `permission-*`), then widen the token in a second change";
 
-export function stripComment(line) {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-    } else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/.test(line[i - 1]))) {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
-function unquote(value) {
-  const trimmed = value.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
 export function isFullZizmorConfig(configText) {
   return /^ {2}(?:unpinned-uses|dependabot-cooldown):/m.test(configText);
-}
-
-export function listOverlayEntries(
-  overlayText,
-  { strictRules = true, overlayName = "zizmor overlay" } = {},
-) {
-  const listed = [];
-  let inRules = false;
-  let currentRule = null;
-  let inIgnoreList = false;
-
-  for (const [index, rawLine] of overlayText.split(/\r?\n/).entries()) {
-    const line = stripComment(rawLine).trimEnd();
-    const failure = (message) => new Error(`${overlayName}:${index + 1}: ${message}`);
-    if (line.trim().length === 0) {
-      continue;
-    }
-    const indent = line.length - line.trimStart().length;
-    const trimmed = line.trim();
-
-    if (indent === 0) {
-      if (trimmed !== "rules:") {
-        throw failure(`zizmor overlay may only declare top-level "rules:" (found: "${trimmed}").`);
-      }
-      inRules = true;
-      currentRule = null;
-      inIgnoreList = false;
-      continue;
-    }
-
-    if (!inRules) {
-      throw failure(`unexpected indented line before "rules:": "${trimmed}".`);
-    }
-
-    if (indent === 2 && trimmed.endsWith(":")) {
-      currentRule = unquote(trimmed.slice(0, -1));
-      inIgnoreList = false;
-      if (strictRules && !ALLOWED_OVERLAY_RULES.has(currentRule)) {
-        throw failure(
-          `zizmor overlay may only extend ${[...ALLOWED_OVERLAY_RULES].join(", ")}; found disallowed rule "${currentRule}". Fix: delete that rule from the overlay; the shared rules live in .github/zizmor.yaml of melodic-software/standards. Copying the shared configuration here is not a fix.`,
-        );
-      }
-      continue;
-    }
-
-    if (ALLOWED_OVERLAY_RULES.has(currentRule)) {
-      if (indent === 4 && trimmed.includes(":")) {
-        const key = unquote(trimmed.slice(0, trimmed.indexOf(":")));
-        if (key !== "ignore") {
-          throw failure(
-            `zizmor overlay rule "${currentRule}" may only set "ignore" (found: "${key}").`,
-          );
-        }
-        const inlineRest = trimmed.slice(trimmed.indexOf(":") + 1).trim();
-        if (inlineRest.length > 0) {
-          throw failure(`zizmor overlay "${currentRule}.ignore" must use a block sequence.`);
-        }
-        inIgnoreList = true;
-        continue;
-      }
-
-      if (inIgnoreList && indent >= 4 && trimmed.startsWith("- ")) {
-        const entry = unquote(trimmed.slice(2));
-        if (entry.length === 0) {
-          throw failure(`overlay.rules.${currentRule}.ignore entries must be non-empty.`);
-        }
-        if (entry.includes("*") || entry.includes("..")) {
-          throw failure(
-            `overlay.rules.${currentRule}.ignore entry "${entry}" must name an explicit workflow file without wildcards or parent traversal.`,
-          );
-        }
-        if (currentRule === "github-app" && !LINE_ENTRY.test(entry) && !STEP_ENTRY.test(entry)) {
-          throw failure(
-            `overlay.rules.github-app.ignore entry ${JSON.stringify(entry)} must be step-pinned or line-pinned. Fix: write <workflow>.yml#<step-id>, <workflow>.yml#<job-id>.<step-id> or <workflow>.yml:<line>. Ignoring the whole workflow is not a fix.`,
-          );
-        }
-        if (currentRule !== "github-app" && !WORKFLOW_LOCATION.test(entry)) {
-          throw failure(
-            `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
-          );
-        }
-        listed.push({ rule: currentRule, entry, line: index + 1 });
-        continue;
-      }
-
-      throw failure(`unsupported syntax under overlay rule "${currentRule}": "${trimmed}".`);
-    }
-  }
-
-  return listed;
 }
 
 function parseOverlayAllowedRules(overlayText, options) {
