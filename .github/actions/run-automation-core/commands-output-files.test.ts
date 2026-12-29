@@ -14,6 +14,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import { unseenProtectedFileReason } from "./commands/pr-verdict-unseen-file.ts";
 
 function makeTempDir(t: TestContext): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cli-output-files-"));
@@ -341,4 +342,31 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     ({ filename }: { filename: string }) => filename === "src/c.txt",
   );
   assert.equal(movedOut.reason, "it comes from a path that no reviewer was shown");
+});
+
+test("an unchanged move onto a protected path is fetched for the reviewers, and holds when they cannot see it", async (t) => {
+  const tmp = makeTempDir(t);
+  const pathsOutputFile = path.join(tmp, "paths.txt");
+  const contextOutDir = path.join(tmp, "context");
+  const moved = async (from: string, to: string, counts = "0\t0") => {
+    const diff = {
+      rawFile: writeFile(tmp, "raw.txt", `:100644 100644 11 11 R100\0${from}\0${to}\0`),
+      numstatFile: writeFile(tmp, "numstat.txt", `${counts}\t\0${from}\0${to}\0`),
+    };
+    await run(tmp, "select-diff-paths", { ...diff, pathsOutputFile });
+    await run(tmp, "partition-pr-diff", { ...diff, contextOutDir, requireFullPatches: false });
+    const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+    return { fetched: read(pathsOutputFile), hold: unseenProtectedFileReason(summary, false) };
+  };
+  for (const [from, to] of [
+    ["docs/owners.txt", ".github/CODEOWNERS"],
+    ["docs/main.txt", "infra/main.tf"],
+    ["docs/a.json", "automation.json"],
+    [".github/scripts/x.yml", ".github/workflows/x.yml"],
+  ] as const) {
+    const hold = (reason: string) => `no reviewer was shown all of '${to}' (${reason})`;
+    assert.deepEqual(await moved(from, to), { fetched: `${to}\0`, hold: hold("it has no diff") });
+    assert.equal((await moved(from, to, "-\t-")).hold, hold("git treats it as binary"));
+  }
+  assert.deepEqual(await moved("docs/a.txt", "docs/b.txt"), { fetched: "", hold: "" });
 });

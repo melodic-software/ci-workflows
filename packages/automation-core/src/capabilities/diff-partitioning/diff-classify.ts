@@ -42,20 +42,19 @@ export interface CombinedDiffFile {
   readonly isMarkedVendored?: boolean | undefined;
   readonly isSkippedPath?: boolean | undefined;
   readonly comesFromSkippedPath?: boolean | undefined;
+  readonly isProtectedPath?: boolean | undefined;
 }
 
-const REVIEW_POLICY_FOLDER = /^docs\/review\//iu;
-
-const CONTROL_FOLDERS = [
+const CONTROL_PATTERNS = [
+  /^docs\/review\//iu,
   /^\.github\/(?:workflows|actions|scripts|prompts)\//u,
   /(?:^|\/)\.(?:agents|claude|codex|cursor|gemini)\//iu,
+  /(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI|SKILL)\.md$/iu,
+  /(?:^|\/)\.mcp\.json$/iu,
 ];
 
 const TIER_A_PATTERNS = [
-  REVIEW_POLICY_FOLDER,
-  ...CONTROL_FOLDERS,
-  /(?:^|\/)(?:AGENTS(?:\.override)?|CLAUDE(?:\.local)?|GEMINI|SKILL)\.md$/iu,
-  /(?:^|\/)\.mcp\.json$/iu,
+  ...CONTROL_PATTERNS,
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,
   /(?:^|\/).*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks|billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota|migration|\.sql$)/iu,
   /(?:^|\/)(?:schemas\/|(?:\.github\/)?automation\.json$|package\.json$|tsconfig\.json$|pyproject\.toml$|Cargo\.toml$|go\.mod$|lefthook[^/]*$)/u,
@@ -94,9 +93,11 @@ function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
   return isSkippedPath ? "skipped_path" : "reviewable";
 }
 
-function takesEffectByMove({ filename, oldFilename }: DiffFileInput): boolean {
-  const isControl = (name: string) => CONTROL_FOLDERS.some((re) => re.test(name));
-  return isControl(filename) && !isControl(oldFilename ?? "");
+export function movesIntoControl(entry: DiffFileInput): boolean {
+  return (
+    /^[RC]/u.test(entry.status ?? "") &&
+    (Boolean(entry.isProtectedPath) || CONTROL_PATTERNS.some((re) => re.test(entry.filename)))
+  );
 }
 
 function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
@@ -104,7 +105,7 @@ function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): D
   const isUnchanged = (entry.additions ?? 0) + (entry.deletions ?? 0) === 0;
   if (entry.isSubmodule) return "submodule";
   if (entry.isBinary) return "binary";
-  if (REVIEW_POLICY_FOLDER.test(entry.filename) || takesEffectByMove(entry)) return contentCategory;
+  if (movesIntoControl(entry)) return contentCategory;
   if (status.startsWith("C") && isUnchanged) return "copy_unchanged";
   if (status.startsWith("R") && isUnchanged) return "pure_rename";
   return contentCategory;

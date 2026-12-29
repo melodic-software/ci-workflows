@@ -1,4 +1,4 @@
-import { classifyDiffFile } from "./diff-classify.ts";
+import { classifyDiffFile, movesIntoControl } from "./diff-classify.ts";
 import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
 
 export interface UnseenDiffFile {
@@ -33,6 +33,7 @@ const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
   file.category !== "reviewable" &&
+  !movesIntoControl(file) &&
   Boolean(file.oldBlob) &&
   file.oldBlob === file.newBlob &&
   file.oldMode === file.newMode;

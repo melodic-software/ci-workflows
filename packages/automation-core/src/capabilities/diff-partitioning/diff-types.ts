@@ -26,6 +26,7 @@ export interface DiffFileInput {
   readonly isMarkedVendored?: boolean | undefined;
   readonly isSkippedPath?: boolean | undefined;
   readonly comesFromSkippedPath?: boolean | undefined;
+  readonly isProtectedPath?: boolean | undefined;
 }
 
 export type DiffCoverageMode = "full" | "partitioned" | "risk-prioritized";
@@ -68,6 +69,7 @@ export interface ClassifiedDiffFile {
   readonly isSubmodule: boolean;
   readonly isSkippedPath?: boolean | undefined;
   readonly comesFromSkippedPath?: boolean | undefined;
+  readonly isProtectedPath?: boolean | undefined;
   readonly riskTier: DiffRiskTier;
   readonly category: DiffFileCategory;
   readonly directoryGroup: string;

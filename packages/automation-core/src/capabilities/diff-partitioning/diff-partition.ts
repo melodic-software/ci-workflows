@@ -121,6 +121,7 @@ function collectClassifiedFiles(
       isSubmodule: Boolean(raw.isSubmodule),
       isSkippedPath: Boolean(raw.isSkippedPath),
       comesFromSkippedPath: Boolean(raw.comesFromSkippedPath),
+      isProtectedPath: Boolean(raw.isProtectedPath),
       ...classified,
       patchText,
       patchBytes: patchText ? utf8ByteLength(patchText) : 0,

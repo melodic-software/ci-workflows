@@ -217,16 +217,25 @@ test("a review policy file that a pure rename brings in is unseen when its text 
 });
 
 for (const status of ["R100", "C100"]) {
-  test(`a ${status} that puts a file where it takes effect is unseen when its text is missing`, () => {
-    const unseenAfterMove = (oldFilename: string, filename: string) =>
+  test(`a ${status} onto a control path is unseen when its text is missing or binary`, () => {
+    const unseenAfterMove = (oldFilename: string, filename: string, overrides: object = {}) =>
       partitionPrDiff({
-        files: [change(filename, { ...RENAMED, status, oldFilename })],
+        files: [change(filename, { ...RENAMED, status, oldFilename, ...overrides })],
       }).unseenFiles.map(({ reason }) => reason);
-    for (const target of [".github/workflows/x.yml", ".claude/skills/x/SKILL.md"]) {
-      assert.deepEqual(unseenAfterMove("docs/x.yml", target), ["it has no diff"]);
+    const missing = ["it has no diff"];
+    for (const [from, to] of [
+      ["docs/x.yml", ".github/workflows/x.yml"],
+      [".github/actions/a/fixtures/x.yml", ".github/workflows/x.yml"],
+      ["docs/x.md", ".claude/skills/x/SKILL.md"],
+      ["docs/x.md", "src/AGENTS.md"],
+    ] as const) {
+      assert.deepEqual(unseenAfterMove(from, to), missing, to);
+      assert.deepEqual(unseenAfterMove(from, to, { isBinary: true }), ["git treats it as binary"]);
     }
-    assert.deepEqual(unseenAfterMove(".github/workflows/old.yml", ".github/workflows/x.yml"), []);
+    const toOwners = ["docs/owners.txt", ".github/CODEOWNERS"] as const;
+    assert.deepEqual(unseenAfterMove(...toOwners, { isProtectedPath: true }), missing);
     assert.deepEqual(unseenAfterMove("docs/x.yml", "src/x.ts"), []);
+    assert.deepEqual(unseenAfterMove("a.png", "b.png", { isBinary: true }), []);
   });
 }
 
