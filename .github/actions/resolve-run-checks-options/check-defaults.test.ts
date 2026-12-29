@@ -33,6 +33,11 @@ test("a toggle that the file does not have yet, or no longer has, is reported wi
   assert.deepEqual(togglesWithoutDefault(readText(JSON.stringify(validDefaults()))), []);
 });
 
+test("a key that only the Git hooks read does not stop the run", () => {
+  const defaults = { ...validDefaults(), gitHookBudgetMs: 1 };
+  assert.deepEqual(readText(JSON.stringify(defaults)), defaults);
+});
+
 test("a missing file stops the run and says how to restore it", () => {
   const missing = path.join(directory, "missing.json");
   assert.throws(
