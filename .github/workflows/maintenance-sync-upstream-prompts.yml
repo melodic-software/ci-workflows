@@ -1,0 +1,115 @@
+name: Maintenance Sync Upstream Prompts
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Upstream melodic-software/agent-prompts ref (branch, tag, or 40-char commit SHA).
+        type: string
+        default: main
+      dry-run:
+        description: Check for drift without opening or updating a pull request.
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: maintenance-sync-upstream-prompts
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Upstream Prompts
+    if: ${{ github.ref == 'refs/heads/main' }}
+    environment:
+      name: plugin-release
+      deployment: false
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Reject unreviewed ref for sync publication
+        if: ${{ !inputs.dry-run }}
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+          UPSTREAM_REF: ${{ inputs.ref || 'main' }}
+        run: '[ "$DISPATCH_REF" = "refs/heads/main" ] && [ "$UPSTREAM_REF" = "main" ] || { echo "::error::maintenance-sync-upstream-prompts may publish only from refs/heads/main with upstream ref=main (got ref=$DISPATCH_REF, upstream=$UPSTREAM_REF)."; exit 1; }'
+
+      - name: Check out target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out upstream prompt sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: melodic-software/agent-prompts
+          ref: ${{ inputs.ref || 'main' }}
+          path: .work/agent-prompts
+          persist-credentials: false
+          sparse-checkout: tasks
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Sync upstream prompt snapshots
+        id: prepare
+        env:
+          DRY_RUN: ${{ inputs.dry-run || false }}
+          SOURCE_DIR: .work/agent-prompts
+          CLEANUP_SOURCE_DIR: .work/agent-prompts
+          PR_BODY_PATH: ${{ runner.temp }}/upstream-prompts-sync-pr-body.md
+        run: node packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs
+
+      - name: Compute the prepared sync tree
+        id: prepared
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: $/.github/actions/build-sync-prepared-tree
+        env:
+          GIT_INDEX_FILE: ${{ runner.temp }}/upstream-prompts-sync-prepared.index
+        with:
+          working-directory: .
+
+      - name: Mint the plugin-release App token
+        id: app-token
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Check whether a sync PR is in the merge queue
+        id: merge-queue
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.drifted == 'true' }}
+        uses: $/.github/actions/check-sync-merge-queue
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: ${{ steps.prepare.outputs.branch }}
+          owner: ${{ github.repository_owner }}
+          repo: ${{ github.event.repository.name }}
+
+      - name: Open or update the sync pull request
+        id: publish
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.drifted == 'true' && steps.merge-queue.outputs.queued != 'true' }}
+        uses: $/.github/actions/publish-sync-pr
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          repository: ${{ github.repository }}
+          base-sha: ${{ steps.prepared.outputs.base-sha }}
+          base-tree: ${{ steps.prepared.outputs.base-tree }}
+          prepared-tree: ${{ steps.prepared.outputs.tree }}
+          commit-message: ${{ steps.prepare.outputs.commit-message }}
+          options-json: >-
+            ${{ format('{{"branch":{0},"title":{1},"path":".","body-path":{2}}}', toJSON(steps.prepare.outputs.branch), toJSON(steps.prepare.outputs.title), toJSON(steps.prepare.outputs.body-path)) }}

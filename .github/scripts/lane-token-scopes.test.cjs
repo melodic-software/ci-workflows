@@ -22,6 +22,10 @@ const ACCEPTED_READS = new Map([
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
   ],
   [
+    `maintenance-sync-upstream-prompts.yml: sync / Open or update the sync pull request: publish-sync-pr uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
+    "dedicated plugin-release App token minted for opening and updating upstream prompt sync PRs",
+  ],
+  [
     "merge-pull-request.yml: merge-pull-request / Reconcile auto-merge state: reconcile-auto-merge needs checks: read",
     "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],

@@ -27,7 +27,7 @@ import {
 } from "../src/capabilities/ad-hoc/index.ts";
 import { readGitPrompts, readRemotePrompts } from "./upstream-prompt-source.mjs";
 
-const SHORT_COMMIT_LENGTH = 12;
+export const SHORT_COMMIT_LENGTH = 12;
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_UPSTREAM_PROMPTS_DIR = resolve(HERE, "..", "prompts", "upstream");
 

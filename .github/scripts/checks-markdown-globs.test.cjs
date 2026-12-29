@@ -551,6 +551,7 @@ const CORE_CHECK_ORDER = [
     "estate_extras",
   ],
   ["max_file_lines", "policy_ratchets", "zizmor_config"],
+  "adr_history",
   [
     "configuration_schemas",
     "zizmor",
@@ -559,6 +560,7 @@ const CORE_CHECK_ORDER = [
     "workflow_policies",
     "policy_literals",
     "glossary_policy",
+    "adr_policy",
     "language_coverage",
   ],
   "osv_scanner",
