@@ -29,8 +29,19 @@
       "zizmor",
       "gitleaks"
     ],
+    "staticAnalysis": {
+      "tools": {
+        "golangci": {
+          "enabled": false,
+          "reason": "outside-limit: the CI workflow runs golangci-lint with the shared settings in a job of its own: https://github.com/melodic-software/ci-workflows/blob/main/.github/workflows/_ci.yml"
+        }
+      }
+    },
     "runChecks": {
-      "actionlint": false,
+      "actionlint": {
+        "enabled": false,
+        "reason": "outside-limit: the test contracts job runs the actionlint action of this repository itself: https://github.com/melodic-software/ci-workflows/blob/main/.github/workflows/_pr-test-contracts.yml"
+      },
       "golangci": false,
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
