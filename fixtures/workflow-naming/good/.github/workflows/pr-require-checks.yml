@@ -10,13 +10,14 @@ permissions: {}
 jobs:
   check-links:
     name: Check Links
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     steps:
       - run: echo "fixture"
 
   ci-status:
     name: CI Status
-    if: ${{ always() }}
+    if: ${{ always() && needs.check-links.result != 'skipped' }}
     needs: [check-links]
     runs-on: ubuntu-24.04
     steps:
