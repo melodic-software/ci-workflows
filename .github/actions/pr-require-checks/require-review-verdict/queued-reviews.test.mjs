@@ -76,7 +76,7 @@ const commitBy = (author, overrides = {}) => ({
   ...overrides,
 });
 const afterChecks = (overrides = {}) =>
-  makeReviewRun(RUN_ID, {
+  makeReviewRun(overrides.id ?? RUN_ID, {
     event: "workflow_run",
     head_branch: "main",
     head_sha: SHA_B,
@@ -97,19 +97,25 @@ const byHand = (overrides = {}) =>
     display_title: "Review",
     ...overrides,
   });
+const byPullRequest = (overrides = {}) =>
+  afterChecks({ ...later, event: "pull_request", head_sha: SHA_A, ...overrides });
+const unfinished = { status: "in_progress", conclusion: null };
+const withoutRecords = { hasRecords: false };
 const failed = { conclusion: "failure" };
 const rerunLater = { run_started_at: "2026-12-21T12:00:00Z" };
 const later = { id: RUN_ID + 5, run_started_at: "2026-12-21T11:00:00Z" };
 
 function artifactsOf(runs) {
-  return runs.flatMap(({ id }) =>
-    ["review-state", "otel-review"].map((kind, index) => ({
-      id: id * 10 + index,
-      name: `automation-${kind}-${NUMBER}-${id}-1`,
-      expired: false,
-      workflow_run: { id },
-    })),
-  );
+  return runs
+    .filter(({ hasRecords }) => hasRecords !== false)
+    .flatMap(({ id }) =>
+      ["review-state", "otel-review"].map((kind, index) => ({
+        id: id * 10 + index,
+        name: `automation-${kind}-${NUMBER}-${id}-1`,
+        expired: false,
+        workflow_run: { id },
+      })),
+    );
 }
 
 function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPaths } = {}) {
@@ -130,14 +136,12 @@ function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPa
       () => ({ jobs: [job(VERDICT_JOB), job(TRIGGER_JOB)] }),
     ],
     [
-      /check_name=([^&]+)/u,
-      ([, name]) => ({
-        check_runs: [{ ...job(decodeURIComponent(name)), app: { slug: "github-actions" } }],
-      }),
-    ],
-    [
-      /\/check-runs/u,
-      () => ({ check_runs: [{ ...job(VERDICT_JOB), app: { slug: "github-actions" } }] }),
+      /check-suites\/(\d+)\/check-runs\?check_name=([^&]+)/u,
+      ([, suite, name]) => {
+        const run = runs.find(({ check_suite_id: id }) => id === Number(suite));
+        const check = { ...job(decodeURIComponent(name)), app: { slug: "github-actions" } };
+        return { check_runs: run?.hasRecords === false ? [] : [check] };
+      },
     ],
     [/\/pulls\/\d+\/commits/u, () => commits],
     [/\/pulls\/\d+\/files/u, () => files],
@@ -180,7 +184,9 @@ function fakeGitHub({ pr = pull(), runs = [], commits = [], files = [], exemptPa
   };
   const request = async (route) => {
     if (route.includes("/contents/")) {
-      if (!exemptPaths) throw new Error("GitHub answered 404");
+      if (!exemptPaths) {
+        throw Object.assign(new Error("HTTP 404"), { status: 404 });
+      }
       return { text: async () => JSON.stringify({ exemptPathsPattern: exemptPaths }) };
     }
     return { json: async () => rest(route) };
@@ -244,18 +250,27 @@ describe("a merge group whose reviews start after the checks", () => {
     [
       "a skipped run follows the review that passed",
       {
+        runs: [afterChecks(), byPullRequest({ conclusion: "skipped" })],
+      },
+    ],
+    [
+      "a later run was cancelled before its review",
+      {
         runs: [
           afterChecks(),
-          afterChecks({
-            ...later,
-            event: "pull_request",
-            head_sha: SHA_A,
-            conclusion: "skipped",
-          }),
+          afterChecks({ ...later, ...withoutRecords, conclusion: "cancelled" }),
         ],
       },
     ],
     ["it is a standards sync", sync()],
+    [
+      "it is a standards sync whose trigger still runs",
+      sync({ runs: [afterChecks({ ...unfinished, ...withoutRecords })] }),
+    ],
+    [
+      "it is a standards sync whose own run started no review",
+      sync({ runs: [byPullRequest(withoutRecords)] }),
+    ],
     ["it is a Dependabot update that merges without a review", update("minor", "6.1.0")],
   ]) {
     test(`passes when ${name}`, async (t) => {
@@ -266,7 +281,23 @@ describe("a merge group whose reviews start after the checks", () => {
   for (const [name, scenario] of [
     ["no review ran", {}],
     ["its review failed", { runs: [afterChecks(failed)] }],
-    ["its review still runs", { runs: [afterChecks({ status: "in_progress", conclusion: null })] }],
+    ["its review still runs", { runs: [afterChecks(unfinished)] }],
+    [
+      "a newer review has only started",
+      { runs: [afterChecks(), afterChecks({ ...later, ...unfinished, ...withoutRecords })] },
+    ],
+    [
+      "a person's newer review has only started",
+      { runs: [afterChecks(), byHand({ ...later, ...unfinished, ...withoutRecords })] },
+    ],
+    [
+      "a newer review failed before its first record",
+      { runs: [afterChecks(), afterChecks({ ...later, ...failed, ...withoutRecords })] },
+    ],
+    [
+      "a person's review of a sync failed while another run is unfinished",
+      sync({ runs: [byHand(failed), byPullRequest({ ...unfinished, ...withoutRecords })] }),
+    ],
     [
       "an older run ran again and failed",
       { runs: [afterChecks(later), afterChecks({ ...rerunLater, ...failed })] },

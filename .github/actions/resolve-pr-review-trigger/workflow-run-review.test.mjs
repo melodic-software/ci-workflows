@@ -94,7 +94,9 @@ function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, j
     [
       (p) => p.includes("/contents/"),
       () => {
-        if (exemptions === undefined) throw new Error("HTTP 404");
+        if (exemptions === undefined) {
+          throw Object.assign(new Error("HTTP 404"), { status: 404 });
+        }
         return new Response(exemptions);
       },
     ],

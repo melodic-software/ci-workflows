@@ -29,7 +29,7 @@ const MANAGED_PATHS = "distribution/dest-paths.json";
 const MOVED_BY_SYNC = [".github/workflows/actions.lock", "shared-files.json", "shared-files.mjs"];
 
 const FIX =
-  "Fix: correct what the review found and push. If no review ran, or it did not finish, a trusted person starts one: run the review workflow by hand with the number of the pull request. When the review has passed, add the pull request to the merge queue again. Not a fix: merging without the queue.";
+  "Fix: if the review still runs, wait for it. If it failed, correct what it found and push. If none ran, or it was cancelled, a trusted person runs the review workflow by hand with the number of the pull request. When the review has passed, add the pull request to the merge queue again. Not a fix: merging without the queue.";
 
 /** @param {string} text */
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");

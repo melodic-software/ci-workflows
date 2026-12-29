@@ -170,6 +170,7 @@ export type DispatchRecord = Dispatch & { name: string; member: string };
 export type DispatchEvidence = Dispatch & Checked & Exempt;
 export type DispatchActor = Pick<Context, "options"> & Run & Humans & { readCheck: CheckReader };
 export type DispatchCandidate = Review & Exempt & Run & Humans;
+export type PossibleReview = Run & Artifacts & Exempt & Pick<PullHead, "prNumber">;
 export type Newer = (run: WorkflowRun) => boolean;
 export type SnapshotRequest = Review & Exempt;
 export type DispatchReview = SnapshotRequest & { isNewer: Newer };

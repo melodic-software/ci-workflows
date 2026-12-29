@@ -175,13 +175,16 @@ test("evaluateReviewTrigger skips melodic-standards-sync[bot] on chore/standards
   assert.equal(humanSender.proceed, true);
 });
 
+const httpError = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+
 function fakeGitHub({ exemptions, files = [] }) {
   const routes = [];
   const request = async (route) => {
     routes.push(route);
     const url = new URL(route, "https://api.example.invalid");
     if (url.pathname.includes("/contents/")) {
-      if (exemptions === undefined) throw new Error("HTTP 404");
+      if (exemptions === undefined) throw httpError(404);
+      if (exemptions instanceof Error) throw exemptions;
       return new Response(exemptions);
     }
     if (files instanceof Error) throw files;
@@ -200,6 +203,11 @@ test("a sync pull request stays unreviewed without an exemption file at its base
   assert.deepEqual(routes, [
     `/repos/${REPO}/contents/.github/standards-sync-review-exempt.json?ref=${SHA_B}`,
   ]);
+});
+
+test("a sync pull request is reviewed when GitHub does not answer for the exemption file", async () => {
+  const { request } = fakeGitHub({ exemptions: httpError(502), files: docs(1) });
+  assert.deepEqual(await resolveReviewTrigger(syncOptions(), request), NEEDS_REVIEW);
 });
 
 const docs = (count) =>

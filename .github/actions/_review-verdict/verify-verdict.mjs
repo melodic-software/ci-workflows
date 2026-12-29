@@ -317,13 +317,17 @@ function verifyDispatchRunEvidence({
   return passResult(run, hasTelemetry ? provenanceOf(run) : commentEval.provenance);
 }
 
-/** @param {WorkflowRun} run @param {Verdict.Artifact[]} artifacts @param {number} prNumber */
-function mayReview(run, artifacts, prNumber) {
+const ENDS_WITHOUT_REVIEW = new Set(["success", "skipped", "cancelled"]);
+
+/** @param {Verdict.PossibleReview} params */
+function mayReview({ run, artifacts, prNumber, exempt }) {
   const numbers = artifacts
     .map(({ name }) => /^automation-[a-z-]+-(\d+)-/u.exec(name)?.[1])
     .filter(Boolean)
     .map(Number);
-  return numbers.length > 0 ? numbers.includes(prNumber) : run.status !== "completed";
+  if (exempt || numbers.length > 0) return numbers.includes(prNumber);
+  if (run.status !== "completed") return true;
+  return run.event === "workflow_run" && !ENDS_WITHOUT_REVIEW.has(String(run.conclusion));
 }
 
 /** @type {Verdict.RunOrder} */
@@ -363,8 +367,8 @@ function verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, 
     contextArtifactName(prNumber, run),
     passFileName(prNumber, run),
   ];
-  const own = options.passFileOnly
-    ? mayReview(run, artifacts, prNumber)
+  const own = options.startsAfterChecks
+    ? mayReview({ run, artifacts, prNumber, exempt })
     : artifacts.some((a) => ownNames.includes(a.name));
   if (!own) return null;
   if (run.status !== "completed" || run.conclusion !== "success") {
@@ -596,7 +600,11 @@ function hasPublishedOutcome({ gh, options, run, verdictCheck }) {
 
 /** @param {Verdict.MatchedRun} params */
 function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha, exemption }) {
-  if (exemption.exempt && (latest.conclusion === "skipped" || latest.status !== "completed")) {
+  if (
+    !options.startsAfterChecks &&
+    exemption.exempt &&
+    (latest.conclusion === "skipped" || latest.status !== "completed")
+  ) {
     return exemptResult(exemption, latest);
   }
   const resolved = resolveVerdictCandidate({
@@ -642,14 +650,18 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       throw ownError;
     }
   };
+  const exempted = isExemptWithoutVerdict(exemption, resolved, latest)
+    ? exemptResult(exemption, latest)
+    : null;
   const result = options.startsAfterChecks
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
-      ) ?? evaluateOwn())
+      ) ??
+      evaluateOwn() ??
+      exempted)
     : (evaluateOwnOrNewerHand() ??
-      (isExemptWithoutVerdict(exemption, resolved, latest)
-        ? exemptResult(exemption, latest)
-        : evaluateByHand((run) => run.id > resolved.blockingPrId)));
+      exempted ??
+      evaluateByHand((run) => run.id > resolved.blockingPrId));
   if (result) return result;
   throw new Error(
     formatReviewFailure({

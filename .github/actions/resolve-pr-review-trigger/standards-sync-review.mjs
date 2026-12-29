@@ -10,20 +10,15 @@ const SHA_RE = /^[0-9a-f]{40}$/u;
 
 /** @param {Reader & { baseSha: string }} params */
 async function readExemptions({ request, repository, baseSha }) {
-  if (!SHA_RE.test(baseSha)) return null;
-  try {
-    const response = await request(
-      `/repos/${repository}/contents/${EXEMPTIONS_PATH}?ref=${baseSha}`,
-      "application/vnd.github.raw+json",
-    );
-    return await response.text();
-  } catch (error) {
-    process.stdout.write(
-      `No review of this standards sync pull request: ${EXEMPTIONS_PATH} at ${baseSha} was not read (${typeof error === "object" && error !== null && "message" in error ? error.message : undefined}).\n`,
-    );
-    return null;
-  }
+  const response = await request(
+    `/repos/${repository}/contents/${EXEMPTIONS_PATH}?ref=${baseSha}`,
+    "application/vnd.github.raw+json",
+  );
+  return response.text();
 }
+
+/** @param {unknown} error @returns {{ status?: number, message?: string }} */
+const errorFacts = (error) => (typeof error === "object" && error !== null ? error : {});
 
 /** @param {string} text */
 function parseExemptPaths(text) {
@@ -66,8 +61,18 @@ async function listChangedPaths({ request, repository, pullRequest }) {
 /** @param {SyncRequest} params */
 export async function standardsSyncNeedsReview({ request, repository, pullRequest }) {
   const baseSha = String(pullRequest.base?.sha ?? "");
-  const text = await readExemptions({ request, repository, baseSha });
-  if (text === null) return false;
+  if (!SHA_RE.test(baseSha)) return false;
+  let text = "";
+  try {
+    text = await readExemptions({ request, repository, baseSha });
+  } catch (error) {
+    const { status, message } = errorFacts(error);
+    const isMissing = status === 404;
+    process.stdout.write(
+      `${isMissing ? "No review" : "Review"} of this standards sync pull request: ${EXEMPTIONS_PATH} at ${baseSha} was not read (${message}).\n`,
+    );
+    return !isMissing;
+  }
 
   const exemptPaths = parseExemptPaths(text);
   if (!exemptPaths) {
@@ -81,7 +86,7 @@ export async function standardsSyncNeedsReview({ request, repository, pullReques
     return !paths.every((changedPath) => exemptPaths.test(changedPath));
   } catch (error) {
     process.stdout.write(
-      `The changed files of pull request #${pullRequest.number} could not all be listed (${typeof error === "object" && error !== null && "message" in error ? error.message : undefined}), so it is reviewed.\n`,
+      `The changed files of pull request #${pullRequest.number} could not all be listed (${errorFacts(error).message}), so it is reviewed.\n`,
     );
     return true;
   }
