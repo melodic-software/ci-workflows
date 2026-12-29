@@ -1,3 +1,4 @@
+import { isPlainObject } from "#shared/kernel/index.ts";
 import {
   matchSecurityDisclosureRule,
   sanitizeInlineText,
@@ -253,6 +254,40 @@ const VALID_CATEGORIES = new Set<ArchitectureProposalCategory>([
   "security",
 ]);
 
+function asText(raw: unknown): string {
+  return typeof raw === "string" ? raw : "";
+}
+
+function readCategory(raw: unknown): ArchitectureProposalCategory {
+  const category = raw as ArchitectureProposalCategory;
+  return VALID_CATEGORIES.has(category) ? category : "coupling";
+}
+
+function readPriority(raw: unknown): ArchitectureProposalCandidate["priority"] {
+  return raw === "high" || raw === "medium" || raw === "low" ? raw : undefined;
+}
+
+function parseProposal(
+  rec: Readonly<Record<string, unknown>>,
+  partition: string | undefined,
+): ArchitectureProposalCandidate {
+  const priority = readPriority(rec.priority);
+  const outOfScope = asStringList(rec.out_of_scope ?? rec.outOfScope);
+  return {
+    title: asText(rec.title),
+    summary: asText(rec.summary),
+    rationale: asText(rec.rationale),
+    targetPaths: asStringList(rec.target_paths ?? rec.targetPaths),
+    evidence: asStringList(rec.evidence),
+    acceptanceCriteria: asStringList(rec.acceptance_criteria ?? rec.acceptanceCriteria),
+    ...(outOfScope.length > 0 ? { outOfScope } : {}),
+    category: readCategory(rec.category),
+    ...(priority === undefined ? {} : { priority }),
+    securitySensitive: rec.security_sensitive === true || rec.securitySensitive === true,
+    ...(partition === undefined ? {} : { partition }),
+  };
+}
+
 export function normalizeArchitectureScanOutput(
   raw: unknown,
   partition?: string,
@@ -261,48 +296,13 @@ export function normalizeArchitectureScanOutput(
   readonly gaps: readonly string[];
   readonly harnessProblems: readonly string[];
 } {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+  if (!isPlainObject(raw)) {
     return { proposals: [], gaps: [], harnessProblems: [] };
   }
-  const obj = raw as Readonly<Record<string, unknown>>;
-  const rawProposals = Array.isArray(obj.proposals) ? obj.proposals : [];
-  const proposals: ArchitectureProposalCandidate[] = [];
-
-  for (const item of rawProposals) {
-    if (typeof item !== "object" || item === null || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Readonly<Record<string, unknown>>;
-    const categoryRaw = typeof rec.category === "string" ? rec.category : "";
-    const category: ArchitectureProposalCategory = VALID_CATEGORIES.has(
-      categoryRaw as ArchitectureProposalCategory,
-    )
-      ? (categoryRaw as ArchitectureProposalCategory)
-      : "coupling";
-    const priority =
-      rec.priority === "high" || rec.priority === "medium" || rec.priority === "low"
-        ? rec.priority
-        : undefined;
-    const outOfScope = asStringList(rec.out_of_scope ?? rec.outOfScope);
-
-    proposals.push({
-      title: typeof rec.title === "string" ? rec.title : "",
-      summary: typeof rec.summary === "string" ? rec.summary : "",
-      rationale: typeof rec.rationale === "string" ? rec.rationale : "",
-      targetPaths: asStringList(rec.target_paths ?? rec.targetPaths),
-      evidence: asStringList(rec.evidence),
-      acceptanceCriteria: asStringList(rec.acceptance_criteria ?? rec.acceptanceCriteria),
-      ...(outOfScope.length > 0 ? { outOfScope } : {}),
-      category,
-      ...(priority === undefined ? {} : { priority }),
-      securitySensitive: rec.security_sensitive === true || rec.securitySensitive === true,
-      ...(partition === undefined ? {} : { partition }),
-    });
-  }
-
+  const rawProposals: readonly unknown[] = Array.isArray(raw.proposals) ? raw.proposals : [];
   return {
-    proposals,
-    gaps: asStringList(obj.gaps),
-    harnessProblems: asStringList(obj.harness_problems ?? obj.harnessProblems),
+    proposals: rawProposals.filter(isPlainObject).map((rec) => parseProposal(rec, partition)),
+    gaps: asStringList(raw.gaps),
+    harnessProblems: asStringList(raw.harness_problems ?? raw.harnessProblems),
   };
 }
