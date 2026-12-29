@@ -4,11 +4,9 @@ import process from "node:process";
 
 const PLAIN_LANGUAGE = /^(?!(?:mermaid|geojson|topojson|stl)$)[\w+#.-]+$/iu;
 
-/**
- * Published text loads nothing and hides no address: images, HTML and drawn code blocks lose their
- * effect, and each link shows its address. It changes code too, so that no parsing can be fooled.
- */
-export function toPlainReport(text) {
+// Why: a report must load nothing and hide no address, because a hostile page can shape it.
+// It changes code too, because skipping code needs a parser, which hostile text can fool.
+function toPlainReport(text) {
   return String(text ?? "")
     .replace(/<(https?:\/\/[^\s<>]+)>/giu, "$1")
     .replace(/<(?=[a-z/!?])/giu, "< ")

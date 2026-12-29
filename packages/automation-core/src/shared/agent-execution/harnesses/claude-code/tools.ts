@@ -30,7 +30,7 @@ export function resolveClaudeTools(requestedTools: readonly string[]): readonly 
 
 const RESEARCH_PROFILE = "readonly-research";
 
-export const researchesWeb = (invocation: AgentInvocation): boolean =>
+const researchesWeb = (invocation: AgentInvocation): boolean =>
   invocation.toolProfile === RESEARCH_PROFILE;
 
 // WebFetch connects to private addresses unless a rule denies them. Rule syntax:
