@@ -568,7 +568,7 @@ test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via I
         cookie: "CF_Authorization=secret-cookie; other=1",
         "x-unexpected-header": "drop-me",
       },
-      body: JSON.stringify({ repository: "melodic-software/games", message: "hi" }),
+      body: JSON.stringify({ repository: "melodic-software/tools", message: "hi" }),
     }),
     env,
   );

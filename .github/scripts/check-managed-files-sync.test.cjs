@@ -221,7 +221,7 @@ function listAt(tool = SOURCE_SHA, home = SOURCE_SHA) {
   const owner = "https://github.com/melodic-software";
   return JSON.stringify({
     tool: { repository: `${owner}/standards`, commit: tool, path: FETCH_TOOL },
-    homes: [{ repository: `${owner}/games`, commit: home, to: "vendor", paths: ["src"] }],
+    homes: [{ repository: `${owner}/tools`, commit: home, to: "vendor", paths: ["src"] }],
   });
 }
 
@@ -260,7 +260,7 @@ for (const [name, list, starter] of [
   });
 }
 
-const outside = (text) => text.replace("/games", "/outside");
+const outside = (text) => text.replace("/tools", "/outside");
 const starterProblem = `${STARTER} changed without a change to tool.commit`;
 for (const [name, changes, reason, base] of [
   ["a starter alone", { [STARTER]: UPDATED }, starterProblem],
