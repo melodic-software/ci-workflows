@@ -70,7 +70,6 @@ export function readParentIssue(item) {
 
 export const toWorkItemIds = (numbers) => new Set([...numbers].map((id) => asWorkItemId(id)));
 
-/** Reads one issue node of the open issues query into a work item. */
 export function readQueuedItem(node, { statusField, openIssueNumbers }) {
   const labels = readLabelNames(node.labels?.nodes);
   return {

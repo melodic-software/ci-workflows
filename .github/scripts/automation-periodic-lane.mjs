@@ -18,7 +18,7 @@ export function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
-export function readFileOrEmpty(file) {
+function readFileOrEmpty(file) {
   return file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 }
 

@@ -587,7 +587,6 @@ async function resolveExplicitDependencies({ github, repo, body, labels, blocked
   };
 }
 
-/** Reads an issue of the REST API, with what only its GraphQL node holds, into a work item. */
 export async function readExplicitItem({ github, repo, issue, node, statusField }) {
   const labels = readLabelNames(issue.labels);
   const { deps, openIds } = await resolveExplicitDependencies({

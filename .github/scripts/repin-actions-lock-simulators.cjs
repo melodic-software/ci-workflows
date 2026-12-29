@@ -10,7 +10,7 @@ const LOCK_PATH = `${WORKFLOWS}/actions.lock`;
 /** Writes a program that runs one of the simulators below in place of the real tool. */
 function writeProgram(file, simulator) {
   const load = `require(${JSON.stringify(__filename)})`;
-  fs.writeFileSync(file, `#!${process.execPath}\n${load}.${simulator}();\n`, { mode: 0o755 });
+  fs.writeFileSync(file, `#!${process.execPath}\n${load}.${simulator.name}();\n`, { mode: 0o755 });
 }
 
 function renderLock({ workflows, dependencies }) {

@@ -105,10 +105,6 @@ function workflowCallSurface(document) {
   };
 }
 
-/**
- * Compare one reusable's surface before and after the change against its
- * contract entry. Returns blocking findings and advisory warnings.
- */
 function readContractNames({ allowedInputs, allowedSecrets }) {
   const inputs = new Set(allowedInputs ?? []);
   const maps = Array.isArray(allowedSecrets) ? allowedSecrets : [allowedSecrets ?? {}];

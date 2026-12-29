@@ -10,7 +10,12 @@ const { compareCodeUnits } = require("#automation-core/types");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
-const { renderLock, writeProgram } = require("./repin-actions-lock-simulators.cjs");
+const {
+  renderLock,
+  simulateGhActionsLock,
+  simulateGitHubApi,
+  writeProgram,
+} = require("./repin-actions-lock-simulators.cjs");
 
 const actionsDir = path.join(__dirname, "..", "actions");
 const relockScript = path.join(actionsDir, "repin-actions-lock", "relock.sh");
@@ -54,7 +59,7 @@ function simulatedApi(
 ) {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  writeProgram(path.join(bin, "curl"), "simulateGitHubApi");
+  writeProgram(path.join(bin, "curl"), simulateGitHubApi);
   fs.writeFileSync(apiLog, "");
   return {
     PATH: `${bin}${path.delimiter}${process.env.PATH}`,
@@ -168,7 +173,7 @@ function advance(t, options = {}) {
   const inode = locked && fs.statSync(path.join(target, LOCK)).ino;
 
   const binary = path.join(dir, "gh-actions-lock");
-  writeProgram(binary, "simulateGhActionsLock");
+  writeProgram(binary, simulateGhActionsLock);
   const log = path.join(dir, "calls.log");
   const apiLog = path.join(dir, "api.log");
   const output = path.join(dir, "output");
