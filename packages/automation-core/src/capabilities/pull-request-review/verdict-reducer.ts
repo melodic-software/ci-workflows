@@ -348,6 +348,8 @@ export function reducePrPipelineVerdicts(
     mergeRiskHold,
     releaseBlocked: lostReview || stageHold || (dependabot && escalation),
     ownerReleased: isReleasedByOwner(params),
+    releasedByLabelRemoval:
+      isReleasedByOwner(params) && params.ownerRelease?.source === "owner-label-removal",
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(notes.failureReasons),

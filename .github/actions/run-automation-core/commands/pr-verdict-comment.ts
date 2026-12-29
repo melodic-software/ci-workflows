@@ -172,7 +172,8 @@ function releaseMeta(
   isOffered: boolean,
 ): Readonly<Record<string, string>> {
   if (isOffered) return { release: "offered" };
-  return reduced.pipelineOutcome === "pass" && reduced.ownerReleased ? { release: "accepted" } : {};
+  const isAccepted = reduced.releasedByLabelRemoval && reduced.pipelineOutcome !== "hold";
+  return isAccepted ? { release: "accepted" } : {};
 }
 
 function renderStickyCommentBody(options: {

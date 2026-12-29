@@ -172,6 +172,7 @@ export interface ReducedPipelineVerdicts extends HeldReviewVerdicts {
   readonly mergeRiskHold?: boolean | undefined;
   readonly releaseBlocked?: boolean | undefined;
   readonly ownerReleased?: boolean | undefined;
+  readonly releasedByLabelRemoval?: boolean | undefined;
   readonly pipelineOutcome: "fail" | "hold" | "pass";
   readonly shouldSetFailed: boolean;
   readonly failureReasons: readonly string[];
