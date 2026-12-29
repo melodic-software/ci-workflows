@@ -20,6 +20,7 @@ export {
   isDependencyBotPullRequest,
   isKnownBotAccount,
   isPullRequestFromBot,
+  isStandardsSyncPullRequest,
   isTrustedAutomationBotComment,
   isTrustedAutomationBotLogin,
   isWebFlowBotActor,

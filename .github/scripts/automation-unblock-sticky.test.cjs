@@ -51,6 +51,12 @@ test("a second round updates the comment the first one wrote", async () => {
   });
 });
 
+test("a post without a round limit names the default limit", async () => {
+  const comments = [];
+  await post(comments, { ...pushed(HEAD_1, 1), MAX_ROUNDS: "" });
+  assert.match(comments[0].body, /round 1\/2\b/iu);
+});
+
 for (const [name, env, failures] of [
   ["a failed push", failedPush(HEAD_2, 2), [0, 1]],
   ["an escalation", escalation(HEAD_2), [0, 0]],

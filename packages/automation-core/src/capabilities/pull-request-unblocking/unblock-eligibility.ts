@@ -1,4 +1,8 @@
-import { DEPENDABOT_USER_LOGIN, normalizeBotBaseLogin } from "#shared/code-hosting/index.ts";
+import {
+  DEPENDABOT_USER_LOGIN,
+  isStandardsSyncPullRequest,
+  normalizeBotBaseLogin,
+} from "#shared/code-hosting/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
   findBlockingPrLabel,
@@ -50,6 +54,7 @@ export interface UnblockEligibilityInput {
   readonly snapshot: PrSnapshotIR;
   readonly labels: readonly string[];
   readonly authorLogin: string;
+  readonly headRef?: string | undefined;
   readonly isBotAuthor?: boolean;
   readonly attemptCount: number;
   readonly maxAttempts?: number;
@@ -77,7 +82,7 @@ export interface UnblockEligibilityDecision {
   readonly cooldown?: ActiveAuthorCooldownDecision | undefined;
 }
 
-const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
+export const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 2;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
 const BOT_SUFFIX_RE = /\[bot\]$/iu;
 
@@ -212,9 +217,7 @@ function rejectUnblock(
   return { eligible: false, targetMode: "none", reason, ...extra };
 }
 
-function checkPreconditionBlockers(
-  input: UnblockEligibilityInput,
-): UnblockEligibilityDecision | null {
+function checkPullRequestState(input: UnblockEligibilityInput): UnblockEligibilityDecision | null {
   if (input.snapshot.state !== "OPEN") {
     return rejectUnblock("PR is not open");
   }
@@ -223,6 +226,21 @@ function checkPreconditionBlockers(
   }
   if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
     return rejectUnblock("PR is already in the merge queue");
+  }
+  if (isStandardsSyncPullRequest(input)) {
+    return rejectUnblock(
+      "The files of a standards-sync PR may only change in melodic-software/standards; fix the cause there",
+    );
+  }
+  return null;
+}
+
+function checkPreconditionBlockers(
+  input: UnblockEligibilityInput,
+): UnblockEligibilityDecision | null {
+  const stateBlocker = checkPullRequestState(input);
+  if (stateBlocker) {
+    return stateBlocker;
   }
   const blocking = findBlockingPrLabel(input.labels, "unblock");
   if (blocking?.stopReason === PR_STOP_REASONS.SESSION_OWNED) {

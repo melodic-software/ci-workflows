@@ -126,12 +126,27 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
   }
 });
 
+test("evaluate-unblock tells a standards-sync pull request from another one of the same App by its branch", async () => {
+  const tmp = makeTempDir("unblock-standards-sync-");
+  try {
+    const evaluate = async (headRef: string) => {
+      const authorLogin = "melodic-standards-sync[bot]";
+      const { outputs } = await evaluateUnblock(tmp, { authorLogin, headRef });
+      return outputs["unblock-eligible"];
+    };
+    assert.equal(await evaluate("chore/standards-sync"), "false");
+    assert.equal(await evaluate("version-bump/ruff"), "true");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("evaluate-unblock reads the round count from rendered unblock comments", async () => {
   const tmp = makeTempDir("unblock-rounds-");
   try {
     const comments: { readonly authorLogin: string; readonly body: string }[] = [];
     const evaluate = async (headSha: string) =>
-      await evaluateUnblock(tmp, { headSha, comments: [...comments] });
+      await evaluateUnblock(tmp, { headSha, maxRounds: 3, comments: [...comments] });
     const render = async (headSha: string, round: number, status: string, marker: string) => {
       const rendered = await executeCommandAsync({
         command: "render-unblock-comment",
@@ -179,6 +194,7 @@ test("evaluate-unblock takes the higher of the pushed rounds and the comment's r
   const tmp = makeTempDir("unblock-rounds-");
   const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
     const { outputs } = await evaluateUnblock(tmp, {
+      maxRounds: 3,
       pushedUnblockRounds,
       comments:
         attempt > 0
@@ -197,6 +213,21 @@ test("evaluate-unblock takes the higher of the pushed rounds and the comment's r
     assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
     assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
     assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("evaluate-unblock stops after two rounds unless the caller sets a valid limit", async () => {
+  const tmp = makeTempDir("unblock-default-rounds-");
+  try {
+    const limitFor = async (maxRounds: unknown) => {
+      const { outputs } = await evaluateUnblock(tmp, { maxRounds, pushedUnblockRounds: 2 });
+      return [outputs["unblock-status"], outputs["unblock-max-rounds"]];
+    };
+    assert.deepEqual(await limitFor(undefined), ["escalate-max-rounds", "2"]);
+    assert.deepEqual(await limitFor(0), ["escalate-max-rounds", "2"]);
+    assert.deepEqual(await limitFor(4), ["eligible", "4"]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -342,6 +373,7 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     assert.equal(mgRepeat.outputs["unblock-status"], "already-attempted-head");
 
     const mgNewer = await evaluateUnblock(tmp, {
+      maxRounds: 3,
       prNumber: 22430,
       headSha,
       headRef: "feat/mg-pr",

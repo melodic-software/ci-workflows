@@ -105,6 +105,19 @@ export function normalizeBotBaseLogin(login: string | undefined): string {
     .toLowerCase();
 }
 
+const STANDARDS_SYNC_BOT_BASE_LOGIN = "melodic-standards-sync";
+const STANDARDS_SYNC_HEAD_REF = "chore/standards-sync";
+
+export function isStandardsSyncPullRequest(pullRequest: {
+  readonly authorLogin: string;
+  readonly headRef?: string | undefined;
+}): boolean {
+  return (
+    normalizeBotBaseLogin(pullRequest.authorLogin) === STANDARDS_SYNC_BOT_BASE_LOGIN &&
+    pullRequest.headRef === STANDARDS_SYNC_HEAD_REF
+  );
+}
+
 export function isTrustedAutomationBotLogin(
   login: string | undefined,
   extraBaseLogins: readonly string[] = [],
