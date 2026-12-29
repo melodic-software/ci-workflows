@@ -124,6 +124,7 @@ export interface OwnerReleaseVerification {
     | "owner-review-approval"
     | "owner-release-command"
     | "owner-release-marker"
+    | "owner-label-removal"
     | undefined;
   readonly actorLogin?: string | undefined;
   readonly matchedSha?: string | undefined;

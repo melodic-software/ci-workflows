@@ -43,7 +43,10 @@ function markPaths(
   return files.map((file) => ({
     ...file,
     isSkippedPath:
-      usesSkipPaths && isSkipped(file.filename) && isSkipped(file.oldFilename ?? file.filename),
+      usesSkipPaths &&
+      !touchesProtectedPath([file]) &&
+      isSkipped(file.filename) &&
+      isSkipped(file.oldFilename ?? file.filename),
     comesFromSkippedPath: Boolean(file.oldFilename) && isSkipped(file.oldFilename ?? ""),
     isProtectedPath: touchesProtectedPath([{ filename: file.filename }]),
   }));

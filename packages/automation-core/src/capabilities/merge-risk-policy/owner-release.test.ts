@@ -251,3 +251,32 @@ test("the release command counts on the first line, with an explanation only bel
     assert.equal(parseOwnerReleaseCommand(body), null, body);
   }
 });
+
+test("removing needs-human releases only the held commit, by the owner, after the hold", () => {
+  const removal = {
+    heldSha: HEAD_SHA,
+    authorId: 101,
+    authorLogin: "owner",
+    removedAt: "2026-12-25T18:30:00Z",
+  };
+  const release = (more: object, input: object = {}) =>
+    verifyOwnerReleaseReceipt({
+      expectedHeadSha: HEAD_SHA,
+      trustedOwnerIds: [101],
+      holdCreatedAt: "2026-12-25T18:00:00Z",
+      labelRemoval: { ...removal, ...more },
+      ...input,
+    });
+  assert.equal(release({}).source, "owner-label-removal");
+  assert.equal(release({}).matchedSha, HEAD_SHA);
+  for (const refused of [
+    release({ heldSha: OLD_SHA }),
+    release({ authorId: 202, authorLogin: "other" }),
+    release({ performedViaGithubApp: true }),
+    release({ removedAt: "2026-12-25T17:00:00Z" }),
+    release({ removedAt: undefined }),
+    release({}, { holdCreatedAt: undefined }),
+  ]) {
+    assert.equal(refused.valid, false);
+  }
+});

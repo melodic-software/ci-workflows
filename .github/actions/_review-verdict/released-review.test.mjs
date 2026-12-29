@@ -106,7 +106,7 @@ test("only an explicitly releasable plan permits an escalation offer", () => {
     const { body, outcome, stored } = publish({ incrementalPlan });
     assert.equal(outcome, "hold");
     assert.ok(!stored.held);
-    assert.doesNotMatch(body, / (?:released|review)=|release-hold|push/iu);
+    assert.doesNotMatch(body, / (?:released|review)=|to release commit|push/iu);
     assert.match(body, /cannot be released.*`needs-human`.*by hand/iu);
   }
 });
@@ -118,7 +118,7 @@ test("a releasable plan cannot clear a Dependabot escalation", () => {
   });
   assert.equal(outcome, "hold");
   assert.ok(!stored.held);
-  assert.doesNotMatch(body, / (?:released|review)=|release-hold/u);
+  assert.doesNotMatch(body, / (?:released|review)=|To release commit/u);
   assert.match(body, /push any needed changes/iu);
 });
 
@@ -133,7 +133,7 @@ for (const verdict of ["hold", failure]) {
     };
     const { body, stored } = publish({ ...spec, specMode: "advisory" });
     assert.equal(stored.held?.specStatus, verdict);
-    assert.ok(body.includes(`/release-hold ${headSha}`));
+    assert.ok(body.includes(`To release commit \`${headSha.slice(0, 7)}\``));
     const replay = reducePrPipelineVerdicts({ ...review, ownerRelease, heldReview: stored });
     assert.equal(replay.pipelineOutcome, "pass");
     assert.equal(replay.specStatus, verdict);
@@ -141,7 +141,7 @@ for (const verdict of ["hold", failure]) {
     const blocking = publish(spec);
     assert.equal(blocking.outcome, verdict);
     assert.ok(!blocking.stored.held);
-    assert.doesNotMatch(blocking.body, /release-hold/u);
+    assert.doesNotMatch(blocking.body, /To release commit/u);
   });
 }
 

@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 
 import { type ReducedPipelineVerdicts, reducePrPipelineVerdicts } from "#automation-core";
-import { parseOwnerReleaseCommand } from "#automation-core/capabilities/merge-risk-policy";
 
 import { publishPrVerdict } from "../../scripts/automation-pr-review-ops.mjs";
 import { executeCommandAsync } from "./cli.ts";
@@ -97,13 +96,12 @@ test("a review that did not complete says so and asks for a local review", () =>
   assert.equal(headingForOutcome(byCodex), "Pull Request Review Passed");
 });
 
-test("a merge-risk hold names the command that releases this commit", () => {
+test("a releasable hold names the commit and the label that releases it", () => {
   const headSha = "a1b2c3d4e5f6789012345678901234567890abcd";
   const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
     buildHoldReleaseLines({ ...BASE_REDUCED, ...verdicts }, headSha).join("\n");
   const riskHold = render({ pipelineOutcome: "hold", mergeRiskHold: true });
-  const command = /`(\/[^`]+)`/u.exec(riskHold)?.[1] ?? "";
-  assert.equal(parseOwnerReleaseCommand(command)?.shaToken, headSha);
+  assert.match(riskHold, /release commit `a1b2c3d`, the owner removes the `needs-human` label/u);
   assert.match(riskHold, /newer commit/u);
   const reviewHold = render({ pipelineOutcome: "hold", mergeRiskHold: false });
   assert.match(reviewHold, /newer commit/u);
@@ -111,7 +109,7 @@ test("a merge-risk hold names the command that releases this commit", () => {
   assert.equal(render({}), "");
 });
 
-test("a hold for a file that no reviewer was shown names the release command unless a reviewer asks for a person", () => {
+test("a hold for a file that no reviewer was shown says how to release it unless a reviewer asks for a person", () => {
   const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
     buildHoldReleaseLines(
       { ...BASE_REDUCED, pipelineOutcome: "hold", mergeRiskHold: true, ...verdicts },
@@ -119,9 +117,9 @@ test("a hold for a file that no reviewer was shown names the release command unl
       undefined,
       true,
     ).join("\n");
-  assert.match(render({}), /Split the change.*\n.*\/release-hold a{40}/u);
-  assert.doesNotMatch(render({ codeVerdict: "escalate" }), /release-hold/u);
-  assert.doesNotMatch(render({ mergeRiskHold: false }), /release-hold/u);
+  assert.match(render({}), /Split the change.*\n.*To release commit `a{7}`/u);
+  assert.doesNotMatch(render({ codeVerdict: "escalate" }), /To release/u);
+  assert.doesNotMatch(render({ mergeRiskHold: false }), /To release/u);
 });
 
 test("inlineText escapes # to prevent issue auto-linking without corrupting bracket entities", () => {

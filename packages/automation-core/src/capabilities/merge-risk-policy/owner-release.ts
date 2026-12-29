@@ -1,4 +1,5 @@
 import type {
+  OwnerLabelRemovalInput,
   OwnerReleaseCommentInput,
   OwnerReleasePolicyConfig,
   OwnerReleaseReviewInput,
@@ -163,7 +164,7 @@ function checkApprovedReview(params: {
       source: "owner-review-approval",
       actorLogin: actor,
       matchedSha: reviewCommitId,
-      reason: `merge-risk hold released by owner (${actor}) via APPROVED review on ${reviewCommitId.slice(0, 7)}`,
+      reason: `hold released by owner (${actor}) via APPROVED review on ${reviewCommitId.slice(0, 7)}`,
     });
   }
   return null;
@@ -200,7 +201,7 @@ function verifySingleReleaseComment(params: {
     source: parsed.source,
     actorLogin: actor,
     matchedSha: params.expectedHeadSha,
-    reason: `merge-risk hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
+    reason: `hold released by owner (${actor}) for ${params.expectedHeadSha.slice(0, 7)} via ${parsed.source}`,
   });
 }
 
@@ -230,6 +231,28 @@ function checkReleaseComment(params: {
     if (verified) return verified;
   }
   return null;
+}
+
+function checkLabelRemoval(params: {
+  readonly removal: OwnerLabelRemovalInput | undefined;
+  readonly expectedHeadSha: string;
+  readonly trustedIds: ReadonlySet<number>;
+  readonly trustedLogins: ReadonlySet<string>;
+  readonly holdCreatedAt?: string | undefined;
+}): OwnerReleaseVerification | null {
+  const { removal, expectedHeadSha } = params;
+  if (!removal || removal.performedViaGithubApp) return null;
+  if (removal.heldSha.trim().toLowerCase() !== expectedHeadSha) return null;
+  if (!isTrustedOwner(removal, params.trustedIds, params.trustedLogins)) return null;
+  if (!isAfterHoldTimestamp(removal.removedAt, params.holdCreatedAt, true)) return null;
+  const actor = removal.authorLogin || String(removal.authorId ?? "owner");
+  return Object.freeze({
+    valid: true,
+    source: "owner-label-removal",
+    actorLogin: actor,
+    matchedSha: expectedHeadSha,
+    reason: `hold released by owner (${actor}) for ${expectedHeadSha.slice(0, 7)} by removing needs-human`,
+  });
 }
 
 export function verifyOwnerReleaseReceipt(
@@ -266,6 +289,15 @@ export function verifyOwnerReleaseReceipt(
     });
     if (approved) return approved;
   }
+
+  const fromLabel = checkLabelRemoval({
+    removal: input.labelRemoval,
+    expectedHeadSha,
+    trustedIds,
+    trustedLogins,
+    holdCreatedAt: input.holdCreatedAt,
+  });
+  if (fromLabel) return fromLabel;
 
   const fromComment = checkReleaseComment({
     comments: input.comments ?? [],

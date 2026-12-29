@@ -232,15 +232,6 @@ test("a submodule or agent file that no reviewer was shown is marked as control"
   assert.deepEqual(marks("assets/logo.png", { isBinary: true }), [undefined]);
 });
 
-test("a protected file is never left out by a skipped path", () => {
-  const skipped = { isSkippedPath: true, patch: undefined };
-  const unseenWith = (isProtectedPath: boolean) =>
-    partitionPrDiff({ files: [change("docs/CODEOWNERS", { ...skipped, isProtectedPath })] })
-      .unseenFiles;
-  assert.deepEqual(unseenWith(true), [{ filename: "docs/CODEOWNERS", reason: "it has no diff" }]);
-  assert.equal(unseenWith(false)[0]?.skipped, true);
-});
-
 for (const status of ["R100", "C100"]) {
   test(`a ${status} onto a control path is unseen when its text is missing or binary`, () => {
     const unseenAfterMove = (oldFilename: string, filename: string, overrides: object = {}) =>

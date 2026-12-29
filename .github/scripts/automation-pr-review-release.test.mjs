@@ -43,6 +43,7 @@ const attempt = 1;
 const bot = { id: 99, login: "melodic-automation-lanes[bot]", type: "Bot" };
 const owner = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login, type: "User" };
 const command = `/release-hold ${headSha}`;
+const offer = `To release commit \`${headSha.slice(0, 7)}\``;
 const heldAt = "2026-12-25T10:00:00Z";
 const releasedAt = "2026-12-25T12:00:00Z";
 const receipt = { user: owner, body: command, created_at: releasedAt, updated_at: releasedAt };
@@ -105,7 +106,7 @@ function githubFor(comments, state, options) {
   return {
     graphql: async () => ({ repository: { pullRequest: pull, pullRequests: { nodes: [pull] } } }),
     rest: {
-      issues: { listComments: data(comments), listEvents: data([]) },
+      issues: { listComments: data(comments), listEvents: data(options.labelEvents ?? []) },
       pulls: { listReviews: data([]) },
       checks: { listForRef: data({ check_runs: [check] }) },
       actions: {
@@ -207,7 +208,7 @@ function fixture(t, options = {}) {
   const resolve = async (body, state, currentSummary = summary) => {
     save(summaryFile, currentSummary);
     const sticky = { user: bot, body, updated_at: heldAt };
-    const github = githubFor([sticky, receipt], state, options);
+    const github = githubFor(options.labelEvents ? [sticky] : [sticky, receipt], state, options);
     await collectOwnerReleaseEvidence({ github, context, env });
     const logged = [];
     const core = { setOutput() {}, info: (line) => logged.push(line) };
@@ -257,7 +258,7 @@ for (const [reason, options] of [
     write("security", escalate);
     const held = await reduce();
     assert.equal(held.pipelineOutcome, hold);
-    assert.doesNotMatch(held.body, /release-hold|push/iu);
+    assert.doesNotMatch(held.body, /to release commit|push/iu);
     assert.match(held.body, /cannot be released.*`needs-human`.*by hand/iu);
     assert.ok(!json(reviewStateOutFile).held);
     assert.equal(plan.releasable, false);
@@ -303,11 +304,11 @@ test("old, missing and mismatched proof start a normal review that can clear a r
     if (severity === "warning") {
       assert.equal(fresh.pipelineOutcome, pass);
       assert.match(fresh.body, /advisory pass/iu);
-      assert.ok(!fresh.body.includes(command));
+      assert.ok(!fresh.body.includes(offer));
       continue;
     }
     assert.equal(fresh.pipelineOutcome, hold);
-    assert.ok(fresh.mergeRiskHold && fresh.body.includes(command));
+    assert.ok(fresh.mergeRiskHold && fresh.body.includes(offer));
     const renewed = await resolve(fresh.body, json(reviewStateOutFile));
     assert.equal(renewed.plan.heldReview.security_review.verdict, escalate);
     assert.equal((await reduce(renewed.replay)).pipelineOutcome, pass);
@@ -320,7 +321,7 @@ test("a review with partial coverage holds without offering a release", async (t
   for (const lane of ["code", "security"]) write(lane, pass, { mode });
   const partial = await reduce({ partitionSummary: { ...summary, coverage_mode: mode } });
   assert.equal(partial.pipelineOutcome, hold);
-  assert.ok(!partial.body.includes(command));
+  assert.ok(!partial.body.includes(offer));
   assert.match(partial.body, /push|split/iu);
 });
 
@@ -334,18 +335,51 @@ test("a shortened finding binds the comment and points to the whole review", asy
   const state = json(reviewStateOutFile);
   assert.equal(state.comment_digest, sha256Hex(body));
   assert.equal(state.security_review.partitions[0].findings[0].message, longFinding);
-  assert.ok(body.includes(command));
+  assert.ok(body.includes(offer));
   assert.ok(
     body.includes(`](https://github.com/${repository}/actions/runs/${runId}/attempts/${attempt})`),
   );
   assert.match(body, /whole review|all findings/iu);
   write("security", escalate);
   const incomplete = await reduce({ partitionSummary: { ...summary, unseen_files: [unseen] } });
-  assert.doesNotMatch(incomplete.body, /release-hold|remove.*needs-human/iu);
+  assert.doesNotMatch(incomplete.body, /to release commit|remove.*needs-human/iu);
   assert.match(incomplete.body, /split the change/iu);
   const { replay } = await resolve(body, state);
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });
+
+const labelEvent = (event, created_at, more = {}) => ({
+  event,
+  label: { name: "needs-human" },
+  actor: owner,
+  created_at,
+  ...more,
+});
+const added = labelEvent("labeled", heldAt, { actor: bot });
+const removed = labelEvent("unlabeled", releasedAt);
+for (const [how, labelEvents, expected] of [
+  ["the owner removes the label", [added, removed], pass],
+  ["the owner removes the label twice", [added, removed, added, removed], pass],
+  ["the label is still there", [added], hold],
+  ["the label came back later", [removed, labelEvent("labeled", "2026-12-25T13:00:00Z")], hold],
+  ["the bot removes the label", [added, { ...removed, actor: bot }], hold],
+  ["an app removes the label", [added, { ...removed, performed_via_github_app: { id: 1 } }], hold],
+  ["the owner removed it before the hold", [labelEvent("unlabeled", "2026-12-25T09:00:00Z")], hold],
+  ["another label is removed", [added, { ...removed, label: { name: "needs-session" } }], hold],
+]) {
+  test(`an escalation leads to ${expected} when ${how}`, async (t) => {
+    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { labelEvents });
+    write("code", pass);
+    write("security", escalate);
+    const { body } = await reduce();
+    const { plan, replay } = await resolve(body, json(reviewStateOutFile));
+    const isReleased = expected === pass;
+    assert.equal(Boolean(plan.heldReview), isReleased);
+    const next = await reduce(isReleased ? replay : { ownerRelease: replay.ownerRelease });
+    assert.equal(next.ownerReleased, isReleased);
+    assert.equal(next.pipelineOutcome, expected);
+  });
+}
 
 const skip = "skip";
 const cached = formatCarriedForwardProvenance(baseSha);
@@ -429,7 +463,7 @@ for (const [code, security, skipped = false] of [
       assert.equal(blocked.pipelineOutcome, hold);
       assert.ok(blocked.mergeRiskHold);
       assert.match(blocked.body, /remove .*needs-human/iu);
-      assert.ok(!blocked.body.includes(command));
+      assert.ok(!blocked.body.includes(offer));
       assert.doesNotMatch(blocked.body, / released=/u);
     }
     env.STANDARDS_DIR = "";

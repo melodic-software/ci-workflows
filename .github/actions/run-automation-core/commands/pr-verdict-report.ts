@@ -4,7 +4,6 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
-import { DEFAULT_OWNER_RELEASE_COMMAND } from "#automation-core/capabilities/merge-risk-policy";
 import {
   formatShortSha,
   neutralizeHtmlComments,
@@ -193,8 +192,7 @@ export function buildHoldReleaseLines(
   if (pipelineOutcome !== "hold") return [];
   const isReleasable =
     !reduced.releaseBlocked && mergeRiskHold && headSha !== "" && securityVerdict !== "hold";
-  const command = `${DEFAULT_OWNER_RELEASE_COMMAND} ${headSha}`;
-  const release = `- To release this commit, the owner comments \`${command}\`, then removes \`needs-human\`.`;
+  const release = `- To release commit \`${formatShortSha(headSha)}\`, the owner removes the \`needs-human\` label.`;
   const needsOwnerDecision = asksOwner(codeVerdict, securityVerdict);
   if (coverageBlocked) {
     return [

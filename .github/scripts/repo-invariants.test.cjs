@@ -780,6 +780,24 @@ test("every local module imported by check-trusted-trigger is a protected path a
   );
 });
 
+test("the files that decide on a review verdict exist and are protected paths", async () => {
+  const { touchesProtectedPath } = await import("#automation-core/capabilities/merge-risk-policy");
+  const source = "packages/automation-core/src";
+  for (const file of [
+    `${source}/capabilities/merge-risk-policy/owner-release.ts`,
+    `${source}/capabilities/pull-request-review/degradation.ts`,
+    `${source}/capabilities/pull-request-review/owner-release-match.ts`,
+    `${source}/capabilities/pull-request-review/partition-verdict.ts`,
+    `${source}/capabilities/pull-request-review/verdict-reducer.ts`,
+    `${source}/shared/kernel/hard-billing-paths.ts`,
+    `${source}/shared/kernel/routine-paths.ts`,
+    "vendor/yaml.min.cjs",
+  ]) {
+    assert.ok(fs.existsSync(path.join(REPO_ROOT, file)), file);
+    assert.ok(touchesProtectedPath([{ filename: file }]), file);
+  }
+});
+
 test("the central merge job leaves the script modules that decide on review reuse to a session", async () => {
   const {
     findListedPath,

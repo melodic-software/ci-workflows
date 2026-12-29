@@ -30,10 +30,20 @@ export interface OwnerReleaseCommentInput {
   readonly performedViaGithubApp?: boolean | undefined;
 }
 
+/** The removal of the `needs-human` label that a review of `heldSha` had added. */
+export interface OwnerLabelRemovalInput {
+  readonly authorLogin?: string | undefined;
+  readonly authorId?: number | undefined;
+  readonly heldSha: string;
+  readonly removedAt?: string | undefined;
+  readonly performedViaGithubApp?: boolean | undefined;
+}
+
 export interface OwnerReleaseVerificationInput {
   readonly expectedHeadSha: string;
   readonly reviews?: readonly OwnerReleaseReviewInput[] | undefined;
   readonly comments?: readonly OwnerReleaseCommentInput[] | undefined;
+  readonly labelRemoval?: OwnerLabelRemovalInput | undefined;
   readonly trustedOwnerIds?: readonly number[] | undefined;
   readonly trustedOwnerLogins?: readonly string[] | undefined;
   readonly holdCreatedAt?: string | undefined;
