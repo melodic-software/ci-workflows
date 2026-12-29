@@ -94,7 +94,7 @@ const byHand = (overrides = {}) =>
   afterChecks({
     id: RUN_ID + 1,
     event: "workflow_dispatch",
-    display_title: "Review",
+    display_title: `PR review ${NUMBER}`,
     ...overrides,
   });
 const byPullRequest = (overrides = {}) =>
@@ -268,6 +268,28 @@ describe("a merge group whose reviews start after the checks", () => {
       sync({ runs: [afterChecks({ ...unfinished, ...withoutRecords })] }),
     ],
     [
+      "it is a standards sync whose own run is unfinished",
+      sync({ runs: [byPullRequest({ ...unfinished, ...withoutRecords })] }),
+    ],
+    [
+      "it is a standards sync whose own run was cancelled",
+      sync({ runs: [byPullRequest({ ...withoutRecords, conclusion: "cancelled" })] }),
+    ],
+    [
+      "a person has just started the review of another pull request",
+      {
+        runs: [
+          afterChecks(),
+          byHand({
+            ...later,
+            ...unfinished,
+            ...withoutRecords,
+            display_title: `PR review ${NUMBER + 1}`,
+          }),
+        ],
+      },
+    ],
+    [
       "it is a standards sync whose own run started no review",
       sync({ runs: [byPullRequest(withoutRecords)] }),
     ],
@@ -320,6 +342,7 @@ describe("a merge group whose reviews start after the checks", () => {
     ],
     ["a Dependabot update needs a review", update("major", "7.0.0")],
     ["the review that a person started for a sync failed", sync({ runs: [byHand(failed)] })],
+    ["the review of a sync still runs", sync({ runs: [byPullRequest(unfinished)] })],
     ["a sync has another author id", sync({ pr: syncPull({ user: { ...SYNC, id: 999 } }) })],
     ["a sync has a commit of someone else", sync({ commits: [commitBy(HUMAN)] })],
     [

@@ -14,6 +14,7 @@ import {
   skippedAsDocsOnly,
 } from "./pass-file.mjs";
 import { readQueuedPulls } from "./queued-pulls.mjs";
+import { mayReview } from "./review-ownership.mjs";
 import { isActiveReviewRun, isEventWaitEligible, waitForActiveReviewRun } from "./review-wait.mjs";
 import { formatReviewFailure, resolveVerdictCandidate } from "./review-walkback.mjs";
 import {
@@ -317,19 +318,6 @@ function verifyDispatchRunEvidence({
   return passResult(run, hasTelemetry ? provenanceOf(run) : commentEval.provenance);
 }
 
-const ENDS_WITHOUT_REVIEW = new Set(["success", "skipped", "cancelled"]);
-
-/** @param {Verdict.PossibleReview} params */
-function mayReview({ run, artifacts, prNumber, exempt }) {
-  const numbers = artifacts
-    .map(({ name }) => /^automation-[a-z-]+-(\d+)-/u.exec(name)?.[1])
-    .filter(Boolean)
-    .map(Number);
-  if (exempt || numbers.length > 0) return numbers.includes(prNumber);
-  if (run.status !== "completed") return true;
-  return run.event === "workflow_run" && !ENDS_WITHOUT_REVIEW.has(String(run.conclusion));
-}
-
 /** @type {Verdict.RunOrder} */
 function startedAfter(run, other) {
   const own = Date.parse(run.run_started_at ?? "");
@@ -486,9 +474,16 @@ function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
     .sort((a, b) => (isAfter(a, b) ? 1 : -1));
 
   const nonSkipped = matched.filter((r) => r.conclusion !== "skipped");
+  if (options.startsAfterChecks) {
+    const reviews = exempt
+      ? nonSkipped.filter((run) =>
+          mayReview({ run, artifacts: listRunArtifacts(gh, options, run.id), prNumber, exempt }),
+        )
+      : nonSkipped;
+    return { latest: reviews.at(-1) ?? null, nonSkipped: reviews };
+  }
   const completed = exempt ? nonSkipped.filter((r) => r.status === "completed").at(-1) : null;
-  const skipped = options.startsAfterChecks ? null : matched.at(-1);
-  const latest = completed ?? nonSkipped.at(-1) ?? skipped ?? null;
+  const latest = completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
   return { latest, nonSkipped };
 }
 
@@ -650,18 +645,14 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
       throw ownError;
     }
   };
-  const exempted = isExemptWithoutVerdict(exemption, resolved, latest)
-    ? exemptResult(exemption, latest)
-    : null;
   const result = options.startsAfterChecks
     ? (evaluateByHand(
         (run) => resolved.kind === "verdictless" || startedAfter(run, resolved.run),
-      ) ??
-      evaluateOwn() ??
-      exempted)
+      ) ?? evaluateOwn())
     : (evaluateOwnOrNewerHand() ??
-      exempted ??
-      evaluateByHand((run) => run.id > resolved.blockingPrId));
+      (isExemptWithoutVerdict(exemption, resolved, latest)
+        ? exemptResult(exemption, latest)
+        : evaluateByHand((run) => run.id > resolved.blockingPrId)));
   if (result) return result;
   throw new Error(
     formatReviewFailure({
