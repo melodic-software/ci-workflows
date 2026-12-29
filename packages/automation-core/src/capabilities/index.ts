@@ -41,6 +41,7 @@ export type {
   DegradationContextInput,
   DetectOpenPrOverlapInput,
   EvaluateSecurityCarryForwardParams,
+  HeldReviewLookup,
   IncrementalCodePartitionPlan,
   IncrementalCodeReviewPlan,
   IndexedPartitionContract,

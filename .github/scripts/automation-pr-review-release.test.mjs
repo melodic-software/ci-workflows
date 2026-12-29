@@ -40,6 +40,7 @@ const baseRef = "main";
 const prNumber = 2789;
 const runId = 52214490568;
 const attempt = 1;
+const contextArtifact = `automation-pr-context-${prNumber}-${attempt}`;
 const bot = { id: 99, login: "melodic-automation-lanes[bot]", type: "Bot" };
 const owner = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login, type: "User" };
 const offer = `To release commit \`${headSha.slice(0, 7)}\``;
@@ -225,6 +226,17 @@ function fixture(t, options = {}) {
     await resolveIncrementalReviewState({ github, context, core, env });
     const flags = handlePrPlanStages(env);
     const reduceFile = path.join(tmp, "staged.json");
+    const publishDir = path.join(tmp, "publish");
+    const artifactsDir = path.join(publishDir, "review-artifacts");
+    const publishedContext = path.join(publishDir, "pr-context");
+    fs.rmSync(publishDir, { recursive: true, force: true });
+    fs.cpSync(
+      ctx,
+      options.hasStageArtifact ? path.join(artifactsDir, contextArtifact) : artifactsDir,
+      {
+        recursive: true,
+      },
+    );
     const staged = {
       ...env,
       OUTPUTS_DIR: path.join(tmp, "release-outputs"),
@@ -237,8 +249,10 @@ function fixture(t, options = {}) {
       RUN_CODE: String(flags.includes("run-code-review=true")),
       RUN_SEC: String(flags.includes("run-security-review=true")),
       REDUCE_PAYLOAD: reduceFile,
-      SUMMARY_FILE: summaryFile,
-      INCREMENTAL_PLAN_FILE: incrementalPlanFile,
+      ARTIFACTS_DIR: artifactsDir,
+      CONTEXT_ARTIFACT: contextArtifact,
+      SUMMARY_FILE: path.join(publishedContext, path.basename(summaryFile)),
+      INCREMENTAL_PLAN_FILE: path.join(publishedContext, path.basename(incrementalPlanFile)),
       REVIEW_STATE_OUT_FILE: reviewStateOutFile,
       POLICY_INPUT_FILE: policyInputFile,
       SEMANTIC_CLASSIFIER_JSON: /semantic-classifier-json=(.*)/u.exec(flags)[1],
@@ -275,6 +289,21 @@ for (const [reason, options] of [
   });
 }
 
+for (const hasStageArtifact of [false, true]) {
+  test(`a release run finds its plan when a stage artifact exists: ${hasStageArtifact}`, async (t) => {
+    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { hasStageArtifact });
+    write("code", pass);
+    write("security", escalate);
+    const held = await reduce();
+    const { replay } = await resolve(held.body, json(reviewStateOutFile));
+    assert.equal(json(replay.incrementalPlanFile).heldReview.run_id, runId);
+    assert.equal((await reduce(replay)).pipelineOutcome, pass);
+    const moved = await reduce({ ...replay, mergeBase: headSha });
+    assert.equal(moved.pipelineOutcome, hold);
+    assert.match(moved.body, /could not be released: the merge base changed/u);
+  });
+}
+
 test("a held run that ended in failure can be released", async (t) => {
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { conclusion: "failure" });
   assert.equal((await resolve()).plan.releasable, true);
@@ -297,7 +326,12 @@ test("old, missing and mismatched proof start a normal review that can clear a r
     [held.body.replace(/ review=\S+/u, ""), undefined, summary, ""],
     [held.body, undefined, summary, ""],
     [held.body, state, partly, "not reused: not every changed file"],
-    [held.body.replace(message, "Other finding"), state, summary, "not reused: it does not match"],
+    [
+      held.body.replace(message, "Other finding"),
+      state,
+      summary,
+      "not reused: the review comment differs",
+    ],
   ]) {
     const { plan, replay, logged } = await resolve(body, prior, current);
     assert.ok(!Object.hasOwn(plan, "heldReview"));
@@ -501,31 +535,41 @@ for (const [code, security, skipped = false] of [
     assert.equal(evaluateVerdictComment(options).status, "valid");
     if (skipped || code !== pass || security !== escalate) return;
 
-    for (const overrides of [
-      { ownerRelease: {} },
-      { ownerRelease: { ...ownerRelease, labelRemoval: undefined } },
-      { ownerRelease: { ...ownerRelease, held: { ...ownerRelease.held, commentDigest: "" } } },
-      { mergeBase: headSha },
-      { dependabotTier: "review" },
-      { incrementalPlanFile: "" },
-      { structuredOutputsDir: tmp },
-      { runSecurityReview: true, structuredOutputsDir: tmp },
-      { reviewStateOutFile: "" },
-      {
-        partitionSummaryFile: "",
-        partitionSummary: { ...summary, partitions: [{ ...partition, partitionId: "other" }] },
-      },
+    for (const [reason, overrides] of [
+      ["the review comment differs", { ownerRelease: {} }],
+      ["no accepted release", { ownerRelease: { ...ownerRelease, labelRemoval: undefined } }],
+      [
+        "the review comment differs",
+        { ownerRelease: { ...ownerRelease, held: { ...ownerRelease.held, commentDigest: "" } } },
+      ],
+      ["the merge base changed", { mergeBase: headSha }],
+      ["does not cover the whole review", { dependabotTier: "review" }],
+      ["the plan of this run holds no held review", { incrementalPlanFile: "" }],
+      ["a reviewer ran again", { structuredOutputsDir: tmp }],
+      ["a reviewer ran again", { runSecurityReview: true, structuredOutputsDir: tmp }],
+      ["the result cannot be stored", { reviewStateOutFile: "" }],
+      [
+        "its verdicts or partitions do not allow a release",
+        {
+          partitionSummaryFile: "",
+          partitionSummary: { ...summary, partitions: [{ ...partition, partitionId: "other" }] },
+        },
+      ],
       ...[
-        { head_sha: baseSha },
-        { merge_base: headSha },
-        { run_attempt: 2 },
-        { coverage_complete: false },
-      ].map((change) => ({
-        incrementalPlanFile: "",
-        incrementalPlan: { ...plan, heldReview: { ...state, ...change } },
-      })),
+        ["the head commit changed", { head_sha: baseSha }],
+        ["the merge base changed", { merge_base: headSha }],
+        ["the review comment names another review", { run_attempt: 2 }],
+        ["the review comment names another review", { coverage_complete: false }],
+      ].map(([reason, change]) => [
+        reason,
+        {
+          incrementalPlanFile: "",
+          incrementalPlan: { ...plan, heldReview: { ...state, ...change } },
+        },
+      ]),
     ]) {
       const blocked = await reduce({ ...replay, ...overrides });
+      assert.ok(blocked.holdReasons.join().includes(reason), reason);
       assert.equal(blocked.pipelineOutcome, hold);
       assert.ok(blocked.mergeRiskHold);
       assert.match(blocked.body, /remove .*needs-human/iu);
