@@ -516,7 +516,7 @@ test("unlabeling needs-human triggers review re-evaluation while unsupported iss
       sender: MEMBER,
       issue: { number: 23758, pull_request: {} },
       comment: {
-        body: `/release-hold ${SHA_A.slice(0, 8)}`,
+        body: "Please review this again.",
         author_association: "OWNER",
       },
     },

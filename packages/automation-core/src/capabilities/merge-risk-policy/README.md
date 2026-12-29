@@ -3,7 +3,7 @@
 What is left of the merge-risk policy. No rating holds a pull request.
 
 - `blast-radius.ts`: `touchesProtectedPath` tells whether a change touches a protected path, such as a workflow, `CODEOWNERS`, infrastructure or automation settings. The review uses it to decide which changes are sensitive and which files must not go unseen.
-- `owner-release.ts`: verifies that the owner released one commit: they removed `needs-human` after the review of that commit held it, or approved the commit. The older `/release-hold <sha>` comment still works until the console stops using it.
+- `owner-release.ts`: verifies that the owner released one commit: they removed `needs-human` after the review of that commit held it, or approved the commit.
 
 ## Release a review escalation
 

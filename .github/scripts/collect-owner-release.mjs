@@ -17,20 +17,28 @@ import { TRUSTED_VERDICT_MARKERS } from "./automation-pr-review-holds.mjs";
 const HOLD_RECORD =
   /\n\n<!-- automation-review-hold -->\n<!-- automation-review-hold:v1 sha=[0-9a-f]{40} label_event=\d+ -->$/u;
 
-function findLatestHoldForSha(comments, headSha) {
+function findVerdictForSha(comments, headSha) {
   const comment = findLatestTrustedStickyComment({ comments, markers: TRUSTED_VERDICT_MARKERS });
   const body = String(comment?.body ?? "").replaceAll("\r\n", "\n");
   const { meta } = parseVerdictComment(body) ?? {};
-  if (!headSha || meta?.sha !== headSha.toLowerCase() || meta.outcome !== "hold") return null;
+  if (!headSha || meta?.sha !== headSha.toLowerCase()) return {};
+  return { comment, body, meta };
+}
+
+function readHold({ comment, body, meta }) {
+  if (meta?.outcome !== "hold") return null;
   const iso = comment.updated_at || comment.created_at;
   if (!Number.isFinite(Date.parse(iso))) return null;
   return {
     iso,
     review: asksOwner(meta.code, meta.security) ? meta.review : undefined,
-    offersRelease: meta.release === "offered",
     commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
   };
 }
+
+const isReleaseOfferedOrAccepted = (meta) =>
+  (meta?.outcome === "hold" && meta.release === "offered") ||
+  (meta?.outcome === "pass" && meta.release === "accepted");
 
 async function listPullRequestReviews(github, repo, pullNumber) {
   if (typeof github.paginate === "function") {
@@ -123,27 +131,20 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
     submittedAt: typeof review?.submitted_at === "string" ? review.submitted_at : undefined,
   }));
 
-  const comments = rawComments.map((comment) => ({
-    authorLogin: typeof comment?.user?.login === "string" ? comment.user.login : undefined,
-    authorId: typeof comment?.user?.id === "number" ? comment.user.id : undefined,
-    body: String(comment?.body ?? ""),
-    createdAt: typeof comment?.created_at === "string" ? comment.created_at : undefined,
-    updatedAt: typeof comment?.updated_at === "string" ? comment.updated_at : undefined,
-    performedViaGithubApp: Boolean(comment?.performed_via_github_app),
-  }));
-
-  const hold = findLatestHoldForSha(rawComments, headSha);
+  const verdict = findVerdictForSha(rawComments, headSha);
+  const hold = readHold(verdict);
   const holdCreatedAt = pickLatestIsoTimestamp(
     findLatestNeedsHumanEvent(rawEvents, ["labeled"])?.created_at,
     hold?.iso,
   );
-  const labelRemoval = hold?.offersRelease ? readLabelRemoval(rawEvents, headSha) : undefined;
+  const labelRemoval = isReleaseOfferedOrAccepted(verdict.meta)
+    ? readLabelRemoval(rawEvents, headSha)
+    : undefined;
   const codexComments = rawComments
     .filter((comment) => isTrustedCodexCommentAuthor(comment?.user, CODEX_BOT_USER_ID))
     .map(({ user, body, created_at, updated_at }) => ({ user, body, created_at, updated_at }));
   return {
     reviews,
-    comments,
     ...(codexComments.length > 0 && {
       codexAdvisoryReceipt: {
         comments: codexComments,
@@ -151,9 +152,7 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
       },
     }),
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    ...(hold?.review
-      ? { held: { iso: hold.iso, review: hold.review, commentDigest: hold.commentDigest } }
-      : {}),
+    ...(hold?.review ? { held: hold } : {}),
     ...(labelRemoval ? { labelRemoval } : {}),
   };
 }
@@ -162,7 +161,6 @@ export async function collectOwnerReleaseEvidence({ github, context, env = proce
   const outFile = String(env.OWNER_RELEASE_OUT || "").trim();
   const evidence = outFile && (await readOwnerReleaseEvidence({ github, context, env }));
   if (!evidence) return { collected: false };
-  const { reviews, comments } = evidence;
   fs.writeFileSync(outFile, JSON.stringify(evidence), "utf8");
-  return { collected: true, reviewCount: reviews.length, commentCount: comments.length };
+  return { collected: true, reviewCount: evidence.reviews.length };
 }

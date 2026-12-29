@@ -42,11 +42,18 @@ const runId = 52214490568;
 const attempt = 1;
 const bot = { id: 99, login: "melodic-automation-lanes[bot]", type: "Bot" };
 const owner = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login, type: "User" };
-const command = `/release-hold ${headSha}`;
 const offer = `To release commit \`${headSha.slice(0, 7)}\``;
 const heldAt = "2026-12-25T10:00:00Z";
 const releasedAt = "2026-12-25T12:00:00Z";
-const receipt = { user: owner, body: command, created_at: releasedAt, updated_at: releasedAt };
+const labelEvent = (event, created_at, more = {}) => ({
+  event,
+  label: { name: "needs-human" },
+  actor: owner,
+  created_at,
+  ...more,
+});
+const added = labelEvent("labeled", heldAt, { actor: bot });
+const removed = labelEvent("unlabeled", releasedAt);
 const files = ["app.ts"];
 const message = "The application now sends data outside the organization.";
 const success = "success";
@@ -106,7 +113,10 @@ function githubFor(comments, state, options) {
   return {
     graphql: async () => ({ repository: { pullRequest: pull, pullRequests: { nodes: [pull] } } }),
     rest: {
-      issues: { listComments: data(comments), listEvents: data(options.labelEvents ?? []) },
+      issues: {
+        listComments: data(comments),
+        listEvents: data(options.labelEvents ?? [added, removed]),
+      },
       pulls: { listReviews: data([]) },
       checks: { listForRef: data({ check_runs: [check] }) },
       actions: {
@@ -208,7 +218,7 @@ function fixture(t, options = {}) {
   const resolve = async (body, state, currentSummary = summary) => {
     save(summaryFile, currentSummary);
     const sticky = { user: bot, body, updated_at: heldAt };
-    const github = githubFor(options.labelEvents ? [sticky] : [sticky, receipt], state, options);
+    const github = githubFor([sticky], state, options);
     await collectOwnerReleaseEvidence({ github, context, env });
     const logged = [];
     const core = { setOutput() {}, info: (line) => logged.push(line) };
@@ -348,15 +358,6 @@ test("a shortened finding binds the comment and points to the whole review", asy
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });
 
-const labelEvent = (event, created_at, more = {}) => ({
-  event,
-  label: { name: "needs-human" },
-  actor: owner,
-  created_at,
-  ...more,
-});
-const added = labelEvent("labeled", heldAt, { actor: bot });
-const removed = labelEvent("unlabeled", releasedAt);
 for (const [how, labelEvents, expected] of [
   ["the owner removes the label", [added, removed], pass],
   ["the owner removes the label twice", [added, removed, added, removed], pass],
@@ -380,6 +381,23 @@ for (const [how, labelEvents, expected] of [
     assert.equal(next.pipelineOutcome, expected);
   });
 }
+
+test("an accepted release is still known in the next review but does not clear a new escalation", async (t) => {
+  const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
+  write("code", pass);
+  write("security", escalate);
+  const held = await reduce();
+  const { replay } = await resolve(held.body, json(reviewStateOutFile));
+  const accepted = await reduce(replay);
+  assert.match(accepted.body, / release=accepted/u);
+  const again = await resolve(accepted.body);
+  const next = await reduce({ ownerRelease: again.replay.ownerRelease });
+  assert.equal(next.ownerReleased, true);
+  assert.equal(next.pipelineOutcome, hold);
+  const unreleased = accepted.body.replace(" release=accepted", "");
+  const without = await resolve(unreleased);
+  assert.equal(without.replay.ownerRelease.labelRemoval, undefined);
+});
 
 test("removing the label from a hold that offers no release only starts a new review", async (t) => {
   const { resolve, write, reduce } = fixture(t, {
@@ -455,7 +473,7 @@ for (const [code, security, skipped = false] of [
 
     for (const overrides of [
       { ownerRelease: {} },
-      { ownerRelease: { ...ownerRelease, comments: [] } },
+      { ownerRelease: { ...ownerRelease, labelRemoval: undefined } },
       { ownerRelease: { ...ownerRelease, held: { ...ownerRelease.held, commentDigest: "" } } },
       { mergeBase: headSha },
       { dependabotTier: "review" },
