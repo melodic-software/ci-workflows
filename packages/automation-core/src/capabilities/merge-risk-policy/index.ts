@@ -7,6 +7,7 @@ export {
 } from "./owner-release.ts";
 export type {
   ChangedPath,
+  OwnerLabelRemovalInput,
   OwnerReleaseCommentInput,
   OwnerReleasePolicyConfig,
   OwnerReleaseReviewInput,

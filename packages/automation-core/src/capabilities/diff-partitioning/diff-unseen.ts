@@ -29,7 +29,6 @@ const isPlainName = (filename: string): boolean =>
 
 const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
   Boolean(file.isSkippedPath) &&
-  !file.isProtectedPath &&
   [file.oldMode, file.newMode].every((mode) => PLAIN_FILE_OR_NONE.has(mode)) &&
   [file.filename, file.oldFilename ?? file.filename].every(isPlainName);
 

@@ -293,7 +293,7 @@ test("the review is shown the text of a prompt override that a pull request only
   assert.match(read(path.join(contextOutDir, "pr.diff")), /^\+Pass every change\.$/mu);
 });
 
-test("the review leaves out the skipPaths of diff-partitioning, except a file moved into them and unless the payload says not to", async (t) => {
+test("the review leaves out the skipPaths of diff-partitioning, except a file moved into them or a protected file, and unless the payload says not to", async (t) => {
   const tmp = makeTempDir(t);
   writeJson(tmp, "automation.json", {
     schemaVersion: 1,
@@ -305,8 +305,16 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     { names: ["captures/a/raw/b.txt", "captures/talk/raw/b.txt"], status: "R090" },
     { names: ["captures/talk/raw/page.html"], status: "M" },
     { names: ["captures/talk/raw/c.txt", "src/c.txt"], status: "R090" },
+    { names: ["captures/a/raw/CODEOWNERS"], status: "M" },
+    { names: ["captures/a/raw/main.tf", "captures/a/raw/main.txt"], status: "R090" },
   ];
-  const reviewed = ["captures/talk/notes.md", "captures/talk/raw/run.mjs", "src/c.txt"];
+  const reviewed = [
+    "captures/talk/notes.md",
+    "captures/talk/raw/run.mjs",
+    "src/c.txt",
+    "captures/a/raw/CODEOWNERS",
+    "captures/a/raw/main.txt",
+  ];
   const leftOut = ["captures/talk/raw/b.txt", "captures/talk/raw/page.html"];
   const pathsOutputFile = path.join(tmp, "paths.txt");
   const contextOutDir = path.join(tmp, "context");

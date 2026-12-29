@@ -27,6 +27,7 @@ function findLatestHoldForSha(comments, headSha) {
   return {
     iso,
     review: asksOwner(meta.code, meta.security) ? meta.review : undefined,
+    offersRelease: meta.release === "offered",
     commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
   };
 }
@@ -66,23 +67,32 @@ async function listIssueEvents(github, repo, pullNumber) {
   return Array.isArray(res?.data) ? res.data : [];
 }
 
-function findLatestNeedsHumanLabelTimestamp(events) {
-  let latestMs = -1;
-  let latestIso;
-  for (const event of events) {
-    if (event?.event !== "labeled") continue;
-    const labelName = String(event?.label?.name ?? "")
-      .trim()
-      .toLowerCase();
-    if (labelName !== "needs-human") continue;
-    const iso = typeof event.created_at === "string" ? event.created_at : "";
-    const ms = Date.parse(iso);
-    if (Number.isFinite(ms) && ms >= latestMs) {
-      latestMs = ms;
-      latestIso = iso;
-    }
-  }
-  return latestIso;
+function findLatestNeedsHumanEvent(events, kinds) {
+  const matching = events.filter(
+    (event) =>
+      kinds.includes(event?.event) &&
+      String(event?.label?.name ?? "")
+        .trim()
+        .toLowerCase() === "needs-human" &&
+      Number.isFinite(Date.parse(event.created_at)),
+  );
+  return matching.reduce(
+    (latest, event) =>
+      latest && Date.parse(latest.created_at) > Date.parse(event.created_at) ? latest : event,
+    undefined,
+  );
+}
+
+function readLabelRemoval(events, heldSha) {
+  const latest = findLatestNeedsHumanEvent(events, ["labeled", "unlabeled"]);
+  if (latest?.event !== "unlabeled") return undefined;
+  return {
+    heldSha,
+    authorLogin: typeof latest.actor?.login === "string" ? latest.actor.login : undefined,
+    authorId: typeof latest.actor?.id === "number" ? latest.actor.id : undefined,
+    removedAt: latest.created_at,
+    performedViaGithubApp: Boolean(latest.performed_via_github_app),
+  };
 }
 
 function pickLatestIsoTimestamp(a, b) {
@@ -124,9 +134,10 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
 
   const hold = findLatestHoldForSha(rawComments, headSha);
   const holdCreatedAt = pickLatestIsoTimestamp(
-    findLatestNeedsHumanLabelTimestamp(rawEvents),
+    findLatestNeedsHumanEvent(rawEvents, ["labeled"])?.created_at,
     hold?.iso,
   );
+  const labelRemoval = hold?.offersRelease ? readLabelRemoval(rawEvents, headSha) : undefined;
   const codexComments = rawComments
     .filter((comment) => isTrustedCodexCommentAuthor(comment?.user, CODEX_BOT_USER_ID))
     .map(({ user, body, created_at, updated_at }) => ({ user, body, created_at, updated_at }));
@@ -140,7 +151,10 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
       },
     }),
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    ...(hold?.review ? { held: hold } : {}),
+    ...(hold?.review
+      ? { held: { iso: hold.iso, review: hold.review, commentDigest: hold.commentDigest } }
+      : {}),
+    ...(labelRemoval ? { labelRemoval } : {}),
   };
 }
 

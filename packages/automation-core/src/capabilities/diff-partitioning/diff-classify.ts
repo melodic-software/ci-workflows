@@ -87,10 +87,10 @@ function directoryGroupFor(filename: string): string {
 }
 
 function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
-  const { filename, isMarkedVendored, isSkippedPath, isProtectedPath } = entry;
+  const { filename, isMarkedVendored, isSkippedPath } = entry;
   if (GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))) return "generated_media";
   if (isMarkedVendored && VENDOR_FOLDER.test(filename)) return "marked_vendored";
-  return isSkippedPath && !isProtectedPath ? "skipped_path" : "reviewable";
+  return isSkippedPath ? "skipped_path" : "reviewable";
 }
 
 export const isControlPath = (name: string): boolean =>
