@@ -15,6 +15,7 @@ import {
   failedContextStageState,
   recordEscalation,
   recordLostHeldReview,
+  refuseHeldReview,
   releasedStageState,
   resolveSecuritySkipReason,
   selectHeldReview,
@@ -302,7 +303,8 @@ export function reducePrPipelineVerdicts(
   };
   const snapshot = selectHeldReview(params);
   const stageState = resolveStages(params, notes, snapshot);
-  const lostReview = params.heldReview !== undefined && !snapshot;
+  const refusal = refuseHeldReview(params);
+  const lostReview = refusal !== "";
   const {
     verifyHold: stageHold,
     codeFindingsCount,
@@ -317,7 +319,7 @@ export function reducePrPipelineVerdicts(
   ];
   const escalation = escalatedLanes.length > 0;
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
-  recordLostHeldReview(lostReview, notes.holdReasons);
+  recordLostHeldReview(refusal, notes.holdReasons);
   if (!snapshot) recordEscalation(escalatedLanes, notes.holdReasons);
   const { holds: classifierHolds } = routeSemanticClassifierOutcome({
     ...notes,

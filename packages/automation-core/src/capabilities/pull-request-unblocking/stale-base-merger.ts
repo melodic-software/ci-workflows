@@ -295,40 +295,37 @@ function readErrorMessage(error: unknown): string {
   return "";
 }
 
+type OctokitMergeResponse = Awaited<ReturnType<OctokitReposMergeClient["merge"]>>;
+
+function toBranchMergeResponse({ status, data }: OctokitMergeResponse): BranchMergeHttpResponse {
+  const impliedStatus = data?.sha ? 201 : 204;
+  return {
+    status: typeof status === "number" ? status : impliedStatus,
+    ...(typeof data?.sha === "string" ? { commitSha: data.sha } : {}),
+    ...(typeof data?.message === "string" ? { message: data.message } : {}),
+  };
+}
+
 export function createOctokitBranchMergePort(
   reposClient: OctokitReposMergeClient,
 ): BranchMergePort {
   return {
     async mergeBranch(request: BranchMergeRequest): Promise<BranchMergeHttpResponse> {
       try {
-        const res = await reposClient.merge({
-          owner: request.owner,
-          repo: request.repo,
-          base: request.base,
-          head: request.head,
-          commit_message: request.commitMessage,
-        });
-        const status = typeof res.status === "number" ? res.status : res.data?.sha ? 201 : 204;
-        return {
-          status,
-          ...(typeof res.data?.sha === "string" ? { commitSha: res.data.sha } : {}),
-          ...(typeof res.data?.message === "string" ? { message: res.data.message } : {}),
-        };
+        return toBranchMergeResponse(
+          await reposClient.merge({
+            owner: request.owner,
+            repo: request.repo,
+            base: request.base,
+            head: request.head,
+            commit_message: request.commitMessage,
+          }),
+        );
       } catch (error) {
         const status = readErrorStatus(error);
-        if (status === 409) {
-          return {
-            status: 409,
-            message: readErrorMessage(error) || "Merge conflict",
-          };
-        }
-        if (status !== undefined) {
-          return {
-            status,
-            message: readErrorMessage(error),
-          };
-        }
-        throw error;
+        if (status === undefined) throw error;
+        const message = readErrorMessage(error);
+        return { status, message: status === 409 ? message || "Merge conflict" : message };
       }
     },
   };

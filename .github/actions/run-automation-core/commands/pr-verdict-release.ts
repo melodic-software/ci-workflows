@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import {
+  type HeldReviewLookup,
   isDependabotCarryForwardDisallowed,
   isReviewCoverageComplete,
   type ReducedPipelineVerdicts,
@@ -9,7 +10,7 @@ import {
 import { sha256Hex } from "#automation-core/runtime";
 import { MAX_REVIEW_STATE_BYTES } from "#scripts/automation-pr-review-archive.mjs";
 
-import { canReleaseReview, matchesHeldReview, reviewId } from "../../_review-verdict/pass-file.mjs";
+import { canReleaseReview, heldReviewRefusal, reviewId } from "../../_review-verdict/pass-file.mjs";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { readTrimmedString, writeTextFile } from "./payload.ts";
 import { listPartitions, type loadPrVerdictArtifacts } from "./pr-verdict-artifacts.ts";
@@ -27,31 +28,40 @@ function fullReview(payload: Payload) {
   );
 }
 
+type VerdictArtifacts = ReturnType<typeof loadPrVerdictArtifacts>;
+
+function hasReviewerOutput(artifacts: VerdictArtifacts) {
+  return Boolean(
+    artifacts.specArtifactData ||
+      artifacts.classifierArtifactData ||
+      Object.values(artifacts.codeVerdictsByPartition).some(Boolean) ||
+      Object.values(artifacts.securityVerdictsByPartition).some(Boolean),
+  );
+}
+
+function releaseRunRefusal(payload: Payload, artifacts: VerdictArtifacts, summary: Payload) {
+  if (!fullReview(payload)) return "this run does not cover the whole review";
+  if (!readTrimmedString(payload.reviewStateOutFile)) return "the result cannot be stored";
+  const isCovered = isReviewCoverageComplete({
+    coverageMode: summary.coverage_mode,
+    unseenFiles: summary.unseen_files,
+  });
+  if (!isCovered) return "not every changed file could be shown to a reviewer";
+  return hasReviewerOutput(artifacts) ? "a reviewer ran again in this run" : "";
+}
+
 export function prepareHeldReview(
   payload: Payload,
   plan: StagedIncrementalPlan | null,
-  artifacts: ReturnType<typeof loadPrVerdictArtifacts>,
+  artifacts: VerdictArtifacts,
   summary: Payload,
-) {
+): HeldReviewLookup | undefined {
   const replayFlag = asRecord(payload.semanticClassifier)?.replay;
   const replay = typeof replayFlag === "boolean" && replayFlag;
   const state = plan?.heldReview;
-  if (!replay && !state) return;
-  if (
-    !state ||
-    !replay ||
-    !fullReview(payload) ||
-    !readTrimmedString(payload.reviewStateOutFile) ||
-    !isReviewCoverageComplete({
-      coverageMode: summary.coverage_mode,
-      unseenFiles: summary.unseen_files,
-    }) ||
-    artifacts.specArtifactData ||
-    artifacts.classifierArtifactData ||
-    Object.values(artifacts.codeVerdictsByPartition).some(Boolean) ||
-    Object.values(artifacts.securityVerdictsByPartition).some(Boolean)
-  )
-    return null;
+  if (!replay && !state) return undefined;
+  if (!state) return { refusal: "the plan of this run holds no held review" };
+  if (!replay) return { refusal: "this run was not planned as a release" };
   const binding = {
     ...payload,
     mergeBase: payload.mergeBase || plan.mergeBase,
@@ -59,7 +69,10 @@ export function prepareHeldReview(
       payload.mergeBase && payload.mergeBase !== plan.mergeBase ? undefined : plan.mergeBaseTree,
     partitionIds: listPartitions(summary).map((part) => part.partitionId),
   };
-  return matchesHeldReview(state, asRecord(payload.ownerRelease)?.held, binding) ? state : null;
+  const refusal =
+    releaseRunRefusal(payload, artifacts, summary) ||
+    heldReviewRefusal(state, asRecord(payload.ownerRelease)?.held, binding);
+  return refusal ? { refusal } : { state };
 }
 
 function fitsReleaseArtifact(state: ReviewStatePayload, released: string) {
