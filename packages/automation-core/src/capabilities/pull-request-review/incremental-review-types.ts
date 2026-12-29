@@ -72,6 +72,7 @@ export interface UnseenFileRecord {
   readonly oldFilename?: string | undefined;
   readonly reason: string;
   readonly skipped?: true | undefined;
+  readonly control?: true | undefined;
 }
 
 export interface ReviewStatePayload {

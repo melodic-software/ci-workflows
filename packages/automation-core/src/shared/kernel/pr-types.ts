@@ -129,5 +129,3 @@ export interface OwnerReleaseVerification {
   readonly matchedSha?: string | undefined;
   readonly reason: string;
 }
-
-export type RiskPolicyTier = "allow" | "allow-with-digest" | "hold-critical";

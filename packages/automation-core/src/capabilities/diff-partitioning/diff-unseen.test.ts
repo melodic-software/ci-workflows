@@ -164,10 +164,11 @@ for (const [label, overrides] of [
     const held = partitionPrDiff({ files }).unseenFiles.filter((file) => !file.skipped);
     assert.deepEqual(
       held,
-      files.slice(0, 3).map(({ filename }) => ({
-        filename,
+      [{}, { control: true }, { control: true }].map((marker, index) => ({
+        filename: files[index]?.filename,
         oldFilename: "captures/x.md",
         reason: "it comes from a path that no reviewer was shown",
+        ...marker,
       })),
     );
   });
@@ -212,8 +213,32 @@ for (const [label, overrides] of [
 test("a review policy file that a pure rename brings in is unseen when its text is missing", () => {
   const files = [change("docs/review/code-review.md", RENAMED)];
   assert.deepEqual(partitionPrDiff({ files }).unseenFiles, [
-    { filename: "docs/review/code-review.md", oldFilename: "old", reason: "it has no diff" },
+    {
+      filename: "docs/review/code-review.md",
+      oldFilename: "old",
+      reason: "it has no diff",
+      control: true,
+    },
   ]);
+});
+
+test("a submodule or agent file that no reviewer was shown is marked as control", () => {
+  const marks = (filename: string, overrides: object) =>
+    partitionPrDiff({ files: [change(filename, overrides)] }).unseenFiles.map(
+      ({ control }) => control,
+    );
+  assert.deepEqual(marks("lib/engine", { isSubmodule: true }), [true]);
+  assert.deepEqual(marks("src/AGENTS.md", { isBinary: true }), [true]);
+  assert.deepEqual(marks("assets/logo.png", { isBinary: true }), [undefined]);
+});
+
+test("a protected file is never left out by a skipped path", () => {
+  const skipped = { isSkippedPath: true, patch: undefined };
+  const unseenWith = (isProtectedPath: boolean) =>
+    partitionPrDiff({ files: [change("docs/CODEOWNERS", { ...skipped, isProtectedPath })] })
+      .unseenFiles;
+  assert.deepEqual(unseenWith(true), [{ filename: "docs/CODEOWNERS", reason: "it has no diff" }]);
+  assert.equal(unseenWith(false)[0]?.skipped, true);
 });
 
 for (const status of ["R100", "C100"]) {

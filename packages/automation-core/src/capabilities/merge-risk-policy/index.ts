@@ -1,48 +1,15 @@
-export { evaluateActorTrust } from "./actor-trust.ts";
-export {
-  DEFAULT_CRITICAL_LIVE_PROD_PATHS,
-  DEFAULT_DIGEST_CI_PATHS,
-  DEFAULT_TRUST_ROOT_PATHS,
-  evaluateBlastRadius,
-  touchesProtectedPath,
-} from "./blast-radius.ts";
-export {
-  evaluateChangeDirection,
-  isPolicyControlOrIacPath,
-  isWorkflowOrActionPath,
-} from "./change-direction.ts";
-export { parseUnifiedDiffHunks, parseUnifiedDiffHunksStrict } from "./diff-hunks.ts";
+export { touchesProtectedPath } from "./blast-radius.ts";
 export {
   DEFAULT_OWNER_RELEASE_COMMAND,
   formatOwnerReleaseReceiptComment,
-  MIN_OWNER_RELEASE_SHA_PREFIX_LEN,
   parseOwnerReleaseCommand,
   verifyOwnerReleaseReceipt,
 } from "./owner-release.ts";
-export { evaluateMergeRiskPolicy } from "./policy-matrix.ts";
 export type {
-  ActorCommitProvenance,
-  ActorTrustAssessment,
-  ActorTrustInput,
-  ActorTrustLevel,
-  BlastRadius,
-  BlastRadiusAssessment,
-  BlastRadiusFileInput,
-  BlastRadiusInput,
-  ChangeDirection,
-  ChangeDirectionAssessment,
-  ChangeDirectionInput,
-  ChangeDirectionSignal,
-  DiffHunkSample,
-  EvaluateMergeRiskPolicyInput,
-  MergeRiskPolicyConfig,
-  MergeRiskPolicyDecision,
+  ChangedPath,
   OwnerReleaseCommentInput,
   OwnerReleasePolicyConfig,
   OwnerReleaseReviewInput,
   OwnerReleaseVerification,
   OwnerReleaseVerificationInput,
-  RepositoryTrustFacts,
-  RiskPolicyTier,
-  WorkflowDocuments,
 } from "./types.ts";
