@@ -87,18 +87,17 @@ function directoryGroupFor(filename: string): string {
 }
 
 function contentCategoryFor(entry: DiffFileInput): DiffFileCategory {
-  const { filename, isMarkedVendored, isSkippedPath } = entry;
+  const { filename, isMarkedVendored, isSkippedPath, isProtectedPath } = entry;
   if (GENERATED_MEDIA_PATTERNS.some((re) => re.test(filename))) return "generated_media";
   if (isMarkedVendored && VENDOR_FOLDER.test(filename)) return "marked_vendored";
-  return isSkippedPath ? "skipped_path" : "reviewable";
+  return isSkippedPath && !isProtectedPath ? "skipped_path" : "reviewable";
 }
 
-export function movesIntoControl(entry: DiffFileInput): boolean {
-  return (
-    /^[RC]/u.test(entry.status ?? "") &&
-    (Boolean(entry.isProtectedPath) || CONTROL_PATTERNS.some((re) => re.test(entry.filename)))
-  );
-}
+export const isControlPath = (name: string): boolean =>
+  CONTROL_PATTERNS.some((re) => re.test(name));
+
+export const movesIntoControl = ({ status, isProtectedPath, filename }: DiffFileInput): boolean =>
+  /^[RC]/u.test(status ?? "") && (Boolean(isProtectedPath) || isControlPath(filename));
 
 function categoryFor(entry: DiffFileInput, contentCategory: DiffFileCategory): DiffFileCategory {
   const status = String(entry.status ?? "M");

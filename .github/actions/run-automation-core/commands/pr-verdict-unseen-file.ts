@@ -12,6 +12,8 @@ export function unseenProtectedFileReason(
       : "";
   }
   const unseen: readonly UnseenFileRecord[] = summary.unseen_files;
-  const file = unseen.find((entry) => !entry.skipped && touchesProtectedPath([entry]));
+  const file = unseen.find(
+    (entry) => !entry.skipped && (entry.control || touchesProtectedPath([entry])),
+  );
   return file ? `no reviewer was shown all of '${file.filename}' (${file.reason})` : "";
 }

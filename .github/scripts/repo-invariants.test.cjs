@@ -704,8 +704,8 @@ test("no production module in .github/scripts/ or .github/actions/ imports packa
   );
 });
 
-test("every local module imported by check-trusted-trigger is covered by DEFAULT_CRITICAL_LIVE_PROD_PATHS and merge-paths.json", async () => {
-  const { evaluateBlastRadius } = await import("#automation-core/capabilities/merge-risk-policy");
+test("every local module imported by check-trusted-trigger is a protected path and in merge-paths.json", async () => {
+  const { touchesProtectedPath } = await import("#automation-core/capabilities/merge-risk-policy");
   const {
     findListedPath,
     readPathRules,
@@ -749,7 +749,7 @@ test("every local module imported by check-trusted-trigger is covered by DEFAULT
     branch: "main",
     isPublic: true,
   });
-  const missingCritical = [];
+  const unprotected = [];
   const missingMergePath = [];
   for (const relPath of imported) {
     const listed = await findListedPath({
@@ -763,18 +763,15 @@ test("every local module imported by check-trusted-trigger is covered by DEFAULT
     if (!listed) {
       missingMergePath.push(relPath);
     }
-    if (relPath.startsWith(".github/")) {
-      const blast = evaluateBlastRadius({ files: [{ filename: relPath }] });
-      if (blast.radius !== "irreversible-live-prod") {
-        missingCritical.push(`${relPath} (radius=${blast.radius})`);
-      }
+    if (relPath.startsWith(".github/") && !touchesProtectedPath([{ filename: relPath }])) {
+      unprotected.push(relPath);
     }
   }
 
   assert.deepEqual(
-    missingCritical,
+    unprotected,
     [],
-    `check-trusted-trigger imports .github/ module(s) missing from DEFAULT_CRITICAL_LIVE_PROD_PATHS:\n${missingCritical.join("\n")}`,
+    `check-trusted-trigger imports .github/ module(s) that are not a protected path:\n${unprotected.join("\n")}`,
   );
   assert.deepEqual(
     missingMergePath,

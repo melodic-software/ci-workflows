@@ -301,6 +301,7 @@ for (const [label, coverage, expected] of [
   ["a moved workflow was not shown", unseen("src/ci.yml", { oldFilename: WORKFLOW_FILE }), "hold"],
   ["the list of unseen files is missing", {}, "hold"],
   ["an ordinary image was not shown", unseen("assets/logo.png"), "pass"],
+  ["a control file was not shown", unseen("src/AGENTS.md", { control: true }), "hold"],
   ["a workflow is left out on purpose", unseen(WORKFLOW_FILE, { skipped: true }), "pass"],
 ] as const) {
   test(`two passing reviews lead to ${expected} when ${label}`, async () => {

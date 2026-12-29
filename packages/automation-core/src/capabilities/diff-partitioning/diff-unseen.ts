@@ -1,4 +1,4 @@
-import { classifyDiffFile, movesIntoControl } from "./diff-classify.ts";
+import { classifyDiffFile, isControlPath, movesIntoControl } from "./diff-classify.ts";
 import type { ClassifiedDiffFile, DiffFileCategory, FinalizedPartition } from "./diff-types.ts";
 
 export interface UnseenDiffFile {
@@ -6,6 +6,7 @@ export interface UnseenDiffFile {
   readonly oldFilename?: string;
   readonly reason: string;
   readonly skipped?: true;
+  readonly control?: true;
 }
 
 const LEFT_OUT: Readonly<Record<Exclude<DiffFileCategory, "reviewable">, string>> = {
@@ -28,8 +29,12 @@ const isPlainName = (filename: string): boolean =>
 
 const isSkippedOnPurpose = (file: ClassifiedDiffFile): boolean =>
   Boolean(file.isSkippedPath) &&
+  !file.isProtectedPath &&
   [file.oldMode, file.newMode].every((mode) => PLAIN_FILE_OR_NONE.has(mode)) &&
   [file.filename, file.oldFilename ?? file.filename].every(isPlainName);
+
+const changesControl = ({ isSubmodule, filename, oldFilename }: ClassifiedDiffFile): boolean =>
+  isSubmodule || [filename, oldFilename ?? filename].some(isControlPath);
 
 const isSameVersion = (file: ClassifiedDiffFile): boolean =>
   file.category !== "reviewable" &&
@@ -92,6 +97,7 @@ export function findUnseenFiles(
           : {}),
         reason: reasonFor(file),
         ...(isSkippedOnPurpose(file) ? { skipped: true as const } : {}),
+        ...(changesControl(file) ? { control: true as const } : {}),
       }))
       .filter(({ reason }) => reason !== ""),
   );

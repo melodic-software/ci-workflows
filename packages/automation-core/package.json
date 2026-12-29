@@ -7,9 +7,6 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "bin": {
-    "preview-merge-risk": "./scripts/preview-merge-risk.ts"
-  },
   "exports": {
     ".": "./src/index.ts",
     "./checks": "./src/capabilities/repository-checks/index.ts",

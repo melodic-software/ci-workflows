@@ -123,24 +123,6 @@ export {
   type PrOverlapMatch,
 } from "./overlap-detector.ts";
 export {
-  DEFAULT_AUTOMATION_CONFIG_CANDIDATES,
-  DEFAULT_PREVIEW_ESCALATE_ON,
-  extractMergeRiskConfigFromJson,
-  formatMergeRiskPreviewText,
-  type MergeRiskPreviewResult,
-  PREVIEW_EXIT_ERROR,
-  PREVIEW_EXIT_HOLD,
-  PREVIEW_EXIT_OK,
-  PREVIEW_MERGE_RISK_USAGE,
-  type PreviewChangedFile,
-  type PreviewMergeRiskAdapters,
-  type PreviewMergeRiskConfig,
-  type PreviewMergeRiskOptions,
-  parseGitDiffRawNumstatZ,
-  parsePreviewMergeRiskArgs,
-  runPreviewMergeRisk,
-} from "./preview-merge-risk.ts";
-export {
   DOCS_ONLY_LOW_RISK_REASON,
   isAllowedDocPath,
   isAllowedSecurityCarryForwardDeltaFile,

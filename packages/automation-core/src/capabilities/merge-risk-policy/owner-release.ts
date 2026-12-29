@@ -7,7 +7,7 @@ import type {
 } from "./types.ts";
 
 export const DEFAULT_OWNER_RELEASE_COMMAND = "/release-hold";
-export const MIN_OWNER_RELEASE_SHA_PREFIX_LEN = 7;
+const MIN_OWNER_RELEASE_SHA_PREFIX_LEN = 7;
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 const OWNER_RELEASE_MARKER_RE = /^<!--\s*owner-risk-release\s+sha=([0-9a-f]{40})\s*-->$/iu;
