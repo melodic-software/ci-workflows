@@ -125,162 +125,192 @@ function failureHeadline({ failureClass, lane, outcome }) {
   );
 }
 
+function readReport(env) {
+  const messages = readMessages(env.EXECUTION_FILE ?? "");
+  return {
+    env,
+    messages,
+    executionFile: env.EXECUTION_FILE ?? "",
+    outcome: env.LANE_OUTCOME ?? "",
+    lane: env.LANE_NAME ?? "Claude review",
+    laneId: env.LANE_ID ?? "",
+    credential: env.CREDENTIAL ?? "",
+    fallbackReason: env.FALLBACK_REASON ?? "",
+    minShellCalls: env.FAILED_SHELL_MIN_CALLS ?? "",
+    completionClass: env.COMPLETION_CLASS || "incomplete",
+    runRecord: {
+      ...runRecordFromMessages(messages ?? []),
+      ...readLegLog(env.LOG_FILE ?? ""),
+    },
+  };
+}
+
+function findOptionProblem(env) {
+  const { FALLBACK_REASON: reason = "", FAILED_SHELL_MIN_CALLS: minCalls = "" } = env;
+  if (reason !== "" && !FALLBACK_REASONS.includes(reason)) {
+    return `fallback-reason must be empty or one of: ${FALLBACK_REASONS.join(", ")}.`;
+  }
+  if (minCalls !== "" && !/^[1-9]\d{0,5}$/u.test(minCalls)) {
+    return "failed-shell-min-calls must be a whole number from 1.";
+  }
+  return ["", "incomplete", "review-unposted"].includes(env.COMPLETION_CLASS || "")
+    ? null
+    : "completion-class must be empty, incomplete or review-unposted.";
+}
+
+function emitLaneTelemetry(core, { laneId, messages, runRecord, fallbackReason }) {
+  const isLane = laneId !== "";
+  emitTelemetryOutputs(
+    core,
+    runRecord,
+    isLane ? executionUsageFromMessages(messages ?? []) : null,
+    {
+      stopReason: isLane ? stopReasonFromMessages(messages) : null,
+      fallbackReason: isLane ? fallbackReason : "",
+    },
+  );
+}
+
+function readContext(core, { env, laneId, credential }) {
+  const text = (name) => env[name] ?? "";
+  const jobId = text("LEG_JOB_ID");
+  const context = runContext({
+    runId: text("RUN_ID"),
+    runAttempt: text("RUN_ATTEMPT"),
+    job: text("JOB_ID"),
+    jobId,
+    laneId,
+    credential,
+    budgetDir: text("API_BUDGET_DIR"),
+    parentTraceparent: text("PARENT_TRACEPARENT"),
+  });
+  if (jobId !== "" && context.jobId === null) {
+    core.warning("job-id is not a job key, so the lane record carries no jobId.");
+  }
+  return context;
+}
+
+function writeRecord(core, report, context, result) {
+  const { env, lane, laneId, credential, fallbackReason, outcome } = report;
+  const { failureClass = "", recordClass = failureClass, shellFailed = false } = result;
+  const { record, missing } = laneReport(report.runRecord, {
+    laneId,
+    outcome,
+    failureClass,
+    recordClass,
+    shellFailed,
+    maxTurns: env.MAX_TURNS ?? "",
+    credential,
+    fallbackReason,
+    handoff: env.HANDOFF ?? "",
+    context,
+  });
+  if (record === null && laneId !== "") {
+    core.warning(
+      `${lane} wrote no lane record: ${missing.join(" and ")} ` +
+        `${missing.length === 1 ? "is" : "are"} empty or invalid.`,
+    );
+  }
+  if (record !== null) core.setOutput("record", JSON.stringify(record));
+  const line = recordText(record);
+  return { before: line && `${line} `, after: line && ` ${line}` };
+}
+
+function setReviewOutputs(core, { failureClass, detail, failed, ran, resetsAt }) {
+  if (failureClass !== undefined) {
+    core.setOutput("failure_class", failureClass);
+    core.setOutput("review_detail", detail);
+  }
+  if (resetsAt) core.setOutput("resets_at", resetsAt);
+  core.setOutput("review_failed", String(failed));
+  core.setOutput("review_ran", String(ran));
+}
+
+function reportSkipped(core, report, context) {
+  const recordClass = "skipped-validation";
+  const { before } = writeRecord(core, report, context, { recordClass });
+  core.warning(
+    `${report.lane} concluded: ${report.outcome}, skipped-validation, with no ` +
+      "execution evidence: the action skipped itself before running " +
+      "(workflow-validation skip: the caller's workflow file must " +
+      `match the default branch's copy). ${before}Nothing was reviewed.`,
+  );
+  const detail = "(no execution file was produced)";
+  setReviewOutputs(core, { failureClass: recordClass, detail, failed: false, ran: false });
+}
+
+function reportIncomplete(core, report, context) {
+  const { env, lane, outcome, completionClass } = report;
+  const { after } = writeRecord(core, report, context, { recordClass: completionClass });
+  core.error(
+    `${lane} concluded: ${outcome}, ${completionClass}, no completed ` +
+      `review was found: ${env.COMPLETION || "the completion check reported nothing"}.${after}`,
+  );
+  const detail = "(no completed review was found)";
+  setReviewOutputs(core, { failureClass: completionClass, detail, failed: true, ran: false });
+}
+
+function reportCompleted(core, report, context) {
+  const { env, lane, messages, minShellCalls } = report;
+  const minCalls = minShellCalls === "" ? undefined : Number(minShellCalls);
+  const failedShell = env.DETECT_FAILED_SHELL === "true" ? failedShellCalls(messages, minCalls) : 0;
+  const { before } = writeRecord(core, report, context, { shellFailed: failedShell > 0 });
+  if (failedShell > 0) {
+    core.warning(
+      `${lane} completed, shell-failed: all ` +
+        `${failedShell} allowed Bash call(s) failed, so the review ran ` +
+        `with no working shell. ${before}Findings (if any) are in the PR comments.`,
+    );
+  } else {
+    core.notice(`${lane} completed. ${before}Findings (if any) are in the PR comments.`);
+  }
+  setReviewOutputs(core, { failed: false, ran: true });
+}
+
+function reportFailed(core, report, context, now) {
+  const { env, executionFile, lane, laneId, outcome, runRecord } = report;
+  const startedAt = Number(env.STEP_STARTED_AT || Number.NaN);
+  const budgetMinutes = Number(env.STEP_TIMEOUT_MINUTES || Number.NaN);
+  const classified = classifyExecutionFile(executionFile, {
+    timedOut: now() / 1000 - startedAt >= budgetMinutes * 60,
+    installFailed: env.INSTALL_OUTCOME === "failure",
+  });
+  const { reviewDetail: detail } = classified;
+  const known = (env.KNOWN_FAILURE_CLASS ?? "").trim();
+  const failureClass = CLASS_PATTERN.test(known) ? known : classified.failureClass;
+
+  const { before } = writeRecord(core, report, context, { failureClass });
+  const annotate = laneId !== "" && env.HANDOFF === "true" ? core.notice : core.error;
+  annotate(
+    `${failureHeadline({ failureClass, lane, outcome })}${before}Last SDK result: ${detail}`,
+  );
+  const resetsAt = failureClass === "rate-limit" ? runRecord.resetsAt : null;
+  setReviewOutputs(core, { failureClass, detail, failed: true, ran: false, resetsAt });
+}
+
 function reportLaneOutcome({ core, env: rawEnv = process.env, now = Date.now }) {
   const env = mergeActionOptions({
     env: rawEnv,
     specs: REPORT_OUTCOME_OPTION_SPECS,
   });
-  const fallbackReason = env.FALLBACK_REASON ?? "";
-  if (fallbackReason !== "" && !FALLBACK_REASONS.includes(fallbackReason)) {
-    core.setFailed(`fallback-reason must be empty or one of: ${FALLBACK_REASONS.join(", ")}.`);
+  const problem = findOptionProblem(env);
+  if (problem !== null) {
+    core.setFailed(problem);
     return;
   }
-  const minShellCalls = env.FAILED_SHELL_MIN_CALLS ?? "";
-  if (minShellCalls !== "" && !/^[1-9]\d{0,5}$/u.test(minShellCalls)) {
-    core.setFailed("failed-shell-min-calls must be a whole number from 1.");
-    return;
+  const report = readReport(env);
+  emitLaneTelemetry(core, report);
+  const context = readContext(core, report);
+  const { executionFile, outcome } = report;
+  if (outcome !== "success") {
+    reportFailed(core, report, context, now);
+  } else if (executionFile === "" || !fs.existsSync(executionFile)) {
+    reportSkipped(core, report, context);
+  } else if (env.REQUIRE_COMPLETION === "true" && env.COMPLETION !== "complete") {
+    reportIncomplete(core, report, context);
+  } else {
+    reportCompleted(core, report, context);
   }
-  const completionClass = env.COMPLETION_CLASS || "incomplete";
-  if (!["incomplete", "review-unposted"].includes(completionClass)) {
-    core.setFailed("completion-class must be empty, incomplete or review-unposted.");
-    return;
-  }
-
-  const outcome = env.LANE_OUTCOME ?? "";
-  const lane = env.LANE_NAME ?? "Claude review";
-  const executionFile = env.EXECUTION_FILE ?? "";
-  const messages = readMessages(executionFile);
-  const runRecord = {
-    ...runRecordFromMessages(messages ?? []),
-    ...readLegLog(env.LOG_FILE ?? ""),
-  };
-  const laneId = env.LANE_ID ?? "";
-  const credential = env.CREDENTIAL ?? "";
-  const executionUsage = laneId === "" ? null : executionUsageFromMessages(messages ?? []);
-  const stopReason = laneId === "" ? null : stopReasonFromMessages(messages);
-  emitTelemetryOutputs(core, runRecord, executionUsage, {
-    stopReason,
-    fallbackReason: laneId === "" ? "" : fallbackReason,
-  });
-
-  const runCtx = runContext({
-    runId: env.RUN_ID ?? "",
-    runAttempt: env.RUN_ATTEMPT ?? "",
-    job: env.JOB_ID ?? "",
-    jobId: env.LEG_JOB_ID ?? "",
-    laneId,
-    credential,
-    budgetDir: env.API_BUDGET_DIR ?? "",
-    parentTraceparent: env.PARENT_TRACEPARENT ?? "",
-  });
-  if ((env.LEG_JOB_ID ?? "") !== "" && runCtx.jobId === null) {
-    core.warning("job-id is not a job key, so the lane record carries no jobId.");
-  }
-
-  const report = (
-    stepOutcome,
-    failureClass = "",
-    recordClass = failureClass,
-    { shellFailed = false } = {},
-  ) => {
-    const { record, missing } = laneReport(runRecord, {
-      laneId,
-      outcome: stepOutcome,
-      failureClass,
-      recordClass,
-      shellFailed,
-      maxTurns: env.MAX_TURNS ?? "",
-      credential,
-      fallbackReason,
-      handoff: env.HANDOFF ?? "",
-      context: runCtx,
-    });
-    if (record === null && laneId !== "") {
-      core.warning(
-        `${lane} wrote no lane record: ${missing.join(" and ")} ` +
-          `${missing.length === 1 ? "is" : "are"} empty or invalid.`,
-      );
-    }
-    if (record !== null) core.setOutput("record", JSON.stringify(record));
-    const line = recordText(record);
-    return {
-      before: line === "" ? "" : `${line} `,
-      after: line === "" ? "" : ` ${line}`,
-    };
-  };
-
-  if (outcome === "success") {
-    if (executionFile !== "" && fs.existsSync(executionFile)) {
-      const completion = env.COMPLETION ?? "";
-      if (env.REQUIRE_COMPLETION === "true" && completion !== "complete") {
-        const { after } = report(outcome, "", completionClass);
-        core.error(
-          `${lane} concluded: ${outcome}, ${completionClass}, no completed ` +
-            `review was found: ${completion || "the completion check reported nothing"}.${after}`,
-        );
-        core.setOutput("failure_class", completionClass);
-        core.setOutput("review_detail", "(no completed review was found)");
-        core.setOutput("review_failed", "true");
-        core.setOutput("review_ran", "false");
-        return;
-      }
-      const failedShell =
-        env.DETECT_FAILED_SHELL === "true"
-          ? failedShellCalls(messages, minShellCalls === "" ? undefined : Number(minShellCalls))
-          : 0;
-      if (failedShell > 0) {
-        const { before } = report(outcome, "", "", { shellFailed: true });
-        core.warning(
-          `${lane} completed, shell-failed: all ` +
-            `${failedShell} allowed Bash call(s) failed, so the review ran ` +
-            `with no working shell. ${before}Findings (if any) are in the PR comments.`,
-        );
-      } else {
-        const { before } = report(outcome);
-        core.notice(`${lane} completed. ${before}Findings (if any) are in the PR comments.`);
-      }
-      core.setOutput("review_failed", "false");
-      core.setOutput("review_ran", "true");
-      return;
-    }
-    const { before } = report(outcome, "", "skipped-validation");
-    core.warning(
-      `${lane} concluded: ${outcome}, skipped-validation, with no ` +
-        "execution evidence: the action skipped itself before running " +
-        "(workflow-validation skip: the caller's workflow file must " +
-        `match the default branch's copy). ${before}Nothing was reviewed.`,
-    );
-    core.setOutput("failure_class", "skipped-validation");
-    core.setOutput("review_detail", "(no execution file was produced)");
-    core.setOutput("review_failed", "false");
-    core.setOutput("review_ran", "false");
-    return;
-  }
-
-  const startedAt = Number(env.STEP_STARTED_AT || Number.NaN);
-  const budgetMinutes = Number(env.STEP_TIMEOUT_MINUTES || Number.NaN);
-  const timedOut = now() / 1000 - startedAt >= budgetMinutes * 60;
-  const classified = classifyExecutionFile(executionFile, {
-    timedOut,
-    installFailed: env.INSTALL_OUTCOME === "failure",
-  });
-  const { reviewDetail } = classified;
-  const known = (env.KNOWN_FAILURE_CLASS ?? "").trim();
-  const failureClass = CLASS_PATTERN.test(known) ? known : classified.failureClass;
-
-  const { before } = report(outcome, failureClass);
-  const annotate = laneId !== "" && env.HANDOFF === "true" ? core.notice : core.error;
-  annotate(
-    `${failureHeadline({ failureClass, lane, outcome })}${before}Last SDK result: ${reviewDetail}`,
-  );
-
-  core.setOutput("failure_class", failureClass);
-  core.setOutput("review_detail", reviewDetail);
-  if (failureClass === "rate-limit" && runRecord.resetsAt) {
-    core.setOutput("resets_at", runRecord.resetsAt);
-  }
-  core.setOutput("review_failed", "true");
-  core.setOutput("review_ran", "false");
 }
 
 module.exports = {

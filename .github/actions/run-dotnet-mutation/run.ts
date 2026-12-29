@@ -72,49 +72,29 @@ function findFirstMarkdownFile(rootDir: string): string | undefined {
   return undefined;
 }
 
-export function runDotnetMutation(
-  env: NodeJS.ProcessEnv = process.env,
-  deps: DotnetMutationDeps = {},
+function runStryker(
+  spawn: NonNullable<DotnetMutationDeps["spawn"]>,
+  env: NodeJS.ProcessEnv,
+  { toolDir, reportDir }: { readonly toolDir: string; readonly reportDir: string },
 ): number {
-  const spawn = deps.spawn ?? defaultSpawn;
-  const writeStdout = deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
-
-  const toolDir = env.TOOL_DIR ?? "";
-  const reportDir = env.REPORT_DIR ?? "";
-  const strykerVersion = env.STRYKER_VERSION || "5.2.0";
-  const workingDirectory = env.STRYKER_WORKING_DIRECTORY || ".";
-
-  if (!toolDir || !reportDir) {
-    writeStdout("::error::run-dotnet-mutation: TOOL_DIR and REPORT_DIR are required.\n");
-    return 1;
-  }
-
-  fs.mkdirSync(toolDir, { recursive: true });
-  const strykerBin = path.join(toolDir, "dotnet-stryker");
-  const ensured = ensureStryker(spawn, env, toolDir, strykerVersion);
-  if (ensured !== 0) return ensured;
-
-  if (env.GITHUB_PATH) {
-    fs.appendFileSync(env.GITHUB_PATH, `${toolDir}\n`);
-  }
-
-  fs.mkdirSync(reportDir, { recursive: true });
   const args = ["--output", reportDir, "--reporter", "markdown", "--reporter", "json"];
   if (env.STRYKER_SINCE) args.push(`--since:${env.STRYKER_SINCE}`);
   if (env.STRYKER_SOLUTION) args.push("--solution", env.STRYKER_SOLUTION);
   if (env.STRYKER_PROJECT) args.push("--project", env.STRYKER_PROJECT);
-
-  const runEnv: NodeJS.ProcessEnv = {
-    ...env,
-    PATH: `${toolDir}${path.delimiter}${env.PATH ?? ""}`,
-  };
-  const run = spawn(strykerBin, args, {
-    cwd: workingDirectory,
-    env: runEnv,
+  const run = spawn(path.join(toolDir, "dotnet-stryker"), args, {
+    cwd: env.STRYKER_WORKING_DIRECTORY || ".",
+    env: { ...env, PATH: `${toolDir}${path.delimiter}${env.PATH ?? ""}` },
     stdio: "inherit",
   });
-  const rc = run.status ?? 1;
+  return run.status ?? 1;
+}
 
+function judgeRun(
+  rc: number,
+  env: NodeJS.ProcessEnv,
+  reportDir: string,
+  writeStdout: (chunk: string) => void,
+): number {
   const mdReport = findFirstMarkdownFile(reportDir);
   if (mdReport === undefined) {
     writeStdout(
@@ -125,16 +105,35 @@ export function runDotnetMutation(
   if (env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, fs.readFileSync(mdReport, "utf8"));
   }
-
-  if (rc !== 0 && env.FAIL_ON_THRESHOLD === "true") {
-    return rc;
-  }
-  if (rc !== 0) {
-    writeStdout(
-      `::warning::dotnet-stryker exited ${String(rc)} in advisory mode (fail-on-threshold=false).\n`,
-    );
-  }
+  if (rc === 0 || env.FAIL_ON_THRESHOLD === "true") return rc;
+  writeStdout(
+    `::warning::dotnet-stryker exited ${String(rc)} in advisory mode (fail-on-threshold=false).\n`,
+  );
   return 0;
+}
+
+export function runDotnetMutation(
+  env: NodeJS.ProcessEnv = process.env,
+  deps: DotnetMutationDeps = {},
+): number {
+  const spawn = deps.spawn ?? defaultSpawn;
+  const writeStdout = deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
+  const { TOOL_DIR: toolDir, REPORT_DIR: reportDir } = env;
+  if (!toolDir || !reportDir) {
+    writeStdout("::error::run-dotnet-mutation: TOOL_DIR and REPORT_DIR are required.\n");
+    return 1;
+  }
+
+  fs.mkdirSync(toolDir, { recursive: true });
+  const ensured = ensureStryker(spawn, env, toolDir, env.STRYKER_VERSION || "5.2.0");
+  if (ensured !== 0) return ensured;
+  if (env.GITHUB_PATH) {
+    fs.appendFileSync(env.GITHUB_PATH, `${toolDir}\n`);
+  }
+
+  fs.mkdirSync(reportDir, { recursive: true });
+  const rc = runStryker(spawn, env, { toolDir, reportDir });
+  return judgeRun(rc, env, reportDir, writeStdout);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

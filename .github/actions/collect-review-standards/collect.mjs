@@ -44,6 +44,28 @@ function parseSafeRelativeSegments(relativePath) {
   return segments;
 }
 
+function lstatOrNull(target) {
+  try {
+    return fs.lstatSync(target);
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+function findMissing({ stat, isLeaf, rootDir, relativePath }) {
+  if (stat === null) return `Required regular file not found: ${relativePath} (under ${rootDir})`;
+  if (stat.isSymbolicLink()) {
+    throw new Error(`Refusing symlink in confined path: ${relativePath}`);
+  }
+  if (isLeaf && !stat.isFile()) {
+    throw new Error(`Expected regular file at: ${relativePath}`);
+  }
+  return isLeaf || stat.isDirectory()
+    ? null
+    : `Expected directory segment before required file: ${relativePath}`;
+}
+
 export function readConfinedRegularFile({ rootDir, relativePath, required = false } = {}) {
   if (typeof rootDir !== "string" || rootDir.trim().length === 0) {
     throw new Error("rootDir must be a non-empty string");
@@ -54,34 +76,12 @@ export function readConfinedRegularFile({ rootDir, relativePath, required = fals
   const rootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
 
   let current = resolvedRoot;
-  for (let i = 0; i < segments.length; i += 1) {
-    current = path.join(current, segments[i]);
-    let stat;
-    try {
-      stat = fs.lstatSync(current);
-    } catch (error) {
-      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
-        if (required) {
-          throw new Error(`Required regular file not found: ${relativePath} (under ${rootDir})`);
-        }
-        return null;
-      }
-      throw error;
-    }
-    if (stat.isSymbolicLink()) {
-      throw new Error(`Refusing symlink in confined path: ${relativePath}`);
-    }
-    const isLeaf = i === segments.length - 1;
-    if (isLeaf) {
-      if (!stat.isFile()) {
-        throw new Error(`Expected regular file at: ${relativePath}`);
-      }
-    } else if (!stat.isDirectory()) {
-      if (required) {
-        throw new Error(`Expected directory segment before required file: ${relativePath}`);
-      }
-      return null;
-    }
+  for (const [index, segment] of segments.entries()) {
+    current = path.join(current, segment);
+    const isLeaf = index === segments.length - 1;
+    const missing = findMissing({ stat: lstatOrNull(current), isLeaf, rootDir, relativePath });
+    if (missing !== null && required) throw new Error(missing);
+    if (missing !== null) return null;
   }
 
   const realTarget = fs.realpathSync(current);
@@ -107,7 +107,7 @@ function validateStageFilename(filename) {
   }
 }
 
-export function stageTrustedFiles({ entries = [], targetDirs = [] } = {}) {
+function checkEntries(entries) {
   if (!Array.isArray(entries)) {
     throw new Error("entries must be an array");
   }
@@ -117,62 +117,42 @@ export function stageTrustedFiles({ entries = [], targetDirs = [] } = {}) {
       throw new Error(`Staged content must be a string for ${entry?.filename}`);
     }
   }
+}
 
-  const seenDirs = new Set();
-  const existingDirs = [];
+function findExistingDirs(targetDirs) {
+  const dirs = new Map();
   for (const rawDir of Array.isArray(targetDirs) ? targetDirs : []) {
     const trimmed = String(rawDir ?? "").trim();
-    if (trimmed.length === 0) {
-      continue;
-    }
     const resolved = path.resolve(trimmed);
-    if (seenDirs.has(resolved)) {
-      continue;
-    }
-    seenDirs.add(resolved);
-    let lstat;
-    try {
-      lstat = fs.lstatSync(resolved);
-    } catch (error) {
-      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
-        continue;
-      }
-      throw error;
-    }
-    if (lstat.isSymbolicLink()) {
+    if (trimmed.length > 0 && !dirs.has(resolved)) dirs.set(resolved, trimmed);
+  }
+  return [...dirs].flatMap(([resolved, trimmed]) => {
+    const stat = lstatOrNull(resolved);
+    if (stat?.isSymbolicLink()) {
       throw new Error(`Refusing symlinked target directory: ${trimmed}`);
     }
-    if (lstat.isDirectory()) {
-      existingDirs.push(resolved);
-    }
-  }
+    return stat?.isDirectory() ? [resolved] : [];
+  });
+}
 
-  if (entries.length === 0) {
-    return { stagedPaths: [], targetDirs: existingDirs };
+function stageFile(destination, content) {
+  const stat = fs.lstatSync(destination, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) {
+    throw new Error(`Refusing to overwrite symlink: ${destination}`);
   }
-  if (existingDirs.length === 0) {
+  fs.writeFileSync(destination, content, "utf8");
+  return destination;
+}
+
+export function stageTrustedFiles({ entries = [], targetDirs = [] } = {}) {
+  checkEntries(entries);
+  const existingDirs = findExistingDirs(targetDirs);
+  if (entries.length > 0 && existingDirs.length === 0) {
     throw new Error("No existing target directories available for staging trusted files");
   }
-
-  const stagedPaths = [];
-  for (const dir of existingDirs) {
-    for (const { filename, content } of entries) {
-      const destination = path.join(dir, filename);
-      try {
-        const destStat = fs.lstatSync(destination);
-        if (destStat.isSymbolicLink()) {
-          throw new Error(`Refusing to overwrite symlink: ${destination}`);
-        }
-      } catch (error) {
-        if (error?.code !== "ENOENT") {
-          throw error;
-        }
-      }
-      fs.writeFileSync(destination, content, "utf8");
-      stagedPaths.push(destination);
-    }
-  }
-
+  const stagedPaths = existingDirs.flatMap((dir) =>
+    entries.map(({ filename, content }) => stageFile(path.join(dir, filename), content)),
+  );
   return { stagedPaths, targetDirs: existingDirs };
 }
 
@@ -225,10 +205,7 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
 }
 
 function resolveChangedFiles(env) {
-  const explicit = String(env.CHANGED_FILES || "")
-    .split(/\r?\n/u)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+  const explicit = splitLines(env.CHANGED_FILES);
   if (explicit.length > 0) {
     return explicit;
   }
@@ -247,56 +224,67 @@ function resolveChangedFiles(env) {
   }
 }
 
-export async function runStage({ env = process.env, cwd = process.cwd() } = {}) {
-  const optedIn = String(env.OPTED_IN || "").trim() === "true";
-  const standardsDir = String(env.STANDARDS_DIR || "").trim();
-  const standardsSha = String(env.STANDARDS_SHA || "").trim();
-  const repository = String(env.REPOSITORY || "").trim();
-  const criteriaFile = String(env.CRITERIA_FILE || DEFAULT_CRITERIA_FILE).trim();
-  const outputName = String(env.OUTPUT_NAME || DEFAULT_OUTPUT_NAME).trim();
-  const targetDirs = String(env.TARGET_DIRS || "")
+const trimmed = (value) => String(value || "").trim();
+
+const splitLines = (value) =>
+  String(value || "")
     .split(/\r?\n/u)
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
-  const changedFiles = resolveChangedFiles(env);
 
-  let orgText = null;
-  if (optedIn) {
-    if (standardsDir.length === 0) {
-      throw new Error("STANDARDS_DIR is required when OPTED_IN is true");
-    }
-    orgText = readConfinedRegularFile({
-      rootDir: standardsDir,
-      relativePath: criteriaFile,
-      required: true,
-    });
-    if (orgText.trim().length === 0) {
-      throw new Error(`Standards criteria file ${criteriaFile} is empty in ${standardsDir}`);
-    }
+function readOrgCriteria(standardsDir, criteriaFile) {
+  if (standardsDir.length === 0) {
+    throw new Error("STANDARDS_DIR is required when OPTED_IN is true");
   }
-
-  const repoText = readConfinedRegularFile({
-    rootDir: cwd,
+  const text = readConfinedRegularFile({
+    rootDir: standardsDir,
     relativePath: criteriaFile,
-    required: false,
+    required: true,
   });
-  const isSelfRepo = repository.toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
-  const { content, mode } = composeReviewCriteria({
-    orgText,
-    repoText,
-    isSelfRepo,
-  });
+  if (text.trim().length === 0) {
+    throw new Error(`Standards criteria file ${criteriaFile} is empty in ${standardsDir}`);
+  }
+  return text;
+}
 
+function stageCriteria({ content, mode, env, targetDirs }) {
+  const filename = trimmed(env.OUTPUT_NAME || DEFAULT_OUTPUT_NAME);
   const criteriaStaged = mode !== "none";
-  const { stagedPaths, targetDirs: stagedDirs } = criteriaStaged
-    ? stageTrustedFiles({
-        entries: [{ filename: outputName, content }],
-        targetDirs,
-      })
+  const staged = criteriaStaged
+    ? stageTrustedFiles({ entries: [{ filename, content }], targetDirs })
     : { stagedPaths: [], targetDirs: [] };
   process.stdout.write(
-    `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${outputName} (mode=${mode}, standards_sha=${standardsSha || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${stagedDirs.length})\n`,
+    `collect-review-standards: ${criteriaStaged ? "staged" : "skipped"} ${filename} (mode=${mode}, standards_sha=${trimmed(env.STANDARDS_SHA) || "none"}, bytes=${Buffer.byteLength(content, "utf8")}, targets=${staged.targetDirs.length})\n`,
   );
+  return { criteriaStaged, ...staged };
+}
+
+export async function runStage({ env = process.env, cwd = process.cwd() } = {}) {
+  const optedIn = trimmed(env.OPTED_IN) === "true";
+  const standardsDir = trimmed(env.STANDARDS_DIR);
+  const criteriaFile = trimmed(env.CRITERIA_FILE || DEFAULT_CRITERIA_FILE);
+  const targetDirs = splitLines(env.TARGET_DIRS);
+  const changedFiles = resolveChangedFiles(env);
+  const { content, mode } = composeReviewCriteria({
+    orgText: optedIn ? readOrgCriteria(standardsDir, criteriaFile) : null,
+    repoText: readConfinedRegularFile({
+      rootDir: cwd,
+      relativePath: criteriaFile,
+      required: false,
+    }),
+    isSelfRepo:
+      trimmed(env.REPOSITORY).toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase(),
+  });
+  const {
+    criteriaStaged,
+    stagedPaths,
+    targetDirs: stagedDirs,
+  } = stageCriteria({
+    content,
+    mode,
+    env,
+    targetDirs,
+  });
 
   await stageGlossaries({
     standardsDir: optedIn && standardsDir,

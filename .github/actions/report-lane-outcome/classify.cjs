@@ -379,6 +379,8 @@ function recordOutcome(outcome, failureClass) {
   return failureClass === "timeout" ? "timeout" : "failure";
 }
 
+const CONTEXT_FIELDS = "runId runAttempt traceId spanId parentSpanId jobId githubCalls".split(" ");
+
 function factRecord(
   facts,
   {
@@ -396,14 +398,12 @@ function factRecord(
     ...(credential === null ? ["credential"] : []),
   ];
   if (missing.length > 0) return { record: null, missing };
+  const knownClass = FAILURE_CLASSES.includes(recordClass) ? recordClass : "other";
   const record = present([
     ["v", 1],
     ["lane", laneId],
     ["outcome", recordOutcome(outcome, recordClass)],
-    [
-      "class",
-      recordClass === "" ? null : FAILURE_CLASSES.includes(recordClass) ? recordClass : "other",
-    ],
+    ["class", recordClass === "" ? null : knownClass],
     ["credential", credential],
     ["handoff", handoff === "true" ? true : null],
     ["shellFailed", shellFailed === true ? true : null],
@@ -429,13 +429,7 @@ function factRecord(
     ["maxTurns", facts.maxTurns],
     ["durationMs", facts.durationMs],
     ["costUsd", facts.costUsd],
-    ["runId", context.runId ?? null],
-    ["runAttempt", context.runAttempt ?? null],
-    ["traceId", context.traceId ?? null],
-    ["spanId", context.spanId ?? null],
-    ["parentSpanId", context.parentSpanId ?? null],
-    ["jobId", context.jobId ?? null],
-    ["githubCalls", context.githubCalls ?? null],
+    ...CONTEXT_FIELDS.map((field) => [field, context[field] ?? null]),
     ["usage", facts.usage],
     ["windows", facts.windows],
     ["models", facts.models.length > 0 ? facts.models : null],
