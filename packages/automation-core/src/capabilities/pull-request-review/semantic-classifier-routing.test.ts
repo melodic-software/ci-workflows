@@ -25,7 +25,7 @@ const PASS_VERDICT = {
   },
 };
 
-test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocking in every mode", () => {
+test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocking and holds an enforcing one until the owner releases it", () => {
   const advisory = reducePrPipelineVerdicts({
     headSha: HEAD_SHA,
     ctxResult: "success",
@@ -56,7 +56,7 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   assert.equal(advisory.advisoryReasons.length, 1);
   assert.match(advisory.advisoryReasons[0] ?? "", /advisory semantic-classifier/u);
 
-  const enforcing = reducePrPipelineVerdicts({
+  const enforcingParams = {
     headSha: HEAD_SHA,
     ctxResult: "success",
     stage: "all",
@@ -80,9 +80,20 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       breakGlassApplied: false,
       reason: "policySelfEdit: a session that did not write it merges it by hand",
     },
-  });
-  assert.equal(enforcing.pipelineOutcome, "pass");
-  assert.equal(enforcing.verifyHold, false);
-  assert.deepEqual(enforcing.holdReasons, []);
-  assert.match(enforcing.advisoryReasons[0] ?? "", /policySelfEdit/u);
+  } as const;
+  const enforcing = reducePrPipelineVerdicts(enforcingParams);
+  assert.equal(enforcing.pipelineOutcome, "hold");
+  assert.equal(enforcing.verifyHold, true);
+  assert.equal(enforcing.shouldSetFailed, true);
+  assert.match(enforcing.holdReasons[0] ?? "", /policySelfEdit/u);
+
+  const release = (matchedSha: string) =>
+    reducePrPipelineVerdicts({
+      ...enforcingParams,
+      ownerRelease: { valid: true, matchedSha, reason: "released by owner" },
+    });
+  assert.equal(release("b".repeat(40)).pipelineOutcome, "hold");
+  const released = release(HEAD_SHA);
+  assert.equal(released.pipelineOutcome, "pass");
+  assert.match(released.advisoryReasons[0] ?? "", /policySelfEdit/u);
 });

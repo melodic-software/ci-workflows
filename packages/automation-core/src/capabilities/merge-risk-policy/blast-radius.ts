@@ -23,7 +23,7 @@ export const DEFAULT_CRITICAL_LIVE_PROD_PATHS: readonly string[] = Object.freeze
   ".github/workflows/verify-trigger.yml",
   ".github/workflows/merge-pull-request.yml",
   "packages/automation-core/src/capabilities/merge-risk-policy/**",
-  "packages/automation-core/src/capabilities/pull-request-review/merge-risk-hold.ts",
+  "packages/automation-core/src/capabilities/pull-request-review/owner-release-match.ts",
   "packages/automation-core/src/capabilities/pull-request-review/verdict-reducer.ts",
   "packages/automation-core/src/capabilities/pull-request-review/partition-verdict.ts",
   "packages/automation-core/src/capabilities/pull-request-review/degradation.ts",

@@ -20,9 +20,10 @@ import {
   selectHeldReview,
 } from "./review-stage-verdicts.ts";
 import {
-  addSemanticClassifierAdvisory,
   hasBlockingFinding,
+  routeSemanticClassifierOutcome,
   SECURITY_HOLD_REASON,
+  SECURITY_REVIEW_OFF_REASON,
 } from "./semantic-classifier-routing.ts";
 import { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
 import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
@@ -124,8 +125,8 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     degradedReasons,
     findingsOut: params.securityFindings,
   });
-  if (stoppedAtLimit && params.securitySensitive) {
-    params.holdReasons.push(SECURITY_HOLD_REASON);
+  if (params.securitySensitive && (stoppedAtLimit || verdict === "skip")) {
+    params.holdReasons.push(stoppedAtLimit ? SECURITY_HOLD_REASON : SECURITY_REVIEW_OFF_REASON);
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
@@ -235,9 +236,8 @@ function reviewPolicy(
     expectedCoverageMode,
     dependabotTier = "not-dependabot",
     codexFallback,
-    semanticClassifierOutcome,
   } = params;
-  const { holdReasons, advisoryReasons, codeFindings, securityFindings } = notes;
+  const { holdReasons, codeFindings, securityFindings } = notes;
   const { codeProvenance, securityVerdict, securityProvenance } = stageState;
   let verifyHold = stageState.verifyHold;
   const isDependabotAutoSkip =
@@ -257,7 +257,6 @@ function reviewPolicy(
       : (snapshot?.security_review.findings_count ??
         countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback));
   const securityReviewInfraFailed = securityVerdict === "fail" && securityFindings.length === 0;
-  addSemanticClassifierAdvisory(semanticClassifierOutcome, advisoryReasons);
   return { verifyHold, codeFindingsCount, securityFindingsCount, securityReviewInfraFailed };
 }
 
@@ -293,7 +292,12 @@ export function reducePrPipelineVerdicts(
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
   recordLostHeldReview(lostReview, notes.holdReasons);
   if (!snapshot) recordEscalation(escalatedLanes, notes.holdReasons);
-  const mergeRiskHold = lostReview || (escalation && !snapshot);
+  const { holds: classifierHolds } = routeSemanticClassifierOutcome({
+    ...notes,
+    outcome: semanticClassifierOutcome,
+    released: isReleasedByOwner(params),
+  });
+  const mergeRiskHold = lostReview || (escalation && !snapshot) || classifierHolds;
   const verifyHold = stageHold || mergeRiskHold;
   const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
   const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);

@@ -4,6 +4,7 @@ import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
   detectOpenPrOverlap,
+  evaluateBlastRadius,
   isSecuritySensitiveChange,
   reducePrPipelineVerdicts,
   renderPrVerdictComment,
@@ -100,7 +101,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
         isSecuritySensitiveChange({
           files,
           filesTruncated: Boolean(payload.filesTruncated),
-        }),
+        }) || evaluateBlastRadius({ files }).radius !== "reversible-local",
       ),
       "spec-verify-skip": String(skipDecision.skip),
       "security-review-skip": String(securitySkipDecision.skip),
@@ -274,7 +275,6 @@ function stageInputs(payload: Payload) {
     securitySensitive: typeof payload.securitySensitive !== "boolean" || payload.securitySensitive,
     specResult: String(payload.specResult ?? "skipped"),
     dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
-    dependabotCommitsVerified: Boolean(payload.dependabotCommitsVerified),
   };
 }
 

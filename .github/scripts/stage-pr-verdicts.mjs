@@ -187,7 +187,6 @@ function buildReducePayloadObject({
     securitySkipReason: str(env.SEC_SKIP_REASON),
     securitySensitive: env.SEC_SENSITIVE !== "false",
     dependabotTier: str(env.DEPENDABOT_TIER, "not-dependabot"),
-    dependabotCommitsVerified: env.DEPENDABOT_COMMITS_VERIFIED === "true",
     runAttempt: env.RUN_ATTEMPT,
     ...summarySource,
     ...buildOptionalIncrementalFields(env),

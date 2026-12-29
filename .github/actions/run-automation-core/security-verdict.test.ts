@@ -181,9 +181,9 @@ const CASES: readonly [string, Setup, string, string][] = [
     "pass",
     "pass",
   ],
-  ["automation off", { switches: { automationOff: true } }, "pass", "pass"],
-  ["security provider off", { switches: { securityProviderDisabled: true } }, "pass", "pass"],
-  ["security review switched off", { switches: { securityReviewDisabled: true } }, "pass", "pass"],
+  ["automation off", { switches: { automationOff: true } }, "hold", "pass"],
+  ["security provider off", { switches: { securityProviderDisabled: true } }, "hold", "pass"],
+  ["security review switched off", { switches: { securityReviewDisabled: true } }, "hold", "pass"],
 ];
 
 for (const [name, setup, sensitive, ordinary] of CASES) {
@@ -208,6 +208,19 @@ test("a held security review says why and how to continue", async () => {
   assert.deepEqual(reduced.failureReasons, []);
   assert.deepEqual(reduced.degradedReasons, []);
 });
+
+test("a security review that is switched off says why it holds", async () => {
+  const reduced = await verdict(WORKFLOW_FILE, { switches: { securityReviewDisabled: true } });
+  assert.equal(reduced.securityVerdict, "hold");
+  assert.equal(reduced.holdReasons.length, 1);
+  assert.match(reduced.holdReasons[0], /switched off.*Switch the review on/u);
+});
+
+for (const file of ["infra/runner.tf", "tailscale/policy.hujson", "docs/review/policy.md"]) {
+  test(`a limit stop holds a change to ${file}`, async () => {
+    assert.equal((await verdict(file)).pipelineOutcome, "hold");
+  });
+}
 
 test("the code review keeps its own rules", async () => {
   const reduced = await verdict(WORKFLOW_FILE, { stage: "code-review" });

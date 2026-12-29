@@ -9,13 +9,17 @@ const workflowPath = ".github/workflows/deploy.yml";
 
 type Finding = { readonly severity: string; readonly message: string };
 
-const review = (verdict: string, findings: readonly Finding[] = []) => ({
+const review = (
+  verdict: string,
+  findings: readonly Finding[] = [],
+  coverageMode: "full" | "risk-prioritized" = "full",
+) => ({
   [partitionId]: {
     data: {
       verdict,
       head_sha: HEAD_SHA,
       partition_id: partitionId,
-      coverage_mode: "full" as const,
+      coverage_mode: coverageMode,
       files_reviewed: [workflowPath],
       findings: findings.map((finding) => ({ ...finding, path: workflowPath, line: 1 })),
     },
@@ -41,27 +45,6 @@ const reduce = (overrides: Partial<Parameters<typeof reducePrPipelineVerdicts>[0
 
 const blockingFinding = [{ severity: "error", message: "The job can write to every repository." }];
 
-const classifierAsksForPerson = {
-  mode: "enforcing",
-  status: "hold",
-  humanReviewRequired: true,
-  axis: "security-critical",
-  confidence: 0.95,
-  scopeDeltaChanged: false,
-  policySelfEdit: false,
-  breakGlassApplied: false,
-  reason: "The change widens a permission.",
-} as const;
-
-test("a risk rating alone never holds a pull request whose reviews passed", () => {
-  const { pipelineOutcome, holdReasons, advisoryReasons } = reduce({
-    semanticClassifierOutcome: classifierAsksForPerson,
-  });
-  assert.equal(pipelineOutcome, "pass");
-  assert.deepEqual(holdReasons, []);
-  assert.ok(advisoryReasons.some((reason) => reason.includes(classifierAsksForPerson.reason)));
-});
-
 test("a failed review still blocks", () => {
   for (const failed of [
     { codeVerdictsByPartition: review("changes-requested", blockingFinding) },
@@ -82,5 +65,12 @@ test("a reviewer that asks for a person still holds", () => {
 });
 
 test("a review that did not see every file in full still holds", () => {
-  assert.notEqual(reduce({ expectedCoverageMode: "risk-prioritized" }).pipelineOutcome, "pass");
+  const partial = review("pass", [], "risk-prioritized");
+  const { pipelineOutcome, holdReasons } = reduce({
+    expectedCoverageMode: "risk-prioritized",
+    codeVerdictsByPartition: partial,
+    securityVerdictsByPartition: partial,
+  });
+  assert.equal(pipelineOutcome, "hold");
+  assert.match(holdReasons.join("\n"), /risk-prioritized/u);
 });
