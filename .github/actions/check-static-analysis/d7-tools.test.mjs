@@ -124,7 +124,7 @@ function blockedByStandardsUnder(rootFile, changedRootFile = rootFile) {
 }
 
 test("biome applies the standards rules under a root file that only sets the scope", () => {
-  assert.deepEqual(blockedByStandardsUnder({ files: { includes: ["src/**"] } }), [
+  assert.deepEqual(blockedByStandardsUnder({ files: { includes: ["**", "!generated"] } }), [
     "src/report.ts lint/complexity/useMaxParams",
     "src/report.ts lint/suspicious/noConsole",
   ]);
@@ -133,7 +133,7 @@ test("biome applies the standards rules under a root file that only sets the sco
 test("biome lets a root file change the standards rules but not the complexity preset", () => {
   assert.deepEqual(
     blockedByStandardsUnder({
-      files: { includes: ["src/**"] },
+      files: { includes: ["**", "!generated"] },
       linter: {
         rules: {
           complexity: { useMaxParams: "off" },
@@ -146,7 +146,7 @@ test("biome lets a root file change the standards rules but not the complexity p
 });
 
 test("biome keeps a standards rule for the change that turns it off in the root file", () => {
-  const files = { includes: ["src/**"] };
+  const files = { includes: ["**", "!generated"] };
   assert.deepEqual(
     blockedByStandardsUnder(
       { files },
@@ -194,7 +194,7 @@ for (const [description, repositoryFiles] of [
   ["without a Biome file", {}],
   [
     "whose Biome file sets the scope",
-    { "biome.json": '{ "root": true, "files": { "includes": ["src/**"] } }\n' },
+    { "biome.json": '{ "root": true, "files": { "includes": ["**", "!generated"] } }\n' },
   ],
 ]) {
   for (const [mode, baseRef] of MODES) {
@@ -264,7 +264,7 @@ for (const mode of ["auto", "enforcing"]) {
     const { dir, gitEnv } = initFixtureRepo({
       "biome.json": JSON.stringify({
         root: true,
-        files: { includes: ["src/**"] },
+        files: { includes: ["**", "!generated"] },
         formatter: { enabled: false },
       }),
       "generated/a.js": "var a = 1;\n",
@@ -293,7 +293,7 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
     "biome.json": JSON.stringify({
       root: true,
       vcs: { enabled: true, clientKind: "git", useIgnoreFile: true },
-      files: { includes: ["src/**"] },
+      files: { includes: ["**", "!scripts"] },
       linter: { enabled: true, rules: { recommended: true } },
     }),
     "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",

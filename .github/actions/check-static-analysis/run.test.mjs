@@ -120,7 +120,7 @@ test("biome base scan resolves config includes, extends and sibling imports like
     "biome.json": JSON.stringify({
       root: true,
       extends: ["./config/biome-base.json"],
-      files: { includes: ["src/**/*.mjs"] },
+      files: { includes: ["**", "!config"] },
     }),
     "config/biome-base.json": JSON.stringify({
       root: false,
