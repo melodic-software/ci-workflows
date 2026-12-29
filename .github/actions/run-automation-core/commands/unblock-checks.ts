@@ -1,42 +1,57 @@
 import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
+import { omitUndefined } from "#automation-core/types";
 
-import { asRecord, toCheckState } from "./auto-merge-snapshot.ts";
+import { readRecords, toCheckState } from "./auto-merge-snapshot.ts";
+import { nonEmptyString } from "./payload.ts";
 
-function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
-  const parts: string[] = [];
-  for (const value of [rec.excerpt, rec.logTail, rec.text, rec.summary]) {
-    if (typeof value === "string" && value) parts.push(value);
-  }
+function splitAnnotations(raw: unknown) {
   const failures: string[] = [];
   const others: string[] = [];
-  if (Array.isArray(rec.annotations)) {
-    for (const ann of rec.annotations) {
-      if (ann && typeof ann === "object" && "message" in ann) {
-        const { annotation_level: level, message } = ann as {
-          readonly annotation_level?: unknown;
-          readonly message?: unknown;
-        };
-        const text = String(message ?? "");
-        if (level === "failure") {
-          for (const line of text.split(/\r?\n/u)) {
-            if (line.trim() !== "") failures.push(`##[error]${line}`);
-          }
-        } else {
-          others.push(text);
-        }
-      }
-    }
+  for (const annotation of Array.isArray(raw) ? raw : []) {
+    if (!annotation || typeof annotation !== "object" || !("message" in annotation)) continue;
+    const texts = annotation.annotation_level === "failure" ? failures : others;
+    texts.push(String(annotation.message ?? ""));
   }
-  if (failures.length > 0) parts.push(failures.join("\n"));
-  if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
-  if (others.length > 0) {
-    const oneLineToSpareTheLogTail = `Other annotations: ${others.join(" | ")}`.replaceAll(
-      /\s+/gu,
-      " ",
-    );
-    parts.push(oneLineToSpareTheLogTail);
-  }
-  return parts.join("\n");
+  return { failures, others };
+}
+
+function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
+  const { failures, others } = splitAnnotations(rec.annotations);
+  const failureLines = failures
+    .flatMap((text) => text.split(/\r?\n/u))
+    .filter((line) => line.trim() !== "")
+    .map((line) => `##[error]${line}`);
+  const oneLineToSpareTheLogTail = `Other annotations: ${others.join(" | ")}`.replaceAll(
+    /\s+/gu,
+    " ",
+  );
+  return [
+    rec.excerpt,
+    rec.logTail,
+    rec.text,
+    rec.summary,
+    failureLines.join("\n"),
+    rec.rawLog,
+    others.length > 0 ? oneLineToSpareTheLogTail : "",
+  ]
+    .filter((part) => typeof part === "string" && part !== "")
+    .join("\n");
+}
+
+function toCheckSource(raw: unknown): CheckRunIR["source"] {
+  return raw === "merge_group" || raw === "pr" ? raw : undefined;
+}
+
+function toUnblockCheck(rec: Readonly<Record<string, unknown>>): CheckRunIR {
+  return {
+    name: String(rec.name ?? "check"),
+    kind: rec.kind === "code-review-gate" ? "code-review-gate" : "check",
+    state: toCheckState(rec.state ?? rec.conclusion),
+    ...omitUndefined({
+      url: nonEmptyString(rec.url ?? rec.htmlUrl ?? rec.detailsUrl),
+      source: toCheckSource(rec.source),
+    }),
+  };
 }
 
 export function buildUnblockChecks(
@@ -46,35 +61,17 @@ export function buildUnblockChecks(
   readonly checks: readonly CheckRunIR[];
   readonly rawLogsByCheckName: Readonly<Record<string, string>>;
 } {
-  if (!Array.isArray(rawChecks)) {
-    return { checks: [], rawLogsByCheckName: {} };
-  }
-  const checks: CheckRunIR[] = [];
-  const rawLogsByCheckName: Record<string, string> = {};
-  for (const item of rawChecks) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
-    const name = String(rec.name ?? "check");
-    if (reviewOnHold && isReviewVerdictCheck(name)) continue;
-    const url =
-      typeof (rec.url ?? rec.htmlUrl ?? rec.detailsUrl) === "string"
-        ? String(rec.url ?? rec.htmlUrl ?? rec.detailsUrl)
-        : undefined;
-    const source: CheckRunIR["source"] =
-      rec.source === "merge_group" || rec.source === "pr" ? rec.source : undefined;
-    checks.push({
-      name,
-      kind: rec.kind === "code-review-gate" ? "code-review-gate" : "check",
-      state: toCheckState(rec.state ?? rec.conclusion),
-      ...(url ? { url } : {}),
-      ...(source === undefined ? {} : { source }),
-    });
-    const log = extractRawLog(rec);
-    if (log) {
-      rawLogsByCheckName[name] = log;
-    }
-  }
-  return { checks, rawLogsByCheckName };
+  const entries = readRecords(rawChecks, (rec) => {
+    const check = toUnblockCheck(rec);
+    if (reviewOnHold && isReviewVerdictCheck(check.name)) return undefined;
+    return { check, log: extractRawLog(rec) };
+  });
+  return {
+    checks: entries.map(({ check }) => check),
+    rawLogsByCheckName: Object.fromEntries(
+      entries.filter(({ log }) => log !== "").map(({ check, log }) => [check.name, log]),
+    ),
+  };
 }
 
 export function buildMergeGroupExtraContext(input: {

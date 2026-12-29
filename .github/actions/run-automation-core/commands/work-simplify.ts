@@ -15,6 +15,7 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   readOptionalPayload,
   readPayload,
+  readTrimmedString,
   toNonEmptyStrings,
   writeRequestedOutputFile,
 } from "./payload.ts";
@@ -169,39 +170,39 @@ function mergeVerificationNote(raw: string, note: string): string {
   return `${raw}\n\n## Verification\n- ${note}`;
 }
 
+function composePrBody(payload: Readonly<Record<string, unknown>>, summary: string): string {
+  const { issueNumber } = payload;
+  const hasIssue = issueNumber !== undefined && issueNumber !== null;
+  return resolvePrTemplateMarkdown(undefined, {
+    summaryLines: [summary],
+    fixLines: toNonEmptyStrings(payload.fixLines),
+    verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
+    ...(hasIssue ? { closingRefs: [`#${String(issueNumber).replace(/^#/, "")}`] } : {}),
+  });
+}
+
+function completePrBody(payload: Readonly<Record<string, unknown>>, written: string): string {
+  const issue = String(payload.issueNumber ?? "")
+    .replace(/^#/, "")
+    .trim();
+  const lacksIssue =
+    issue !== "" &&
+    !containsNegatedClosingKeyword(written) &&
+    extractClosingIssueNumbers(written).length === 0;
+  const body = lacksIssue ? `${written}\n\nCloses #${issue}` : written;
+  const note = readTrimmedString(payload.verificationNote);
+  return note === "" || body.includes(note) ? body : mergeVerificationNote(body, note);
+}
+
 function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  let raw = String(payload.body ?? "").trim();
-  if (!raw && typeof payload.summary === "string" && payload.summary.trim()) {
-    raw = resolvePrTemplateMarkdown(undefined, {
-      summaryLines: [payload.summary.trim()],
-      fixLines: toNonEmptyStrings(payload.fixLines),
-      verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
-      ...(payload.issueNumber !== undefined && payload.issueNumber !== null
-        ? { closingRefs: [`#${String(payload.issueNumber).replace(/^#/, "")}`] }
-        : {}),
-    });
-  } else {
-    const issueStr =
-      payload.issueNumber !== undefined && payload.issueNumber !== null
-        ? String(payload.issueNumber).replace(/^#/, "").trim()
-        : "";
-    if (
-      issueStr &&
-      !containsNegatedClosingKeyword(raw) &&
-      extractClosingIssueNumbers(raw).length === 0
-    ) {
-      raw = `${raw}\n\nCloses #${issueStr}`;
-    }
-    if (
-      typeof payload.verificationNote === "string" &&
-      payload.verificationNote.trim() !== "" &&
-      !raw.includes(payload.verificationNote.trim())
-    ) {
-      raw = mergeVerificationNote(raw, payload.verificationNote.trim());
-    }
-  }
-  const body = normalizePrBody(raw);
+  const written = String(payload.body ?? "").trim();
+  const summary = readTrimmedString(payload.summary);
+  const body = normalizePrBody(
+    written === "" && summary !== ""
+      ? composePrBody(payload, summary)
+      : completePrBody(payload, written),
+  );
   writeRequestedOutputFile(payload, body);
   return {
     outputs: {

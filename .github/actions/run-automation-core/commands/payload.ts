@@ -47,6 +47,23 @@ export function readTrimmedString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+interface FieldTypes {
+  readonly boolean: boolean;
+  readonly number: number;
+  readonly string: string;
+}
+
+export function pickFields<T extends keyof FieldTypes, K extends string>(
+  record: Readonly<Record<string, unknown>>,
+  type: T,
+  names: readonly K[],
+): { readonly [P in K]?: FieldTypes[T] } {
+  const found = names.filter((name) => typeof record[name] === type);
+  return Object.fromEntries(found.map((name) => [name, record[name]])) as {
+    [P in K]?: FieldTypes[T];
+  };
+}
+
 export function readPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,

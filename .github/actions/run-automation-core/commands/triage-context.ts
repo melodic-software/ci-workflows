@@ -10,7 +10,7 @@ import {
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
-import { toNonEmptyStrings } from "./payload.ts";
+import { readTrimmedString, toNonEmptyStrings } from "./payload.ts";
 
 export function readWorkItemId(payload: Readonly<Record<string, unknown>>): WorkItemId {
   return asWorkItemId(String(payload.workItemId ?? payload.issueNumber ?? "item-0"));
@@ -48,40 +48,41 @@ export function buildWorkItemSnapshot(
   };
 }
 
+function resolveWithinRoot(root: string, candidate: string): string | undefined {
+  if (!existsSync(candidate) || lstatSync(candidate).isSymbolicLink()) return undefined;
+  const real = realpathSync(candidate);
+  const rel = path.relative(root, real);
+  return rel === "" || rel.startsWith("..") || path.isAbsolute(rel) ? undefined : real;
+}
+
+function listScopeFiles(root: string, entry: string): string[] {
+  const real = resolveWithinRoot(root, path.resolve(root, entry));
+  if (real === undefined) return [];
+  const stat = statSync(real);
+  if (stat.isFile()) return [real];
+  if (!stat.isDirectory()) return [];
+  return readdirSync(real)
+    .filter((name) => name.endsWith(".md"))
+    .map((name) => resolveWithinRoot(root, path.join(real, name)))
+    .filter((child) => child !== undefined)
+    .filter((child) => statSync(child).isFile());
+}
+
 export function loadWorkspaceScopeFiles(
   workspaceDir: string,
   scopeMemoryPaths: readonly string[],
 ): Record<string, string> {
-  const files: Record<string, string> = {};
-  if (!workspaceDir || !existsSync(workspaceDir)) return files;
+  if (!workspaceDir || !existsSync(workspaceDir)) return {};
   const root = realpathSync(path.resolve(workspaceDir));
-  const withinRoot = (candidatePath: string) => {
-    const rel = path.relative(root, candidatePath);
-    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
-  };
-  for (const rawEntry of scopeMemoryPaths) {
-    if (typeof rawEntry !== "string" || rawEntry.trim() === "") continue;
-    const candidate = path.resolve(root, rawEntry);
-    if (!existsSync(candidate) || lstatSync(candidate).isSymbolicLink()) continue;
-    const realCandidate = realpathSync(candidate);
-    if (!withinRoot(realCandidate)) continue;
-    const stat = statSync(realCandidate);
-    if (stat.isFile()) {
-      const rel = path.relative(root, realCandidate).split(path.sep).join("/");
-      files[rel] = readFileSync(realCandidate, "utf8");
-    } else if (stat.isDirectory()) {
-      for (const entry of readdirSync(realCandidate)) {
-        if (!entry.endsWith(".md")) continue;
-        const child = path.join(realCandidate, entry);
-        if (lstatSync(child).isSymbolicLink()) continue;
-        const realChild = realpathSync(child);
-        if (!withinRoot(realChild) || !statSync(realChild).isFile()) continue;
-        const rel = path.relative(root, realChild).split(path.sep).join("/");
-        files[rel] = readFileSync(realChild, "utf8");
-      }
-    }
-  }
-  return files;
+  const files = scopeMemoryPaths
+    .filter((entry) => readTrimmedString(entry) !== "")
+    .flatMap((entry) => listScopeFiles(root, entry));
+  return Object.fromEntries(
+    files.map((file) => [
+      path.relative(root, file).split(path.sep).join("/"),
+      readFileSync(file, "utf8"),
+    ]),
+  );
 }
 
 export function normalizeWorkComments(raw: unknown): readonly WorkItemComment[] {

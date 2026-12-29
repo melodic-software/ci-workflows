@@ -5,8 +5,11 @@ import {
   type WipCandidateWorkItem,
   type WorkItemId,
 } from "#automation-core";
+import { omitUndefined } from "#automation-core/types";
 
-import { toNonEmptyStrings } from "./payload.ts";
+import { readRecords } from "./auto-merge-snapshot.ts";
+import { nonEmptyString, pickFields, readTrimmedString, toNonEmptyStrings } from "./payload.ts";
+import { optionalFiniteNumber } from "./telemetry-helpers.ts";
 
 export { toNonEmptyStrings as toStringArray };
 
@@ -37,85 +40,52 @@ function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | und
 }
 
 export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkItem[] {
-  if (!Array.isArray(raw)) return [];
-  const list: WipCandidateWorkItem[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
+  return readRecords(raw, (rec) => {
     const workItemId = candidateWorkItemId(rec);
-    if (workItemId === undefined) continue;
-    const priority = normalizePriority(rec.priority);
-    list.push({
+    if (workItemId === undefined) return undefined;
+    return {
       workItemId,
       state: String(rec.state ?? "open").toLowerCase() === "closed" ? "closed" : "open",
       labels: toNonEmptyStrings(rec.labels),
-      ...(typeof rec.workStatus === "string" && rec.workStatus.trim() !== ""
-        ? { workStatus: rec.workStatus.trim() }
-        : {}),
-      ...(typeof rec.size === "string" && rec.size.trim() !== "" ? { size: rec.size.trim() } : {}),
-      ...(typeof rec.ready === "boolean" ? { ready: rec.ready } : {}),
-      ...(typeof rec.explicitManualDispatch === "boolean"
-        ? { explicitManualDispatch: rec.explicitManualDispatch }
-        : {}),
-      ...(priority === undefined ? {} : { priority }),
-      ...(typeof rec.blockedByCount === "number" && Number.isFinite(rec.blockedByCount)
-        ? { blockedByCount: rec.blockedByCount }
-        : {}),
-      ...(typeof rec.openSubIssuesCount === "number" && Number.isFinite(rec.openSubIssuesCount)
-        ? { openSubIssuesCount: rec.openSubIssuesCount }
-        : {}),
+      ...omitUndefined({
+        workStatus: readTrimmedString(rec.workStatus) || undefined,
+        size: readTrimmedString(rec.size) || undefined,
+      }),
+      ...pickFields(rec, "boolean", ["ready", "explicitManualDispatch"]),
+      ...omitUndefined({
+        priority: normalizePriority(rec.priority),
+        blockedByCount: optionalFiniteNumber(rec.blockedByCount),
+        openSubIssuesCount: optionalFiniteNumber(rec.openSubIssuesCount),
+      }),
       alreadyClaimed: Boolean(rec.alreadyClaimed),
       activePullRequestExists: Boolean(rec.activePullRequestExists),
-    });
-  }
-  return list;
+    };
+  });
 }
 
 export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest[] {
-  if (!Array.isArray(raw)) return [];
-  const list: OpenWorkPullRequest[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
-    const workItemId = toWorkItemId(rec.workItemId ?? rec.issueNumber);
-    list.push({
-      number: Number(rec.number ?? 0),
-      headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
-      ...(typeof rec.body === "string" ? { body: rec.body } : {}),
-      ...(typeof rec.authorLogin === "string" && rec.authorLogin
-        ? { authorLogin: rec.authorLogin }
-        : {}),
-      ...(typeof rec.authorType === "string" && rec.authorType
-        ? { authorType: rec.authorType }
-        : {}),
-      ...(typeof rec.slotId === "string" && rec.slotId ? { slotId: rec.slotId } : {}),
-      ...(workItemId === undefined ? {} : { workItemId }),
-      isDraft: Boolean(rec.isDraft),
-    });
-  }
-  return list;
+  return readRecords(raw, (rec) => ({
+    number: Number(rec.number ?? 0),
+    headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
+    ...pickFields(rec, "string", ["body"]),
+    ...omitUndefined({
+      authorLogin: nonEmptyString(rec.authorLogin),
+      authorType: nonEmptyString(rec.authorType),
+      slotId: nonEmptyString(rec.slotId),
+      workItemId: toWorkItemId(rec.workItemId ?? rec.issueNumber),
+    }),
+    isDraft: Boolean(rec.isDraft),
+  }));
 }
 
 export function normalizeActiveWork(raw: unknown): readonly ActiveWipWorkEntry[] {
-  if (!Array.isArray(raw)) return [];
-  const list: ActiveWipWorkEntry[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
-    const workItemId = toWorkItemId(rec.workItemId);
-    const issueNum =
-      typeof rec.issueNumber === "number" && Number.isInteger(rec.issueNumber)
-        ? rec.issueNumber
-        : undefined;
-    const slotId =
-      typeof rec.slotId === "string" && rec.slotId.trim() !== "" ? rec.slotId.trim() : undefined;
-    list.push({
-      ...(workItemId === undefined ? {} : { workItemId }),
-      ...(issueNum === undefined ? {} : { issueNumber: issueNum }),
-      ...(slotId === undefined ? {} : { slotId }),
-    });
-  }
-  return list;
+  return readRecords(raw, (rec) =>
+    omitUndefined({
+      workItemId: toWorkItemId(rec.workItemId),
+      issueNumber: Number.isInteger(rec.issueNumber) ? Number(rec.issueNumber) : undefined,
+      slotId: readTrimmedString(rec.slotId) || undefined,
+    }),
+  );
 }
 
 export function normalizeClaimedWorkIds(raw: unknown): readonly WorkItemId[] {
