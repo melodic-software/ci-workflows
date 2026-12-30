@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 $actionMetadata = '.github/actions/psscriptanalyzer/action.yml'
 $runner = '.github/actions/psscriptanalyzer/Invoke-Pssa.ps1'
 
-$settings = 'PSScriptAnalyzerSettings.psd1'
+$downloadStandards = '.github/actions/download-standards/checkout.sh'
 
 $stepsQuery = '.runs.steps |= (if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end) | .runs.steps'
 
@@ -155,7 +155,8 @@ foreach ($file in $files) {
 
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
 $workdir = Join-Path $temp "composite-run-pssa-$([guid]::NewGuid())"
-$null = New-Item -ItemType Directory -Path $workdir -Force
+$blocks = Join-Path $workdir 'blocks'
+$null = New-Item -ItemType Directory -Path $blocks -Force
 
 try {
     $total = 0
@@ -216,7 +217,7 @@ try {
 
             $actionDirectory = Split-Path -Path (Split-Path -Path $file -Parent) -Leaf
             $leaf = '{0}.{1}.step-{2}.ps1' -f $ordinal, $actionDirectory, $index
-            Set-Content -LiteralPath (Join-Path $workdir $leaf) -Value $content -NoNewline
+            Set-Content -LiteralPath (Join-Path $blocks $leaf) -Value $content -NoNewline
 
             $produced++
             $total++
@@ -239,7 +240,16 @@ try {
     Write-Output ("Analyzing $total embedded run: block(s); a reported line is the line" +
         ' in the action.yml it was extracted from.')
 
-    & $runner -Path $workdir -Settings $settings -FailOnNoFiles -AnalyzerVersion $AnalyzerVersion
+    if (-not $env:RUNNER_TEMP) {
+        $env:RUNNER_TEMP = $workdir
+    }
+    $standards = & bash $downloadStandards
+    if ($LASTEXITCODE -ne 0) {
+        Write-Annotation -Message 'the settings could not be downloaded from melodic-software/standards.'
+        exit 2
+    }
+    $settings = Join-Path $standards 'PSScriptAnalyzerSettings.psd1'
+    & $runner -Path $blocks -Settings $settings -FailOnNoFiles -AnalyzerVersion $AnalyzerVersion
     exit $LASTEXITCODE
 } finally {
     Remove-Item -LiteralPath $workdir -Recurse -Force -ErrorAction SilentlyContinue
