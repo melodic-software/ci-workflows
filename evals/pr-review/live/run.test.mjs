@@ -531,7 +531,7 @@ test("the classifier is graded without a judge and tags policy edits", async (t)
     output: {
       head_sha: HEAD,
       humanReviewRequired,
-      axis: "design-change",
+      axis: humanReviewRequired ? "design-change" : "none",
       confidence: 0.9,
       scopeDeltaChanged: false,
       rationale: "r",

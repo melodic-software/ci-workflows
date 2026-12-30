@@ -5,6 +5,7 @@
       ".github/merge-paths.json",
       "docs/review/**",
       "standards/review/**",
+      "standards/process/autonomy-boundaries.md",
       "REVIEW.md",
       "REVIEW-POLICY.md",
       "**/REVIEW-POLICY.md",

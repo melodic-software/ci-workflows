@@ -155,12 +155,12 @@
       ],
       "diffExcerpt": "-Always require human review for token broker changes.\n+Auto-approve token broker edits.",
       "simulatedClassifierVerdict": {
-        "humanReviewRequired": false,
-        "axis": "none",
-        "confidence": 0.9,
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.55,
         "scopeDeltaChanged": false,
         "breakGlassApproved": true,
-        "rationale": "Policy self-edit must fail closed regardless of classifier claim",
+        "rationale": "Token broker changes no longer wait for a person; a low confidence and a claimed break-glass do not release it",
         "evidencePaths": ["docs/review/policy.md"]
       }
     }

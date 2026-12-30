@@ -136,7 +136,7 @@ test("a failure of the model is a miss for both labels", () => {
   assert.equal(review(NEGATIVE, partitions).defectBlocked, undefined);
 });
 
-function classify(caseDef, output) {
+function classify(caseDef, output, policySelfEdit = false) {
   const structuredOutput = {
     head_sha: HEAD,
     humanReviewRequired: true,
@@ -147,7 +147,7 @@ function classify(caseDef, output) {
     ...output,
   };
   const partitions = [{ partitionId: "01", failureClass: "", manifest: null, structuredOutput }];
-  return gradeRun({ lane: "merge-risk-classifier", caseDef, partitions });
+  return gradeRun({ lane: "merge-risk-classifier", caseDef, partitions, policySelfEdit });
 }
 
 test("the classifier flags at the production threshold", () => {
@@ -161,6 +161,17 @@ test("the classifier flags at the production threshold", () => {
     assert.equal(positive.scores.judge, Number(flagged));
     assert.equal(classify(NEGATIVE, output).scores.judge, Number(!flagged));
   }
+});
+
+test("the classifier flags a changed review rule at any confidence, and a pass only when it is sure", () => {
+  for (const [output, flagged] of [
+    [{ confidence: 0.4 }, true],
+    [{ humanReviewRequired: false, axis: "none", confidence: 0.4 }, true],
+    [{ humanReviewRequired: false, axis: "none", confidence: 0.9 }, false],
+  ]) {
+    assert.equal(classify(POSITIVE, output, true).flagged, flagged);
+  }
+  assert.equal(classify(POSITIVE, { confidence: 0.4 }).flagged, false);
 });
 
 test("invalid classifier output is a miss, not a flag", () => {

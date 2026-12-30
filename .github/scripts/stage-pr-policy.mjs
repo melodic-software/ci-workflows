@@ -4,7 +4,10 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { buildSemanticClassifierContext } from "#automation-core/capabilities/merge-risk-classifier";
+import {
+  buildSemanticClassifierContext,
+  resolveModeForChange,
+} from "#automation-core/capabilities/merge-risk-classifier";
 import {
   buildPolicyDiscoveryPlan,
   evaluateBreakGlassEligibility,
@@ -234,27 +237,28 @@ function extractCallerWorkflowPath(workflowRef) {
   return match ? match[1] : "";
 }
 
-function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier) {
+function editsPolicy(rawFile) {
   const changedFiles = parseRawChangedFiles(rawFile, {
     includeRenameSource: true,
     requireFile: Boolean(rawFile),
   });
-  const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
+  return buildPolicyDiscoveryPlan({ changedFiles }).selfEdit.policySelfEdit;
+}
+
+function buildSemanticClassifierPlan(env, policySelfEdit, workflowModifiedSkip, isAutoTier) {
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
-  const mode = resolveSemanticClassifierMode(cfg.mode);
+  const mode = resolveModeForChange(resolveSemanticClassifierMode(cfg.mode), policySelfEdit);
   const run =
     !workflowModifiedSkip &&
     env.ALL_AI_DISABLED !== "true" &&
-    Boolean(cfg.enabled) &&
-    mode !== "off" &&
-    (!isAutoTier || policyPlan.selfEdit.policySelfEdit) &&
+    (policySelfEdit || (Boolean(cfg.enabled) && mode !== "off" && !isAutoTier)) &&
     stageSelected(env, "merge-risk-classifier");
   return {
     run,
     json: JSON.stringify({
       run,
       mode,
-      policySelfEdit: policyPlan.selfEdit.policySelfEdit,
+      policySelfEdit,
       breakGlassEligible: false,
       ...(typeof cfg.confidenceThreshold === "number"
         ? { confidenceThreshold: cfg.confidenceThreshold }
@@ -323,6 +327,9 @@ export function handlePrPlanStages(env) {
     isReviewTier,
   });
 
+  const policySelfEdit = editsPolicy(rawFile);
+  if (policySelfEdit) flags.runAutoMerge = false;
+
   const plan = readJsonIfPresent(
     path.join(tempPath(env, "CONTEXT_DIR", "pr-context"), INCREMENTAL_PLAN_FILE),
     {},
@@ -344,7 +351,7 @@ export function handlePrPlanStages(env) {
   );
   const classifier = replayReview
     ? { run: false, json: JSON.stringify({ run: false, replay: true }) }
-    : buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoTier);
+    : buildSemanticClassifierPlan(env, policySelfEdit, workflowModifiedSkip, isAutoTier);
   return [
     `run-code-review=${String(flags.runCode)}`,
     `run-security-review=${String(flags.runSec)}`,
