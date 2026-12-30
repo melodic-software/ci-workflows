@@ -392,6 +392,103 @@ test("a number in closes_issue that was moved to another repository stops the ru
   assert.equal(fs.existsSync(contextDir), false);
 });
 
+async function standInForGithub(t, answer) {
+  const server = http.createServer(answer);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return server;
+}
+
+async function assertClosesIssueRefused(apiUrl, expected) {
+  const { runPrepare } = await import("./prepare.mjs");
+  const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
+  await assert.rejects(
+    runPrepare({
+      env: {
+        ...CLOSES_ISSUE_ENV,
+        GITHUB_API_URL: apiUrl,
+        GITHUB_WORKSPACE: writableCheckout(),
+        OPTIONS_JSON: JSON.stringify({ "closes-issue": "7" }),
+        CONTEXT_DIR: contextDir,
+      },
+      countOpenPrs: noOpenPrs,
+    }),
+    expected,
+  );
+  assert.equal(fs.existsSync(contextDir), false);
+}
+
+const NO_ANSWER = "closes_issue names #7, but GitHub gave no";
+const START_AGAIN = String.raw`Fix: start the run again\.$`;
+
+test("a refused connection for closes_issue says that GitHub gave no answer", async (t) => {
+  const server = await standInForGithub(t, () => {});
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  await assertClosesIssueRefused(`http://127.0.0.1:${port}`, {
+    message: new RegExp(`^${NO_ANSWER} answer \\(ECONNREFUSED\\)\\. ${START_AGAIN}`, "u"),
+  });
+});
+
+for (const [name, answer, cause] of [
+  [
+    "an answer that is not JSON",
+    (_request, response) => response.end("not JSON"),
+    "usable answer \\(the answer is not JSON\\)",
+  ],
+  [
+    "an HTML error page",
+    (_request, response) =>
+      response.writeHead(404, { "content-type": "text/html; charset=utf-8" }).end("<html>"),
+    "usable answer \\(HTTP 404\\)",
+  ],
+  [
+    "a 5xx answer",
+    (_request, response) => response.writeHead(502).end("{}"),
+    "usable answer \\(HTTP 502\\)",
+  ],
+  [
+    "a body that is cut off",
+    (_request, response) => {
+      response.writeHead(200, { "content-length": "100" });
+      response.write("{", () => response.destroy());
+    },
+    "answer \\(UND_ERR_SOCKET\\)",
+  ],
+]) {
+  test(`${name} for closes_issue says to start the run again`, async (t) => {
+    const server = await standInForGithub(t, answer);
+    await assertClosesIssueRefused(`http://127.0.0.1:${server.address().port}`, {
+      message: new RegExp(`^${NO_ANSWER} ${cause}\\. ${START_AGAIN}`, "u"),
+    });
+  });
+}
+
+for (const [name, location, expected] of [
+  [
+    "the same issue number under another repository name",
+    "/repos/melodic-software/renamed/issues/7",
+    /^closes_issue names #7, but GitHub redirects its address in melodic-software\/ci-workflows, so the repository probably has a new name\. Fix: start a new run that uses the present name of the repository\.$/u,
+  ],
+  [
+    "an address without an issue number",
+    "/repositories/2",
+    /^closes_issue names #7, but GitHub redirects its address in melodic-software\/ci-workflows to one without an issue number\. Fix: check the repository name and the issue number, or leave closes_issue empty\.$/u,
+  ],
+]) {
+  test(`a redirect of closes_issue to ${name} is not called a move`, async (t) => {
+    const urls = [];
+    const server = await standInForGithub(t, (request, response) => {
+      urls.push(request.url);
+      response.writeHead(301, { location }).end("{}");
+    });
+    await assertClosesIssueRefused(`http://127.0.0.1:${server.address().port}`, {
+      message: expected,
+    });
+    assert.deepEqual(urls, ["/repos/melodic-software/ci-workflows/issues/7"]);
+  });
+}
+
 for (const mode of ["readonly", "verify"]) {
   test(`closes_issue in ${mode} mode is refused, because no pull request could close it`, async (t) => {
     const { run, urls } = await prepareWithClosesIssue(t, { value: "7", env: { MODE: mode } });
