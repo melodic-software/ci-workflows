@@ -133,19 +133,14 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
   assert.match(golangciInstall, /SHA256_ARM64="\$GOLANGCI_LINT_SHA256_ARM64"/u);
   assert.doesNotMatch(golangciInstall, /[0-9a-f]{64}/u);
 
-  const estateExtras = readAction("check-estate-extras");
-  assert.match(String(estateExtras.inputs?.["sqruff-sha256"]?.default ?? ""), /^[0-9a-f]{64}$/u);
-  assert.match(
-    String(estateExtras.runs?.steps?.[0]?.env?.SQRUFF_SHA256_ARM64 ?? ""),
-    /^[0-9a-f]{64}$/u,
+  const sqruffInstall = fs.readFileSync(
+    path.join(ACTIONS_DIR, "check-static-analysis", "install-sqruff.sh"),
+    "utf8",
   );
-  assert.notEqual(
-    estateExtras.inputs["sqruff-sha256"].default,
-    estateExtras.runs.steps[0].env.SQRUFF_SHA256_ARM64,
-  );
+  const sqruffDigests = sqruffInstall.match(/(?<=^sha256(?:_arm64)?=")[0-9a-f]{64}(?="$)/gmu);
+  assert.equal(new Set(sqruffDigests).size, 2);
 
   for (const rel of [
-    "check-estate-extras/run.sh",
     "check-shfmt/run.sh",
     "install-gh-extension/install.sh",
     "repin-actions-lock/relock.sh",

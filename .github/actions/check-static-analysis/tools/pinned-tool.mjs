@@ -10,12 +10,15 @@ const ACTIONS_DIR = path.join(import.meta.dirname, "../..");
 const VERSION_PATTERN = /\d+(?:\.\d+)+\w*(?:[-+][\w.+-]+)?/u;
 const VERSION_TIMEOUT_MS = 30_000;
 
-export function readActionVersion(action, input = "version") {
+export function readActionVersion(action) {
   const { inputs } = workflowYaml.parseWorkflow(
     fs.readFileSync(path.join(ACTIONS_DIR, action, "action.yml"), "utf8"),
   );
-  return inputs[input].default;
+  return inputs.version.default;
 }
+
+export const readInstallerVersion = (installer) =>
+  /^version="(.+)"$/mu.exec(fs.readFileSync(installer, "utf8"))[1];
 
 const askVersion = (binary, env) =>
   spawnSync(binary, ["--version"], { env, encoding: "utf8", timeout: VERSION_TIMEOUT_MS });

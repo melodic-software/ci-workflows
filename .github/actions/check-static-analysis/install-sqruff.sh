@@ -1,27 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-shopt -s inherit_errexit
 
-actions_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-action_yml="$actions_dir/check-estate-extras/action.yml"
-
-read_pin() {
-  local value
-  value="$(awk -v key="$1:" -v field="$2" '
-    $1 == key { found = 1 }
-    found && $1 == field { print $2; exit }
-  ' "$action_yml")"
-  if [[ -z "$value" ]]; then
-    echo "::error::$action_yml has no $1. Fix: put the pin of sqruff back there; every check reads it from that file. Not a fix: switching the check off." >&2
-    return 1
-  fi
-  printf '%s\n' "$value"
-}
-
-version="$(read_pin sqruff-version default:)"
-sha256="$(read_pin sqruff-sha256 default:)"
-sha256_arm64="$(read_pin SQRUFF_SHA256_ARM64 SQRUFF_SHA256_ARM64:)"
+version="0.45.0"
+sha256="473b68200b1e041472f9b7dadcc363f5962b50b09c3d00feafe98afb154c0421"
+sha256_arm64="2e5a1fb18cbfc6c273d475971c04824281cb5f2b20627f79402f240717818512"
 release="https://github.com/quarylabs/sqruff/releases/download/v${version}"
+actions_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 URL="${release}/sqruff-linux-x86_64-musl.tar.gz" \
   SHA256="$sha256" \

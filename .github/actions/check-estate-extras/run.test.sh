@@ -72,12 +72,10 @@ advisory_out="$(cd "$repo2" && PATH="$bins:$PATH" CHECKS=awk MODE=advisory bash 
 
 repo3="$tmp/extras"
 git init -q "$repo3"
-printf 'SELECT 1;\n' >"$repo3/query.sql"
 printf '[Unit]\nDescription=Test\n' >"$repo3/demo.service"
 printf 'if then fi\n' >"$repo3/broken.sh.tmpl"
-git -C "$repo3" add query.sql demo.service broken.sh.tmpl
+git -C "$repo3" add demo.service broken.sh.tmpl
 
-make_stub "$bins" sqruff 'exit 0'
 make_stub "$bins" systemd-analyze 'exit 0'
 make_stub "$bins" chezmoi 'cat'
 
@@ -90,20 +88,24 @@ fi
 
 printf 'echo "ok"\n' >"$repo3/broken.sh.tmpl"
 git -C "$repo3" add broken.sh.tmpl
-(cd "$repo3" && PATH="$bins:$PATH" RUNNER_TEMP="$tmp" CHECKS="sql,systemd,chezmoi" MODE=enforcing bash "$run_sh" >/dev/null)
+(cd "$repo3" && PATH="$bins:$PATH" RUNNER_TEMP="$tmp" CHECKS="systemd,chezmoi" MODE=enforcing bash "$run_sh" >/dev/null)
 
-make_stub "$bins" sqruff 'echo "LT02"; exit 1'
-printf 'SELECT 2;\n' >"$repo3/second.sql"
-git -C "$repo3" add second.sql
-sql_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=sql ADVISORY_CHECKS=sql MODE=enforcing bash "$run_sh")"
-for file in query.sql second.sql; do
-  [[ "$sql_out" == *"::warning file=$file,title=estate-extras sql::LT02%0AFix: run sqruff fix '$file' and "* ]]
+make_stub "$bins" systemd-analyze 'printf "%s:3: Unknown key\n" "${@: -1}"; exit 1'
+printf '[Unit]\nDescription=Second\n' >"$repo3/second.service"
+git -C "$repo3" add second.service
+advisory_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd ADVISORY_CHECKS=systemd MODE=enforcing bash "$run_sh")"
+for file in demo.service second.service; do
+  [[ "$advisory_out" == *"::warning file=$file,title=estate-extras systemd::$file:3: Unknown key%0AFix: "* ]]
 done
-if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=sql MODE=enforcing bash "$run_sh" >/dev/null); then
-  echo "expected a SQL finding to fail without advisory-checks" >&2
+if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null); then
+  echo "expected a systemd finding to fail without advisory-checks" >&2
   exit 1
 fi
-make_stub "$bins" sqruff 'exit 0'
+git -C "$repo3" rm -f -q second.service
+
+removed_status=0
+removed_out="$(cd "$repo3" && CHECKS=sql MODE=enforcing bash "$run_sh")" || removed_status=$?
+[[ "$removed_status" == 2 && "$removed_out" == *"unsupported check 'sql'"* ]]
 
 make_stub "$bins" systemd-analyze 'echo "demo.service: Command /opt/demo is not executable: No such file or directory"; exit 1'
 (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
@@ -139,9 +141,6 @@ make_stub "$bins" systemd-analyze 'case "$*" in *demo.socket) echo "demo.socket:
 git -C "$repo3" rm -f -q demo.socket
 make_stub "$bins" systemd-analyze 'exit 0'
 
-advisory_sql="$(cd "$repo3" && PATH="/usr/bin:/bin" RUNNER_TEMP="" SQRUFF_SHA256="bad" CHECKS=sql MODE=advisory bash "$run_sh")"
-[[ "$advisory_sql" == *"::warning title=estate-extras sql::failed to install sqruff:"* ]]
-
 core_bins="$tmp/core-bins"
 mkdir -p "$core_bins"
 for tool in bash cat chmod dirname git mktemp rm sort; do
@@ -153,11 +152,10 @@ missing_status=0
 missing_out="$(cd "$repo2" && PATH="$core_bins" GITHUB_OUTPUT="$tmp/output" CHECKS=awk MODE=enforcing bash "$run_sh")" || missing_status=$?
 [[ "$missing_status" == 1 && ! -s "$tmp/output" ]]
 [[ "$missing_out" == "::error title=estate-extras awk::gawk is missing and could not be installed, so $((awk_count)) tracked .awk file(s) were not checked. Fix: "*"check-estate-extras: 1 finding(s), 1 of them blocking." ]]
-missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="sql systemd chezmoi" MODE=advisory bash "$run_sh")"
-[[ "$missing_out" == *"::warning title=estate-extras sql::failed to install sqruff: RUNNER_TEMP and SQRUFF_VERSION are required. Fix: "* ]]
+missing_out="$(cd "$repo3" && PATH="$core_bins" RUNNER_TEMP="" CHECKS="systemd chezmoi" MODE=advisory bash "$run_sh")"
 [[ "$missing_out" == *"::warning title=estate-extras systemd::systemd-analyze is missing, so 1 systemd unit file(s) were not checked. Fix: "* ]]
 [[ "$missing_out" == *"::warning title=estate-extras chezmoi::chezmoi is missing, so 1 template file(s) were not checked. Fix: "* ]]
-[[ "$missing_out" == *"check-estate-extras: 3 finding(s), 0 of them blocking." ]]
+[[ "$missing_out" == *"check-estate-extras: 2 finding(s), 0 of them blocking." ]]
 
 git -C "$repo2" rm -f -q bad.awk
 apt_bins="$tmp/apt-bins"
