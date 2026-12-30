@@ -214,11 +214,7 @@ def _confirm_prs_closed(prs: list[dict[str, Any]], repo: str) -> None:
 
 
 def close_stale(
-    bump: dict[str, Any],
-    repo: str,
-    app_slug: str,
-    *,
-    hooks: PublishHooks | None = None,
+    bump: dict[str, Any], repo: str, app_slug: str, *, hooks: PublishHooks | None = None
 ) -> None:
     active = hooks or PublishHooks()
     tip_fn = active.branch_tip or branch_tip
@@ -298,9 +294,7 @@ def _update_or_recreate_branch(
 
 
 def publish_bump(
-    bump: dict[str, Any],
-    rows: list[dict[str, Any]],
-    pub: PublishContext,
+    bump: dict[str, Any], rows: list[dict[str, Any]], pub: PublishContext
 ) -> None:
     hooks = pub.hooks
     own_fn = hooks.own_prs or github_pr.own_prs

@@ -13,10 +13,7 @@ const HUMAN = 101;
 const LANES_APP = 201;
 const DENIED = 202;
 const RUN_ID = "50000001";
-const FIELD_OPTIONS = {
-  "app-field-name": "Work status",
-  "app-field-option-name": "agent-ready",
-};
+const FIELD_OPTIONS = { "app-field-name": "Work status", "app-field-option-name": "agent-ready" };
 const FIELD_EVENT = {
   action: "field_added",
   sender: { id: LANES_APP, type: "Bot" },
@@ -99,10 +96,7 @@ test("the app field name resolves from options-json, payload-file, automation.js
   const field = { event: FIELD_EVENT, rerunner: LANES_APP };
 
   assert.equal(
-    await runMain({
-      ...field,
-      env: { OPTIONS_JSON: JSON.stringify(FIELD_OPTIONS) },
-    }),
+    await runMain({ ...field, env: { OPTIONS_JSON: JSON.stringify(FIELD_OPTIONS) } }),
     "ok",
   );
   assert.equal(await runMain({ ...field, env: { OPTIONS_PAYLOAD_FILE: payload } }), "ok");
@@ -113,9 +107,7 @@ test("the app field name resolves from options-json, payload-file, automation.js
     await runMain({
       ...field,
       remoteConfig: config,
-      env: {
-        OPTIONS_JSON: JSON.stringify({ "app-field-option-name": "other" }),
-      },
+      env: { OPTIONS_JSON: JSON.stringify({ "app-field-option-name": "other" }) },
     }),
     "list-unreadable",
   );
@@ -144,10 +136,7 @@ test("a whitespace-only app field variable falls through to the configured optio
 });
 
 test("a lanes App field event admits a human re-runner and refuses denied and unknown ones", async () => {
-  const field = {
-    event: FIELD_EVENT,
-    env: { OPTIONS_JSON: JSON.stringify(FIELD_OPTIONS) },
-  };
+  const field = { event: FIELD_EVENT, env: { OPTIONS_JSON: JSON.stringify(FIELD_OPTIONS) } };
   assert.equal(await runMain({ ...field, rerunner: HUMAN }), "ok");
   assert.equal(await runMain({ ...field, rerunner: DENIED }), "untrusted-rerunner");
   assert.equal(await runMain({ ...field, rerunner: 999901 }), "untrusted-rerunner");
@@ -165,10 +154,7 @@ test("a push checks only who started the run, not the sender", async () => {
   assert.equal(await push(LANES_APP), "untrusted-rerunner");
   assert.equal(await push(LANES_APP, { REQUIRE_KIND: "" }), "ok");
   assert.equal(
-    await push(DENIED, {
-      BOT_SENDER_IDS: String(DENIED),
-      DENIED_ACTOR_IDS: "",
-    }),
+    await push(DENIED, { BOT_SENDER_IDS: String(DENIED), DENIED_ACTOR_IDS: "" }),
     "untrusted-rerunner",
   );
 });

@@ -12,10 +12,7 @@ const stdoutText = (run) => (run.status === 0 ? run.stdout.toString().trim() : "
 export function createGitRunner(env) {
   const gitEnv = buildGitEnv(env);
   return (...args) =>
-    spawnSync("git", args, {
-      cwd: env.GITHUB_WORKSPACE || process.cwd(),
-      env: gitEnv,
-    });
+    spawnSync("git", args, { cwd: env.GITHUB_WORKSPACE || process.cwd(), env: gitEnv });
 }
 
 export function resolveDefaultBranchTip(git, branch, prefetched) {

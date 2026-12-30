@@ -58,12 +58,7 @@ function makeFixture() {
   write(target, "managed/config.txt", "tampered\n");
   git(target, "add", "--all");
   git(target, "commit", "--quiet", "--message", "head");
-  return {
-    standards,
-    target,
-    base,
-    head: git(target, "rev-parse", "HEAD"),
-  };
+  return { standards, target, base, head: git(target, "rev-parse", "HEAD") };
 }
 
 test("check-managed-files run.sh and verify-sync.sh each emit one %0A-encoded ::error:: annotation top-to-bottom", () => {

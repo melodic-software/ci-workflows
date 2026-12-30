@@ -152,9 +152,7 @@ test("fetchPrMetadataAndThreads writes metadata and thread inputs under RUNNER_T
       graphql: async (query) => {
         if (query.includes("closingIssuesReferences")) {
           return {
-            repository: {
-              pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } },
-            },
+            repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
           };
         }
         return {

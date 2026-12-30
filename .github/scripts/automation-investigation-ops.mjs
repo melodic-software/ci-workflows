@@ -198,11 +198,7 @@ async function postInvestigationFailure({ github, context, core, issueNumber, fa
   if (!failure || typeof github.rest.issues.createComment !== "function") return;
   const body = buildInvestigationFailureComment({ ...failure, runUrl: buildRunUrl(context) });
   try {
-    await github.rest.issues.createComment({
-      ...context.repo,
-      issue_number: issueNumber,
-      body,
-    });
+    await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
   } catch (commentError) {
     core?.warning?.(
       `Could not post investigation failure comment on issue #${issueNumber}: ${commentError?.message || commentError}`,
@@ -221,10 +217,7 @@ export async function emitInvestigationEvents({ github, context, core, env = pro
 
   try {
     const [repoLabels, issueLabels] = await Promise.all([
-      github.paginate(github.rest.issues.listLabelsForRepo, {
-        ...context.repo,
-        per_page: 100,
-      }),
+      github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 }),
       github.paginate(github.rest.issues.listLabelsOnIssue, {
         ...context.repo,
         issue_number: issueNumber,

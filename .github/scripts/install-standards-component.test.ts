@@ -19,9 +19,7 @@ async function withNpm(
   fs.writeFileSync(path.join(component, "check.mjs"), "");
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, "npm"), `#!/bin/bash\n${script}\n`, {
-    mode: 0o755,
-  });
+  fs.writeFileSync(path.join(bin, "npm"), `#!/bin/bash\n${script}\n`, { mode: 0o755 });
   const inherited = process.env.PATH;
   process.env.PATH = `${bin}:${inherited ?? ""}`;
   try {

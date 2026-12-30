@@ -19,10 +19,7 @@ const GATE = {
 };
 const RUN_EVENTS = ["push", "schedule"];
 
-const BROKER = {
-  BROKER_URL: "https://broker.example.invalid",
-  BROKER_AUDIENCE: "lanes",
-};
+const BROKER = { BROKER_URL: "https://broker.example.invalid", BROKER_AUDIENCE: "lanes" };
 
 const loadOps = () =>
   import(pathToFileURL(path.join(__dirname, "automation-red-main-ops.mjs")).href);
@@ -118,26 +115,17 @@ function makeRuntime(
   };
 }
 
-const DISABLED = {
-  schemaVersion: 1,
-  capabilities: { [CAPABILITY]: { enabled: false } },
-};
+const DISABLED = { schemaVersion: 1, capabilities: { [CAPABILITY]: { enabled: false } } };
 
 const ACTIVE_CONFIGS = [
   ["true", { schemaVersion: 1, capabilities: { [CAPABILITY]: { enabled: true } } }],
   [
     "missing from the capability",
-    {
-      schemaVersion: 1,
-      capabilities: { [CAPABILITY]: { allowedEffects: ["read-only"] } },
-    },
+    { schemaVersion: 1, capabilities: { [CAPABILITY]: { allowedEffects: ["read-only"] } } },
   ],
   [
     "missing because only another capability is disabled",
-    {
-      schemaVersion: 1,
-      capabilities: { "merge-pull-request": { enabled: false } },
-    },
+    { schemaVersion: 1, capabilities: { "merge-pull-request": { enabled: false } } },
   ],
   ["missing because there is no capabilities section", { schemaVersion: 1 }],
   ["missing because there is no automation.json", undefined],
@@ -289,11 +277,7 @@ test("evaluate-red-main-recovery reverts only when the payload says it can push"
         baseGreenSha,
         range: [sha],
         statusesBySha: { [sha]: "red" },
-        culprit: {
-          sha,
-          message: "feat: x (#2)",
-          mergedAt: "2026-01-01T00:00:00Z",
-        },
+        culprit: { sha, message: "feat: x (#2)", mergedAt: "2026-01-01T00:00:00Z" },
         nowIso: "2026-01-01T01:00:00Z",
         revertAppliesCleanly: true,
         ...payload,
@@ -371,9 +355,7 @@ test("recovery still files an issue when GitHub does not list the run", async ()
   });
   const { actions } = runtime.github.rest;
   actions.getWorkflowRun = async () => ({ data: null });
-  actions.listWorkflowRuns = async () => ({
-    data: { workflow_runs: [] },
-  });
+  actions.listWorkflowRuns = async () => ({ data: { workflow_runs: [] } });
   await ops.assessRedMainRecovery(runtime);
   assert.ok(calls.includes("create-issue"));
 });
@@ -385,12 +367,8 @@ test("recovery fails before any GitHub call when automation.json is invalid", as
     capabilities: { [CAPABILITY]: { enabled: "false" } },
   });
   const { runtime, calls } = makeRuntime(repository, "schedule", "failure");
-  await assert.rejects(ops.assessRedMainRecovery(runtime), {
-    name: "ConfigValidationError",
-  });
-  await assert.rejects(ops.closeClearedRedMainIssues(runtime), {
-    name: "ConfigValidationError",
-  });
+  await assert.rejects(ops.assessRedMainRecovery(runtime), { name: "ConfigValidationError" });
+  await assert.rejects(ops.closeClearedRedMainIssues(runtime), { name: "ConfigValidationError" });
   assert.deepEqual(calls, []);
 });
 

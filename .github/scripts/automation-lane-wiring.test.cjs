@@ -36,9 +36,7 @@ const LANES = [
 const stageFlags = ([file, source, agent], contexts) => {
   const jobs = jobsOf(file);
   const outputs = outputsOf(jobs[source], { inputs: {}, ...contexts });
-  return render(jobs[agent].with["stage-flags"], {
-    needs: { [source]: { outputs } },
-  });
+  return render(jobs[agent].with["stage-flags"], { needs: { [source]: { outputs } } });
 };
 
 test("each lane passes its resolver's metered flag and provider to the agent stage", () => {
@@ -124,10 +122,7 @@ test("the pull-request token is minted only with a full broker and no kill switc
         opts: { outputs: { "broker-url": url, "broker-audience": audience } },
       };
       const outputs = outputsOf(jobs[source], { inputs: {}, vars: {}, steps });
-      const needs = {
-        [source]: { outputs },
-        [push]: { outputs: { "skip-status": skipStatus } },
-      };
+      const needs = { [source]: { outputs }, [push]: { outputs: { "skip-status": skipStatus } } };
       return evaluate(mint.if, { needs });
     });
   };
@@ -182,11 +177,7 @@ test("the triage plan decides which jobs run, and a manual dispatch overrides a 
 
 test("triage leaves skipped reasons empty and acts only on what the apply step produced", () => {
   const jobs = jobsOf("triage-work-item.yml");
-  const outputs = outputsOf(jobs["resolve-config"], {
-    inputs: {},
-    vars: {},
-    steps: {},
-  });
+  const outputs = outputsOf(jobs["resolve-config"], { inputs: {}, vars: {}, steps: {} });
   assert.deepEqual(
     [
       "preclassify-reason",
@@ -204,12 +195,7 @@ test("triage leaves skipped reasons empty and acts only on what the apply step p
   };
   const applied = {
     mint: { outputs: { "skip-status": "" } },
-    apply: {
-      outputs: {
-        "should-comment": "true",
-        "investigation-chain-allowed": "true",
-      },
-    },
+    apply: { outputs: { "should-comment": "true", "investigation-chain-allowed": "true" } },
     handoff: { outputs: { "handoff-artifact-name": "handoff-1" } },
   };
   const names = [
@@ -252,9 +238,7 @@ test("verify-trigger passes its schedule switch to the gate as true or false", (
   const gate = stepOf(jobsOf("verify-trigger.yml")["verify-trigger"], "Check trusted trigger");
   assert.deepEqual(
     [true, false].map((allow) =>
-      render(gate.with["allow-schedule"], {
-        inputs: { "allow-schedule": allow },
-      }),
+      render(gate.with["allow-schedule"], { inputs: { "allow-schedule": allow } }),
     ),
     ["true", "false"],
   );

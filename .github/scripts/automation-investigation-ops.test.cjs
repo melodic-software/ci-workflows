@@ -176,9 +176,7 @@ test("stageInvestigationContext stages trusted explore.md in research mode via d
   const dir = makeTemporaryDirectory("inv-research-artifacts-");
   const github = {
     graphql: async () => ({
-      repository: {
-        issue: { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } },
-      },
+      repository: { issue: { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } } },
     }),
     rest: {
       issues: {

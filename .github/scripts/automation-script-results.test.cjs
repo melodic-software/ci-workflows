@@ -64,9 +64,7 @@ for (const [file, step] of [
               },
             }),
             listWorkflowRunArtifacts: async ({ run_id }) => ({
-              data: {
-                artifacts: [{ name: `automation-work-context-4${run_id}-1` }],
-              },
+              data: { artifacts: [{ name: `automation-work-context-4${run_id}-1` }] },
             }),
           },
         },
@@ -165,10 +163,7 @@ for (const [file, step, branch] of [
         },
       });
       const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
-      return {
-        messages,
-        found: plan.hasOpenTidyPr ?? plan.hasOpenSimplifyPr,
-      };
+      return { messages, found: plan.hasOpenTidyPr ?? plan.hasOpenSimplifyPr };
     };
     assert.equal((await runLane("true")).found, true);
     assert.deepEqual(heads, [`acme:${branch}`]);

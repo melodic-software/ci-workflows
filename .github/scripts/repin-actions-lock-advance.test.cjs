@@ -44,10 +44,7 @@ test("a moved ci-workflows main advances while a moved third-party tag keeps its
     result.after,
     renderLock({
       ...COMMITTED,
-      dependencies: {
-        ...COMMITTED.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
   assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
@@ -56,9 +53,7 @@ test("a moved ci-workflows main advances while a moved third-party tag keeps its
 
 test("a target file name that splits into a sed option runs nothing", (t) => {
   const result = advance(t, {
-    files: {
-      "a\n-e1e cd ..;cd ..;touch injected #.yml": `uses: ${CI}\n`,
-    },
+    files: { "a\n-e1e cd ..;cd ..;touch injected #.yml": `uses: ${CI}\n` },
   });
   assert.ok(!fs.existsSync(path.join(result.dir, "injected")));
   assert.equal(result.status, 0, result.stderr);
@@ -113,10 +108,7 @@ test("a lock that names a file outside .github/workflows blocks before the tool 
   const naming = (...names) => ({
     committed: {
       ...COMMITTED,
-      workflows: {
-        ...Object.fromEntries(names.map((name) => [name, []])),
-        ...COMMITTED.workflows,
-      },
+      workflows: { ...Object.fromEntries(names.map((name) => [name, []])), ...COMMITTED.workflows },
     },
   });
   for (const options of [
@@ -138,9 +130,7 @@ test("a target without a lock gets none", (t) => {
 });
 
 test("a lock already at ci-workflows main reports no change", (t) => {
-  const result = advance(t, {
-    upstream: { ...UPSTREAM, [CI]: COMMITTED.dependencies[CI] },
-  });
+  const result = advance(t, { upstream: { ...UPSTREAM, [CI]: COMMITTED.dependencies[CI] } });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.after, result.before);
   assert.equal(result.output, "changed=false\n");
@@ -195,9 +185,7 @@ test("ci-workflows uses are read from the target copy without its links", (t) =>
     t,
     { [CHECKOUT]: null },
     {
-      files: {
-        [WORKFLOW]: `steps:\n  - uses: ${CI}\n  - uses: ./.github/actions/linked\n`,
-      },
+      files: { [WORKFLOW]: `steps:\n  - uses: ${CI}\n  - uses: ./.github/actions/linked\n` },
       linkedDirs: {
         ".github/actions/linked":
           "runs:\n  steps:\n    - uses: melodic-software/ci-workflows/.github/actions/x@main\n",
@@ -404,11 +392,7 @@ for (const [cause, failureClass, nextStep, fail] of [
 test("a failed advance reports each class once, and an unknown class as a tool failure", (t) => {
   const both = advanceOfficial(
     t,
-    {
-      [UNREADABLE]: OLD,
-      [CHECKOUT]: OLD,
-      [CLAUDE]: OLD,
-    },
+    { [UNREADABLE]: OLD, [CHECKOUT]: OLD, [CLAUDE]: OLD },
     { rewritten: { [CLAUDE]: "tag-commit-mismatch" } },
   );
   assert.match(both.output, /^failure-classes=api-error untrusted-tag$/mu);
@@ -448,14 +432,8 @@ test("a newly synced managed workflow is registered in the lock and advances cle
   assert.equal(
     result.after,
     renderLock({
-      workflows: {
-        ...COMMITTED.workflows,
-        [added]: [CI],
-      },
-      dependencies: {
-        ...COMMITTED.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      workflows: { ...COMMITTED.workflows, [added]: [CI] },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
   assert.match(result.output, /^changed=true$/mu);
@@ -464,10 +442,7 @@ test("a newly synced managed workflow is registered in the lock and advances cle
 test("a workflow the sync renamed changes its name in the lock", (t) => {
   const retired = ".github/workflows/on-review-hosted.yml";
   const added = ".github/workflows/on-review.yml";
-  const committed = {
-    ...COMMITTED,
-    workflows: { ...COMMITTED.workflows, [retired]: [CI] },
-  };
+  const committed = { ...COMMITTED, workflows: { ...COMMITTED.workflows, [retired]: [CI] } };
   const options = {
     committed,
     files: { [added]: `steps:\n  - uses: ${CI}\n` },
@@ -479,10 +454,7 @@ test("a workflow the sync renamed changes its name in the lock", (t) => {
     result.after,
     renderLock({
       workflows: { ...COMMITTED.workflows, [added]: [CI] },
-      dependencies: {
-        ...COMMITTED.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
 });
@@ -495,10 +467,7 @@ test("a synced workflow that stops or starts using an action gets a matching loc
     [[CI], call, []],
     [[CHECKOUT], step, [CI]],
   ]) {
-    const committed = {
-      ...COMMITTED,
-      workflows: { ...COMMITTED.workflows, [review]: listed },
-    };
+    const committed = { ...COMMITTED, workflows: { ...COMMITTED.workflows, [review]: listed } };
     const options = { committed, files: { [review]: text } };
     const synced = advance(t, { ...options, managedWorkflows: [review] });
     assert.equal(synced.status, 0, synced.stderr);
@@ -506,10 +475,7 @@ test("a synced workflow that stops or starts using an action gets a matching loc
       synced.after,
       renderLock({
         workflows: { ...COMMITTED.workflows, [review]: expected },
-        dependencies: {
-          ...COMMITTED.dependencies,
-          [CI]: { commit: NEW, uses: [SETUP] },
-        },
+        dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
       }),
     );
     assert.match(synced.output, /^changed=true$/mu);
@@ -562,10 +528,7 @@ test("a synced workflow keeps the locked commit of a moved tag that only it uses
     result.after,
     renderLock({
       workflows: { ...COMMITTED.workflows, [review]: [tool] },
-      dependencies: {
-        ...committed.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      dependencies: { ...committed.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
 });
@@ -573,14 +536,9 @@ test("a synced workflow keeps the locked commit of a moved tag that only it uses
 test("a synced workflow that adds a movable third-party action leaves the lock as it was", (t) => {
   const review = ".github/workflows/on-review.yml";
   const result = advance(t, {
-    committed: {
-      ...COMMITTED,
-      workflows: { ...COMMITTED.workflows, [review]: [CI] },
-    },
+    committed: { ...COMMITTED, workflows: { ...COMMITTED.workflows, [review]: [CI] } },
     upstream: { ...UPSTREAM, "other/tool@v1": { commit: NEW } },
-    files: {
-      [review]: "jobs:\n  a:\n    steps:\n      - uses: other/tool@v1\n",
-    },
+    files: { [review]: "jobs:\n  a:\n    steps:\n      - uses: other/tool@v1\n" },
     managedWorkflows: [review],
   });
   assertBlocked(result, /updating the changed workflows changed more than their entries/u);
@@ -589,13 +547,8 @@ test("a synced workflow that adds a movable third-party action leaves the lock a
 test("a workflow that the sync does not manage and that left its lock entry blocks the advance", (t) => {
   const local = ".github/workflows/local.yml";
   const result = advance(t, {
-    committed: {
-      ...COMMITTED,
-      workflows: { ...COMMITTED.workflows, [local]: [CI] },
-    },
-    files: {
-      [local]: `jobs:\n  a:\n    steps:\n      - uses: some/action@v1\n`,
-    },
+    committed: { ...COMMITTED, workflows: { ...COMMITTED.workflows, [local]: [CI] } },
+    files: { [local]: `jobs:\n  a:\n    steps:\n      - uses: some/action@v1\n` },
     managedWorkflows: [WORKFLOW],
   });
   assertBlocked(result, /the committed lock does not verify/u);
@@ -614,10 +567,7 @@ test("a retired workflow takes the official action that only it used out of the 
 
 test("a retired workflow that the sync did not delete keeps its lock entry", (t) => {
   const kept = ".github/workflows/on-review-hosted.yml";
-  const committed = {
-    ...COMMITTED,
-    workflows: { ...COMMITTED.workflows, [kept]: [CI] },
-  };
+  const committed = { ...COMMITTED, workflows: { ...COMMITTED.workflows, [kept]: [CI] } };
   const result = advance(t, {
     committed,
     files: { [kept]: `steps:\n  - uses: ${CI}\n` },
@@ -641,15 +591,8 @@ test("registering newly synced workflows keeps the locked commit of a moved tag 
   assert.equal(
     result.after,
     renderLock({
-      workflows: {
-        ...COMMITTED.workflows,
-        [steps]: [CHECKOUT, CI],
-        [calls]: [],
-      },
-      dependencies: {
-        ...COMMITTED.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      workflows: { ...COMMITTED.workflows, [steps]: [CHECKOUT, CI], [calls]: [] },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
 });
@@ -663,10 +606,7 @@ test("a newly synced workflow brings what its ci-workflows action uses, whether 
     const result = advance(t, {
       committed: {
         ...COMMITTED,
-        dependencies: {
-          ...COMMITTED.dependencies,
-          [CI]: { commit, uses: [SETUP] },
-        },
+        dependencies: { ...COMMITTED.dependencies, [CI]: { commit, uses: [SETUP] } },
       },
       upstream,
       nestedUses: { [action]: [cache] },
@@ -747,10 +687,7 @@ test("a newly synced workflow registers while an official action ci-workflows us
     { [CHECKOUT]: OLD },
     {
       uses: { [CI]: [CHECKOUT] },
-      files: {
-        [WORKFLOW]: `steps:\n  - uses: ${CI}\n`,
-        [added]: `steps:\n  - uses: ${CI}\n`,
-      },
+      files: { [WORKFLOW]: `steps:\n  - uses: ${CI}\n`, [added]: `steps:\n  - uses: ${CI}\n` },
       managedWorkflows: [added],
       upstream: { ...MOVED, [CI]: { commit: NEW, uses: [CHECKOUT] } },
       releases: { "actions/checkout v7.0.1": published(MINUTE) },
@@ -761,10 +698,7 @@ test("a newly synced workflow registers while an official action ci-workflows us
     result.after,
     renderLock({
       workflows: { [WORKFLOW]: [CI], [added]: [CI] },
-      dependencies: {
-        [CI]: { commit: NEW, uses: [CHECKOUT] },
-        [CHECKOUT]: { commit: OLD },
-      },
+      dependencies: { [CI]: { commit: NEW, uses: [CHECKOUT] }, [CHECKOUT]: { commit: OLD } },
     }),
   );
 });

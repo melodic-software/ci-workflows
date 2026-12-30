@@ -178,9 +178,7 @@ test("pr-reduce-payload hydrates unarchived archive:false structured output file
     const commentOut = path.join(dir, "pr-verdict-comment.md");
     const summaryFile = path.join(contextDir, "partition-summary.json");
 
-    fs.mkdirSync(path.join(artifactsDir, "automation-pr-context-7-1"), {
-      recursive: true,
-    });
+    fs.mkdirSync(path.join(artifactsDir, "automation-pr-context-7-1"), { recursive: true });
     fs.writeFileSync(
       path.join(artifactsDir, "automation-pr-context-7-1", "partition-summary.json"),
       JSON.stringify({

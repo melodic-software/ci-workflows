@@ -5,16 +5,8 @@ const path = require("node:path");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const LISTED_PERSON = {
-  __typename: "User",
-  login: "listed-person",
-  databaseId: 2,
-};
-const LANES_BOT = {
-  __typename: "Bot",
-  login: "melodic-automation-lanes",
-  databaseId: 337595936,
-};
+const LISTED_PERSON = { __typename: "User", login: "listed-person", databaseId: 2 };
+const LANES_BOT = { __typename: "Bot", login: "melodic-automation-lanes", databaseId: 337595936 };
 
 const STANDARDS_DIR = makeTemporaryDirectory("trusted-list-");
 const listDirectory = path.join(STANDARDS_DIR, "components/trusted-actors");

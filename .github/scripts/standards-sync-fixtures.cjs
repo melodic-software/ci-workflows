@@ -253,10 +253,7 @@ function fakeGithub({
         ),
         update: record(
           "pulls.update",
-          closeError ?? {
-            number: 17,
-            html_url: "https://example.test/pull/17",
-          },
+          closeError ?? { number: 17, html_url: "https://example.test/pull/17" },
         ),
       },
       repos: { get: record("repos.get", { default_branch: FIXTURE_BRANCH }) },
@@ -315,16 +312,12 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
       throw Object.assign(new Error("Validation Failed"), { status: 422 });
     }
     if ((entry.sha === undefined) === (entry.content === undefined)) {
-      throw Object.assign(new Error("Use either tree.sha or content"), {
-        status: 422,
-      });
+      throw Object.assign(new Error("Use either tree.sha or content"), { status: 422 });
     }
     const ancestor = blobAncestor(cwd, base_tree, entry.path, knownTypes);
     const ancestorDeletedHere = tree.some((other) => other.sha === null && other.path === ancestor);
     if (ancestor !== null && (entry.sha === null || !ancestorDeletedHere)) {
-      throw Object.assign(new Error("GitRPC::BadObjectState"), {
-        status: 422,
-      });
+      throw Object.assign(new Error("GitRPC::BadObjectState"), { status: 422 });
     }
   }
   const env = { ...process.env, GIT_INDEX_FILE: path.join(root, "api.index") };
@@ -339,11 +332,7 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
     env,
     input: records.join(""),
   });
-  return execFileSync("git", ["write-tree"], {
-    cwd,
-    env,
-    encoding: "utf8",
-  }).trim();
+  return execFileSync("git", ["write-tree"], { cwd, env, encoding: "utf8" }).trim();
 }
 
 function limitFirstCallOfEachMethod(fake) {
@@ -359,9 +348,7 @@ function limitFirstCallOfEachMethod(fake) {
           new Error(`You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`),
           {
             status,
-            request: {
-              body: JSON.stringify({ ...args, note: FIXTURE_CONTENT }),
-            },
+            request: { body: JSON.stringify({ ...args, note: FIXTURE_CONTENT }) },
             response: { status, headers: { "retry-after": "2" } },
           },
         );
@@ -451,21 +438,12 @@ const preparedRoots = new Map();
 function preparedCopy(fixture) {
   if (!preparedRoots.has(fixture)) {
     const source = makeTemporaryDirectory("sync-quiet-log-");
-    preparedRoots.set(fixture, {
-      source,
-      prepared: prepareSync(source, fixture),
-    });
+    preparedRoots.set(fixture, { source, prepared: prepareSync(source, fixture) });
   }
   const { source, prepared } = preparedRoots.get(fixture);
   const root = makeTemporaryDirectory("sync-quiet-log-");
   fs.cpSync(source, root, { recursive: true, verbatimSymlinks: true });
-  return {
-    root,
-    prepared: {
-      ...structuredClone(prepared),
-      target: path.join(root, ".target"),
-    },
-  };
+  return { root, prepared: { ...structuredClone(prepared), target: path.join(root, ".target") } };
 }
 
 async function withPrepared(fn, fixture) {

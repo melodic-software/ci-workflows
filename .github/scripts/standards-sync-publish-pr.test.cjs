@@ -22,10 +22,7 @@ const {
 const callArgs = (run, name) => run.calls.find((call) => call.name === name).args;
 const staleBranch = (prepared) => ({
   branchHead: "d".repeat(40),
-  headCommit: {
-    tree: { sha: "f".repeat(40) },
-    parents: [{ sha: prepared.baseSha }],
-  },
+  headCommit: { tree: { sha: "f".repeat(40) }, parents: [{ sha: prepared.baseSha }] },
 });
 
 test("Open or update reviewed sync PR creates the branch and PR from the prepared tree and logs no target content", async () => {
@@ -71,10 +68,7 @@ test("Open or update reviewed sync PR leaves a branch that already holds the syn
     prepared,
     fakeGithub({
       branchHead: head,
-      headCommit: {
-        tree: { sha: prepared.outputs.tree },
-        parents: [{ sha: prepared.baseSha }],
-      },
+      headCommit: { tree: { sha: prepared.outputs.tree }, parents: [{ sha: prepared.baseSha }] },
       prExists: true,
     }),
   );
@@ -94,10 +88,7 @@ test("Open or update reviewed sync PR force-resets a stale branch onto the defau
     prepared,
     fakeGithub({
       branchHead: "d".repeat(40),
-      headCommit: {
-        tree: { sha: prepared.outputs.tree },
-        parents: [{ sha: "e".repeat(40) }],
-      },
+      headCommit: { tree: { sha: prepared.outputs.tree }, parents: [{ sha: "e".repeat(40) }] },
       prExists: true,
     }),
   );
@@ -165,10 +156,7 @@ for (const [call, operation, { stale = false, prExists = false, fixture }] of fa
         failAt: call,
         prExists,
         branchHead: stale ? "d".repeat(40) : null,
-        headCommit: {
-          tree: { sha: prepared.outputs.tree },
-          parents: [{ sha: "e".repeat(40) }],
-        },
+        headCommit: { tree: { sha: prepared.outputs.tree }, parents: [{ sha: "e".repeat(40) }] },
       }),
     );
     assert.ok(callNames(run.calls).includes(call), `${call} must be reached`);
@@ -185,10 +173,7 @@ test("a sync branch on the current base with a different tree is reset", () =>
     const run = await runPublish(
       root,
       prepared,
-      fakeGithub({
-        ...staleBranch(prepared),
-        prExists: true,
-      }),
+      fakeGithub({ ...staleBranch(prepared), prExists: true }),
     );
     assert.equal(callArgs(run, "updateRef").sha, "c".repeat(40));
     assert.equal(run.outputs["pull-request-operation"], "updated");
@@ -199,10 +184,7 @@ test("a sync branch that moves before the reset is left as pushed and fails the 
     const run = await runPublish(
       root,
       prepared,
-      fakeGithub({
-        ...staleBranch(prepared),
-        refAfterRead: "9".repeat(40),
-      }),
+      fakeGithub({ ...staleBranch(prepared), refAfterRead: "9".repeat(40) }),
     );
     assert.ok(!callNames(run.calls).includes("updateRef"));
     assert.ok(!callNames(run.calls).includes("pulls.create"));
@@ -279,10 +261,7 @@ test("a created PR whose node is not yet resolvable gets its labels on retry", (
 
     const updated = fakeGithub({
       branchHead: "d".repeat(40),
-      headCommit: {
-        tree: { sha: prepared.outputs.tree },
-        parents: [{ sha: prepared.baseSha }],
-      },
+      headCommit: { tree: { sha: prepared.outputs.tree }, parents: [{ sha: prepared.baseSha }] },
       prExists: true,
     });
     let updatedTries = 0;
@@ -300,9 +279,7 @@ test("a created PR whose node is not yet resolvable gets its labels on retry", (
 
 test("a body over 65536 characters is truncated with a warning", () =>
   withPrepared(async (root, prepared) => {
-    const run = await runPublish(root, prepared, fakeGithub({}), {
-      body: "x".repeat(70000),
-    });
+    const run = await runPublish(root, prepared, fakeGithub({}), { body: "x".repeat(70000) });
     assert.equal(callArgs(run, "pulls.create").body.length, 65536);
     assert.match(
       run.logs,
@@ -397,10 +374,7 @@ test("a sync of 40 text files makes one tree, commit, ref, pull request and labe
     const updated = await runPublish(
       root,
       prepared,
-      fakeGithub({
-        ...staleBranch(prepared),
-        prExists: true,
-      }),
+      fakeGithub({ ...staleBranch(prepared), prExists: true }),
     );
     assert.deepEqual(callNames(updated.calls), [
       "getRef",
@@ -608,9 +582,7 @@ const limitedCalls = (run) =>
 test("every API call on the new-branch path waits out a rate limit and then succeeds", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({ refAfterRead: "c".repeat(40) });
-    const run = await runPublish(root, prepared, fake, {
-      rateLimitFirstCall: true,
-    });
+    const run = await runPublish(root, prepared, fake, { rateLimitFirstCall: true });
     assertQuiet(run.logs);
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
     assert.deepEqual(limitedCalls(run), [
@@ -629,13 +601,8 @@ test("every API call on the new-branch path waits out a rate limit and then succ
 
 test("every API call on the update path waits out a rate limit and then succeeds", () =>
   withPrepared(async (root, prepared) => {
-    const fake = fakeGithub({
-      ...staleBranch(prepared),
-      prExists: true,
-    });
-    const run = await runPublish(root, prepared, fake, {
-      rateLimitFirstCall: true,
-    });
+    const fake = fakeGithub({ ...staleBranch(prepared), prExists: true });
+    const run = await runPublish(root, prepared, fake, { rateLimitFirstCall: true });
     assertQuiet(run.logs);
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
     for (const name of [
@@ -688,10 +655,7 @@ for (const [source, headers] of [
   ["retry-after", { "retry-after": "900" }],
   [
     "the reset time",
-    {
-      "x-ratelimit-remaining": "0",
-      "x-ratelimit-reset": String(nowMs / 1000 + 3600),
-    },
+    { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(nowMs / 1000 + 3600) },
   ],
 ]) {
   test(`a rate-limit wait from ${source} over 300 s fails the step instead of waiting`, () =>
@@ -741,9 +705,7 @@ test("a create-pull-request retry that finds the PR its rate-limited first attem
 
 test("a sync branch that moves while a rate-limited reset waits is re-read and left as pushed", () =>
   withPrepared(async (root, prepared) => {
-    const fake = fakeGithub({
-      ...staleBranch(prepared),
-    });
+    const fake = fakeGithub({ ...staleBranch(prepared) });
     let resets = 0;
     fake.github.rest.git.getRef = async (args) => {
       fake.calls.push({ name: "getRef", args });
@@ -809,9 +771,7 @@ test("a rate limit on the sync branch read that needs more than 300 s keeps its 
 
 test("a reset that took effect before its rate-limit reply is not sent again", () =>
   withPrepared(async (root, prepared) => {
-    const fake = fakeGithub({
-      ...staleBranch(prepared),
-    });
+    const fake = fakeGithub({ ...staleBranch(prepared) });
     let branchSha = "d".repeat(40);
     let resets = 0;
     fake.github.rest.git.getRef = async (args) => {

@@ -33,11 +33,7 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
     },
     fetchImpl: async () => ({
       ok: true,
-      json: async () => ({
-        full_name: "acme/lib",
-        private: true,
-        visibility: "private",
-      }),
+      json: async () => ({ full_name: "acme/lib", private: true, visibility: "private" }),
     }),
     execImpl(cmd, args) {
       captured.push({ cmd, args });
@@ -78,11 +74,7 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
       },
       fetchImpl: async () => ({
         ok: true,
-        json: async () => ({
-          full_name: "acme/other-repo",
-          private: true,
-          visibility: "private",
-        }),
+        json: async () => ({ full_name: "acme/other-repo", private: true, visibility: "private" }),
       }),
     }),
     /does not match validated context-repos/u,
@@ -100,11 +92,7 @@ test("stage-repos.mjs removes tracked symlinks pointing outside clone dir and re
       },
       fetchImpl: async () => ({
         ok: true,
-        json: async () => ({
-          full_name: "acme/lib",
-          private: true,
-          visibility: "private",
-        }),
+        json: async () => ({ full_name: "acme/lib", private: true, visibility: "private" }),
       }),
     }),
     /caller visibility "internal"/u,
@@ -269,10 +257,7 @@ test("prepare-prefetch.mjs supports repo-configured allowedPrefetchHosts, redire
   await assert.rejects(
     fetchAllowlistedDocUrl(
       "https://threejs.org/docs/index.html",
-      async () => ({
-        status: 302,
-        headers: new Headers({}),
-      }),
+      async () => ({ status: 302, headers: new Headers({}) }),
       { allowedPrefetchHosts: ["threejs.org"] },
     ),
     /without a Location header/u,

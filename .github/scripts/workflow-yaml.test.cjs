@@ -151,9 +151,7 @@ matrix:
 after: 1
 `);
   assert.deepEqual(document, {
-    on: {
-      push: { branches: ["main", "release/#*", "a]b"], tags: ["v1"] },
-    },
+    on: { push: { branches: ["main", "release/#*", "a]b"], tags: ["v1"] } },
     matrix: {
       include: [{ os: "linux", shards: [1, 2] }, { os: "windows" }],
       exclude: { os: "mac" },
@@ -351,14 +349,8 @@ reused:
     RUNNER_LIGHT_EXPR,
     "a, # b",
   ]);
-  assert.deepEqual(document["flow-map"], {
-    primary: "24.21.0",
-    secondary: "24.21.0",
-  });
-  assert.deepEqual(document.reused, {
-    runner: "ubuntu-slim",
-    version: "24.21.0",
-  });
+  assert.deepEqual(document["flow-map"], { primary: "24.21.0", secondary: "24.21.0" });
+  assert.deepEqual(document.reused, { runner: "ubuntu-slim", version: "24.21.0" });
 });
 
 test("block scalars and anchored block scalars resolve cleanly inside sequences", () => {
@@ -392,12 +384,7 @@ b: &constructor ctor-value
 c: *__proto__
 d: *constructor
 `);
-  assert.deepEqual(first, {
-    a: "proto-value",
-    b: "ctor-value",
-    c: "proto-value",
-    d: "ctor-value",
-  });
+  assert.deepEqual(first, { a: "proto-value", b: "ctor-value", c: "proto-value", d: "ctor-value" });
   rejects("x: *__proto__\n", /undefined alias '\*__proto__'/u);
 });
 
@@ -429,10 +416,7 @@ items:
     a: 1
   - *item
 `);
-  assert.deepEqual(document.jobs.one.env, {
-    NODE_ENV: "test",
-    FLAGS: ["a", "b"],
-  });
+  assert.deepEqual(document.jobs.one.env, { NODE_ENV: "test", FLAGS: ["a", "b"] });
   assert.deepEqual(document.jobs.two.env, document.jobs.one.env);
   assert.deepEqual(document.jobs.one.steps, document.jobs.two.steps);
   assert.deepEqual(document.flow.copy, [1, { k: "v" }]);

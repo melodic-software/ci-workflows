@@ -94,8 +94,5 @@ def verify(_verifier: RegistryVerifier, _source: dict[str, Any], rel: Release) -
 
 
 SOURCE = SourceType(
-    name="python-org",
-    list=list_releases,
-    url=release_url,
-    verify=verify,
+    name="python-org", list=list_releases, url=release_url, verify=verify
 )

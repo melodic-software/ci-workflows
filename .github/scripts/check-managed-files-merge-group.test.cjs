@@ -137,10 +137,7 @@ const keepManagedAtBase = (target) => {
 
 test("merge group: an unparsable head ref fails, named", async () => {
   const ref = "refs/heads/gh-readonly-queue/main/pr-x-abc";
-  const result = await runGroup(fixture(), {
-    headRef: ref,
-    pulls: [pull(7)],
-  });
+  const result = await runGroup(fixture(), { headRef: ref, pulls: [pull(7)] });
   assert.equal(result.mode, null);
   assert.ok(result.errors.includes(`'${ref}'`), result.errors);
   assert.match(result.failed, /Cannot verify the merge group/u);
@@ -157,10 +154,7 @@ test("merge group: a pulls.get failure fails", async () => {
 });
 
 test("merge group: a sync PR that matched standards main passes", async () => {
-  const sync = pull(7, {
-    login: BOT,
-    ref: "chore/standards-sync",
-  });
+  const sync = pull(7, { login: BOT, ref: "chore/standards-sync" });
   const fx = fixture();
   const result = await runGroup(fx, {
     number: 7,
@@ -173,9 +167,7 @@ test("merge group: a sync PR that matched standards main passes", async () => {
 });
 
 test("merge group: a sync PR passes after standards main moves past it", async () => {
-  const fx = fixture({
-    mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
-  });
+  const fx = fixture({ mutateStandards: (s) => write(s, "src/config.txt", "config v3\n") });
   const source = git(fx.standards, "rev-parse", "HEAD~1");
   const result = await runGroup(fx, {
     number: 7,
@@ -204,11 +196,7 @@ test("merge group: a hand-edit PR touching a managed path fails", async () => {
   const fx = fixture();
   const before = spawnScript(fx, "run.sh", { BASE_REF: fx.head });
   assert.equal(before.status, 0, before.stderr);
-  const result = await runGroup(fx, {
-    number: 7,
-    pulls: [pull(7)],
-    files: { 7: SYNC_FILES },
-  });
+  const result = await runGroup(fx, { number: 7, pulls: [pull(7)], files: { 7: SYNC_FILES } });
   assert.equal(result.mode, "hand-edit");
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Pull request #7 edits sync-manifest-managed files/u);
@@ -222,11 +210,7 @@ test("merge group: a non-sync PR touching no managed path passes", async () => {
       write(t, "README.md", "edited\n");
     },
   });
-  const result = await runGroup(fx, {
-    number: 7,
-    pulls: [pull(7)],
-    files: { 7: ["README.md"] },
-  });
+  const result = await runGroup(fx, { number: 7, pulls: [pull(7)], files: { 7: ["README.md"] } });
   assert.equal(result.mode, "hand-edit");
   assert.equal(result.status, 0, result.stderr);
 });
@@ -328,14 +312,7 @@ test("merge group: renaming a managed file away fails on its old path", async ()
   const result = await runGroup(fx, {
     number: 7,
     pulls: [pull(7)],
-    files: {
-      7: [
-        {
-          filename: "other/config.txt",
-          previous_filename: "managed/config.txt",
-        },
-      ],
-    },
+    files: { 7: [{ filename: "other/config.txt", previous_filename: "managed/config.txt" }] },
   });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(result.status, 1);
@@ -357,14 +334,7 @@ test("merge group: renaming a file onto a managed path fails", async () => {
   const result = await runGroup(fx, {
     number: 7,
     pulls: [pull(7)],
-    files: {
-      7: [
-        {
-          filename: "managed/config.txt",
-          previous_filename: "legacy/config.txt",
-        },
-      ],
-    },
+    files: { 7: [{ filename: "managed/config.txt", previous_filename: "legacy/config.txt" }] },
   });
   assert.equal(result.mode, "hand-edit", result.errors);
   assert.equal(result.status, 1);
@@ -374,11 +344,7 @@ test("merge group: renaming a file onto a managed path fails", async () => {
 
 test("merge group: a file list at the 3000-file API cap fails closed", async () => {
   const files = Array.from({ length: 3000 }, (_, i) => `docs/file-${i}.md`);
-  const result = await runGroup(fixture(), {
-    number: 7,
-    pulls: [pull(7)],
-    files: { 7: files },
-  });
+  const result = await runGroup(fixture(), { number: 7, pulls: [pull(7)], files: { 7: files } });
   assert.equal(result.mode, null);
   assert.match(
     result.errors,

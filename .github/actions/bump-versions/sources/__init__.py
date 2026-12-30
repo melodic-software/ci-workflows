@@ -13,8 +13,7 @@ SOURCES: dict[str, SourceType] = {}
 
 
 def load_sources(
-    package_paths: Iterable[str] | None = None,
-    package_name: str = __name__,
+    package_paths: Iterable[str] | None = None, package_name: str = __name__
 ) -> dict[str, SourceType]:
     registry: dict[str, SourceType] = {}
     paths = list(__path__) if package_paths is None else list(package_paths)

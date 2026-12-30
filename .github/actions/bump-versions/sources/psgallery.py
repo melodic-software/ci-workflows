@@ -51,8 +51,7 @@ def parse_page(xml_text: str) -> tuple[list[Release], str | None]:
         if date.year < 2000:
             continue
         meta = _PSGalleryMeta(
-            package_hash=prop("PackageHash"),
-            algo=prop("PackageHashAlgorithm"),
+            package_hash=prop("PackageHash"), algo=prop("PackageHashAlgorithm")
         )
         version = prop("NormalizedVersion") or prop("Version")
         out.append(Release(version, version, date, meta))
@@ -97,8 +96,5 @@ def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> 
 
 
 SOURCE = SourceType(
-    name="psgallery",
-    list=list_releases,
-    url=release_url,
-    verify=verify,
+    name="psgallery", list=list_releases, url=release_url, verify=verify
 )

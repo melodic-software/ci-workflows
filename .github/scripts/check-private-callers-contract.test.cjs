@@ -36,9 +36,7 @@ test("mechanical leak guard detects private repo, workflow, check name, and YAML
               jobs: {
                 gate: {
                   name: "Secret Cluster Gate",
-                  with: {
-                    label: "INTERNAL_SECRET_CLUSTER_KEY",
-                  },
+                  with: { label: "INTERNAL_SECRET_CLUSTER_KEY" },
                 },
               },
             },
@@ -120,11 +118,7 @@ test("postCommitStatus rejects private indicators in custom descriptions, contex
       postCommitStatus({
         repository: REPOSITORY,
         sha: validSha,
-        payload: {
-          state: "failure",
-          context: customContext,
-          description: `Failed for ${hubRepo}`,
-        },
+        payload: { state: "failure", context: customContext, description: `Failed for ${hubRepo}` },
         indicators: hubIndicators,
         immutableIndicators: [hubRepo],
         configuredContext: customContext,

@@ -79,9 +79,9 @@ function listWorkflowFiles() {
 }
 
 function listActionFiles() {
-  return walkFiles(ACTIONS_DIR, {
-    skipDirs: new Set(["node_modules", ".git", "fixtures"]),
-  }).filter((file) => path.basename(file) === "action.yml");
+  return walkFiles(ACTIONS_DIR, { skipDirs: new Set(["node_modules", ".git", "fixtures"]) }).filter(
+    (file) => path.basename(file) === "action.yml",
+  );
 }
 
 function readYaml(file) {
@@ -234,10 +234,7 @@ test("secret and retention boundary guards catch role-prefixed secrets, workflow
             { env: { TOKEN: expr("secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN") }, run: "echo ok" },
           ],
         },
-        delegate: {
-          uses: "$/.github/workflows/other-zero-llm.yml",
-          secrets: "inherit",
-        },
+        delegate: { uses: "$/.github/workflows/other-zero-llm.yml", secrets: "inherit" },
       },
     },
   });

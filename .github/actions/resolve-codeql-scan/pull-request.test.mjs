@@ -82,10 +82,7 @@ test("pull_request scans only touched CodeQL languages across ahead and diverged
       fetchImpl: async (url) => {
         urls.push(url);
         return mockResponse({
-          body: {
-            status,
-            files: [{ filename: "cmd/server.go" }, { filename: "docs/notes.md" }],
-          },
+          body: { status, files: [{ filename: "cmd/server.go" }, { filename: "docs/notes.md" }] },
         });
       },
     });
@@ -94,9 +91,7 @@ test("pull_request scans only touched CodeQL languages across ahead and diverged
     ]);
     assert.equal(result.shouldRun, true);
     assert.equal(result.skipReason, "pr-changed-files");
-    assert.deepEqual(result.matrix, {
-      include: [{ language: "go", build_mode: "autobuild" }],
-    });
+    assert.deepEqual(result.matrix, { include: [{ language: "go", build_mode: "autobuild" }] });
   }
 });
 
@@ -134,9 +129,7 @@ test("pull_request skips cleanly when no CodeQL-analyzed languages changed or di
     { status: "identical", files: [] },
     { status: "behind", files: [] },
   ]) {
-    const result = await prScan({
-      fetchImpl: async () => mockResponse({ body }),
-    });
+    const result = await prScan({ fetchImpl: async () => mockResponse({ body }) });
     assert.equal(result.shouldRun, false);
     assert.equal(result.skipReason, "no-changed-codeql-files");
     assert.deepEqual(result.matrix, { include: [] });
@@ -192,9 +185,7 @@ test("pull_request fails open on truncated or unavailable comparisons and honors
       },
     },
   ]) {
-    const result = await prScan({
-      fetchImpl: async () => mockResponse(responseSpec),
-    });
+    const result = await prScan({ fetchImpl: async () => mockResponse(responseSpec) });
     assert.equal(result.shouldRun, true);
     assert.equal(result.skipReason, "unknown-changes");
     assert.deepEqual(scannedLanguages(result), EVERY_LANGUAGE);

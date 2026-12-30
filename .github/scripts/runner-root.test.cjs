@@ -1,10 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const SELF_HOSTED = {
-  GITHUB_ACTIONS: "true",
-  RUNNER_ENVIRONMENT: "self-hosted",
-};
+const SELF_HOSTED = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" };
 
 test("a containerized runner needs no install root, and the read block needs a supported CLI and root", async () => {
   const engine = await import(

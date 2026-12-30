@@ -138,9 +138,7 @@ test("a held work result reports how its work-status escalation ended", async ()
     {},
     { options: [option], write: failingWrite, posted },
   ]) {
-    const { issueAction } = await publishResult(issueClient(client), {
-      status: "needs-human",
-    });
+    const { issueAction } = await publishResult(issueClient(client), { status: "needs-human" });
     actions.push(issueAction);
   }
   assert.deepEqual(actions, [
@@ -264,10 +262,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
       size: "small",
       latestFailure: parsedMarker,
     },
-    {
-      policy: { enabled: true, maxFailureAttempts: 3 },
-      nowMs: nextAfterMs + 1000,
-    },
+    { policy: { enabled: true, maxFailureAttempts: 3 }, nowMs: nextAfterMs + 1000 },
   );
   assert.equal(admitted.eligible, true, admitted.reason);
 });
@@ -292,10 +287,7 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
   ],
   [
     "counts a formatted upstream entry and its plain artifact copy once",
-    {
-      HARNESS_PROBLEMS: "1",
-      HARNESS_PROBLEMS_JSON: JSON.stringify(["[tool-error/Read] X"]),
-    },
+    { HARNESS_PROBLEMS: "1", HARNESS_PROBLEMS_JSON: JSON.stringify(["[tool-error/Read] X"]) },
     1,
     ["[tool-error/Read] X"],
     ["X"],
@@ -318,11 +310,7 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
     const summaryFile = path.join(dir, "summary.json");
     fs.writeFileSync(
       path.join(dir, "structured-output.json"),
-      JSON.stringify({
-        status: "blocked",
-        summary: "Blocked.",
-        harness_problems: reported,
-      }),
+      JSON.stringify({ status: "blocked", summary: "Blocked.", harness_problems: reported }),
     );
     await publishWork({
       github: issueClient({ options: ["ready"], comments: [], posted: [] }),

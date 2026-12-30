@@ -289,10 +289,7 @@ test("verify-trigger.yml starts no runner while a switch is off, once its caller
   const { jobs, on } = parseOnce(SOURCES[VERIFY_TRIGGER]);
   const starts = (runWhenDisabled, vars) =>
     Object.keys(jobs).filter((id) =>
-      evaluate(conditionOf(jobs[id]), {
-        inputs: { "run-when-disabled": runWhenDisabled },
-        vars,
-      }),
+      evaluate(conditionOf(jobs[id]), { inputs: { "run-when-disabled": runWhenDisabled }, vars }),
     );
   const { default: whenLeftOut } = on.workflow_call.inputs["run-when-disabled"];
   assert.deepEqual(starts(false, BOTH_ON), ["verify-trigger"]);
@@ -343,11 +340,7 @@ jobs:
 
 const DISPATCH = { event: "workflow_dispatch" };
 const SCHEDULE = { event: "schedule" };
-const runOf = (event, pullRequest = "") => ({
-  event: "workflow_run",
-  run: event,
-  pullRequest,
-});
+const runOf = (event, pullRequest = "") => ({ event: "workflow_run", run: event, pullRequest });
 
 const TRIGGERS = {
   "unblock-pull-request.yml": {

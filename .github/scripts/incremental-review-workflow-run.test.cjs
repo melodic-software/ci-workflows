@@ -56,13 +56,9 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
     "src/a.ts": "export const a = 2;\n",
     "src/b.ts": "export const b = 2;\n",
   });
-  const round2Head = commitFiles(repoDir, {
-    "src/b.ts": "export const b = 3;\n",
-  });
+  const round2Head = commitFiles(repoDir, { "src/b.ts": "export const b = 3;\n" });
   git(repoDir, "checkout", "--quiet", "-b", "feat/docs-followup", round1Head);
-  const round2DocsHead = commitFiles(repoDir, {
-    "README.md": "# docs update\n",
-  });
+  const round2DocsHead = commitFiles(repoDir, { "README.md": "# docs update\n" });
   git(repoDir, "checkout", "--quiet", "feat/multi");
 
   const hashA = "1".repeat(64);
@@ -436,11 +432,7 @@ test("resolveIncrementalReviewState discovers workflow_run runs, reuses real red
         findings: [],
       })),
     },
-    security_review: {
-      ...r1NonPassState.security_review,
-      verdict: "fail",
-      findings_count: 1,
-    },
+    security_review: { ...r1NonPassState.security_review, verdict: "fail", findings_count: 1 },
   };
   for (const skipEnv of [
     { SEC_CLAUDE_DISABLED: "true" },

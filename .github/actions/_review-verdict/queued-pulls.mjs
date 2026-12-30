@@ -15,11 +15,7 @@ export function readQueuedPulls({ gh, options }) {
     throw new Error(`cannot read pull request number from merge-group ref '${options.githubRef}'`);
   }
   const [owner, repo] = options.repository.split("/");
-  const queueRaw = gh.queryMergeQueue({
-    o: owner,
-    r: repo,
-    b: parsedRef.branch,
-  });
+  const queueRaw = gh.queryMergeQueue({ o: owner, r: repo, b: parsedRef.branch });
   const queueEntries = extractMergeQueuePrs(queueRaw, parsedRef.ownPr);
   if (!queueEntries) {
     const notice = requireMergeGroupExit({

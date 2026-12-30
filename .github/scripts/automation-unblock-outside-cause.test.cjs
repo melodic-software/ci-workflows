@@ -19,19 +19,11 @@ const CAUSES = Object.keys(recorded.outsideCause);
 
 /** One round in which the agent returned `result` for a failing check. */
 async function publishResult(result, env = {}) {
-  const artifact = agentResult({
-    summary: "No edits made.",
-    ...result,
-  });
+  const artifact = agentResult({ summary: "No edits made.", ...result });
   const comments = [];
   const run = await postWithDetails(
     comments,
-    round(HEAD_1, 1, {
-      TARGET_MODE: "fix-checks",
-      AGENT_OUTCOME: "success",
-      ...artifact,
-      ...env,
-    }),
+    round(HEAD_1, 1, { TARGET_MODE: "fix-checks", AGENT_OUTCOME: "success", ...artifact, ...env }),
   );
   return { ...run, body: comments[0]?.body ?? "" };
 }
@@ -117,15 +109,9 @@ for (const [group, claim, env] of [
 }
 
 test("a hold that somebody else set starts no round and is not touched", async () => {
-  const others = ["do-not-merge", "needs-owner-decision"].map((label) => ({
-    number: 1,
-    label,
-  }));
+  const others = ["do-not-merge", "needs-owner-decision"].map((label) => ({ number: 1, label }));
   for (const { number, label } of [...recorded.heldBySession, ...others]) {
-    const outputs = await evaluateUnblock({
-      prNumber: number,
-      labels: [label],
-    });
+    const outputs = await evaluateUnblock({ prNumber: number, labels: [label] });
     assert.match(outputs["unblock-reason"], /human-hold label/u, label);
     const comments = [];
     const run = await postWithDetails(
@@ -145,10 +131,7 @@ test("a hold that somebody else set starts no round and is not touched", async (
 
 test("a red base branch at the round limit adds no label", async () => {
   const evaluate = async (baseBranchHealth) => {
-    const outputs = await evaluateUnblock({
-      pushedUnblockRounds: 3,
-      baseBranchHealth,
-    });
+    const outputs = await evaluateUnblock({ pushedUnblockRounds: 3, baseBranchHealth });
     return outputs["unblock-should-escalate"];
   };
   assert.equal(await evaluate("red"), "false");

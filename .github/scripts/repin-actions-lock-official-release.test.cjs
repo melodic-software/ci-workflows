@@ -48,9 +48,7 @@ test("an official action waits until its release is 3 days old, without failing 
   const result = advanceOfficial(
     t,
     {},
-    {
-      releases: { "actions/checkout v7.0.1": published(3 * DAY - 10 * MINUTE) },
-    },
+    { releases: { "actions/checkout v7.0.1": published(3 * DAY - 10 * MINUTE) } },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.match(
@@ -65,10 +63,7 @@ test("an official action waits until its release is 3 days old, without failing 
 
 test("an official action no published release names stays and fails the step, unnamed", (t) => {
   for (const releases of [
-    {
-      "actions/checkout v7.0.1": null,
-      "actions/checkout v7": published(400 * DAY),
-    },
+    { "actions/checkout v7.0.1": null, "actions/checkout v7": published(400 * DAY) },
     { "actions/checkout v7.0.1": published(9 * DAY, { prerelease: true }) },
     { "actions/checkout v7.0.1": published(9 * DAY, { draft: true }) },
     { "actions/checkout v7.0.1": null },
@@ -83,21 +78,12 @@ test("an official action no published release names stays and fails the step, un
 
 test("a mutable release counts only once GitHub first checked its commit as long ago as the wait", (t) => {
   const commit = commits["actions/checkout"];
-  const old = {
-    "actions/checkout v7.0.1": published(180 * DAY, { immutable: false }),
-  };
+  const old = { "actions/checkout v7.0.1": published(180 * DAY, { immutable: false }) };
   for (const [runs, status, stays, message] of [
     [{ "actions/checkout": checked(MINUTE) }, 0, true, /^::notice::/mu],
     [{ "actions/checkout": [] }, 1, true, /^::error::An official action stays/mu],
     [{ "actions/checkout": "down" }, 1, true, /could not read an official action/u],
-    [
-      {
-        [`actions/checkout ${commit}`]: [...checked(MINUTE), ...checked(4 * DAY)],
-      },
-      0,
-      false,
-      null,
-    ],
+    [{ [`actions/checkout ${commit}`]: [...checked(MINUTE), ...checked(4 * DAY)] }, 0, false, null],
   ]) {
     const result = advanceOfficial(t, {}, { releases: old, runs });
     assert.equal(result.status, status, result.stderr);
@@ -114,9 +100,7 @@ test("an immutable release counts without a push run", (t) => {
     t,
     {},
     {
-      releases: {
-        "actions/checkout v7.0.1": published(4 * DAY, { immutable: true }),
-      },
+      releases: { "actions/checkout v7.0.1": published(4 * DAY, { immutable: true }) },
       runs: { "actions/checkout": [] },
     },
   );
@@ -143,11 +127,7 @@ test("a GitHub read that fails twice with a server error is tried again", (t) =>
   const result = advanceOfficial(
     t,
     {},
-    {
-      releases: {
-        "actions/checkout v7.0.1": published(4 * DAY, { failing: 2 }),
-      },
-    },
+    { releases: { "actions/checkout v7.0.1": published(4 * DAY, { failing: 2 }) } },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
@@ -291,10 +271,7 @@ test("an official tag that moved back to an older commit stays and fails the ste
 test("a push run dates a mutable release only for a commit on the default or a protected releases branch", (t) => {
   const target = commits["actions/checkout"];
   const fork = { [`actions/checkout ${target}...main`]: "diverged" };
-  const onRelease = {
-    ...fork,
-    [`actions/checkout ${target}...releases/v7`]: "identical",
-  };
+  const onRelease = { ...fork, [`actions/checkout ${target}...releases/v7`]: "identical" };
   for (const [compares, branches, moves] of [
     [fork, {}, false],
     [onRelease, { "actions/checkout": { "releases/v7": false } }, false],
@@ -338,10 +315,7 @@ test("only a push run of the publisher's own default or protected releases/* bra
     const result = advanceOfficial(
       t,
       {},
-      {
-        branches,
-        runs: { "actions/checkout": [pushRun(30 * DAY, old), pushRun(MINUTE)] },
-      },
+      { branches, runs: { "actions/checkout": [pushRun(30 * DAY, old), pushRun(MINUTE)] } },
     );
     assert.equal(result.status, 0, `${name}: ${result.stderr}`);
     if (!moves) assert.match(result.stderr, /^::notice::/mu, name);
@@ -374,9 +348,7 @@ test("a tag push named like the default or a protected releases branch does not 
       1,
       {
         repositories: { "actions/checkout": { default_branch: "trunk" } },
-        runs: {
-          "actions/checkout": [pushRun(30 * DAY, { head_branch: "trunk" })],
-        },
+        runs: { "actions/checkout": [pushRun(30 * DAY, { head_branch: "trunk" })] },
       },
     ],
     [

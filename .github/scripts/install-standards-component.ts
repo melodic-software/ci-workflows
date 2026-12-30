@@ -105,9 +105,7 @@ async function runNpmCi(
     const { code, stderr = "" } = error as { code?: number | string; stderr?: string };
     const cause =
       code === TIMED_OUT ? `no result within ${limit} s ${stderr}` : stderr || String(error);
-    return {
-      problem: `npm ci failed in standards components/${component}: ${cause.trim()}`,
-    };
+    return { problem: `npm ci failed in standards components/${component}: ${cause.trim()}` };
   }
 }
 

@@ -65,9 +65,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                     return_value=mock.Mock(returncode=0, stdout="CLOSED\n", stderr=""),
                 ),
                 mock.patch.object(
-                    runtime,
-                    "run",
-                    return_value="https://github.com/o/r/pull/99\n",
+                    runtime, "run", return_value="https://github.com/o/r/pull/99\n"
                 ) as run,
             ):
                 publish.publish_bump(pin, [sample_row()], ctx)

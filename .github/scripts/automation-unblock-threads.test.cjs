@@ -36,10 +36,7 @@ const comment = (overrides = {}) => ({
 const editedBy = (...editors) => ({
   lastEditedAt: "2026-12-10T02:00:00Z",
   editor: editors[0],
-  userContentEdits: {
-    totalCount: editors.length,
-    nodes: editors.map((editor) => ({ editor })),
-  },
+  userContentEdits: { totalCount: editors.length, nodes: editors.map((editor) => ({ editor })) },
 });
 
 const commentsOf = (...nodes) => ({ totalCount: nodes.length, nodes });
@@ -97,9 +94,7 @@ async function resolve(
         assert.ok(query.includes("resolveReviewThread("));
         const isResolved = resolveThread(threadId);
         closed.push(threadId);
-        return {
-          resolveReviewThread: { thread: { id: threadId, isResolved } },
-        };
+        return { resolveReviewThread: { thread: { id: threadId, isResolved } } };
       },
     },
     context: { repo: { owner: "acme", repo: "demo" } },
@@ -134,15 +129,11 @@ for (const [name, thread] of [
   ["an outdated reviewer bot thread", closable()],
   [
     "a thread another reviewer bot replied to",
-    closable({
-      comments: commentsOf(comment(), comment({ author: CLAUDE })),
-    }),
+    closable({ comments: commentsOf(comment(), comment({ author: CLAUDE })) }),
   ],
   [
     "a thread whose comment its author edited",
-    closable({
-      comments: commentsOf(comment(editedBy(CODEX, CODEX))),
-    }),
+    closable({ comments: commentsOf(comment(editedBy(CODEX, CODEX))) }),
   ],
 ]) {
   test(`unblock closes ${name}`, async () => {
@@ -170,9 +161,7 @@ for (const [name, thread] of [
   ],
   [
     "a person with a reviewer bot's login started",
-    closable({
-      comments: commentsOf(comment({ author: { ...CODEX, __typename: "User" } })),
-    }),
+    closable({ comments: commentsOf(comment({ author: { ...CODEX, __typename: "User" } })) }),
   ],
   [
     "another bot replied to",
@@ -185,23 +174,14 @@ for (const [name, thread] of [
   ],
   [
     "our own bot replied to",
-    closable({
-      comments: commentsOf(comment(), comment({ author: LANES_BOT })),
-    }),
+    closable({ comments: commentsOf(comment(), comment({ author: LANES_BOT })) }),
   ],
   ["someone closed before", closable({ resolvedBy: { login: "owner" } })],
   ["our own bot started", closable({ comments: commentsOf(comment({ author: LANES_BOT })) })],
-  [
-    "another account edited",
-    closable({
-      comments: commentsOf(comment(editedBy(OWNER, CODEX))),
-    }),
-  ],
+  ["another account edited", closable({ comments: commentsOf(comment(editedBy(OWNER, CODEX))) })],
   [
     "another account edited before its author did",
-    closable({
-      comments: commentsOf(comment(editedBy(CODEX, OWNER, CODEX))),
-    }),
+    closable({ comments: commentsOf(comment(editedBy(CODEX, OWNER, CODEX))) }),
   ],
   [
     "with an edit history GitHub cut short",
@@ -216,15 +196,11 @@ for (const [name, thread] of [
   ],
   [
     "edited without a history",
-    closable({
-      comments: commentsOf(comment({ ...editedBy(CODEX), userContentEdits: null })),
-    }),
+    closable({ comments: commentsOf(comment({ ...editedBy(CODEX), userContentEdits: null })) }),
   ],
   [
     "an unknown account edited",
-    closable({
-      comments: commentsOf(comment({ lastEditedAt: "2026-12-10T02:00:00Z" })),
-    }),
+    closable({ comments: commentsOf(comment({ lastEditedAt: "2026-12-10T02:00:00Z" })) }),
   ],
   [
     "with comments GitHub left out",
@@ -233,25 +209,16 @@ for (const [name, thread] of [
   ["with no comments", closable({ comments: commentsOf() })],
   [
     "rated critical",
-    closable({
-      comments: commentsOf(comment({ body: "Bug\n**Severity**: CRITICAL" })),
-    }),
+    closable({ comments: commentsOf(comment({ body: "Bug\n**Severity**: CRITICAL" })) }),
   ],
   [
     "a reviewer bot rated P0",
-    closable({
-      comments: commentsOf(comment({ body: "**![P0 Badge](x) Data loss**" })),
-    }),
+    closable({ comments: commentsOf(comment({ body: "**![P0 Badge](x) Data loss**" })) }),
   ],
   ["on another pull request", closable({ pullRequest: { ...pullRequest, number: 8 } })],
   [
     "in another repository",
-    closable({
-      pullRequest: {
-        ...pullRequest,
-        repository: { nameWithOwner: "acme/other" },
-      },
-    }),
+    closable({ pullRequest: { ...pullRequest, repository: { nameWithOwner: "acme/other" } } }),
   ],
   [
     "on a pull request with newer commits",
@@ -286,9 +253,7 @@ for (const [name, author, closes] of [
   ["a deleted account", null, false],
 ]) {
   test(`unblock ${closes ? "closes" : "leaves open"} threads on a pull request by ${name}`, async () => {
-    const run = await resolve({
-      PRRT_1: closable({ pullRequest: { ...pullRequest, author } }),
-    });
+    const run = await resolve({ PRRT_1: closable({ pullRequest: { ...pullRequest, author } }) });
     assert.deepEqual(run.closed, closes ? ["PRRT_1"] : []);
     assert.equal(run.failed, "0");
     assert.equal(
@@ -330,9 +295,7 @@ for (const body of [
   test(`unblock leaves open a thread that says ${body}`, async () => {
     const run = await resolve({
       PRRT_1: closable({ comments: commentsOf(comment({ body })) }),
-      PRRT_2: closable({
-        comments: commentsOf(comment(), comment({ author: CLAUDE, body })),
-      }),
+      PRRT_2: closable({ comments: commentsOf(comment(), comment({ author: CLAUDE, body })) }),
     });
     assert.deepEqual(run.closed, []);
     assert.equal(run.failed, "0");
@@ -359,20 +322,14 @@ for (const [name, body, closes] of [
   ["P1 only in a sentence", "This is not a P1 to me", false],
 ]) {
   test(`unblock ${closes ? "closes" : "leaves open"} a thread rated ${name}`, async () => {
-    const run = await resolve({
-      PRRT_1: closable({ comments: commentsOf(comment({ body })) }),
-    });
+    const run = await resolve({ PRRT_1: closable({ comments: commentsOf(comment({ body })) }) });
     assert.deepEqual(run.closed, closes ? ["PRRT_1"] : []);
   });
 }
 
 test("unblock leaves open our own bots' threads even when they are configured as reviewers", async () => {
   const run = await resolve(
-    {
-      PRRT_1: closable({
-        comments: commentsOf(comment({ author: LANES_BOT })),
-      }),
-    },
+    { PRRT_1: closable({ comments: commentsOf(comment({ author: LANES_BOT })) }) },
     () => true,
     ["melodic-automation-lanes"],
   );

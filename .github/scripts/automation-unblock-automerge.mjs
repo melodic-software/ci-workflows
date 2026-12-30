@@ -107,10 +107,7 @@ export async function resolvePrePushAutoMergeState({ github, context, core, env 
 export async function rearmPullRequestAutoMerge({ github, core, state, newHeadOid }) {
   const { planAutoMergeRearm, rearmAutoMergeAfterPush } = await import("#automation-core");
   if (!state?.autoMergeEnabled) {
-    return {
-      outcome: "skipped",
-      reason: "Auto-merge was not enabled prior to push",
-    };
+    return { outcome: "skipped", reason: "Auto-merge was not enabled prior to push" };
   }
   const plan = planAutoMergeRearm({ state, newHeadOid });
   if (!plan.shouldRearm) {
@@ -183,11 +180,7 @@ export async function snapshotUnblockAutoMerge({ github, context, core, env = pr
     return;
   }
   try {
-    const state = await fetchLivePrAutoMergeState({
-      github,
-      context,
-      prNumber,
-    });
+    const state = await fetchLivePrAutoMergeState({ github, context, prNumber });
     setAutoMergeOutputs(core, state);
     if (state.isInMergeQueue) {
       logInfo(

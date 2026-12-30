@@ -75,11 +75,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           ...goodPrEvent,
           pull_request: {
             ...goodPrEvent.pull_request,
-            head: {
-              ref: "feat/x",
-              sha: SHA_PR,
-              repo: { full_name: "fork/repo" },
-            },
+            head: { ref: "feat/x", sha: SHA_PR, repo: { full_name: "fork/repo" } },
           },
         },
       }),
@@ -142,17 +138,12 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
     () =>
       evaluate({
         eventName: "workflow_dispatch",
-        event: {
-          sender: { id: ACTORS.human.id },
-          repository: { default_branch: "main" },
-        },
+        event: { sender: { id: ACTORS.human.id }, repository: { default_branch: "main" } },
         prNumber: "42",
         sleep: async () => {},
         routes: {
           "GET /repos/acme/repo/pulls/42": goodPrEvent.pull_request,
-          "GET /repos/acme/repo/git/ref/heads/feat/x": {
-            object: { sha: SHA_MAIN },
-          },
+          "GET /repos/acme/repo/git/ref/heads/feat/x": { object: { sha: SHA_MAIN } },
         },
         onRequest: ({ method, apiPath }) => headLagRequested.push(`${method} ${apiPath}`),
       }),
@@ -214,10 +205,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
             { status: 200, headers: makeHeaders("graphql", 4999, 1) },
           );
         }
-        return new Response("{}", {
-          status: 404,
-          headers: makeHeaders("core", 4998, 2),
-        });
+        return new Response("{}", { status: 404, headers: makeHeaders("core", 4998, 2) });
       },
     });
     const eventPath = path.join(dir, "cli-event.json");
@@ -320,10 +308,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
               headers: makeHeaders("core", 0, 5000),
             });
           }
-          return new Response("{}", {
-            status: 404,
-            headers: makeHeaders("core", 0, 5000),
-          });
+          return new Response("{}", { status: 404, headers: makeHeaders("core", 0, 5000) });
         },
       });
       const runRateStopped = async (name) => {
@@ -400,9 +385,7 @@ test("createGitHub redacts active token and credential shapes from GitHubError.d
     token: activeToken,
     latch: createRateLimitLatch({ stopFile: null }),
     fetchImpl: async () =>
-      new Response(`rejected ${activeToken} ${leakedPat} ${leakedAnthropic}`, {
-        status: 401,
-      }),
+      new Response(`rejected ${activeToken} ${leakedPat} ${leakedAnthropic}`, { status: 401 }),
   });
   await assert.rejects(
     () => github("GET", "/repos/acme/repo/pulls/42"),

@@ -54,10 +54,7 @@ test("the marker is named for the key's secret, whichever workflow and job run i
 });
 
 test("a marker inside the window skips, citing its run; the newest wins in any order", () => {
-  assert.deepEqual(judgeMarkers([marker(10, 1)], NAME, SINCE), {
-    skip: true,
-    origin: "10",
-  });
+  assert.deepEqual(judgeMarkers([marker(10, 1)], NAME, SINCE), { skip: true, origin: "10" });
   assert.deepEqual(judgeMarkers([marker(10, 5), marker(12, 0.5), marker(11, 3)], NAME, SINCE), {
     skip: true,
     origin: "12",
@@ -116,9 +113,7 @@ test("only a marker from a run whose head is this repository counts, so a fork c
   assert.deepEqual(
     judgeMarkers(
       [
-        marker(11, 0.5, {
-          workflow_run: { id: 11, repository_id: 1, head_repository_id: 2 },
-        }),
+        marker(11, 0.5, { workflow_run: { id: 11, repository_id: 1, head_repository_id: 2 } }),
         marker(10, 2),
       ],
       NAME,
@@ -218,9 +213,7 @@ test("main skips on a marker in the window with one call, reads no run or job li
 });
 
 test("main runs the key with one call when no credit-stop marker counts", async () => {
-  const fork = marker(98, 1, {
-    workflow_run: { id: 98, repository_id: 1, head_repository_id: 2 },
-  });
+  const fork = marker(98, 1, { workflow_run: { id: 98, repository_id: 1, head_repository_id: 2 } });
   for (const artifacts of [[], [fork]]) {
     const { urls, written, verdict, lines } = await runGate([[ARTIFACTS, { artifacts }]]);
     assert.equal(verdict.skip, false, JSON.stringify(artifacts));
@@ -344,9 +337,7 @@ test("a failed probing-marker read runs the key and writes no probe", async () =
 });
 
 test("a fork's probing marker, or a probe window of 0 or out of range, never skips", async () => {
-  const fork = probe(95, 5, {
-    workflow_run: { id: 95, repository_id: 1, head_repository_id: 2 },
-  });
+  const fork = probe(95, 5, { workflow_run: { id: 95, repository_id: 1, head_repository_id: 2 } });
   for (const [extra, probes, calls, probing] of [
     [{}, [fork], 2, PROBE],
     [{ PROBE_MINUTES: "0" }, [probe(95, 5)], 1, ""],
@@ -542,9 +533,7 @@ test("a failed read inside the backed-off window tries the key, never a longer s
     [[ARTIFACTS, {}]],
     [],
   ]) {
-    const { written, verdict, lines } = await runGate(routes, {
-      WINDOW_HOURS: "1",
-    });
+    const { written, verdict, lines } = await runGate(routes, { WINDOW_HOURS: "1" });
     assert.equal(verdict.skip, false, JSON.stringify(routes.length));
     assert.match(
       lines[0],

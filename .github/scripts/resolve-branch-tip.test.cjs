@@ -18,9 +18,7 @@ const OTHER = "1".repeat(40);
 const TAG = "3".repeat(40);
 const expr = (inner) => `$${"{{"} ${inner} }}`;
 
-const REAL_GIT = spawnSync("sh", ["-c", "command -v git"], {
-  encoding: "utf8",
-}).stdout.trim();
+const REAL_GIT = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 
 function run({ answers, env = {} }) {
   const root = makeTemporaryDirectory("resolve-branch-tip-");
@@ -82,9 +80,7 @@ function run({ answers, env = {} }) {
   };
 }
 
-const listing = (...lines) => ({
-  stdout: lines.map(([sha, ref]) => `${sha}\t${ref}\n`).join(""),
-});
+const listing = (...lines) => ({ stdout: lines.map(([sha, ref]) => `${sha}\t${ref}\n`).join("") });
 const refusal = (code) => ({
   status: 128,
   stderr: `fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: ${code}\n`,
@@ -156,9 +152,7 @@ test("leaves unambiguous-sha empty while a tag shares the branch's name", () => 
 });
 
 test("a listing without the branch fails at once, with no output", () => {
-  const r = run({
-    answers: [listing([OTHER, "refs/heads/x/refs/heads/main"])],
-  });
+  const r = run({ answers: [listing([OTHER, "refs/heads/x/refs/heads/main"])] });
   assert.equal(r.status, 1);
   assert.equal(r.calls.length, 1, "a missing branch is not retried");
   assert.deepEqual(r.outputs, {});
@@ -175,10 +169,7 @@ test("an invalid token (401) or a 403 fails at once, naming the refused token", 
     status: 128,
     stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
   };
-  const http401 = {
-    status: 128,
-    stderr: "error: RPC failed; HTTP 401 curl 22\n",
-  };
+  const http401 = { status: 128, stderr: "error: RPC failed; HTTP 401 curl 22\n" };
   for (const [code, answer] of [
     ["401 invalid token", invalidToken],
     ["401 returned error", refusal(401)],
@@ -218,9 +209,7 @@ test("a 429, a DNS failure or any other git error fails at once", () => {
 });
 
 test("a timeout or 5xx is retried with full-jitter waits, and try 3 can resolve", () => {
-  const r = run({
-    answers: [refusal(502), { status: 124 }, listing([TIP, "refs/heads/main"])],
-  });
+  const r = run({ answers: [refusal(502), { status: 124 }, listing([TIP, "refs/heads/main"])] });
   assert.equal(r.status, 0, r.stdout);
   assert.equal(r.calls.length, 3);
   assert.equal(r.outputs.sha, TIP);
@@ -263,11 +252,7 @@ test("the action passes its inputs to the script through env only", () => {
   const action = parseWorkflow(fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"));
   assert.deepEqual(
     Object.fromEntries(Object.entries(action.inputs).map(([k, v]) => [k, v.default])),
-    {
-      branch: "main",
-      repository: expr("github.repository"),
-      token: expr("github.token"),
-    },
+    { branch: "main", repository: expr("github.repository"), token: expr("github.token") },
   );
   const [step] = action.runs.steps;
   assert.doesNotMatch(step.run, /\$\{\{/, "no expression inside run");

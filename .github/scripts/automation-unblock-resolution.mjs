@@ -23,26 +23,14 @@ export async function syncStaleBaseBranch({ github, context, core, env = process
   const rawPlan = String(env.STALE_BASE_PLAN_JSON || "").trim();
   const plan = rawPlan ? JSON.parse(rawPlan) : null;
   if (typeof plan?.shouldMerge !== "boolean" || !plan.shouldMerge) {
-    setStaleBaseOutputs(core, {
-      outcome: "skipped",
-      verdict: "proceed-to-agent",
-    });
+    setStaleBaseOutputs(core, { outcome: "skipped", verdict: "proceed-to-agent" });
     return;
   }
   const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import("#automation-core");
-  const prePushAutoMerge = await resolvePrePushAutoMergeState({
-    github,
-    context,
-    core,
-    env,
-  });
+  const prePushAutoMerge = await resolvePrePushAutoMergeState({ github, context, core, env });
   if (prePushAutoMerge.isInMergeQueue) {
     const skipMsg = "Skipped stale-base merge because PR is already in the merge queue.";
-    setStaleBaseOutputs(core, {
-      outcome: "skipped",
-      verdict: "exit-no-work",
-      message: skipMsg,
-    });
+    setStaleBaseOutputs(core, { outcome: "skipped", verdict: "exit-no-work", message: skipMsg });
     core.info(skipMsg);
     return;
   }

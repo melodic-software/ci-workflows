@@ -28,11 +28,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
         listForRef: async ({ ref }) => {
           listForRefCalls.push(ref);
           if (ref === SHA_A) {
-            return {
-              data: {
-                check_runs: [{ id: 1, name: "Unit Tests", conclusion: "success" }],
-              },
-            };
+            return { data: { check_runs: [{ id: 1, name: "Unit Tests", conclusion: "success" }] } };
           }
           if (ref === failedHeadSha) {
             return {
@@ -162,10 +158,7 @@ test("collectUnblockContext skips merge_group fallback when PR-head checks alrea
   const failedHeadSha = "e".repeat(40);
   const listForRefCalls = [];
   const payload = await runCollect({
-    pullRequest: {
-      mergeable: "MERGEABLE",
-      mergeStateStatus: "UNSTABLE",
-    },
+    pullRequest: { mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE" },
     rest: {
       checks: {
         listForRef: async ({ ref }) => {
@@ -237,12 +230,7 @@ test("collectMergeGroupFailingChecks rejects malformed ids/shas and preserves fa
       rest: {
         checks: {
           listAnnotations: async () => ({
-            data: [
-              {
-                annotation_level: "failure",
-                message: "Process completed with exit code 1.",
-              },
-            ],
+            data: [{ annotation_level: "failure", message: "Process completed with exit code 1." }],
           }),
         },
         actions: {

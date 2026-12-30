@@ -61,8 +61,4 @@ def release_url(_source: dict[str, Any], rel: Release) -> str:
     return release_notes_url(_meta(rel).channel)
 
 
-SOURCE = SourceType(
-    name="dotnet-sdk",
-    list=list_releases,
-    url=release_url,
-)
+SOURCE = SourceType(name="dotnet-sdk", list=list_releases, url=release_url)

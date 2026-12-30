@@ -79,9 +79,7 @@ function readyIssue(number, labels = []) {
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
     labels: { nodes: labels },
-    issueFieldValues: {
-      nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-    },
+    issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     comments: { nodes: [] },
   };
 }
@@ -338,10 +336,7 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
     evaluate(expr, {
       steps: {
         apply: {
-          outputs: {
-            "investigation-chain-allowed": allowed,
-            "investigation-command": cmd,
-          },
+          outputs: { "investigation-chain-allowed": allowed, "investigation-command": cmd },
         },
       },
     });
@@ -404,9 +399,7 @@ test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmi
     evaluate(fetchStep.env.MAX_CONCURRENT, {
       steps: {
         opts: { outputs: { "max-concurrent": "" } },
-        config: {
-          outputs: { "work-admission-enabled": "true", "work-admission-high-water": "2" },
-        },
+        config: { outputs: { "work-admission-enabled": "true", "work-admission-high-water": "2" } },
       },
     }),
     "2",
@@ -472,9 +465,7 @@ test("explore.yml and research.yml honor kill-switch skip and research.yml stage
     assert.equal(
       evaluate(wf.jobs["publish-investigation"].if.replace("always() && !cancelled()", "true"), {
         needs: {
-          "resolve-config": {
-            outputs: { enabled: "true", "skip-status": "skipped-kill-switch" },
-          },
+          "resolve-config": { outputs: { enabled: "true", "skip-status": "skipped-kill-switch" } },
         },
       }),
       false,

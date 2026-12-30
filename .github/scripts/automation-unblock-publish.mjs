@@ -66,10 +66,7 @@ async function detectStaleEscalation({
   if (typeof github?.rest?.pulls?.get !== "function") {
     return null;
   }
-  const { data: pr } = await github.rest.pulls.get({
-    ...context.repo,
-    pull_number: prNumber,
-  });
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: prNumber });
   if (pr?.state !== "open" || pr.merged) {
     return `PR #${prNumber} is no longer open (state=${pr?.state ?? "unknown"})`;
   }

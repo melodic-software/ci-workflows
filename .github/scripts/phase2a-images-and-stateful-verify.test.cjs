@@ -23,11 +23,7 @@ function runOsvCheck(report) {
   try {
     const file = path.join(dir, "report.json");
     fs.writeFileSync(file, JSON.stringify(report), "utf8");
-    return Number(
-      execFileSync("node", [OSV_CHECK_SCRIPT, file], {
-        encoding: "utf8",
-      }).trim(),
-    );
+    return Number(execFileSync("node", [OSV_CHECK_SCRIPT, file], { encoding: "utf8" }).trim());
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -39,10 +35,7 @@ function runDockerfilePins(content) {
     const file = path.join(dir, "Dockerfile");
     fs.writeFileSync(file, content, "utf8");
     try {
-      execFileSync("node", [DOCKERFILE_PINS_SCRIPT, file], {
-        encoding: "utf8",
-        stdio: "pipe",
-      });
+      execFileSync("node", [DOCKERFILE_PINS_SCRIPT, file], { encoding: "utf8", stdio: "pipe" });
       return { ok: true, stderr: "" };
     } catch (err) {
       return { ok: false, stderr: String(err.stderr ?? "") };
@@ -149,19 +142,12 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
               {
                 id: "UBUNTU-CVE-2026-0001",
                 severity: [
-                  {
-                    type: "CVSS_V3",
-                    score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
-                  },
+                  { type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" },
                 ],
                 affected: [
                   {
                     package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
-                    ranges: [
-                      {
-                        events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.2" }],
-                      },
-                    ],
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.2" }] }],
                   },
                 ],
               },
@@ -187,11 +173,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 affected: [
                   {
                     package: { name: "curl", ecosystem: "Ubuntu:24.04:LTS" },
-                    ranges: [
-                      {
-                        events: [{ introduced: "0" }, { fixed: "8.5.0-2ubuntu10.2" }],
-                      },
-                    ],
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "8.5.0-2ubuntu10.2" }] }],
                   },
                 ],
               },
@@ -214,10 +196,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
               {
                 id: "DEBIAN-CVE-2026-0003",
                 severity: [
-                  {
-                    type: "CVSS_V3",
-                    score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
-                  },
+                  { type: "CVSS_V3", score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" },
                 ],
                 affected: [
                   {
@@ -273,11 +252,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 affected: [
                   {
                     package: { name: "openssl", ecosystem: "Ubuntu:22.04:LTS" },
-                    ranges: [
-                      {
-                        events: [{ introduced: "0" }, { fixed: "3.0.2-0ubuntu1.16" }],
-                      },
-                    ],
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "3.0.2-0ubuntu1.16" }] }],
                   },
                 ],
               },
@@ -295,11 +270,7 @@ test("check-osv-image-report.mjs blocks fixable OS advisories via groups.max_sev
                 affected: [
                   {
                     package: { name: "openssl", ecosystem: "Ubuntu:24.04" },
-                    ranges: [
-                      {
-                        events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.3" }],
-                      },
-                    ],
+                    ranges: [{ events: [{ introduced: "0" }, { fixed: "3.0.13-0ubuntu3.3" }] }],
                   },
                 ],
               },
@@ -366,10 +337,7 @@ test("pr-verify-stateful.yml splits untrusted execution from PR write token and 
 
   assert.equal(attachJob["cache-mode"], "none");
   assert.match(String(attachJob["runs-on"]), /RUNNER_ROLE_HOSTED_LIGHT/u);
-  assert.deepEqual(attachJob.permissions, {
-    contents: "read",
-    "pull-requests": "write",
-  });
+  assert.deepEqual(attachJob.permissions, { contents: "read", "pull-requests": "write" });
   assert.match(String(attachJob.if), /always\(\)/u);
   assert.match(readFile(".github/scripts/build-and-scan-ci-image.sh"), /docker save --output/u);
   assert.match(

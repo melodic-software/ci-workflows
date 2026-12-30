@@ -32,9 +32,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
     isResolved: true,
     isOutdated: false,
     path: `src/f${i}.ts`,
-    comments: {
-      nodes: [{ body: "ok", author: { __typename: "Bot", login: "cursor-bugbot" } }],
-    },
+    comments: { nodes: [{ body: "ok", author: { __typename: "Bot", login: "cursor-bugbot" } }] },
   }));
   const secondPageNodes = [
     {
@@ -43,12 +41,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
       isOutdated: false,
       path: "src/last.ts",
       comments: {
-        nodes: [
-          {
-            body: "Fix null deref",
-            author: { __typename: "Bot", login: "cursor-bugbot" },
-          },
-        ],
+        nodes: [{ body: "Fix null deref", author: { __typename: "Bot", login: "cursor-bugbot" } }],
       },
     },
   ];
@@ -64,10 +57,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
           if (query.includes("pullRequests(")) {
             return {
               repository: {
-                pullRequests: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
+                pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
               },
             };
           }
@@ -107,10 +97,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
                   ref: "main",
                   repo: { full_name: "acme/demo", id: 10 },
                 },
-                head: {
-                  ref: "feat/x",
-                  repo: { full_name: "acme/demo", id: 10 },
-                },
+                head: { ref: "feat/x", repo: { full_name: "acme/demo", id: 10 } },
               },
             }),
           },
@@ -155,9 +142,7 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
                 reviewThreads: {
                   totalCount: 101,
                   pageInfo: { hasNextPage: true, endCursor: "cur-2" },
-                  nodes: Array.from({ length: 100 }, () => ({
-                    isResolved: true,
-                  })),
+                  nodes: Array.from({ length: 100 }, () => ({ isResolved: true })),
                 },
               },
             },
@@ -350,9 +335,7 @@ test("partitioned-leg-ops selects only incomplete handoff partitions", async () 
     stage: "code-review",
     priorLeg: "primary",
     priorResult: "failure",
-    partitionMatrixJson: JSON.stringify({
-      partition: [{ id: "1" }, { id: "2" }],
-    }),
+    partitionMatrixJson: JSON.stringify({ partition: [{ id: "1" }, { id: "2" }] }),
     outputsDir: outDir,
     otelDir,
     runAttempt: "1",
@@ -366,9 +349,7 @@ test("partitioned-leg-ops selects only incomplete handoff partitions", async () 
     priorLeg: "primary",
     priorResult: "skipped",
     hasPrimaryKey: "false",
-    partitionMatrixJson: JSON.stringify({
-      partition: [{ id: "1" }, { id: "2" }],
-    }),
+    partitionMatrixJson: JSON.stringify({ partition: [{ id: "1" }, { id: "2" }] }),
     outputsDir: outDir,
     otelDir,
     runAttempt: "1",
@@ -382,9 +363,7 @@ test("partitioned-leg-ops selects only incomplete handoff partitions", async () 
     priorLeg: "primary",
     priorResult: "skipped",
     hasPrimaryKey: "true",
-    partitionMatrixJson: JSON.stringify({
-      partition: [{ id: "1" }, { id: "2" }],
-    }),
+    partitionMatrixJson: JSON.stringify({ partition: [{ id: "1" }, { id: "2" }] }),
     outputsDir: outDir,
     otelDir,
     runAttempt: "1",
@@ -414,9 +393,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   );
   fs.writeFileSync(
     openPrsFile,
-    JSON.stringify({
-      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new[id].ts"] }],
-    }),
+    JSON.stringify({ openPullRequests: [{ prNumber: 100, changedFiles: ["src/new[id].ts"] }] }),
     "utf8",
   );
 
@@ -567,20 +544,14 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
   assert.equal(claudeCodeFail.run, true);
   assert.equal(claudeCodeFail.fallbackReason, "limit-stop");
 
-  const claudeSuccess = planAfter({
-    priorResult: "success",
-    priorHandoff: "false",
-  });
+  const claudeSuccess = planAfter({ priorResult: "success", priorHandoff: "false" });
   assert.equal(claudeSuccess.run, false);
 
   const claudeFail = planAfter({});
   assert.equal(claudeFail.run, true);
   assert.equal(claudeFail.fallbackReason, "limit-stop");
 
-  const turnCap = planAfter({
-    stage: "work-implementation",
-    priorFailureClass: "max-turns",
-  });
+  const turnCap = planAfter({ stage: "work-implementation", priorFailureClass: "max-turns" });
   assert.equal(turnCap.run, false);
 
   const anthropicHandoff = planAfter({
@@ -740,13 +711,7 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
     JSON.stringify({
       coverage_mode: "full",
       unseen_files: [],
-      partitions: [
-        {
-          id: "01",
-          partition_id: "partition-01",
-          files: ["src/a.ts"],
-        },
-      ],
+      partitions: [{ id: "01", partition_id: "partition-01", files: ["src/a.ts"] }],
     }),
   );
   for (const stage of ["code-review", "security-review"]) {

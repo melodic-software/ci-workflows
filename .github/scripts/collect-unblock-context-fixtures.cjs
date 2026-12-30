@@ -30,9 +30,7 @@ async function runCollect({ pullRequest, rest, env }) {
   const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({
     github: {
-      graphql: async () => ({
-        repository: { pullRequest: pullRequestNode(pullRequest) },
-      }),
+      graphql: async () => ({ repository: { pullRequest: pullRequestNode(pullRequest) } }),
       paginate: async () => [],
       rest: {
         issues: { listComments: async () => ({ data: [] }) },

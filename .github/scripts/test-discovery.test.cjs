@@ -28,10 +28,7 @@ const readWorkflow = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT
 const jobStartsOnPr = (job) =>
   job.if === undefined ||
   Boolean(
-    evaluate(String(job.if), {
-      github: { event_name: "pull_request" },
-      inputs: { skipped: "" },
-    }),
+    evaluate(String(job.if), { github: { event_name: "pull_request" }, inputs: { skipped: "" } }),
   );
 
 const workflowSteps = Object.values(readWorkflow(WORKFLOW).jobs)
@@ -110,10 +107,7 @@ function unreachedTests(
   return testFiles.filter((file) => !reached.has(file));
 }
 
-const trackedTests = execFileSync("git", ["ls-files", "-z"], {
-  cwd: REPO_ROOT,
-  encoding: "utf8",
-})
+const trackedTests = execFileSync("git", ["ls-files", "-z"], { cwd: REPO_ROOT, encoding: "utf8" })
   .split("\0")
   .filter((file) => TEST_FILE.test(file) && !file.startsWith("fixtures/"));
 

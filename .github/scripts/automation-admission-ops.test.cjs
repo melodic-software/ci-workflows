@@ -84,16 +84,8 @@ test("fetchAdmissionState skips outsider-authored ready issues, counts agent-rea
       }),
     },
     context: { repo: { owner: "melodic-software", repo: "pr-pipeline-sandbox" }, runId: 10 },
-    core: {
-      info: (msg) => infos.push(msg),
-      warning: () => {},
-      setOutput: () => {},
-    },
-    env: {
-      STANDARDS_DIR,
-      PAYLOAD_FILE: payloadFile,
-      RUN_ATTEMPT: "1",
-    },
+    core: { info: (msg) => infos.push(msg), warning: () => {}, setOutput: () => {} },
+    env: { STANDARDS_DIR, PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
   });
 
   const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
@@ -273,11 +265,7 @@ test("explicit admission enforces repo-wide queued occupancy while manual dispat
           },
         };
       }
-      return {
-        repository: {
-          issue: openNodes.find((n) => n.number === vars.number) ?? null,
-        },
-      };
+      return { repository: { issue: openNodes.find((n) => n.number === vars.number) ?? null } };
     },
   });
 

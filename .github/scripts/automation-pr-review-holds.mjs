@@ -226,11 +226,7 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   if (!isFreshOpenHead(pr, headSha)) return;
   await clearStaleNeedsSessionLabel({ ...target, env, pr, headSha, loadedComments });
   if (!findLabel(pr, NEEDS_HUMAN_LABEL) || !passedReviewsAndRiskCheck(reduced)) return;
-  await releaseOwnHold({
-    ...target,
-    headSha,
-    ownerReleased: Boolean(reduced.ownerReleased),
-  });
+  await releaseOwnHold({ ...target, headSha, ownerReleased: Boolean(reduced.ownerReleased) });
 }
 
 export const PIPELINE_OUTCOME = Object.freeze({ PASS: "pass", HOLD: "hold", FAIL: "fail" });

@@ -124,12 +124,7 @@ test("an output that a caller reads must exist", () => {
     after: reusable(),
   };
   const reads = (value) => ({
-    document: {
-      jobs: {
-        call: { uses: workflowUse(branch) },
-        next: { needs: "call", if: value },
-      },
-    },
+    document: { jobs: { call: { uses: workflowUse(branch) }, next: { needs: "call", if: value } } },
   });
   for (const value of [
     "needs.call.outputs.sha",

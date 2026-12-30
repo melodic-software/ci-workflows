@@ -47,10 +47,7 @@ test("an advanced lock whose kinds cannot be read fails the step and reports onl
 });
 
 test("an official action whose tag did not move never runs the tool", (t) => {
-  const result = advanceOfficial(t, {
-    [CI]: null,
-    [CHECKOUT]: commits["actions/checkout"],
-  });
+  const result = advanceOfficial(t, { [CI]: null, [CHECKOUT]: commits["actions/checkout"] });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.after, result.before);
   assert.equal(result.calls, "");
@@ -76,11 +73,7 @@ test("a third-party action whose tag moved stays while an official one advances"
   assert.equal(
     result.after,
     renderLock(
-      officialLock({
-        [CI]: NEW,
-        [CHECKOUT]: commits["actions/checkout"],
-        [THIRD]: third,
-      }),
+      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"], [THIRD]: third }),
     ),
   );
 });
@@ -90,10 +83,7 @@ test("a commit the tag does not point to in the publisher's repository stays out
   const result = advanceOfficial(
     t,
     {},
-    {
-      upstream: { ...MOVED, [CHECKOUT]: { commit: fork } },
-      showDetails: true,
-    },
+    { upstream: { ...MOVED, [CHECKOUT]: { commit: fork } }, showDetails: true },
   );
   assert.equal(result.status, 1, result.stderr);
   assert.ok(
@@ -108,9 +98,7 @@ test("a commit the tag does not point to in the publisher's repository stays out
 test("an official action that brings a third-party tag, or moves one, stays as committed", (t) => {
   const locked = { [CI]: null, [THIRD]: "3".repeat(40) };
   const brought = "other/action@v1";
-  const files = {
-    [WORKFLOW]: `steps:\n  - uses: ${CHECKOUT}\n  - uses: ${THIRD}\n`,
-  };
+  const files = { [WORKFLOW]: `steps:\n  - uses: ${CHECKOUT}\n  - uses: ${THIRD}\n` };
   for (const options of [
     { driftOn: THIRD },
     {
@@ -218,12 +206,7 @@ test("a blocked official action fails the step, unnamed, while another and ci-wo
   assert.doesNotMatch(result.stdout + result.stderr, /checkout|claude/u);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({
-        [CI]: NEW,
-        [CLAUDE]: commits["anthropics/claude-code-action"],
-      }),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CLAUDE]: commits["anthropics/claude-code-action"] })),
   );
   assert.equal(
     result.output,
@@ -242,12 +225,7 @@ test("a rewritten official tag keeps its entry and is reported, unnamed, while t
     assert.doesNotMatch(result.stdout + result.stderr, /checkout|codeql/u);
     assert.equal(
       result.after,
-      renderLock(
-        officialLock({
-          [CI]: NEW,
-          [CODEQL]: commits["github/codeql-action"],
-        }),
-      ),
+      renderLock(officialLock({ [CI]: NEW, [CODEQL]: commits["github/codeql-action"] })),
     );
     assert.equal(
       result.output,
@@ -267,9 +245,7 @@ test("a rewritten official tag that another action uses keeps both entries while
   const uses = { [THIRD]: [CHECKOUT, pinned] };
   const result = advanceOfficial(t, entries, {
     uses,
-    files: {
-      [WORKFLOW]: `steps:\n  - uses: ${CI}\n  - uses: ${CODEQL}\n  - uses: ${THIRD}\n`,
-    },
+    files: { [WORKFLOW]: `steps:\n  - uses: ${CI}\n  - uses: ${CODEQL}\n  - uses: ${THIRD}\n` },
     rewritten: { [CHECKOUT]: "unreachable-pin" },
   });
   assert.equal(result.status, 1, result.stderr);
@@ -384,11 +360,7 @@ test("drifted ci-workflows incomplete-lockfile recovers cleanly even alongside a
     result.after,
     renderLock(
       officialLock(
-        {
-          [CI]: NEW,
-          [CODEQL]: commits["github/codeql-action"],
-          [missingPin]: "d".repeat(40),
-        },
+        { [CI]: NEW, [CODEQL]: commits["github/codeql-action"], [missingPin]: "d".repeat(40) },
         { [CI]: [missingPin] },
       ),
     ),

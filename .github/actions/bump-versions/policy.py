@@ -283,9 +283,7 @@ def _read_standards_source() -> str:
 
 
 def standards_cooldown_days(
-    policy_path: Path,
-    *,
-    checkout: Callable[[], Path] | None = None,
+    policy_path: Path, *, checkout: Callable[[], Path] | None = None
 ) -> dict[str, int]:
     if os.environ.get("GITHUB_REPOSITORY") == STANDARDS_REPOSITORY:
         get_checkout = Path.cwd
@@ -410,9 +408,7 @@ def read_policy(path: Path) -> dict[str, Any]:
 
 
 def load_policy(
-    path: Path,
-    *,
-    checkout: Callable[[], Path] | None = None,
+    path: Path, *, checkout: Callable[[], Path] | None = None
 ) -> dict[str, Any]:
     policy = read_policy(path)
     policy["_dir"] = path.resolve() if path.is_dir() else path.resolve().parent

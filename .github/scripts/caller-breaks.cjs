@@ -367,9 +367,7 @@ function readRules({ full_name: name, default_branch: branch }, sourceId, option
     ? ["pull_request", "merge_group"]
     : ["pull_request"];
   return rules.flatMap(({ parameters }) => [
-    ...(parameters?.required_status_checks ?? []).map(({ context }) => ({
-      context,
-    })),
+    ...(parameters?.required_status_checks ?? []).map(({ context }) => ({ context })),
     ...(parameters?.workflows ?? [])
       .filter((workflow) => workflow.repository_id === sourceId)
       .flatMap(({ path }) => events.map((event) => ({ workflow: path, event }))),
@@ -507,10 +505,7 @@ function listedCaller(repository, actionContracts) {
     },
   );
   const list = "components/runner-policy/policy.json";
-  return {
-    repository,
-    files: new Map([[list, { jobs: { calls: { steps } } }]]),
-  };
+  return { repository, files: new Map([[list, { jobs: { calls: { steps } } }]]) };
 }
 
 function readCallers({ repository, standards, actionContracts }) {

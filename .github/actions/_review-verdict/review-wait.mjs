@@ -64,10 +64,7 @@ function openEventSubscription({ gh, resourceUrl, log }) {
     return null;
   }
   try {
-    const created = gh.createEventSubscription({
-      resourceUrl,
-      events: REVIEW_WAIT_EVENTS,
-    });
+    const created = gh.createEventSubscription({ resourceUrl, events: REVIEW_WAIT_EVENTS });
     const subscriptionId = String(created ?? "").trim();
     if (!subscriptionId) {
       log(

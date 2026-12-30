@@ -63,9 +63,7 @@ const zizmor = path.join(runnerTemp, "ci-workflows", "bin", "zizmor");
 
 function audit(name, ref) {
   const workspace = path.join(root, name);
-  fs.mkdirSync(path.join(workspace, ".github", "workflows"), {
-    recursive: true,
-  });
+  fs.mkdirSync(path.join(workspace, ".github", "workflows"), { recursive: true });
   fs.writeFileSync(
     path.join(workspace, ".github", "workflows", "planted.yml"),
     `name: Planted

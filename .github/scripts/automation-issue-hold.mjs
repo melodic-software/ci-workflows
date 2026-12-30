@@ -82,11 +82,7 @@ export async function readIssueHold({
   }
   const data =
     typeof github?.graphql === "function"
-      ? await github.graphql(ISSUE_CHANGES_QUERY, {
-          owner: repo.owner,
-          repo: repo.repo,
-          number,
-        })
+      ? await github.graphql(ISSUE_CHANGES_QUERY, { owner: repo.owner, repo: repo.repo, number })
       : null;
   const current = data?.repository?.issue;
   return { reason: reasonToHold(current, statusField), current };

@@ -20,14 +20,7 @@ export function verifyPassingCommentIfConfigured({
   if (!options.verdictBotLogin || !isPositiveInt(options.verdictBotId)) {
     return "fresh";
   }
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt,
-  });
+  const commentEval = readVerdictComment({ gh, options, prNumber, headSha, verdictCheck, exempt });
   if (commentEval.status !== "valid") {
     throw new Error(`review run (${runUrl}) sticky verdict comment invalid: ${commentEval.status}`);
   }

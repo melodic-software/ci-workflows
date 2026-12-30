@@ -130,12 +130,7 @@ test("check-tsc reports a type error that quotes the text of a missing compiler"
 
 for (const { name, failures, isInstalled, installs, status } of [
   { name: "installs once more", failures: 1, installs: 2, status: 0 },
-  {
-    name: "names the package after two installs",
-    failures: 2,
-    installs: 2,
-    status: 1,
-  },
+  { name: "names the package after two installs", failures: 2, installs: 2, status: 1 },
   {
     name: "leaves an existing install alone",
     failures: 1,

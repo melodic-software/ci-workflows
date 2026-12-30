@@ -14,10 +14,7 @@ const { assertQuiet, fakeGithub, runPublish, withPrepared } =
       prepared: { readonly target: string },
       github: unknown,
       options?: { readonly env?: Record<string, string> },
-    ) => Promise<{
-      readonly logs: string;
-      readonly outputs: Record<string, string>;
-    }>;
+    ) => Promise<{ readonly logs: string; readonly outputs: Record<string, string> }>;
     readonly withPrepared: (
       fn: (root: string, prepared: { readonly target: string }) => Promise<void>,
     ) => Promise<void>;

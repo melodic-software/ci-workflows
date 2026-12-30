@@ -107,9 +107,7 @@ function groupsSkippedBy(changedFile, { groups, filters }) {
 }
 
 const filesUnder = (target) =>
-  execFileSync("git", ["-C", repositoryRoot, "ls-files", "-z", target], {
-    encoding: "utf8",
-  })
+  execFileSync("git", ["-C", repositoryRoot, "ls-files", "-z", target], { encoding: "utf8" })
     .split("\0")
     .filter((file) => file !== "" && !/\.test\.\w+$/u.test(file));
 

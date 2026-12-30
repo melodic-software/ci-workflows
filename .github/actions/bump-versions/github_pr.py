@@ -30,10 +30,7 @@ PIPELINE_VERDICT_META_RE = re.compile(
     r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
 )
 PRE_AI_PROVENANCES = frozenset(
-    {
-        "automation-off-deterministic",
-        "degraded-deterministic",
-    }
+    {"automation-off-deterministic", "degraded-deterministic"}
 )
 REVIEW_STALL_DAYS = 3
 MANIFEST_CHANGE_BANNER = (
@@ -381,11 +378,7 @@ def _pr_head_commit_date(pr: dict[str, Any], repo: str, head_sha: str) -> str | 
 
 
 def _tag_cooldown_hold(
-    pr: dict[str, Any],
-    body: str,
-    repo: str,
-    head_sha: str,
-    now: dt.datetime | None,
+    pr: dict[str, Any], body: str, repo: str, head_sha: str, now: dt.datetime | None
 ) -> str | None:
     cooldown_match = TAG_COOLDOWN_MARKER.search(body)
     if not cooldown_match:

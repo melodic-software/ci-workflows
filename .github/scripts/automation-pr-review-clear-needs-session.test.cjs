@@ -26,12 +26,7 @@ function labeledEvent({
   labelName = "needs-session",
   createdAt = LABELED_AT,
 } = {}) {
-  return {
-    event: "labeled",
-    actor,
-    label: { name: labelName },
-    created_at: createdAt,
-  };
+  return { event: "labeled", actor, label: { name: labelName }, created_at: createdAt };
 }
 
 function unblockComment(
@@ -173,10 +168,7 @@ async function runPublishVerdict({
 
   await prOps.publishPrVerdict({
     github,
-    context: {
-      repo: { owner: "acme", repo: "demo" },
-      payload,
-    },
+    context: { repo: { owner: "acme", repo: "demo" }, payload },
     core: {
       setOutput: () => {},
       exportVariable: () => {},
@@ -222,14 +214,7 @@ test("passing verdict on SHA2 removes stale needs-session from trusted escalatin
 
     assert.deepEqual(
       result.removedLabels,
-      [
-        {
-          owner: "acme",
-          repo: "demo",
-          issue_number: 42,
-          name: "Needs-Session",
-        },
-      ],
+      [{ owner: "acme", repo: "demo", issue_number: 42, name: "Needs-Session" }],
       status,
     );
     assert.deepEqual(result.failed, [], status);
@@ -245,11 +230,7 @@ test("passing verdict on SHA2 removes stale needs-session from trusted escalatin
 test("passing verdict on SHA2 removes stale needs-session from trusted merge-queue-escalation comment on SHA1 (including non-paginated listEvents)", async () => {
   const result = await runPublishVerdict({
     comments: [mergeQueueEscalationComment(`${SHA1}:protected-paths:checks_failed`)],
-    events: [
-      labeledEvent({
-        actor: trustedBotUser("melodic-automation-lanes[bot]"),
-      }),
-    ],
+    events: [labeledEvent({ actor: trustedBotUser("melodic-automation-lanes[bot]") })],
     includePaginate: false,
   });
 
@@ -269,13 +250,8 @@ test("passing verdict on SHA2 reuses already-loaded comments and fetches pulls.g
   const result = await runPublishVerdict({
     payload: {},
     comments: [unblockComment(SHA1)],
-    reduced: {
-      pipelineOutcome: "pass",
-      advisoryReasons: ["advisory note"],
-    },
-    env: {
-      COMMENT_OUT: commentOut,
-    },
+    reduced: { pipelineOutcome: "pass", advisoryReasons: ["advisory note"] },
+    env: { COMMENT_OUT: commentOut },
   });
 
   assert.equal(result.pullsGetCalls, 1);
@@ -357,29 +333,18 @@ test("passing verdict on SHA2 fails closed when listEvents is unavailable, empty
   assert.deepEqual(missingApi.removedLabels, []);
   assert.deepEqual(missingApi.failed, []);
 
-  const noEvents = await runPublishVerdict({
-    comments: [unblockComment(SHA1)],
-    events: [],
-  });
+  const noEvents = await runPublishVerdict({ comments: [unblockComment(SHA1)], events: [] });
   assert.deepEqual(noEvents.removedLabels, []);
 
   const spoofedActor = await runPublishVerdict({
     comments: [unblockComment(SHA1)],
-    events: [
-      labeledEvent({
-        actor: { login: "github-actions[bot]", type: "User" },
-      }),
-    ],
+    events: [labeledEvent({ actor: { login: "github-actions[bot]", type: "User" } })],
   });
   assert.deepEqual(spoofedActor.removedLabels, []);
 
   const untrustedBotActor = await runPublishVerdict({
     comments: [unblockComment(SHA1)],
-    events: [
-      labeledEvent({
-        actor: { login: "dependabot[bot]", type: "Bot" },
-      }),
-    ],
+    events: [labeledEvent({ actor: { login: "dependabot[bot]", type: "Bot" } })],
   });
   assert.deepEqual(untrustedBotActor.removedLabels, []);
 
@@ -418,11 +383,7 @@ test("passing verdict on SHA2 does not remove needs-session when a trusted escal
     ],
     [
       "unblock composite merge_group key for SHA2",
-      [
-        unblockComment(SHA1, {
-          roundSha: `${SHA2}:merge_group:${SHA3}`,
-        }),
-      ],
+      [unblockComment(SHA1, { roundSha: `${SHA2}:merge_group:${SHA3}` })],
     ],
     [
       "merge-queue-escalation full SHA2 fingerprint",
@@ -465,27 +426,15 @@ test("passing verdict on SHA2 does not remove needs-session for human-applied la
     ],
     [
       "human user spoofing merge-queue-escalation marker",
-      [
-        mergeQueueEscalationComment(SHA1, {
-          user: { login: "mallory", type: "User" },
-        }),
-      ],
+      [mergeQueueEscalationComment(SHA1, { user: { login: "mallory", type: "User" } })],
     ],
     [
       "non-Bot user with bot login spoofing marker",
-      [
-        unblockComment(SHA1, {
-          user: { login: "github-actions[bot]", type: "User" },
-        }),
-      ],
+      [unblockComment(SHA1, { user: { login: "github-actions[bot]", type: "User" } })],
     ],
     [
       "untrusted bot spoofing marker",
-      [
-        unblockComment(SHA1, {
-          user: { login: "dependabot[bot]", type: "Bot" },
-        }),
-      ],
+      [unblockComment(SHA1, { user: { login: "dependabot[bot]", type: "Bot" } })],
     ],
     ["trusted merge-queue-escalation without fingerprint", [mergeQueueEscalationComment("")]],
     [
@@ -506,57 +455,25 @@ test("passing verdict on SHA2 does not remove needs-session for human-applied la
 
 test("stale PR head, closed PR, non-pass outcome, or shouldSetFailed does not remove needs-session", async () => {
   const skippedCases = [
-    [
-      "PR head moved to SHA3",
-      {
-        pr: openPr({ head: { sha: SHA3 } }),
-      },
-    ],
-    [
-      "PR is closed",
-      {
-        pr: openPr({ state: "closed" }),
-      },
-    ],
-    [
-      "HEAD_SHA is empty",
-      {
-        env: { HEAD_SHA: "" },
-      },
-    ],
-    [
-      "outcome is fail",
-      {
-        reduced: { pipelineOutcome: "fail", failureReasons: ["lint"] },
-      },
-    ],
-    [
-      "outcome is hold",
-      {
-        reduced: { pipelineOutcome: "hold", holdReasons: ["spec hold"] },
-      },
-    ],
+    ["PR head moved to SHA3", { pr: openPr({ head: { sha: SHA3 } }) }],
+    ["PR is closed", { pr: openPr({ state: "closed" }) }],
+    ["HEAD_SHA is empty", { env: { HEAD_SHA: "" } }],
+    ["outcome is fail", { reduced: { pipelineOutcome: "fail", failureReasons: ["lint"] } }],
+    ["outcome is hold", { reduced: { pipelineOutcome: "hold", holdReasons: ["spec hold"] } }],
     [
       "shouldSetFailed is true on pass",
-      {
-        reduced: { pipelineOutcome: "pass", shouldSetFailed: true },
-      },
+      { reduced: { pipelineOutcome: "pass", shouldSetFailed: true } },
     ],
   ];
 
   for (const [label, overrides] of skippedCases) {
-    const result = await runPublishVerdict({
-      comments: [unblockComment(SHA1)],
-      ...overrides,
-    });
+    const result = await runPublishVerdict({ comments: [unblockComment(SHA1)], ...overrides });
     assert.deepEqual(result.removedLabels, [], label);
   }
 });
 
 test("removeLabel HTTP 404 is ignored silently and non-404 errors warn without failing publishPrVerdict", async () => {
-  const notFoundErr = Object.assign(new Error("Label does not exist"), {
-    status: 404,
-  });
+  const notFoundErr = Object.assign(new Error("Label does not exist"), { status: 404 });
   const res404 = await runPublishVerdict({
     comments: [unblockComment(SHA1)],
     removeLabelImpl: async () => {
@@ -570,9 +487,7 @@ test("removeLabel HTTP 404 is ignored silently and non-404 errors warn without f
   const res500 = await runPublishVerdict({
     comments: [unblockComment(SHA1)],
     removeLabelImpl: async () => {
-      throw Object.assign(new Error("HTTP 500 internal error"), {
-        status: 500,
-      });
+      throw Object.assign(new Error("HTTP 500 internal error"), { status: 500 });
     },
   });
   assert.deepEqual(res500.failed, []);

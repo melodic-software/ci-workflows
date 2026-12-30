@@ -34,13 +34,7 @@ import {
 } from "./verify-test-fixtures.mjs";
 
 const verifyPullRequest = (gh, options) =>
-  verifyReviewVerdict({
-    gh,
-    eventName: "pull_request",
-    prNumber: 9,
-    headSha: SHA_A,
-    options,
-  });
+  verifyReviewVerdict({ gh, eventName: "pull_request", prNumber: 9, headSha: SHA_A, options });
 
 function assertNoWait(harness) {
   assert.equal(harness.createdSubs.length, 0);
@@ -52,34 +46,16 @@ function makeMergeGroupGh(upstreamPasses) {
   const routes = new Map([
     [
       "repos/acme/app/pulls/9",
-      {
-        head: { sha: SHA_A, repo: { full_name: "acme/app" } },
-        user: { login: "alice" },
-      },
+      { head: { sha: SHA_A, repo: { full_name: "acme/app" } }, user: { login: "alice" } },
     ],
     [
       "repos/acme/app/pulls/12",
-      {
-        head: { sha: SHA_B, repo: { full_name: "acme/app" } },
-        user: { login: "bob" },
-      },
+      { head: { sha: SHA_B, repo: { full_name: "acme/app" } }, user: { login: "bob" } },
     ],
-    [
-      `head_sha=${SHA_A}`,
-      {
-        workflow_runs: upstreamPasses ? [makeReviewRun(100)] : [],
-      },
-    ],
+    [`head_sha=${SHA_A}`, { workflow_runs: upstreamPasses ? [makeReviewRun(100)] : [] }],
     [
       `head_sha=${SHA_B}`,
-      {
-        workflow_runs: [
-          makeReviewRun(101, {
-            head_sha: SHA_B,
-            pull_requests: [{ number: 12 }],
-          }),
-        ],
-      },
+      { workflow_runs: [makeReviewRun(101, { head_sha: SHA_B, pull_requests: [{ number: 12 }] })] },
     ],
     ["check-suites/200/", { check_runs: [makeVerdictCheck(300)] }],
     ["check-suites/201/", { check_runs: [makeVerdictCheck(301)] }],
@@ -182,11 +158,7 @@ describe("require-review-verdict", () => {
     };
     const pr = {
       user: { login: "release-bot[bot]", id: 501 },
-      head: {
-        ref: "release/v1.0.0",
-        sha: SHA_A,
-        repo: { full_name: "acme/app" },
-      },
+      head: { ref: "release/v1.0.0", sha: SHA_A, repo: { full_name: "acme/app" } },
       commits: 1,
       changed_files: 1,
     };
@@ -201,14 +173,7 @@ describe("require-review-verdict", () => {
     const files = [{ status: "modified", filename: "CHANGELOG.md" }];
 
     assert.equal(
-      evaluateExemptBot({
-        rule,
-        pr,
-        commits,
-        files,
-        headSha: SHA_A,
-        repository: "acme/app",
-      }),
+      evaluateExemptBot({ rule, pr, commits, files, headSha: SHA_A, repository: "acme/app" }),
       true,
     );
     assert.equal(
@@ -452,10 +417,7 @@ describe("require-review-verdict", () => {
           data: {
             repository: {
               mergeQueue: {
-                entries: {
-                  totalCount: 1,
-                  nodes: [{ position: 1, pullRequest: { number: 9 } }],
-                },
+                entries: { totalCount: 1, nodes: [{ position: 1, pullRequest: { number: 9 } }] },
               },
             },
           },
@@ -463,36 +425,21 @@ describe("require-review-verdict", () => {
       },
     };
 
-    return {
-      gh,
-      createdSubs,
-      deletedSubs,
-      listenCalls,
-      sleepCalls,
-      notices,
-    };
+    return { gh, createdSubs, deletedSubs, listenCalls, sleepCalls, notices };
   }
 
-  const inProgressRun = makeReviewRun(100, {
-    status: "in_progress",
-    conclusion: null,
-  });
+  const inProgressRun = makeReviewRun(100, { status: "in_progress", conclusion: null });
 
   const completedPassRun = makeReviewRun(100);
 
   const completedFailRun = makeReviewRun(100, { conclusion: "failure" });
 
   test("merge_group performs strictly 0 wait even when review run is in_progress", () => {
-    const harness = makePullRequestWaitHarness({
-      runSnapshots: [[inProgressRun]],
-    });
+    const harness = makePullRequestWaitHarness({ runSnapshots: [[inProgressRun]] });
     const origRest = harness.gh.rest;
     harness.gh.rest = (endpoint) => {
       if (endpoint === "repos/acme/app/pulls/9") {
-        return {
-          head: { sha: SHA_A, repo: { full_name: "acme/app" } },
-          user: { login: "alice" },
-        };
+        return { head: { sha: SHA_A, repo: { full_name: "acme/app" } }, user: { login: "alice" } };
       }
       return origRest(endpoint);
     };
@@ -517,18 +464,14 @@ describe("require-review-verdict", () => {
   test("pull_request with no active review performs 0 wait and fails closed immediately", () => {
     const options = reviewOptions({ "wait-budget-seconds": 240 });
 
-    const noRunHarness = makePullRequestWaitHarness({
-      runSnapshots: [[]],
-    });
+    const noRunHarness = makePullRequestWaitHarness({ runSnapshots: [[]] });
     assert.throws(
       () => verifyPullRequest(noRunHarness.gh, options),
       /no passing trusted review run found/u,
     );
     assertNoWait(noRunHarness);
 
-    const failedHarness = makePullRequestWaitHarness({
-      runSnapshots: [[completedFailRun]],
-    });
+    const failedHarness = makePullRequestWaitHarness({ runSnapshots: [[completedFailRun]] });
     assert.throws(
       () => verifyPullRequest(failedHarness.gh, options),
       /did not pass \(status=completed, conclusion=failure\)/u,
@@ -590,10 +533,7 @@ describe("require-review-verdict", () => {
         return { status: "timeout", output: "" };
       },
     });
-    const options = reviewOptions({
-      "wait-budget-seconds": 120,
-      "event-listen-slice-seconds": 60,
-    });
+    const options = reviewOptions({ "wait-budget-seconds": 120, "event-listen-slice-seconds": 60 });
     assert.throws(
       () => verifyPullRequest(harness.gh, options),
       /did not pass \(status=in_progress/u,
@@ -638,12 +578,7 @@ describe("require-review-verdict", () => {
       },
       readArtifactFile: (_repo, artifactId, member) =>
         member === "telemetry.jsonl"
-          ? makeTelemetry({
-              runId: artifactId - 300,
-              attempt: 1,
-              pr: 9,
-              repo: "acme/app",
-            })
+          ? makeTelemetry({ runId: artifactId - 300, attempt: 1, pr: 9, repo: "acme/app" })
           : "",
       sleep() {},
     };
@@ -877,11 +812,7 @@ describe("require-review-verdict", () => {
 
   test("fails closed when only verdictless no-op runs exist or walkback limit is exceeded", () => {
     assert.throws(
-      () =>
-        runWalkback([makeReviewRun(100), makeReviewRun(101)], {
-          200: [],
-          201: [],
-        }),
+      () => runWalkback([makeReviewRun(100), makeReviewRun(101)], { 200: [], 201: [] }),
       /did not execute 'Review Pull Request \/ Publish Pipeline Verdict'/u,
     );
 

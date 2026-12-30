@@ -117,11 +117,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
         create: async (args) => {
           createdIssues.push(args);
           return {
-            data: {
-              number: 77,
-              html_url: "https://github.com/o/r/issues/77",
-              title: args.title,
-            },
+            data: { number: 77, html_url: "https://github.com/o/r/issues/77", title: args.title },
           };
         },
         listComments: async () => ({
@@ -197,9 +193,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
     github: mockGithub,
     context,
     core,
-    env: {
-      COMMENT_BODY: "<!-- automation-run-mutation-tests -->\nEvent PR report",
-    },
+    env: { COMMENT_BODY: "<!-- automation-run-mutation-tests -->\nEvent PR report" },
   });
   assert.equal(outputs["published-comment-id"], "501");
   assert.equal(updatedComments.length, 2);
@@ -222,13 +216,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       ...mockGithub.rest,
       repos: {
         listPullRequestsAssociatedWithCommit: async () => ({
-          data: [
-            {
-              number: 22905,
-              state: "closed",
-              merged_at: "2026-12-22T00:00:00Z",
-            },
-          ],
+          data: [{ number: 22905, state: "closed", merged_at: "2026-12-22T00:00:00Z" }],
         }),
       },
     },

@@ -153,24 +153,14 @@ test("an exact cache hit is not saved again", () => {
 
 test("save mode never restores", () => {
   assert.equal(
-    runs(RESTORE, {
-      mode: "save",
-      event: "push",
-      ref: "refs/heads/main",
-      defaultBranch: "main",
-    }),
+    runs(RESTORE, { mode: "save", event: "push", ref: "refs/heads/main", defaultBranch: "main" }),
     false,
   );
 });
 
 test("restore mode never saves", () => {
   assert.equal(
-    runs(SAVE, {
-      mode: "restore",
-      event: "push",
-      ref: "refs/heads/main",
-      defaultBranch: "main",
-    }),
+    runs(SAVE, { mode: "restore", event: "push", ref: "refs/heads/main", defaultBranch: "main" }),
     false,
   );
 });

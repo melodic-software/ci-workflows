@@ -94,18 +94,12 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
   const cases = [
     {
       label: "melodic-software/standards without standards_repository key",
-      input: {
-        repository: "melodic-software/standards",
-        yamlText: "default_branch: main\n",
-      },
+      input: { repository: "melodic-software/standards", yamlText: "default_branch: main\n" },
       expected: { optedIn: true, reason: "org-default", configuredValue: "" },
     },
     {
       label: "melodic-software/automation-console without source-control.yaml",
-      input: {
-        repository: "melodic-software/automation-console",
-        yamlText: null,
-      },
+      input: { repository: "melodic-software/automation-console", yamlText: null },
       expected: { optedIn: true, reason: "org-default", configuredValue: "" },
     },
     {
@@ -126,11 +120,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
         repository: "melodic-software/ci-workflows",
         yamlText: "standards_repository: none\n",
       },
-      expected: {
-        optedIn: false,
-        reason: "explicit-opt-out",
-        configuredValue: "none",
-      },
+      expected: { optedIn: false, reason: "explicit-opt-out", configuredValue: "none" },
     },
     {
       label: "explicit opt-out with false (case-insensitive)",
@@ -138,11 +128,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
         repository: "melodic-software/ci-workflows",
         yamlText: "standards_repository: FALSE\n",
       },
-      expected: {
-        optedIn: false,
-        reason: "explicit-opt-out",
-        configuredValue: "FALSE",
-      },
+      expected: { optedIn: false, reason: "explicit-opt-out", configuredValue: "FALSE" },
     },
     {
       label: "other standards repository opts out of melodic-software/standards",
@@ -159,11 +145,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
     {
       label: "external repo without source-control.yaml defaults off",
       input: { repository: "external-org/demo", yamlText: null },
-      expected: {
-        optedIn: false,
-        reason: "external-default",
-        configuredValue: "",
-      },
+      expected: { optedIn: false, reason: "external-default", configuredValue: "" },
     },
     {
       label: "external repo with explicit melodic-software/standards opts in",
@@ -196,11 +178,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
         repository: "melodic-software/demo",
         yamlText: "standards_repository: 'none' # opt out\r\n",
       },
-      expected: {
-        optedIn: false,
-        reason: "explicit-opt-out",
-        configuredValue: "none",
-      },
+      expected: { optedIn: false, reason: "explicit-opt-out", configuredValue: "none" },
     },
     {
       label: "UTF-8 BOM and CRLF explicit opt-in",
@@ -263,10 +241,7 @@ test("parseStandardsRepository matches download-standards/named.sh across YAML m
 
   for (const [label, yaml] of matrix) {
     const jsParsed = parseStandardsRepository(yaml);
-    const shRun = spawnSync("bash", [NAMED_SH], {
-      input: yaml,
-      encoding: "utf8",
-    });
+    const shRun = spawnSync("bash", [NAMED_SH], { input: yaml, encoding: "utf8" });
     const shValue = shRun.stdout.replace(/\r?\n$/u, "");
     assert.equal(jsParsed.value, shValue, `${label}: parsed value mismatch`);
     const expectedMatch =
@@ -295,10 +270,7 @@ test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-onl
 
   assert.deepEqual(
     composeReviewCriteria({ orgText: org, repoText: repo }),
-    {
-      content: `${org.trimEnd()}\n${DEFAULT_APPEND_SEPARATOR}${repo}`,
-      mode: "extended",
-    },
+    { content: `${org.trimEnd()}\n${DEFAULT_APPEND_SEPARATOR}${repo}`, mode: "extended" },
     "extended org + repo",
   );
 
@@ -307,10 +279,7 @@ test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-onl
       orgText: org,
       repoText: "\uFEFF<!-- review-base: replace -->\r\n# Custom\r\n- Only repo.\r\n",
     }),
-    {
-      content: "<!-- review-base: replace -->\n# Custom\n- Only repo.\n",
-      mode: "replace",
-    },
+    { content: "<!-- review-base: replace -->\n# Custom\n- Only repo.\n", mode: "replace" },
     "replace with UTF-8 BOM and CRLF",
   );
 
@@ -321,10 +290,7 @@ test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-onl
   );
 
   assert.deepEqual(
-    composeReviewCriteria({
-      orgText: org,
-      repoText: `\uFEFF${org.replace(/\n/gu, "\r\n")}\r\n`,
-    }),
+    composeReviewCriteria({ orgText: org, repoText: `\uFEFF${org.replace(/\n/gu, "\r\n")}\r\n` }),
     { content: org, mode: "org" },
     "identical-file dedup across BOM/CRLF/trailing newline",
   );
@@ -362,11 +328,7 @@ test("collect.mjs rejects symlinked files, symlinked parent directories, travers
 
   fs.symlinkSync(path.join(outside, "secret.md"), path.join(root, "REVIEW.md"));
   assert.throws(
-    () =>
-      readConfinedRegularFile({
-        rootDir: root,
-        relativePath: "REVIEW.md",
-      }),
+    () => readConfinedRegularFile({ rootDir: root, relativePath: "REVIEW.md" }),
     /symlink/u,
   );
 
@@ -380,11 +342,7 @@ test("collect.mjs rejects symlinked files, symlinked parent directories, travers
     /symlink/u,
   );
   assert.throws(
-    () =>
-      runOptIn({
-        cwd: root,
-        env: { REPOSITORY: "melodic-software/demo" },
-      }),
+    () => runOptIn({ cwd: root, env: { REPOSITORY: "melodic-software/demo" } }),
     /symlink/u,
   );
 
@@ -528,10 +486,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
 
   const tier1OptIn = runCollectCli("opt-in", {
     cwd: workspace,
-    env: {
-      REPOSITORY: "melodic-software/demo",
-      GITHUB_OUTPUT: tier1OutputsFile,
-    },
+    env: { REPOSITORY: "melodic-software/demo", GITHUB_OUTPUT: tier1OutputsFile },
   });
   assert.equal(tier1OptIn.status, 0, tier1OptIn.stderr);
 
@@ -556,9 +511,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
   assert.match(tier1Stage.stdout, /staged org-review\.md \(mode=extended,/u);
 
   const tier1AgentWork = makeTemporaryDirectory("collect-e2e-agent-t1-");
-  fs.cpSync(tier1Context, path.join(tier1AgentWork, ".automation-context"), {
-    recursive: true,
-  });
+  fs.cpSync(tier1Context, path.join(tier1AgentWork, ".automation-context"), { recursive: true });
   const tier1Flatten = spawnSync("bash", ["-c", flattenStep.run], {
     cwd: tier1AgentWork,
     encoding: "utf8",
@@ -581,10 +534,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
   for (const id of ["01", "02"]) {
     writeFile(
       path.join(tier2Partitions, id, "manifest.json"),
-      JSON.stringify({
-        partition_id: `p${id}`,
-        diff_file: `partition-${id}.diff`,
-      }),
+      JSON.stringify({ partition_id: `p${id}`, diff_file: `partition-${id}.diff` }),
     );
     writeFile(
       path.join(tier2Partitions, id, `partition-${id}.diff`),
@@ -601,10 +551,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
 
   const tier2OptIn = runCollectCli("opt-in", {
     cwd: workspace,
-    env: {
-      REPOSITORY: "melodic-software/demo",
-      GITHUB_OUTPUT: tier2OutputsFile,
-    },
+    env: { REPOSITORY: "melodic-software/demo", GITHUB_OUTPUT: tier2OutputsFile },
   });
   assert.equal(tier2OptIn.status, 0, tier2OptIn.stderr);
 
@@ -631,9 +578,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
 
   for (const id of ["01", "02"]) {
     const agentWork = makeTemporaryDirectory(`collect-e2e-agent-t2-${id}-`);
-    fs.cpSync(tier2Partitions, path.join(agentWork, ".automation-context"), {
-      recursive: true,
-    });
+    fs.cpSync(tier2Partitions, path.join(agentWork, ".automation-context"), { recursive: true });
     const flatten = spawnSync("bash", ["-c", flattenStep.run], {
       cwd: agentWork,
       encoding: "utf8",

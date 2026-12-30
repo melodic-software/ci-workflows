@@ -51,22 +51,12 @@ test("collectUnblockContext short-circuits fail-closed on non-positive or non-in
         },
         info: () => {},
       },
-      env: {
-        PR_NUMBER: badPr,
-        STANDARDS_DIR,
-        EVAL_PAYLOAD_FILE: payloadFile,
-      },
+      env: { PR_NUMBER: badPr, STANDARDS_DIR, EVAL_PAYLOAD_FILE: payloadFile },
     });
 
     assert.equal(apiCalled, false);
-    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), {
-      unblockEnabled: false,
-    });
-    assert.deepEqual(outputs, {
-      "head-sha": "",
-      "head-ref": "",
-      "base-ref": "",
-    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), { unblockEnabled: false });
+    assert.deepEqual(outputs, { "head-sha": "", "head-ref": "", "base-ref": "" });
   }
 });
 
@@ -91,9 +81,7 @@ test("collectUnblockContext leaves a pull request into another branch alone, bec
         rest: {
           issues: {},
           pulls: {},
-          checks: {
-            listForRef: async () => ({ data: { check_runs: [check] } }),
-          },
+          checks: { listForRef: async () => ({ data: { check_runs: [check] } }) },
         },
       },
       context: { repo: { owner: "acme", repo: "demo" } },
@@ -124,9 +112,7 @@ test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict
 
   assert.equal(isTrustedMarker({ user: { type: "Bot", login: "github-actions[bot]" } }), true);
   assert.equal(
-    isTrustedMarker({
-      user: { type: "Bot", login: "melodic-automation-lanes[bot]" },
-    }),
+    isTrustedMarker({ user: { type: "Bot", login: "melodic-automation-lanes[bot]" } }),
     true,
   );
   assert.equal(isTrustedMarker({ user: { type: "User", login: "github-actions[bot]" } }), false);
@@ -201,10 +187,7 @@ test("filterUnresolvedThreads marks autoResolvable only for configured bots and 
   const feedbackBots = new Set(["github-actions", "cursor-bugbot"]);
   const threads = filterUnresolvedThreads(
     [
-      {
-        ...thread("T_resolved", "Bot", "cursor-bugbot[bot]"),
-        isResolved: true,
-      },
+      { ...thread("T_resolved", "Bot", "cursor-bugbot[bot]"), isResolved: true },
       thread("T_configured_bot", "Bot", "cursor-bugbot[bot]"),
       thread("T_marker_only_bot", "Bot", "github-actions[bot]"),
       thread("T_owner", "User", "owner-user", "OWNER"),
@@ -342,10 +325,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
       repository: {
         pullRequest: pullRequestNode({
           headRefName: "feat/unblock",
-          labels: {
-            pageInfo: { hasNextPage: false },
-            nodes: [{ name: "bug" }],
-          },
+          labels: { pageInfo: { hasNextPage: false }, nodes: [{ name: "bug" }] },
           commits: {
             nodes: [
               {
@@ -417,9 +397,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
         }),
         listAnnotations: async ({ check_run_id }) => {
           if (check_run_id === 102) {
-            return {
-              data: [{ annotation_level: "failure", message: "A".repeat(250) }],
-            };
+            return { data: [{ annotation_level: "failure", message: "A".repeat(250) }] };
           }
           if (check_run_id === 103) {
             throw new Error("annotations forbidden");
@@ -442,10 +420,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
   await collectUnblockContext({
     github,
     context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      setOutput: () => {},
-      info: (msg) => infoMessages.push(msg),
-    },
+    core: { setOutput: () => {}, info: (msg) => infoMessages.push(msg) },
     env: {
       PR_NUMBER: "42",
       UNBLOCK_ENABLED: "true",
@@ -505,10 +480,7 @@ test("countPushedRounds counts only commits the automation bots pushed for unblo
 test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {
   const logCalls = [];
   const warning = { annotation_level: "warning", message: "W".repeat(250) };
-  const failure = {
-    annotation_level: "failure",
-    message: "Process completed with exit code 1.",
-  };
+  const failure = { annotation_level: "failure", message: "Process completed with exit code 1." };
   const github = {
     rest: {
       checks: {
@@ -636,15 +608,9 @@ test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mer
   });
   assert.equal(enabledPayload.prNodeId, "PR_kwDO900");
   assert.equal(enabledPayload.isInMergeQueue, true);
-  assert.deepEqual(enabledPayload.autoMergeRequest, {
-    enabled: true,
-    mergeMethod: "SQUASH",
-  });
+  assert.deepEqual(enabledPayload.autoMergeRequest, { enabled: true, mergeMethod: "SQUASH" });
 
-  const disabledPayload = await runWithPr({
-    isInMergeQueue: false,
-    autoMergeRequest: null,
-  });
+  const disabledPayload = await runWithPr({ isInMergeQueue: false, autoMergeRequest: null });
   assert.equal(disabledPayload.prNodeId, "PR_kwDO900");
   assert.equal(disabledPayload.isInMergeQueue, false);
   assert.equal(disabledPayload.autoMergeRequest, null);

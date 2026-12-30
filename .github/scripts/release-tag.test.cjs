@@ -35,9 +35,7 @@ function run(answers, bump = "minor") {
     ].join("\n"),
     { mode: 0o755 },
   );
-  fs.writeFileSync(path.join(bin, "sleep"), "#!/usr/bin/env bash\n", {
-    mode: 0o755,
-  });
+  fs.writeFileSync(path.join(bin, "sleep"), "#!/usr/bin/env bash\n", { mode: 0o755 });
   const output = path.join(dir, "output");
   fs.writeFileSync(output, "");
   const result = spawnSync("bash", [computeScript], {

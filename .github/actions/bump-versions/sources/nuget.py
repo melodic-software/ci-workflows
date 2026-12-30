@@ -69,9 +69,5 @@ def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> 
 
 
 SOURCE = SourceType(
-    name="nuget",
-    list=list_releases,
-    url=release_url,
-    verify=verify,
-    ecosystem="nuget",
+    name="nuget", list=list_releases, url=release_url, verify=verify, ecosystem="nuget"
 )

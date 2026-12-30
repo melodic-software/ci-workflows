@@ -69,11 +69,7 @@ let rulesSource;
 function sharedRulesSource() {
   if (!rulesSource) {
     const { repository, commit } = makeRulesRepository(makeTemporaryDirectory("scan-code-rules-"));
-    rulesSource = {
-      repository,
-      commit,
-      digest: selectedRulesDigest(repository, commit),
-    };
+    rulesSource = { repository, commit, digest: selectedRulesDigest(repository, commit) };
   }
   return rulesSource;
 }
@@ -247,9 +243,7 @@ test("a clean scan passes and says how much it read", () => {
 });
 
 test("the summary counts the tracked files that Opengrep did not read", () => {
-  const partial = runScan({
-    tracked: ["src/app.py", "tests/a b.py", "vendor/lib.py"],
-  });
+  const partial = runScan({ tracked: ["src/app.py", "tests/a b.py", "vendor/lib.py"] });
   assert.equal(partial.status, 0, partial.log);
   assert.match(partial.summary, /2 tracked files were not read/u);
   const complete = runScan({ tracked: ["src/app.py"] });
@@ -257,9 +251,7 @@ test("the summary counts the tracked files that Opengrep did not read", () => {
 });
 
 test("the summary stays bounded and says how many findings it leaves out", () => {
-  const run = runScan({
-    body: report({ results: Array.from({ length: 205 }, () => finding()) }),
-  });
+  const run = runScan({ body: report({ results: Array.from({ length: 205 }, () => finding()) }) });
   assert.equal(run.status, 0, run.log);
   assert.equal(run.summary.match(/^\| WARNING/gmu).length, 200);
   assert.match(run.summary, /5 more are not shown/u);

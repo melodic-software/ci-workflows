@@ -208,10 +208,7 @@ function scan(script, cwd) {
       STANDARDS_DIR: STANDARDS_ROOT,
     },
   });
-  return {
-    hasFailed: status !== 0,
-    output: fs.readFileSync(outputFile, "utf8"),
-  };
+  return { hasFailed: status !== 0, output: fs.readFileSync(outputFile, "utf8") };
 }
 
 const REPOSITORY_WITH_FINDINGS = {
@@ -235,14 +232,8 @@ for (const script of [
     git("-c", "core.autocrlf=false", "add", ".");
     fs.writeFileSync(path.join(repository, ".gitattributes"), "* text=auto\n");
     git("add", ".gitattributes");
-    assert.deepEqual(scan(script, repository), {
-      hasFailed: true,
-      output: "judged=true\n",
-    });
+    assert.deepEqual(scan(script, repository), { hasFailed: true, output: "judged=true\n" });
     git("rm", "--force", ...Object.keys(REPOSITORY_WITH_FINDINGS));
-    assert.deepEqual(scan(script, repository), {
-      hasFailed: false,
-      output: "judged=true\n",
-    });
+    assert.deepEqual(scan(script, repository), { hasFailed: false, output: "judged=true\n" });
   });
 }

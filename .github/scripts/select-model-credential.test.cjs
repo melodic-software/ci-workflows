@@ -26,10 +26,7 @@ test("the start call names the subscription leg only on a credit skip", () => {
     "next-leg": "subscription",
     "next-reason": "credit-stop",
   });
-  assert.deepEqual(select.start({ skipKey: false }), {
-    "next-leg": "key",
-    "next-reason": "",
-  });
+  assert.deepEqual(select.start({ skipKey: false }), { "next-leg": "key", "next-reason": "" });
 });
 
 test("a leg runs only on its own secret, and the key also not when held off", () => {
@@ -46,11 +43,7 @@ test("a leg runs only on its own secret, and the key also not when held off", ()
   assert.equal(present("key", { credentialSet: "true", selected: "key" }), "true");
   assert.equal(present("key", { credentialSet: "true", held: true }), "false");
   assert.equal(
-    present("subscription", {
-      credentialSet: "true",
-      keyOff: "true",
-      selected: "subscription",
-    }),
+    present("subscription", { credentialSet: "true", keyOff: "true", selected: "subscription" }),
     "true",
   );
 });
@@ -71,12 +64,7 @@ test("a leg's fallback reason is the previous leg's next-reason, from the closed
 test("the next leg follows the chain and each leg's handoff reasons", () => {
   const next = (leg, flags, handoff, why) =>
     select.next({
-      state: select.leg({
-        leg,
-        role: "reviews",
-        credentialSet: "true",
-        ...flags,
-      }).outputs.state,
+      state: select.leg({ leg, role: "reviews", credentialSet: "true", ...flags }).outputs.state,
       handoff,
       handoffReason: why,
     });
@@ -170,9 +158,7 @@ function counting(artifacts) {
       ok: true,
       status: 200,
       headers: new Map(),
-      json: async () => ({
-        artifacts: url.includes("key-credit-stop-") ? artifacts : [],
-      }),
+      json: async () => ({ artifacts: url.includes("key-credit-stop-") ? artifacts : [] }),
     };
   };
   return { urls, fetchImpl };
@@ -287,10 +273,7 @@ test("the leg call writes the outputs the jobs read; the next call reads its sta
   assert.match(lines[0], /^::warning::ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN is empty/u);
   const next = outputDir("select-next-");
   await select.main(env(next, { INPUT_STATE: out.state }));
-  assert.deepEqual(outputs(next), {
-    "next-leg": "fallback",
-    "next-reason": "no-key",
-  });
+  assert.deepEqual(outputs(next), { "next-leg": "fallback", "next-reason": "no-key" });
 });
 
 test("a role that is not lower-case kebab, or an unknown leg, fails the step", async () => {

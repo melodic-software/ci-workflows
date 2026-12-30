@@ -26,12 +26,7 @@ function generate() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("x25519");
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
   const keyId = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
-  return {
-    keyId,
-    raw,
-    privateKey,
-    line: `x25519 ${keyId} ${raw.toString("base64")}`,
-  };
+  return { keyId, raw, privateKey, line: `x25519 ${keyId} ${raw.toString("base64")}` };
 }
 
 function open(recipient, record, runId = "42", jobId = JOB, payload = "transcript.json.gz") {
@@ -76,12 +71,7 @@ function spawnSeal(dir, args, env) {
   const output = path.join(dir, "github-output");
   fs.writeFileSync(output, "");
   const result = spawnSync(process.execPath, [SEAL_SCRIPT, ...args], {
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: output,
-      RUNNER_TEMP: dir,
-      ...env,
-    },
+    env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, RUNNER_TEMP: dir, ...env },
     encoding: "utf8",
   });
   return { ...result, output: fs.readFileSync(output, "utf8") };
@@ -206,10 +196,7 @@ test("a stream-json transcript is staged as the JSON array of its messages, whic
   const dir = makeTemporaryDirectory("lane-transcript-jsonl-");
   const file = path.join(dir, "transcript.jsonl");
   const init = { type: "system", subtype: "init", model: "claude-opus-5-5" };
-  const reply = {
-    type: "assistant",
-    message: { content: [{ type: "text", text: MARKER }] },
-  };
+  const reply = { type: "assistant", message: { content: [{ type: "text", text: MARKER }] } };
   const result = { type: "result", subtype: "success", num_turns: 2 };
   fs.writeFileSync(
     file,
@@ -233,10 +220,7 @@ test("a stream-json transcript is staged as the JSON array of its messages, whic
 
 test("a missing stream-json transcript stages nothing; a bad format or job id fails", () => {
   const { dir, file } = workspace();
-  const missing = stage(dir, {
-    file: path.join(dir, "absent.jsonl"),
-    format: "jsonl",
-  });
+  const missing = stage(dir, { file: path.join(dir, "absent.jsonl"), format: "jsonl" });
   assert.equal(missing.status, 0);
   assert.equal(missing.file, "");
   for (const options of [

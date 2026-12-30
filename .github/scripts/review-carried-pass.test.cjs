@@ -122,9 +122,7 @@ async function resolve({
     }),
     listJobsForWorkflowRunAttempt: listJobs,
     listWorkflowRunArtifacts: async () => ({
-      data: {
-        artifacts: [{ id: 8, name: `automation-review-state-7-${prior.run.id}-1` }],
-      },
+      data: { artifacts: [{ id: 8, name: `automation-review-state-7-${prior.run.id}-1` }] },
     }),
     downloadArtifact: async () => ({
       data: zipOf("review-state.json", JSON.stringify(prior.state)),
@@ -146,30 +144,18 @@ async function resolve({
   });
   const graphql = async () => ({
     repository: {
-      pullRequest: {
-        headRefName: "feat/demo",
-        baseRefName: "main",
-        baseChanges: { nodes: [] },
-      },
+      pullRequest: { headRefName: "feat/demo", baseRefName: "main", baseChanges: { nodes: [] } },
       pullRequests: {
         pageInfo: { hasNextPage: false },
         nodes: [
-          {
-            number: 7,
-            baseRefName: "main",
-            isCrossRepository: false,
-            baseChanges: { nodes: [] },
-          },
+          { number: 7, baseRefName: "main", isCrossRepository: false, baseChanges: { nodes: [] } },
         ],
       },
     },
   });
   await resolveIncrementalReviewState({
     github: { graphql, rest: { actions, checks: { listForRef } } },
-    context: {
-      eventName,
-      repo: { owner: "melodic-software", repo: "demo" },
-    },
+    context: { eventName, repo: { owner: "melodic-software", repo: "demo" } },
     core: {
       setOutput: (key, value) => {
         outputs[key] = value;
@@ -390,11 +376,7 @@ async function assertBothReviewsRun(review) {
   assert.equal((await refusalOf(review)).refusal, "");
 }
 
-const BY_HAND = {
-  event: "workflow_dispatch",
-  head_branch: "main",
-  head_sha: "BASE_SHA",
-};
+const BY_HAND = { event: "workflow_dispatch", head_branch: "main", head_sha: "BASE_SHA" };
 const OTHER = ".github/workflows/other.yml";
 for (const [label, options] of [
   [
@@ -568,9 +550,7 @@ const RATE_LIMIT = {
   securitySensitive: false,
   degradation: { isSameRepo: true },
   codeLegOutcomes: [{ leg: "primary", result: "failure", failureClass: "rate-limit" }],
-  codexFallback: {
-    codePartitionFailureClasses: { "partition-02": "rate-limit" },
-  },
+  codexFallback: { codePartitionFailureClasses: { "partition-02": "rate-limit" } },
 };
 const NO_CODE_REVIEW = [
   ["stopped at a rate limit", { settings: { ...RATE_LIMIT, missing: ["partition-01"] } }],
@@ -590,10 +570,7 @@ const NO_CODE_REVIEW = [
   ],
   [
     "was not part of a hand-started run",
-    {
-      settings: { stage: "security-review", runCodeReview: false },
-      run: BY_HAND,
-    },
+    { settings: { stage: "security-review", runCodeReview: false }, run: BY_HAND },
   ],
 ];
 
@@ -626,10 +603,7 @@ test("a review file from before this rule is no proof and no start for a follow-
   ]);
   assert.deepEqual(reviews, [FULL, FOLLOWING, FULL]);
   assert.match(
-    await refusalOfText(JSON.stringify(old), {
-      number: old.run_id,
-      head: old.head_sha,
-    }),
+    await refusalOfText(JSON.stringify(old), { number: old.run_id, head: old.head_sha }),
     /names schema_version '1'/u,
   );
 });
@@ -659,10 +633,7 @@ for (const [label, pushes, options] of [
   [
     "are too large for one part next to a part with an earlier pass",
     [
-      {
-        ...edits(["src/app.ts", "src/lib.ts"], BIG)[0],
-        "src/notes.txt": BIG.repeat(3),
-      },
+      { ...edits(["src/app.ts", "src/lib.ts"], BIG)[0], "src/notes.txt": BIG.repeat(3) },
       { ...edits(["src/lib.ts"], BIG)[1], "src/notes.txt": "short\n" },
       edits(["src/app.ts", "src/lib.ts"], BIG)[2],
     ],
@@ -709,10 +680,7 @@ for (const [label, pushes, options] of [
     const reviews = await reviewPushes([{}, second, {}], pushes);
     assert.deepEqual(
       reviews,
-      [FULL, FULL, FOLLOWING].map((review, index) => ({
-        ...review,
-        refusal: refusals[index],
-      })),
+      [FULL, FULL, FOLLOWING].map((review, index) => ({ ...review, refusal: refusals[index] })),
     );
   });
 }

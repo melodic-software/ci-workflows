@@ -124,10 +124,7 @@ test("a missing analyzer warns and passes, or fails with the install command", (
   assert.equal(lenient.status, 0);
   assert.match(lenient.lines[0], /9\.9\.9 not installed/u);
 
-  const required = runPssa({
-    files,
-    args: ["-AnalyzerVersion", "9.9.9", "-RequireAnalyzer"],
-  });
+  const required = runPssa({ files, args: ["-AnalyzerVersion", "9.9.9", "-RequireAnalyzer"] });
   assert.equal(required.status, 2);
   assert.match(
     required.stderr,
@@ -170,10 +167,7 @@ const rulePrintingAnalyzer = `function Invoke-ScriptAnalyzer {
 
 const analyzeModule = (content, includeRules = "") =>
   runPssa({
-    files: {
-      [settingsName]: `@{ Rules = @{ Limit = 7 }; ${includeRules} }\n`,
-      "a.psm1": content,
-    },
+    files: { [settingsName]: `@{ Rules = @{ Limit = 7 }; ${includeRules} }\n`, "a.psm1": content },
     args: ["a.psm1", ...stubArgs],
     module: rulePrintingAnalyzer,
   });

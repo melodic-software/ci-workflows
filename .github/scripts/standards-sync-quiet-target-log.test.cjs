@@ -150,10 +150,7 @@ test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout do
       globalConfig,
       `[filter "lfs"]\n\tclean = cat\n\tsmudge = "${driver}"\n\trequired = true\n`,
     );
-    const isolated = {
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: globalConfig,
-    };
+    const isolated = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: globalConfig };
     const saved = Object.fromEntries(Object.keys(isolated).map((key) => [key, process.env[key]]));
     Object.assign(process.env, isolated);
     try {
@@ -176,9 +173,7 @@ test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout do
 function flakyGitOnPath(root, subcommand, failures) {
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
-  const realGit = execFileSync("bash", ["-c", "command -v git"], {
-    encoding: "utf8",
-  }).trim();
+  const realGit = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
   const attempts = path.join(root, `${subcommand}-attempts`);
   fs.writeFileSync(
     path.join(bin, "git"),

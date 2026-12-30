@@ -131,13 +131,7 @@ async function enrichSingleRun({
   byRunId,
   stats,
 }) {
-  const listed = await listRunEligibleArtifacts({
-    github,
-    context,
-    core,
-    run,
-    seenArtifactIds,
-  });
+  const listed = await listRunEligibleArtifacts({ github, context, core, run, seenArtifactIds });
   if (listed.status === "error") {
     stats.listingError = true;
     stats.capHit = true;
@@ -157,12 +151,7 @@ async function enrichSingleRun({
     stats.unlistedRuns += 1;
     return remainingBudget;
   }
-  const result = await downloadRunArtifacts({
-    github,
-    context,
-    core,
-    artifacts: listed.artifacts,
-  });
+  const result = await downloadRunArtifacts({ github, context, core, artifacts: listed.artifacts });
   stats.downloadedArtifacts += result.downloaded;
   if (result.ok && result.usage !== null) {
     byRunId.set(String(run.id), result.usage);

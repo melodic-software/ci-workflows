@@ -60,15 +60,11 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
             seenQuery = query;
             return {
               repository: {
-                pullRequest: {
-                  closingIssuesReferences: { totalCount: nodes.length, nodes },
-                },
+                pullRequest: { closingIssuesReferences: { totalCount: nodes.length, nodes } },
               },
             };
           }
-          return {
-            repository: { pullRequest: { reviewThreads: { nodes: [] } } },
-          };
+          return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
         },
       },
       context: { repo: { owner: "acme", repo: "demo" }, payload: {} },
@@ -85,12 +81,7 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
         THREADS_FILE: threadsFile,
       },
     });
-    return {
-      seenQuery,
-      meta: JSON.parse(fs.readFileSync(metaFile, "utf8")),
-      warnings,
-      infos,
-    };
+    return { seenQuery, meta: JSON.parse(fs.readFileSync(metaFile, "utf8")), warnings, infos };
   };
 
   const onlyClosed = await runCase(
@@ -167,9 +158,7 @@ test("publishPrVerdict falls back to createComment on HTTP 403 when updating ano
             return { data: { id: 502 } };
           },
         },
-        pulls: {
-          get: async () => ({ data: { labels: [] } }),
-        },
+        pulls: { get: async () => ({ data: { labels: [] } }) },
       },
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload: {} },

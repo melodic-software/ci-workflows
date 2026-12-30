@@ -58,12 +58,7 @@ async function runGate({ eventName, properties, optInProperty = "link-check-onli
     setFailed: (message) => failed.push(message),
   };
   const context = { eventName, repo: { owner: "o", repo: "r" } };
-  await readOptInProperty({
-    github,
-    context,
-    core,
-    env: { OPT_IN_PROPERTY: optInProperty },
-  });
+  await readOptInProperty({ github, context, core, env: { OPT_IN_PROPERTY: optInProperty } });
   return { outputs, failed, requests };
 }
 
@@ -199,9 +194,7 @@ test("direct lychee invocation rejects shell injection and malformed quotes", ()
   assert.equal(fs.existsSync(pwnedFile), false);
   assert.ok(injected.argv.includes(`$(touch ${pwnedFile})`));
 
-  const malformed = runLycheeStep({
-    extraArgs: "--exclude-path 'unterminated",
-  });
+  const malformed = runLycheeStep({ extraArgs: "--exclude-path 'unterminated" });
   assert.equal(malformed.status, 1);
   assert.equal(malformed.output, "exit-code=2\n");
   assert.equal(malformed.argv, undefined);
@@ -271,10 +264,7 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
     `\${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}`,
   );
   assert.equal(lychee.with.config, `\${{ steps.config.outputs.file }}`);
-  const layered = runLycheeStep({
-    standardsPath: "standards-dir",
-    callerConfig: "lychee.toml",
-  });
+  const layered = runLycheeStep({ standardsPath: "standards-dir", callerConfig: "lychee.toml" });
   assert.equal(layered.status, 0, layered.log);
   const standardsArg = layered.argv.indexOf("standards-dir/lychee.toml");
   const callerArg = layered.argv.indexOf("lychee.toml");
@@ -434,12 +424,7 @@ test("a report that is not JSON fails the job", () => {
 });
 
 test("timeouts that fail the run name the missing accept_timeouts", () => {
-  const onlyTimeouts = {
-    ...recorded,
-    errors: 0,
-    error_map: {},
-    success_map: {},
-  };
+  const onlyTimeouts = { ...recorded, errors: 0, error_map: {}, success_map: {} };
   const { status, log, summary } = runReport(JSON.stringify(onlyTimeouts), "2");
   assert.equal(status, 1);
   assert.match(
@@ -458,10 +443,7 @@ test("entries render without a code, without a column, and with odd input names"
       "docs/a`b.md": [
         {
           url: "http://127.0.0.1:18766/reset/y",
-          status: {
-            text: "Network error",
-            details: "connection reset\nby peer",
-          },
+          status: { text: "Network error", details: "connection reset\nby peer" },
           span: { line: 9, column: null },
         },
       ],
@@ -483,10 +465,7 @@ test("sections are sorted by input and URL and capped with a remainder line", ()
   const many = {
     ...recorded,
     errors: 4,
-    error_map: {
-      "z.md": [entry("d"), entry("c")],
-      "a.md": [entry("b"), entry("a")],
-    },
+    error_map: { "z.md": [entry("d"), entry("c")], "a.md": [entry("b"), entry("a")] },
   };
   const broken = section(runReport(JSON.stringify(many), "2", 3).summary, "Broken links");
   const rows = broken.trim().split("\n").slice(2);
@@ -618,10 +597,7 @@ test("a scheduled run skips when the property is unset or false", async () => {
     [{ property_name: "link-check-online", value: null }],
     [{ property_name: "other", value: "true" }],
   ]) {
-    const { outputs, failed } = await runGate({
-      eventName: "schedule",
-      properties,
-    });
+    const { outputs, failed } = await runGate({ eventName: "schedule", properties });
     assert.deepEqual(outputs, { run: "false" });
     assert.deepEqual(failed, []);
   }

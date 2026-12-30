@@ -16,10 +16,7 @@ const STRANGER_ID = 999901;
 const TRUSTED_BOT_ID = 201;
 const ACTIONS_BOT_ID = 41898282;
 const QUEUE_BRANCH = `gh-readonly-queue/main/pr-7-${SHA_MAIN}`;
-const REPOSITORY = {
-  full_name: "acme/repo",
-  default_branch: "main",
-};
+const REPOSITORY = { full_name: "acme/repo", default_branch: "main" };
 
 const schedule = (options = {}) => ({
   eventName: "schedule",
@@ -71,9 +68,7 @@ async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
       ref: "refs/heads/main",
       object: { sha: SHA_MAIN },
     },
-    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
-      status: "identical",
-    },
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: { status: "identical" },
     ...(upstream && { "GET /repos/acme/repo/actions/runs/9001": upstream }),
     [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
       id: Number(RUN_ID),

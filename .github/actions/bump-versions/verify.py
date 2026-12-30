@@ -186,7 +186,7 @@ class Verifier:
                 "--output",
                 str(plain),
                 str(signed),
-            ],
+            ]
         )
         valid = [
             line.split()
@@ -223,9 +223,7 @@ class Verifier:
         self, spec: dict[str, Any], version: str, path: str, algo: str
     ) -> str:
         body = runtime.fetch(
-            policy_mod.fill(spec["url"], version, path),
-            self.work / "digest",
-            self.ca(),
+            policy_mod.fill(spec["url"], version, path), self.work / "digest", self.ca()
         )
         value = (body.read_text(encoding="utf-8").split() or [""])[0].lower()
         if not re.fullmatch(rf"[0-9a-f]{{{HEX[algo]}}}", value):

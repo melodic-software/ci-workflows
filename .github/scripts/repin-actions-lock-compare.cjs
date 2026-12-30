@@ -23,19 +23,9 @@ function compareLocks(t, after, before = renderLock(COMMITTED), options = [], ap
   const result = spawnSync(
     process.execPath,
     [lockChanges, ...options, ...files, "melodic-software/ci-workflows"],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        ...GITHUB_ENV,
-        ...simulatedApi(dir, apiLog, api),
-      },
-    },
+    { encoding: "utf8", env: { ...process.env, ...GITHUB_ENV, ...simulatedApi(dir, apiLog, api) } },
   );
-  return {
-    ...result,
-    api: fs.readFileSync(apiLog, "utf8").split("\n").filter(Boolean),
-  };
+  return { ...result, api: fs.readFileSync(apiLog, "utf8").split("\n").filter(Boolean) };
 }
 
 module.exports = { compareLocks };

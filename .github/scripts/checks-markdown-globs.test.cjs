@@ -162,10 +162,7 @@ test("execution-mode routes auto/single/split cleanly while keeping cache-write 
   assert.equal(splitCaller.uses, "$/.github/workflows/_run-repo-code-checks.yml");
   assert.equal(singleCaller.uses, "$/.github/workflows/_run-checks-single.yml");
   for (const caller of [splitCaller, singleCaller]) {
-    assert.deepEqual(caller.permissions, {
-      contents: "read",
-      "pull-requests": "read",
-    });
+    assert.deepEqual(caller.permissions, { contents: "read", "pull-requests": "read" });
   }
 
   for (const [executionMode, runnerRole, eventName, expectedSingle] of [
@@ -283,10 +280,7 @@ test("checks that run repository code have their own split job", () => {
   assert.equal(repoCodeJob["cache-mode"], "read");
   assert.equal(repoCodeJob.needs, undefined, "the job doesn't wait");
   assert.equal(repoCodeJob.if, undefined, "the split helper job always runs when called");
-  assert.deepEqual(repoCodeJob.permissions, {
-    contents: "read",
-    "pull-requests": "read",
-  });
+  assert.deepEqual(repoCodeJob.permissions, { contents: "read", "pull-requests": "read" });
   assert.equal(repoCodeJob["runs-on"], job("run-checks")["runs-on"]);
   assert.equal(repoCodeJob["timeout-minutes"], job("run-checks")["timeout-minutes"]);
 });
@@ -415,10 +409,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     "only these trusted setup actions, and no top-level run: step, come before repo-code checks",
   );
   const saveToolCache = disallowedActions([
-    {
-      uses: "$/.github/actions/setup-check-tool-cache",
-      with: { mode: "save" },
-    },
+    { uses: "$/.github/actions/setup-check-tool-cache", with: { mode: "save" } },
   ]);
   assert.ok(
     saveToolCache.length > 0,
@@ -430,22 +421,14 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     assert.match(entry, /^\$\/\.github\/actions\/actionlint: /u);
   }
   const saveLychee = disallowedActions([
-    {
-      uses: "$/.github/actions/lychee-offline",
-      with: { "save-cache": "true" },
-    },
+    { uses: "$/.github/actions/lychee-offline", with: { "save-cache": "true" } },
   ]);
   assert.ok(
     saveLychee.length > 0,
     "lychee-offline with save-cache: true is disallowed in run-repo-code-checks",
   );
   const nested = disallowedActions(
-    [
-      {
-        uses: "$/.github/actions/lychee-offline",
-        with: { "save-cache": "false" },
-      },
-    ],
+    [{ uses: "$/.github/actions/lychee-offline", with: { "save-cache": "false" } }],
     ["job", "$/.github/actions/markdownlint"],
   );
   assert.ok(nested.length > 0, "lychee's save is allowed only from the job");
@@ -515,12 +498,7 @@ test("each job publishes its own trace span and telemetry artifact", () => {
     };
   });
   assert.deepEqual(published, [
-    {
-      stage: "checks",
-      task: "run-checks",
-      artifact: "automation-otel-checks-",
-      stem: "checks-",
-    },
+    { stage: "checks", task: "run-checks", artifact: "automation-otel-checks-", stem: "checks-" },
     {
       stage: "checks-repo-code",
       task: "run-repo-code-checks",
@@ -642,9 +620,7 @@ test("run-checks-single keeps exact step parity with split run-checks and run-re
 
 test("the shell files that shellGlobs adds are format-checked too", () => {
   const shfmt = stepById(job("run-repo-code-checks").steps, "shfmt");
-  assert.deepEqual(shfmt.with, {
-    "extra-globs": `\${{ steps.opts.outputs.shell-globs }}`,
-  });
+  assert.deepEqual(shfmt.with, { "extra-globs": `\${{ steps.opts.outputs.shell-globs }}` });
   const action = parseWorkflow(readRepo(".github/actions/check-shfmt/action.yml"));
   assert.equal(action.runs.steps[0].env.EXTRA_GLOBS, `\${{ inputs.extra-globs }}`);
 });
@@ -804,9 +780,7 @@ test("dotfiles template paths are appended after the composite default", async (
   const resolveRunChecksOptions = await loadResolveOptions();
   const forwarded = resolveRunChecksOptions({
     rootDir: repoRoot,
-    optionsJson: JSON.stringify({
-      "markdown-extra-globs": DOTFILES_EXTRA,
-    }),
+    optionsJson: JSON.stringify({ "markdown-extra-globs": DOTFILES_EXTRA }),
   })["markdown-globs"];
   assert.equal(forwarded, `${BASE_GLOB} ${DOTFILES_EXTRA}`);
   assert.deepEqual(wordSplit(forwarded), [BASE_GLOB, ...DOTFILES_EXTRA.split(" ")]);
@@ -853,9 +827,7 @@ test("workflow policies that do not finish fail the job unless every policy is a
   ]) {
     const contexts = {
       steps: {
-        opts: {
-          outputs: { "workflow-policies": mode, "enforced-policies": enforced },
-        },
+        opts: { outputs: { "workflow-policies": mode, "enforced-policies": enforced } },
         workflow_policies: { outcome },
       },
     };
@@ -888,10 +860,7 @@ test("every step that may fail reaches the evaluation, so its failure counts", a
     );
     for (const { id } of checkSteps) {
       const contexts = {
-        steps: {
-          opts: { outcome: "success" },
-          [id]: { outcome: "failure", outputs: {} },
-        },
+        steps: { opts: { outcome: "success" }, [id]: { outcome: "failure", outputs: {} } },
       };
       stageWorkflowPayload("checks-outcome-payload", {
         COMPUTED_OUTCOMES: Object.entries(computedOutcomes(name))

@@ -77,10 +77,7 @@ dependencies:
 `;
 }
 
-const REPOSITORIES = {
-  "actions/checkout": { id: 7 },
-  "actions/cache": { id: 11 },
-};
+const REPOSITORIES = { "actions/checkout": { id: 7 }, "actions/cache": { id: 11 } };
 
 const DAY = 86_400_000;
 const released = (days) => ({
@@ -207,10 +204,7 @@ function verify({
   }
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  for (const [name, script] of Object.entries({
-    curl: githubApi(),
-    ...stubs,
-  })) {
+  for (const [name, script] of Object.entries({ curl: githubApi(), ...stubs })) {
     fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
   }
   return spawnSync("bash", [verifySync], {
@@ -266,18 +260,14 @@ test("a sync PR's ci-workflows uses are read from the actions the head's locked 
   const result = verify({
     after,
     targetFiles,
-    stubs: {
-      curl: githubApi({ ciPathUses: { ".github/actions/x": [SETUP_B] } }),
-    },
+    stubs: { curl: githubApi({ ciPathUses: { ".github/actions/x": [SETUP_B] } }) },
   });
   assert.equal(result.status, 0, result.stderr);
   assertRejected(
     verify({
       after,
       targetFiles,
-      stubs: {
-        curl: githubApi({ ciPathUses: { ".github/actions/y": [SETUP_B] } }),
-      },
+      stubs: { curl: githubApi({ ciPathUses: { ".github/actions/y": [SETUP_B] } }) },
     }),
     "the locks could not be compared: melodic-software/ci-workflows has no action file at .github/actions/x",
   );
@@ -347,10 +337,7 @@ test("a sync PR that moves an official action to a tag released within the wait,
       after,
       stubs: {
         curl: githubApi({
-          releases: {
-            ...RELEASES,
-            "actions/checkout/releases/tags/v7": released(0.001),
-          },
+          releases: { ...RELEASES, "actions/checkout/releases/tags/v7": released(0.001) },
         }),
       },
     }),
@@ -361,9 +348,7 @@ test("a sync PR that moves an official action to a tag released within the wait,
       after,
       stubs: {
         curl: githubApi({
-          compares: {
-            [`actions/checkout/compare/${OLD}...${CHECKOUT_TAG}`]: "behind",
-          },
+          compares: { [`actions/checkout/compare/${OLD}...${CHECKOUT_TAG}`]: "behind" },
         }),
       },
     }),
@@ -398,10 +383,7 @@ test("a sync PR that adds an official action through uses its action file does n
       stubs: {
         curl: githubApi({
           repositories: { ...REPOSITORIES, "actions/foo": { id: 12 } },
-          releases: {
-            ...RELEASES,
-            "actions/foo/releases/tags/v1": released(30),
-          },
+          releases: { ...RELEASES, "actions/foo/releases/tags/v1": released(30) },
         }),
       },
     }),
@@ -456,9 +438,7 @@ test("a sync PR that moves an official action whose repository moved, or is anot
       verify({
         after: lock({ checkout: CHECKOUT_TAG }),
         stubs: {
-          curl: githubApi({
-            repositories: { ...REPOSITORIES, "actions/checkout": found },
-          }),
+          curl: githubApi({ repositories: { ...REPOSITORIES, "actions/checkout": found } }),
         },
       }),
       `actions/checkout@v7: ${problem}`,
@@ -525,10 +505,7 @@ test("a sync PR that adds, deletes or breaks the lock fails", () => {
 
 test("a comparison that dies without a word fails", () => {
   assertRejected(
-    verify({
-      after: lock({ ci: CI_NEW }),
-      stubs: { node: "#!/bin/sh\nexit 137\n" },
-    }),
+    verify({ after: lock({ ci: CI_NEW }), stubs: { node: "#!/bin/sh\nexit 137\n" } }),
     "could not be compared with the merge base",
   );
 });
@@ -558,16 +535,10 @@ WORKFLOW_EOF
     ;;
 esac
 `;
-  const result = verify({
-    after: withAddedWorkflow,
-    engine,
-    headFiles: { [added]: addedContent },
-  });
+  const result = verify({ after: withAddedWorkflow, engine, headFiles: { [added]: addedContent } });
   assert.equal(result.status, 0, result.stdout + result.stderr);
 
-  const rejectedUnmanaged = verify({
-    after: withAddedWorkflow,
-  });
+  const rejectedUnmanaged = verify({ after: withAddedWorkflow });
   assertRejected(rejectedUnmanaged, "lines outside dependencies changed");
 });
 

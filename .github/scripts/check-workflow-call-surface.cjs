@@ -112,10 +112,7 @@ function readContractNames({ allowedInputs, allowedSecrets }) {
   const isIn = (name) => (map) => Object.hasOwn(map ?? {}, name);
   return {
     input: { any: isInput, every: isInput },
-    secret: {
-      any: (name) => maps.some(isIn(name)),
-      every: (name) => maps.every(isIn(name)),
-    },
+    secret: { any: (name) => maps.some(isIn(name)), every: (name) => maps.every(isIn(name)) },
   };
 }
 
@@ -225,10 +222,7 @@ function contractRemedy({ grant, access, allowed, isNew }) {
 }
 
 function git(args) {
-  return execFileSync("git", args, {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 function readAt(revision, path) {
@@ -309,13 +303,7 @@ function run({ baseRef, repository }) {
       }),
     );
   }
-  return {
-    checked: definitions.length,
-    findings,
-    warnings,
-    notices,
-    source: policy.source,
-  };
+  return { checked: definitions.length, findings, warnings, notices, source: policy.source };
 }
 
 function main(argv) {
@@ -345,6 +333,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = Object.freeze({
-  main,
-});
+module.exports = Object.freeze({ main });

@@ -157,10 +157,7 @@ export async function resolveAllowlistedThreads({ github, context, core, env = p
 export async function replyToResolvedThreads({ github, core, env = process.env }) {
   for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
     try {
-      await github.graphql(REPLY_MUTATION, {
-        threadId: item.id,
-        body: item.reply,
-      });
+      await github.graphql(REPLY_MUTATION, { threadId: item.id, body: item.reply });
     } catch (err) {
       core.warning(`Failed to reply to thread ${item.id}: ${err.message || err}`);
     }

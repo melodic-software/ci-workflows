@@ -18,11 +18,7 @@ const SAMPLE_ACTION = `inputs:
     default: 1.0.0
 `;
 
-const SC2086_RUN = {
-  status: 1,
-  stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n",
-  stderr: "",
-};
+const SC2086_RUN = { status: 1, stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n", stderr: "" };
 const fakeSpawn =
   (lint = SC2086_RUN) =>
   (command: string) =>

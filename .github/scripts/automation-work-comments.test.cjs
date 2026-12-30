@@ -33,12 +33,7 @@ async function stage(nodes, github = {}) {
     github: {
       graphql: async () => ({
         repository: {
-          issue: {
-            comments: {
-              pageInfo: { hasPreviousPage: false, startCursor: null },
-              nodes,
-            },
-          },
+          issue: { comments: { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes } },
         },
       }),
       ...github,
@@ -59,12 +54,7 @@ async function stage(nodes, github = {}) {
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { info() {}, setOutput() {} },
-    env: {
-      SELECTED_ISSUE: "7",
-      RUN_ATTEMPT: "1",
-      CONTEXT_DIR: contextDir,
-      STANDARDS_DIR,
-    },
+    env: { SELECTED_ISSUE: "7", RUN_ATTEMPT: "1", CONTEXT_DIR: contextDir, STANDARDS_DIR },
   });
   return JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"));
 }
@@ -211,13 +201,7 @@ test("the work context takes a rejection only from our lanes' unedited records",
   const { body } = await failureRecord("a.txt:1: rule");
   for (const [name, forged] of [
     ["an outsider's copy", comment({ authorAssociation: "NONE", body })],
-    [
-      "an edited record",
-      botComment(body, {
-        editor: OWNER,
-        lastEditedAt: "2026-12-10T02:00:00Z",
-      }),
-    ],
+    ["an edited record", botComment(body, { editor: OWNER, lastEditedAt: "2026-12-10T02:00:00Z" })],
     ["a bot's quote of a record", botComment(`CI finished\n${body}`)],
     ["the same sentence outside a record", botComment("Nothing was pushed: a.txt:1: rule")],
   ]) {
@@ -240,17 +224,12 @@ for (const [name, dropped] of [
   ["an edited comment whose editor is unknown", comment({ lastEditedAt: "2026-12-10T02:00:00Z" })],
   [
     "an editor without an account type",
-    comment({
-      editor: { login: "owner" },
-      lastEditedAt: "2026-12-10T02:00:00Z",
-    }),
+    comment({ editor: { login: "owner" }, lastEditedAt: "2026-12-10T02:00:00Z" }),
   ],
   ["Dependabot", botComment(OUTCOME, { author: { __typename: "Bot", login: "dependabot" } })],
   [
     "the Codex bot",
-    botComment(OUTCOME, {
-      author: { __typename: "Bot", login: "chatgpt-codex-connector" },
-    }),
+    botComment(OUTCOME, { author: { __typename: "Bot", login: "chatgpt-codex-connector" } }),
   ],
   [
     "an outsider who pastes one of our markers",
@@ -272,10 +251,7 @@ for (const [name, dropped] of [
   ],
   [
     "one of our bots' comments that a person edited",
-    botComment(OUTCOME, {
-      editor: OWNER,
-      lastEditedAt: "2026-12-10T02:00:00Z",
-    }),
+    botComment(OUTCOME, { editor: OWNER, lastEditedAt: "2026-12-10T02:00:00Z" }),
   ],
   ["a lease record", botComment(`${OUTCOME}\n<!-- work-item-lease slot=1 -->`)],
   ["a comment with only a marker", comment({ body: "<!-- note -->" })],
@@ -317,10 +293,7 @@ test("buildInvestigationFailureComment strips nested HTML comment markers and an
 
 test("the work context keeps a lane comment that the lane updated", async () => {
   const { comments } = await stage([
-    botComment(OUTCOME, {
-      editor: LANES_BOT,
-      lastEditedAt: "2026-12-10T02:00:00Z",
-    }),
+    botComment(OUTCOME, { editor: LANES_BOT, lastEditedAt: "2026-12-10T02:00:00Z" }),
   ]);
   assert.deepEqual(
     comments.map(({ body }) => body),
@@ -391,9 +364,7 @@ test("the work context reads older pages of comments first", async () => {
   const context = await stage([], {
     graphql: async (_query, variables) => ({
       repository: {
-        issue: {
-          comments: Object.values(variables).includes("older") ? pages.older : pages.last,
-        },
+        issue: { comments: Object.values(variables).includes("older") ? pages.older : pages.last },
       },
     }),
   });

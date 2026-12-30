@@ -34,11 +34,7 @@ function normalizeWatermarkEntries(rawList, nowMs) {
         ? Math.trunc(item.failedStreak)
         : 0;
     const lastTidyTimestampIso = sanitizeRecordedAt(item.lastTidyTimestampIso, nowMs);
-    entries.push({
-      area,
-      failedStreak,
-      ...(lastTidyTimestampIso ? { lastTidyTimestampIso } : {}),
-    });
+    entries.push({ area, failedStreak, ...(lastTidyTimestampIso ? { lastTidyTimestampIso } : {}) });
   }
   return entries;
 }
@@ -105,11 +101,7 @@ function mergeTidyWatermarks({
           : {}),
       });
     } else {
-      byArea.set(area, {
-        area,
-        failedStreak: 0,
-        lastTidyTimestampIso: nowIso,
-      });
+      byArea.set(area, { area, failedStreak: 0, lastTidyTimestampIso: nowIso });
     }
   }
   return [...byArea.values()].sort((a, b) => a.area.localeCompare(b.area));
@@ -154,11 +146,7 @@ export async function prepareTidyContext({
       );
     }
   }
-  const privateBrokerless = await isPrivateRepoWithoutReadToken({
-    github,
-    context,
-    env,
-  });
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({ github, context, env });
   const hasOpenTidyPr = await hasOpenLanePullRequest({
     github,
     context,
@@ -166,13 +154,7 @@ export async function prepareTidyContext({
     branch: "chore/tidy-code",
     privateBrokerless,
   });
-  const watermarks = await readLatestTidyWatermarks({
-    github,
-    context,
-    core,
-    baseBranch,
-    now,
-  });
+  const watermarks = await readLatestTidyWatermarks({ github, context, core, baseBranch, now });
   const artifactName = `automation-tidy-context-${env.RUN_ID}-${env.RUN_ATTEMPT}`;
   writeJson(env.PLAN_PAYLOAD_FILE, {
     mode: "plan",

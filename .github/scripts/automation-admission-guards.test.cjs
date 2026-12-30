@@ -23,10 +23,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
   const infos = [];
   await admissionOps.fetchAdmissionState({
     github: queueGithub([
-      readyIssue(10, {
-        body: "",
-        labels: { nodes: [{ name: "size:large" }] },
-      }),
+      readyIssue(10, { body: "", labels: { nodes: [{ name: "size:large" }] } }),
       readyIssue(11, {
         body: "",
         comments: {
@@ -49,9 +46,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
           ],
         },
       }),
-      readyIssue(13, {
-        body: "Depends on #10",
-      }),
+      readyIssue(13, { body: "Depends on #10" }),
     ]),
     context: repoContext({ runId: 30 }),
     core: { setOutput: () => {}, info: (m) => infos.push(m) },
@@ -95,9 +90,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
         repository: {
           issue: {
             number: 20,
-            issueFieldValues: {
-              nodes: [{ name: "ready", field: { name: "Work status" } }],
-            },
+            issueFieldValues: { nodes: [{ name: "ready", field: { name: "Work status" } }] },
             comments: { nodes: [] },
           },
         },
@@ -197,9 +190,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
         listCommits: async () => ({ data: [] }),
         getBranch: async () => ({ data: { commit: { sha: "a".repeat(40) } } }),
       },
-      actions: {
-        listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
-      },
+      actions: { listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }) },
       pulls: {
         list: async () => {
           pullsCalled = true;
@@ -231,10 +222,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
     github: privateGithub,
     context: { repo, runId: 2 },
     core: silentCore,
-    env: {
-      HAS_READ_TOKEN: "false",
-      PAYLOAD_FILE: path.join(tmpDir, "telemetry.json"),
-    },
+    env: { HAS_READ_TOKEN: "false", PAYLOAD_FILE: path.join(tmpDir, "telemetry.json") },
   });
 
   await simplifyRun.prepareSimplifyContext({
@@ -272,18 +260,12 @@ test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count c
 
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     sha: String(i + 1).padStart(40, "0"),
-    commit: {
-      message: `feat: commit ${i + 1}`,
-      committer: { date: "2026-12-13T12:00:00Z" },
-    },
+    commit: { message: `feat: commit ${i + 1}`, committer: { date: "2026-12-13T12:00:00Z" } },
   }));
   const page2 = [
     ...Array.from({ length: 20 }, (_, i) => ({
       sha: String(101 + i).padStart(40, "0"),
-      commit: {
-        message: `feat: commit ${101 + i}`,
-        committer: { date: "2026-12-12T10:00:00Z" },
-      },
+      commit: { message: `feat: commit ${101 + i}`, committer: { date: "2026-12-12T10:00:00Z" } },
     })),
     {
       sha: "f".repeat(40),
@@ -299,16 +281,10 @@ test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count c
     github: {
       rest: {
         repos: {
-          listCommits: async ({ page = 1 }) => ({
-            data: page === 1 ? page1 : page2,
-          }),
+          listCommits: async ({ page = 1 }) => ({ data: page === 1 ? page1 : page2 }),
           getCommit: async () => {
             getCommitCalls += 1;
-            return {
-              data: {
-                files: [{ filename: "packages/automation-core/src/a.ts" }],
-              },
-            };
+            return { data: { files: [{ filename: "packages/automation-core/src/a.ts" }] } };
           },
         },
         pulls: { list: async () => ({ data: [] }) },
@@ -316,12 +292,7 @@ test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count c
     },
     context: repoContext(),
     core: silentCore,
-    env: {
-      RUN_ID: "5",
-      RUN_ATTEMPT: "1",
-      CONTEXT_FILE: contextFile,
-      PLAN_PAYLOAD_FILE: planFile,
-    },
+    env: { RUN_ID: "5", RUN_ATTEMPT: "1", CONTEXT_FILE: contextFile, PLAN_PAYLOAD_FILE: planFile },
     now,
   });
 

@@ -92,21 +92,9 @@ class ReviewCommentGateTest(unittest.TestCase):
             SHA,
             SECURITY,
         ),
-        "security finding count empty": (
-            {"securityFindingsCount": ""},
-            SHA,
-            SECURITY,
-        ),
-        "agents off": (
-            {"codeProvenance": "automation-off-deterministic"},
-            SHA,
-            CODE,
-        ),
-        "degraded": (
-            {"securityProvenance": "degraded-deterministic"},
-            SHA,
-            SECURITY,
-        ),
+        "security finding count empty": ({"securityFindingsCount": ""}, SHA, SECURITY),
+        "agents off": ({"codeProvenance": "automation-off-deterministic"}, SHA, CODE),
+        "degraded": ({"securityProvenance": "degraded-deterministic"}, SHA, SECURITY),
         "pipeline on hold": ({"pipelineOutcome": "hold"}, SHA, BOTH),
         "pipeline failed": ({"pipelineOutcome": "fail"}, SHA, BOTH),
     }

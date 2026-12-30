@@ -49,12 +49,8 @@ function clearContext(work) {
 }
 
 function assertFlattensToTrusted(work, partitionsDir, message) {
-  fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
-    recursive: true,
-  });
-  const flat = runStep("Flatten partition context directory", work, {
-    SUBDIR: "01",
-  });
+  fs.cpSync(partitionsDir, path.join(work, ".automation-context"), { recursive: true });
+  const flat = runStep("Flatten partition context directory", work, { SUBDIR: "01" });
   assert.equal(flat.status, 0, flat.stderr);
   assert.equal(
     fs.readFileSync(path.join(work, ".automation-context", "owner-threat-model.md"), "utf8"),

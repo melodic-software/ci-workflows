@@ -87,9 +87,7 @@ test("an exclusion list that cannot be used stops the check", () => {
     '[{"glob":"**","rules":"PSPlanted","reason":"x"}]',
     '["**"]',
   ]) {
-    const { status, stderr } = analyzeWithExclusions(exclusions, {
-      "a.ps1": "fine\n",
-    });
+    const { status, stderr } = analyzeWithExclusions(exclusions, { "a.ps1": "fine\n" });
     assert.equal(status, 2, exclusions);
     assert.match(stderr, /exclusions cannot be used/u);
   }

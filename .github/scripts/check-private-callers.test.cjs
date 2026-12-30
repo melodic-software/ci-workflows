@@ -146,11 +146,7 @@ function runCheck({
   const result = spawnSync(process.execPath, [SCRIPT, "base", "HEAD", REPOSITORY], {
     cwd: targetDir,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      ...mock.env,
-      ...env,
-    },
+    env: { ...process.env, ...mock.env, ...env },
   });
   return {
     headSha,
@@ -352,9 +348,7 @@ test("base branch advancing ahead of PR fork point does not report false violati
     ),
   });
   git(targetDir, "checkout", "-q", "pr-branch");
-  commitFiles(targetDir, {
-    [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok-from-pr"),
-  });
+  commitFiles(targetDir, { [REUSABLE]: BASE_REUSABLE.replace("echo ok", "echo ok-from-pr") });
 
   const privateRepo = "secret-consumer-ahead";
   const result = spawnSync(process.execPath, [SCRIPT, "main", "HEAD", REPOSITORY], {
@@ -468,11 +462,7 @@ test("parseOptions validates keys, types, defaults, and rejects unknown or empty
   });
   assert.deepEqual(
     parseOptions(JSON.stringify({ "report-status": null, "status-context": null })),
-    {
-      reportStatus: false,
-      statusContext: DEFAULT_STATUS_CONTEXT,
-      detailFile: "",
-    },
+    { reportStatus: false, statusContext: DEFAULT_STATUS_CONTEXT, detailFile: "" },
   );
   assert.deepEqual(
     parseOptions(
@@ -482,11 +472,7 @@ test("parseOptions validates keys, types, defaults, and rejects unknown or empty
         "detail-file": "/tmp/details.json",
       }),
     ),
-    {
-      reportStatus: true,
-      statusContext: "Private Callers Gate",
-      detailFile: "/tmp/details.json",
-    },
+    { reportStatus: true, statusContext: "Private Callers Gate", detailFile: "/tmp/details.json" },
   );
   for (const [bad, pattern] of [
     ["{", /not valid JSON/u],
@@ -675,9 +661,7 @@ jobs:
       },
     },
     failStatusPost: true,
-    env: {
-      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
-    },
+    env: { PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }) },
   });
 
   assert.equal(status, 1, combined);
@@ -775,9 +759,7 @@ jobs:
         { parameters: { required_status_checks: [{ context: "run" }] } },
       ],
     },
-    env: {
-      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
-    },
+    env: { PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }) },
   });
   assert.equal(breaking.status, 1, breaking.combined);
   assert.equal(breaking.statusRequests.length, 1);
@@ -803,9 +785,7 @@ jobs:
         { parameters: { required_status_checks: [{ context: "all" }] } },
       ],
     },
-    env: {
-      PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }),
-    },
+    env: { PRIVATE_CALLER_OPTIONS_JSON: JSON.stringify({ "report-status": true }) },
   });
   assert.equal(compatible.status, 0, compatible.combined);
   assert.equal(compatible.statusRequests.length, 1);

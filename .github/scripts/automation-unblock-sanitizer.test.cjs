@@ -80,10 +80,7 @@ test("a nested delimiter in the summary leaves the round marker in force", async
       ),
     ).href
   );
-  const body = await fallbackBody({
-    UNBLOCK_SUMMARY: NESTED_ROUND_HEADER,
-    MARKER: ROUND_MARKER,
-  });
+  const body = await fallbackBody({ UNBLOCK_SUMMARY: NESTED_ROUND_HEADER, MARKER: ROUND_MARKER });
   const lookup = parseLatestUnblockMarker([body]);
   assert.equal(lookup.sha, HEAD);
   assert.equal(lookup.attempt, 2);

@@ -143,19 +143,9 @@ function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const result = spawnSync(process.execPath, [SCRIPT, "base", REPOSITORY], {
     cwd: root,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      GITHUB_STEP_SUMMARY: "",
-      ...github(callers),
-      ...upstream.env,
-      ...env,
-    },
+    env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...github(callers), ...upstream.env, ...env },
   });
-  return {
-    status: result.status,
-    output: result.stdout + result.stderr,
-    sha: upstream.sha,
-  };
+  return { status: result.status, output: result.stdout + result.stderr, sha: upstream.sha };
 }
 
 const errors = (output) => output.split("\n").filter((line) => line.startsWith("::error::"));
@@ -386,9 +376,7 @@ test("deleting a contracted reusable fails for each contracted entry", () => {
 
 test("a secret listed in any one of several secret maps still blocks its removal", () => {
   const { status, output } = check({
-    policyText: policy({
-      allowedSecrets: [{ APP_TOKEN: "secrets.APP_TOKEN" }, {}],
-    }),
+    policyText: policy({ allowedSecrets: [{ APP_TOKEN: "secrets.APP_TOKEN" }, {}] }),
     base: { [REUSABLE]: BASE_REUSABLE },
     head: {
       [REUSABLE]: BASE_REUSABLE.replace(
@@ -410,10 +398,7 @@ test("a new required secret must be in every secret map", () => {
     policyText: policy({
       allowedSecrets: [
         { APP_TOKEN: "secrets.APP_TOKEN" },
-        {
-          APP_TOKEN: "secrets.APP_TOKEN",
-          NEW_TOKEN: "secrets.NEW_TOKEN",
-        },
+        { APP_TOKEN: "secrets.APP_TOKEN", NEW_TOKEN: "secrets.NEW_TOKEN" },
       ],
     }),
     base: { [REUSABLE]: BASE_REUSABLE },
@@ -426,10 +411,7 @@ test("a new required secret must be in every secret map", () => {
   );
   const full = check({
     policyText: policy({
-      allowedSecrets: {
-        APP_TOKEN: "secrets.APP_TOKEN",
-        NEW_TOKEN: "secrets.NEW_TOKEN",
-      },
+      allowedSecrets: { APP_TOKEN: "secrets.APP_TOKEN", NEW_TOKEN: "secrets.NEW_TOKEN" },
     }),
     base: { [REUSABLE]: BASE_REUSABLE },
     head: { [REUSABLE]: head },
@@ -487,10 +469,7 @@ test("standards' contract is checked at the resolved commit", () => {
 test("a leftover synced copy in the repository is ignored in favor of standards' contract", () => {
   const leftover = ".github/standards/runner-policy-contract/policy.json";
   const { status, output, sha } = check({
-    base: {
-      [REUSABLE]: BASE_REUSABLE,
-      [leftover]: policy({ allowedInputs: ["runner"] }),
-    },
+    base: { [REUSABLE]: BASE_REUSABLE, [leftover]: policy({ allowedInputs: ["runner"] }) },
     head: { [REUSABLE]: WITHOUT_LABEL },
   });
   assert.equal(status, 1);
@@ -538,9 +517,7 @@ test("a policy that lacks either kind of contract fails with a named error", () 
 
 test("adding a permission the contract does not list fails, naming it and the changeover", () => {
   const { status, output } = check({
-    policyText: policy({
-      allowedCallerPermissions: { contents: "write" },
-    }),
+    policyText: policy({ allowedCallerPermissions: { contents: "write" } }),
     base: { [REUSABLE]: withPermissions("contents: write") },
     head: { [REUSABLE]: withPermissions("contents: write", "issues: read") },
   });
@@ -560,9 +537,7 @@ test("adding a permission the contract does not list fails, naming it and the ch
 test("raising a permission from read to write fails until the contract lists write", () => {
   const raise = (contents) =>
     check({
-      policyText: policy({
-        allowedCallerPermissions: { contents, issues: "write" },
-      }),
+      policyText: policy({ allowedCallerPermissions: { contents, issues: "write" } }),
       base: { [REUSABLE]: withPermissions("contents: read") },
       head: { [REUSABLE]: withPermissions("contents: write") },
     });
@@ -578,9 +553,7 @@ test("a new permission must be in every caller permission map", () => {
     check({
       policyText: policy({ allowedCallerPermissions: maps }),
       base: { [REUSABLE]: withPermissions("contents: read") },
-      head: {
-        [REUSABLE]: withPermissions("contents: read", "id-token: write"),
-      },
+      head: { [REUSABLE]: withPermissions("contents: read", "id-token: write") },
     });
   const updated = { contents: "read", "id-token": "write" };
   const partial = add({ contents: "read", issues: "write" }, updated);
@@ -655,10 +628,7 @@ test("an unlisted permission that is unchanged or lowered passes", () => {
 
 test("a contract that lists no permissions blocks an existing reusable, not a new one", () => {
   const add = (base) =>
-    check({
-      base: { [REUSABLE]: base },
-      head: { [REUSABLE]: withPermissions("contents: read") },
-    });
+    check({ base: { [REUSABLE]: base }, head: { [REUSABLE]: withPermissions("contents: read") } });
   const existing = add(BASE_REUSABLE);
   assert.equal(existing.status, 1);
   assert.match(errors(existing.output)[0], /permission 'contents: read' was added or raised/u);
@@ -714,9 +684,7 @@ test("a new reusable with no contract entry fails only when a call here grants t
 test("a contracted reusable still fails when an untouched call here grants too little", () => {
   const caller = ".github/workflows/on-push.yml";
   const { status, output } = check({
-    policyText: policy({
-      minimumCallerPermissions: { contents: "read", issues: "read" },
-    }),
+    policyText: policy({ minimumCallerPermissions: { contents: "read", issues: "read" } }),
     base: {
       [REUSABLE]: withPermissions("contents: read"),
       [caller]: callerOf(`$/${REUSABLE}`, "contents: read"),
@@ -735,9 +703,7 @@ test("a contracted reusable still fails when an untouched call here grants too l
 test("a caller's read-all or write-all grants every scope at that access", () => {
   const add = (shorthand, permission) =>
     check({
-      policyText: policy({
-        allowedCallerPermissions: { contents: "read", issues: "write" },
-      }),
+      policyText: policy({ allowedCallerPermissions: { contents: "read", issues: "write" } }),
       base: { [REUSABLE]: withPermissions("contents: read") },
       head: {
         [REUSABLE]: withPermissions("contents: read", permission),
@@ -830,9 +796,7 @@ function brokenGh() {
 test("a caller source that cannot be read fails the check and names it", () => {
   const change = {
     base: { [ACTION]: greet("name") },
-    head: {
-      [ACTION]: greet("name").replace("description: d", "description: e"),
-    },
+    head: { [ACTION]: greet("name").replace("description: d", "description: e") },
   };
   const unreadable = [
     [{ callers: { app: null } }, "melodic-software/app"],

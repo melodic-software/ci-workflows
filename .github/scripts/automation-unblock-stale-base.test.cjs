@@ -77,10 +77,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(out["stale-base-verdict"], "proceed-to-agent");
   }
 
-  const mergedOutputs = await runSync(async () => ({
-    status: 201,
-    data: { sha: mergedSha },
-  }));
+  const mergedOutputs = await runSync(async () => ({ status: 201, data: { sha: mergedSha } }));
   assert.deepEqual(mergedOutputs, {
     "stale-base-outcome": "merged",
     "stale-base-verdict": "exit-synced",
@@ -153,9 +150,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(synced.summary.metrics.pushed, true);
     assert.equal(synced.summary.metrics.headSha, mergedSha.slice(0, 12));
 
-    const noWork = await stageFor({
-      STALE_BASE_VERDICT: "exit-no-work",
-    });
+    const noWork = await stageFor({ STALE_BASE_VERDICT: "exit-no-work" });
     assert.equal(noWork.outputs["unblock-status"], "skipped");
     assert.equal(noWork.outputs["should-post"], "false");
 
@@ -255,9 +250,7 @@ test("a pull request that closed or targets another branch stops the run without
     "closed-pr-ok": true,
     "other-base-ok": true,
   });
-  const eligible = {
-    outputs: { "unblock-eligible": "true", "stale-base-should-merge": "true" },
-  };
+  const eligible = { outputs: { "unblock-eligible": "true", "stale-base-should-merge": "true" } };
   for (const id of ["stale-base-sync", "deterministic-fix"]) {
     const condition = steps.find((step) => step.id === id).if;
     const runsAfter = (skipStatus) =>
@@ -398,11 +391,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
         envOutputs[k] = String(v);
       },
     },
-    env: {
-      UNBLOCK_ELIGIBLE: "true",
-      UNBLOCK_STATUS: "pending",
-      STALE_BASE_OUTCOME: "failure",
-    },
+    env: { UNBLOCK_ELIGIBLE: "true", UNBLOCK_STATUS: "pending", STALE_BASE_OUTCOME: "failure" },
   });
   assert.deepEqual(envOutputs, {
     eligible: "false",
@@ -413,10 +402,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
 
   for (const badJson of ["null", "[]", '"string"', "42"]) {
     await assert.rejects(
-      finalizeUnblockResolution({
-        core: { setOutput() {} },
-        env: { RESOLUTION_JSON: badJson },
-      }),
+      finalizeUnblockResolution({ core: { setOutput() {} }, env: { RESOLUTION_JSON: badJson } }),
       { name: "TypeError", message: /RESOLUTION_JSON must be a JSON object/u },
     );
   }

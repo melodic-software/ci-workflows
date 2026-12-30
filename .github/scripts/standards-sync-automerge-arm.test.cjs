@@ -82,9 +82,7 @@ async function runArming({
     const disarmError = disarmErrors[disarmAttempts];
     disarmAttempts += 1;
     if (disarmError) throw disarmError;
-    return {
-      disablePullRequestAutoMerge: { pullRequest: { id: nodeId } },
-    };
+    return { disablePullRequestAutoMerge: { pullRequest: { id: nodeId } } };
   };
   const handleEnable = () => {
     const armError = armErrors[arms];
@@ -93,9 +91,7 @@ async function runArming({
     if (graphqlError) throw graphqlError;
     return {
       enablePullRequestAutoMerge: {
-        pullRequest: {
-          autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" },
-        },
+        pullRequest: { autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" } },
       },
     };
   };
@@ -174,19 +170,14 @@ const runReplacedHead = (options) =>
   runArming({ operation: "updated", headSha: newHead, ...options });
 
 test("a newly created PR is armed at the head the sync pushed", async () => {
-  const { graphqlCalls } = await runArming({
-    operation: "created",
-    headSha: newHead,
-  });
+  const { graphqlCalls } = await runArming({ operation: "created", headSha: newHead });
   assert.equal(disarmCalls(graphqlCalls).length, 0);
   const [mutation] = mutationCalls(graphqlCalls);
   assert.equal(mutation.variables.expectedHeadOid, newHead);
 });
 
 test("a currently armed PR with an unchanged head is left alone", async () => {
-  const { graphqlCalls, infos, warnings, outputs } = await runArming({
-    pullRequest: armed,
-  });
+  const { graphqlCalls, infos, warnings, outputs } = await runArming({ pullRequest: armed });
   assert.equal(mutationCalls(graphqlCalls).length, 0);
   assert.equal(disarmCalls(graphqlCalls).length, 0);
   assert.equal(warnings.length, 0);
@@ -218,9 +209,7 @@ test("an armed PR whose head the sync replaced is disarmed, then re-armed at the
 });
 
 test("a disarmed PR whose head the sync replaced is re-armed at the new head", async () => {
-  const { graphqlCalls } = await runReplacedHead({
-    pullRequest: { wasEverArmed: true },
-  });
+  const { graphqlCalls } = await runReplacedHead({ pullRequest: { wasEverArmed: true } });
   assert.equal(disarmCalls(graphqlCalls).length, 0);
   const [mutation] = mutationCalls(graphqlCalls);
   assert.equal(mutation.variables.expectedHeadOid, newHead);
@@ -357,9 +346,7 @@ test("dry runs and real syncs never share a concurrency slot", () => {
 });
 
 test("an unreadable pull request warns and does not attempt the mutation", async () => {
-  const { graphqlCalls, warnings } = await runArming({
-    missingPullRequest: true,
-  });
+  const { graphqlCalls, warnings } = await runArming({ missingPullRequest: true });
   assert.equal(mutationCalls(graphqlCalls).length, 0);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not read/u);

@@ -57,11 +57,7 @@ function runGlossaryStage({ repositoryFiles = {}, standardsFiles = {}, env = {} 
     return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   });
   assert.equal(partitions, context);
-  return {
-    glossary: context,
-    outputs: fs.readFileSync(outputFile, "utf8"),
-    stdout: result.stdout,
-  };
+  return { glossary: context, outputs: fs.readFileSync(outputFile, "utf8"), stdout: result.stdout };
 }
 
 const SHARED_GLOSSARY = "standards/process/automation-glossary.md";
@@ -85,10 +81,7 @@ test("the review gets the shared glossary and the first glossary of the reposito
       `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n\n<!-- this repository: GLOSSARY-MAP.md -->\n\nMap links.\n`,
     ],
     [
-      {
-        "GLOSSARY-MAP.md": "Map links.\n",
-        "docs/glossary.md": "Other words.\n",
-      },
+      { "GLOSSARY-MAP.md": "Map links.\n", "docs/glossary.md": "Other words.\n" },
       `${SHARED_SECTION}\n<!-- this repository: GLOSSARY-MAP.md -->\n\nMap links.\n`,
     ],
     [
@@ -96,10 +89,7 @@ test("the review gets the shared glossary and the first glossary of the reposito
       `${SHARED_SECTION}\n<!-- this repository: docs/glossary.md -->\n\nOwn words.\n`,
     ],
   ]) {
-    const { glossary, outputs } = runGlossaryStage({
-      repositoryFiles,
-      standardsFiles,
-    });
+    const { glossary, outputs } = runGlossaryStage({ repositoryFiles, standardsFiles });
     assert.equal(glossary, expected);
     assert.equal(outputs, CRITERIA_OUTPUTS);
   }
@@ -122,16 +112,11 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
   assert.equal(missing.glossary, null);
   assert.equal(missing.outputs, CRITERIA_OUTPUTS);
 
-  const atLimit = runGlossaryStage({
-    repositoryFiles: { "GLOSSARY.md": "a".repeat(8192) },
-  });
+  const atLimit = runGlossaryStage({ repositoryFiles: { "GLOSSARY.md": "a".repeat(8192) } });
   assert.ok(atLimit.glossary.endsWith(`${"a".repeat(8192)}\n`));
 
   const combinedAtLimit = runGlossaryStage({
-    repositoryFiles: {
-      "GLOSSARY.md": "a".repeat(4096),
-      "GLOSSARY-MAP.md": "b".repeat(4096),
-    },
+    repositoryFiles: { "GLOSSARY.md": "a".repeat(4096), "GLOSSARY-MAP.md": "b".repeat(4096) },
   });
   assert.equal(
     combinedAtLimit.glossary,
@@ -216,10 +201,7 @@ test("a glossary alone does not fail a run without target directories", async ()
   writeFile(path.join(workspace, "GLOSSARY.md"), "Own words.\n");
   const result = await runStage({
     cwd: workspace,
-    env: {
-      REPOSITORY: "another-owner/demo",
-      TARGET_DIRS: path.join(workspace, "missing"),
-    },
+    env: { REPOSITORY: "another-owner/demo", TARGET_DIRS: path.join(workspace, "missing") },
   });
   assert.equal(result.mode, "none");
 });
@@ -236,9 +218,7 @@ test("honors .github/glossary-policy.json additionalGlossaryPaths, mapMaxBytes, 
   }
   const staged = runGlossaryStage({
     repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({
-        additionalGlossaryPaths: extraPaths,
-      }),
+      ".github/glossary-policy.json": JSON.stringify({ additionalGlossaryPaths: extraPaths }),
       "GLOSSARY-MAP.md": mapBody,
       ...extraFiles,
     },
@@ -552,9 +532,7 @@ test("delegates to standards stage-budget for compact map fallback, CHANGED_FILE
       "docs/custom-glossary.md": "DDD YAML glossary terms.\n",
     },
     standardsFiles,
-    env: {
-      CHANGED_FILES: "packages/billing/src/invoice.ts\ndocs/custom-glossary.md\n",
-    },
+    env: { CHANGED_FILES: "packages/billing/src/invoice.ts\ndocs/custom-glossary.md\n" },
   });
 
   assert.ok(progressive.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
@@ -661,9 +639,7 @@ test("standards bridge covers default production path without CHANGED_FILES, RAW
   assert.match(noChanged.stdout, /::notice::.*contexts\/big\/GLOSSARY\.md has 200 bytes/u);
 
   const docsFallback = runGlossaryStage({
-    repositoryFiles: {
-      "docs/glossary.md": "Fallback glossary.\n",
-    },
+    repositoryFiles: { "docs/glossary.md": "Fallback glossary.\n" },
     standardsFiles: baseStandardsFiles,
   });
   assert.ok(docsFallback.glossary.includes("<!-- this repository: docs/glossary.md -->"));
@@ -704,9 +680,7 @@ test("standards bridge covers default production path without CHANGED_FILES, RAW
     `,
   };
   const runtimeFallback = runGlossaryStage({
-    repositoryFiles: {
-      "GLOSSARY.md": "Resilient glossary.\n",
-    },
+    repositoryFiles: { "GLOSSARY.md": "Resilient glossary.\n" },
     standardsFiles: throwingStandards,
   });
   assert.ok(runtimeFallback.glossary.includes("Resilient glossary."));

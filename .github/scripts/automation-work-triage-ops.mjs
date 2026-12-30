@@ -286,27 +286,13 @@ async function applyNativeIssueTypeAndFields({
   investigationCommand = "",
   statusField = "Work status",
 }) {
-  await applyNativeIssueType({
-    github,
-    context,
-    core,
-    issueNumber,
-    issueType: data.issue_type,
-  });
+  await applyNativeIssueType({ github, context, core, issueNumber, issueType: data.issue_type });
   const workStatus = needsHuman
     ? "needs-owner-decision"
     : conwipAdmitted && !investigationCommand
       ? "ready"
       : "needs-triage";
-  return applyOrgIssueFields({
-    github,
-    context,
-    core,
-    issueNumber,
-    data,
-    workStatus,
-    statusField,
-  });
+  return applyOrgIssueFields({ github, context, core, issueNumber, data, workStatus, statusField });
 }
 
 async function selectTriageLabels({ github, context, env, data }) {

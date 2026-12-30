@@ -91,10 +91,7 @@ def changed_paths() -> list[str]:
 
 
 def apply_bump(
-    bump: dict[str, Any],
-    ready: list[Ready],
-    out: Path,
-    policy: dict[str, Any],
+    bump: dict[str, Any], ready: list[Ready], out: Path, policy: dict[str, Any]
 ) -> None:
     """Rewrite every ready pin of one bump, run the hooks and capture the changed files."""
     try:
@@ -113,11 +110,7 @@ def apply_bump(
             runtime.run(["git", "restore", "--source=HEAD", "--", *tracked])
 
 
-def finish_bump(
-    bump: dict[str, Any],
-    ready: list[Ready],
-    run: PrepareContext,
-) -> None:
+def finish_bump(bump: dict[str, Any], ready: list[Ready], run: PrepareContext) -> None:
     """Write one bump's ready pins and record its outcome on the bump and its rows."""
     bump["targets"] = policy_mod.targets_marker([r for r, _, _ in ready])
     if run.dry_run:
@@ -311,10 +304,7 @@ def stale_split_bumps(
 
 
 def prepare_bump(
-    unit: str,
-    names: list[str],
-    tools: dict[str, dict[str, Any]],
-    run: PrepareContext,
+    unit: str, names: list[str], tools: dict[str, dict[str, Any]], run: PrepareContext
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """One unit's bumps and rows.
 

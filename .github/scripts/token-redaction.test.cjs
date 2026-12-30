@@ -74,10 +74,7 @@ test("URL credentials lose the password and keep the user and host", async () =>
       "http://localhost:8080/x",
       "uses: docker://alpine:3.19@sha256:0123abcd",
       JSON.stringify({ url: "https://github.com/a", mail: "a@b.example" }),
-      JSON.stringify({
-        a: ["http://localhost:3000"],
-        m: { e: "bot@example.com" },
-      }),
+      JSON.stringify({ a: ["http://localhost:3000"], m: { e: "bot@example.com" } }),
       "https://example.com/x?next=a@b and https://example.com/x#y@z",
       "https://example.com:8080/x?next=a@b and https://example.com:8080/x#y@z",
       "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
@@ -584,9 +581,7 @@ test("value rule redacts the word after an encoded quote and line break", async 
 });
 
 test("value rule redacts the word after an escaped control character", async () => {
-  const doc = {
-    control: "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
-  };
+  const doc = { control: "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext" };
   const redacted = {
     control:
       "x-access-token:\u0001[REDACTED] x-access-token:\b[REDACTED] x-access-token:\f[REDACTED]",
@@ -768,13 +763,7 @@ test("published findings are redacted before they are cut", async () => {
       const atLimit = (limit) => `${"x ".repeat(limit / 2 - 8)}${token}`;
       const [cut] = summarizeFindings(
         [],
-        [
-          {
-            path: atLimit(256),
-            message: atLimit(600),
-            suggestion: atLimit(600),
-          },
-        ],
+        [{ path: atLimit(256), message: atLimit(600), suggestion: atLimit(600) }],
       );
       for (const text of [cut.path, cut.message, cut.action]) {
         assert.ok(!text.includes(token.slice(0, 8)), `${file}: ${text.slice(-30)}`);

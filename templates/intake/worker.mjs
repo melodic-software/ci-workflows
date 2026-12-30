@@ -134,10 +134,7 @@ function misconfiguredHandler() {
   return async () =>
     new Response(JSON.stringify({ ok: false, error: "Intake service is not configured" }), {
       status: 503,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-      },
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
     });
 }
 
@@ -236,12 +233,7 @@ function buildWorkerSinksAndStorage({
       if (!tokenProvider) return null;
       sinkMap.set(
         repoKey,
-        new GitHubIssueSink({
-          repository: canonicalRepo,
-          tokenProvider,
-          apiBaseUrl,
-          fetchImpl,
-        }),
+        new GitHubIssueSink({ repository: canonicalRepo, tokenProvider, apiBaseUrl, fetchImpl }),
       );
     }
   }

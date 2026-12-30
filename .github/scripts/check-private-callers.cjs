@@ -115,11 +115,7 @@ function readOptionalString(parsed, key, fallback, { allowEmpty = true } = {}) {
 function parseOptions(raw) {
   const text = String(raw ?? "").trim();
   if (!text) {
-    return {
-      reportStatus: false,
-      statusContext: DEFAULT_STATUS_CONTEXT,
-      detailFile: "",
-    };
+    return { reportStatus: false, statusContext: DEFAULT_STATUS_CONTEXT, detailFile: "" };
   }
   let parsed;
   try {
@@ -397,11 +393,7 @@ function postCommitStatus({
         "-f",
         `description=${payload.description}`,
       ],
-      {
-        encoding: "utf8",
-        env,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+      { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] },
     );
   } catch {
     throw new StatusReportError(
@@ -460,12 +452,7 @@ function run({ baseRef, headRef, repository, directory, repositories, token, det
   });
 
   if (definitions.length === 0) {
-    writeDetailFile(detailFile, {
-      repository,
-      checkedFiles: 0,
-      callerCount: 0,
-      violations: [],
-    });
+    writeDetailFile(detailFile, { repository, checkedFiles: 0, callerCount: 0, violations: [] });
     return {
       checked: 0,
       callerCount: 0,
@@ -478,12 +465,7 @@ function run({ baseRef, headRef, repository, directory, repositories, token, det
 
   const before = readTree({ directory, revision: mergeBase, repository });
   const after = readTree({ directory, revision: headRef, repository });
-  const callers = readPrivateCallers({
-    repository,
-    repositories,
-    token,
-    redactErrors: true,
-  });
+  const callers = readPrivateCallers({ repository, repositories, token, redactErrors: true });
   const privateIndicators = collectPrivateIndicators({
     callers,
     repositories,
@@ -560,10 +542,7 @@ function seedInitialIndicators(repositories, repository, env) {
   const seededRepositories = hubRepository
     ? [...new Set([...repositories, hubRepository])]
     : repositories;
-  return collectImmutablePrivateIndicators({
-    repositories: seededRepositories,
-    repository,
-  });
+  return collectImmutablePrivateIndicators({ repositories: seededRepositories, repository });
 }
 
 function main(argv, env = process.env) {
@@ -612,10 +591,7 @@ function main(argv, env = process.env) {
       options,
       repository,
       headSha: resolveHeadSha(directory, headRef),
-      payload: buildPublicStatusPayload({
-        failed: true,
-        context: options.statusContext,
-      }),
+      payload: buildPublicStatusPayload({ failed: true, context: options.statusContext }),
       statusToken,
       indicators: initialIndicators,
       immutableIndicators: initialIndicators,

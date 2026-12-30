@@ -57,11 +57,7 @@ async function runStaleSync({
           return rearm(variables);
         }
         stateReads.push({ query, variables });
-        return {
-          repository: {
-            pullRequest: { id: `PR_kwDO${prNumber}`, ...pullRequest },
-          },
-        };
+        return { repository: { pullRequest: { id: `PR_kwDO${prNumber}`, ...pullRequest } } };
       },
       rest: {
         repos: {
@@ -103,19 +99,12 @@ test("unblock:sync-stale-base skips merge cleanly when live isInMergeQueue is tr
     prNumber: 77,
     targetBranch: "feat/queued",
     commitMessage: "chore(unblock): merge main into feat/queued for PR #77",
-    pullRequest: {
-      isInMergeQueue: true,
-      autoMergeRequest: { mergeMethod: "SQUASH" },
-    },
+    pullRequest: { isInMergeQueue: true, autoMergeRequest: { mergeMethod: "SQUASH" } },
   });
 
   assert.equal(stateReads.length, 1);
   assert.match(stateReads[0].query, /\bisInMergeQueue\b/u);
-  assert.deepEqual(stateReads[0].variables, {
-    owner: "acme",
-    repo: "demo",
-    number: 77,
-  });
+  assert.deepEqual(stateReads[0].variables, { owner: "acme", repo: "demo", number: 77 });
   assert.equal(mergeCalls.length, 0);
   assert.equal(rearmCalls.length, 0);
   assert.equal(outputs["stale-base-outcome"], "skipped");
@@ -131,10 +120,7 @@ test("unblock:sync-stale-base re-arms enablePullRequestAutoMerge with exact prio
       prNumber: 88,
       targetBranch: "feat/automerge",
       commitMessage: "chore(unblock): merge main into feat/automerge for PR #88",
-      pullRequest: {
-        isInMergeQueue: false,
-        autoMergeRequest: { mergeMethod: method },
-      },
+      pullRequest: { isInMergeQueue: false, autoMergeRequest: { mergeMethod: method } },
       rearm: rearmed,
     });
 
@@ -142,11 +128,7 @@ test("unblock:sync-stale-base re-arms enablePullRequestAutoMerge with exact prio
     assert.equal(outputs["stale-base-verdict"], "exit-synced");
     assert.equal(outputs["stale-base-commit-sha"], NEW_SHA);
     assert.deepEqual(rearmCalls, [
-      {
-        pullRequestId: "PR_kwDO88",
-        mergeMethod: method,
-        expectedHeadOid: NEW_SHA,
-      },
+      { pullRequestId: "PR_kwDO88", mergeMethod: method, expectedHeadOid: NEW_SHA },
     ]);
   }
 });
@@ -167,10 +149,7 @@ test("unblock:sync-stale-base logs a clear warning on re-arm failure without fai
   const { outputs, warnings } = await runStaleSync({
     prNumber: 90,
     targetBranch: "feat/rearm-fail",
-    pullRequest: {
-      isInMergeQueue: false,
-      autoMergeRequest: { mergeMethod: "SQUASH" },
-    },
+    pullRequest: { isInMergeQueue: false, autoMergeRequest: { mergeMethod: "SQUASH" } },
     rearm: () => {
       throw new Error("Pull request auto merge is disabled by branch protection");
     },
@@ -286,11 +265,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
     });
     assert.equal(outputs["auto-merge-rearmed"], "true");
     assert.deepEqual(gqlCalls, [
-      {
-        pullRequestId: "PR_kwDO102",
-        mergeMethod: method,
-        expectedHeadOid: NEW_SHA,
-      },
+      { pullRequestId: "PR_kwDO102", mergeMethod: method, expectedHeadOid: NEW_SHA },
     ]);
   }
 
@@ -377,9 +352,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
     )}\n`;
     const lockText = JSON.stringify({
       lockfileVersion: 3,
-      packages: {
-        "node_modules/@anthropic-ai/claude-code": { version: "2.1.353" },
-      },
+      packages: { "node_modules/@anthropic-ai/claude-code": { version: "2.1.353" } },
     });
     const rearmCalls = [];
     const { core, outputs: appliedOut, warnings } = recordingCore();
@@ -417,11 +390,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
     assert.equal(appliedOut["deterministic-fix-verdict"], "exit-synced");
     assert.equal(appliedOut["deterministic-fix-commit-sha"], NEW_SHA);
     assert.deepEqual(rearmCalls, [
-      {
-        pullRequestId: "PR_kwDO202",
-        mergeMethod: "REBASE",
-        expectedHeadOid: NEW_SHA,
-      },
+      { pullRequestId: "PR_kwDO202", mergeMethod: "REBASE", expectedHeadOid: NEW_SHA },
     ]);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /clean status/u);
@@ -446,10 +415,7 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const pushJob = wf.jobs["push-unblock"];
-  assert.deepEqual(pushJob.permissions, {
-    contents: "read",
-    "id-token": "write",
-  });
+  assert.deepEqual(pushJob.permissions, { contents: "read", "id-token": "write" });
   const guardStep = pushJob.steps.find(({ id }) => id === "merge-queue-guard");
   const pushStep = pushJob.steps.find(({ id }) => id === "push");
   const rearmStep = pushJob.steps.find(({ id }) => id === "rearm-auto-merge");

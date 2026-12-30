@@ -114,10 +114,7 @@ class DotnetChannelTest(unittest.TestCase):
             {
                 "release-version": "12.0.1",
                 "release-date": "2026-11-01",
-                "sdk": {
-                    "version": "12.0.101",
-                    "files": [{"hash": "c" * 128}],
-                },
+                "sdk": {"version": "12.0.101", "files": [{"hash": "c" * 128}]},
             },
             {
                 "release-version": "12.0.0",
@@ -130,10 +127,7 @@ class DotnetChannelTest(unittest.TestCase):
             {
                 "release-version": "12.0.0-rc.2",
                 "release-date": "2026-10-01",
-                "sdk": {
-                    "version": "12.0.100-rc.2",
-                    "files": [{"hash": "d" * 128}],
-                },
+                "sdk": {"version": "12.0.100-rc.2", "files": [{"hash": "d" * 128}]},
             },
         ]
     }

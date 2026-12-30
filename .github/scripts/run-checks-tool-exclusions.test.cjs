@@ -12,9 +12,7 @@ const {
 } = require("./run-checks-settings-fixtures.cjs");
 
 const toolExclusions = (entries, tool = "yamllint") => ({
-  "automation.json": settings({
-    staticAnalysis: { tools: { [tool]: { exclude: entries } } },
-  }),
+  "automation.json": settings({ staticAnalysis: { tools: { [tool]: { exclude: entries } } } }),
 });
 const template = { glob: "template.yaml", reason: "a Go template" };
 
@@ -44,10 +42,7 @@ test("an exclusion of one rule applies when the base lists that rule or the whol
 test("the exclusions of the PowerShell check follow the same rule", async () => {
   const known = { glob: "**", rule: "PSKnown", reason: GENERATED };
   const added = { ...known, rule: "PSAdded" };
-  const exclusions = (entries) => ({
-    "a.ps1": "",
-    ...toolExclusions(entries, "psscriptanalyzer"),
-  });
+  const exclusions = (entries) => ({ "a.ps1": "", ...toolExclusions(entries, "psscriptanalyzer") });
   assert.deepEqual(
     JSON.parse(
       await changedOutput(

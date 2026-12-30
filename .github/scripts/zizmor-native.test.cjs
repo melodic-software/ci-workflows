@@ -63,10 +63,7 @@ test("each run-checks job only reads, and its pinned checkout keeps no credentia
     assert.equal(checkout.with["persist-credentials"], false, name);
   }
   for (const caller of ["run-repo-code-checks", "run-checks-single"]) {
-    assert.deepEqual(jobs[caller].permissions, {
-      contents: "read",
-      "pull-requests": "read",
-    });
+    assert.deepEqual(jobs[caller].permissions, { contents: "read", "pull-requests": "read" });
   }
 });
 
@@ -117,20 +114,14 @@ test("install-only installs zizmor without auditing a file", () => {
   const defaults = Object.fromEntries(
     Object.entries(action.inputs).map(([name, input]) => [name, String(input.default)]),
   );
-  const cache = {
-    outputs: { "should-restore": "true", "should-save": "true" },
-  };
+  const cache = { outputs: { "should-restore": "true", "should-save": "true" } };
   const stepsWith = (given) =>
     action.runs.steps
       .filter(
         (entry) =>
           entry.if === undefined ||
           evaluate(entry.if, {
-            inputs: {
-              ...defaults,
-              "options-json": '{"persona":"regular"}',
-              ...given,
-            },
+            inputs: { ...defaults, "options-json": '{"persona":"regular"}', ...given },
             steps: { "zizmor-local": cache, "zizmor-cache": { outputs: {} } },
           }),
       )
@@ -173,11 +164,7 @@ function runScript(script, env, cwd) {
         .filter(Boolean)
         .map((line) => line.split(/=(.*)/su).slice(0, 2)),
     );
-    return {
-      status: result.status,
-      outputs,
-      log: result.stdout + result.stderr,
-    };
+    return { status: result.status, outputs, log: result.stdout + result.stderr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -278,11 +265,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
     const resolve = (cwd, temp, callerConfig) =>
       runScript(
         resolveEffectiveScriptPath,
-        {
-          RUNNER_TEMP: temp,
-          CALLER_CONFIG: callerConfig,
-          STANDARDS_CHECKOUT: standardsCheckout,
-        },
+        { RUNNER_TEMP: temp, CALLER_CONFIG: callerConfig, STANDARDS_CHECKOUT: standardsCheckout },
         cwd,
       );
 
@@ -322,10 +305,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const pr = mergeCheckout(
       "pr-base-local",
-      {
-        ".github/zizmor.yaml": basePolicy,
-        ".github/zizmor-local.yaml": baseLocalOverlay,
-      },
+      { ".github/zizmor.yaml": basePolicy, ".github/zizmor-local.yaml": baseLocalOverlay },
       { ".github/zizmor-local.yaml": headLocalOverlay },
     );
     const foundPr = find(pr.cwd, pr.temp, pr.baseSha);
@@ -399,9 +379,7 @@ function findConfig({ baseSha, base = {}, head = {} }) {
     fs.mkdirSync(workspace);
     fs.mkdirSync(path.join(root, "tmp"));
     for (const [file, text] of Object.entries(head)) {
-      fs.mkdirSync(path.dirname(path.join(workspace, file)), {
-        recursive: true,
-      });
+      fs.mkdirSync(path.dirname(path.join(workspace, file)), { recursive: true });
       fs.writeFileSync(path.join(workspace, file), text);
     }
     fs.writeFileSync(path.join(root, "base.json"), JSON.stringify(base));
@@ -455,10 +433,7 @@ test("a pull request's own config comes from its base, never its head", () => {
   assert.equal(edited.status, 0);
   assert.equal(edited.text, "rules: base\n");
 
-  const broken = findConfig({
-    baseSha: sha,
-    base: { ".github/zizmor.yml": 500 },
-  });
+  const broken = findConfig({ baseSha: sha, base: { ".github/zizmor.yml": 500 } });
   assert.equal(broken.status, 2);
 });
 

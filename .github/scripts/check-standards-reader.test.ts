@@ -139,9 +139,7 @@ test("a moved static analysis entry point blocks and is named", async () => {
 });
 
 test("a package that only the checkout of this job has does not make the change pass", async () => {
-  const change = {
-    [ANALYSIS]: 'export { runStaticAnalysisCheck } from "installed-here";\n',
-  };
+  const change = { [ANALYSIS]: 'export { runStaticAnalysisCheck } from "installed-here";\n' };
   const installed = {
     "node_modules/installed-here/package.json": '{ "main": "index.js" }',
     "node_modules/installed-here/index.js": "exports.runStaticAnalysisCheck = () => [];\n",

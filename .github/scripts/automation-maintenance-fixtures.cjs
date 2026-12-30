@@ -5,9 +5,7 @@ const readyIssue = (number, overrides = {}) => ({
   author: { __typename: "User", login: "member" },
   authorAssociation: "MEMBER",
   labels: { nodes: [] },
-  issueFieldValues: {
-    nodes: [{ name: "ready", field: { name: "Work status" } }],
-  },
+  issueFieldValues: { nodes: [{ name: "ready", field: { name: "Work status" } }] },
   comments: { nodes: [] },
   ...overrides,
 });
@@ -15,9 +13,7 @@ const readyIssue = (number, overrides = {}) => ({
 const queueGithub = (nodes) => ({
   rest: { pulls: { list: async () => ({ data: [] }) } },
   graphql: async () => ({
-    repository: {
-      issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes },
-    },
+    repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } },
   }),
 });
 

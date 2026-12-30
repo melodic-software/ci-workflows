@@ -166,9 +166,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
 
 function findStandards(): string {
   if (process.env.STANDARDS_DIR) return path.resolve(process.env.STANDARDS_DIR);
-  const ghqRoot = spawnSync("git", ["config", "--path", "--get", "ghq.root"], {
-    encoding: "utf8",
-  });
+  const ghqRoot = spawnSync("git", ["config", "--path", "--get", "ghq.root"], { encoding: "utf8" });
   const root = ghqRoot.stdout.trim() || path.join(os.homedir(), "ghq");
   return path.join(root, "github.com", "melodic-software", "standards");
 }

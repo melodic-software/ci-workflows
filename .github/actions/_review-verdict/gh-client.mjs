@@ -113,10 +113,7 @@ export function createGhClient(exec = {}) {
           "--jq",
           ".id",
         ],
-        {
-          encoding: "utf8",
-          maxBuffer: 4 * 1024 * 1024,
-        },
+        { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
       );
       return out.trim();
     },
@@ -134,10 +131,7 @@ export function createGhClient(exec = {}) {
           "--timeout",
           `${bounded}s`,
         ],
-        {
-          encoding: "utf8",
-          maxBuffer: 4 * 1024 * 1024,
-        },
+        { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
       );
       if (res.error) throw res.error;
       if (res.status === 0) {
