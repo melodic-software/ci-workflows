@@ -26,7 +26,7 @@ const toolEnv = {
   GITHUB_STEP_SUMMARY: "",
 };
 const standardsDir = execFileSync("bash", [actionPath("../download-standards/checkout.sh")], {
-  env: { ...toolEnv, STANDARDS_DIR: "" },
+  env: toolEnv,
   encoding: "utf8",
 }).trim();
 execFileSync(process.execPath, [actionPath("install-gitleaks.mjs")], {
