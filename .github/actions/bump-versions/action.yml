@@ -22,7 +22,7 @@ description: >-
 
 inputs:
   command:
-    description: prepare, finish, publish, summary or arm.
+    description: prepare, finish, publish or summary.
     required: true
   token:
     description: >-
@@ -31,7 +31,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   python-version:
-    description: Exact Python patch version for the engine (commands prepare and arm).
+    description: Exact Python patch version for the engine (command prepare).
     required: false
     default: "3.14.11"
   options-json:
@@ -68,7 +68,7 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
     - name: Set up Python
-      if: ${{ inputs.command == 'prepare' || inputs.command == 'arm' }}
+      if: ${{ inputs.command == 'prepare' }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
