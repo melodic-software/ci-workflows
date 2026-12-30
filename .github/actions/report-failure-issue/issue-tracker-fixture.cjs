@@ -10,10 +10,10 @@ function issueTracker(issues = []) {
     paginate: async (list, args) => list(args),
     rest: {
       issues: {
-        listForRepo: ({ labels }) =>
+        listForRepo: ({ labels, state }) =>
           issues.filter(
             (issue) =>
-              (issue.state ?? "open") === "open" &&
+              (issue.state ?? "open") === state &&
               (!labels || (issue.labels ?? []).includes(labels)),
           ),
         listComments: ({ issue_number: number }) =>

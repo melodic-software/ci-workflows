@@ -37,6 +37,7 @@ async function report(
   return {
     count: outputs["harness-problems"],
     problems: JSON.parse(outputs["result-json"] ?? "{}").harnessProblems as string[],
+    reports: outputs["harness-problem-reports"],
   };
 }
 
@@ -52,7 +53,73 @@ for (const [name, structured] of [
       assert.deepEqual(await report(t, [structured], [RUN_ENTRY], stage), {
         count: "1",
         problems: ["[tool-error/Read] Context file missing"],
+        reports: "",
       });
+    });
+  }
+}
+
+test("report-harness-problems reports each subject once, redacted and without a disclosure", async (t) => {
+  const { reports } = await report(
+    t,
+    [
+      {
+        category: "context-missing",
+        subject: "docs/GUIDE.md",
+        summary: "no /home/<user>/GUIDE.md",
+      },
+      { category: "environment", subject: "GUIDE.md", summary: "the guide is absent" },
+      { category: "other", subject: "auth.ts", summary: "exploitable" },
+      "GUIDE.md is absent",
+    ],
+    [RUN_ENTRY],
+  );
+  const [first, ...rest] = JSON.parse(reports ?? "");
+  assert.deepEqual(rest, []);
+  assert.match(first.fingerprint, /^[0-9a-f]{16}$/u);
+  assert.deepEqual(
+    { ...first, fingerprint: "" },
+    {
+      fingerprint: "",
+      stage: "code-review",
+      category: "context-missing",
+      subject: "GUIDE.md",
+      summary: "no [REDACTED_PATH]",
+    },
+  );
+});
+
+for (const stage of ["code-review", "architecture-scanning"]) {
+  for (const [name, place] of [
+    ["the final report", "final"],
+    ["a mid-run record", "mid-run"],
+  ] as const) {
+    test(`report-harness-problems for ${stage} finds a disclosure at the end of ${name}`, async (t) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "report-disclosure-"));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      setEnv(t, "AUTOMATION_RUN_RESULT_FILE", "");
+      setEnv(t, "RUNNER_TEMP", dir);
+      const reportsFor = async (ending: string) => {
+        const problem = {
+          category: "other",
+          subject: "auth.ts",
+          summary: `${"x ".repeat(place === "final" ? 110 : 200)}${ending}`,
+        };
+        mkdirSync(path.join(dir, ".automation-context"), { recursive: true });
+        writeFileSync(
+          path.join(dir, ".automation-context/harness-problems.jsonl"),
+          place === "mid-run" ? `${JSON.stringify(problem)}\n` : "",
+        );
+        const { outputs } = await executeCommandAsync({
+          command: "report-harness-problems",
+          workspaceDir: dir,
+          stage,
+          payload: { harness_problems: place === "final" ? [problem] : [] },
+        });
+        return outputs["harness-problem-reports"];
+      };
+      assert.match((await reportsFor("the end")) ?? "", /auth\.ts/u);
+      assert.equal(await reportsFor("CWE-89"), "");
     });
   }
 }
@@ -102,3 +169,28 @@ test("report-harness-problems names each optional check tool that failed to inst
     ),
   );
 });
+
+for (const [name, telemetry, expected] of [
+  ["is empty by default", {}, ""],
+  [
+    "holds the resolved settings once enabled",
+    { harnessProblemIssues: { enabled: true, threshold: 3 } },
+    '{"enabled":true,"threshold":3,"windowDays":7}',
+  ],
+] as const) {
+  test(`the harness-problem-issues output of resolve-config ${name}`, async (t) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "harness-problem-issues-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({ schemaVersion: 1, telemetry }),
+    );
+    const { outputs } = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: dir,
+      configPath: "automation.json",
+      stage: "code-review",
+    });
+    assert.equal(outputs["harness-problem-issues"], expected);
+  });
+}

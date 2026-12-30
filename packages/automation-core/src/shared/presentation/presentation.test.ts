@@ -208,6 +208,17 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
     closingRefs: ["#55"],
   });
   assert.equal(parsePrTemplateSections(template).size, 4);
+  assert.deepEqual(
+    extractClosingIssueNumbers(
+      resolvePrTemplateMarkdown(template, {
+        summaryLines: ["Fixes #12"],
+        fixLines: ["Closes #13"],
+        verificationLines: ["Resolves #14"],
+        closingRefs: ["#55"],
+      }),
+    ),
+    ["#55"],
+  );
   assert.match(resolved, /Closes #55/);
 });
 

@@ -260,6 +260,8 @@ export function buildClaudeSettingsDocument(params: {
       defaultMode: params.permissionMode ?? "acceptEdits",
       deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny, ...params.denyRules],
       disableBypassPermissionsMode: "disable",
+      // Why: the sandbox limits only the shell, and auto mode may let an edit outside the repository through.
+      blockWritesOutsideWorkingDirectories: true,
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },
   };

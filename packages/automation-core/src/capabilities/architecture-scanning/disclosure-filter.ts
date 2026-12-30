@@ -6,6 +6,7 @@ import {
   stripBiDiControlChars,
   visibleText,
 } from "#shared/presentation/index.ts";
+import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 export type ArchitectureProposalCategory =
   | "boundary-leak"
@@ -300,6 +301,6 @@ export function normalizeArchitectureScanOutput(
   return {
     proposals: rawProposals.filter(isPlainObject).map((rec) => parseProposal(rec, partition)),
     gaps: asStringList(raw.gaps),
-    harnessProblems: asStringList(raw.harness_problems ?? raw.harnessProblems),
+    harnessProblems: harnessProblemTexts(raw.harness_problems ?? raw.harnessProblems),
   };
 }

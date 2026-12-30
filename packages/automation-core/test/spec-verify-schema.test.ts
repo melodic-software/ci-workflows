@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
 import { Ajv } from "ajv";
+
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SCHEMA_FILE =
@@ -25,7 +26,7 @@ const artifact = (verdict: string, criteria: readonly object[]) => ({
 
 test("a spec-verify pass needs every criterion to pass with proof", () => {
   const validate = new Ajv({ strict: true }).compile(
-    JSON.parse(readFileSync(path.join(REPO_ROOT, SCHEMA_FILE), "utf8")),
+    readOutputSchema(path.join(REPO_ROOT, SCHEMA_FILE)),
   );
   const failed = { ...CRITERION, status: "fail", exit_code: 1 };
   for (const [name, document, expected] of [

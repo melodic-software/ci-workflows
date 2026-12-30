@@ -37,6 +37,9 @@ outputs:
   harness-problems-json:
     description: JSON array of bounded, redacted harness problems (max 5 entries, 200 chars each) reported in structured output or `run-result.v1.json`.
     value: ${{ steps.harness-problems.outputs.harness-problems-json }}
+  has-harness-problem-reports:
+    description: "`true` when the `automation-harness-problems-*.json` artifact of this unit was uploaded, else empty."
+    value: ${{ steps.upload-reports.outcome == 'success' && 'true' || '' }}
 
 runs:
   using: composite
@@ -83,6 +86,32 @@ runs:
         STAGE: ${{ inputs.stage }}
         COUNT: ${{ steps.harness-problems.outputs.harness-problems }}
       run: echo "::warning title=Harness problems::$STAGE reported $COUNT problem(s) with its task or environment; the job summary lists them."
+
+    - name: Stage harness problem reports
+      id: reports
+      if: ${{ steps.harness-problems.outputs.harness-problem-reports != '' }}
+      shell: bash
+      env:
+        REPORTS: ${{ steps.harness-problems.outputs.harness-problem-reports }}
+        STAGE: ${{ inputs.stage }}
+        LEG_ID: ${{ inputs.leg-id }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
+      run: |
+        set -euo pipefail
+        file="$RUNNER_TEMP/automation-harness-problems-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.json"
+        printf '%s\n' "$REPORTS" >"$file"
+        printf 'path=%s\n' "$file" >>"$GITHUB_OUTPUT"
+
+    - name: Upload harness problem reports
+      id: upload-reports
+      if: ${{ steps.reports.outputs.path != '' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.reports.outputs.path }}
+        archive: false
+        retention-days: 1
+        if-no-files-found: error
 
     - name: Upload workspace patch artifact
       if: ${{ inputs.patch-artifact-path != '' }}

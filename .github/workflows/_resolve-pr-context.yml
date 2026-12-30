@@ -54,8 +54,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.code-partition-matrix }}
       dependabot-tier:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier }}
-      dependabot-commits-verified:
-        value: ${{ jobs.resolve-pr-context.outputs.dependabot-commits-verified }}
       dependabot-reasons:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-reasons }}
       merge-enabled:
@@ -76,8 +74,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.sec-claude-disabled }}
       spec-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.spec-claude-disabled }}
-      all-ai-disabled:
-        value: ${{ jobs.resolve-pr-context.outputs.all-ai-disabled }}
       switch-flags:
         value: ${{ jobs.resolve-pr-context.outputs.switch-flags }}
       is-same-repo:
@@ -86,8 +82,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.high-risk-files }}
       security-sensitive:
         value: ${{ jobs.resolve-pr-context.outputs.security-sensitive }}
-      overlap-detected:
-        value: ${{ jobs.resolve-pr-context.outputs.overlap-detected }}
       overlap-findings-json:
         value: ${{ jobs.resolve-pr-context.outputs.overlap-findings-json }}
       execution-mode:
@@ -108,12 +102,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-score }}
       merge-risk-escalated:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalated }}
-      merge-risk-escalation-reasons:
-        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalation-reasons }}
       context-artifact:
         value: ${{ jobs.resolve-pr-context.outputs.context-artifact }}
-      partitions-artifact:
-        value: ${{ jobs.resolve-pr-context.outputs.partitions-artifact }}
       partition-summary-json:
         value: ${{ jobs.resolve-pr-context.outputs.partition-summary-json }}
       triage-auto-resolve-ids:
@@ -168,6 +158,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.classifier-provider }}
       stage-budgets-json:
         value: ${{ jobs.resolve-pr-context.outputs.stage-budgets-json }}
+      harness-problem-issues:
+        value: ${{ jobs.resolve-pr-context.outputs.harness-problem-issues }}
       stage:
         value: ${{ jobs.resolve-pr-context.outputs.stage }}
       role:
@@ -217,7 +209,6 @@ jobs:
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       code-partition-matrix: ${{ steps.incremental.outputs.code-partition-matrix || steps.partition.outputs.partition-matrix }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
-      dependabot-commits-verified: ${{ steps.dependabot.outputs.dependabot-commits-verified || 'false' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
@@ -228,12 +219,10 @@ jobs:
       codex-advisory-disabled: ${{ steps.opts.outputs.codex-advisory-disabled }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
-      all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
       security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
-      overlap-detected: ${{ steps.risk.outputs.overlap-detected || 'false' }}
       overlap-findings-json: ${{ steps.risk.outputs.overlap-findings-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
@@ -244,9 +233,7 @@ jobs:
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
-      merge-risk-escalation-reasons: ${{ steps.risk.outputs.merge-risk-escalation-reasons || '[]' }}
       context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
-      partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
       triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
       triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count }}
@@ -274,6 +261,7 @@ jobs:
       spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
       classifier-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.classifier-provider }}
       stage-budgets-json: ${{ format('{{"code":{{"timeoutMinutes":{0},"modelLevel":{1}}},"sec":{{"timeoutMinutes":{2},"modelLevel":{3}}},"spec":{{"timeoutMinutes":{4},"modelLevel":{5}}},"classifier":{{"timeoutMinutes":{6},"modelLevel":{7}}}}}', toJSON(steps.stage-configs.outputs.code-timeout-minutes), toJSON(steps.stage-configs.outputs.code-model-level), toJSON(steps.stage-configs.outputs.sec-timeout-minutes), toJSON(steps.stage-configs.outputs.sec-model-level), toJSON(steps.stage-configs.outputs.spec-timeout-minutes), toJSON(steps.stage-configs.outputs.spec-model-level), toJSON(steps.stage-configs.outputs.classifier-timeout-minutes), toJSON(steps.stage-configs.outputs.classifier-model-level)) }}
+      harness-problem-issues: ${{ steps.stage-configs.outputs.code-harness-problem-issues }}
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}

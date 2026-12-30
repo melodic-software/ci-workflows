@@ -17,7 +17,7 @@ In scheduled or manual Loop 3 maintenance, remove verified dead code, unused exp
 3. Review `advisory_clones` as optional hints only; consolidate genuine structural duplication into shared helpers only when behavior stays identical and tests remain green, ignoring any coincidental matches.
 4. Run repository build, typecheck, lint, and unit test verification after all edits and record exact `verification_command` and `verification_passed` values.
 5. Leave the working tree clean and emit `status: "clean"` if no safe tidying edits are needed.
-6. Report environment or tooling failures in `harness_problems` (and append one-line notes to `.automation-context/harness-problems.jsonl` mid-run) and omit that field otherwise.
+6. Report environment or tooling failures in `harness_problems` (and append each as one JSON line with the same fields to `.automation-context/harness-problems.jsonl` mid-run) and omit that field otherwise.
 
 ## Output
 

@@ -27,6 +27,14 @@ const RECORDS = {
     readsStandards: true,
     needsUv: "unless-pinned",
   },
+  complexipy: {
+    files: /\.py$/u,
+    judges: "files",
+    job: "repo-code",
+    readsStandards: true,
+    needsUv: "unless-pinned",
+    concurrencyDomains: ["python"],
+  },
   golangci: {
     files: /\.go$|(?:^|\/)go\.(?:mod|sum)$/u,
     judges: "repository",

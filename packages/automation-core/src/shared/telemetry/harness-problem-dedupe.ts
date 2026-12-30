@@ -1,6 +1,10 @@
 import { HARNESS_PROBLEM_CATEGORIES, type HarnessProblemEntry } from "#shared/kernel/index.ts";
 
-import { formatHarnessProblemText, type HarnessProblemInput } from "./harness-problems.ts";
+import {
+  describeHarnessProblem,
+  formatHarnessProblemText,
+  type HarnessProblemInput,
+} from "./harness-problems.ts";
 
 const FORMATTED_PREFIX_RE = new RegExp(
   String.raw`^\s*\[(?:${HARNESS_PROBLEM_CATEGORIES.join("|")})(?:/(?:[^[\]]|\[[^[\]]*\])*)?(?::silent)?\]\s*`,
@@ -24,7 +28,7 @@ function identifyProblem(entry: string | HarnessProblemInput): ProblemIdentity {
   const text = formatHarnessProblemText(entry);
   const prefix = isText
     ? (FORMATTED_PREFIX_RE.exec(text)?.[0] ?? "")
-    : text.slice(0, text.length - entry.summary.length);
+    : text.slice(0, text.length - describeHarnessProblem(entry).length);
   const origin = normalizeText(prefix).replace(SILENT_SUFFIX_RE, "");
   const summary = text.slice(prefix.length);
   if (origin === "" || origin === UNSPECIFIED_ORIGIN) {

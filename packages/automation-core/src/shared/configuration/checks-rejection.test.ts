@@ -8,16 +8,17 @@ import { rejectionsFor } from "#shared/runtime/rejection-contract.fixture.ts";
 
 import { parseAutomationConfig } from "./index.ts";
 
+const readSchema = (file: string) =>
+  JSON.parse(readFileSync(path.join(findRepoRoot(), "schemas/v1", file), "utf8"));
+
 test("every checks setting takes the keys of the schema and rejects a value of another type by name", () => {
-  const { $defs } = JSON.parse(
-    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
-  );
+  const { $defs } = readSchema("automation.schema.json");
   for (const [section, definition] of [
-    ["runChecks", "runChecksConfig"],
-    ["codeql", "codeqlConfig"],
-    ["prContract", "prContractConfig"],
-  ] as const) {
-    const keys = Object.keys($defs[definition].properties);
+    ["runChecks", $defs.runChecksConfig],
+    ["codeql", $defs.codeqlConfig],
+    ["prContract", readSchema("pr-contract.schema.json")],
+  ]) {
+    const keys = Object.keys(definition.properties);
     const rejected = rejectionsFor({
       checks: { [section]: Object.fromEntries([...keys, "bogus"].map((key) => [key, null])) },
     });
@@ -66,9 +67,7 @@ test("every checks setting takes the keys of the schema and rejects a value of a
 });
 
 test("checks takes exactly the keys of the schema and rejects others by name", () => {
-  const { checks } = JSON.parse(
-    readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
-  ).properties;
+  const { checks } = readSchema("automation.schema.json").properties;
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
     checks: Object.fromEntries(

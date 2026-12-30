@@ -1,22 +1,8 @@
+import { sanitizeProseLine } from "./prose-line.ts";
 import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
-const CLOSING_KEYWORD = /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?![a-z0-9])/giu;
-const CLOSING_KEYWORD_IN_CODE =
-  /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=:?\s+(?:#\d|gh-\d|[\w.-]{1,100}\/[\w.-]{1,100}#\d|https?:\/\/\S{1,300}\/(?:issues|pull)\/\d))/giu;
-const ISSUE_REFERENCE = /#\d|gh-\d|\/(?:issues|pull)\/\d/iu;
-const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
-const CODE_SPAN = /(`[^`]+`)/u;
-const UNCLEAR_CODE = /``|\\`|</u;
-const opensInAddress = (beforeCode: string): boolean =>
-  /\/\/|www\./iu.test(beforeCode.split(/[ \t\n\v\f\r]/u).at(-1) ?? "");
-const isUnclearCode = (line: string): boolean =>
-  UNCLEAR_CODE.test(line) ||
-  line
-    .split("`")
-    .slice(0, -1)
-    .some((part, index) => index % 2 === 0 && opensInAddress(part));
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
@@ -30,21 +16,8 @@ export interface PrBriefingInput {
   readonly maxLines?: number;
 }
 
-function splitWords(text: string, words: RegExp): string {
-  return text.replaceAll(words, (word) => `${word[0]}\u200B${word.slice(1)}`);
-}
-
 function cleanLine(line: string): string {
-  const clean = sanitizeInlineText(line);
-  const namesIssue = ISSUE_REFERENCE.test(clean.replaceAll("\\", ""));
-  const parts = isUnclearCode(clean) ? [clean] : clean.split(CODE_SPAN);
-  return parts
-    .map((part, index) => {
-      if (index % 2 === 1) return splitWords(part, CLOSING_KEYWORD_IN_CODE);
-      const text = part.replaceAll(CHARACTER_REFERENCE, "&\u200B");
-      return namesIssue ? splitWords(text, CLOSING_KEYWORD) : text;
-    })
-    .join("");
+  return sanitizeProseLine(line, { keepsCode: true });
 }
 
 function formatClosingKeywords(closingRefs: readonly string[]): string | undefined {

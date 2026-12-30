@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES } from "#automation-core/agent-execution";
+import { readOutputSchema } from "#automation-core/runtime";
 import { sha256Hex } from "#automation-core/telemetry";
 import {
   ALLOWED_EFFECTS,
@@ -383,7 +384,7 @@ export function resolveJudgeProvenance(params: {
       : "";
   const schemaText =
     params.jsonSchemaPath && existsSync(params.jsonSchemaPath)
-      ? readFileSync(params.jsonSchemaPath, "utf8")
+      ? JSON.stringify(readOutputSchema(params.jsonSchemaPath))
       : "";
   const rubricHash =
     typeof params.explicitRubricHash === "string" &&

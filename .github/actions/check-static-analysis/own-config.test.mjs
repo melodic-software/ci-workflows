@@ -632,6 +632,7 @@ test("a configuration in the root folder is put back when the checkout is reache
 
 const OPTION_LIKE_NAMES = [
   { tool: "ruff", name: "--config=other.py", bad: UNUSED_IMPORT },
+  { tool: "complexipy", name: "--ignore-complexity.py", bad: "def (:\n" },
   { tool: "ty", name: "--exclude=bad.py", bad: WRONG_TYPE },
   { tool: "tombi", name: "--quiet.toml", bad: "a =\n" },
   { tool: "gdscript", name: "--check.gd", bad: "func Bad():\n\tpass\n" },
@@ -648,6 +649,7 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
     const standardsDir = makeBiomeStandards();
     writeFiles(standardsDir, {
       ".yamllint.yaml": "extends: default\n",
+      "components/complexipy/complexipy.toml": "",
       "components/ty/ty.toml": "",
     });
     const result = check(repository, { tool, standardsDir });

@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import {
   codexDriver,
@@ -40,10 +41,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
     PACKAGE_ROOT,
     "src/capabilities/pull-request-review/code-review.schema.json",
   );
-  const codeReviewSchema = JSON.parse(fs.readFileSync(codeReviewSchemaPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const codeReviewSchema = readOutputSchema(codeReviewSchemaPath);
 
   const opaqueRefreshToken = "rt-opaque-refresh-token-987654321";
   const oauthJson = JSON.stringify({

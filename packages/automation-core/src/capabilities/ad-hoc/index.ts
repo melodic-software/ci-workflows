@@ -32,6 +32,7 @@ export {
   MAX_EXCLUDE_PATTERN_CHARS,
   MAX_TASK_INSTRUCTIONS_CHARS,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
+  parseClosesIssue,
   parseExcludePaths,
   prepareAdHocContext,
   resolveMaxOpenPrs,

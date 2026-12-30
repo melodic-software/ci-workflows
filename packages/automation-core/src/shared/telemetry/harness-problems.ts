@@ -7,7 +7,10 @@ import {
   type HarnessProblemEntry,
   type HarnessProblemV1,
 } from "#shared/kernel/index.ts";
+import { disclosesSecurityFinding } from "#shared/presentation/index.ts";
 import { redactSensitiveTokens, redactShortAndSensitiveTokens } from "#shared/runtime/index.ts";
+
+import { affectedName, withSubject } from "./harness-problem-fingerprint.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LEN = 300;
@@ -110,7 +113,7 @@ function normalizeCategory(raw: unknown): HarnessProblemCategory {
   return "other";
 }
 
-function scrubToolName(raw: unknown): string {
+function scrubName(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const visible = stripControlCharacters(raw).replace(INVISIBLE_RE, "");
   return scrubPrivateTelemetryDetails(redactSensitiveTokens(visible));
@@ -123,6 +126,12 @@ function sanitizeShortMeta(raw: unknown): string | undefined {
     .trim()
     .slice(0, MAX_SHORT_META_LEN);
   return cleaned === "" ? undefined : cleaned;
+}
+
+function readSubject({ tool, subject, summary }: HarnessProblemInput): string | undefined {
+  if (typeof subject !== "string") return undefined;
+  if (disclosesSecurityFinding(`${tool ?? ""} ${subject} ${summary}`)) return undefined;
+  return sanitizeShortMeta(scrubName(affectedName(scrubName(subject))));
 }
 
 export type HarnessProblemInput = { readonly summary: string } & {
@@ -144,7 +153,8 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessPro
   if (summary === "") {
     return null;
   }
-  const tool = sanitizeShortMeta(scrubToolName(entry.tool));
+  const tool = sanitizeShortMeta(scrubName(entry.tool));
+  const subject = readSubject(entry);
   const runId = sanitizeShortMeta(entry.runId);
   const stage = sanitizeShortMeta(entry.stage);
   const recordedAt =
@@ -154,6 +164,7 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessPro
   return Object.freeze({
     category: normalizeCategory(entry.category),
     ...(tool === undefined ? {} : { tool }),
+    ...(subject === undefined ? {} : { subject }),
     ...(typeof entry.silentFailure === "boolean" ? { silentFailure: entry.silentFailure } : {}),
     summary,
     ...(runId === undefined ? {} : { runId }),
@@ -162,14 +173,18 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessPro
   });
 }
 
+export function describeHarnessProblem(entry: HarnessProblemInput): string {
+  return withSubject(readSubject(entry), entry.summary);
+}
+
 export function formatHarnessProblemText(entry: string | HarnessProblemInput): string {
   if (typeof entry === "string") {
     return entry;
   }
-  const tool = scrubToolName(entry.tool);
+  const tool = scrubName(entry.tool);
   const qualifiers = [normalizeCategory(entry.category), ...(tool ? [tool] : [])].join("/");
   const silentSuffix = entry.silentFailure ? ":silent" : "";
-  return `[${qualifiers}${silentSuffix}] ${entry.summary}`;
+  return `[${qualifiers}${silentSuffix}] ${describeHarnessProblem(entry)}`;
 }
 
 function readStringField(rec: Record<string, unknown>, key: string): string | undefined {
@@ -191,10 +206,12 @@ function parseJsonProblemObject(
   const summary = field("summary");
   if (summary !== undefined && summary.trim() !== "") {
     const tool = field("tool");
-    if (withhold(`${tool ?? ""} ${summary}`)) return null;
+    const subject = field("subject");
+    if (withhold(`${tool ?? ""} ${subject ?? ""} ${summary}`)) return null;
     return sanitizeHarnessProblemV1({
       category: normalizeCategory(rec.category),
       tool,
+      subject,
       silentFailure: typeof rec.silentFailure === "boolean" ? rec.silentFailure : undefined,
       summary,
       runId: field("runId"),

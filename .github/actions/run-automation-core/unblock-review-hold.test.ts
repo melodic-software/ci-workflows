@@ -380,6 +380,8 @@ test("the review's jobs have the names that the lane looks for", () => {
     "Verify Spec": true,
     "Assess Merge Risk": true,
     "Publish Pipeline Verdict": true,
+    "Collect Harness Problems": false,
+    "Report Harness Problem": false,
     "Merge Pull Request": false,
   });
 

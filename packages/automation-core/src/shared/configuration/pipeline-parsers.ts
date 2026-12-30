@@ -11,15 +11,20 @@ import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
+  type FieldReaders,
   isPlainObject,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
+  parseSection,
+  readBoolean,
   readEnumValue,
+  readInteger,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
   readRequiredText,
   rejectUnknownKeys,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const CHECKS_KEYS: ReadonlySet<string> = new Set([
@@ -79,6 +84,7 @@ const AGENT_TOOL_SPEC = {
     "tombi",
     "gdtoolkit",
     "sqruff",
+    "complexipy",
   ],
   label: "tool for agent runs",
   otherFix: "delete the entry if agent runs do not need it",
@@ -88,7 +94,19 @@ const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
 const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
-const TELEMETRY_KEYS: ReadonlySet<string> = new Set(["otel", "stepSummary", "sink"]);
+const TELEMETRY_KEYS: ReadonlySet<string> = new Set([
+  "otel",
+  "stepSummary",
+  "sink",
+  "harnessProblemIssues",
+]);
+const HARNESS_PROBLEM_ISSUES_READERS: FieldReaders<
+  ResolvedAutomationConfig["telemetry"]["harnessProblemIssues"]
+> = {
+  enabled: readBoolean,
+  threshold: readInteger({ min: 1, max: 20 }),
+  windowDays: readInteger({ min: 1, max: 30 }),
+};
 const PIPELINE_KEYS: ReadonlySet<string> = new Set(["executionMode", "stageOrder"]);
 const BOT_LOGIN = {
   pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u,
@@ -297,7 +315,17 @@ export function parseTelemetryConfig(
   const sink =
     readOptionalEnumValue(raw.sink, "telemetry.sink", TELEMETRY_SINK_SPEC, rejections) ??
     defaults.sink;
-  return { otel, stepSummary, sink };
+  const harnessProblemIssues = {
+    ...defaults.harnessProblemIssues,
+    ...parseSection(
+      raw.harnessProblemIssues,
+      "telemetry.harnessProblemIssues",
+      HARNESS_PROBLEM_ISSUES_READERS,
+      (key) => unknownKeyMessage("harnessProblemIssues property", key),
+      rejections,
+    ),
+  };
+  return { otel, stepSummary, sink, harnessProblemIssues };
 }
 
 export function parsePipelineConfig(
