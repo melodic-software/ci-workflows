@@ -44,10 +44,9 @@ const WARNING_FINDING = {
   file: "docs/adr/0001-use-queues.md",
   line: 1,
   severity: "warning",
-  rule: "soft-word-limit",
-  message: "The record has 260 words, exceeding the 220-word target.",
-  remediation:
-    "Fix: Shorten the record to 220 words or fewer by linking to implementation details.",
+  rule: "extra-subheading",
+  message: 'Unexpected ADR subheading "Context".',
+  remediation: "Fix: Fold this section into the decision or use an allowed heading.",
 };
 
 const runOn = (standardsRoot, mode) =>
@@ -93,7 +92,7 @@ test("warning-only findings pass enforcing mode and emit warning annotations", (
   );
   assert.match(
     stdout,
-    /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy soft-word-limit::/mu,
+    /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy extra-subheading::/mu,
   );
   assert.doesNotMatch(stdout, /^::error/mu);
   assert.doesNotMatch(stdout, /Fix: Fix:/u);
@@ -166,12 +165,12 @@ test("checker exiting non-zero with only warnings fails closed and preserves war
   assert.match(stdout, /^::notice title=adr-policy::Skipped retired ADR numbers/mu);
   assert.match(
     stdout,
-    /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy soft-word-limit::/mu,
+    /^::warning file=docs\/adr\/0001-use-queues\.md,line=1,title=adr-policy extra-subheading::/mu,
   );
   const summaryText = fs.readFileSync(summary, "utf8");
   assert.match(summaryText, /exited 1.*internal crash/u);
   assert.match(summaryText, /Skipped retired ADR numbers/u);
-  assert.match(summaryText, /soft-word-limit/u);
+  assert.match(summaryText, /extra-subheading/u);
 });
 
 test("enforcing mode blocks an ADR policy error", () => {

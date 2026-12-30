@@ -105,49 +105,12 @@ test("a repository that does not use the standards gets only its own glossary", 
   assert.equal(outputs, "criteria-staged=false\ncriteria-mode=none\n");
 });
 
-test("a glossary that is missing, too long or unreadable leaves the rest of the review context as it is", () => {
+test("a glossary that is missing or unreadable leaves the rest of the review context as it is", () => {
   const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
 
   const missing = runGlossaryStage({});
   assert.equal(missing.glossary, null);
   assert.equal(missing.outputs, CRITERIA_OUTPUTS);
-
-  const atLimit = runGlossaryStage({ repositoryFiles: { "GLOSSARY.md": "a".repeat(8192) } });
-  assert.ok(atLimit.glossary.endsWith(`${"a".repeat(8192)}\n`));
-
-  const combinedAtLimit = runGlossaryStage({
-    repositoryFiles: { "GLOSSARY.md": "a".repeat(4096), "GLOSSARY-MAP.md": "b".repeat(4096) },
-  });
-  assert.equal(
-    combinedAtLimit.glossary,
-    `<!-- this repository: GLOSSARY.md -->\n\n${"a".repeat(4096)}\n\n<!-- this repository: GLOSSARY-MAP.md -->\n\n${"b".repeat(4096)}\n`,
-  );
-
-  const combinedTooLong = runGlossaryStage({
-    repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({ maxTotalBytes: 8192 }),
-      "GLOSSARY.md": "a".repeat(8000),
-      "GLOSSARY-MAP.md": "b".repeat(300),
-    },
-    standardsFiles,
-  });
-  assert.equal(
-    combinedTooLong.glossary,
-    `${SHARED_SECTION}\n<!-- this repository: GLOSSARY.md -->\n\n${"a".repeat(8000)}\n`,
-  );
-  assert.equal(combinedTooLong.outputs, CRITERIA_OUTPUTS);
-  assert.match(
-    combinedTooLong.stdout,
-    /::notice::.*GLOSSARY-MAP\.md has 300 bytes \(total 8300 bytes\)/u,
-  );
-
-  const tooLong = runGlossaryStage({
-    repositoryFiles: { "GLOSSARY.md": "a".repeat(8193) },
-    standardsFiles,
-  });
-  assert.equal(tooLong.glossary, SHARED_SECTION);
-  assert.equal(tooLong.outputs, CRITERIA_OUTPUTS);
-  assert.match(tooLong.stdout, /::notice::.*GLOSSARY\.md has 8193 bytes/u);
 
   const directory = runGlossaryStage({
     repositoryFiles: { "GLOSSARY.md/page.md": "Own words.\n" },
@@ -156,6 +119,25 @@ test("a glossary that is missing, too long or unreadable leaves the rest of the 
   assert.equal(directory.glossary, SHARED_SECTION);
   assert.equal(directory.outputs, CRITERIA_OUTPUTS);
   assert.match(directory.stdout, /::notice::/u);
+});
+
+test("glossaries of any size reach the review", () => {
+  const [root, map, shared, context] = ["r", "m", "s", "c"].map((letter) => letter.repeat(200_000));
+  const { glossary, stdout } = runGlossaryStage({
+    repositoryFiles: {
+      ".github/glossary-policy.json": JSON.stringify({
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
+      }),
+      "GLOSSARY.md": root,
+      "GLOSSARY-MAP.md": map,
+      "contexts/a/GLOSSARY.md": context,
+    },
+    standardsFiles: { [SHARED_GLOSSARY]: shared },
+  });
+  for (const text of [shared, root, map, context]) {
+    assert.ok(glossary.includes(text));
+  }
+  assert.doesNotMatch(stdout, /::notice::/u);
 });
 
 test("a glossary symlink is refused and does not stop the review", async () => {
@@ -206,99 +188,10 @@ test("a glossary alone does not fail a run without target directories", async ()
   assert.equal(result.mode, "none");
 });
 
-test("honors .github/glossary-policy.json additionalGlossaryPaths, mapMaxBytes, and maxTotalBytes", () => {
-  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
-  const mapBody = `${"m".repeat(10356)}\n`;
-  const extraFiles = {};
-  const extraPaths = [];
-  for (let i = 1; i <= 7; i += 1) {
-    const rel = `contexts/ctx-${i}/GLOSSARY.md`;
-    extraPaths.push(rel);
-    extraFiles[rel] = `${String(i).repeat(4940)}\n`;
-  }
-  const staged = runGlossaryStage({
-    repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({ additionalGlossaryPaths: extraPaths }),
-      "GLOSSARY-MAP.md": mapBody,
-      ...extraFiles,
-    },
-    standardsFiles,
-  });
-  assert.ok(staged.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
-  for (const rel of extraPaths) {
-    assert.ok(
-      staged.glossary.includes(`<!-- this repository: ${rel} -->`),
-      `expected ${rel} to be staged`,
-    );
-  }
-  assert.equal(staged.outputs, CRITERIA_OUTPUTS);
-});
-
-test("enforces mapMaxBytes and maxTotalBytes overrides and skips oversized or traversal entries cleanly", () => {
-  const standardsFiles = { [SHARED_GLOSSARY]: "Shared words.\n" };
-  const oversizedMap = runGlossaryStage({
+test("stages additionalGlossaryPaths after the fallback glossary and skips unsafe entries", () => {
+  const { glossary, stdout } = runGlossaryStage({
     repositoryFiles: {
       ".github/glossary-policy.json": JSON.stringify({
-        mapMaxBytes: 100,
-        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md", "../escape.md"],
-      }),
-      "GLOSSARY-MAP.md": `${"m".repeat(101)}\n`,
-      "contexts/a/GLOSSARY.md": "Context A terms.\n",
-    },
-    standardsFiles,
-  });
-  assert.ok(!oversizedMap.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
-  assert.ok(oversizedMap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
-  assert.match(oversizedMap.stdout, /::notice::.*GLOSSARY-MAP\.md has 102 bytes/u);
-  assert.match(oversizedMap.stdout, /::notice::.*Refusing parent traversal path/u);
-
-  const totalCap = runGlossaryStage({
-    repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({
-        maxTotalBytes: 8200,
-        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
-      }),
-      "GLOSSARY.md": "a".repeat(8000),
-      "contexts/a/GLOSSARY.md": "b".repeat(300),
-    },
-    standardsFiles,
-  });
-  assert.ok(totalCap.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
-  assert.ok(!totalCap.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
-  assert.match(
-    totalCap.stdout,
-    /::notice::.*contexts\/a\/GLOSSARY\.md has 300 bytes \(total 8300 bytes\)/u,
-  );
-});
-
-test("uses standards policy.json as base layer, isolates shared glossary from repo limits, and preserves docs/glossary.md fallback", () => {
-  const standardsFiles = {
-    [SHARED_GLOSSARY]: "Shared organization glossary terms.\n",
-    "components/glossary-policy/policy.json": JSON.stringify({
-      maxBytes: 8192,
-      mapMaxBytes: 120,
-      maxTotalBytes: 49152,
-    }),
-  };
-
-  const standardsBaseEnforced = runGlossaryStage({
-    repositoryFiles: { "GLOSSARY-MAP.md": "m".repeat(125) },
-    standardsFiles,
-  });
-  assert.equal(
-    standardsBaseEnforced.glossary,
-    `<!-- melodic-software/standards: ${SHARED_GLOSSARY} -->\n\nShared organization glossary terms.\n`,
-  );
-  assert.match(
-    standardsBaseEnforced.stdout,
-    /::notice::.*GLOSSARY-MAP\.md has 125 bytes, more than the limit of 120/u,
-  );
-
-  const repoOverrideAndInvalidFallback = runGlossaryStage({
-    repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({
-        maxBytes: 10,
-        mapMaxBytes: -5,
         additionalGlossaryPaths: [
           "../escape.md",
           "contexts/a/GLOSSARY.md",
@@ -308,44 +201,38 @@ test("uses standards policy.json as base layer, isolates shared glossary from re
       "docs/glossary.md": "Short.\n",
       "contexts/a/GLOSSARY.md": "Tiny.\n",
     },
-    standardsFiles,
+    standardsFiles: { [SHARED_GLOSSARY]: "Shared words.\n" },
   });
-  assert.ok(
-    repoOverrideAndInvalidFallback.glossary.includes(
-      `<!-- melodic-software/standards: ${SHARED_GLOSSARY} -->\n\nShared organization glossary terms.\n`,
-    ),
-    "shared glossary must use base policy unaffected by low repo maxBytes",
+  assert.equal(
+    glossary,
+    `${SHARED_SECTION}\n<!-- this repository: docs/glossary.md -->\n\nShort.\n\n<!-- this repository: contexts/a/GLOSSARY.md -->\n\nTiny.\n`,
   );
-  assert.ok(
-    repoOverrideAndInvalidFallback.glossary.includes("<!-- this repository: docs/glossary.md -->"),
-    "docs/glossary.md fallback must still run when additionalGlossaryPaths are configured",
-  );
-  assert.ok(
-    repoOverrideAndInvalidFallback.glossary.includes(
-      "<!-- this repository: contexts/a/GLOSSARY.md -->",
-    ),
-    "valid additionalGlossaryPaths must append after docs/glossary.md fallback",
-  );
+  assert.match(stdout, /::notice::.*Refusing parent traversal path/u);
   assert.match(
-    repoOverrideAndInvalidFallback.stdout,
-    /::notice::.*invalid mapMaxBytes in glossary policy; using 120/u,
-  );
-  assert.match(
-    repoOverrideAndInvalidFallback.stdout,
+    stdout,
     /::notice::.*ignoring additionalGlossaryPaths entry with control characters/u,
   );
   assert.ok(
-    !repoOverrideAndInvalidFallback.stdout.includes("\n::error::spoofed"),
+    !stdout.includes("\n::error::spoofed"),
     "workflow command injection via control characters must be blocked/escaped",
   );
+});
+
+test("takes file names from the standards policy and escapes a policy that does not parse", () => {
+  const standardsFiles = {
+    "components/glossary-policy/policy.json": JSON.stringify({ glossaryFileName: "WORDS.md" }),
+  };
+  const named = runGlossaryStage({ repositoryFiles: { "WORDS.md": "Own.\n" }, standardsFiles });
+  assert.equal(named.glossary, "<!-- this repository: WORDS.md -->\n\nOwn.\n");
 
   const invalidJsonWithNewline = runGlossaryStage({
     repositoryFiles: {
       ".github/glossary-policy.json": "{bad\n::error::injected",
-      "GLOSSARY.md": "Own.\n",
+      "WORDS.md": "Own.\n",
     },
     standardsFiles,
   });
+  assert.ok(invalidJsonWithNewline.glossary.includes("Own."));
   assert.ok(
     !invalidJsonWithNewline.stdout.includes("\n::error::injected"),
     "JSON parse error messages must be workflow-command escaped",
@@ -390,75 +277,23 @@ export async function loadConfig({ repoRoot, defaultPolicyPath, readFile }) {
 }
 `;
 
-const MOCK_STANDARDS_STAGE_BUDGET_MJS = `
+const MOCK_STANDARDS_STAGE_MJS = `
 import path from "node:path";
 
-export const STAGE_MODES = Object.freeze({ FULL: "full", COMPACT: "compact" });
-export const OMISSION_REASONS = Object.freeze({
-  OUT_OF_SCOPE: "no-changed-file-in-directory",
-  MISSING: "missing",
-  OVER_FILE_BUDGET: "over-file-budget",
-  OVER_TOTAL_BUDGET: "over-total-budget",
-});
-export const STAGE_REASONS = Object.freeze({
-  COMPLETE: "complete",
-  BUDGET_LIMITED: "budget-limited",
-  NO_GLOSSARIES: "no-glossaries",
-});
-
-function compactMap(content) {
-  const idx = content.indexOf("## Contexts");
-  if (idx === -1) return null;
-  const end = content.indexOf("\\n## Notes", idx);
-  return (end === -1 ? content.slice(idx) : content.slice(idx, end)).trimEnd() + "\\n";
-}
-
-export async function stageGlossaries({
-  trackedPaths,
-  changedFiles = [],
-  config,
-  readFilePort,
-  maxTotalBytes = config.maxTotalBytes,
-}) {
+export async function stageGlossaries({ trackedPaths, changedFiles = [], config, readFilePort }) {
   const tracked = new Set(trackedPaths);
   const rootPath = config.glossaryFileName;
   const mapPath = config.glossaryMapPath || config.glossaryMapFileName;
   const staged = [];
-  const omitted = [];
-  let bytesUsed = 0;
 
-  async function addFile(filePath, limit, compactFn) {
-    const content = tracked.has(filePath) ? await readFilePort(filePath) : null;
-    if (content === null) {
-      omitted.push({ path: filePath, reason: OMISSION_REASONS.MISSING });
-      return;
+  async function addFile(filePath) {
+    if (tracked.has(filePath)) {
+      staged.push({ path: filePath, content: await readFilePort(filePath) });
     }
-    let mode = STAGE_MODES.FULL;
-    let body = content;
-    let bytes = Buffer.byteLength(body, "utf8");
-    if ((bytes > limit || bytesUsed + bytes > maxTotalBytes) && compactFn) {
-      const reduced = compactFn(content);
-      if (reduced !== null) {
-        mode = STAGE_MODES.COMPACT;
-        body = reduced;
-        bytes = Buffer.byteLength(body, "utf8");
-      }
-    }
-    if (bytes > limit) {
-      omitted.push({ path: filePath, reason: OMISSION_REASONS.OVER_FILE_BUDGET });
-      return;
-    }
-    if (bytesUsed + bytes > maxTotalBytes) {
-      omitted.push({ path: filePath, reason: OMISSION_REASONS.OVER_TOTAL_BUDGET });
-      return;
-    }
-    staged.push({ path: filePath, content: body, mode });
-    bytesUsed += bytes;
   }
 
-  if (tracked.has(rootPath)) await addFile(rootPath, config.maxBytes);
-  if (tracked.has(mapPath)) await addFile(mapPath, config.mapMaxBytes, compactMap);
-
+  await addFile(rootPath);
+  await addFile(mapPath);
   const others = [...tracked]
     .filter((p) => p !== rootPath && p !== mapPath)
     .sort((a, b) => a.localeCompare(b));
@@ -470,62 +305,29 @@ export async function stageGlossaries({
       changedFiles.includes(p) ||
       (isCanonical && changedFiles.some((f) => dir === "." || f.startsWith(dir + "/")));
     if (inScope) {
-      await addFile(p, config.maxBytes);
-    } else {
-      omitted.push({ path: p, reason: OMISSION_REASONS.OUT_OF_SCOPE });
+      await addFile(p);
     }
   }
-  const budgetLimited = omitted.some(
-    (o) =>
-      o.reason === OMISSION_REASONS.OVER_FILE_BUDGET ||
-      o.reason === OMISSION_REASONS.OVER_TOTAL_BUDGET,
-  );
-  return {
-    staged,
-    telemetry: {
-      included: staged.map((s) => s.path),
-      omitted,
-      bytesUsed,
-      reason: budgetLimited
-        ? STAGE_REASONS.BUDGET_LIMITED
-        : staged.length === 0
-          ? STAGE_REASONS.NO_GLOSSARIES
-          : STAGE_REASONS.COMPLETE,
-    },
-  };
+  return { staged };
 }
 `;
 
-test("delegates to standards stage-budget for compact map fallback, CHANGED_FILES progressive disclosure, and DDD YAML", () => {
+test("delegates to standards for CHANGED_FILES progressive disclosure and DDD YAML", () => {
   const standardsFiles = {
     [SHARED_GLOSSARY]: "Shared org terms.\n",
     "components/glossary-policy/policy.json": JSON.stringify({
       glossaryFileName: "GLOSSARY.md",
       glossaryMapFileName: "GLOSSARY-MAP.md",
-      maxBytes: 8192,
-      mapMaxBytes: 120,
-      maxTotalBytes: 49152,
       additionalGlossaryPaths: [],
     }),
     "components/glossary-policy/lib/config.mjs": MOCK_STANDARDS_CONFIG_MJS,
-    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_BUDGET_MJS,
+    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_MJS,
   };
-
-  const oversizedStructuredMap = [
-    "# Glossary Map",
-    "",
-    "## Contexts",
-    "- [Billing](packages/billing/GLOSSARY.md)",
-    "",
-    "## Notes",
-    "x".repeat(200),
-    "",
-  ].join("\n");
 
   const progressive = runGlossaryStage({
     repositoryFiles: {
       "GLOSSARY.md": "Root terms.\n",
-      "GLOSSARY-MAP.md": oversizedStructuredMap,
+      "GLOSSARY-MAP.md": "- [Billing](packages/billing/GLOSSARY.md)\n",
       "packages/billing/GLOSSARY.md": "Billing terms.\n",
       "packages/shipping/GLOSSARY.md": "Shipping terms.\n",
       "docs/conventions/domain-driven-design.yaml": "glossary_file: docs/custom-glossary.md\n",
@@ -536,18 +338,7 @@ test("delegates to standards stage-budget for compact map fallback, CHANGED_FILE
   });
 
   assert.ok(progressive.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
-  assert.ok(
-    progressive.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"),
-    "oversized map with Contexts section must fall back to compact mode instead of dropping",
-  );
-  assert.ok(
-    progressive.glossary.includes("- [Billing](packages/billing/GLOSSARY.md)"),
-    "compact map must preserve Contexts section",
-  );
-  assert.ok(
-    !progressive.glossary.includes("x".repeat(100)),
-    "compact map must omit oversized Notes section",
-  );
+  assert.ok(progressive.glossary.includes("<!-- this repository: GLOSSARY-MAP.md -->"));
   assert.ok(
     progressive.glossary.includes("<!-- this repository: packages/billing/GLOSSARY.md -->"),
     "CHANGED_FILES must stage matching directory canonical glossary",
@@ -560,7 +351,6 @@ test("delegates to standards stage-budget for compact map fallback, CHANGED_FILE
     progressive.glossary.includes("<!-- this repository: docs/custom-glossary.md -->"),
     "DDD YAML glossary_file override must be honored when changed",
   );
-  assert.match(progressive.stdout, /compact=GLOSSARY-MAP\.md/u);
 });
 
 test("refuses symlinked standards stage-budget module escaping STANDARDS_DIR and falls back cleanly", () => {
@@ -613,30 +403,24 @@ test("standards bridge covers default production path without CHANGED_FILES, RAW
     "components/glossary-policy/policy.json": JSON.stringify({
       glossaryFileName: "GLOSSARY.md",
       glossaryMapFileName: "GLOSSARY-MAP.md",
-      maxBytes: 120,
-      mapMaxBytes: 120,
-      maxTotalBytes: 49152,
       additionalGlossaryPaths: [],
     }),
     "components/glossary-policy/lib/config.mjs": MOCK_STANDARDS_CONFIG_MJS,
-    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_BUDGET_MJS,
+    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_MJS,
   };
 
   const noChanged = runGlossaryStage({
     repositoryFiles: {
       ".github/glossary-policy.json": JSON.stringify({
-        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md", "contexts/big/GLOSSARY.md"],
+        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
       }),
       "GLOSSARY.md": "Root.\n",
       "contexts/a/GLOSSARY.md": "Context A.\n",
-      "contexts/big/GLOSSARY.md": "z".repeat(200),
     },
     standardsFiles: baseStandardsFiles,
   });
   assert.ok(noChanged.glossary.includes("<!-- this repository: GLOSSARY.md -->"));
   assert.ok(noChanged.glossary.includes("<!-- this repository: contexts/a/GLOSSARY.md -->"));
-  assert.ok(!noChanged.glossary.includes("contexts/big/GLOSSARY.md"));
-  assert.match(noChanged.stdout, /::notice::.*contexts\/big\/GLOSSARY\.md has 200 bytes/u);
 
   const docsFallback = runGlossaryStage({
     repositoryFiles: { "docs/glossary.md": "Fallback glossary.\n" },
@@ -660,8 +444,7 @@ test("standards bridge covers default production path without CHANGED_FILES, RAW
         glossaryMapPath: "GLOSSARY-MAP.md\n::error::injected",
       }),
       "GLOSSARY.md": "Own.\n",
-      "GLOSSARY-MAP.md":
-        "# Map\n\n## Contexts\n- [A](a/GLOSSARY.md)\n\n## Notes\n" + "x".repeat(200),
+      "GLOSSARY-MAP.md": `# Map\n\n## Contexts\n- [A](a/GLOSSARY.md)\n\n## Notes\n${"x".repeat(200)}`,
     },
     standardsFiles: baseStandardsFiles,
   });

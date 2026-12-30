@@ -43,7 +43,6 @@ const COMMENT_POLICY_KEYS = new Set([
   "keepList",
   "classCMaxLines",
   "docScope",
-  "docMaxLines",
   "allow",
   "exclude",
   "keepOpening",
@@ -146,9 +145,11 @@ function parseCommentPolicyConventions(
     "keepList",
     readShapedText(obj.keepList, `${prefix}.keepList`, NON_EMPTY_TEXT, rejections),
   );
-  for (const key of ["classCMaxLines", "docMaxLines"] as const) {
-    assignDefined(parsed, key, readOptionalInteger(obj, key, prefix, rejections, { min: 1 }));
-  }
+  assignDefined(
+    parsed,
+    "classCMaxLines",
+    readOptionalInteger(obj, "classCMaxLines", prefix, rejections, { min: 1 }),
+  );
   for (const key of ["allow", "exclude", "keepOpening"] as const) {
     assignDefined(parsed, key, readOptionalStringArray(obj, key, prefix, rejections, TEXT_ITEMS));
   }
