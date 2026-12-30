@@ -179,6 +179,14 @@ jq:
   .github/workflows/*pr-*-checks.yml
   .github/workflows/_ci.yml
   .github/static-analysis-ratchets.json
+gltf:
+  **/*.glb
+  **/*.gltf
+  automation.json
+  .github/automation.json
+  .github/workflows/*pr-*-checks.yml
+  .github/workflows/_ci.yml
+  .github/static-analysis-ratchets.json
 psscriptanalyzer:
   **/*.ps1
   **/*.ps[dm]1

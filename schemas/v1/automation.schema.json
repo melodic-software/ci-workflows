@@ -141,6 +141,7 @@
                 "gdscript": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "sqruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "jq": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "gltf": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "json-syntax": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "psscriptanalyzer": { "$ref": "#/$defs/blockingToolConfig" }
               }
@@ -917,6 +918,8 @@
         "sqruffMode": { "enum": ["auto", "enforcing", "advisory"] },
         "jq": { "type": "boolean" },
         "jqMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "gltf": { "type": "boolean" },
+        "gltfMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tsc": { "$ref": "#/$defs/checkSwitch" },
         "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },

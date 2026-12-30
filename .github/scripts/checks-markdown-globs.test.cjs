@@ -776,6 +776,7 @@ test("each job stages only outcomes of its own steps", () => {
     "gdscript",
     "sqruff",
     "jq",
+    "gltf",
   ]) {
     assert.equal(computedOutcomes("run-checks")[key], undefined, key);
     assert.equal(computedOutcomes("run-checks-single", "stage-core-outcome")[key], undefined, key);

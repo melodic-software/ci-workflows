@@ -46,6 +46,7 @@ const FILES_CHECKED = {
   gdscript: ["GDSCRIPT_PATTERN", ["scripts/player.gd"]],
   sqruff: ["SQL_PATTERN", ["db/query.sql"]],
   jq: ["JQ_PATTERN", ["scripts/lib/rows.jq"]],
+  gltf: ["GLTF_PATTERN", ["models/lamp.glb", "models/lamp.gltf"]],
   hadolint: [
     "DOCKERFILE_PATTERN",
     ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],

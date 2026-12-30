@@ -39,6 +39,7 @@ export const MODE_KEYS = [
   "gdscript-mode",
   "sqruff-mode",
   "jq-mode",
+  "gltf-mode",
 ] as const;
 
 export const STRING_DEFAULTS: Readonly<Record<string, string>> = {

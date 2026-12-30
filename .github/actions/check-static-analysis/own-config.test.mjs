@@ -738,6 +738,7 @@ const OPTION_LIKE_NAMES = [
   { tool: "tombi", name: "--quiet.toml", bad: "a =\n" },
   { tool: "gdscript", name: "--check.gd", bad: "func Bad():\n\tpass\n" },
   { tool: "jq", name: "--version.jq", bad: ".a |\n" },
+  { tool: "gltf", name: "--version.gltf", bad: "{" },
   { tool: "biome", name: "--only=x.ts", bad: DEBUGGER },
   { tool: "yamllint", name: "-dignore: '*.yaml'.yaml", bad: "a:   b\n" },
 ];

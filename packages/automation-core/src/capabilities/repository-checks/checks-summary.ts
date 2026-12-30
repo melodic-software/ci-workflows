@@ -29,6 +29,7 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
   "tsc",
   "pyright",
   "shfmt",

@@ -26,6 +26,19 @@ console.log(JSON.stringify(report));
 process.exitCode = Object.values(report).some((found) => found.length > 0) ? 1 : 0;
 `;
 
+const describeModel = (parts) => JSON.stringify({ asset: { version: "2.0" }, ...parts });
+
+function packModel(json) {
+  const content = json.padEnd(Math.ceil(json.length / 4) * 4);
+  const header = Buffer.alloc(20);
+  header.write("glTF");
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + content.length, 8);
+  header.writeUInt32LE(content.length, 12);
+  header.write("JSON", 16);
+  return `${header.toString("latin1")}${content}`;
+}
+
 const LANGUAGES = [
   {
     tool: "tombi",
@@ -87,6 +100,23 @@ const LANGUAGES = [
     good: "def helper: 1;\n",
     bad: "helper\n",
     badEdited: "helper | other_helper\n",
+  },
+  {
+    tool: "gltf",
+    extension: "gltf",
+    code: "UNRESOLVED_REFERENCE",
+    good: describeModel({}),
+    bad: describeModel({ scene: 5 }),
+    badEdited: describeModel({ scene: 6 }),
+    worse: describeModel({ scene: 5, nodes: [{ mesh: 3 }] }),
+  },
+  {
+    tool: "gltf",
+    extension: "glb",
+    code: "syntax-error",
+    good: packModel(describeModel({})),
+    bad: "nothing\n",
+    badEdited: "nothing at all\n",
   },
 ];
 
@@ -280,6 +310,34 @@ test("a runner without jq says to install it", (t) => {
     () => check({ tool: "jq", env: { ...process.env, PATH: bin } }),
     /jq is needed, but PATH has no such tool\. Fix: install jq .*Not a fix: /u,
   );
+});
+
+test("gltf reads the files that a model names, but none outside the repository", (t) => {
+  const withBuffer = (uri) => describeModel({ buffers: [{ uri, byteLength: 4 }] });
+  const outside = path.join(os.tmpdir(), `sa-gltf-${process.pid}.bin`);
+  fs.writeFileSync(outside, "1234");
+  t.after(() => fs.rmSync(outside));
+  const { check } = change(t, {
+    edit: {
+      "shared/four bytes.bin": "1234",
+      "models/reads.gltf": withBuffer("../shared/four%20bytes.bin"),
+      "models/lacks.gltf": withBuffer("absent.bin"),
+      "models/leaves.gltf": withBuffer(`../../${path.basename(outside)}`),
+    },
+  });
+  assert.deepEqual(locate(check({ tool: "gltf" }).blockingFindings).sort(), [
+    ["models/lacks.gltf", "IO_ERROR"],
+    ["models/leaves.gltf", "IO_ERROR"],
+  ]);
+});
+
+test("gltf reports an extension that it cannot check, and passes", (t) => {
+  const { check } = change(t, {
+    edit: { "new.gltf": describeModel({ extensionsUsed: ["ACME_x"] }) },
+  });
+  const { ok, advisoryFindings } = check({ tool: "gltf" });
+  assert.equal(ok, true);
+  assert.deepEqual(locate(advisoryFindings), [["new.gltf", "UNSUPPORTED_EXTENSION"]]);
 });
 
 for (const { tool, extension, code, bad } of LANGUAGES) {
