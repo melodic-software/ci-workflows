@@ -1,0 +1,65 @@
+name: Publish Review Status
+description: >-
+  Write the commit status for the review of a pull request with a short-lived
+  token of the lanes App, and revoke the token afterwards. It writes nothing
+  without a state or when the pull request is closed.
+
+inputs:
+  broker-url:
+    description: Lanes token broker `/token` HTTPS URL.
+    required: true
+  broker-audience:
+    description: Lanes token broker OIDC audience.
+    required: true
+  context:
+    description: Name of the commit status.
+    required: true
+  state:
+    description: "`success`, `failure` or `pending`; empty writes nothing."
+    required: true
+  description:
+    description: One line that explains the state.
+    required: true
+  sha:
+    description: Commit that gets the status.
+    required: true
+  pr-number:
+    description: Pull request that the status is about.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Mint status token
+      id: mint
+      if: ${{ inputs.state != '' }}
+      uses: $/.github/actions/request-lane-token
+      with:
+        broker-url: ${{ inputs.broker-url }}
+        broker-audience: ${{ inputs.broker-audience }}
+        lane: pr-review-report-status
+        activity: report-review-status
+        pr-number: ${{ inputs.pr-number }}
+        options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+    - name: Write review status
+      if: ${{ steps.mint.outputs.token != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.mint.outputs.token }}
+        CONTEXT: ${{ inputs.context }}
+        STATE: ${{ inputs.state }}
+        DESCRIPTION: ${{ inputs.description }}
+        SHA: ${{ inputs.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: >-
+        gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+        -f context="$CONTEXT" -f state="$STATE"
+        -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+    - name: Revoke status token
+      if: ${{ always() && steps.mint.outputs.token != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/delete-lane-token
+      with:
+        token: ${{ steps.mint.outputs.token }}

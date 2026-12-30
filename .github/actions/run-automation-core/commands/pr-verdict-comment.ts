@@ -21,6 +21,7 @@ import {
   codexAdvisorySummary,
   formatFindingLine,
   formatOverlapLine,
+  type HoldContext,
   headingForOutcome,
   inlineText,
   type NormalizedCommentContext,
@@ -158,12 +159,21 @@ export function verdictCommentMeta(
   };
 }
 
-function fullReviewLink(payload: Readonly<Record<string, unknown>>): string {
+function runUrl(payload: Readonly<Record<string, unknown>>): string {
   const server = process.env.GITHUB_SERVER_URL || "https://github.com";
+  return `${server}/${payload.repository}/actions/runs/${Number(payload.runId)}`;
+}
+
+function approvalLink(payload: Readonly<Record<string, unknown>>): string | undefined {
+  const environment = readTrimmedString(payload.approvalEnvironment);
+  return environment ? `[\`${environment}\` request](${runUrl(payload)})` : undefined;
+}
+
+function fullReviewLink(payload: Readonly<Record<string, unknown>>): string {
   const run = Number(payload.runId);
   const attempt = Number(payload.runAttempt ?? 1);
   const artifact = buildReviewNonPassStateArtifactName(Number(payload.prNumber), run, attempt);
-  const url = `${server}/${payload.repository}/actions/runs/${run}/attempts/${attempt}`;
+  const url = `${runUrl(payload)}/attempts/${attempt}`;
   return `- This summary may shorten findings or show only their count. A release covers the [whole review](${url}) in \`${artifact}\`.`;
 }
 
@@ -183,9 +193,9 @@ function renderStickyCommentBody(options: {
   judgeProvenance: StickyJudgeProvenance | undefined;
   hasArtifactOutput: boolean;
   proof: Readonly<Record<string, string>>;
-  fullReview: string | undefined;
+  hold: HoldContext;
 }): string {
-  const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput } = options;
+  const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput, hold } = options;
   const summary = [
     `code=${reduced.codeVerdict}${reviewerBadge(reduced.codeProvenance)}`,
     `security=${reduced.securityVerdict}${reviewerBadge(reduced.securityProvenance)}`,
@@ -195,7 +205,7 @@ function renderStickyCommentBody(options: {
     ...codexAdvisorySummary(reduced.codexAdvisory),
   ].join(" | ");
   const detailLines = [
-    ...buildHoldReleaseLines(reduced, headSha, options.fullReview, ctx.coverageBlocked),
+    ...buildHoldReleaseLines(reduced, headSha, hold),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];
   return renderPrVerdictComment({
@@ -204,10 +214,7 @@ function renderStickyCommentBody(options: {
     meta: {
       ...verdictCommentMeta(reduced, headSha, reduced.pipelineOutcome),
       ...options.proof,
-      ...releaseMeta(
-        reduced,
-        offersRelease(reduced, headSha, options.fullReview, ctx.coverageBlocked),
-      ),
+      ...releaseMeta(reduced, offersRelease(reduced, headSha, hold)),
     },
     ...(headSha === "" ? {} : { sha: headSha }),
     summary,
@@ -218,27 +225,33 @@ function renderStickyCommentBody(options: {
   });
 }
 
+/** Writes the requested files and says whether the comment offers the release of this commit. */
 export function renderVerdictCommentIfRequested(
   payload: Readonly<Record<string, unknown>>,
   reduced: ReducedPipelineVerdicts,
   headSha: string,
   proof: Readonly<Record<string, string>> = {},
-): void {
+): boolean {
   const commentOutFile = readTrimmedString(payload.commentOutFile);
   const artifactsDisabled =
     Boolean(payload.artifactsDisabled) || process.env.GH_ARTIFACTS_DISABLED === "true";
   const artifactOutFile = artifactsDisabled ? "" : readTrimmedString(payload.artifactOutFile);
-  if (commentOutFile === "" && artifactOutFile === "") return;
+  if (commentOutFile === "" && artifactOutFile === "") return false;
 
   const ctx = normalizeCommentContext(payload);
   const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
+  const hold = {
+    fullReview: proof.review ? fullReviewLink(payload) : undefined,
+    coverageBlocked: ctx.coverageBlocked,
+    approval: approvalLink(payload),
+  };
 
   if (commentOutFile !== "") {
     writeTextFile(
       commentOutFile,
       renderStickyCommentBody({
         proof,
-        fullReview: proof.review ? fullReviewLink(payload) : undefined,
+        hold,
         reduced,
         headSha,
         ctx,
@@ -259,4 +272,5 @@ export function renderVerdictCommentIfRequested(
       }),
     );
   }
+  return commentOutFile !== "" && offersRelease(reduced, headSha, hold);
 }

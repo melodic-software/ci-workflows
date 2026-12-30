@@ -16,12 +16,15 @@ import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
-/** @import { CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
+/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
 
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const NOT_REVIEWED =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
+const WAITS_FOR_APPROVAL = "Waits for approval";
+/** @type {Readonly<Record<string, string>>} */
+const DECISION_BY_RESULT = Object.freeze({ success: "approved", failure: "rejected" });
 /** @type {Readonly<Verdict>} */
 const HELD_BY_LABEL = Object.freeze({
   state: "pending",
@@ -84,6 +87,39 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @returns {Promise<string>} */
+async function readDecision({ request, repository, approvalEnvironment, approvalAnswer }) {
+  const { runId, result } = approvalAnswer;
+  const decision = DECISION_BY_RESULT[result];
+  const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
+  /** @type {RunApproval[]} */
+  const approvals = await response.json();
+  // Why: a job also gets through an environment that lost its required reviewer.
+  const isAnswered = approvals.some(
+    ({ state, environments }) =>
+      state === decision && environments.some(({ name }) => name === approvalEnvironment),
+  );
+  if (!decision || !isAnswered) {
+    throw new Error(
+      `Nobody answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check that the environment has a required reviewer, then run the review again.`,
+    );
+  }
+  return decision;
+}
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decide(params, pull) {
+  const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
+  if (approvalAnswer) {
+    return decideReviewed(await readDecision({ ...params, approvalAnswer }), pull);
+  }
+  if (!reviewOutcome) return decideUnreviewed(params, pull);
+  const verdict = decideReviewed(reviewOutcome, pull);
+  return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
+    ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
+    : verdict;
+}
+
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideUnreviewed(params, pull) {
   const statuses = await readOwnStatuses(params, params.headSha);
@@ -103,16 +139,14 @@ async function decideUnreviewed(params, pull) {
 
 /** @param {ReportRequest} params @returns {Promise<Report | null>} */
 export async function resolveReport(params) {
-  const { mergeGroup, reviewOutcome, headSha } = params;
+  const { mergeGroup, headSha } = params;
   if (mergeGroup) return carryToMergeGroup({ ...params, mergeGroup });
   if (!SHA_RE.test(headSha)) throw new Error(`'${headSha}' is not a full commit SHA`);
   const found = await findPull(params);
   if (!found) return null;
   const pull = await readPull(params, `pulls/${found.number}`);
   if (pull.head.sha !== headSha) return null;
-  const verdict = reviewOutcome
-    ? decideReviewed(reviewOutcome, pull)
-    : await decideUnreviewed(params, pull);
+  const verdict = await decide(params, pull);
   return verdict && { prNumber: found.number, sha: headSha, ...verdict };
 }
 
@@ -132,6 +166,10 @@ async function main(env) {
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
+    approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
+    approvalAnswer: env.APPROVAL_RESULT
+      ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
+      : null,
     headSha: env.HEAD_SHA || run?.head_sha || labeled?.head?.sha || "",
     mergeGroup:
       run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha ?? "" } : null,
@@ -147,6 +185,7 @@ async function main(env) {
       description: report?.description,
       sha: report?.sha,
       "pr-number": report?.prNumber,
+      "approval-environment": report?.approvalEnvironment,
     },
     env.GITHUB_OUTPUT,
   );

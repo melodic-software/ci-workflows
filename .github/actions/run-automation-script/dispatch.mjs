@@ -4,6 +4,7 @@ const investigationFailure = () => import("../../scripts/automation-investigatio
 const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
 const mutation = () => import("../../scripts/automation-mutation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
+const prReviewApproval = () => import("../../scripts/find-approval-environment.mjs");
 const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
 const prReviewState = () => import("../../scripts/automation-pr-review-state.mjs");
 const precheck = () => import("../../scripts/automation-precheck-fetch.mjs");
@@ -46,6 +47,8 @@ export const OPERATIONS = Object.freeze({
     (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
   "pr-review:fetch-metadata": async (runtime) =>
     (await prReview()).fetchPrMetadataAndThreads(runtime),
+  "pr-review:find-approval-environment": async (runtime) =>
+    (await prReviewApproval()).findApprovalEnvironment(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),
   "pr-review:resolve-incremental-state": async (runtime) =>
     (await prReviewState()).resolveIncrementalReviewState(runtime),

@@ -200,6 +200,7 @@ function buildReducePayloadObject({
     ...summarySource,
     ...buildOptionalIncrementalFields(env),
     ...buildOptionalReduceExtras(env),
+    ...(env.APPROVAL_ENVIRONMENT && { approvalEnvironment: env.APPROVAL_ENVIRONMENT }),
     structuredOutputsDir: env.OUTPUTS_DIR,
     otelOutputsDir: env.OTEL_DIR,
     commentsFile: env.COMMENTS_FILE,

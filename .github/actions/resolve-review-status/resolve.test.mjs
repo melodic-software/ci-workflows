@@ -111,6 +111,9 @@ const report = ({
   files = [],
   statuses = [],
   reviewOutcome = "",
+  approvalEnvironment = "",
+  approvalAnswer = null,
+  approvals = [],
   mergeGroup = null,
   hasPassedReview = () => false,
 }) => {
@@ -121,6 +124,7 @@ const report = ({
     [/\/pulls\/\d+\/files/u, files],
     [/\/pulls\/\d+$/u, pr],
     [/\/comments/u, []],
+    [/\/actions\/runs\/77\/approvals$/u, approvals],
   ];
   const request = async (route) => {
     const answer = answers.find(([pattern]) => pattern.test(route));
@@ -134,6 +138,8 @@ const report = ({
     repository: REPO,
     headSha: HEAD,
     reviewOutcome,
+    approvalEnvironment,
+    approvalAnswer,
     mergeGroup,
     statusWriterId: LANES.id,
     standardsDir,
@@ -275,6 +281,68 @@ describe("the status on the head commit", () => {
       assert.equal(await report(scenario), null);
     });
   }
+});
+
+describe("the approval of a held merge", () => {
+  const ENVIRONMENT = "merge-approval";
+  const approval = (state, name = ENVIRONMENT) => ({ state, environments: [{ name }] });
+  const answer = (result, approvals, scenario = {}) =>
+    report({
+      approvalEnvironment: ENVIRONMENT,
+      approvalAnswer: { runId: "77", result },
+      approvals,
+      ...scenario,
+    });
+
+  test("is asked for a hold", async () => {
+    assert.deepEqual(await report({ reviewOutcome: "hold", approvalEnvironment: ENVIRONMENT }), {
+      prNumber: NUMBER,
+      sha: HEAD,
+      state: "pending",
+      description: "Waits for approval",
+      approvalEnvironment: ENVIRONMENT,
+    });
+  });
+
+  for (const [name, scenario] of [
+    ["a review that passed", { reviewOutcome: "pass" }],
+    ["a review that failed", { reviewOutcome: "fail" }],
+    ["a hold by label", labeled({ reviewOutcome: "hold" })],
+    ["a pass under the label", labeled({ reviewOutcome: "pass" })],
+  ]) {
+    test(`is not asked for ${name}`, async () => {
+      const decided = await report({ ...scenario, approvalEnvironment: ENVIRONMENT });
+      assert.equal(decided.approvalEnvironment, undefined);
+    });
+  }
+
+  for (const result of ["success", "failure", "cancelled", "skipped"]) {
+    for (const [history, approvals] of [
+      ["approved", [approval("approved")]],
+      ["rejected", [approval("rejected")]],
+      ["approved in another environment", [approval("approved", "production")]],
+      ["unanswered", []],
+    ]) {
+      const expected = { "success approved": "success", "failure rejected": "failure" };
+      const state = expected[`${result} ${history}`] ?? "refused";
+      test(`is ${state} when the job ends as ${result} and the request is ${history}`, async () => {
+        const decided = await answer(result, approvals).catch(({ message }) => ({
+          state: message.startsWith("Nobody answered the request") ? "refused" : message,
+        }));
+        assert.equal(decided.state, state);
+      });
+    }
+  }
+
+  test("does not count for a newer head commit", async () => {
+    const pr = pullBy(HUMAN, "x", { head: { sha: GROUP, ref: "x", repo: { full_name: REPO } } });
+    assert.equal(await answer("success", [approval("approved")], { pr }), null);
+  });
+
+  test("does not override the label", async () => {
+    const approved = await answer("success", [approval("approved")], labeled());
+    assert.deepEqual(approved, LABEL_HOLD);
+  });
 });
 
 describe("the status on the commit of a merge group", () => {

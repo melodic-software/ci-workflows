@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { findApprovalEnvironment } from "./find-approval-environment.mjs";
+
+const httpError = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+const reviewed = {
+  protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }],
+};
+
+async function find({ environment, labels = [] }) {
+  const outputs = {};
+  const warnings = [];
+  await findApprovalEnvironment({
+    github: {
+      rest: {
+        repos: {
+          getEnvironment: async () => {
+            if (environment instanceof Error) throw environment;
+            return { data: environment };
+          },
+        },
+        pulls: { get: async () => ({ data: { labels: labels.map((name) => ({ name })) } }) },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "app" } },
+    core: {
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
+      warning: (message) => warnings.push(message),
+    },
+    env: { PR_NUMBER: "9" },
+  });
+  return { found: outputs["approval-environment"] ?? "", warnings: warnings.length };
+}
+
+describe("the environment for a held pull request", () => {
+  for (const [name, scenario, expected] of [
+    [
+      "is used when it has a required reviewer",
+      { environment: reviewed },
+      { found: "merge-approval", warnings: 0 },
+    ],
+    [
+      "is not used under the label needs-human",
+      { environment: reviewed, labels: ["needs-human"] },
+      { found: "", warnings: 0 },
+    ],
+    [
+      "is not used when it does not exist",
+      { environment: httpError(404) },
+      { found: "", warnings: 0 },
+    ],
+    [
+      "is not used, with a warning, when it cannot be read",
+      { environment: httpError(403) },
+      { found: "", warnings: 1 },
+    ],
+    [
+      "is not used, with a warning, without protection rules",
+      { environment: {} },
+      { found: "", warnings: 1 },
+    ],
+    [
+      "is not used, with a warning, when its reviewer list is empty",
+      { environment: { protection_rules: [{ type: "required_reviewers", reviewers: [] }] } },
+      { found: "", warnings: 1 },
+    ],
+    [
+      "is not used, with a warning, with only a wait timer",
+      { environment: { protection_rules: [{ type: "wait_timer" }] } },
+      { found: "", warnings: 1 },
+    ],
+  ]) {
+    test(name, async () => {
+      assert.deepEqual(await find(scenario), expected);
+    });
+  }
+});
