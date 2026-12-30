@@ -8,6 +8,7 @@ Thumbs.db
 
 .claude/worktrees/
 .work/
+/.shared-files/
 
 node_modules/
 
