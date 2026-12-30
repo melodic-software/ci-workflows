@@ -43,10 +43,10 @@ inputs:
       Optional JSON object carrying contract options (`draft`,
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `hold-label`,
       `title-mode`, `types`, `require-scope`, `do-not-merge-label`,
-      `linkage-mode`, `issue-ref-pattern`, `rate-limit-wait-seconds`,
+      `linkage-mode`, `rate-limit-wait-seconds`,
       `on-unreadable`). `on-unreadable` is `fail` by default; `warn` passes
       with a warning when the pull request, its merge queue or the settings
-      cannot be read, for a repeat of a check that already passed.
+      cannot be read, or its body cannot be checked, for a repeat of a check that already passed.
     required: false
     default: "{}"
   config-path:

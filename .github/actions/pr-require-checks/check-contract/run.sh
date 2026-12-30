@@ -14,7 +14,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-mode","issue-ref-pattern","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-mode","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
@@ -30,7 +30,6 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
   read_json_option "$OPTIONS_JSON" exempt-authors EXEMPT_AUTHORS
   read_json_option "$OPTIONS_JSON" allow-forks ALLOW_FORKS
   read_json_option "$OPTIONS_JSON" linkage-mode LINKAGE_MODE
-  read_json_option "$OPTIONS_JSON" issue-ref-pattern ISSUE_REF_PATTERN
   read_json_option "$OPTIONS_JSON" rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
 fi
 
@@ -45,9 +44,6 @@ LINKAGE_MODE="${LINKAGE_MODE:-advisory}"
 ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
 ALLOW_FORKS="${ALLOW_FORKS:-false}"
-DEFAULT_ISSUE_REF_PATTERN='([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
-ISSUE_REF_PATTERN="${ISSUE_REF_PATTERN:-$DEFAULT_ISSUE_REF_PATTERN}"
-export ISSUE_REF_PATTERN DEFAULT_ISSUE_REF_PATTERN
 
 scratch="$(mktemp -d)"
 trap 'declare -F gh_api_calls_report >/dev/null && gh_api_calls_report; rm -rf -- "$scratch"' EXIT
@@ -120,29 +116,6 @@ fork_result=skipped
 reserved_branch_result=skipped
 linkage_result=skipped
 linkage_unchecked=false
-
-if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
-  echo '::error::check-contract: issue-ref-pattern must be a single line'
-  exit 1
-fi
-if [[ "$ISSUE_REF_PATTERN" == '^'* || ("$ISSUE_REF_PATTERN" == *'$' && "$ISSUE_REF_PATTERN" != *'\$') ]]; then
-  echo "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: $(escape_data "$ISSUE_REF_PATTERN")"
-  exit 1
-fi
-pattern_status=0
-awk 'BEGIN {
-  p = tolower(ENVIRON["ISSUE_REF_PATTERN"])
-  gsub(/\[:upper:\]/, "[:alpha:]", p)
-  if ("" ~ p || "" ~ ("(" p ")")) exit 3
-}' </dev/null 2>/dev/null || pattern_status=$?
-if [[ "$pattern_status" -ne 0 ]]; then
-  if [[ "$pattern_status" -eq 3 ]]; then
-    echo "::error::check-contract: issue-ref-pattern matches the empty string: $(escape_data "$ISSUE_REF_PATTERN")"
-  else
-    echo "::error::check-contract: issue-ref-pattern is not a valid extended regex: $(escape_data "$ISSUE_REF_PATTERN")"
-  fi
-  exit 1
-fi
 
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   merge_group_ref_pattern='^(refs/heads/)?gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]{40}$'
