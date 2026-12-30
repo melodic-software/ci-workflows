@@ -1,7 +1,7 @@
 name: Check Policy Ratchets
 description: >-
   Evaluate policy ratchets (`bidiUnicode`, `contextBudgetsKb`, `maxInlineRunLines`,
-  `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, `cantFailTests`,
+  `maxInlineScriptLines`, `noDeepParentTraversal`, `cantFailTests`,
   and diff-scoped surviving-mutant reporting) with the engine in
   melodic-software/standards, using monotonic comparison against the base
   branch. The check fails when the engine cannot be read. When a base branch is

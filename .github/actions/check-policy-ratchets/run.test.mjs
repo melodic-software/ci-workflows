@@ -20,16 +20,12 @@ function automation(ratchets, runChecks) {
   return JSON.stringify({ schemaVersion: 1, checks: { ratchets, runChecks } });
 }
 
-function functionOf(parameterCount) {
-  const names = Array.from({ length: parameterCount }, (_, i) => `p${i}`);
-  return `export function sample(${names.join(", ")}) { return ${names.join(" + ")}; }\n`;
-}
-
-const OVER_SHARED_LIMIT = functionOf(SHARED.maxParams + 1);
-
 function workflowOf(lineCount) {
   return `on: push\njobs: {}\n${"\n".repeat(lineCount - 2)}`;
 }
+
+const HIDDEN_CHARACTER = "export const hidden = '\u200B';\n";
+const OVER_SHARED_LIMIT = workflowOf(SHARED.maxWorkflowLines + 1);
 
 function isolatedEnvironment(overrides) {
   const { AUTOMATION_CONFIG_PATH, BASE_REF, GITHUB_REF, GITHUB_SHA, ...rest } = process.env;
@@ -76,12 +72,11 @@ function runLocalCli(workspace) {
 }
 
 const SAME_VERDICTS = [
-  ["no ratchets block", {}, { [SAMPLE]: OVER_SHARED_LIMIT }, "max-params"],
   [
     "a partial override that keeps the other limits",
     { maxInlineRunLines: 25 },
-    { [SAMPLE]: OVER_SHARED_LIMIT },
-    "max-params",
+    { [WORKFLOW]: OVER_SHARED_LIMIT },
+    "max-workflow-lines",
   ],
   [
     "a budget override that keeps the other budgets",
@@ -92,19 +87,19 @@ const SAME_VERDICTS = [
   [
     "a rule switched off with false",
     { bidiUnicode: false },
-    { [SAMPLE]: "export const hidden = '\u200B';\n" },
+    { [SAMPLE]: HIDDEN_CHARACTER },
     undefined,
   ],
   [
     "a rule switched on with true",
     { bidiUnicode: true },
-    { [SAMPLE]: "export const hidden = '\u200B';\n" },
+    { [SAMPLE]: HIDDEN_CHARACTER },
     "bidi-unicode",
   ],
   [
     "a file excluded from the hidden character rule",
     { bidiUnicodeExclude: ["src/**"] },
-    { [SAMPLE]: "export const hidden = '\u200B';\n" },
+    { [SAMPLE]: HIDDEN_CHARACTER },
     undefined,
   ],
   [
@@ -116,7 +111,7 @@ const SAME_VERDICTS = [
   [
     "a workflow one line over the limit",
     {},
-    { [WORKFLOW]: workflowOf(SHARED.maxWorkflowLines + 1) },
+    { [WORKFLOW]: OVER_SHARED_LIMIT },
     "max-workflow-lines",
   ],
   [
@@ -142,12 +137,12 @@ for (const [title, ratchets, head, rule] of SAME_VERDICTS) {
 
 test("a change that raises its own limit fails under the limit of the base", (t) => {
   const workspace = usePullRequest(t, {
-    base: { "automation.json": automation({ maxParams: 3 }) },
-    head: { "automation.json": automation({ maxParams: 9 }), [SAMPLE]: functionOf(4) },
+    base: { "automation.json": automation({ maxWorkflowLines: 3 }) },
+    head: { "automation.json": automation({ maxWorkflowLines: 9 }), [WORKFLOW]: workflowOf(4) },
   });
   const { status, stdout, stderr, outputs, summary } = runAction(t, workspace);
   assert.equal(status, 1);
-  assert.match(stderr, /^\[error\] src\/sample\.mjs:1: \[max-params\] /u);
+  assert.match(stderr, /^\[error\] \.github\/workflows\/sample\.yml:1: \[max-workflow-lines\] /u);
   assert.match(stdout, /policy-ratchets \(enforcing\): 1 blocking, 0 advisory/u);
   assert.deepEqual(outputs, {
     outcome: "failure",
@@ -164,7 +159,7 @@ for (const [title, advisory] of [
     const runAsWorkflow = (base) => {
       const workspace = usePullRequest(t, {
         base,
-        head: { "automation.json": advisory, [SAMPLE]: OVER_SHARED_LIMIT },
+        head: { "automation.json": advisory, [WORKFLOW]: OVER_SHARED_LIMIT },
       });
       const options = resolveRunChecksOptions({ rootDir: workspace });
       return runAction(t, workspace, {
@@ -176,16 +171,16 @@ for (const [title, advisory] of [
     const fromBase = runAsWorkflow({ "automation.json": advisory });
     assert.equal(fromBase.status, 0, fromBase.stderr);
     assert.equal(fromBase.outputs.outcome, "success");
-    assert.match(fromBase.stdout, /^\[advisory\] src\/sample\.mjs:1: /u);
+    assert.match(fromBase.stdout, /^\[advisory\] \.github\/workflows\/sample\.yml:1: /u);
   });
 }
 
 test("the config path, the mode and the mutation report reach the engine", (t) => {
   const workspace = usePullRequest(t, {
-    base: { "ci/settings.json": automation({ maxParams: 1 }) },
+    base: { "ci/settings.json": automation({ maxWorkflowLines: 2 }) },
     head: {
-      [SAMPLE]: functionOf(2),
-      "mutation.json": JSON.stringify({ files: [{ path: SAMPLE, killed: 0, survived: 2 }] }),
+      [WORKFLOW]: workflowOf(3),
+      "mutation.json": JSON.stringify({ files: [{ path: WORKFLOW, killed: 0, survived: 2 }] }),
     },
   });
   const { status, stdout, outputs } = runAction(t, workspace, {
@@ -195,13 +190,13 @@ test("the config path, the mode and the mutation report reach the engine", (t) =
   });
   assert.equal(status, 0);
   assert.equal(outputs["config-source"], "refs/remotes/origin/main:ci/settings.json");
-  assert.match(stdout, /\[max-params\]/u);
+  assert.match(stdout, /\[max-workflow-lines\]/u);
   assert.match(stdout, /\[diff-surviving-mutants\]/u);
 });
 
 test("without a base branch the settings of the working tree apply", (t) => {
   const workspace = usePullRequest(t, {
-    head: { "automation.json": automation({ maxParams: 1 }), [SAMPLE]: functionOf(2) },
+    head: { "automation.json": automation({ maxWorkflowLines: 2 }), [WORKFLOW]: workflowOf(3) },
   });
   const { status, outputs } = runAction(t, workspace, { BASE_REF: "" });
   assert.equal(status, 1);
@@ -241,8 +236,8 @@ test("a base branch that was not fetched fails, although a local branch has its 
 
 test("a shallow pull request merge is compared with its first parent", (t) => {
   const origin = usePullRequest(t, {
-    base: { [SAMPLE]: functionOf(1), "src/old.mjs": OVER_SHARED_LIMIT },
-    head: { [SAMPLE]: functionOf(2) },
+    base: { [WORKFLOW]: workflowOf(2), ".github/workflows/old.yml": OVER_SHARED_LIMIT },
+    head: { [WORKFLOW]: workflowOf(3) },
   });
   git(origin, ["switch", "-q", "main"]);
   writeFiles(origin, { "automation.json": automation({ mode: "auto" }) });
@@ -251,7 +246,7 @@ test("a shallow pull request merge is compared with its first parent", (t) => {
   git(origin, ["merge", "-q", "--no-ff", "-m", "merge", "change"]);
   git(origin, ["update-ref", "refs/pull/1/merge", "HEAD"]);
   git(origin, ["reset", "-q", "--hard", "HEAD^1"]);
-  writeFiles(origin, { "src/old.mjs": functionOf(1) });
+  writeFiles(origin, { ".github/workflows/old.yml": workflowOf(2) });
   git(origin, ["commit", "-q", "-am", "repair"]);
 
   const workspace = useTempDir(t);
@@ -267,10 +262,10 @@ test("a shallow pull request merge is compared with its first parent", (t) => {
     GITHUB_SHA: git(workspace, ["rev-parse", "HEAD"]).trim(),
   };
   assert.equal(runAction(t, workspace, merge).status, 0);
-  writeFiles(workspace, { [SAMPLE]: OVER_SHARED_LIMIT });
+  writeFiles(workspace, { [WORKFLOW]: OVER_SHARED_LIMIT });
   const worse = runAction(t, workspace, merge);
   assert.equal(worse.status, 1);
-  assert.match(worse.stderr, /^\[error\] src\/sample\.mjs:1: /u);
+  assert.match(worse.stderr, /^\[error\] \.github\/workflows\/sample\.yml:1: /u);
 });
 
 test("a missing engine fails the check", (t) => {
@@ -296,7 +291,7 @@ const VALID_REPORT = {
   filesScanned: 1,
   mutationReport: { status: "skip", survived: 0 },
 };
-const FINDING = { file: SAMPLE, rule: "max-params", message: "too many" };
+const FINDING = { file: SAMPLE, rule: "max-workflow-lines", message: "too many" };
 
 function engineThatReports(changes, exitCode) {
   const report = JSON.stringify({ ...VALID_REPORT, ...changes });
@@ -335,7 +330,7 @@ test("the step summary lists each advisory finding, and its message once", (t) =
 #### Advisory findings: 3
 
 \`\`\`text
-[max-params] too many
+[max-workflow-lines] too many
 - ${SAMPLE}:3
 - ${SAMPLE}:9
 [no-magic-id] name its owner
@@ -349,18 +344,18 @@ test("the step summary lists each advisory finding, and its message once", (t) =
 });
 
 test("a file name with a line break cannot start a workflow command", (t) => {
-  const workspace = usePullRequest(t, { head: { "a\n::error::x.mjs": OVER_SHARED_LIMIT } });
+  const workspace = usePullRequest(t, { head: { "a\n::error::x.mjs": HIDDEN_CHARACTER } });
   const { status, stdout, stderr } = runAction(t, workspace);
   assert.equal(status, 1);
-  assert.match(stderr, /^\[error\] a ::error::x\.mjs:1: \[max-params\] /u);
+  assert.match(stderr, /^\[error\] a ::error::x\.mjs:1(?::\d+)?: \[bidi-unicode\] /u);
   assert.doesNotMatch(`${stdout}\n${stderr}`, /^::error::/mu);
 });
 
 test("a file name cannot start a workflow command in the middle of a line", (t) => {
-  const workspace = usePullRequest(t, { head: { "a ##[error]x.mjs": OVER_SHARED_LIMIT } });
+  const workspace = usePullRequest(t, { head: { "a ##[error]x.mjs": HIDDEN_CHARACTER } });
   const { status, stdout, stderr } = runAction(t, workspace);
   assert.equal(status, 1);
-  assert.match(stderr, /^\[error\] a ## \[error\]x\.mjs:1: \[max-params\] /u);
+  assert.match(stderr, /^\[error\] a ## \[error\]x\.mjs:1(?::\d+)?: \[bidi-unicode\] /u);
   assert.doesNotMatch(`${stdout}\n${stderr}`, /##\[/u);
 });
 

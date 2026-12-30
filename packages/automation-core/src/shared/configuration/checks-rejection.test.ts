@@ -85,7 +85,7 @@ test("checks takes exactly the keys of the schema and rejects others by name", (
 test("the loader leaves checks.ratchets to the ratchet engine: it neither validates nor resolves it", () => {
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
-    checks: { ratchets: { maxParams: 0, futureRatchet: true } },
+    checks: { ratchets: { maxWorkflowLines: "0", futureRatchet: true } },
   });
   assert.ok(outcome.ok);
   assert.equal("ratchets" in outcome.config.checks, false);
