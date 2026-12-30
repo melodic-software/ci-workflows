@@ -65,6 +65,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/run-automation-core/commands/work-simplify.ts",
     ".github/actions/run-automation-core/commands/harness-problems.ts",
     ".github/actions/scan-upload/scan.cjs",
+    ".github/actions/scan-upload/leak-scan.mjs",
     ".github/scripts/load-standards-module.cjs",
     ".github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs",
     "schemas/lane-outcome.v1.schema.json",
