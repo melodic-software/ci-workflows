@@ -4,9 +4,9 @@ Terms owned by `ci-workflows` and `@melodic-software/automation-core`. Organizat
 
 ## Model level
 
-Automation asks for a level, never for a model version, so a new model release changes one file: [`levels.json`](.github/actions/run-automation-core/levels.json) maps each level to an unversioned Claude Code [model alias](https://code.claude.com/docs/en/model-config#model-aliases). A maintainer updates it when the leading model for `frontier` changes. Avoid: `CapabilityTier`.
+The [automation glossary](https://github.com/melodic-software/standards/blob/main/standards/process/automation-glossary.md#model-level) defines the term. Here [`levels.json`](.github/actions/run-automation-core/levels.json) maps each level to an unversioned Claude Code [model alias](https://code.claude.com/docs/en/model-config#model-aliases). A maintainer updates it when the leading model for `frontier` changes.
 
-A level is a trade of speed, cost and intelligence. Ask for the lowest level that does the work well.
+Ask for the lowest level that does the work well:
 
 | Level | What it trades | What it is for |
 | - | - | - |
