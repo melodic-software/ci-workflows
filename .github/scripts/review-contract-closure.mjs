@@ -19,7 +19,6 @@ const BATCH_COMMAND = "batch";
 const STAGE_PAYLOAD_PREFIX = "stage-workflow-payload:";
 const STAGE_PAYLOAD_SCRIPT = `${SCRIPTS_DIR}/stage-workflow-payload.mjs`;
 const REACHED_BY_THE_COMMAND_OF_EACH_STEP = [];
-const PINNED_BY_HASH_IN_THE_FILE = [];
 const PACKAGES_OF_THE_LOCK_FILE = [];
 const COMPUTED_LOADS = new Map([
   [`${CORE_ACTION}/cli.ts`, REACHED_BY_THE_COMMAND_OF_EACH_STEP],
@@ -28,7 +27,7 @@ const COMPUTED_LOADS = new Map([
     ".github/actions/report-lane-outcome/classify.cjs",
     ["packages/automation-core/src/shared/agent-execution/execution-classifier.mts"],
   ],
-  [".github/actions/scan-upload/scan.cjs", PINNED_BY_HASH_IN_THE_FILE],
+  [".github/actions/scan-upload/scan.cjs", [".github/actions/scan-upload/leak-scan.mjs"]],
   [
     "packages/automation-core/src/shared/agent-execution/middleware/structured-output-validator.ts",
     PACKAGES_OF_THE_LOCK_FILE,
