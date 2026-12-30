@@ -7,7 +7,7 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
-import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
+import { repoPrefix, withBaseContentInPlace } from "./git-snapshots.mjs";
 
 export const leavesOut = ({ glob, rule }, { file, code }) =>
   (rule === undefined || rule === code) && globMatchesPath(glob, file);
@@ -27,7 +27,7 @@ export function collectChangedMatching(rootDir, snapshot, filePattern) {
   if (!changedAll) return null;
   return listChangedInFolder(rootDir, snapshot).filter(
     (p) =>
-      !SKIP_DIRS_PATTERN.test(p) &&
+      !snapshot.isSkipped(p) &&
       filePattern.test(p) &&
       !isExcluded(exclusions, p) &&
       fs.existsSync(path.join(rootDir, p)),

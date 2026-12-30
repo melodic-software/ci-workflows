@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { parseRequiresPythonTargetVersion, resolveRuffInvocation } from "./tools/ruff.mjs";
 
@@ -204,7 +204,7 @@ test("the fix that the format finding names clears it, with the settings that ju
   const singleQuotes = '[format]\nquote-style = "single"\n';
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
   t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(standardsDir, "ruff.toml"), singleQuotes);
+  writeStandards(standardsDir, { "ruff.toml": singleQuotes });
 
   for (const { files, standards } of [
     { files: {} },

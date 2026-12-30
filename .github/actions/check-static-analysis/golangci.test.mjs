@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
 
@@ -125,7 +125,7 @@ before(() => {
   fs.writeFileSync(path.join(fakeBin, "go"), FAKE_GO_TOOLS, { mode: 0o755 });
   writePinnedTool(fakeBin, "golangci", FAKE_GO_TOOLS);
   standards = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
-  writeFiles(standards, { [PRESET]: "version: '2'\n" });
+  writeStandards(standards, { [PRESET]: "version: '2'\n" });
 });
 
 after(() => {
