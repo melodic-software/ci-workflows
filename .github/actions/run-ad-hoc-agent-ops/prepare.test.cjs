@@ -355,7 +355,11 @@ for (const [name, response, expected] of [
     { ok: true, status: 200, json: async () => ({ number: 7, state: "closed" }) },
     /closes_issue names #7, which is closed already\. Fix: reopen it/u,
   ],
-  ["cannot be read", { ok: false, status: 403 }, /Failed to read issue #7 .*HTTP 403/u],
+  [
+    "cannot be read",
+    { ok: false, status: 403, json: async () => ({ message: "Forbidden" }) },
+    /Failed to read issue #7 .*HTTP 403/u,
+  ],
 ]) {
   test(`a number in closes_issue that ${name} stops the run before the agent`, async (t) => {
     const { run, contextDir } = await prepareWithClosesIssue(t, { value: "7", response });
@@ -364,33 +368,62 @@ for (const [name, response, expected] of [
   });
 }
 
-test("a number in closes_issue that was moved to another repository stops the run before the agent", async (t) => {
+async function assertClosesIssueRefusedByServer(t, { handler, expected, listening = true }) {
   const { runPrepare } = await import("./prepare.mjs");
-  const server = http.createServer((request, response) => {
-    if (request.url === "/repositories/2/issues/9") {
-      response.end(JSON.stringify({ number: 9, state: "open" }));
-      return;
-    }
-    response.writeHead(301, { location: "/repositories/2/issues/9" }).end("{}");
-  });
+  const server = http.createServer(handler);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  const apiUrl = `http://127.0.0.1:${server.address().port}`;
+  // A closed server's port refuses connections.
+  if (listening) t.after(() => server.close());
+  else await new Promise((resolve) => server.close(resolve));
   const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
   await assert.rejects(
     runPrepare({
       env: {
         ...CLOSES_ISSUE_ENV,
-        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+        GITHUB_API_URL: apiUrl,
         GITHUB_WORKSPACE: writableCheckout(),
         OPTIONS_JSON: JSON.stringify({ "closes-issue": "7" }),
         CONTEXT_DIR: contextDir,
       },
       countOpenPrs: noOpenPrs,
     }),
-    /closes_issue names #7, which was moved out of melodic-software\/ci-workflows\. Fix: /u,
+    expected,
   );
   assert.equal(fs.existsSync(contextDir), false);
+}
+
+test("a redirect for the number in closes_issue stops the run before the agent", async (t) => {
+  await assertClosesIssueRefusedByServer(t, {
+    handler: (request, response) => {
+      if (request.url === "/repositories/2/issues/9") {
+        response.end(JSON.stringify({ number: 9, state: "open" }));
+        return;
+      }
+      response.writeHead(301, { location: "/repositories/2/issues/9" }).end("{}");
+    },
+    expected:
+      /closes_issue names #7, whose address in melodic-software\/ci-workflows is redirected: either the repository has a new name or the issue was moved\. Fix: check the present name of the repository and enter the number of an issue in it, /u,
+  });
 });
+
+for (const [name, server] of [
+  ["refuses the connection", { listening: false }],
+  ["cuts the connection", { handler: (request) => request.socket.destroy() }],
+  ["answers with no JSON", { handler: (_request, response) => response.end("<html>") }],
+  [
+    "answers with an error page",
+    { handler: (_request, response) => response.writeHead(502).end("<html>") },
+  ],
+]) {
+  test(`closes_issue says to start again when GitHub ${name}`, async (t) => {
+    await assertClosesIssueRefusedByServer(t, {
+      ...server,
+      expected:
+        /closes_issue names #7, but GitHub gave no usable answer about it\. Fix: start the run again\./u,
+    });
+  });
+}
 
 for (const mode of ["readonly", "verify"]) {
   test(`closes_issue in ${mode} mode is refused, because no pull request could close it`, async (t) => {

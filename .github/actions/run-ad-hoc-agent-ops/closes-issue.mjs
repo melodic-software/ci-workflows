@@ -15,13 +15,19 @@ export async function resolveClosesIssue({
   const { issueNumber } = parseClosesIssue(closesIssue);
   if (issueNumber === undefined) return "";
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${repository}/issues/${issueNumber}`;
+  const noUsableAnswer = (cause) => {
+    throw new Error(
+      `closes_issue names #${issueNumber}, but GitHub gave no usable answer about it. Fix: start the run again.`,
+      { cause },
+    );
+  };
   const response = await fetchImpl(url, {
     headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
     redirect: "manual",
-  });
+  }).catch(noUsableAnswer);
   if (response.status === 301) {
     throw new Error(
-      `closes_issue names #${issueNumber}, which was moved out of ${repository}. Fix: enter the number of an issue in this repository, or leave closes_issue empty.`,
+      `closes_issue names #${issueNumber}, whose address in ${repository} is redirected: either the repository has a new name or the issue was moved. Fix: check the present name of the repository and enter the number of an issue in it, or leave closes_issue empty.`,
     );
   }
   if (NO_SUCH_ISSUE_STATUSES.has(response.status)) {
@@ -29,12 +35,12 @@ export async function resolveClosesIssue({
       `closes_issue names #${issueNumber}, which does not exist in ${repository}. ${REMEDY}`,
     );
   }
+  const issue = await response.json().catch(noUsableAnswer);
   if (!response.ok) {
     throw new Error(
       `Failed to read issue #${issueNumber} from closes_issue (HTTP ${response.status})`,
     );
   }
-  const issue = await response.json();
   if (issue.pull_request) {
     throw new Error(`closes_issue names #${issueNumber}, which is a pull request. ${REMEDY}`);
   }
