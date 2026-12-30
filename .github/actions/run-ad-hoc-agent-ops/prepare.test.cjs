@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const http = require("node:http");
 const path = require("node:path");
 const { test } = require("node:test");
 
@@ -362,6 +363,34 @@ for (const [name, response, expected] of [
     assert.equal(fs.existsSync(contextDir), false);
   });
 }
+
+test("a number in closes_issue that was moved to another repository stops the run before the agent", async (t) => {
+  const { runPrepare } = await import("./prepare.mjs");
+  const server = http.createServer((request, response) => {
+    if (request.url === "/repositories/2/issues/9") {
+      response.end(JSON.stringify({ number: 9, state: "open" }));
+      return;
+    }
+    response.writeHead(301, { location: "/repositories/2/issues/9" }).end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
+  await assert.rejects(
+    runPrepare({
+      env: {
+        ...CLOSES_ISSUE_ENV,
+        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+        GITHUB_WORKSPACE: writableCheckout(),
+        OPTIONS_JSON: JSON.stringify({ "closes-issue": "7" }),
+        CONTEXT_DIR: contextDir,
+      },
+      countOpenPrs: noOpenPrs,
+    }),
+    /closes_issue names #7, which was moved out of melodic-software\/ci-workflows\. Fix: /u,
+  );
+  assert.equal(fs.existsSync(contextDir), false);
+});
 
 for (const mode of ["readonly", "verify"]) {
   test(`closes_issue in ${mode} mode is refused, because no pull request could close it`, async (t) => {

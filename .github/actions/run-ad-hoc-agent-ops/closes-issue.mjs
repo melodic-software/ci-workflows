@@ -17,7 +17,13 @@ export async function resolveClosesIssue({
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${repository}/issues/${issueNumber}`;
   const response = await fetchImpl(url, {
     headers: buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT }),
+    redirect: "manual",
   });
+  if (response.status === 301) {
+    throw new Error(
+      `closes_issue names #${issueNumber}, which was moved out of ${repository}. Fix: enter the number of an issue in this repository, or leave closes_issue empty.`,
+    );
+  }
   if (NO_SUCH_ISSUE_STATUSES.has(response.status)) {
     throw new Error(
       `closes_issue names #${issueNumber}, which does not exist in ${repository}. ${REMEDY}`,
