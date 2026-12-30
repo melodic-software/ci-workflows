@@ -11,11 +11,11 @@ export function startsSeveralLanes(run) {
 }
 
 function isImplementationFinished(jobs) {
-  return jobs.some(({ name, status, conclusion }) => {
+  return jobs.some(({ name, status }) => {
     const names = String(name).split(" / ");
     const isLast = names.at(-1) === LAST_JOB && names.at(-2) === IMPLEMENT_JOB;
-    const isLeftOut = [IMPLEMENT_LANE, IMPLEMENT_JOB].includes(names.at(-1));
-    return (isLast && status === "completed") || (isLeftOut && conclusion === "skipped");
+    const isNotStarted = [IMPLEMENT_LANE, IMPLEMENT_JOB].includes(names.at(-1));
+    return status === "completed" && (isLast || isNotStarted);
   });
 }
 

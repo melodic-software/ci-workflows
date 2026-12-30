@@ -69,6 +69,8 @@ test("a run of the shared caller counts only while its implementation lane works
     [[RUNNING], [400]],
     [[verified], [400]],
     [[verified, refused, triage], []],
+    [[verified, { ...refused, conclusion: "cancelled" }, triage], []],
+    [[verified, { ...refused, status: "queued", conclusion: null }, triage], [400]],
     [[verified, slot, triage], [400]],
     [[verified, slot, last, triage], []],
     [[verified, slot, { ...last, conclusion: "skipped" }], []],
