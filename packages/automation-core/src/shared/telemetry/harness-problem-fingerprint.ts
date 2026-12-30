@@ -1,8 +1,11 @@
 import { sha256Hex } from "./sha256-pure.ts";
 
+const MAX_SUBJECT_INPUT_LEN = 300;
+
 export function affectedName(raw: string): string {
   return raw
-    .replace(/[`'"]|\([^)]*\)/gu, "")
+    .slice(0, MAX_SUBJECT_INPUT_LEN)
+    .replace(/[`'"]|\([^()]*\)/gu, "")
     .split(/\s+/u)
     .map((word) => {
       const host = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/@]*@)?([^/:?#]+)/iu.exec(word)?.[1];
