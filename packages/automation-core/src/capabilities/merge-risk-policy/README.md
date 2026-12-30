@@ -1,6 +1,8 @@
 # merge-risk-policy
 
-## Release a review escalation
+## Release a held review
+
+This applies when a review asks for a person, and when only the merge-risk check holds the pull request.
 
 First read the whole review in the `automation-review-nonpass-state-*` artifact of the run that the
 hold comment links; the comment can shorten or leave out findings. To accept all of them, remove `needs-human`.

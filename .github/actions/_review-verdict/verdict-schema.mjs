@@ -7,7 +7,6 @@ import {
 } from "./dispatch-trigger.mjs";
 import { extractQueueScope, isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 import {
-  asksOwner,
   CARRIED_FORWARD_RE,
   REVIEW_ID,
   SHARED_REVIEW,
@@ -292,12 +291,6 @@ function validateCommentTimestamp(updatedAt, startedAt, completedAt) {
   return "ok";
 }
 
-/** @param {Metadata} meta */
-function isPassingVerdict(meta) {
-  if (meta.outcome !== "pass") return false;
-  return !meta.released || asksOwner(meta.code, meta.security);
-}
-
 /** @param {CommentQuery} params @returns {CommentVerdict} */
 export function evaluateVerdictComment(params) {
   const {
@@ -319,9 +312,7 @@ export function evaluateVerdictComment(params) {
   if (!parsed || parsed.error) return { status: "tampered" };
   const { meta } = parsed;
   if (meta.sha !== headSha) return { status: "wrong_sha" };
-  if (!isPassingVerdict(meta)) {
-    return { status: "not_pass" };
-  }
+  if (meta.outcome !== "pass") return { status: "not_pass" };
   const codeCheck = validateDimensionVerdict({
     verdict: meta.code,
     provenance: meta.code_provenance,
