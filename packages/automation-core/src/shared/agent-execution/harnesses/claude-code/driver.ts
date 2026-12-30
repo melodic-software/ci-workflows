@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
@@ -30,16 +30,22 @@ import {
 import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
-  containsPath,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
   resolveClaudeAllowedDomains,
+  resolveExternalPluginCandidates,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { createStartupFiles, envScrub, hiddenNames, writeLimits } from "./shell-isolation.ts";
+import {
+  createStartupFiles,
+  envScrub,
+  hiddenNames,
+  shareStandards,
+  writeLimits,
+} from "./shell-isolation.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   applyClaudeToolProfile,
@@ -57,43 +63,6 @@ import { inspectClaudeWebAccess } from "./web-access.ts";
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
   "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
-
-function resolveExternalPluginCandidates(
-  workingDir: string,
-  realWorkingDir: string,
-  pluginDirs: readonly string[] | undefined,
-): readonly string[] {
-  const external: string[] = [];
-  for (const dir of pluginDirs ?? []) {
-    const candidate = path.resolve(workingDir, dir);
-    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
-    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
-      throw new SecurityGuardError(
-        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
-        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
-      );
-    }
-    if (!containsPath(realWorkingDir, realCandidate)) {
-      external.push(candidate);
-    }
-  }
-  return external;
-}
-
-function shareStandards(
-  invocation: AgentInvocation,
-  sandboxEnabled: boolean,
-): {
-  readonly readOnlyPaths: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-} {
-  const { standardsDir } = invocation;
-  // Why: only the sandbox keeps a shell command from writing to the checkout.
-  if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {
-    return { readOnlyPaths: [], env: {} };
-  }
-  return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
-}
 
 function appendAddDirs(
   args: string[],

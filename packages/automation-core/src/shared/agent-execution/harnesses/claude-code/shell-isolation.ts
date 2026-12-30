@@ -1,8 +1,9 @@
 import path from "node:path";
 
-import type { AgentCredential } from "#shared/kernel/index.ts";
+import type { AgentCredential, AgentInvocation } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
+import { loadsShell } from "./tools.ts";
 
 const STARTUP_FILES: readonly string[] = Object.freeze(
   [
@@ -44,6 +45,21 @@ export function writeLimits(harnessRoot: string): {
     allowed: ["/tmp", inRoot("home"), inRoot("xdg-data")],
     denied: HARNESS_CONTROL_PATHS.map(inRoot),
   };
+}
+
+export function shareStandards(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+): {
+  readonly readOnlyPaths: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+} {
+  const { standardsDir } = invocation;
+  // Why: only the sandbox keeps a shell command from writing to the checkout.
+  if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {
+    return { readOnlyPaths: [], env: {} };
+  }
+  return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
 }
 
 export function hiddenNames(credential: AgentCredential): readonly string[] {
