@@ -46,6 +46,34 @@ function isValidBaseBranch(branch: string): boolean {
   return !branch.split("/").some((segment) => segment === "" || segment.startsWith("."));
 }
 
+export function parseClosesIssue(raw: string | undefined): {
+  readonly issueNumber: number | undefined;
+  readonly error: string;
+} {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "") return { issueNumber: undefined, error: "" };
+  const digits = /^#?([1-9]\d{0,9})$/u.exec(trimmed)?.[1];
+  return digits === undefined
+    ? {
+        issueNumber: undefined,
+        error: "closes-issue must be an issue number of this repository (`123` or `#123`)",
+      }
+    : { issueNumber: Number(digits), error: "" };
+}
+
+// GitHub acts on a closing keyword only when the pull request targets the default branch.
+function closesIssueError(
+  raw: string | undefined,
+  target: { readonly mode: string; readonly baseBranch: string; readonly defaultBranch: string },
+): string {
+  const { issueNumber, error } = parseClosesIssue(raw);
+  if (error) return error;
+  const { mode, baseBranch, defaultBranch } = target;
+  return issueNumber !== undefined && isAdHocPrMode(mode) && baseBranch !== defaultBranch
+    ? `closes-issue needs base-branch "${defaultBranch}", because a merge into another branch closes no issue`
+    : "";
+}
+
 export interface AdHocPrepareInput {
   readonly eventName: string;
   readonly capability: string;
@@ -59,6 +87,8 @@ export interface AdHocPrepareInput {
   readonly allowedPrefetchHosts?: string | readonly string[] | undefined;
   readonly allowedRawOwners?: readonly string[] | undefined;
   readonly baseBranch?: string | undefined;
+  readonly defaultBranch?: string | undefined;
+  readonly closesIssue?: string | undefined;
   readonly headSha: string;
   readonly repository: string;
   readonly runId: string;
@@ -221,6 +251,7 @@ function collectPrepareValidationErrors(params: {
   readonly refError: string;
   readonly contextReposError: string;
   readonly prefetchUrlsError: string;
+  readonly closesIssueError: string;
 }): string[] {
   const errors: string[] = [];
   const eventName = params.eventName.trim();
@@ -244,6 +275,7 @@ function collectPrepareValidationErrors(params: {
   if (params.refError) errors.push(params.refError);
   if (params.contextReposError) errors.push(params.contextReposError);
   if (params.prefetchUrlsError) errors.push(params.prefetchUrlsError);
+  if (params.closesIssueError) errors.push(params.closesIssueError);
   if (params.capability === "custom" && params.instructions === "") {
     errors.push('capability "custom" requires non-empty task-instructions');
   }
@@ -287,6 +319,11 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
     refError: refParsed.error,
     contextReposError: contextReposParsed.error,
     prefetchUrlsError: prefetchUrlsParsed.error,
+    closesIssueError: closesIssueError(input.closesIssue, {
+      mode,
+      baseBranch,
+      defaultBranch: input.defaultBranch || "main",
+    }),
   });
 
   if (errors.length > 0 || !isAdHocCapability(capability) || !isAdHocMode(mode)) {

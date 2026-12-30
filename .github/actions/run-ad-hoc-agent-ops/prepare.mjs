@@ -146,6 +146,11 @@ function selectMatchingIssueArtifact(list, ref) {
 function resolveTrustedIssueArtifactNumber({ ref, token, targetRepo, execImpl = execFileSync }) {
   const list = listIssueArtifactEntries({ ref, token, targetRepo, execImpl });
   const matched = selectMatchingIssueArtifact(list, ref);
+  if (!matched && ref.artifactNumber === null && !ref.artifactName) {
+    throw new Error(
+      `${targetRepo}#${ref.issueNumber} has no Issue Artifact. issue-artifact-ref reads an artifact, not the text of the issue. Fix: attach an artifact, or put the text in task-instructions. To close the issue, use closes-issue.`,
+    );
+  }
   if (!matched) {
     throw new Error(
       `Issue artifact ${ref.artifactName ? `named "${ref.artifactName}"` : `#${ref.artifactNumber ?? "latest"}`} not found on ${targetRepo}#${ref.issueNumber}`,

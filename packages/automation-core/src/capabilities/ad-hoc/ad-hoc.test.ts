@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { getHarnessDriver } from "#shared/agent-execution/index.ts";
 import { inferAgentEffectsForStage } from "#shared/kernel/index.ts";
+import { extractClosingIssueNumbers } from "#shared/presentation/index.ts";
 
 import {
   AD_HOC_CAPABILITIES,
@@ -399,4 +400,52 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.equal(blocked.shouldPublishPr, false);
   assert.equal(blocked.outcome, "failed");
   assert.match(blocked.publishBlockedReason, /excluded path\(s\): hosts\/example-host\/wslconfig/u);
+});
+
+test("only a named closes-issue number closes an issue in the PR body", () => {
+  const context = { capability: "custom", mode: "draft-pr", output: null } as const;
+  const closing = (params: Parameters<typeof renderAdHocPrBody>[0]) =>
+    extractClosingIssueNumbers(renderAdHocPrBody(params));
+
+  assert.deepEqual(closing({ ...context, closesIssueNumber: 7 }), ["#7"]);
+  assert.deepEqual(closing({ ...context, relatedIssueRef: "#42" }), []);
+  assert.deepEqual(closing(context), []);
+
+  const sameIssue = renderAdHocPrBody({ ...context, closesIssueNumber: 7, relatedIssueRef: "#7" });
+  assert.match(sameIssue, /^Closes #7$/mu);
+  assert.doesNotMatch(sameIssue, /Refs:|No related issue/u);
+
+  const otherSource = renderAdHocPrBody({
+    ...context,
+    closesIssueNumber: 7,
+    relatedIssueRef: "#42",
+  });
+  assert.match(otherSource, /^Closes #7$/mu);
+  assert.match(otherSource, /^Refs: #42$/mu);
+});
+
+test("closes-issue accepts an issue number and is refused when a merge could not close it", () => {
+  const input = {
+    eventName: "workflow_dispatch",
+    capability: "simplify-code",
+    mode: "draft-pr",
+    headSha: "a".repeat(40),
+    repository: "melodic-software/ci-workflows",
+    runId: "1",
+  };
+  for (const closesIssue of [undefined, "", "7", "#7"]) {
+    assert.equal(prepareAdHocContext({ ...input, closesIssue }).ok, true, String(closesIssue));
+  }
+  for (const closesIssue of ["0", "#7/1", "other/repo#7", "7, 8", "seven"]) {
+    const decision = prepareAdHocContext({ ...input, closesIssue });
+    assert.equal(decision.ok, false, closesIssue);
+    assert.match(decision.errors.join(), /closes-issue must be an issue number/u);
+  }
+
+  const offDefault = { ...input, closesIssue: "7", baseBranch: "release", defaultBranch: "main" };
+  assert.match(
+    prepareAdHocContext(offDefault).errors.join(),
+    /closes-issue needs base-branch "main"/u,
+  );
+  assert.equal(prepareAdHocContext({ ...offDefault, mode: "readonly" }).ok, true);
 });

@@ -397,3 +397,12 @@ test("ci-workflows hosts its own local on-ad-hoc-agent.yml caller with mode tag 
   assert.match(String(wf["run-name"] ?? ""), /\[mode=\$\{\{\s*inputs\.mode\b/u);
   assert.equal(wf.jobs["run-ad-hoc-agent"].uses, "$/.github/workflows/ad-hoc-agent.yml");
 });
+
+test("closes_issue reaches the reusable workflow through options-json", () => {
+  const callerPath = path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml");
+  const wf = parseWorkflow(fs.readFileSync(callerPath, "utf8"));
+  assert.equal(wf.on.workflow_dispatch.inputs.closes_issue.default, "");
+  const options = wf.jobs["run-ad-hoc-agent"].with["options-json"];
+  assert.match(options, /"closes-issue":\{6\}/u);
+  assert.match(options, /toJSON\(inputs\.closes_issue \|\| ''\)\) \}\}$/u);
+});
