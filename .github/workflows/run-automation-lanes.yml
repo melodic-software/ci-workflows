@@ -107,20 +107,6 @@ jobs:
       pull-requests: write
     uses: $/.github/workflows/_lane-red-main-recovery.yml
 
-  run-telemetry-schedule:
-    name: Telemetry Schedule
-    if: >-
-      contains(inputs.lanes, ' telemetry-schedule ')
-      && (github.event.inputs.lane == 'telemetry-schedule'
-      || startsWith(github.event.schedule, '13 5 '))
-    cache-mode: none
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-      issues: write
-    uses: $/.github/workflows/_lane-telemetry-schedule.yml
-
   run-work-admission:
     name: Work Admission
     if: >-
@@ -141,6 +127,7 @@ jobs:
     needs: [run-issue-triage]
     if: >-
       contains(inputs.lanes, ' work-admission ')
+      && needs.run-issue-triage.outputs.proceed == 'true'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       && (github.event.repository.private != true || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec')
     concurrency:

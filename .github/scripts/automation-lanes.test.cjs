@@ -88,6 +88,16 @@ test("the router gives a lane exactly the permissions and secrets that its jobs 
   assert.equal(secrets, undefined);
 });
 
+test("work admission follows triage only when the trigger was accepted", () => {
+  const { needs, if: condition } = router.jobs["run-work-admission-after-triage"];
+  assert.deepEqual(needs, ["run-issue-triage"]);
+  assert.match(condition, /&& needs\.run-issue-triage\.outputs\.proceed == 'true'/u);
+  assert.equal(
+    readWorkflow("_lane-issue-triage.yml").on.workflow_call.outputs.proceed.value,
+    `\${{ jobs.verify-trigger.outputs.proceed }}`,
+  );
+});
+
 test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
   const triage = readWorkflow("_lane-issue-triage.yml").jobs["triage-work-item"];
   assert.deepEqual(triage.permissions, {

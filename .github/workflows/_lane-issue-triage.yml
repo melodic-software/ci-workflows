@@ -2,6 +2,10 @@ name: Lane Issue Triage
 
 on:
   workflow_call:
+    outputs:
+      proceed:
+        description: "`true` when the trigger may start triage."
+        value: ${{ jobs.verify-trigger.outputs.proceed }}
     secrets:
       ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN:
         required: false
