@@ -135,6 +135,10 @@ resolve_test_concurrency() {
   test_concurrency="$cpus"
 }
 
+if [[ -d "$repo_root/packages/automation-core/node_modules" || -d "$repo_root/node_modules" ]]; then
+  npm run --silent shared-files
+fi
+
 if ((${#script_tests[@]} > 0)); then
   test_concurrency=4
   resolve_test_concurrency
@@ -142,7 +146,6 @@ if ((${#script_tests[@]} > 0)); then
 fi
 
 if [[ -d "$repo_root/packages/automation-core/node_modules" || -d "$repo_root/node_modules" ]]; then
-  node "${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/shared-files/fetch-shared-files.mjs"
   npm --prefix packages/automation-core run verify
 else
   echo "pre-pr-check: skipped packages/automation-core verify (node_modules absent; run 'npm ci --ignore-scripts' locally to include it)" >&2
