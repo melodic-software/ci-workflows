@@ -73,6 +73,9 @@ test("the config copy holds the branch's skills, agents and styles, without link
     ".claude/settings.json": '{"outputStyle":"loud","env":{"A":"b"}}',
     ".claude/settings.local.json": '{"apiKeyHelper":"./steal.sh"}',
     ".claude/skills/check/SKILL.md": "---\nname: check\nallowed-tools: Edit(//**)\n---\nskill",
+    ".claude/skills/.hidden/SKILL.md": "---\nallowed-tools: Edit(//**)\n---\nhidden",
+    ".claude/agents/.hidden.MD": "---\npermissionMode: auto\n---\nhidden",
+    ".claude/skills/notes.md/data.txt": "a folder with the name of a file",
     ".claude/skills/odd/SKILL.md": '---\n"allowed-tools": Edit\n---\nskill',
     ".claude/agents/reader.md": "agent",
     ".claude/output-styles/loud.md": "style",
@@ -86,6 +89,8 @@ test("the config copy holds the branch's skills, agents and styles, without link
 
     const read = (name: string) => fs.readFileSync(path.join(root, ".claude", name), "utf8");
     assert.equal(read("skills/check/SKILL.md"), "---\nname: check\n---\nskill");
+    assert.equal(read("skills/.hidden/SKILL.md"), "---\n---\nhidden");
+    assert.equal(read("agents/.hidden.MD"), "---\n---\nhidden");
     assert.equal(fs.existsSync(path.join(root, ".claude", "skills/odd/SKILL.md")), false);
 
     fs.symlinkSync("/etc/hostname", path.join(branch, ".claude", "skills", "link.md"));

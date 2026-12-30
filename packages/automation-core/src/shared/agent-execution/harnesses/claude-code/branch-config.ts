@@ -71,8 +71,11 @@ function readBranchSettings(file: string): Readonly<Record<string, unknown>> {
 }
 
 function filterMarkdownFiles(root: string): readonly string[] {
-  return fs.globSync("**/*.md", { cwd: root }).flatMap((name) => {
-    const file = path.join(root, name);
+  const entries = fs.readdirSync(root, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile() && /\.md$/iu.test(entry.name));
+  return files.flatMap((entry) => {
+    const file = path.join(entry.parentPath, entry.name);
+    const name = path.relative(root, file);
     const { text, withheld } = keepSafeFrontmatter(fs.readFileSync(file, "utf8"));
     if (text === undefined) {
       fs.rmSync(file);

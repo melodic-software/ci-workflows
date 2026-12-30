@@ -161,7 +161,6 @@ export async function createVerifiedCommit(opts) {
     stageDir: opts.stageDir,
     stageSubdir: opts.stageSubdir,
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
-    disallowAgentInstructions: opts.enforceRestrictedPaths !== false,
     standardsDir: opts.standardsDir,
   });
   if (!staged.ready) {
