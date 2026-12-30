@@ -1,3 +1,4 @@
+import { sha256Hex } from "./attachment-stores.ts";
 import { serveAuthenticatedAttachment } from "./feedback-attachment-route.ts";
 import {
   type CloudflareAccessAuthConfig,
@@ -115,6 +116,16 @@ function defaultSubmissionId(): string {
     return globalThis.crypto.randomUUID();
   }
   return `fb-${Date.now()}`;
+}
+
+async function repeatableSubmissionId(
+  identity: FeedbackIdentity,
+  repository: string,
+  targetNumber: number | null,
+  senderId: string,
+): Promise<string> {
+  const parts = [identity.authMethod, identity.subject, repository, targetNumber, senderId];
+  return await sha256Hex(new TextEncoder().encode(JSON.stringify(parts)));
 }
 
 async function gateAuthAndRateLimit(
@@ -245,14 +256,18 @@ async function handleIntakePost(
       cors,
     );
   }
+  const { senderId, targetNumber } = sanitized.draft;
   const record: SanitizedFeedbackRecord = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
-    id: deps.idFn(),
+    id:
+      senderId === null
+        ? deps.idFn()
+        : await repeatableSubmissionId(gated.identity, repoAuth.repository, targetNumber, senderId),
     submittedAt: new Date(gated.nowMs).toISOString(),
     actor: gated.identity.subject,
     authMethod: gated.identity.authMethod,
     repository: repoAuth.repository,
-    targetNumber: sanitized.draft.targetNumber,
+    targetNumber,
     category: sanitized.draft.category,
     decision: sanitized.draft.decision,
     message: sanitized.draft.message,
@@ -271,6 +286,7 @@ async function handleIntakePost(
     resolveSink: deps.resolveSink,
     onEvent: config.onEvent,
     record,
+    mayBeRepeated: senderId !== null,
     attachments: sanitized.draft.attachments,
     attachmentBaseUrl: effectiveBaseUrl,
     cors,

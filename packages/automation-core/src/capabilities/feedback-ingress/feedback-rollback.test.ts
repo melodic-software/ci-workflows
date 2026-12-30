@@ -53,6 +53,7 @@ describe("feedback-ingress capability slice", () => {
       allowedOrigins: ["https://demo.melodicsoftware.com"],
       sink: {
         name: "boom",
+        find: async () => null,
         async persist() {
           throw new Error("github 500");
         },
@@ -299,6 +300,7 @@ describe("feedback-ingress capability slice", () => {
       allowedOrigins: ["https://demo.melodicsoftware.com"],
       sink: {
         name: "failing",
+        find: async () => null,
         persist: async () => {
           throw new Error("sink down");
         },

@@ -269,10 +269,7 @@ interface TrustTier {
   readonly ecosystems?: Readonly<Record<string, string[]>>;
 }
 
-export type TrustTiers = Readonly<Record<string, TrustTier>> & {
-  readonly own: Required<Pick<TrustTier, "ecosystems">> & TrustTier;
-  readonly community: TrustTier;
-};
+export type TrustTiers = Readonly<Record<string, TrustTier>>;
 
 export type GateEnvironment = {
   readonly PUBLISHER_ALLOWLIST?: string;
@@ -280,18 +277,18 @@ export type GateEnvironment = {
   readonly REVIEW_ONLY_DEPENDENCIES?: string;
 };
 
-export interface GateInputs {
+export interface CallerInputs {
   readonly publisherAllowlist: string | undefined;
   readonly packageAutoMerge: string | undefined;
   readonly reviewOnly: string | undefined;
   readonly verdictAuthors?: unknown;
-  readonly policyVersion?: 2 | 3;
+}
+
+export interface GateInputs extends CallerInputs {
+  readonly trustTiers: TrustTiers;
   readonly repository?: string;
-  readonly trustTiers?: TrustTiers;
   readonly ecosystems?: readonly string[];
-  readonly ownGlobs?: readonly string[];
   readonly policyReviewOnly?: readonly ReviewOnlyEntry[];
-  readonly publisherAllowlistOverride?: boolean;
   readonly changedFilePaths?: readonly string[];
 }
 

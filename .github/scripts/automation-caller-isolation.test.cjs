@@ -109,6 +109,33 @@ test("the automations for the default branch start only after its own checks", (
   assert.deepEqual(startedAfter("On Pull Request Review", "main"), []);
 });
 
+test("a finished pull request run starts neither work admission nor an implementation", () => {
+  const admission = readWorkflow("_automation-work-admission.yml").jobs[
+    "admit-work-items-reactive"
+  ];
+  const implementation = readWorkflow("_automation-work-implement.yml").jobs["verify-trigger"];
+  const repository = "acme/demo";
+  const startedAfter = (change) => {
+    const run = {
+      name: "PR Require Checks",
+      head_branch: "main",
+      head_repository: { full_name: repository },
+      event: "push",
+      conclusion: "success",
+      ...change,
+    };
+    const event = { workflow_run: run, repository: { private: false } };
+    const github = { event_name: "workflow_run", repository, event };
+    return [admission, implementation].map((job) => evaluate(job.if, { github, vars: {} }));
+  };
+  assert.deepEqual(startedAfter({}), [true, true]);
+  assert.deepEqual(startedAfter({ event: "pull_request" }), [false, false]);
+  assert.deepEqual(startedAfter({ conclusion: "failure" }), [false, false]);
+  const fork = { full_name: "outsider/demo" };
+  assert.deepEqual(startedAfter({ event: "pull_request", head_repository: fork }), [false, false]);
+  assert.equal(startedAfter({ head_repository: fork })[0], false);
+});
+
 test("work admission follows triage only when the trigger was accepted", () => {
   const { needs, if: condition } = router.jobs["run-work-admission-after-triage"];
   assert.deepEqual(needs, ["run-issue-triage"]);

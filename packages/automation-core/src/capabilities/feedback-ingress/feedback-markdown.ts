@@ -33,14 +33,18 @@ function sanitizePublicActor(actor: string): string {
   return sanitizeCodeToken(actor).replaceAll(EMAIL_LIKE_RE, "[redacted-actor]");
 }
 
+/** How the text of the entry with this id begins. */
+export function feedbackMarkerStart(id: string): string {
+  return `${FEEDBACK_MARKER_PREFIX} id=${sanitizeMarkerValue(id) || "unknown"} `;
+}
+
 export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord): string {
-  const safeMarkerId = sanitizeMarkerValue(record.id) || "unknown";
   const safeActor = sanitizePublicActor(record.actor);
   const safePath = sanitizeCodeToken(record.pagePath);
   const safeViewport = sanitizeCodeToken(record.viewport);
   const fence = computeSafeTildeFence(record.message);
   const lines = [
-    `${FEEDBACK_MARKER_PREFIX} id=${safeMarkerId} category=${record.category} auth=${record.authMethod} -->`,
+    `${feedbackMarkerStart(record.id)}category=${record.category} auth=${record.authMethod} -->`,
     "> [!CAUTION]",
     `> ${FEEDBACK_UNTRUSTED_DATA_BANNER}`,
     "",

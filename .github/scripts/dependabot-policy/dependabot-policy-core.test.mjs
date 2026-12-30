@@ -6,7 +6,6 @@ import { describe, test } from "node:test";
 
 import { STANDARDS_ROOT } from "../standards-checkout-fixture.cjs";
 import {
-  breaksBelowOne,
   calculateUpdateType,
   classifyUpdateKind,
   DEPENDABOT_ID,
@@ -191,10 +190,6 @@ describe("dependabot-policy-core", () => {
       }),
       "zero-minor",
     );
-    assert.equal(breaksBelowOne({ prevVersion: "0.2.0", newVersion: "0.3.0" }, false), true);
-    assert.equal(breaksBelowOne({ prevVersion: "0.2.0", newVersion: "0.3.0" }, true), false);
-    assert.equal(breaksBelowOne({ prevVersion: "0.9.0", newVersion: "1.0.0" }, true), true);
-    assert.equal(breaksBelowOne({ prevVersion: "", newVersion: "0.3.0" }, false), true);
   });
 
   test("Bug 3: parseDependabotCommitMetadata handles NuGet Bumps?, CRLF, SHA bumps, semver validation, and ecosystem normalization", () => {
