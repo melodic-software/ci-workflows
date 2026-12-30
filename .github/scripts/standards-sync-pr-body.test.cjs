@@ -99,10 +99,7 @@ test("multi-target sync rejects bare refs and accepts qualified owner/repo#N ref
       `expected ambiguity failure for ${bare}`,
     );
   }
-  const body = runBuildBody({
-    refs: "melodic-software/example#18899",
-    targetCount: 3,
-  });
+  const body = runBuildBody({ refs: "melodic-software/example#18899", targetCount: 3 });
   assert.equal(body.split("\n")[0], "Refs: melodic-software/example#18899");
 });
 

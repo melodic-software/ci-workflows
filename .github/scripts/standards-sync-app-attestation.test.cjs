@@ -16,12 +16,7 @@ const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
 
 function repositoryEntry(fullName, id) {
-  return {
-    id,
-    full_name: fullName,
-    owner: { login: "melodic-software" },
-    visibility: "public",
-  };
+  return { id, full_name: fullName, owner: { login: "melodic-software" }, visibility: "public" };
 }
 
 function repository(name, id) {
@@ -45,10 +40,7 @@ function secondPageCase(entry, totalCount = 101) {
   return {
     expected,
     pages: [
-      {
-        total_count: 101,
-        repositories: repositoriesFrom(expected.slice(0, 100)),
-      },
+      { total_count: 101, repositories: repositoriesFrom(expected.slice(0, 100)) },
       { total_count: totalCount, repositories: [entry] },
     ],
   };
@@ -74,12 +66,7 @@ async function runAttestation({
   const outputs = {};
   const warnings = [];
   let repositoryObservation = -1;
-  const defaultPages = [
-    {
-      total_count: expected.length,
-      repositories: repositoriesFrom(expected),
-    },
-  ];
+  const defaultPages = [{ total_count: expected.length, repositories: repositoriesFrom(expected) }];
   const attestEnv = {
     APP_CLIENT_ID: "Iv23standards",
     APP_PRIVATE_KEY: privateKeyPem,
@@ -104,10 +91,7 @@ async function runAttestation({
       );
       const authenticatedOptions = {
         ...options,
-        headers: {
-          ...options.headers,
-          authorization: "token installation-auth-hook",
-        },
+        headers: { ...options.headers, authorization: "token installation-auth-hook" },
       };
       calls.push({ route, options: authenticatedOptions });
       if (repositoryRequestError) throw repositoryRequestError;
@@ -160,15 +144,7 @@ async function runAttestation({
     fetchImpl: fetchMetadata,
     abortSignalImpl: abortSignal,
   });
-  return {
-    abortTimeouts,
-    calls,
-    info,
-    metadataCalls,
-    outputs,
-    secrets,
-    warnings,
-  };
+  return { abortTimeouts, calls, info, metadataCalls, outputs, secrets, warnings };
 }
 
 test("attests JWT metadata and one exact repository page", async () => {
@@ -199,9 +175,7 @@ test("attests JWT metadata and one exact repository page", async () => {
   assert.deepEqual(result.abortTimeouts, [30_000]);
   assert.equal(result.metadataCalls[0].options.method, "GET");
   assert.equal(result.metadataCalls[0].options.redirect, "error");
-  assert.deepEqual(result.metadataCalls[0].options.signal, {
-    milliseconds: 30_000,
-  });
+  assert.deepEqual(result.metadataCalls[0].options.signal, { milliseconds: 30_000 });
   assert.deepEqual(result.calls[0].options.page, 1);
   assert.deepEqual(result.calls[0].options.per_page, 100);
   assert.deepEqual(result.calls[0].options.request, { timeout: 30_000 });
@@ -217,9 +191,7 @@ test("attests JWT metadata and one exact repository page", async () => {
 });
 
 test("a manifest target the App cannot reach is reported unreachable, not a failed attestation", async () => {
-  const result = await runAttestation({
-    pages: pageOf(repository("repository-1", 1)),
-  });
+  const result = await runAttestation({ pages: pageOf(repository("repository-1", 1)) });
   assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), [
     "melodic-software/repository-2",
   ]);
@@ -310,9 +282,7 @@ test("OPTIONS_JSON populates attestation policy and rejects invalid payloads", a
     /OPTIONS_JSON is not valid JSON/u,
   );
   await assert.rejects(
-    runAttestation({
-      env: { OPTIONS_JSON: JSON.stringify({ unknown: "value" }) },
-    }),
+    runAttestation({ env: { OPTIONS_JSON: JSON.stringify({ unknown: "value" }) } }),
     /OPTIONS_JSON contains unsupported key: unknown/u,
   );
 });
@@ -419,19 +389,13 @@ test("accepts the escaped-newline private-key form used by the token action", as
 for (const [name, options, pattern] of [
   [
     "missing private key before API access",
-    {
-      env: { APP_PRIVATE_KEY: "" },
-      metadataRequestError: new Error("network must not run"),
-    },
+    { env: { APP_PRIVATE_KEY: "" }, metadataRequestError: new Error("network must not run") },
     /APP_PRIVATE_KEY is missing/u,
   ],
   ["malformed metadata envelope", { metadataData: null }, /metadata response is malformed/u],
   [
     "non-success metadata response",
-    {
-      metadataStatus: 403,
-      repositoryRequestError: new Error("inventory must not run"),
-    },
+    { metadataStatus: 403, repositoryRequestError: new Error("inventory must not run") },
     /metadata request failed with HTTP 403/u,
   ],
   [
@@ -444,27 +408,19 @@ for (const [name, options, pattern] of [
   ],
   [
     "wrong App slug before API access",
-    {
-      env: { APP_SLUG: "wrong-app" },
-      metadataRequestError: new Error("network must not run"),
-    },
+    { env: { APP_SLUG: "wrong-app" }, metadataRequestError: new Error("network must not run") },
     /token App slug/u,
   ],
   [
     "wrong installation before API access",
-    {
-      env: { INSTALLATION_ID: "1" },
-      metadataRequestError: new Error("network must not run"),
-    },
+    { env: { INSTALLATION_ID: "1" }, metadataRequestError: new Error("network must not run") },
     /token installation/u,
   ],
   ["malformed expected JSON", { env: { EXPECTED_REPOSITORIES: "{" } }, /not valid JSON/u],
   ["empty expected set", { expected: [] }, /non-empty array/u],
   [
     "duplicate expected repository",
-    {
-      expected: ["melodic-software/repository-1", "melodic-software/repository-1"],
-    },
+    { expected: ["melodic-software/repository-1", "melodic-software/repository-1"] },
     /duplicate expected repository/u,
   ],
   ["foreign expected owner", { expected: ["other/repository-1"] }, /invalid expected repository/u],
@@ -519,12 +475,7 @@ for (const [name, options, pattern] of [
     "an incomplete page",
     {
       expected: expectedRepositories(101),
-      pages: [
-        {
-          total_count: 101,
-          repositories: repositoriesFrom(expectedRepositories(99)),
-        },
-      ],
+      pages: [{ total_count: 101, repositories: repositoriesFrom(expectedRepositories(99)) }],
     },
     /page 1 is incomplete/u,
   ],

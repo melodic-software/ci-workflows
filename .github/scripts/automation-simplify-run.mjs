@@ -88,13 +88,7 @@ async function prepareBatchSimplifyContext({
   privateBrokerless,
   now,
 }) {
-  const checkpoint = await readLatestSimplifyCheckpoint({
-    github,
-    context,
-    core,
-    baseBranch,
-    now,
-  });
+  const checkpoint = await readLatestSimplifyCheckpoint({ github, context, core, baseBranch, now });
   const pending = await collectPendingBatchCommits({
     github,
     repo: context.repo,
@@ -156,11 +150,7 @@ export async function prepareSimplifyContext({
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
   const targets = splitTargets(env.TARGETS);
   const scope = String(env.SCOPE || "").trim();
-  const privateBrokerless = await isPrivateRepoWithoutReadToken({
-    github,
-    context,
-    env,
-  });
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({ github, context, env });
   if (prNumber > 0 && privateBrokerless) {
     throw new Error(
       "Private repositories require broker-url and broker-audience to read pull requests because simplify-code workflow permissions omit pull-requests: read.",
@@ -168,12 +158,7 @@ export async function prepareSimplifyContext({
   }
   const state =
     prNumber > 0
-      ? await preparePrSimplifyContext({
-          github,
-          repo: context.repo,
-          prNumber,
-          explicitHeadSha,
-        })
+      ? await preparePrSimplifyContext({ github, repo: context.repo, prNumber, explicitHeadSha })
       : await prepareBatchSimplifyContext({
           github,
           context,

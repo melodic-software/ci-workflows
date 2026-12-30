@@ -93,9 +93,7 @@ test("SCAN_GATE scans with the caller's gate, relative to the workspace, and fet
   const dir = makeTemporaryDirectory("scan-gate-");
   gateFile(dir);
   fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
-  const result = run(dir, path.join(dir, "reply.txt"), {
-    SCAN_GATE: "publish-gate.mjs",
-  });
+  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "publish-gate.mjs" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.outputs, "clean=true\n");
   assert.equal(result.stdout, "scan-upload: 1 file(s) clean\n", "no fetched gate is announced");
@@ -206,9 +204,7 @@ test("a hit in a file name is fingerprinted as `a file name`, and a gate with no
     named.summary,
     "### scan-upload withheld the upload\n\n- rule `GitHub token`, path `a file name`, line 1\n\n",
   );
-  const bare = run(dir, path.join(dir, "out"), {
-    SCAN_GATE: gateFile(dir, GATE),
-  });
+  const bare = run(dir, path.join(dir, "out"), { SCAN_GATE: gateFile(dir, GATE) });
   withheld(bare, "GitHub token");
   assert.equal(bare.summary, "");
   assert.match(

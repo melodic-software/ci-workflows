@@ -385,10 +385,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
   assert.equal(prEvent.dispatchMetadata.runId, "50678727037");
   assert.equal(prEvent.dispatchMetadata.runAttempt, 1);
   assert.deepEqual(prEvent.deepLinks, [
-    {
-      label: "PR #22706",
-      url: "https://github.com/melodic-software/example/pull/22706",
-    },
+    { label: "PR #22706", url: "https://github.com/melodic-software/example/pull/22706" },
   ]);
 
   const embeddedLifecycle = readJsonLines(prOtelFile).find((record) => record.schemaVersion === 1);

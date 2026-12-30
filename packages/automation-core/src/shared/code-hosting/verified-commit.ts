@@ -73,15 +73,9 @@ export interface CreateCommitOnBranchParams {
 
 export interface CreateCommitOnBranchVariables {
   readonly input: {
-    readonly branch: {
-      readonly repositoryNameWithOwner: string;
-      readonly branchName: string;
-    };
+    readonly branch: { readonly repositoryNameWithOwner: string; readonly branchName: string };
     readonly expectedHeadOid: string;
-    readonly message: {
-      readonly headline: string;
-      readonly body?: string;
-    };
+    readonly message: { readonly headline: string; readonly body?: string };
     readonly fileChanges: {
       readonly additions?: readonly CommitAdditionInput[];
       readonly deletions?: readonly CommitDeletionInput[];
@@ -165,11 +159,7 @@ export function validateStagedEntries(entries: readonly StagedDiffEntry[]): Stag
     });
   }
 
-  return Object.freeze({
-    ok: true,
-    reason: "",
-    hasExecutableModeChange,
-  });
+  return Object.freeze({ ok: true, reason: "", hasExecutableModeChange });
 }
 
 export function buildCreateCommitOnBranchVariables(
@@ -189,10 +179,7 @@ export function buildCreateCommitOnBranchVariables(
         branchName: params.branchName,
       }),
       expectedHeadOid: params.expectedHeadOid,
-      message: Object.freeze({
-        headline: params.headline,
-        ...(body ? { body } : {}),
-      }),
+      message: Object.freeze({ headline: params.headline, ...(body ? { body } : {}) }),
       fileChanges: Object.freeze(fileChanges),
     }),
   });
