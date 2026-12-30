@@ -11,7 +11,7 @@ export const standardsDir =
   execFileSync(
     "bash",
     [fileURLToPath(new URL("../download-standards/checkout.sh", import.meta.url))],
-    { env: { RUNNER_TEMP: os.tmpdir(), ...process.env }, encoding: "utf8" },
+    { env: { RUNNER_TEMP: os.tmpdir(), ...process.env, STANDARDS_DIR: "" }, encoding: "utf8" },
   ).trim();
 
 const GIT_ENVIRONMENT = {

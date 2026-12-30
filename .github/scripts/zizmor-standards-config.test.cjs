@@ -34,7 +34,7 @@ const standardsCheckout = execFileSync(
   [path.join(repositoryRoot, ".github", "actions", "download-standards", "checkout.sh")],
   {
     encoding: "utf8",
-    env: { ...process.env, RUNNER_TEMP: runnerTemp, GITHUB_STEP_SUMMARY: "" },
+    env: { ...process.env, STANDARDS_DIR: "", RUNNER_TEMP: runnerTemp, GITHUB_STEP_SUMMARY: "" },
     stdio: ["ignore", "pipe", "inherit"],
   },
 ).trim();

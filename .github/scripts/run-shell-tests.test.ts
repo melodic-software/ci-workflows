@@ -78,3 +78,15 @@ test("runShellTests enforces bounded peak worker concurrency", async () => {
   assert.ok(peak <= 2, `expected peak concurrency <= 2, observed ${String(peak)}`);
   assert.ok(peak >= 1, `expected peak concurrency >= 1, observed ${String(peak)}`);
 });
+
+test("a shell test does not see the standards checkout of the caller, where no test may download to", async (t) => {
+  const rootDir = makeTemporaryDirectory("shell-standards-");
+  fs.writeFileSync(path.join(rootDir, "case.test.sh"), '[[ -z "$STANDARDS_DIR" ]]\n');
+  const before = process.env.STANDARDS_DIR;
+  t.after(() => {
+    if (before === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = before;
+  });
+  process.env.STANDARDS_DIR = rootDir;
+  assert.deepEqual(await runShellTests(rootDir, ["case.test.sh"], () => {}), []);
+});
