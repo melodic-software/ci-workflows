@@ -133,6 +133,28 @@ test("a glob with a space stops the run instead of excluding other files", async
   );
 });
 
+test("commentHygieneExclude counts beside the comment policy, and only from the base", async () => {
+  const key = "comment-hygiene-exclude";
+  const old = { runChecks: { commentHygieneExclude: ":(exclude)a/" } };
+  const oldOnly = { "automation.json": settings(old) };
+  const withPolicy = {
+    "automation.json": JSON.stringify({
+      conventions: { commentPolicy: { exclude: ["b/**"] } },
+      checks: old,
+    }),
+  };
+  assert.equal(await changedOutput(key, oldOnly, oldOnly), ":(exclude)a/");
+  assert.equal(await changedOutput(key, runChecks({}), oldOnly), "");
+  assert.equal(
+    await changedOutput(key, withPolicy, withPolicy),
+    ":(exclude,glob)b/** :(exclude)a/",
+  );
+  assert.equal(
+    await changedOutput(key, policyExcludes(["b/**"]), withPolicy),
+    ":(exclude,glob)b/**",
+  );
+});
+
 test("git leaves out exactly the files that the comment policy names", async () => {
   const left = ["my.sh", "own/deep/a.sh", "saved/a.js", "src/fixtures.sh", "src/saved/a.html"];
   const excluded = ["own/a.sh", "saved/a.html", "saved/x/a.html", ".github/x/fixtures/a.sh"];
