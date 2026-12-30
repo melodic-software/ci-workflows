@@ -208,7 +208,7 @@ test("normalize-pr-body writes a body, or adds what a written one lacks", async 
   assert.doesNotMatch(await normalize({ summary: "Sum" }), /Closes #/);
 
   const written = "## Summary\n\nText";
-  assert.match(await normalize({ body: written, issueNumber: 7 }), /Text[\s\S]*Closes #7/);
+  assert.match(await normalize({ body: written, issueNumber: 7 }), /Closes #7[\s\S]*Text/);
   assert.doesNotMatch(await normalize({ body: written }), /Closes/);
   assert.doesNotMatch(await normalize({ body: "Closes #4", issueNumber: 7 }), /#7/);
   assert.doesNotMatch(await normalize({ body: "Does not close #7", issueNumber: 7 }), /Closes #7/);

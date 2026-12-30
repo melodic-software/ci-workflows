@@ -19,6 +19,7 @@ export {
   renderPrBriefing,
 } from "./pr-briefing.ts";
 export {
+  boundPrBody,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,
