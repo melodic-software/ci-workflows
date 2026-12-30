@@ -146,7 +146,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
 
   await simplifyRun.prepareSimplifyContext({
     ...simplifyInput,
-    env: { ...simplifyInput.env, TARGETS: ".github,.claude/,docs/AGENTS.md" },
+    env: { ...simplifyInput.env, TARGETS: ".github,.claude/" },
   });
   const restrictedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
   assert.deepEqual(restrictedPlan.changedFiles, []);

@@ -1,6 +1,6 @@
 import process from "node:process";
 
-import { isRefusedByPublisher } from "#automation-core/code-hosting";
+import { isRestrictedPath } from "#automation-core/code-hosting";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -148,7 +148,7 @@ function selectPublishableFiles({ requestedTargets, targets, changedFiles }) {
   const publishable =
     requestedTargets.length > 0 && targets.length === 0
       ? []
-      : changedFiles.filter((file) => !isRefusedByPublisher(file));
+      : changedFiles.filter((file) => !isRestrictedPath(file));
   return {
     changedFiles: publishable.length === 0 ? targets : publishable,
     restrictedOmitted:
@@ -169,7 +169,7 @@ export async function prepareSimplifyContext({
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
   const requestedTargets = splitTargets(env.TARGETS);
-  const targets = requestedTargets.filter((target) => !isRefusedByPublisher(target));
+  const targets = requestedTargets.filter((target) => !isRestrictedPath(target));
   const scope = String(env.SCOPE || "").trim();
   const privateBrokerless = await isPrivateRepoWithoutReadToken({
     github,

@@ -13,6 +13,7 @@ if (!rawDiff) {
 const entries = parseGitRawCachedDiff(rawDiff);
 const result = validateStagedEntries(entries, {
   enforceRestrictedPaths: true,
+  disallowAgentInstructions: true,
   disallowDependencyManifests: true,
 });
 

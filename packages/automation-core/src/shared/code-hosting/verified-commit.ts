@@ -18,7 +18,7 @@ export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
   new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),
 );
 
-export const AGENT_INSTRUCTION_BASENAMES: ReadonlySet<string> = Object.freeze(
+const AGENT_INSTRUCTION_BASENAMES: ReadonlySet<string> = Object.freeze(
   new Set([
     "claude.md",
     "claude.local.md",
@@ -49,7 +49,7 @@ const DEPENDENCY_MANIFEST_BASENAMES: ReadonlySet<string> = Object.freeze(
   ]),
 );
 
-function isRestrictedPath(path: string): boolean {
+export function isRestrictedPath(path: string): boolean {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
   return (
     RESTRICTED_PATH_PREFIX_REGEX.test(`${normalized}/`) ||
@@ -65,7 +65,7 @@ export function isAgentInstructionPath(path: string): boolean {
   return AGENT_INSTRUCTION_BASENAMES.has(base);
 }
 
-export function isRefusedByPublisher(path: string): boolean {
+export function isDisallowedCheckpointPath(path: string): boolean {
   return isRestrictedPath(path) || isAgentInstructionPath(path);
 }
 
@@ -97,6 +97,7 @@ export interface StagedDiffEntry {
 
 export interface StageValidationOptions {
   readonly enforceRestrictedPaths?: boolean | undefined;
+  readonly disallowAgentInstructions?: boolean | undefined;
   readonly disallowDependencyManifests?: boolean | undefined;
 }
 
@@ -174,10 +175,12 @@ function isBlockedEntryPath(filePath: string, options: StageValidationOptions): 
   const segments = normalized.split("/");
   const unsafePath =
     normalized.startsWith("/") || normalized.includes("\\") || segments.includes("..");
-  const restrictedPath = enforceRestricted && isRefusedByPublisher(normalized);
+  const restrictedPath = enforceRestricted && isRestrictedPath(normalized);
+  const instructionPath =
+    Boolean(options.disallowAgentInstructions) && isAgentInstructionPath(normalized);
   const manifestPath =
     Boolean(options.disallowDependencyManifests) && isDependencyManifestPath(normalized);
-  return unsafePath || restrictedPath || manifestPath;
+  return unsafePath || restrictedPath || instructionPath || manifestPath;
 }
 
 export function validateStagedEntries(

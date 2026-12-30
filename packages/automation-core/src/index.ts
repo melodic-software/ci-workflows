@@ -60,7 +60,7 @@ export {
   isDependabotActor,
   isExpectedHeadMismatchError,
   isKnownBotAccount,
-  isRefusedByPublisher,
+  isRestrictedPath,
   isTrustedAutomationBotComment,
   isTrustedAutomationBotLogin,
   isWebFlowBotActor,

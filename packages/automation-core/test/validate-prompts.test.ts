@@ -10,7 +10,11 @@ import {
   successExecutor,
   withTempRoot,
 } from "#shared/agent-execution/pipeline.fixture.ts";
-import { isRefusedByPublisher } from "#shared/code-hosting/verified-commit.ts";
+import {
+  isRestrictedPath,
+  RESTRICTED_EXACT_PATHS,
+  RESTRICTED_ROOT_DIRECTORIES,
+} from "#shared/code-hosting/verified-commit.ts";
 import { CAPABILITY_METADATA, isCapabilityId } from "#shared/kernel/index.ts";
 
 import { validatePrompts } from "../scripts/validate-prompts.ts";
@@ -118,10 +122,11 @@ for (const { stage, allowedEffects, promptPath } of manifests) {
       assert.ok(rule, stage);
       assert.match(rule, /Never edit/u);
       const paths = Array.from(rule.matchAll(/`([^`]+)`/gu), ([, file]) => file);
-      for (const file of ["automation.json", ".github/", "claude.md", "agents.md", ".claude/"]) {
-        assert.ok(paths.includes(file), file);
-      }
-      for (const file of paths) assert.ok(file && isRefusedByPublisher(file.toUpperCase()), file);
+      assert.deepEqual(paths, [
+        ...RESTRICTED_ROOT_DIRECTORIES.map((dir) => `${dir}/`),
+        ...RESTRICTED_EXACT_PATHS,
+      ]);
+      for (const file of paths) assert.ok(file && isRestrictedPath(file.toUpperCase()), file);
     });
   });
 }

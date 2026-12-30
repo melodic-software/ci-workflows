@@ -1,7 +1,7 @@
 import process from "node:process";
 
 import {
-  isRefusedByPublisher,
+  isDisallowedCheckpointPath,
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
   WEB_FLOW_USER_ID,
@@ -42,8 +42,8 @@ function findRestrictedCompareFile(files) {
   for (const file of files) {
     const filename = typeof file?.filename === "string" ? file.filename : "";
     const previous = typeof file?.previous_filename === "string" ? file.previous_filename : "";
-    if (filename && isRefusedByPublisher(filename)) return filename;
-    if (previous && isRefusedByPublisher(previous)) return previous;
+    if (filename && isDisallowedCheckpointPath(filename)) return filename;
+    if (previous && isDisallowedCheckpointPath(previous)) return previous;
   }
   return "";
 }

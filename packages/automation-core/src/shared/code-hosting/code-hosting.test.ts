@@ -189,13 +189,7 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
     false,
   );
 
-  for (const restricted of [
-    "automation.json",
-    ".github/workflows/ci.yml",
-    "docs/AGENTS.md",
-    "packages/app/.claude/skills/x/SKILL.md",
-    "../escape.txt",
-  ]) {
+  for (const restricted of ["automation.json", ".github/workflows/ci.yml", "../escape.txt"]) {
     const blocked = validateStagedEntries([stagedEntry(restricted)]);
     assert.equal(blocked.ok, false, `Expected ${restricted} to be blocked`);
     assert.match(blocked.reason, /restricted/);

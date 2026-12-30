@@ -84,7 +84,7 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     publishStep.with["options-json"],
     /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success' && needs\.implement-issue\.outputs\.patch-kind == 'none'/u,
   );
-  assert.match(pushStep.with["options-json"], /"enforce-restricted-paths":"true"/u);
+  assert.match(pushStep.with["options-json"], /enforce-checkpoint-paths/u);
 
   const adHocWf = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
