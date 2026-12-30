@@ -20,13 +20,16 @@ const CONCURRENT_TOOLS = new Map(
 );
 
 function hasSnapshotCrossToolHazard(tool, snapshot) {
-  const matchesTool = (file) => CONCURRENT_TOOLS.get(tool).files.test(file);
+  const { files: toolFiles, concurrencyDomains } = CONCURRENT_TOOLS.get(tool);
+  const matchesTool = (file) => toolFiles.test(file);
   const symlinkFiles = snapshot.symlinkFiles ?? [];
   if (symlinkFiles.some((file) => matchesTool(file))) {
     return true;
   }
-  const matchesOther = (file) =>
-    CONCURRENT_TOOLS.entries().some(([other, { files }]) => other !== tool && files.test(file));
+  const unguarded = [...CONCURRENT_TOOLS.values()].filter(
+    (other) => !other.concurrencyDomains.some((domain) => concurrencyDomains.includes(domain)),
+  );
+  const matchesOther = (file) => unguarded.some(({ files }) => files.test(file));
   const filesToCheck = snapshot.changedAll
     ? [...new Set([...(snapshot.repoFiles ?? []), ...snapshot.changedAll])]
     : (snapshot.repoFiles ?? []);
