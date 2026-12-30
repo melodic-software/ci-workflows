@@ -5,7 +5,9 @@
     "includes": [
       "**",
       // outside-limit: a minified build that a script makes from the npm package yaml: https://www.npmjs.com/package/yaml
-      "!vendor/yaml.min.cjs"
+      "!vendor/yaml.min.cjs",
+      // outside-limit: GitHub publishes this schema, and Biome stops at its size: https://docs.github.com/public/fpt/schema.docs.graphql
+      "!vendor/github/schema.docs.graphql"
     ]
   }
 }
