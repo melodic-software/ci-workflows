@@ -94,7 +94,8 @@ jobs:
   approve-merge:
     name: Approve Merge
     needs: [report-review-status]
-    if: ${{ !cancelled() && needs.report-review-status.outputs.approval-environment != '' }}
+    # Why: an answer counts only for a commit whose status waits for it.
+    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     # Why: the caller's review job uses this group and cancels it, so the next review withdraws the
