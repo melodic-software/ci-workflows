@@ -392,6 +392,88 @@ test("a number in closes_issue that was moved to another repository stops the ru
   assert.equal(fs.existsSync(contextDir), false);
 });
 
+async function prepareWithClosesIssueAt(apiUrl) {
+  const { runPrepare } = await import("./prepare.mjs");
+  const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
+  const run = runPrepare({
+    env: {
+      ...CLOSES_ISSUE_ENV,
+      GITHUB_API_URL: apiUrl,
+      GITHUB_WORKSPACE: writableCheckout(),
+      OPTIONS_JSON: JSON.stringify({ "closes-issue": "7" }),
+      CONTEXT_DIR: contextDir,
+    },
+    countOpenPrs: noOpenPrs,
+  });
+  return { run, contextDir };
+}
+
+const NO_ANSWER = /closes_issue names #7, but GitHub gave no answer .*Fix: start the run again\./u;
+
+test("closes_issue with a refused connection says that GitHub gave no answer", async () => {
+  const server = http.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  const { run, contextDir } = await prepareWithClosesIssueAt(`http://127.0.0.1:${port}`);
+  await assert.rejects(run, NO_ANSWER);
+  assert.equal(fs.existsSync(contextDir), false);
+});
+
+for (const [name, status, type] of [
+  ["an answer that is not JSON", 200, "text/html"],
+  ["an error page that is not JSON", 403, "text/html"],
+  ["a 5xx answer", 502, "application/json"],
+]) {
+  test(`closes_issue with ${name} says that GitHub gave no answer`, async (t) => {
+    const response = new Response(type === "text/html" ? "<html></html>" : "{}", {
+      status,
+      headers: { "content-type": type },
+    });
+    const { run, contextDir } = await prepareWithClosesIssue(t, { value: "7", response });
+    await assert.rejects(run, NO_ANSWER);
+    assert.equal(fs.existsSync(contextDir), false);
+  });
+}
+
+test("closes_issue in a renamed repository asks for its present name and follows no redirect", async (t) => {
+  const urls = [];
+  const server = http.createServer((request, response) => {
+    urls.push(request.url);
+    response.writeHead(301, { location: "/repos/melodic-software/new-name/issues/7" }).end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const { run, contextDir } = await prepareWithClosesIssueAt(
+    `http://127.0.0.1:${server.address().port}`,
+  );
+  await assert.rejects(run, (error) => {
+    assert.match(
+      error.message,
+      /closes_issue names #7, .*redirects.*present name of the repository is needed\. Fix: /u,
+    );
+    assert.doesNotMatch(error.message, /moved/u);
+    return true;
+  });
+  assert.deepEqual(urls, ["/repos/melodic-software/ci-workflows/issues/7"]);
+  assert.equal(fs.existsSync(contextDir), false);
+});
+
+for (const [name, headers] of [
+  ["no Location", {}],
+  ["a Location that names no issue", { location: "/elsewhere" }],
+]) {
+  test(`closes_issue redirected with ${name} claims neither a move nor a rename`, async (t) => {
+    const response = new Response(null, { status: 301, headers });
+    const { run } = await prepareWithClosesIssue(t, { value: "7", response });
+    await assert.rejects(run, (error) => {
+      assert.match(error.message, /closes_issue names #7, .*redirects.*Fix: /u);
+      assert.doesNotMatch(error.message, /moved|present name/u);
+      return true;
+    });
+  });
+}
+
 for (const mode of ["readonly", "verify"]) {
   test(`closes_issue in ${mode} mode is refused, because no pull request could close it`, async (t) => {
     const { run, urls } = await prepareWithClosesIssue(t, { value: "7", env: { MODE: mode } });
