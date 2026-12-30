@@ -207,6 +207,7 @@ function readPipelineInput(
       explicitCatalogSha: payload.catalogSha,
       explicitRubricHash: payload.rubricHash,
     }),
+    standingInstructionsPath: nonEmptyString(payload.standingInstructionsPath),
     timeoutMs: readTimeoutMs(payload.timeoutMs),
     maxOutputBytes: parsePositiveInteger(payload.maxOutputBytes, "maxOutputBytes"),
     liveLog: isTrueFlag(payload.liveLog),

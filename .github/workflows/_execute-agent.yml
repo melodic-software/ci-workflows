@@ -317,6 +317,10 @@ jobs:
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
 
+      - name: Check out standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Invoke headless agent adapter
         id: adapter
         continue-on-error: true
@@ -338,6 +342,7 @@ jobs:
           AUTOMATION_INVOKE_HARNESS: ${{ steps.prepare.outputs.harness || steps.opts.outputs.harness }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
+          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
