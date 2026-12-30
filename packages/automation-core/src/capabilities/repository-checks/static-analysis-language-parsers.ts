@@ -108,7 +108,9 @@ export function parseGdlintFindings(
 const COMPLEXITY_MESSAGE =
   /^Function '(.+)' has cognitive complexity (\d+) \(max allowed: \d+\)\.$/u;
 const COMPLEXITY_FIX = "Fix: move one cohesive step into its own function.";
-const UNREADABLE_PYTHON_FILE = /^error: Failed to process (.+) - (Please check .+)$/gmu;
+const UNREADABLE_FILE_PREFIX = "error: Failed to process ";
+const UNREADABLE_FILE_REASON = "Please check file/folder exists or check syntax";
+const UNREADABLE_FILE_SUFFIX = ` - ${UNREADABLE_FILE_REASON}`;
 
 function readComplexity(message: string): Pick<StaticAnalysisFinding, "measure"> {
   const [, subject, value] = COMPLEXITY_MESSAGE.exec(message) ?? [];
@@ -135,10 +137,15 @@ export function parseComplexipyFindings(
       ...readComplexity(description),
     }),
   );
-  const unreadableFiles = [...stderr.matchAll(UNREADABLE_PYTHON_FILE)].map(
-    ([, file = "unknown", message = ""]) =>
-      toFinding({ tool, file, code: SYNTAX_ERROR_CODE, message }, rootDir),
-  );
+  const unreadableFiles = stderr
+    .split(/\r?\n/u)
+    .filter(
+      (line) => line.startsWith(UNREADABLE_FILE_PREFIX) && line.endsWith(UNREADABLE_FILE_SUFFIX),
+    )
+    .map((line) => line.slice(UNREADABLE_FILE_PREFIX.length, -UNREADABLE_FILE_SUFFIX.length))
+    .map((file) =>
+      toFinding({ tool, file, code: SYNTAX_ERROR_CODE, message: UNREADABLE_FILE_REASON }, rootDir),
+    );
   return Object.freeze([...complexFunctions, ...unreadableFiles]);
 }
 
