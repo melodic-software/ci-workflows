@@ -11,5 +11,4 @@ Issue and pull request automation grew up inside [`claude-code-plugins`](https:/
 
 - Callers depend on workflow paths and inputs here, so renaming or removing one needs a coordinated change in every calling repository.
 - The logs here are public, so the checks for callers read no private repository. `check-workflow-call-surface.cjs` reads the public callers. For private ones it uses the contract lists (`approvedReusableWorkflowContracts`, `approvedActionContracts`) in `components/runner-policy/policy.json` of `melodic-software/standards`; the runner policy fails a private call that they do not cover. `check-caller-settings.ts` reads public settings only. Not covered: private settings, `options-json` keys, behavior changes, and three cases only a private repository can have: an input that some callers leave out becomes required, a workflow output goes, or a call was merged past a failed check.
-- `claude-code-plugins` keeps the lanes that work on its own plugins, such as plugin evals and applying Claude Code changelogs.
-- Transcript upload, where a repository turns it on, still fetches one credential scanner from `claude-code-plugins`, pinned by commit and checksum.
+- `claude-code-plugins` is retired: its plugin-specific lanes are retired with it, and the upload credential scanner lives locally in `.github/actions/scan-upload/leak-scan.mjs`.

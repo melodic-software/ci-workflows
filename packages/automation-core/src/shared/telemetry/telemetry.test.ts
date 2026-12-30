@@ -296,11 +296,11 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
     outputTokens: 50,
     entityKind: "pr",
     entityId: "22639",
-    repository: "melodic-software/claude-code-plugins",
+    repository: "melodic-software/example",
   });
   assert.equal(attrs["automation.entity.kind"], "pr");
   assert.equal(attrs["automation.entity.id"], "22639");
-  assert.equal(attrs["automation.repository"], "melodic-software/claude-code-plugins");
+  assert.equal(attrs["automation.repository"], "melodic-software/example");
 
   const trace = deriveTraceContext({
     runId: "50570376267",
@@ -310,12 +310,12 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
     eventType: "stage.completed",
     timestamp: "2026-12-20T03:00:00Z",
     traceparent: trace.traceparent,
-    repository: "melodic-software/claude-code-plugins",
+    repository: "melodic-software/example",
     stage: "security-review",
     status: "completed",
     runRef: {
       id: "50570376267",
-      url: "https://github.com/melodic-software/claude-code-plugins/actions/runs/50570376267",
+      url: "https://github.com/melodic-software/example/actions/runs/50570376267",
       runner: "ubuntu-24.04",
       attempt: 1,
     },

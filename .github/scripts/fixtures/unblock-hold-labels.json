@@ -1,5 +1,4 @@
 {
-  "repository": "melodic-software/claude-code-plugins",
   "outsideCause": {
     "red-main": [22449, 22591, 22608, 22623, 22624, 22628, 22640, 22672, 22876, 22881, 22895],
     "network-or-runner": [22551, 22627, 22919],
@@ -20,22 +19,18 @@
   },
   "heldBySession": [
     {
-      "repository": "melodic-software/ci-workflows",
       "number": 1772,
       "label": "needs-human"
     },
     {
-      "repository": "melodic-software/ci-workflows",
       "number": 1774,
       "label": "needs-human"
     },
     {
-      "repository": "melodic-software/claude-code-plugins",
       "number": 22938,
       "label": "needs-human"
     },
     {
-      "repository": "melodic-software/claude-code-plugins",
       "number": 23007,
       "label": "needs-human"
     }

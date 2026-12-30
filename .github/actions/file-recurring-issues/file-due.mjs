@@ -21,7 +21,7 @@ export function issueBody(row) {
   return [
     "## Context",
     "",
-    `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. \`/work-items:track recheck ${row.id}\` closes this issue and advances \`next_due\`.`,
+    `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,
     "",
     ...(row.notes ? [row.notes, ""] : []),
     ...(row.precondition?.prompt ? ["## Precondition", "", row.precondition.prompt, ""] : []),

@@ -113,8 +113,8 @@ const aiVerdictComment = ({
   ].join("\n"),
 });
 
-const PULL_REPOSITORY = "melodic-software/claude-code-plugins";
-const REPO = { owner: "melodic-software", repo: "claude-code-plugins" };
+const PULL_REPOSITORY = "melodic-software/example";
+const REPO = { owner: "melodic-software", repo: "example" };
 const paginateWith = (comments, commits, github) => async (route, params) => {
   if (route === github.rest.issues.listComments) return comments;
   return route === github.rest.pulls.listCommits ? commits : (await route(params)).data;
@@ -294,7 +294,7 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
       /yaml is a review-only dependency and awaits a clean AI review verdict/u,
       [
         {
-          repository: "melodic-software/claude-code-plugins",
+          repository: "melodic-software/example",
           ecosystem: "npm",
           directory: "/",
           dependency: "yaml",

@@ -33,8 +33,8 @@ test("the mode step delegates to select-mode.sh", () => {
 const SYNC_PR = {
   PR_AUTHOR: "melodic-standards-sync[bot]",
   PR_HEAD_REF: "chore/standards-sync",
-  PR_HEAD_REPO: "melodic-software/claude-code-plugins",
-  PR_BASE_REPO: "melodic-software/claude-code-plugins",
+  PR_HEAD_REPO: "melodic-software/example",
+  PR_BASE_REPO: "melodic-software/example",
 };
 
 function modeOutputs(overrides) {
@@ -71,7 +71,7 @@ test("a sync-App PR from another branch gets the hand-edit check", () => {
 });
 
 test("a sync-App PR from a fork gets the hand-edit check", () => {
-  assert.equal(mode({ PR_HEAD_REPO: "someone/claude-code-plugins" }), "hand-edit");
+  assert.equal(mode({ PR_HEAD_REPO: "someone/example" }), "hand-edit");
 });
 
 test("a missing head repository never counts as same-repo", () => {
@@ -132,7 +132,7 @@ test("merge-group.cjs selects the same mode as the mode step", () => {
   const cases = [
     {},
     { PR_HEAD_REF: "chore/other" },
-    { PR_HEAD_REPO: "someone/claude-code-plugins" },
+    { PR_HEAD_REPO: "someone/example" },
     { PR_HEAD_REPO: "", PR_BASE_REPO: "" },
     { PR_AUTHOR: "some-contributor" },
     { PR_AUTHOR: "melodic-standards-sync" },

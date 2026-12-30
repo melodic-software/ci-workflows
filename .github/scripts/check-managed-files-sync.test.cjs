@@ -55,7 +55,7 @@ async function runCommits(github) {
     github,
     core,
     owner: "melodic-software",
-    repo: "claude-code-plugins",
+    repo: "example",
     pullNumber: 7,
     headSha: HEAD_SHA,
   });
@@ -614,7 +614,7 @@ async function runDependabot(commits, listError) {
     github: fakeGithub({ commits, listError }),
     core,
     owner: "melodic-software",
-    repo: "claude-code-plugins",
+    repo: "example",
     pullNumber: 7,
     headSha: HEAD_SHA,
   });

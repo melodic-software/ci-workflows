@@ -693,7 +693,7 @@ test("dequeue posts idempotent sticky diagnostic when needs-human unblock commen
     reconcile.dequeue({
       github,
       context: {
-        repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+        repo: { owner: "melodic-software", repo: "example" },
       },
       core,
       env: {

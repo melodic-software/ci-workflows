@@ -15,7 +15,7 @@ const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"),
 const root = makeTemporaryDirectory("drop-in-");
 const OPTIONS = {
   pluginConfigs: {
-    "source-control@melodic-software": { options: { a: ["b"] } },
+    "example-plugin@example-org": { options: { a: ["b"] } },
   },
 };
 

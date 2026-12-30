@@ -352,7 +352,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
     ENTITY_KIND: "pr",
     ENTITY_ID: "22706",
     TELEMETRY_BASE_REF: "main",
-    GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+    GITHUB_REPOSITORY: "melodic-software/example",
     GITHUB_SERVER_URL: "https://github.com",
     RUN_ID: "50678727037",
     RUN_ATTEMPT: "1",
@@ -375,7 +375,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
   assert.equal(prEvent.eventType, "stage.completed");
   assert.equal(prEvent.stage, "review");
   assert.equal(prEvent.status, "completed");
-  assert.equal(prEvent.repository, "melodic-software/claude-code-plugins");
+  assert.equal(prEvent.repository, "melodic-software/example");
   assert.equal("workItemRef" in prEvent, false);
   assert.equal(prEvent.runRef.id, "50678727037");
   assert.equal(prEvent.runRef.attempt, 1);
@@ -389,7 +389,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
   assert.deepEqual(prEvent.deepLinks, [
     {
       label: "PR #22706",
-      url: "https://github.com/melodic-software/claude-code-plugins/pull/22706",
+      url: "https://github.com/melodic-software/example/pull/22706",
     },
   ]);
 
@@ -410,7 +410,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
     TASK_RESULT: "success",
     ENTITY_KIND: "issue",
     ENTITY_ID: "22648",
-    GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+    GITHUB_REPOSITORY: "melodic-software/example",
     GITHUB_SERVER_URL: "https://github.com",
     RUN_ID: "50678727038",
     RUN_ATTEMPT: "2",
@@ -430,7 +430,7 @@ test("publish-stage-telemetry lifecycle contract pins required fields for downst
   assert.deepEqual(issueEvent.workItemRef, {
     provider: "github",
     id: "22648",
-    url: "https://github.com/melodic-software/claude-code-plugins/issues/22648",
+    url: "https://github.com/melodic-software/example/issues/22648",
   });
   assert.equal(issueEvent.dispatchMetadata.entityKind, "issue");
   assert.equal(issueEvent.dispatchMetadata.entityId, "22648");
