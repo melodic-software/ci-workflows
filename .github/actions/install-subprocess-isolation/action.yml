@@ -1,6 +1,6 @@
 name: Install Subprocess Isolation
 description: >-
-  For a Claude lane that runs with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 on Linux:
+  For a Claude lane that isolates its shell commands on Linux:
   installs bubblewrap and socat from the image's package lists, refreshing
   them only when that install fails (three tries, dpkg repaired between tries,
   every apt-get and dpkg call and backoff inside one budget), lifts the AppArmor user-namespace

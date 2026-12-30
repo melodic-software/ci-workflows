@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import type { shellWriteLimits } from "./shell-isolation.ts";
+
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
   executable(pid: number): string | undefined;
@@ -194,6 +196,8 @@ export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
+  readonly writeLimits: ReturnType<typeof shellWriteLimits>;
+  readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
   readonly blockOutsideReads: boolean | undefined;
@@ -211,13 +215,21 @@ export function buildClaudeSettingsDocument(params: {
           sandbox: {
             enabled: true,
             allowUnsandboxedCommands: false,
+            autoAllowBashIfSandboxed: false,
             failIfUnavailable: true,
+            credentials: {
+              envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
+            },
             network: { allowedDomains: params.allowedDomains },
             filesystem: {
+              allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,
-              ...(params.readOnlyPaths.length > 0
-                ? { allowRead: params.readOnlyPaths, denyWrite: params.readOnlyPaths }
-                : {}),
+              denyWrite: [
+                ...params.denyRead,
+                ...params.writeLimits.denied,
+                ...params.readOnlyPaths,
+              ],
+              ...(params.readOnlyPaths.length > 0 ? { allowRead: params.readOnlyPaths } : {}),
             },
           },
         }

@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+import { isolatedSandbox, makeInvocation } from "../../harnesses.fixture.ts";
+import { HARNESS_DRIVERS } from "../../index.ts";
+import { shellWriteLimits } from "./shell-isolation.ts";
+
+test("the shell cannot change what Claude Code reads outside the sandbox", () => {
+  const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+    invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap") }),
+    promptText: "Review.",
+  });
+  try {
+    const args = prepared.args ?? [];
+    const settings = JSON.parse(
+      fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+    );
+    const denied: readonly string[] = settings.sandbox.filesystem.denyWrite;
+    const { HOME = "", XDG_CONFIG_HOME = "" } = prepared.env;
+    const home = fs.realpathSync(HOME);
+    for (const target of [
+      path.join(home, ".gitconfig"),
+      path.join(home, ".profile"),
+      path.join(home, ".bashrc"),
+      path.join(home, ".zshrc"),
+      path.join(home, ".claude"),
+      path.join(home, ".claude.json"),
+      fs.realpathSync(XDG_CONFIG_HOME),
+      args[args.indexOf("--project-config-root") + 1] ?? "",
+    ]) {
+      assert.ok(denied.includes(target), target);
+    }
+    assert.equal(
+      denied.includes(home),
+      false,
+      "package tools keep their caches in the home folder",
+    );
+  } finally {
+    prepared.cleanup();
+  }
+});
+
+test("the shell writes only to the repository, /tmp and the caches of the run", () => {
+  const { allowed, denied } = shellWriteLimits("/work/_temp/harness");
+  assert.deepEqual(allowed, ["/tmp", "/work/_temp/harness/home", "/work/_temp/harness/xdg-data"]);
+  assert.ok(denied.every((entry) => entry.startsWith("/work/_temp/harness/")));
+});
