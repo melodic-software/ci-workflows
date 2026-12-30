@@ -28,7 +28,7 @@ const RECORDS = {
     needsUv: "unless-pinned",
   },
   complexipy: {
-    files: /\.pyi?$/u,
+    files: /\.py$/u,
     judges: "files",
     job: "repo-code",
     readsStandards: true,

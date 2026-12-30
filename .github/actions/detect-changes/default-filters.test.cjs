@@ -39,7 +39,7 @@ const FILES_CHECKED = {
     ".github/actions/x/action.yaml",
   ],
   ruff: ["tool.py", "tool.pyi", "tool.ipynb"],
-  complexipy: ["tool.py", "tool.pyi"],
+  complexipy: ["tool.py"],
   ty: ["tool.py", "tool.pyi"],
   golangci: ["cmd/main.go"],
   yamllint: ["a.yml", "b/c.yaml"],

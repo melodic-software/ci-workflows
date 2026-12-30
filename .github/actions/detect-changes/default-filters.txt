@@ -121,7 +121,6 @@ ruff:
   .github/static-analysis-ratchets.json
 complexipy:
   **/*.py
-  **/*.pyi
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

@@ -60,9 +60,9 @@ const LANGUAGES = [
   },
   {
     tool: "complexipy",
-    extension: "pyi",
+    extension: "py",
     code: "syntax-error",
-    good: "VALUE: int\n",
+    good: "VALUE = 1\n",
     bad: "def (:\n",
     badEdited: "def ((:\n",
   },
