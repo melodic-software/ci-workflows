@@ -106,6 +106,7 @@ test("the automations for the default branch start only after its own checks", (
     "run-work-implement",
   ]);
   assert.deepEqual(startedAfter("PR Require Checks", "feature"), []);
+  assert.deepEqual(startedAfter("PR Require Checks", "gh-readonly-queue/main/pr-1"), []);
   assert.deepEqual(startedAfter("On Pull Request Review", "main"), []);
 });
 
@@ -128,7 +129,9 @@ test("a finished pull request run starts neither work admission nor an implement
     const github = { event_name: "workflow_run", repository, event };
     return [admission, implementation].map((job) => evaluate(job.if, { github, vars: {} }));
   };
-  assert.deepEqual(startedAfter({}), [true, true]);
+  for (const event of ["push", "schedule", "workflow_dispatch"]) {
+    assert.deepEqual(startedAfter({ event }), [true, true], event);
+  }
   assert.deepEqual(startedAfter({ event: "pull_request" }), [false, false]);
   assert.deepEqual(startedAfter({ conclusion: "failure" }), [false, false]);
   const fork = { full_name: "outsider/demo" };

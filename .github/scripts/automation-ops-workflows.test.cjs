@@ -782,7 +782,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   }
 });
 
-test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-work-implement.yml short-circuits non-push workflow_run events", () => {
+test("admit-work-items.yml keeps issues: read and promotes admitted items", () => {
   const admit = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/admit-work-items.yml"), "utf8"),
   );
@@ -807,71 +807,4 @@ test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-w
   assert.equal(runsPromote({ token: "" }), false);
   assert.equal(runsPromote({ skip: "skipped-kill-switch" }), false);
   assert.equal(runsPromote({ enabled: "false" }), false);
-
-  const onWork = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/on-work-implement.yml"), "utf8"),
-  );
-  const expr = `\${{ ${onWork.jobs["verify-trigger"].if} }}`;
-  const runs = ({ eventName, runEvent = "", headBranch = "", conclusion = "" }) =>
-    evaluate(expr, {
-      vars: { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" },
-      github: {
-        event_name: eventName,
-        event: {
-          repository: { default_branch: "main" },
-          workflow_run: { event: runEvent, head_branch: headBranch, conclusion },
-        },
-      },
-    });
-  assert.equal(runs({ eventName: "issues" }), true);
-  assert.equal(runs({ eventName: "workflow_dispatch" }), true);
-  const prRequire = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/pr-require-checks.yml"), "utf8"),
-  );
-  const prRequireEvents = Object.keys(prRequire.on || {});
-  assert.ok(prRequireEvents.includes("schedule"));
-  assert.ok(prRequireEvents.includes("workflow_dispatch"));
-  for (const allowedEvent of ["push", "schedule", "workflow_dispatch"]) {
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: allowedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      true,
-      `should allow ${allowedEvent}`,
-    );
-  }
-  for (const deniedEvent of ["pull_request", "merge_group"]) {
-    assert.ok(prRequireEvents.includes(deniedEvent));
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: deniedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      false,
-      `should deny ${deniedEvent}`,
-    );
-  }
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "feat/x",
-      conclusion: "success",
-    }),
-    false,
-  );
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "main",
-      conclusion: "failure",
-    }),
-    false,
-  );
 });
