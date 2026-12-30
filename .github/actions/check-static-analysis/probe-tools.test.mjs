@@ -24,7 +24,7 @@ function inventories(dir, tools, options = {}) {
   };
   const active = resolve("--resolve-active");
   const unpinned = resolve("--resolve-unpinned");
-  assert.equal(resolve("--resolve-probe"), `${active}${unpinned}base-ref=\n`);
+  assert.ok(resolve("--resolve-probe").startsWith(`${active}${unpinned}needs-standards=`));
   return { active, unpinned };
 }
 
@@ -73,9 +73,16 @@ fs.readFileSync = (file, ...args) => {
   assert.equal(fs.readFileSync(path.join(dir, "calls"), "utf8"), "node\nconfig\n");
   assert.equal(
     output,
-    "needs-standards=true\nneeds-uv=true\nneeds-go=false\ngo-mod-path=\n" +
-      "needs-golangci=false\nneeds-hadolint=false\nneeds-sqruff=false\nbase-ref=release\n",
+    "needs-standards=true\nneeds-uv=true\nbase-ref=release\nneeds-go=false\ngo-mod-path=\n" +
+      "needs-golangci=false\nneeds-hadolint=false\nneeds-sqruff=false\n",
   );
+});
+
+test("the probe asks for the standards checkout for a tool with a shared setting, and for no other", () => {
+  const { dir, gitEnv } = initFixtureRepo({ "a.sql": "\n" });
+  const needsStandards = (tool) =>
+    /^needs-standards=(.*)$/mu.exec(runProbe(dir, { ...gitEnv, TOOLS_LIST: tool }))?.[1];
+  assert.deepEqual(["sqruff", "yamllint", "jq"].map(needsStandards), ["true", "true", "false"]);
 });
 
 test("the probe stops before publishing outputs on invalid configuration or options", () => {

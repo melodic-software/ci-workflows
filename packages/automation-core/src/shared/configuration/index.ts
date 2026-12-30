@@ -49,7 +49,7 @@ export {
   type SectionedPromptStage,
   stagedPromptPath,
 } from "./prompt-files.ts";
-export { activeBreaker } from "./routing-policy.ts";
+export { activeKillSwitch } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
   parseComputeSeam,
@@ -77,7 +77,6 @@ export {
 } from "./stage-parsers.ts";
 export {
   CHECKS_WITH_EXCLUSIONS,
-  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   requireStaticAnalysisExclusions,
 } from "./static-analysis-parsers.ts";
 export {
@@ -86,7 +85,6 @@ export {
   type ConfigurationSwitchDefinition,
   type EffectiveSwitches,
   resolveEffectiveSwitches,
-  type SwitchKind,
 } from "./switches.ts";
 export type {
   ArchitectureScanningConfig,

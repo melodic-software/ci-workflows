@@ -178,7 +178,7 @@ export function buildResolvedConfigOutputs(params: {
   readonly config: ResolvedAutomationConfig;
   readonly canonicalStage: string;
   readonly enabled: boolean;
-  readonly breaker: string | undefined;
+  readonly killSwitch: string | undefined;
   readonly effectiveMode: string;
   readonly providerMeta: ProviderMetadata;
   readonly harness: HarnessId;
@@ -250,7 +250,7 @@ export function buildResolvedConfigOutputs(params: {
     "pipeline-execution-mode": params.config.pipeline.executionMode,
     "pipeline-stage-order": JSON.stringify(params.config.pipeline.stageOrder),
     "investigation-enabled": String(
-      params.config.investigation.enabled && params.breaker === undefined,
+      params.config.investigation.enabled && params.killSwitch === undefined,
     ),
     "investigation-branch-prefix": params.config.investigation.branchPrefix,
     "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),

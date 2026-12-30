@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 import { globMatchesPath } from "#automation-core/runtime";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
@@ -109,8 +110,28 @@ function enforceOnScope(params) {
   );
 }
 
-export function runFileScopedRatchet(params) {
-  const { filePattern, snapshot, resolveFullTargets = (files) => files } = params;
+function withFilesThatLoad({ rootDir, snapshot, filePattern, listLoadedFiles }) {
+  if (!listLoadedFiles || !snapshot.changedAll) return snapshot;
+  const prefix = repoPrefix(rootDir) ?? "";
+  const loaders = snapshot.repoFiles
+    .filter((file) => filePattern.test(file) && fs.existsSync(path.join(rootDir, file)))
+    .map((file) => ({
+      file: `${prefix}${file}`,
+      loaded: listLoadedFiles(rootDir, file).map((name) => path.posix.join(prefix, name)),
+    }));
+  const affected = new Set([...snapshot.changedAll, ...snapshot.renames.keys()]);
+  for (const affectedFile of affected) {
+    for (const { file, loaded } of loaders) {
+      if (loaded.includes(affectedFile)) affected.add(file);
+    }
+  }
+  return { ...snapshot, changedAll: [...affected] };
+}
+
+export function runFileScopedRatchet(options) {
+  const filePattern = STATIC_ANALYSIS_TOOL_REGISTRY[options.tool].files;
+  const params = { ...options, snapshot: withFilesThatLoad({ ...options, filePattern }) };
+  const { snapshot, resolveFullTargets = (files) => files } = params;
   const { exclusions = [] } = snapshot;
   const toolFiles = snapshot.repoFiles.filter(
     (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
@@ -135,6 +156,7 @@ export function runFileScopedRatchet(params) {
   };
   const result = evaluateFiles({
     ...params,
+    filePattern,
     matchingFiles,
     fullTargets,
     scanDir,

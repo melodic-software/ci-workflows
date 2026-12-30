@@ -105,7 +105,6 @@ export function prepareStagedChanges({
   stageDir,
   stageSubdir,
   enforceRestrictedPaths,
-  disallowAgentInstructions = false,
   standardsDir,
 }) {
   const git = createGit(cwd);
@@ -136,7 +135,6 @@ export function prepareStagedChanges({
   const entries = parseGitRawCachedDiff(rawDiff);
   const validation = validateStagedEntries(entries, {
     enforceRestrictedPaths,
-    disallowAgentInstructions,
   });
   const rejection = validation.ok
     ? findContentRejection({ cwd, standardsDir })

@@ -318,28 +318,34 @@ test("createVerifiedCommit needs a repository and a token", async () => {
   await assert.rejects(createVerifiedCommit({ repository: "o/r" }), /GH_TOKEN is required/u);
 });
 
-test("createVerifiedCommit rejects restricted paths without calling GitHub API", async (t) => {
-  const { dir, headSha, stageAll } = createGitRepo({
-    "automation.json": "{}\n",
+for (const file of [
+  "automation.json",
+  "CLAUDE.md",
+  "docs/AGENTS.md",
+  "packages/app/.claude/skills/x/SKILL.md",
+]) {
+  test(`createVerifiedCommit rejects ${file} without calling GitHub API`, async (t) => {
+    const { dir, headSha, stageAll } = createGitRepo({ "README.md": "# demo\n" });
+    const mock = await startMockGitHub(t, () => ({
+      status: 500,
+      body: { message: "should never be called" },
+    }));
+
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), "{}\n");
+    stageAll();
+
+    const res = await commitTo(mock, dir, {
+      branch: "feat/pr",
+      expectedHeadOid: headSha,
+      headline: "fix(unblock): blocked",
+    });
+
+    assert.equal(res.pushed, false);
+    assert.match(res.rejectedReason, /restricted/u);
+    assert.equal(mock.requests.length, 0);
   });
-  const mock = await startMockGitHub(t, () => ({
-    status: 500,
-    body: { message: "should never be called" },
-  }));
-
-  fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
-  stageAll();
-
-  const res = await commitTo(mock, dir, {
-    branch: "feat/pr",
-    expectedHeadOid: headSha,
-    headline: "fix(unblock): blocked",
-  });
-
-  assert.equal(res.pushed, false);
-  assert.match(res.rejectedReason, /restricted/u);
-  assert.equal(mock.requests.length, 0);
-});
+}
 
 test("createVerifiedCommit preserves 100755 executable mode via verified REST Git Data API omitting author/committer", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
@@ -665,7 +671,7 @@ for (const { name, planted, location, rule } of [
     name: "home path",
     planted: plantedHomePath,
     location: "config.txt:2",
-    rule: "Linux user path",
+    rule: "machine-specific path",
   },
 ]) {
   test(`a staged ${name} is rejected by location and rule without printing it`, () => {

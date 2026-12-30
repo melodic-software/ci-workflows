@@ -153,7 +153,7 @@ tool_satisfies_floor() {
       ;;
     ty | yamllint | tombi | gdtoolkit | sqruff)
       case "$tool" in
-        sqruff) want="$(read_action_default "$actions_root/check-estate-extras/action.yml" sqruff-version)" ;;
+        sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
       esac
       have="$( (cd "$probe_dir" && "$binary" --version) 2>/dev/null | awk "$semver_awk" || true)"

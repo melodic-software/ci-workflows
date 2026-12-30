@@ -2,14 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseGolangciJsonFindings } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import {
-  GO_MODULE_PATTERN,
-  GO_PATTERN,
-  SKIP_DIRS_PATTERN,
-  withBaseTree,
-} from "./git-snapshots.mjs";
+import { SKIP_DIRS_PATTERN, withBaseTree } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireInStandardsIfSet } from "./standards-config.mjs";
@@ -116,7 +112,7 @@ function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary
 }
 
 function isGoInput(file) {
-  return !SKIP_DIRS_PATTERN.test(file) && (GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file));
+  return !SKIP_DIRS_PATTERN.test(file) && STATIC_ANALYSIS_TOOL_REGISTRY.golangci.files.test(file);
 }
 
 function listPackageDirs(moduleCwd, env) {
@@ -182,7 +178,7 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectB
 export function checkGolangci(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   const moduleDirs = listModuleDirs(snapshot.repoFiles);
-  const goFiles = snapshot.repoFiles.filter((p) => GO_PATTERN.test(p));
+  const goFiles = snapshot.repoFiles.filter((p) => p.endsWith(".go"));
   if (moduleDirs.length === 0 || goFiles.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool: "golangci",

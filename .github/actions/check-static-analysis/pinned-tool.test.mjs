@@ -9,7 +9,7 @@ import { initFixtureRepo, runProbe, writeFiles, writePinnedTool } from "./git-fi
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { HADOLINT } from "./tools/hadolint.mjs";
 import { resolvePinnedTool, resolveUvTool } from "./tools/pinned-tool.mjs";
-import { TOOL_PINS } from "./tools/tool-pins.mjs";
+import { TOOL_PINS } from "./tools/tool-adapters.mjs";
 
 const PIN = { binary: "demo-lint", version: "1.38.0" };
 const PINNED_COMMAND = ["uvx", "demo-lint@1.38.0"];

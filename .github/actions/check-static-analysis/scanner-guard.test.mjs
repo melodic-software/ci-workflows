@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { writeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
@@ -51,6 +51,7 @@ before(() => {
     "package.json": '{"name":"guard-fixture","type":"module"}\n',
     "query.sql": "SELECT 1;\n",
     "program.jq": ".\n",
+    "lamp.gltf": '{"asset":{"version":"2.0"}}\n',
     "player.gd": "extends Node\n",
     "settings.toml": "value = 1\n",
   });
@@ -61,6 +62,7 @@ before(() => {
     ".yamllint.yaml": "",
     "components/ast-grep/sgconfig.yaml": "",
     "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
+    "components/lefthook/sqruff.cfg": "",
     "components/ty/ty.toml": "",
   });
   writeBiomeStandards(standardsDir);
@@ -79,7 +81,21 @@ exit ${exitCodeOf(tool)}
 `,
     );
   }
-  env = { ...repo.gitEnv, PATH: `${fakeBin}:${repo.gitEnv.PATH || ""}` };
+  writePinnedTool(
+    fakeBin,
+    "npm",
+    `#!/usr/bin/env bash
+[[ "$1 $2" == "install --prefix" ]] || exit 2
+package="$3/node_modules/gltf-validator"
+mkdir -p "$package"
+echo 'console.error("new failure format"); process.exit(1);' >"$package/index.js"
+`,
+  );
+  env = {
+    ...repo.gitEnv,
+    AUTOMATION_SA_TOOLS_CACHE_DIR: path.join(fakeBin, "npm-tools"),
+    PATH: `${fakeBin}:${repo.gitEnv.PATH || ""}`,
+  };
 });
 
 after(() => {

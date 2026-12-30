@@ -90,7 +90,6 @@ test("the central job leaves what the sync writes into other repositories to a s
     "components/runner-policy/policy.json",
     "components/pr-unblock/on-pull-request-unblock.yml",
     "components/shared-files/fetch-shared-files.mjs",
-    "components/model-routing/policy.json",
     "components/red-main-recovery/README.md",
     ".github/workflows/maintenance-sync-standards.yml",
   ]) {

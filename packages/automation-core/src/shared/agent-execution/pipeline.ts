@@ -42,6 +42,7 @@ import {
   withFileCommandLock,
   wrapCommandWithBwrapRoBind,
 } from "./runtime-isolation.ts";
+import { prependStandingInstructions } from "./standing-instructions.ts";
 import { assertAllowedEffectsMatched } from "./tool-permissions.ts";
 import { createProcessTransport, type ExecutionTransport } from "./transport.ts";
 
@@ -58,6 +59,7 @@ export interface RunAgentPipelineInput {
   readonly invocation: AgentInvocation;
   readonly outputDir: string;
   readonly promptText?: string | undefined;
+  readonly standingInstructionsPath?: string | undefined;
   readonly jsonSchema?: Readonly<Record<string, unknown>> | undefined;
   readonly allowedEffects?: readonly AllowedEffect[] | undefined;
   readonly mcpServers?: readonly McpServerConfig[] | undefined;
@@ -318,7 +320,10 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
     async run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport> {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
-      const promptText = renderPublisherPaths(loadPromptText(input));
+      const promptText = prependStandingInstructions(
+        renderPublisherPaths(loadPromptText(input)),
+        input.standingInstructionsPath,
+      );
       const jsonSchema = loadJsonSchema(input);
       const effectiveTimeoutMs = input.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
       const strictIsolation =

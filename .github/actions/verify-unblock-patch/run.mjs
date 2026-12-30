@@ -3,7 +3,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,32 +35,6 @@ function resetWorkingTree(cwd, sanitizedEnv) {
     env,
     stdio: "ignore",
   });
-}
-
-function resolveSafeProbeDir(standardsDir) {
-  const trimmed = String(standardsDir || "").trim();
-  if (trimmed !== "" && fs.existsSync(trimmed) && fs.statSync(trimmed).isDirectory()) {
-    return trimmed;
-  }
-  return os.tmpdir();
-}
-
-function hasBinaryOnPath(binary, safeDir, sanitizedEnv) {
-  const probe = spawnSync("sh", ["-c", 'command -v "$1" >/dev/null 2>&1', "--", binary], {
-    cwd: safeDir,
-    env: sanitizedEnv,
-    stdio: "ignore",
-  });
-  return probe.status === 0;
-}
-
-function hasCommentLintRuntime(safeDir, sanitizedEnv) {
-  const probe = spawnSync("python3", ["-I", "-c", "import pygments"], {
-    cwd: safeDir,
-    env: sanitizedEnv,
-    stdio: "ignore",
-  });
-  return probe.status === 0;
 }
 
 function readStagedTreeHash(cwd, sanitizedEnv) {
@@ -115,7 +88,6 @@ export function verifyUnblockPatch({
   cwd,
   patchFile,
   prePushCommand = "",
-  standardsDir = "",
   timeoutMs,
   baseEnv = process.env,
 }) {
@@ -129,7 +101,6 @@ export function verifyUnblockPatch({
   }
   const patchSha256 = crypto.createHash("sha256").update(patchBytes).digest("hex");
   const sanitizedEnv = buildSanitizedGateEnv(baseEnv);
-  const safeProbeDir = resolveSafeProbeDir(standardsDir);
 
   try {
     const applyError = applyPatchToCheckout(cwd, resolvedPatch);
@@ -139,15 +110,8 @@ export function verifyUnblockPatch({
     const outcome = runPrePushVerificationGate({
       cwd,
       prePrCommand: prePushCommand,
-      standardsDir,
       timeoutMs,
       baseEnv,
-      availability: {
-        fileExists: (filePath) => fs.existsSync(filePath),
-        joinPath: (...segments) => path.join(...segments),
-        hasCommand: (binary) => hasBinaryOnPath(binary, safeProbeDir, sanitizedEnv),
-        hasCommentLintRuntime: () => hasCommentLintRuntime(safeProbeDir, sanitizedEnv),
-      },
       runner: {
         runCommand({ command, args, cwd: runCwd, env, timeoutMs: stepTimeoutMs }) {
           const res = spawnSync(command, [...args], {
@@ -182,7 +146,6 @@ export function verifyUnblockPatch({
       verified: true,
       patchSha256,
       rejectedReason: "",
-      executedSteps: outcome.executedSteps,
       skippedReason: outcome.skippedReason ?? "",
     };
   } finally {
@@ -199,7 +162,6 @@ function main() {
       cwd: process.cwd(),
       patchFile: process.env.PATCH_FILE || "",
       prePushCommand: (process.env.PRE_PUSH_COMMAND || "").trim(),
-      standardsDir: (process.env.STANDARDS_DIR || "").trim(),
       timeoutMs,
     });
   } catch (error) {
@@ -207,13 +169,12 @@ function main() {
       verified: false,
       patchSha256: "",
       rejectedReason: `pre-push verification error: ${error instanceof Error ? error.message : String(error)}`,
-      executedSteps: [],
       skippedReason: "",
     };
   }
   let harnessProblemsJson = "";
-  if (result.verified && Array.isArray(result.executedSteps) && result.executedSteps.length === 0) {
-    const notice = result.skippedReason || "no pre-push verification command available";
+  if (result.verified && result.skippedReason) {
+    const notice = result.skippedReason;
     process.stdout.write(`::notice::verify-unblock-patch: ${notice}\n`);
     harnessProblemsJson = JSON.stringify([
       `[silent-degradation/verify-unblock-patch:silent] verify-unblock-patch skipped all checks: ${notice}`.slice(

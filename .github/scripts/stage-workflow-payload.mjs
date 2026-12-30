@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { appendGithubOutputRaw } from "#automation-core/runtime";
+import { REPO_CODE_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
@@ -31,7 +32,6 @@ const CHECKS = [
   "estate-extras",
   "max-file-lines",
   "policy-ratchets",
-  "osv-scanner",
   "managed-files-guard",
   "zizmor-config",
   "zizmor",
@@ -43,18 +43,7 @@ const CHECKS = [
   "adr-policy",
   "language-coverage",
   "shared-files",
-  "biome",
-  "ruff",
-  "knip",
-  "ast-grep",
-  "golangci",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
+  ...STATIC_ANALYSIS_TOOLS,
   "tsc",
   "pyright",
   "shfmt",
@@ -62,7 +51,11 @@ const CHECKS = [
   "dotnet-format",
 ];
 
-const stepIdOf = (check) => (check === "change-detection" ? "detect" : check.replaceAll("-", "_"));
+const STEP_IDS = new Map([
+  ["change-detection", "detect"],
+  ...REPO_CODE_STATIC_ANALYSIS_TOOLS.map((tool) => [tool, "static_analysis"]),
+]);
+const stepIdOf = (check) => STEP_IDS.get(check) ?? check.replaceAll("-", "_");
 
 function readComputedOutcomes(lines) {
   const outcomes = new Map(
@@ -80,9 +73,23 @@ function readComputedOutcomes(lines) {
   return outcomes;
 }
 
+const isSwitchedOff = (tool, options = {}) =>
+  ["osv-scanner-options-json", "repo-code-static-analysis-options-json"].some(
+    (name) => JSON.parse(options.outputs?.[name] || "{}")[`${tool}-enabled`] === "false",
+  );
+
+function readToolOutcome(tool, step, options) {
+  if (!step || step.outcome === "skipped") return step?.outcome;
+  const reported = JSON.parse(step.outputs?.outcomes || "{}")?.[`${tool}-outcome`];
+  return reported || (isSwitchedOff(tool, options) ? "skipped" : "not-judged");
+}
+
 function readCheckOutcome(computed, steps, check) {
   const step = steps[stepIdOf(check)];
-  const outcome = computed.get(check) ?? step?.outcome;
+  const reported = STATIC_ANALYSIS_TOOLS.includes(check)
+    ? readToolOutcome(check, step, steps.opts)
+    : step?.outcome;
+  const outcome = computed.get(check) ?? reported;
   if (outcome === "failure" && step?.outputs?.judged === "false") return "not-judged";
   return outcome === "" ? "skipped" : outcome;
 }

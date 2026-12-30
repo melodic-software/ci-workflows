@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 import { invalidJsonMessage } from "#automation-core/config/json-syntax";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { MODES_BY_STRICTNESS } from "../../resolve-run-checks-options/strictest-settings.ts";
 import { BASE_FILE_UNREADABLE, isSameContent, readBaseFile, repoPrefix } from "./git-snapshots.mjs";

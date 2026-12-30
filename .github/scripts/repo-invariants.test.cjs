@@ -7,7 +7,6 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { sharedWorkflowPath } = require("#automation-core/code-hosting");
-const { readAssignments } = require("./actions-expression.cjs");
 const {
   ACTIONS_DIR,
   MODULE_EXT_SET,
@@ -188,19 +187,6 @@ const STANDARDS_GATES = {
   "run-checks-single": NEEDS_STANDARDS,
 };
 
-const REPO_CODE_STANDARDS_READERS = new Set([
-  "markdown",
-  "lychee-offline",
-  "biome",
-  "ruff",
-  "golangci",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "psscriptanalyzer",
-]);
-
 test("run-checks.yml downloads standards before every check that reads it", async () => {
   const checkJobs = {
     "run-checks": readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml")).jobs["run-checks"],
@@ -211,7 +197,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
       "run-checks-single"
     ],
   };
-  const { STANDARDS_READING_CHECKS } = await import(
+  const { REPO_CODE_CHECKS, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
   const ownDownloads = {};
@@ -231,7 +217,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
       );
       if (job !== "run-checks-single") {
         assert.equal(
-          REPO_CODE_STANDARDS_READERS.has(optionName),
+          REPO_CODE_CHECKS.includes(optionName),
           job === "run-repo-code-checks",
           `${name} (${optionName}) must match ${job}'s standards pre-warm gate`,
         );
@@ -308,7 +294,7 @@ function standardsReaders(steps, downloadCondition) {
 }
 
 test("run-checks.yml pre-warms standards in each job exactly when a check of that job that reads it is on", async () => {
-  const { resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
+  const { REPO_CODE_CHECKS, resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
   assert.ok(STANDARDS_READING_CHECKS.length >= 7);
@@ -331,7 +317,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
     "run-repo-code-checks": "false",
   });
   for (const name of STANDARDS_READING_CHECKS) {
-    const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(name);
+    const inRepoCodeJob = REPO_CODE_CHECKS.includes(name);
     assert.deepEqual(
       needed([name]),
       {
@@ -448,80 +434,36 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
   );
 });
 
-test("run-checks.yml wires every static-analysis tool with automation.json absorption", () => {
-  const doc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
-  const repoCodeDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-repo-code-checks.yml"));
-  const singleDoc = readYaml(path.join(WORKFLOWS_DIR, "_run-checks-single.yml"));
-  assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
-  assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
-  const repoCodeTools = [
-    "biome",
-    "ruff",
-    "golangci",
-    "knip",
-    "ast-grep",
-    "ty",
-    "hadolint",
-    "yamllint",
-    "tombi",
-    "gdscript",
-    "sqruff",
-    "jq",
+test("each job runs the static analysis with the resolved options and the configuration file", () => {
+  const callOptions = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml")).on.workflow_call.inputs[
+    "options-json"
   ];
-  for (const [workflowDoc, job, id, output, tools, stageId] of [
+  assert.equal(callOptions?.type, "string");
+  assert.equal(callOptions.default, "{}");
+  for (const [file, job, id, output] of [
+    ["run-checks.yml", "run-checks", "osv_scanner", "osv-scanner-options-json"],
     [
-      doc,
-      "run-checks",
-      "osv_scanner",
-      "osv-scanner-options-json",
-      ["osv-scanner"],
-      "stage-outcome",
-    ],
-    [
-      repoCodeDoc,
+      "_run-repo-code-checks.yml",
       "run-repo-code-checks",
       "static_analysis",
       "repo-code-static-analysis-options-json",
-      repoCodeTools,
-      "stage-outcome",
     ],
+    ["_run-checks-single.yml", "run-checks-single", "osv_scanner", "osv-scanner-options-json"],
     [
-      singleDoc,
-      "run-checks-single",
-      "osv_scanner",
-      "osv-scanner-options-json",
-      ["osv-scanner"],
-      "stage-core-outcome",
-    ],
-    [
-      singleDoc,
+      "_run-checks-single.yml",
       "run-checks-single",
       "static_analysis",
       "repo-code-static-analysis-options-json",
-      repoCodeTools,
-      "stage-outcome",
     ],
   ]) {
-    const steps = workflowDoc.jobs[job].steps;
-    const flatSteps = steps.flatMap((step) => step?.parallel ?? [step]);
-    const opts = flatSteps.find((step) => step.id === "opts");
-    assert.ok(opts, `${job}: opts step must exist`);
-    assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
-    const sa = flatSteps.find((step) => step.id === id);
-    assert.ok(sa, `${job}: ${id} step must exist`);
-    assert.equal(sa.uses, "$/.github/actions/check-static-analysis");
-    assert.equal(sa.with["options-json"], `\${{ steps.opts.outputs.${output} }}`);
-    assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
-    assert.equal(sa.env.DETECT_RESULTS, `\${{ steps.detect.outputs.results || '{}' }}`);
-    const stage = steps.find((step) => step.id === stageId);
-    const staged = readAssignments(stage.with["computed-outcomes"]);
-    for (const tool of tools) {
-      assert.equal(
-        staged[tool],
-        `\${{ steps.${id}.outputs.${tool}-outcome || steps.${id}.outcome }}`,
-        `${job}:${stageId}: must forward ${tool}`,
-      );
-    }
+    const steps = flattenSteps(readYaml(path.join(WORKFLOWS_DIR, file)).jobs[job].steps);
+    const opts = steps.find((step) => step.id === "opts");
+    assert.equal(opts?.uses, "$/.github/actions/resolve-run-checks-options", job);
+    const analysis = steps.find((step) => step.id === id);
+    assert.equal(analysis?.uses, "$/.github/actions/check-static-analysis", `${job}: ${id}`);
+    assert.equal(analysis.with["options-json"], `\${{ steps.opts.outputs.${output} }}`);
+    assert.equal(analysis.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
+    assert.equal(analysis.env.DETECT_RESULTS, `\${{ steps.detect.outputs.results || '{}' }}`);
   }
 });
 
@@ -714,6 +656,18 @@ test("every local module imported by check-trusted-trigger is a protected path a
     ),
     path.join(REPO_ROOT, "packages/automation-core/src/shared/runtime/github-output.ts"),
     "expected nearest package.json imports map to resolve #shared/* inside packages/automation-core",
+  );
+  const packageDir = makeTemporaryDirectory("imports-map-");
+  fs.mkdirSync(path.join(packageDir, "lib", "a"), { recursive: true });
+  fs.writeFileSync(path.join(packageDir, "lib", "a", "a.mjs"), "");
+  fs.writeFileSync(
+    path.join(packageDir, "package.json"),
+    JSON.stringify({ imports: { "#lib/*": "./lib/*/*.mjs" } }),
+  );
+  assert.equal(
+    resolveLocalModuleTarget(path.join(packageDir, "index.mjs"), "#lib/a"),
+    path.join(packageDir, "lib", "a", "a.mjs"),
+    "expected every * in an imports target to be replaced, as Node.js does",
   );
   assert.deepEqual(
     unresolved,

@@ -1,7 +1,9 @@
-import type {
-  RunChecksConfig,
-  StaticAnalysisMode,
-  StringOrStringArray,
+import {
+  type RunChecksConfig,
+  STATIC_ANALYSIS_TOOL_SETTINGS,
+  type StaticAnalysisMode,
+  type StaticAnalysisToolSetting,
+  type StringOrStringArray,
 } from "#shared/kernel/index.ts";
 
 import { parseCheckSwitch } from "./check-off-reason.ts";
@@ -105,6 +107,16 @@ function readMaxFindings(
   );
 }
 
+const TOOL_READERS = Object.fromEntries(
+  STATIC_ANALYSIS_TOOL_SETTINGS.flatMap((setting) => [
+    [setting, readToolSwitch],
+    [`${setting}Mode`, readMode],
+  ]),
+) as Pick<
+  FieldReaders<RunChecksConfig>,
+  StaticAnalysisToolSetting | `${StaticAnalysisToolSetting}Mode`
+>;
+
 const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   typos: parseCheckSwitch,
   gitleaks: parseCheckSwitch,
@@ -124,35 +136,10 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   shfmt: parseCheckSwitch,
   psscriptanalyzer: parseCheckSwitch,
   dotnetFormat: parseCheckSwitch,
-  osvScanner: readToolSwitch,
-  biome: readToolSwitch,
+  ...TOOL_READERS,
   biomeIncludePlugins: readBoolean,
-  ruff: readToolSwitch,
-  golangci: readToolSwitch,
-  knip: readToolSwitch,
-  astGrep: readToolSwitch,
-  ty: readToolSwitch,
-  hadolint: readToolSwitch,
-  yamllint: readToolSwitch,
-  tombi: readToolSwitch,
-  gdscript: readToolSwitch,
-  sqruff: readToolSwitch,
-  jq: readToolSwitch,
   maxFileLinesMode: readLineCapMode,
   policyRatchetsMode: readMode,
-  osvScannerMode: readMode,
-  biomeMode: readMode,
-  ruffMode: readMode,
-  golangciMode: readMode,
-  knipMode: readMode,
-  astGrepMode: readMode,
-  tyMode: readMode,
-  hadolintMode: readMode,
-  yamllintMode: readMode,
-  tombiMode: readMode,
-  gdscriptMode: readMode,
-  sqruffMode: readMode,
-  jqMode: readMode,
   shellExtraExcludeCodes: readString,
   typosExclude: readString,
   typosPaths: readString,

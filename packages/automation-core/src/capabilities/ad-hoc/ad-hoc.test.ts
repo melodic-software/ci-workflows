@@ -11,6 +11,7 @@ import {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
   formatUntrustedIssueArtifactDocument,
+  inspectPatchPaths,
   MAX_TASK_INSTRUCTIONS_CHARS,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseExcludePaths,
@@ -210,7 +211,8 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     const allowedIdx = args.indexOf("--allowedTools");
     assert.ok(toolsIdx !== -1 && allowedIdx !== -1);
     assert.equal(args[toolsIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
-    assert.equal(args[allowedIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+    const allowed = args[allowedIdx + 1] ?? "";
+    assert.match(allowed, /^Read,Grep,Glob,Edit\(\/\/.+\/\*\*\),Bash$/u);
   } finally {
     draftPrepared.cleanup();
   }
@@ -292,6 +294,10 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
     'diff --git "a/caf\\303\\251/notes.md" "b/caf\\303\\251/notes.md"',
     "old mode 100644",
     "new mode 100755",
+    'diff --git "a/songs/a\\\\\\"b" b/src/plain',
+    "similarity index 100%",
+    'rename from "songs/a\\\\\\"b"',
+    "rename to src/plain",
     "diff --git a/src/old.ts b/songs/moved.ts",
     "similarity index 100%",
     "rename from src/old.ts",
@@ -313,6 +319,7 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
     [
       "my docs/a.png",
       "café/notes.md",
+      'songs/a\\"b',
       "songs/moved.ts",
       "a/icon.png",
       "b/script.sh",
@@ -334,7 +341,14 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.deepEqual(extractTouchedPathsFromPatch(sqlCommentHunkPatch), ["src/query.sql"]);
   assert.deepEqual(findExcludedPatchPaths(sqlCommentHunkPatch, ["hosts/**"]), []);
 
-  const unparsablePatch = "diff --git malformed_without_ab_prefix\n";
+  const unparsablePatch = [
+    "diff --git malformed_without_ab_prefix",
+    "Binary files a/src/ok.ts and b/src/ok.ts differ",
+    'diff --git "a/unclosed\\" b/src/ok.ts',
+    'diff --git a/src/ok.ts "b/unclosed\\"',
+    "",
+  ].join("\n");
+  assert.deepEqual(inspectPatchPaths(unparsablePatch), { paths: [], unparsedBlocks: 3 });
   const failClosed = evaluateAdHocResult({
     capability: "simplify-code",
     mode: "draft-pr",

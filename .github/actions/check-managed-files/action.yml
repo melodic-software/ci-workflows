@@ -201,9 +201,7 @@ runs:
     - name: Set up Node
       if: steps.engine.outputs.node == 'true'
       shell: bash
-      env:
-        VERSION_FILE: ${{ (inputs.standards-root != '' && (steps.group.outputs.mode || steps.mode.outputs.mode) != 'sync') && inputs.standards-root || format('{0}/.managed-files-guard-standards', github.workspace) }}/.node-version
-      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh" "$VERSION_FILE"
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Install engine dependencies
       if: steps.engine.outputs.node == 'true'

@@ -5,7 +5,7 @@ import { parseJqCompileFindings } from "#automation-core/checks";
 
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { JQ_PATTERN, repoPrefix, withBaseTree } from "./git-snapshots.mjs";
+import { repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { requireOnPath } from "./pinned-tool.mjs";
 
@@ -60,23 +60,6 @@ function listLoadedModules(rootDir, file) {
   );
 }
 
-function withProgramsThatLoad({ rootDir, snapshot: { changedAll, renames, repoFiles } }) {
-  const fromRepositoryRoot = (file) => `${repoPrefix(rootDir) ?? ""}${file}`;
-  const programs = repoFiles
-    .filter((file) => JQ_PATTERN.test(file) && fs.existsSync(path.join(rootDir, file)))
-    .map((file) => ({
-      file: fromRepositoryRoot(file),
-      modules: listLoadedModules(rootDir, file).map(fromRepositoryRoot),
-    }));
-  const affected = new Set([...changedAll, ...renames.keys()]);
-  for (const changedFile of affected) {
-    for (const { file, modules } of programs) {
-      if (modules.includes(changedFile)) affected.add(file);
-    }
-  }
-  return [...affected];
-}
-
 function compileWithBaseModules(rootDir, files, { env, base: { ref, pathOf } }) {
   const prefix = repoPrefix(rootDir) ?? "";
   return withBaseTree(rootDir, ref, (baseDir) =>
@@ -89,19 +72,15 @@ function compileWithBaseModules(rootDir, files, { env, base: { ref, pathOf } }) 
   );
 }
 
-export function checkJq(ctx) {
-  const { rootDir, env, mode, maxFindings } = ctx;
-  const snapshot = ctx.snapshot.changedAll
-    ? { ...ctx.snapshot, changedAll: withProgramsThatLoad(ctx) }
-    : ctx.snapshot;
+export function checkJq({ rootDir, env, mode, maxFindings, snapshot }) {
   return runFileScopedRatchet({
     tool: "jq",
     rootDir,
     mode,
     maxFindings,
     snapshot,
-    filePattern: JQ_PATTERN,
     heldToBase: everyFinding,
+    listLoadedFiles: listLoadedModules,
     emptyMessage: "No jq files found",
     scanDir: (cwd, targets, base) => {
       if (targets.length === 0) return [];

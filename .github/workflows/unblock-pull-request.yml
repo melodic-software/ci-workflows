@@ -275,7 +275,7 @@ jobs:
       stage: pull-request-unblocking
       role: ${{ needs.resolve-unblock.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-unblock.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-unblock.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.resolve-unblock.outputs.head-sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.resolve-unblock.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -310,17 +310,12 @@ jobs:
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
           path: ${{ runner.temp }}/unblock-patch
-      - name: Download standards
-        id: standards
-        continue-on-error: true
-        uses: $/.github/actions/download-standards
       - name: Run credential-free pre-push verification gate
         id: verify
         uses: $/.github/actions/verify-unblock-patch
         with:
           patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
           pre-push-command: ${{ needs.resolve-unblock.outputs.checks-pre-pr-command }}
-          standards-dir: ${{ steps.standards.outputs.path }}
 
   push-unblock:
     name: Push Unblock
@@ -394,9 +389,10 @@ jobs:
           lane: unblock-pull-request
           activity: unblock
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
+          options-json: '{"closed-pr-ok":true}'
       - name: Check merge queue and snapshot auto-merge
         id: merge-queue-guard
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ needs.resolve-unblock.outputs.pr-number }}
@@ -405,7 +401,7 @@ jobs:
           script: unblock:snapshot-auto-merge
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
+        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.mint.outputs.skip-status == '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
@@ -427,11 +423,11 @@ jobs:
           script: unblock:rearm-automerge
       - name: Download standards
         id: standards
-        if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
+        if: ${{ steps.mint.outputs.skip-status == '' && steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
         uses: $/.github/actions/download-standards
       - name: Resolve allowlisted review threads
         id: resolve-threads
-        if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
+        if: ${{ steps.mint.outputs.skip-status == '' && steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
         uses: $/.github/actions/run-automation-script
         env:
           VALIDATED_THREADS_JSON: ${{ steps.validate-threads.outputs.validated-threads-json }}
@@ -464,9 +460,9 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      unblock-status: ${{ steps.publish.outputs.unblock-status }}
-      pushed: ${{ steps.publish.outputs.pushed }}
-      head-sha: ${{ steps.publish.outputs.head-sha }}
+      unblock-status: ${{ steps.mint.outputs.skip-status != '' && 'skipped' || steps.publish.outputs.unblock-status }}
+      pushed: ${{ steps.publish.outputs.pushed || needs.push-unblock.outputs.pushed || 'false' }}
+      head-sha: ${{ steps.publish.outputs.head-sha || needs.push-unblock.outputs.head-sha }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
       - name: Mint OIDC pull-request token
@@ -479,8 +475,10 @@ jobs:
           lane: unblock-pull-request
           activity: open-pr
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
+          options-json: '{"closed-pr-ok":true}'
       - name: Publish unblock result
         id: publish
+        if: ${{ steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/publish-unblock-result
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}

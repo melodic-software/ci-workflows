@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { JS_TS_PATTERN } from "./git-snapshots.mjs";
+import { JS_TS_PATTERN } from "#automation-core/types";
+
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
 
 export const KNIP_CONFIG_FILES = [

@@ -108,9 +108,7 @@
       "session": [
         ".github/workflows/maintenance-sync-standards.yml",
         ".github/workflows/pr-automerge-dependabot-fleet.yml",
-        "components/dependabot-automerge/**",
         "components/dependabot-policy/**",
-        "components/model-routing/**",
         "components/pr-review/**",
         "components/pr-unblock/**",
         "components/red-main-recovery/**",

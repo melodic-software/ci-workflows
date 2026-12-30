@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
-const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-pins.mjs");
+const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-adapters.mjs");
 const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
@@ -70,6 +70,20 @@ const TOOLS_REQUESTED =
 function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 }
+
+test("every agent and the live review eval get the owner's standing instructions from standards", () => {
+  const evals = readWorkflow("maintenance-run-review-evals.yml").jobs["run-live-review-evals"];
+  for (const steps of [executeAgentSteps(), evals.steps]) {
+    const download = steps.findIndex(({ id }) => id === "standards");
+    const start = steps.findIndex(({ env }) => env?.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH);
+    assert.ok(download !== -1 && download < start);
+    assert.equal(steps[download].if, undefined);
+    assert.equal(
+      steps[start].env.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH,
+      `\${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md`,
+    );
+  }
+});
 
 function exportPatchWithLog(root, repo, baseSha) {
   const output = path.join(root, "github-output");

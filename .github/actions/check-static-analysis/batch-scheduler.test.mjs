@@ -109,6 +109,7 @@ test("config-judging, workspace-mutating, and unknown tools fail closed to exclu
   assert.equal(hasAnyConcurrentPair(["ruff", "hadolint"]), false);
   assert.equal(hasAnyConcurrentPair(["ruff", "hadolint", "yamllint"]), true);
   assert.equal(hasAnyConcurrentPair(["ruff", "hadolint", "jq"]), true);
+  assert.equal(hasAnyConcurrentPair(["ruff", "hadolint", "gltf"]), true);
 });
 
 test("snapshot cross-tool filename collisions and symlinks fail closed to exclusive policy", (t) => {

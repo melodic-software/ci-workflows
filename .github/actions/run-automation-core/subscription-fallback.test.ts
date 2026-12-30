@@ -277,14 +277,14 @@ for (const [providerId, harness, model, availabilityVar] of [
     assert.equal(noCreds.outputs["failure-class"], "auth");
     assert.equal(noCreds.runs.length, 0);
 
-    const breakerDisabled = await signIn({
+    const killSwitchOn = await signIn({
       credentialKind: "api-key",
       env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN, ANTHROPIC_PROVIDER_DISABLED: "true" },
       payload: { providerId, harness, model },
     });
-    assert.equal(breakerDisabled.outputs.outcome, "failure");
-    assert.equal(breakerDisabled.outputs["failure-class"], "auth");
-    assert.equal(breakerDisabled.runs.length, 0);
+    assert.equal(killSwitchOn.outputs.outcome, "failure");
+    assert.equal(killSwitchOn.outputs["failure-class"], "auth");
+    assert.equal(killSwitchOn.runs.length, 0);
   });
 }
 

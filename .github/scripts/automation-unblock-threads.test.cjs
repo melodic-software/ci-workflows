@@ -438,6 +438,42 @@ test("publish reports explicit closing failures and failed or cancelled thread-o
   assert.equal(stage.env.CLOSING_FAILED, `\${{ steps.opts.outputs.closing-failed }}`);
 });
 
+test("a pull request that closed during the repair ends the push and publish jobs without a failure", () => {
+  for (const name of ["push-unblock", "publish-unblock"]) {
+    const mint = jobs[name].steps.find(({ id }) => id === "mint");
+    assert.deepEqual(JSON.parse(mint.with["options-json"]), { "closed-pr-ok": true }, name);
+  }
+  const { steps, outputs } = jobs["publish-unblock"];
+  const publish = steps.find(({ id }) => id === "publish");
+  for (const [skipStatus, published, runs, status] of [
+    ["", "unblocked", true, "unblocked"],
+    ["skipped-pr-closed", "", false, "skipped"],
+  ]) {
+    const context = {
+      steps: {
+        mint: { outputs: { "skip-status": skipStatus } },
+        publish: { outputs: { "unblock-status": published } },
+      },
+    };
+    assert.equal(evaluate(publish.if, context), runs);
+    assert.equal(evaluate(outputs["unblock-status"], context), status);
+  }
+  for (const [push, expected] of [
+    [{ pushed: "true", "head-sha": "new-head" }, ["true", "new-head"]],
+    [{ pushed: "", "head-sha": "" }, ["false", ""]],
+  ]) {
+    const context = {
+      needs: { "push-unblock": { outputs: push } },
+      steps: {
+        mint: { outputs: { "skip-status": "skipped-pr-closed" } },
+        publish: { outputs: {} },
+      },
+    };
+    const actual = [outputs.pushed, outputs["head-sha"]].map((value) => evaluate(value, context));
+    assert.deepEqual(actual, expected);
+  }
+});
+
 test("only verified patches reach push and thread resolution waits for any patch to land", () => {
   const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
   const digest = "verified-patch-digest";
@@ -455,6 +491,8 @@ test("only verified patches reach push and thread resolution waits for any patch
     [{ verified: "true", pushed: "true" }, guarded, pushedHead],
     [{ verified: "true", pushed: "true", threads: "[]" }, pushSteps],
     [{ verified: "true", pushed: "true", threads: "" }, pushSteps],
+    [{ verified: "true", mintSkip: "skipped-pr-closed" }, ["mint"]],
+    [{ patch: "", mintSkip: "skipped-pr-closed" }, ["mint"]],
   ]) {
     const {
       verified = "false",
@@ -462,6 +500,7 @@ test("only verified patches reach push and thread resolution waits for any patch
       queued = false,
       pushed = "",
       threads = validated,
+      mintSkip = "",
     } = scenario;
     const context = {
       needs: {
@@ -470,6 +509,7 @@ test("only verified patches reach push and thread resolution waits for any patch
         "verify-unblock": { outputs: { verified, "patch-sha256": digest } },
       },
       steps: {
+        mint: { outputs: { "skip-status": mintSkip } },
         "validate-threads": {
           outputs: {
             "has-thread-only-work": String(!patch && threads === validated),

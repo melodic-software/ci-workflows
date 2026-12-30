@@ -311,6 +311,10 @@ jobs:
           runner: bash
           script: agent-stage-apply-prior-patch.sh
 
+      - name: Check out standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
@@ -338,6 +342,7 @@ jobs:
           AUTOMATION_INVOKE_HARNESS: ${{ steps.prepare.outputs.harness || steps.opts.outputs.harness }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
+          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}

@@ -7,7 +7,7 @@ SHARED_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
 readonly SHARED_DIR
 readonly LIST=shared-files.json
 readonly TOOL=components/shared-files/fetch-shared-files.mjs
-readonly RUN_TOOL='const { run } = await import(process.argv[1]); process.exitCode = run(process.argv[2], [process.argv[3]]);'
+readonly RUN_TOOL='const { pathToFileURL } = await import("node:url"); const { run } = await import(pathToFileURL(process.argv[1]).href); process.exitCode = run(process.argv[2], [process.argv[3]]);'
 
 # shellcheck source=../_shared/workflow-command.sh
 source "$SHARED_DIR/workflow-command.sh"

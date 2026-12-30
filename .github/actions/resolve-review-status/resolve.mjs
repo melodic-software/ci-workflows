@@ -37,19 +37,25 @@ async function findPull({ request, repository, headSha }) {
   );
 }
 
+/** @param {ReportRequest} params @param {string} sha @returns {Promise<CommitStatus | undefined>} */
+async function readOwnStatus({ request, repository, statusWriterId }, sha) {
+  const response = await request(`/repos/${repository}/commits/${sha}/statuses?per_page=100`);
+  /** @type {CommitStatus[]} */
+  const statuses = await response.json();
+  return statuses.find(
+    ({ context, creator }) =>
+      statusWriterId !== undefined && context === POLICY.context && creator?.id === statusWriterId,
+  );
+}
+
 /** @param {ReportRequest & { mergeGroup: { ref: string, sha: string } }} params @returns {Promise<Report>} */
 async function carryToMergeGroup(params) {
-  const { request, repository, mergeGroup, statusWriterId } = params;
+  const { mergeGroup } = params;
   const entry = parseMergeGroupRef(mergeGroup.ref);
   if (!entry) throw new Error(`'${mergeGroup.ref}' is not the branch of a merge group`);
   const { head } = await readPull(params, `pulls/${entry.ownPr}`);
-  const response = await request(`/repos/${repository}/commits/${head.sha}/statuses?per_page=100`);
-  /** @type {CommitStatus[]} */
-  const statuses = await response.json();
-  const newest = statuses.find(
-    ({ context, creator }) => context === POLICY.context && creator?.id === statusWriterId,
-  );
-  const isPassed = statusWriterId !== undefined && newest?.state === "success";
+  const newest = await readOwnStatus(params, head.sha);
+  const isPassed = newest?.state === "success";
   return {
     prNumber: entry.ownPr,
     sha: mergeGroup.sha,
@@ -72,7 +78,10 @@ export async function resolveReport(params) {
     return { ...report, state, description: `Review outcome: ${reviewOutcome}` };
   }
   const pull = await readPull(params, `pulls/${found.number}`);
-  const reason = pull.head.sha === headSha ? await findExemption({ ...params, pull }) : "";
+  if (pull.head.sha !== headSha) return null;
+  // Why: a person can start the review of an exempt pull request, and its failure must stay.
+  if ((await readOwnStatus(params, headSha))?.state === "failure") return null;
+  const reason = await findExemption({ ...params, pull });
   return reason
     ? { ...report, state: "success", description: `No review needed: ${reason}` }
     : null;

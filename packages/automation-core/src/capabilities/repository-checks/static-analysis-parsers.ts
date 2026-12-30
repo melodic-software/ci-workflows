@@ -1,22 +1,5 @@
+import type { StaticAnalysisTool } from "#shared/kernel/index.ts";
 import { trimTrailingChar } from "#shared/runtime/index.ts";
-
-export const STATIC_ANALYSIS_TOOLS = Object.freeze([
-  "osv-scanner",
-  "biome",
-  "ruff",
-  "knip",
-  "ast-grep",
-  "golangci",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-] as const);
-
-export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];
 
 export interface StaticAnalysisFinding {
   readonly tool: StaticAnalysisTool;

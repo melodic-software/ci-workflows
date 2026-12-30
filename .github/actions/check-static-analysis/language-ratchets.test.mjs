@@ -4,16 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { changeFixtureRepo, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED = `#!${process.execPath}
-const { existsSync, readFileSync } = require("node:fs");
+const { existsSync, readFileSync, statSync } = require("node:fs");
+const config = process.argv[process.argv.indexOf("--config") + 1];
+const [, given = "20000"] = /^large_file_skip_byte_limit = ([0-9]+)$/m.exec(readFileSync(config, "utf8")) ?? [];
+const limit = Number(given);
+const isSkipped = (file) => limit > 0 && statSync(file).size > limit;
 const files = process.argv.slice(process.argv.indexOf("--") + 1);
 const isIgnored = existsSync(".sqruff");
 const findingsIn = (file) =>
   readFileSync(file, "utf8").split("\\n").flatMap((text, index) =>
-    text.includes("  ") && !isIgnored
+    text.includes("  ") && !isIgnored && !isSkipped(file)
       ? [{ range: { start: { line: index + 1 } }, message: "Expected only single space.", code: "LT01" }]
       : [],
   );
@@ -21,6 +25,19 @@ const report = Object.fromEntries(files.map((file) => [file, findingsIn(file)]))
 console.log(JSON.stringify(report));
 process.exitCode = Object.values(report).some((found) => found.length > 0) ? 1 : 0;
 `;
+
+const describeModel = (parts) => JSON.stringify({ asset: { version: "2.0" }, ...parts });
+
+function packModel(json) {
+  const content = json.padEnd(Math.ceil(json.length / 4) * 4);
+  const header = Buffer.alloc(20);
+  header.write("glTF");
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(header.length + content.length, 8);
+  header.writeUInt32LE(content.length, 12);
+  header.write("JSON", 16);
+  return `${header.toString("latin1")}${content}`;
+}
 
 const LANGUAGES = [
   {
@@ -66,7 +83,7 @@ const LANGUAGES = [
     bad: "SELECT  1;\n",
     badEdited: "SELECT  2;\n",
     worse: "SELECT  1;\nSELECT  2;\n",
-    fix: "sqruff fix -- 'new.sql'",
+    fix: `sqruff --config "$STANDARDS_DIR/components/lefthook/sqruff.cfg" fix -- 'new.sql'`,
   },
   {
     tool: "jq",
@@ -84,6 +101,23 @@ const LANGUAGES = [
     bad: "helper\n",
     badEdited: "helper | other_helper\n",
   },
+  {
+    tool: "gltf",
+    extension: "gltf",
+    code: "UNRESOLVED_REFERENCE",
+    good: describeModel({}),
+    bad: describeModel({ scene: 5 }),
+    badEdited: describeModel({ scene: 6 }),
+    worse: describeModel({ scene: 5, nodes: [{ mesh: 3 }] }),
+  },
+  {
+    tool: "gltf",
+    extension: "glb",
+    code: "syntax-error",
+    good: packModel(describeModel({})),
+    bad: "nothing\n",
+    badEdited: "nothing at all\n",
+  },
 ];
 
 function change(t, scenario) {
@@ -94,12 +128,17 @@ function change(t, scenario) {
   git("add", "-A");
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-bin-"));
   writePinnedTool(bin, "sqruff", FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED);
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-std-"));
+  writeFiles(standardsDir, {
+    "components/lefthook/sqruff.cfg": "[sqruff]\nlarge_file_skip_byte_limit = 0\n",
+  });
   t.after(() => {
-    for (const folder of [dir, bin]) fs.rmSync(folder, { recursive: true, force: true });
+    for (const folder of [dir, bin, standardsDir])
+      fs.rmSync(folder, { recursive: true, force: true });
   });
   const env = { ...gitEnv, PATH: `${bin}${path.delimiter}${gitEnv.PATH ?? ""}` };
-  const check = (options) =>
-    runStaticAnalysisCheck({ rootDir: dir, baseRef: "main", mode: "enforcing", env, ...options });
+  const defaults = { rootDir: dir, baseRef: "main", mode: "enforcing", env, standardsDir };
+  const check = (options) => runStaticAnalysisCheck({ ...defaults, ...options });
   return { dir, env, check };
 }
 
@@ -172,6 +211,13 @@ test("tombi does not ask to format a configuration that leaves itself out, as in
 
 test("sqruff blocks a finding that the change hides with a .sqruff file", (t) => {
   const { check } = change(t, { edit: { ".sqruff": "[sqruff]\n", "new.sql": "SELECT  1;\n" } });
+  assert.deepEqual(locate(check({ tool: "sqruff" }).blockingFindings), [["new.sql", "LT01"]]);
+});
+
+test("sqruff checks a file over its default size limit with the shared setting", (t) => {
+  const { check } = change(t, {
+    edit: { "new.sql": `-- ${"x".repeat(20_000)}\nSELECT  1;\n` },
+  });
   assert.deepEqual(locate(check({ tool: "sqruff" }).blockingFindings), [["new.sql", "LT01"]]);
 });
 
@@ -264,6 +310,114 @@ test("a runner without jq says to install it", (t) => {
     () => check({ tool: "jq", env: { ...process.env, PATH: bin } }),
     /jq is needed, but PATH has no such tool\. Fix: install jq .*Not a fix: /u,
   );
+});
+
+test("gltf reads the files that a model names, but none outside the repository", (t) => {
+  const withBuffer = (uri) => describeModel({ buffers: [{ uri, byteLength: 4 }] });
+  const outside = path.join(os.tmpdir(), `sa-gltf-${process.pid}.bin`);
+  fs.writeFileSync(outside, "1234");
+  t.after(() => fs.rmSync(outside));
+  const { check } = change(t, {
+    edit: {
+      "shared/four bytes.bin": "1234",
+      "models/reads.gltf": withBuffer("../shared/four%20bytes.bin"),
+      "models/lacks.gltf": withBuffer("absent.bin"),
+      "models/leaves.gltf": withBuffer(`../../${path.basename(outside)}`),
+    },
+  });
+  assert.deepEqual(locate(check({ tool: "gltf" }).blockingFindings).sort(), [
+    ["models/lacks.gltf", "IO_ERROR"],
+    ["models/leaves.gltf", "IO_ERROR"],
+  ]);
+});
+
+for (const mode of ["enforcing", "auto"]) {
+  test(`gltf ${mode} mode blocks an edited model whose buffer the change deletes or cuts off, but not one whose buffer was already absent`, (t) => {
+    const withBuffer = (uri, scene = {}) =>
+      describeModel({ buffers: [{ uri, byteLength: 4 }], ...scene });
+    const edited = { scenes: [{}] };
+    const { dir, check } = change(t, {
+      base: {
+        "models/deleted.bin": "1234",
+        "models/cut.bin": "1234",
+        "models/deleted.gltf": withBuffer("deleted.bin"),
+        "models/cut.gltf": withBuffer("cut.bin"),
+        "models/old.gltf": withBuffer("absent.bin"),
+      },
+      remove: ["models/deleted.bin"],
+      edit: {
+        "models/cut.bin": "1",
+        "models/deleted.gltf": withBuffer("deleted.bin", edited),
+        "models/cut.gltf": withBuffer("cut.bin", edited),
+        "models/old.gltf": withBuffer("absent.bin", edited),
+      },
+    });
+    for (const [folder, prefix] of [
+      ["", "models/"],
+      ["models", ""],
+    ]) {
+      const { blockingFindings } = check({ tool: "gltf", mode, rootDir: path.join(dir, folder) });
+      assert.deepEqual(locate(blockingFindings).sort(), [
+        [`${prefix}cut.gltf`, "BUFFER_BYTE_LENGTH_MISMATCH"],
+        [`${prefix}deleted.gltf`, "IO_ERROR"],
+      ]);
+    }
+  });
+}
+
+for (const mode of ["enforcing", "auto"]) {
+  test(`gltf ${mode} mode blocks an unchanged model when the change deletes, moves or damages a file that it names`, (t) => {
+    const onePixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const withBuffer = (uri) => describeModel({ buffers: [{ uri, byteLength: 4 }] });
+    const withTexture = (uri) => describeModel({ images: [{ uri }] });
+    const { dir, check } = change(t, {
+      base: {
+        "models/deleted.bin": "1234",
+        "models/moved.bin": "123456789",
+        "models/four bytes.bin": "1234",
+        "models/kept.bin": "1234",
+        "models/skin.png": onePixel,
+        "models/deleted.gltf": withBuffer("deleted.bin"),
+        "models/moved.gltf": withBuffer("moved.bin"),
+        "models/packed.glb": packModel(withBuffer("four%20bytes.bin")),
+        "models/kept.gltf": withBuffer("kept.bin"),
+        "models/painted.gltf": withTexture("skin.png"),
+        "models/old.gltf": withBuffer("absent.bin"),
+        "models/broken.gltf": "{",
+      },
+      remove: ["models/deleted.bin"],
+      rename: [["models/moved.bin", "models/other.bin"]],
+      edit: {
+        "models/four bytes.bin": "1",
+        "models/kept.bin": "4321",
+        "models/skin.png": onePixel.subarray(0, 20),
+      },
+    });
+    for (const [folder, prefix] of [
+      ["", "models/"],
+      ["models", ""],
+    ]) {
+      const { blockingFindings } = check({ tool: "gltf", mode, rootDir: path.join(dir, folder) });
+      assert.deepEqual(locate(blockingFindings).sort(), [
+        [`${prefix}deleted.gltf`, "IO_ERROR"],
+        [`${prefix}moved.gltf`, "IO_ERROR"],
+        [`${prefix}packed.glb`, "BUFFER_BYTE_LENGTH_MISMATCH"],
+        [`${prefix}painted.gltf`, "IMAGE_UNEXPECTED_EOS"],
+      ]);
+    }
+  });
+}
+
+test("gltf reports an extension that it cannot check, and passes", (t) => {
+  const { check } = change(t, {
+    edit: { "new.gltf": describeModel({ extensionsUsed: ["ACME_x"] }) },
+  });
+  const { ok, advisoryFindings } = check({ tool: "gltf" });
+  assert.equal(ok, true);
+  assert.deepEqual(locate(advisoryFindings), [["new.gltf", "UNSUPPORTED_EXTENSION"]]);
 });
 
 for (const { tool, extension, code, bad } of LANGUAGES) {

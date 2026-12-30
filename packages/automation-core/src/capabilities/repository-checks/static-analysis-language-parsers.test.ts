@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   parseGdformatFindings,
   parseGdlintFindings,
+  parseGltfReport,
   parseJqCompileFindings,
   parseSqruffJsonFindings,
   parseTombiGithubFindings,
@@ -171,4 +172,24 @@ test("jq gives one finding for each kind of error in a file, with the first line
   assert.deepEqual(parseJqCompileFindings("jq: error: module not found: zz\n\n", "a.jq"), [
     { tool: "jq", file: "a.jq", code: "undefined-name", message: "module not found: zz" },
   ]);
+});
+
+test("gltf keeps errors and extensions that it cannot check, and says where they are", () => {
+  const issues = [
+    { severity: 0, code: "UNRESOLVED_REFERENCE", message: "Unresolved.", pointer: "/scene" },
+    { severity: 2, code: "UNSUPPORTED_EXTENSION", message: "Cannot validate.", pointer: "" },
+    { severity: 2, code: "UNUSED_OBJECT", message: "Unused.", pointer: "/nodes/0" },
+    { severity: 0, message: "Not a model." },
+  ];
+  assert.deepEqual(parseGltfReport(JSON.stringify({ "a.glb": issues, "b.glb": [] })), [
+    {
+      tool: "gltf",
+      file: "a.glb",
+      code: "UNRESOLVED_REFERENCE",
+      message: "Unresolved. (at /scene)",
+    },
+    { tool: "gltf", file: "a.glb", code: "UNSUPPORTED_EXTENSION", message: "Cannot validate." },
+    { tool: "gltf", file: "a.glb", code: "syntax-error", message: "Not a model." },
+  ]);
+  assert.deepEqual(parseGltfReport(""), []);
 });

@@ -12,6 +12,11 @@ for (const [label, file, expected] of [
   ["a merge policy", { filename: "components/dependabot-policy/policy.json" }, true],
   ["infrastructure code", { filename: "infra/main.tf" }, true],
   [
+    "a package that runs before sudo is removed",
+    { filename: "vendor/playwright/package-lock.json" },
+    true,
+  ],
+  [
     "a rename away from a protected path",
     { filename: "docs/old.txt", oldFilename: ".github/CODEOWNERS", status: "R100" },
     true,

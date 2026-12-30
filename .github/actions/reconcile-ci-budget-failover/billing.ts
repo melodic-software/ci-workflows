@@ -1,11 +1,15 @@
 import { compareCodeUnits } from "#automation-core/types";
 
 import { getPrimaryTier } from "./policy.ts";
-import type {
-  BillingSummary,
-  EnterpriseUsageItem,
-  FailoverPolicy,
-  PrimaryBudgetTier,
+import {
+  ALERT_CODES,
+  ALERT_SEVERITIES,
+  type BillingSnapshot,
+  type BillingSummary,
+  type EnterpriseUsageItem,
+  type FailoverDecision,
+  type FailoverPolicy,
+  type PrimaryBudgetTier,
 } from "./types.ts";
 
 const ACTIONS_PRODUCT = "actions";
@@ -18,15 +22,10 @@ const ROLLING_WINDOW_MAX_DAYS = 7;
 const MS_PER_UTC_DAY = 86_400_000;
 const UTC_DATE_PREFIX_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/u;
 
-export class UnresolvedRepositoryVisibilityError extends Error {
-  readonly repositories: readonly string[];
-
-  constructor(repositories: readonly string[]) {
-    super(
-      `Unable to resolve repository visibility for Actions usage rows: ${repositories.join(", ")}`,
-    );
-    this.name = "UnresolvedRepositoryVisibilityError";
-    this.repositories = Object.freeze([...repositories]);
+export class RepositoryVisibilityLookupMissingError extends Error {
+  constructor() {
+    super("No repository list is available to tell private Actions usage from public usage.");
+    this.name = "RepositoryVisibilityLookupMissingError";
   }
 }
 
@@ -303,8 +302,11 @@ export function aggregatePrivateActionsBilling(
       continue;
     }
     if (visibilityClass === "unknown") {
+      if (normalizedLookup.size === 0) {
+        throw new RepositoryVisibilityLookupMissingError();
+      }
+      // Why: a deleted or renamed repository keeps its usage rows but has no visibility; counting it can only trip the budget early.
       unresolvedRepos.add(item.repositoryName?.trim() || "(missing-repository)");
-      continue;
     }
     const rowSpend = extractRowConsumedBudgetUsd(item);
     privateSpendUsd += rowSpend;
@@ -318,10 +320,6 @@ export function aggregatePrivateActionsBilling(
 
     const repoKey = item.repositoryName?.trim() || "unknown-private-repo";
     spendByRepository[repoKey] = roundCurrency((spendByRepository[repoKey] ?? 0) + rowSpend);
-  }
-
-  if (unresolvedRepos.size > 0) {
-    throw new UnresolvedRepositoryVisibilityError([...unresolvedRepos].sort(compareCodeUnits));
   }
 
   const figures = deriveBudgetFigures(privateSpendUsd, primaryTier, options.policy, options.utcNow);
@@ -339,7 +337,34 @@ export function aggregatePrivateActionsBilling(
     publicExcludedRowCount,
     nonActionsExcludedRowCount,
     spendByRepository: Object.freeze(spendByRepository),
+    unresolvedRepositories: Object.freeze([...unresolvedRepos].sort(compareCodeUnits)),
     isSimulated: false,
+  });
+}
+
+export function withUnresolvedRepositoryAlert(
+  decision: FailoverDecision,
+  billing: BillingSnapshot,
+  callingRepositoryVisibility: string | undefined,
+): FailoverDecision {
+  const repositories = billing.ok ? billing.summary.unresolvedRepositories : [];
+  if (repositories.length === 0) {
+    return decision;
+  }
+  const isPrivateLog =
+    callingRepositoryVisibility === VISIBILITY_PRIVATE ||
+    callingRepositoryVisibility === VISIBILITY_INTERNAL;
+  const subject = isPrivateLog
+    ? repositories.join(", ")
+    : `${repositories.length} (names are only shown in a private repository)`;
+  const alert = Object.freeze({
+    severity: ALERT_SEVERITIES.WARNING,
+    code: ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED,
+    message: `Counted as private because GitHub no longer lists them: ${subject}.`,
+  });
+  return Object.freeze({
+    ...decision,
+    alerts: Object.freeze([...decision.alerts, alert]),
   });
 }
 
@@ -366,6 +391,7 @@ export function buildSimulatedBillingSummary(
     publicExcludedRowCount: 0,
     nonActionsExcludedRowCount: 0,
     spendByRepository: Object.freeze({}),
+    unresolvedRepositories: Object.freeze([]),
     isSimulated: true,
   });
 }

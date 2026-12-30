@@ -1,8 +1,10 @@
-import type {
-  StaticAnalysisChecksConfig,
-  StaticAnalysisExclusion,
-  StaticAnalysisMode,
-  StaticAnalysisToolConfig,
+import {
+  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  STATIC_ANALYSIS_TOOLS,
+  type StaticAnalysisChecksConfig,
+  type StaticAnalysisExclusion,
+  type StaticAnalysisMode,
+  type StaticAnalysisToolConfig,
 } from "#shared/kernel/index.ts";
 
 import { parseCheckOffReason, parseRuleOffReason } from "./check-off-reason.ts";
@@ -34,36 +36,11 @@ const TOOL_KEYS: ReadonlySet<string> = new Set([
   "exclude",
 ] satisfies (keyof StaticAnalysisToolConfig)[]);
 
-const STATIC_ANALYSIS_TOOL_IDS = new Set([
-  "osv-scanner",
-  "biome",
-  "ruff",
-  "golangci",
-  "knip",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
+const STATIC_ANALYSIS_TOOL_IDS: ReadonlySet<string> = new Set([
+  ...STATIC_ANALYSIS_TOOLS,
   "json-syntax",
   "psscriptanalyzer",
 ]);
-
-export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
-  "biome",
-  "ruff",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-] as const;
 
 export const CHECKS_WITH_EXCLUSIONS = [
   ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS,

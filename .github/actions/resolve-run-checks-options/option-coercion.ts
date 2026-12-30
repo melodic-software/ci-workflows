@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
+
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
-import { CHECK_TOGGLES, STATIC_ANALYSIS_TOOLS } from "./check-defaults.ts";
+import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
@@ -26,19 +28,7 @@ export const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set(CHECK_TOGGLES.map(
 export const MODE_KEYS = [
   "max-file-lines-mode",
   "policy-ratchets-mode",
-  "osv-scanner-mode",
-  "biome-mode",
-  "ruff-mode",
-  "golangci-mode",
-  "knip-mode",
-  "ast-grep-mode",
-  "ty-mode",
-  "hadolint-mode",
-  "yamllint-mode",
-  "tombi-mode",
-  "gdscript-mode",
-  "sqruff-mode",
-  "jq-mode",
+  ...STATIC_ANALYSIS_TOOLS.map((tool) => `${tool}-mode` as const),
 ] as const;
 
 export const STRING_DEFAULTS: Readonly<Record<string, string>> = {

@@ -43,8 +43,8 @@ function resolveRealStandardsRoot() {
   return fs.existsSync(path.join(sibling, CHECKER)) ? sibling : "";
 }
 
-const reporting = (findings) =>
-  `process.stdout.write(${JSON.stringify(JSON.stringify({ ok: findings.length === 0, findings }))});\nprocess.exitCode = ${findings.length === 0 ? 0 : 1};\n`;
+const reporting = (findings, stats) =>
+  `process.stdout.write(${JSON.stringify(JSON.stringify({ ok: findings.length === 0, findings, stats }))});\nprocess.exitCode = ${findings.length === 0 ? 0 : 1};\n`;
 
 const UNCOVERED_CPP = {
   file: "src/demo.cpp",
@@ -120,6 +120,21 @@ test("enforcing mode passes with zero findings and blocks uncovered extensions",
     TARGET_ROOT: makeTemporaryDirectory("language-coverage-bad-repo-"),
   });
   assert.equal(badCode, 1);
+});
+
+test("the step summary counts the checked files, and the excluded ones for each reason", () => {
+  const summary = path.join(makeTemporaryDirectory("language-coverage-stats-"), "summary.md");
+  const stats = { checked: 7, excluded: { "A drawing.": 2, "Test data.": 30 } };
+  main({
+    MODE: "enforcing",
+    STANDARDS_ROOT: makeStandards({ [CHECKER]: reporting([], stats) }),
+    TARGET_ROOT: makeTemporaryDirectory("language-coverage-stats-repo-"),
+    GITHUB_STEP_SUMMARY: summary,
+  });
+  assert.match(
+    fs.readFileSync(summary, "utf8"),
+    /passed \(7 file\(s\) checked, 32 excluded\)\n {2}30: Test data\.\n {2}2: A drawing\.\n/u,
+  );
 });
 
 const REAL_STANDARDS = resolveRealStandardsRoot();

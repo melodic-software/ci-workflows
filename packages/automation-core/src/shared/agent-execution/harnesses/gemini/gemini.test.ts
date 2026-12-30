@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
+import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -30,11 +30,11 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
   assert.equal(getProviderMetadata("google").defaultEnvVar, "GEMINI_API_KEY");
   assert.equal(providerSupportsFallbackCredential("google"), false);
   assert.equal(
-    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "true" })),
+    activeKillSwitch("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "true" })),
     "GOOGLE_PROVIDER_DISABLED",
   );
   assert.equal(
-    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "false" })),
+    activeKillSwitch("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "false" })),
     undefined,
   );
 
@@ -233,7 +233,7 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.deepEqual(settings.mcp.allowed, ["__melodic_disabled_mcp__"]);
     assert.deepEqual(settings.mcp.excluded, ["*"]);
     assert.deepEqual(settings.extensions.disabled, ["*"]);
-    assert.deepEqual(settings.context.fileName, ["__melodic_disabled_context__.md"]);
+    assert.deepEqual(settings.context.fileName, ["AGENTS.md"]);
     assert.ok(settings.tools.core.includes("replace"));
     assert.ok(settings.tools.core.includes("write_file"));
     assert.equal(settings.tools.core.includes("run_shell_command"), false);

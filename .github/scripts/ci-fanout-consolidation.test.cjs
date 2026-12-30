@@ -178,22 +178,22 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     nextSeen.add(key);
     const action = parseFile(actionPath);
     if (action.runs?.using !== "composite") return [];
-    const childEnvSaveDisabled =
-      envSaveCacheDisabled && compositeHonorsSaveCacheEnv(action.runs.steps);
     return collectCacheOps(action.runs.steps, {
       saveEnabled: childSaveEnabled,
-      envSaveCacheDisabled: childEnvSaveDisabled,
+      envSaveCacheDisabled,
       seen: nextSeen,
     });
   };
   const collectCacheOps = (
     steps,
     { saveEnabled = true, envSaveCacheDisabled = false, seen = new Set() } = {},
-  ) =>
-    flattenSteps(steps).flatMap((step) => [
-      ...directStepCacheOps(step, saveEnabled, envSaveCacheDisabled),
+  ) => {
+    const isSaveSwitchHonored = envSaveCacheDisabled && compositeHonorsSaveCacheEnv(steps);
+    return flattenSteps(steps).flatMap((step) => [
+      ...directStepCacheOps(step, saveEnabled, isSaveSwitchHonored),
       ...collectLocalActionOps(step, saveEnabled, envSaveCacheDisabled, seen),
     ]);
+  };
   for (const file of fs
     .readdirSync(workflowsDir)
     .filter((entry) => entry.endsWith(".yml"))

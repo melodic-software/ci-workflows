@@ -2,14 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import {
-  AST_GREP_PATTERN,
-  DOCKERFILE_PATTERN,
-  GO_MODULE_PATTERN,
-  GO_PATTERN,
-  JQ_PATTERN,
-  YAML_PATTERN,
-} from "./git-snapshots.mjs";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 export const DEFAULT_STATIC_ANALYSIS_CONCURRENCY = 4;
 
@@ -20,61 +13,24 @@ const EXCLUSIVE_WORKSPACE_POLICY = Object.freeze({
   domains: Object.freeze(["workspace"]),
 });
 
-const TOOL_CONCURRENCY_POLICIES = Object.freeze({
-  biome: EXCLUSIVE_WORKSPACE_POLICY,
-  knip: EXCLUSIVE_WORKSPACE_POLICY,
-  "osv-scanner": EXCLUSIVE_WORKSPACE_POLICY,
-  ruff: EXCLUSIVE_WORKSPACE_POLICY,
-  ty: EXCLUSIVE_WORKSPACE_POLICY,
-  tombi: EXCLUSIVE_WORKSPACE_POLICY,
-  gdscript: EXCLUSIVE_WORKSPACE_POLICY,
-  sqruff: EXCLUSIVE_WORKSPACE_POLICY,
-  "ast-grep": Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["js-ts", "python", "go", "csharp", "shell"]),
-  }),
-  golangci: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["go", "yaml"]),
-  }),
-  hadolint: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["dockerfile"]),
-  }),
-  yamllint: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["yaml"]),
-  }),
-  jq: Object.freeze({
-    exclusive: false,
-    domains: Object.freeze(["jq"]),
-  }),
-});
-
-const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
-  "ast-grep": (file) => AST_GREP_PATTERN.test(file),
-  golangci: (file) => GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file),
-  hadolint: (file) => DOCKERFILE_PATTERN.test(file),
-  yamllint: (file) => YAML_PATTERN.test(file),
-  jq: (file) => JQ_PATTERN.test(file),
-});
+const CONCURRENT_TOOLS = new Map(
+  Object.entries(STATIC_ANALYSIS_TOOL_REGISTRY).filter(
+    ([, { concurrencyDomains }]) => concurrencyDomains,
+  ),
+);
 
 function hasSnapshotCrossToolHazard(tool, snapshot) {
-  const matchesTool = CONCURRENT_TOOL_FILE_PATTERNS[tool];
-  if (!matchesTool || !snapshot) return false;
+  const matchesTool = (file) => CONCURRENT_TOOLS.get(tool).files.test(file);
   const symlinkFiles = snapshot.symlinkFiles ?? [];
   if (symlinkFiles.some((file) => matchesTool(file))) {
     return true;
   }
-  const otherPatterns = Object.entries(CONCURRENT_TOOL_FILE_PATTERNS)
-    .filter(([otherTool]) => otherTool !== tool)
-    .map(([, predicate]) => predicate);
+  const matchesOther = (file) =>
+    CONCURRENT_TOOLS.entries().some(([other, { files }]) => other !== tool && files.test(file));
   const filesToCheck = snapshot.changedAll
     ? [...new Set([...(snapshot.repoFiles ?? []), ...snapshot.changedAll])]
     : (snapshot.repoFiles ?? []);
-  return filesToCheck.some(
-    (file) => matchesTool(file) && otherPatterns.some((matchesOther) => matchesOther(file)),
-  );
+  return filesToCheck.some((file) => matchesTool(file) && matchesOther(file));
 }
 
 export function resolveStaticAnalysisConcurrency(
@@ -114,8 +70,9 @@ export function isPathInsideRoot(rootDir, targetDir) {
 }
 
 export function getToolConcurrencyPolicy(tool, snapshot = null, options = {}) {
-  const policy = TOOL_CONCURRENCY_POLICIES[tool] ?? EXCLUSIVE_WORKSPACE_POLICY;
-  if (policy.exclusive) return policy;
+  const domains = CONCURRENT_TOOLS.get(tool)?.concurrencyDomains;
+  if (!domains) return EXCLUSIVE_WORKSPACE_POLICY;
+  const policy = { exclusive: false, domains };
   if (
     isPathInsideRoot(options.rootDir, options.standardsDir) ||
     isPathInsideRoot(options.rootDir, options.actionDir)
