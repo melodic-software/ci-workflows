@@ -152,10 +152,16 @@ export function coerceGlobList(value: unknown, separator: string, label: string)
 
 export function coerceCommentExclusions(value: unknown, label: string): string {
   if (typeof value === "string") return value;
-  return coerceGlobList(value, "\n", label)
-    .split("\n")
+  const globs = coerceGlobList(value, "\n", label).split("\n");
+  const spaced = globs.find((glob) => /\s/u.test(glob));
+  if (spaced !== undefined) {
+    throw new Error(
+      `conventions.commentPolicy.exclude holds "${spaced}", a glob with a space, which the marker scan cannot read. Fix: name the files with a glob without a space, or rename the folder. Not a fix: "?" or "*" for the space where it also matches other files.`,
+    );
+  }
+  return globs
     .filter((glob) => glob !== "")
-    .map((glob) => `:(exclude,glob)${glob.replaceAll(/\s/gu, "?")}`)
+    .map((glob) => `:(exclude,glob)${glob}`)
     .join(" ");
 }
 

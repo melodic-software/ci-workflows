@@ -115,6 +115,7 @@ test("the comment policy of the base says which files the marker scan leaves out
     [["a/b/**"], ["a/**"], ""],
     [["a/**"], ["ab/**"], ""],
     [{ glob: "a/**" }, ["a/**"], ""],
+    [["my own/*.sh"], ["my-own/*.sh"], ""],
   ]) {
     const exclusions = await changedOutput(
       "comment-hygiene-exclude",
@@ -125,10 +126,17 @@ test("the comment policy of the base says which files the marker scan leaves out
   }
 });
 
+test("a glob with a space stops the run instead of excluding other files", async () => {
+  await assert.rejects(
+    resolveChange(policyExcludes([]), policyExcludes(["a/**", "my own/*.sh"])),
+    /holds "my own\/\*\.sh", a glob with a space.*Fix: .*Not a fix: /su,
+  );
+});
+
 test("git leaves out exactly the files that the comment policy names", async () => {
-  const left = ["my.sh", "my own/deep/a.sh", "saved/a.js", "src/fixtures.sh", "src/saved/a.html"];
-  const excluded = ["my own/a.sh", "saved/a.html", "saved/x/a.html", ".github/x/fixtures/a.sh"];
-  const policy = policyExcludes(["my own/*.sh", "saved/**/*.html", ".github/**/fixtures/**"]);
+  const left = ["my.sh", "own/deep/a.sh", "saved/a.js", "src/fixtures.sh", "src/saved/a.html"];
+  const excluded = ["own/a.sh", "saved/a.html", "saved/x/a.html", ".github/x/fixtures/a.sh"];
+  const policy = policyExcludes(["own/*.sh", "saved/**/*.html", ".github/**/fixtures/**"]);
   const files = Object.fromEntries([...left, ...excluded].map((file) => [file, "x"]));
   const dir = newRepository({ ...policy, ...files });
   const exclusions = await changedOutput("comment-hygiene-exclude", policy, policy);
