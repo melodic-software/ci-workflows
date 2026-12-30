@@ -34,6 +34,7 @@ export {
   parsePromptSections,
   REPLACE_BASE_MARKER,
 } from "./prompt-sections.ts";
+export { sanitizeProseLine } from "./prose-line.ts";
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,

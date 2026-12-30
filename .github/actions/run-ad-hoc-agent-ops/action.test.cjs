@@ -355,3 +355,33 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
     "fail-closed tamper error must not stage context.json",
   );
 });
+
+test("prepare.mjs says what is missing when a bare issue ref has no artifact", async () => {
+  const { downloadIssueArtifactText } = await import("./prepare.mjs");
+  assert.throws(
+    () =>
+      downloadIssueArtifactText({
+        ref: {
+          owner: "melodic-software",
+          repo: "ci-workflows",
+          issueNumber: 330,
+          artifactNumber: null,
+          artifactName: null,
+          canonical: "melodic-software/ci-workflows#330",
+        },
+        token: "tok",
+        currentRepository: "melodic-software/ci-workflows",
+        execImpl: () => "[]",
+      }),
+    /ci-workflows#330 has no Issue Artifact\..*Fix: name the issue in task_instructions, or .*trusted run.*closes_issue/u,
+  );
+});
+
+test("prepare reads closes-issue from options-json, as a string or a number", async () => {
+  const { readPrepareParams } = await import("./prepare-inputs.mjs");
+  for (const value of ["#7", 7]) {
+    const params = readPrepareParams({ OPTIONS_JSON: JSON.stringify({ "closes-issue": value }) });
+    assert.equal(params.closesIssue, String(value));
+  }
+  assert.equal(readPrepareParams({ OPTIONS_JSON: "{}" }).closesIssue, "");
+});

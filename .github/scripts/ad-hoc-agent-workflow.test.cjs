@@ -419,3 +419,56 @@ test("ci-workflows hosts its own local on-ad-hoc-agent.yml caller with mode tag 
   assert.match(String(wf["run-name"] ?? ""), /\[mode=\$\{\{\s*inputs\.mode\b/u);
   assert.equal(wf.jobs["run-ad-hoc-agent"].uses, "$/.github/workflows/ad-hoc-agent.yml");
 });
+
+test("closes_issue reaches the reusable workflow through options-json", () => {
+  const callerPath = path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml");
+  const wf = parseWorkflow(fs.readFileSync(callerPath, "utf8"));
+  assert.equal(wf.on.workflow_dispatch.inputs.closes_issue.default, "");
+  const options = wf.jobs["run-ad-hoc-agent"].with["options-json"];
+  assert.match(options, /"closes-issue":\{6\}/u);
+  assert.match(options, /toJSON\(inputs\.closes_issue \|\| ''\)\) \}\}$/u);
+});
+
+test("a caller's options pass, and an option that the run does not know is refused before the agent", async () => {
+  const { resolveWorkflowOptions } = await import("../actions/resolve-workflow-options/resolve.ts");
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const step = wf.jobs["resolve-ad-hoc"].steps.find(({ id }) => id === "opts");
+  const resolve = (optionsJson) =>
+    resolveWorkflowOptions({
+      optionsJson,
+      defaultsJson: step.with["defaults-json"],
+      strictKeysJson: step.with["strict-keys"],
+      topLevelOnlyKeysJson: step.with["top-level-only-keys"],
+    });
+
+  for (const [file, job] of [
+    ["on-ad-hoc-agent.yml", "run-ad-hoc-agent"],
+    ["_automation-gardening-schedule.yml", "run-gardening-schedule"],
+  ]) {
+    const caller = parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", file), "utf8"),
+    );
+    const options = evaluate(caller.jobs[job].with["options-json"], { inputs: {}, vars: {} });
+    assert.equal(resolve(options).role, "automations", file);
+  }
+  assert.equal(resolve('{"closes-issue":7}')["closes-issue"], "7");
+  for (const key of ["closes_issue", "close-issue"]) {
+    assert.throws(() => resolve(JSON.stringify({ [key]: "7" })), new RegExp(`: ${key}\\.`, "u"));
+  }
+});
+
+test("the checked issue number reaches the step that opens the pull request", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const file = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const { outputs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  assert.ok(outputs["closes-issue"], "the action must expose the checked issue number");
+  const publish = jobs["publish-ad-hoc-result"].steps.find((step) => step.id === "publish");
+  for (const number of ["7", ""]) {
+    const run = { outputs: { "closes-issue": number } };
+    const checked = evaluate(outputs["closes-issue"].value, { steps: { run } });
+    const steps = { prepare: { outputs: { "closes-issue": checked } } };
+    const forwarded = evaluate(jobs["resolve-ad-hoc"].outputs["closes-issue"], { steps });
+    const needs = { "resolve-ad-hoc": { outputs: { "closes-issue": forwarded } } };
+    assert.equal(evaluate(publish.env.CLOSES_ISSUE, { needs }), number);
+  }
+});

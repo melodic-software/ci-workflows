@@ -287,3 +287,86 @@ test("runPrepare permits verify mode without broker grants and honors ALLOW_VERI
   assert.equal(refused.outputs["can-publish"], "false");
   assert.match(refused.outputs["skip-reason"], /^verify-shell-disabled:/u);
 });
+
+const CLOSES_ISSUE_ENV = {
+  GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+  EVENT_NAME: "workflow_dispatch",
+  CAPABILITY: "simplify-code",
+  MODE: "draft-pr",
+  BASE_BRANCH: "main",
+  DEFAULT_BRANCH: "main",
+  HEAD_SHA: "a".repeat(40),
+  GITHUB_RUN_ID: "425",
+  GITHUB_RUN_ATTEMPT: "1",
+  BROKER_URL: "https://broker.example.test",
+  BROKER_AUDIENCE: "melodic-lanes-broker",
+  GH_TOKEN: "test-token",
+};
+
+async function prepareWithClosesIssue(t, { value, response, env = {} }) {
+  const { runPrepare } = await import("./prepare.mjs");
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    urls.push(String(url));
+    return response;
+  });
+  const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
+  const run = runPrepare({
+    env: {
+      ...CLOSES_ISSUE_ENV,
+      GITHUB_WORKSPACE: writableCheckout(),
+      OPTIONS_JSON: JSON.stringify({ "closes-issue": value }),
+      CONTEXT_DIR: contextDir,
+      ...env,
+    },
+    countOpenPrs: noOpenPrs,
+  });
+  return { run, urls, contextDir };
+}
+
+test("an existing issue in closes_issue reaches the publish step as a plain number", async (t) => {
+  const response = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
+  const { run, urls } = await prepareWithClosesIssue(t, { value: "#7", response });
+  const { outputs } = await run;
+  assert.equal(outputs["should-run"], "true");
+  assert.equal(outputs["closes-issue"], "7");
+  assert.deepEqual(urls, ["https://api.github.com/repos/melodic-software/ci-workflows/issues/7"]);
+});
+
+test("a run without closes_issue looks up no issue and closes nothing", async (t) => {
+  const { run, urls } = await prepareWithClosesIssue(t, { value: "" });
+  const { outputs } = await run;
+  assert.equal(outputs["should-run"], "true");
+  assert.equal(outputs["closes-issue"], "");
+  assert.deepEqual(urls, []);
+});
+
+for (const [name, response, expected] of [
+  ["does not exist", { ok: false, status: 404 }, /closes_issue names #7, which does not exist in/u],
+  ["was deleted", { ok: false, status: 410 }, /closes_issue names #7, which does not exist in/u],
+  [
+    "is a pull request",
+    { ok: true, status: 200, json: async () => ({ number: 7, pull_request: {} }) },
+    /closes_issue names #7, which is a pull request/u,
+  ],
+  [
+    "is closed already",
+    { ok: true, status: 200, json: async () => ({ number: 7, state: "closed" }) },
+    /closes_issue names #7, which is closed already\. Fix: reopen it/u,
+  ],
+  ["cannot be read", { ok: false, status: 403 }, /Failed to read issue #7 .*HTTP 403/u],
+]) {
+  test(`a number in closes_issue that ${name} stops the run before the agent`, async (t) => {
+    const { run, contextDir } = await prepareWithClosesIssue(t, { value: "7", response });
+    await assert.rejects(run, expected);
+    assert.equal(fs.existsSync(contextDir), false);
+  });
+}
+
+for (const mode of ["readonly", "verify"]) {
+  test(`closes_issue in ${mode} mode is refused, because no pull request could close it`, async (t) => {
+    const { run, urls } = await prepareWithClosesIssue(t, { value: "7", env: { MODE: mode } });
+    await assert.rejects(run, /closes_issue needs mode "draft-pr" or "pr"/u);
+    assert.deepEqual(urls, []);
+  });
+}

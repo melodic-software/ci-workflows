@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   isAdHocPrMode,
+  parseClosesIssue,
   parseIssueArtifactRef,
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
@@ -304,6 +305,7 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
     output: evaluation.output,
     benchmarkGate: evaluation.benchmarkGate,
     ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),
+    closesIssueNumber: parseClosesIssue(env.CLOSES_ISSUE).issueNumber,
   });
   return openDraftPr({
     apiUrl: (env.GITHUB_API_URL ?? "https://api.github.com").trim(),
