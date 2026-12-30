@@ -2,8 +2,8 @@ import { isPlainObject } from "#automation-core/types";
 
 import {
   aggregatePrivateActionsBilling,
+  RepositoryVisibilityLookupMissingError,
   roundCurrency,
-  UnresolvedRepositoryVisibilityError,
 } from "./billing.ts";
 import {
   type GitHubClientConfig,
@@ -48,9 +48,9 @@ function classifyBillingFetchError(error: unknown): {
   readonly errorCode: string;
   readonly errorMessage: string;
 } {
-  if (error instanceof UnresolvedRepositoryVisibilityError) {
+  if (error instanceof RepositoryVisibilityLookupMissingError) {
     return {
-      errorCode: "unknown-repository-visibility",
+      errorCode: "missing-repository-list",
       errorMessage: error.message,
     };
   }

@@ -67,6 +67,7 @@ function makeHealthyOrgDecision(policy: FailoverPolicy) {
         projected30DaySpendUsd: 112.5,
         elapsedDaysInMonth: 24,
         spendByRepository: {},
+        unresolvedRepositories: [],
         isSimulated: true,
       },
     },
@@ -346,6 +347,7 @@ describe("evaluateRepositoryOverride", () => {
           projected30DaySpendUsd: 112.5,
           elapsedDaysInMonth: 24,
           spendByRepository: {},
+          unresolvedRepositories: [],
           isSimulated: true,
         },
       },
@@ -502,6 +504,7 @@ describe("evaluateRepositoryOverride", () => {
           projected30DaySpendUsd: 325,
           elapsedDaysInMonth: 24,
           spendByRepository: {},
+          unresolvedRepositories: [],
           isSimulated: true,
         },
       },
@@ -594,6 +597,7 @@ describe("runFailoverCli repository override reconciliation", () => {
                   projected30DaySpendUsd: 112.5,
                   elapsedDaysInMonth: 24,
                   spendByRepository: {},
+                  unresolvedRepositories: [],
                   isSimulated: false,
                 },
               };
@@ -773,6 +777,7 @@ describe("runFailoverCli repository override reconciliation", () => {
                   projected30DaySpendUsd: 112.5,
                   elapsedDaysInMonth: 24,
                   spendByRepository: {},
+                  unresolvedRepositories: [],
                   isSimulated: false,
                 },
               };
@@ -935,6 +940,7 @@ describe("runFailoverCli repository override reconciliation", () => {
                   projected30DaySpendUsd: 325,
                   elapsedDaysInMonth: 24,
                   spendByRepository: {},
+                  unresolvedRepositories: [],
                   isSimulated: false,
                 },
               };

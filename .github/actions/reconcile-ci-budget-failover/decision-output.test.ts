@@ -204,3 +204,16 @@ test("an error message of several lines stays one annotation", () => {
     /^::error::reconcile-ci-budget-failover: Invalid UTC timestamp 'first%0Asecond'$/mu,
   );
 });
+
+test("a run that cannot decide fails and says why in an annotation", () => {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    { encoding: "utf8", env: { SIMULATED_SPEND: "100", TARGET_TIER: "nowhere" } },
+  );
+  assert.equal(status, 1);
+  assert.match(
+    stderr,
+    /^::error::reconcile-ci-budget-failover: Unknown target tier 'nowhere'; holding 'tier-0-ghec'/mu,
+  );
+});
