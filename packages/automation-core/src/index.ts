@@ -122,6 +122,7 @@ export {
   resolveEffectiveSwitches,
   resolveModelLevelForAdapter,
   resolveSemanticClassifierConfig,
+  resolveSemanticClassifierMode,
 } from "./shared/configuration/index.ts";
 export * from "./shared/kernel/index.ts";
 export * from "./shared/presentation/index.ts";

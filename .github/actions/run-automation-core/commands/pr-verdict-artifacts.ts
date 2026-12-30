@@ -7,6 +7,7 @@ import {
   type JudgedStageKey,
   type PartitionReviewPayload,
   type PartitionVerdictEntry,
+  resolveSemanticClassifierMode,
   type SemanticClassifierOutcome,
   type SpecArtifactPayload,
   type StickyJudgeProvenance,
@@ -289,7 +290,7 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   const raw = asRecord(payload.semanticClassifier);
   if (!raw?.run) return undefined;
   return evaluateSemanticClassifierGate({
-    mode: raw.mode === "off" || raw.mode === "enforcing" ? raw.mode : "advisory",
+    mode: resolveSemanticClassifierMode(raw.mode),
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),

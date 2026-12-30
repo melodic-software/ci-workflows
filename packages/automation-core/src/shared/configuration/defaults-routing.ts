@@ -1,4 +1,5 @@
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
+import { DEFAULT_SEMANTIC_CLASSIFIER_CONFIG } from "./policy-cascade-parsers.ts";
 import type { StageExecutionConfig } from "./types.ts";
 
 export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = Object.freeze([
@@ -86,7 +87,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "low",
     maxTurns: 20,
-    mode: "advisory",
+    mode: DEFAULT_SEMANTIC_CLASSIFIER_CONFIG.mode,
     prompt:
       "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.md",
     schema:

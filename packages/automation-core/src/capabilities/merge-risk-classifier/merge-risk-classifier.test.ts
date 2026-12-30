@@ -42,12 +42,12 @@ test("shouldRunSemanticClassifier respects off/advisory/enforcing, Dependabot au
   assert.equal(off.run, false);
   assert.equal(off.effectiveMode, "off");
 
-  const advisory = shouldRunSemanticClassifier({
+  const byDefault = shouldRunSemanticClassifier({
     deterministicAssessment: SAMPLE_ASSESSMENT,
     policySelfEdit: false,
   });
-  assert.equal(advisory.run, true);
-  assert.equal(advisory.effectiveMode, "advisory");
+  assert.equal(byDefault.run, true);
+  assert.equal(byDefault.effectiveMode, "enforcing");
 
   const depSkip = shouldRunSemanticClassifier({
     config: { mode: "enforcing", enabled: true },

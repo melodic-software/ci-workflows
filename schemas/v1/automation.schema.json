@@ -482,7 +482,7 @@
         "mode": {
           "type": "string",
           "enum": ["off", "advisory", "enforcing"],
-          "default": "advisory"
+          "default": "enforcing"
         },
         "confidenceThreshold": {
           "type": "number",

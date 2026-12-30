@@ -51,10 +51,18 @@ export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
 
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
   enabled: true,
-  mode: "advisory",
+  mode: "enforcing",
   confidenceThreshold: 0.7,
   allowScopeDeltaCarryForward: true,
 });
+
+/** A missing or unknown mode takes the default, so a mistake cannot switch the hold off. */
+export function resolveSemanticClassifierMode(value: unknown): SemanticClassifierMode {
+  return (
+    SEMANTIC_CLASSIFIER_MODES.find((mode) => mode === value) ??
+    DEFAULT_SEMANTIC_CLASSIFIER_CONFIG.mode
+  );
+}
 
 function readOptionalUnitInterval(
   raw: Readonly<Record<string, unknown>>,

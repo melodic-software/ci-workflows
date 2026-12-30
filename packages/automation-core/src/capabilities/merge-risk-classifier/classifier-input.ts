@@ -1,3 +1,4 @@
+import { resolveSemanticClassifierMode } from "#shared/configuration/index.ts";
 import type {
   MergeRiskAssessment,
   PullFileIR,
@@ -73,7 +74,7 @@ const DEFAULT_MAX_FILES_LISTED = 120;
 export function shouldRunSemanticClassifier(
   input: ShouldRunSemanticClassifierInput,
 ): SemanticClassifierRunDecision {
-  const mode = input.config?.mode ?? "advisory";
+  const mode = resolveSemanticClassifierMode(input.config?.mode);
   const enabled = input.config?.enabled ?? mode !== "off";
   if (!enabled || mode === "off") {
     return Object.freeze({

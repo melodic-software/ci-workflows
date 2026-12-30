@@ -42,6 +42,7 @@ export {
   parsePolicyCascadeConfig,
   parseSemanticClassifierConfig,
   resolveSemanticClassifierConfig,
+  resolveSemanticClassifierMode,
 } from "./policy-cascade-parsers.ts";
 export {
   promptOverridePath,

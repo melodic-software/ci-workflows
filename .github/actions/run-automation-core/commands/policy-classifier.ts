@@ -14,6 +14,7 @@ import {
   planSignedRevert,
   resolveRedMainRecoveryConfig,
   resolveSemanticClassifierConfig,
+  resolveSemanticClassifierMode,
   scoreMergeRisk,
   shouldRunSemanticClassifier,
 } from "#automation-core";
@@ -114,11 +115,6 @@ function loadOptionalClassifierOutput(payload: Record<string, unknown>): unknown
   }
 }
 
-function resolveClassifierMode(raw: unknown): "off" | "advisory" | "enforcing" {
-  const text = String(raw ?? "advisory").trim();
-  return text === "off" || text === "enforcing" ? text : "advisory";
-}
-
 function evaluateOptionalCarryForward(params: {
   readonly payload: Record<string, unknown>;
   readonly mode: "off" | "advisory" | "enforcing";
@@ -149,7 +145,7 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const stageCfg = resolveSemanticClassifierConfig(config);
-  const mode = resolveClassifierMode(payload.mode ?? stageCfg?.mode);
+  const mode = resolveSemanticClassifierMode(payload.mode ?? stageCfg?.mode);
   const rawOutput = loadOptionalClassifierOutput(payload);
   const headSha = String(payload.headSha ?? "").trim();
   const policySelfEdit = Boolean(payload.policySelfEdit);
