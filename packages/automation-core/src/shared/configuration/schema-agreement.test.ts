@@ -110,16 +110,11 @@ const EFFORT_STAGES = Object.keys(DEFAULT_STAGE_ROUTING);
 const ACCEPTED: Readonly<Record<string, object>> = {
   "setup with bash preSandboxCommand and installPlaywright": {
     ...VERSION_1,
-    setup: {
-      preSandboxCommand: "bash public-parts",
-      installPlaywright: true,
-    },
+    setup: { preSandboxCommand: "bash public-parts", installPlaywright: true },
   },
   "setup with nested bash script path": {
     ...VERSION_1,
-    setup: {
-      preSandboxCommand: "bash workshop/public-parts",
-    },
+    setup: { preSandboxCommand: "bash workshop/public-parts" },
   },
   "setup with direct executable script and safe flags": {
     ...VERSION_1,
@@ -130,9 +125,7 @@ const ACCEPTED: Readonly<Record<string, object>> = {
   },
   "setup with node script": {
     ...VERSION_1,
-    setup: {
-      preSandboxCommand: "node scripts/bootstrap.mjs",
-    },
+    setup: { preSandboxCommand: "node scripts/bootstrap.mjs" },
   },
   "every effort level": {
     ...VERSION_1,
@@ -144,12 +137,7 @@ const ACCEPTED: Readonly<Record<string, object>> = {
   },
   "ad-hoc-agent allowVerifyShell opt-out": {
     ...VERSION_1,
-    capabilities: {
-      "ad-hoc-agent": {
-        enabled: true,
-        allowVerifyShell: false,
-      },
-    },
+    capabilities: { "ad-hoc-agent": { enabled: true, allowVerifyShell: false } },
   },
 };
 
@@ -192,20 +180,14 @@ test("every fix that the message about permitted effects names clears the check"
 
 test("escalation never lowers the effort of a stage", () => {
   const escalationAfter = (entry: object) =>
-    loadConfig({
-      ...VERSION_1,
-      execution: { stages: { "pull-request-unblocking": entry } },
-    }).execution.stages["pull-request-unblocking"]?.escalationEffort;
+    loadConfig({ ...VERSION_1, execution: { stages: { "pull-request-unblocking": entry } } })
+      .execution.stages["pull-request-unblocking"]?.escalationEffort;
   assert.equal(escalationAfter({ effort: "high", escalationEffort: "low" }), "high");
   assert.equal(escalationAfter({ effort: "low" }), "xhigh");
 });
 
 test("a stage override keeps the inherited profile fields that it does not name", () => {
-  const inherited = {
-    workType: "review",
-    capabilityTier: "frontier",
-    workload: "nightly",
-  };
+  const inherited = { workType: "review", capabilityTier: "frontier", workload: "nightly" };
   const profileAfter = (override: object) =>
     loadConfig({
       ...VERSION_1,

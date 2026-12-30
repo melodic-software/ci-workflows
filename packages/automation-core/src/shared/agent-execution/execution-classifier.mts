@@ -252,10 +252,7 @@ export function classifyExecutionMessages(
   const fallbackClass: FailureClass = timedOut ? "timeout" : "other";
   const last = messages?.at(-1);
   if (messages === null || last === undefined || last === null) {
-    return {
-      reviewDetail: "(execution file present but unparsable)",
-      failureClass: fallbackClass,
-    };
+    return { reviewDetail: "(execution file present but unparsable)", failureClass: fallbackClass };
   }
   const { failureClass, errorType } = resolveLastMessageClass(messages, last, options);
   const projection = {

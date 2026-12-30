@@ -31,13 +31,7 @@ export function computeEvalMetrics({
   const baselinePass =
     failureCount === 0 && recall >= thresholds.minRecall && precision >= thresholds.minPrecision;
 
-  return {
-    casesEvaluated,
-    recall,
-    precision,
-    f1,
-    baselinePass,
-  };
+  return { casesEvaluated, recall, precision, f1, baselinePass };
 }
 
 function judgeCase(item, verdictProvider) {

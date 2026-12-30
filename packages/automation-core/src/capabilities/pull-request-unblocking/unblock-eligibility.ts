@@ -332,11 +332,7 @@ export function evaluateUnblockEligibility(
     return rejectUnblock(`Unblock attempt cap (${maxAttempts}) reached`);
   }
   if (hasFailingCheck) {
-    return {
-      eligible: true,
-      targetMode: "fix-checks",
-      reason: "Failing check run detected on PR",
-    };
+    return { eligible: true, targetMode: "fix-checks", reason: "Failing check run detected on PR" };
   }
   if (isConflicting) {
     return {

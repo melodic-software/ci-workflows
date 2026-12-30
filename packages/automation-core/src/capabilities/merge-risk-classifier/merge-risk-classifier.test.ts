@@ -195,10 +195,7 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     classifierVerdict: cleanVerdict,
   };
 
-  const advisory = evaluateScopeDeltaCarryForward({
-    ...enforcingInput,
-    mode: "advisory",
-  });
+  const advisory = evaluateScopeDeltaCarryForward({ ...enforcingInput, mode: "advisory" });
   assert.equal(advisory.canPreserveApproval, false);
   assert.equal(advisory.wouldPreserveApproval, true);
 
@@ -208,11 +205,7 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
 
   const changedScope = evaluateScopeDeltaCarryForward({
     ...enforcingInput,
-    classifierVerdict: {
-      ...cleanVerdict,
-      scopeDeltaChanged: true,
-      axis: "intent-change",
-    },
+    classifierVerdict: { ...cleanVerdict, scopeDeltaChanged: true, axis: "intent-change" },
   });
   assert.equal(changedScope.canPreserveApproval, false);
 });

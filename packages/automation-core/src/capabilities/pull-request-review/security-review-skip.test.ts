@@ -8,12 +8,7 @@ import {
 
 test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward allowlist", () => {
   for (const allowed of [
-    {
-      filename: "scripts/plan-lanes.test.sh",
-      status: "M",
-      oldMode: "100755",
-      newMode: "100755",
-    },
+    { filename: "scripts/plan-lanes.test.sh", status: "M", oldMode: "100755", newMode: "100755" },
     {
       filename: "packages/core/src/math.test.ts",
       status: "M",
@@ -26,41 +21,22 @@ test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward 
       oldMode: "100644",
       newMode: "100644",
     },
-    {
-      filename: "lib/format.spec.mjs",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-    },
+    { filename: "lib/format.spec.mjs", status: "M", oldMode: "100644", newMode: "100644" },
   ]) {
     assert.equal(isAllowedTestOnlyDeltaFile(allowed), true, JSON.stringify(allowed));
     assert.equal(
-      isAllowedSecurityCarryForwardDeltaFile(allowed, {
-        allowTestOnlyDelta: false,
-      }),
+      isAllowedSecurityCarryForwardDeltaFile(allowed, { allowTestOnlyDelta: false }),
       false,
     );
     assert.equal(
-      isAllowedSecurityCarryForwardDeltaFile(allowed, {
-        allowTestOnlyDelta: true,
-      }),
+      isAllowedSecurityCarryForwardDeltaFile(allowed, { allowTestOnlyDelta: true }),
       true,
     );
   }
 
   for (const rejected of [
-    {
-      filename: "scripts/plan-lanes.test.sh",
-      status: "A",
-      oldMode: "000000",
-      newMode: "100755",
-    },
-    {
-      filename: "scripts/plan-lanes.test.sh",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100755",
-    },
+    { filename: "scripts/plan-lanes.test.sh", status: "A", oldMode: "000000", newMode: "100755" },
+    { filename: "scripts/plan-lanes.test.sh", status: "M", oldMode: "100644", newMode: "100755" },
     {
       filename: "scripts/plan-lanes.test.sh",
       status: "M",
@@ -68,12 +44,7 @@ test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward 
       newMode: "100644",
       oldFilename: "scripts/old.test.sh",
     },
-    {
-      filename: "scripts/auth-check.test.ts",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-    },
+    { filename: "scripts/auth-check.test.ts", status: "M", oldMode: "100644", newMode: "100644" },
     {
       filename: "plugins/guardrails/hooks/block.test.sh",
       status: "M",
@@ -92,18 +63,8 @@ test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward 
       oldMode: "100644",
       newMode: "100644",
     },
-    {
-      filename: ".github/scripts/ops.test.cjs",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-    },
-    {
-      filename: "src/app.test.ts",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-    },
+    { filename: ".github/scripts/ops.test.cjs", status: "M", oldMode: "100644", newMode: "100644" },
+    { filename: "src/app.test.ts", status: "M", oldMode: "100644", newMode: "100644" },
     {
       filename: "packages/core/src/math.test.ts",
       status: "M",

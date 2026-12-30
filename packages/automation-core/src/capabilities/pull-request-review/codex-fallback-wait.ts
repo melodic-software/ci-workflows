@@ -50,11 +50,7 @@ export type CodexFallbackWaitDecision =
       readonly commentBody: string;
       readonly reason: "request-codex-security-review" | "request-codex-code-review";
     }
-  | {
-      readonly action: "wait";
-      readonly delayMs: number;
-      readonly reason: "awaiting-codex-review";
-    };
+  | { readonly action: "wait"; readonly delayMs: number; readonly reason: "awaiting-codex-review" };
 
 function nonNegativeNumber(value: number | undefined, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
@@ -117,10 +113,7 @@ function decidePendingWaitAction(params: {
       requested: hasPostedRequest(params.comments, lane.requestBody, lane.requestedAfter),
     }));
   if (pending.length === 0) {
-    return Object.freeze({
-      action: "done",
-      reason: "codex-stages-completed",
-    });
+    return Object.freeze({ action: "done", reason: "codex-stages-completed" });
   }
   if (elapsedMs >= params.maxWaitMs) {
     return Object.freeze({ action: "done", reason: "max-wait-exceeded" });
@@ -141,10 +134,7 @@ function decidePendingWaitAction(params: {
     pending.every((lane) => lane.requested && !lane.running) &&
     elapsedMs - params.requestPostedAtMs >= params.requestAckGraceMs
   ) {
-    return Object.freeze({
-      action: "done",
-      reason: "codex-request-unacknowledged",
-    });
+    return Object.freeze({ action: "done", reason: "codex-request-unacknowledged" });
   }
   return Object.freeze({
     action: "wait",
@@ -157,10 +147,7 @@ export function evaluateCodexFallbackWaitStep(
   params: EvaluateCodexFallbackWaitStepParams,
 ): CodexFallbackWaitDecision {
   if (!params.needCodeReview && !params.needSecurityReview) {
-    return Object.freeze({
-      action: "done",
-      reason: "no-codex-fallback-needed",
-    });
+    return Object.freeze({ action: "done", reason: "no-codex-fallback-needed" });
   }
   const headSha = params.headSha.trim().toLowerCase();
   if (!SHA_PATTERN.test(headSha)) {

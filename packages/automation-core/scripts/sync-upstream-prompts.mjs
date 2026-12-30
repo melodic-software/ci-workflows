@@ -172,11 +172,7 @@ export function checkUpstreamPrompts({ targetDir = DEFAULT_UPSTREAM_PROMPTS_DIR 
 
   const lockPath = join(resolvedTargetDir, UPSTREAM_PROMPT_LOCK_FILENAME);
   if (!existsSync(lockPath)) {
-    return {
-      ok: false,
-      errors: [`Missing lockfile: ${lockPath}`],
-      lock: null,
-    };
+    return { ok: false, errors: [`Missing lockfile: ${lockPath}`], lock: null };
   }
 
   let lock;

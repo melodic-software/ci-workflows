@@ -193,11 +193,7 @@ function parseStatefulVerification(
   );
   const seedFlag = readOptionalString(raw, "seedFlag", "checks.statefulVerification", rejections);
   if (command === undefined || mode === undefined) return undefined;
-  return {
-    command: command.trim(),
-    mode,
-    ...(seedFlag === undefined ? {} : { seedFlag }),
-  };
+  return { command: command.trim(), mode, ...(seedFlag === undefined ? {} : { seedFlag }) };
 }
 
 function parseChecksMutationSections(
@@ -280,9 +276,8 @@ export function parseReviewersConfig(
   if (!acceptsObject(raw, "reviewers", "reviewers", rejections)) return defaults;
   rejectUnknownKeys(raw, REVIEWERS_KEYS, "reviewers", rejections, "reviewers property");
   const trustedBots =
-    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, {
-      item: BOT_LOGIN,
-    }) ?? defaults.trustedBots;
+    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections, { item: BOT_LOGIN }) ??
+    defaults.trustedBots;
   return { trustedBots };
 }
 
@@ -323,12 +318,8 @@ export function parsePipelineConfig(
       rejections,
     ) ?? defaults.executionMode;
   const stageOrder =
-    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, {
-      minItems: 1,
-    }) ?? defaults.stageOrder;
+    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections, { minItems: 1 }) ??
+    defaults.stageOrder;
 
-  return {
-    executionMode,
-    stageOrder,
-  };
+  return { executionMode, stageOrder };
 }

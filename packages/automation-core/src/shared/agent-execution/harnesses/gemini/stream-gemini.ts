@@ -122,11 +122,7 @@ function normalizeGeminiError(
       limitRejected: true,
     };
   }
-  return {
-    message: rawMessage,
-    apiErrorStatus: numericStatus,
-    limitRejected: false,
-  };
+  return { message: rawMessage, apiErrorStatus: numericStatus, limitRejected: false };
 }
 
 function recordGeminiError(

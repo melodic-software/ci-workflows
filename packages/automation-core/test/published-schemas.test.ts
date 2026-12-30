@@ -48,12 +48,7 @@ test("a telemetry summary may carry reverts, latency, review rounds and eval bas
       mergeToReleaseMs: pending,
       pendingReleaseCount: 2,
     },
-    reviewRounds: {
-      prCount: 5,
-      reviewRoundsP50: 3,
-      reviewRoundsP95: 8,
-      maxReviewRounds: 8,
-    },
+    reviewRounds: { prCount: 5, reviewRoundsP50: 3, reviewRoundsP95: 8, maxReviewRounds: 8 },
     evalBaselines: {
       recall: 0.77,
       precision: null,

@@ -52,12 +52,7 @@ async function withTempRoot(
 const successExecutor = (fields: Readonly<Record<string, unknown>>) => async () => ({
   exitCode: 0,
   stderr: "",
-  stdout: JSON.stringify({
-    type: "result",
-    subtype: "success",
-    num_turns: 1,
-    ...fields,
-  }),
+  stdout: JSON.stringify({ type: "result", subtype: "success", num_turns: 1, ...fields }),
 });
 
 function dirtyAfterFirstStatus(dirtyStatus: string, otherStdout = "") {
@@ -75,11 +70,7 @@ const EXPLORATION_REQUEST = {
   stage: "exploration",
   harness: "claude-code",
   provider: "anthropic",
-  routing: {
-    workType: "exploration",
-    capabilityTier: "balanced",
-    enforcement: "catalog-enforced",
-  },
+  routing: { workType: "exploration", capabilityTier: "balanced", enforcement: "catalog-enforced" },
 } as const;
 
 export {

@@ -143,10 +143,7 @@ const SLOT_BRANCH_PATTERN = /^automation\/(slot-\d+)\b/iu;
 const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
 
 function claimText(pr: AdmissionOpenPrInput, headRef: string): string {
-  return isDependencyBotPullRequest({
-    headRefName: headRef,
-    authorLogin: pr.authorLogin,
-  })
+  return isDependencyBotPullRequest({ headRefName: headRef, authorLogin: pr.authorLogin })
     ? ""
     : `${pr.title ?? ""}\n${pr.body ?? ""}`;
 }
@@ -154,10 +151,7 @@ function claimText(pr: AdmissionOpenPrInput, headRef: string): string {
 function extractPrClaimedIds(
   openPullRequests: readonly AdmissionOpenPrInput[],
   repository: string | undefined,
-): {
-  readonly prWorkIds: Set<WorkItemId>;
-  readonly occupiedSlots: Set<string>;
-} {
+): { readonly prWorkIds: Set<WorkItemId>; readonly occupiedSlots: Set<string> } {
   const prWorkIds = new Set<WorkItemId>();
   const occupiedSlots = new Set<string>();
   for (const pr of openPullRequests) {

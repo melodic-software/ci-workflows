@@ -81,10 +81,8 @@ export function parseSimplifyConfig(
     cadence: { kind, threshold },
     trigger,
     everyMerges:
-      readOptionalInteger(raw, "everyMerges", "simplification", rejections, {
-        min: 1,
-        max: 200,
-      }) ?? defaults.everyMerges,
+      readOptionalInteger(raw, "everyMerges", "simplification", rejections, { min: 1, max: 200 }) ??
+      defaults.everyMerges,
     intervalHours:
       readOptionalInteger(raw, "intervalHours", "simplification", rejections, {
         min: 1,

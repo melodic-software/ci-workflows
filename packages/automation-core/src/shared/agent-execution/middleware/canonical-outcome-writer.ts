@@ -98,10 +98,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       ctx.extraProblems.push(
         `the structured output was refused before the leg stopped (${classified.failureClass})`,
       );
-      return {
-        status,
-        classified: { ...classified, failureClass: "schema-invalid" },
-      };
+      return { status, classified: { ...classified, failureClass: "schema-invalid" } };
     }
     return { status, classified };
   }

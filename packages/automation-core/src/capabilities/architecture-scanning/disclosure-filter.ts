@@ -147,10 +147,7 @@ function inspectProposalDisclosure(
   ].join("\n");
   const matched = matchSecurityDisclosureRule(combined);
   if (matched !== undefined) {
-    return {
-      reason: `Matched security disclosure pattern "${matched}"`,
-      matchedRule: matched,
-    };
+    return { reason: `Matched security disclosure pattern "${matched}"`, matchedRule: matched };
   }
   return undefined;
 }

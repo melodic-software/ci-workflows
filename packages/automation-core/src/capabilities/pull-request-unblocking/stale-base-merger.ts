@@ -16,10 +16,7 @@ export interface StaleBaseSyncPlanInput {
 }
 
 export type StaleBaseSyncPlan =
-  | {
-      readonly shouldMerge: false;
-      readonly reason: string;
-    }
+  | { readonly shouldMerge: false; readonly reason: string }
   | {
       readonly shouldMerge: true;
       readonly targetBranch: string;
@@ -80,10 +77,7 @@ export interface OctokitReposMergeClient {
   }): Promise<{
     readonly status?: number | undefined;
     readonly data?:
-      | {
-          readonly sha?: string | undefined;
-          readonly message?: string | undefined;
-        }
+      | { readonly sha?: string | undefined; readonly message?: string | undefined }
       | undefined;
   }>;
 }
@@ -127,22 +121,13 @@ export function resolveConflictAction(raw: string | undefined): ConflictAction {
 
 export function evaluateStaleBaseSyncPlan(input: StaleBaseSyncPlanInput): StaleBaseSyncPlan {
   if (input.syncMode === "none") {
-    return {
-      shouldMerge: false,
-      reason: "stale-base-sync is disabled (none)",
-    };
+    return { shouldMerge: false, reason: "stale-base-sync is disabled (none)" };
   }
   if (input.isCrossRepository) {
-    return {
-      shouldMerge: false,
-      reason: "cannot merge base into a cross-repository fork branch",
-    };
+    return { shouldMerge: false, reason: "cannot merge base into a cross-repository fork branch" };
   }
   if (input.isInMergeQueue) {
-    return {
-      shouldMerge: false,
-      reason: "PR is already in the merge queue",
-    };
+    return { shouldMerge: false, reason: "PR is already in the merge queue" };
   }
   const targetBranch = input.headRef.trim();
   const baseRef = input.baseRef.trim();
@@ -153,16 +138,10 @@ export function evaluateStaleBaseSyncPlan(input: StaleBaseSyncPlanInput): StaleB
   const sourceRef = validMergeGroupBaseSha || baseRef;
 
   if (targetBranch === "" || sourceRef === "") {
-    return {
-      shouldMerge: false,
-      reason: "missing PR head branch or base merge source",
-    };
+    return { shouldMerge: false, reason: "missing PR head branch or base merge source" };
   }
   if (baseRef !== "" && targetBranch === baseRef) {
-    return {
-      shouldMerge: false,
-      reason: "PR head branch matches base branch",
-    };
+    return { shouldMerge: false, reason: "PR head branch matches base branch" };
   }
 
   const prSuffix =
@@ -223,10 +202,7 @@ export function resolveStaleBaseVerdict(
   }
   if (result.outcome === "already-current") {
     return hasAgentWork
-      ? {
-          action: "proceed-to-agent",
-          reason: "PR branch is already up to date with base",
-        }
+      ? { action: "proceed-to-agent", reason: "PR branch is already up to date with base" }
       : {
           action: "exit-no-work",
           reason:
@@ -240,10 +216,7 @@ export function resolveStaleBaseVerdict(
         "Merge conflict detected when syncing base; delegating resolution to agent (conflict-action=resolve)",
     };
   }
-  return {
-    action: "escalate-conflict",
-    message: result.message,
-  };
+  return { action: "escalate-conflict", message: result.message };
 }
 
 export async function executeStaleBaseMerge(

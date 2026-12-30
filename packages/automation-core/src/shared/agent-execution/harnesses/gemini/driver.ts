@@ -115,10 +115,7 @@ function resolveGeminiApprovalMode(
     invocation.toolProfile === "readonly-verify" ||
     invocation.permissionMode === "read-only" ||
     !allowsWorkspaceWrite;
-  return {
-    approvalMode: isReadOnly ? "plan" : "auto_edit",
-    isReadOnly,
-  };
+  return { approvalMode: isReadOnly ? "plan" : "auto_edit", isReadOnly };
 }
 
 function buildGeminiSettingsJson(
@@ -128,42 +125,20 @@ function buildGeminiSettingsJson(
 ): string {
   return JSON.stringify(
     {
-      general: {
-        defaultApprovalMode: approvalMode,
-        enableAutoUpdate: false,
-      },
-      model: {
-        maxSessionTurns: Math.max(1, Math.trunc(maxTurns)),
-      },
+      general: { defaultApprovalMode: approvalMode, enableAutoUpdate: false },
+      model: { maxSessionTurns: Math.max(1, Math.trunc(maxTurns)) },
       security: {
         folderTrust: { enabled: true },
         disableYoloMode: true,
-        environmentVariableRedaction: {
-          enabled: true,
-          blocked: REDACTED_SUBPROCESS_ENV_KEYS,
-        },
+        environmentVariableRedaction: { enabled: true, blocked: REDACTED_SUBPROCESS_ENV_KEYS },
       },
-      hooksConfig: {
-        enabled: false,
-      },
-      mcp: {
-        allowed: ["__melodic_disabled_mcp__"],
-        excluded: ["*"],
-      },
+      hooksConfig: { enabled: false },
+      mcp: { allowed: ["__melodic_disabled_mcp__"], excluded: ["*"] },
       mcpServers: {},
-      extensions: {
-        disabled: ["*"],
-      },
-      context: {
-        fileName: ["AGENTS.md"],
-      },
-      tools: {
-        core: toolPolicy.coreTools,
-        exclude: toolPolicy.excludedTools,
-      },
-      privacy: {
-        usageStatisticsEnabled: false,
-      },
+      extensions: { disabled: ["*"] },
+      context: { fileName: ["AGENTS.md"] },
+      tools: { core: toolPolicy.coreTools, exclude: toolPolicy.excludedTools },
+      privacy: { usageStatisticsEnabled: false },
     },
     null,
     2,
@@ -255,9 +230,7 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       ];
       assertNoForbiddenFlags(args);
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
-        maxTurns: false,
-      });
+      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, { maxTurns: false });
       const stdinText =
         input.promptText + formatSchemaPromptInstruction(input.jsonSchema) + limitsNotice;
 

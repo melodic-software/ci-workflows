@@ -61,10 +61,7 @@ test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing a
         $schema: "https://json-schema.org/draft/2020-12/schema",
         type: "object",
         required: ["verdict", "summary"],
-        properties: {
-          verdict: { enum: ["pass", "fail"] },
-          summary: { type: "string" },
-        },
+        properties: { verdict: { enum: ["pass", "fail"] }, summary: { type: "string" } },
       },
     });
 
@@ -109,11 +106,7 @@ test("mandatory Ajv structured output validator rejects invalid output even when
       stage: "work-implementation",
       harness: "claude-code",
       provider: "anthropic",
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       invocation: makeInvocation(tempRoot, { stage: "work-implementation" }),
       outputDir,
       promptText: "Implement.",
@@ -179,11 +172,7 @@ test("workspace patch validator detects read-only violations and exports diff pa
       harness: "claude-code",
       provider: "anthropic",
       allowedEffects: ["read-only", "branch-push"],
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       invocation: makeInvocation(tempRoot, { stage: "work-implementation" }),
       outputDir: outRw,
       promptText: "Implement",

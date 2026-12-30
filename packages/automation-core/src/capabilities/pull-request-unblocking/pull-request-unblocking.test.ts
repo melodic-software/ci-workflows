@@ -190,11 +190,7 @@ test("computeAttemptKey scopes merge_group failures without masking prior non-pu
   assert.equal(computeAttemptKey({ headSha: head.toUpperCase() }), head);
   assert.equal(computeAttemptKey({ headSha: head, triggerEvent: "workflow_run" }), head);
   assert.equal(
-    computeAttemptKey({
-      headSha: head,
-      failedHeadSha: head,
-      triggerEvent: "pull_request",
-    }),
+    computeAttemptKey({ headSha: head, failedHeadSha: head, triggerEvent: "pull_request" }),
     head,
   );
 
@@ -208,10 +204,7 @@ test("computeAttemptKey scopes merge_group failures without masking prior non-pu
     failedHeadSha: mgSha2,
     triggerEvent: "merge_group",
   });
-  const mgNoSha = computeAttemptKey({
-    headSha: head,
-    triggerEvent: "merge_group",
-  });
+  const mgNoSha = computeAttemptKey({ headSha: head, triggerEvent: "merge_group" });
 
   assert.equal(mgKey1, `${head}:merge_group:${mgSha1}`);
   assert.notEqual(mgKey1, head);

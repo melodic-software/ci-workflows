@@ -53,10 +53,9 @@ export function parseGolangciJsonFindings(
   return Object.freeze(findings);
 }
 
-function splitFileLineColPrefix(prefix: string): {
-  readonly file: string;
-  readonly line: number;
-} | null {
+function splitFileLineColPrefix(
+  prefix: string,
+): { readonly file: string; readonly line: number } | null {
   const lastColon = prefix.lastIndexOf(":");
   if (lastColon <= 0) return null;
   const colStr = prefix.slice(lastColon + 1);
@@ -93,12 +92,7 @@ export function parseTyConciseFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  return collectLineFindings({
-    tool: "ty",
-    text,
-    rootDir,
-    parseLine: parseTyConciseLine,
-  });
+  return collectLineFindings({ tool: "ty", text, rootDir, parseLine: parseTyConciseLine });
 }
 
 export function parseHadolintJsonFindings(
@@ -110,12 +104,7 @@ export function parseHadolintJsonFindings(
   const findings: StaticAnalysisFinding[] = [];
   for (const item of parsed) {
     if (!item || typeof item !== "object") continue;
-    const row = item as {
-      file?: string;
-      line?: number;
-      code?: string;
-      message?: string;
-    };
+    const row = item as { file?: string; line?: number; code?: string; message?: string };
     const line = typeof row.line === "number" && row.line > 0 ? row.line : undefined;
     findings.push(
       Object.freeze({
@@ -188,10 +177,5 @@ export function parseTombiGithubFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  return collectLineFindings({
-    tool: "tombi",
-    text,
-    rootDir,
-    parseLine: parseTombiGithubLine,
-  });
+  return collectLineFindings({ tool: "tombi", text, rootDir, parseLine: parseTombiGithubLine });
 }

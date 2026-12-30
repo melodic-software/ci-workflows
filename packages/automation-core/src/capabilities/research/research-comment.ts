@@ -21,10 +21,7 @@ export function renderInvestigationComment(input: InvestigationCommentInput): st
     capability === "exploration"
       ? `Explore Codebase - ${input.outcome}`
       : `Research Problem - ${input.outcome}`;
-  const meta: Record<string, string> = {
-    work_item: input.workItemId,
-    outcome: input.outcome,
-  };
+  const meta: Record<string, string> = { work_item: input.workItemId, outcome: input.outcome };
   if (input.artifacts && input.artifacts.length > 0) {
     meta.artifacts = input.artifacts.join(",");
   }

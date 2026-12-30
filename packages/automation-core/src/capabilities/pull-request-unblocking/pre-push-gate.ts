@@ -147,13 +147,8 @@ export function runPrePushVerificationGate(params: {
     params.runner,
   );
   if (immutabilityFailure !== null) {
-    return Object.freeze({
-      ok: false,
-      rejectedReason: immutabilityFailure,
-    });
+    return Object.freeze({ ok: false, rejectedReason: immutabilityFailure });
   }
 
-  return Object.freeze({
-    ok: true,
-  });
+  return Object.freeze({ ok: true });
 }

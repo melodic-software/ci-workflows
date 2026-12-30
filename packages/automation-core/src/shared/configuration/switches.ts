@@ -26,16 +26,10 @@ export const CONFIGURATION_SWITCH_NAMES: readonly string[] = Object.freeze(
 function resolveSingleSwitch(
   definition: ConfigurationSwitchDefinition,
   env: Readonly<Record<string, string | undefined>>,
-): {
-  readonly value: boolean;
-  readonly source: "canonical" | "default";
-} {
+): { readonly value: boolean; readonly source: "canonical" | "default" } {
   const canonicalRaw = env[definition.name];
   if (canonicalRaw !== undefined && canonicalRaw.length > 0) {
-    return {
-      value: canonicalRaw === definition.activationValue,
-      source: "canonical",
-    };
+    return { value: canonicalRaw === definition.activationValue, source: "canonical" };
   }
   return { value: false, source: "default" };
 }

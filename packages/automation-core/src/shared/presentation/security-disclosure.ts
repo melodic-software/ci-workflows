@@ -29,10 +29,7 @@ const SECURITY_DISCLOSURE_RULES: readonly SecurityDisclosureRule[] = [
     pattern:
       /\b(?:(?:auth(?:entication|orization)?|rbac|acl|permission|sandbox|trust[- ]boundary)\s+bypass|privilege\s+escalation|arbitrary\s+(?:file\s+)?(?:read|write|overwrite)|toctou|symlink\s+(?:attack|race|escape)|path\s+traversal\s+exploit)\b/iu,
   },
-  {
-    id: "cloud-metadata-ssrf",
-    pattern: /\b169\.254\.169\.254\b|\bmetadata\.google\.internal\b/iu,
-  },
+  { id: "cloud-metadata-ssrf", pattern: /\b169\.254\.169\.254\b|\bmetadata\.google\.internal\b/iu },
 ];
 
 const FORMAT_CHARS = /[\p{Cf}\p{Variation_Selector}]/gu;

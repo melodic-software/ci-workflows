@@ -124,12 +124,7 @@ function extractPipGroupsFromEntries(
 
 export function parsePipDependencyGroups(dependabotYaml: string): PipDependencyGroup[] {
   const entries: DependabotEntryDraft[] = [];
-  const state: DependabotParseState = {
-    entry: null,
-    section: null,
-    group: null,
-    field: null,
-  };
+  const state: DependabotParseState = { entry: null, section: null, group: null, field: null };
   for (const raw of dependabotYaml.replace(/\r\n/gu, "\n").split("\n")) {
     const line = raw.replace(/\s+#.*$/u, "");
     if (!line.trim() || line.trimStart().startsWith("#")) continue;

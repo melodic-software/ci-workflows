@@ -123,11 +123,7 @@ function validateAccessJwtClaims(
   }
   return {
     ok: true,
-    identity: {
-      subject: sub,
-      authMethod: "cloudflare-access",
-      ...(email ? { email } : {}),
-    },
+    identity: { subject: sub, authMethod: "cloudflare-access", ...(email ? { email } : {}) },
     error: "",
   };
 }
@@ -211,11 +207,7 @@ export async function verifyCloudflareAccessJwt(
     config.subjectAllowedRepositories,
   );
   if (allowedRepositories === undefined) return claimsCheck;
-  return {
-    ok: true,
-    identity: { ...baseIdentity, allowedRepositories },
-    error: "",
-  };
+  return { ok: true, identity: { ...baseIdentity, allowedRepositories }, error: "" };
 }
 
 async function importHmacKey(secret: string, usages: readonly KeyUsage[]): Promise<CryptoKey> {

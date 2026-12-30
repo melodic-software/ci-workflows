@@ -278,9 +278,7 @@ for (const verdict of ["pass", "maybe"]) {
 }
 
 test("a cut stdout gives a document only when the harness submitted one", async () => {
-  const prose = await runLeg("work-implementation", [PROSE("pass")], 0, {
-    outputCut: "stdout",
-  });
+  const prose = await runLeg("work-implementation", [PROSE("pass")], 0, { outputCut: "stdout" });
   assert.equal(prose.runResult.failureClass, "schema-invalid");
   assert.equal(prose.outcome.structuredOutput, undefined);
 
@@ -290,15 +288,11 @@ test("a cut stdout gives a document only when the harness submitted one", async 
     num_turns: 2,
     structured_output: { verdict: "pass" },
   };
-  const kept = await runLeg("code-review", [submitted], 0, {
-    outputCut: "stdout",
-  });
+  const kept = await runLeg("code-review", [submitted], 0, { outputCut: "stdout" });
   assert.equal(kept.runResult.status, "pass");
   assert.deepEqual(kept.outcome.structuredOutput, { verdict: "pass" });
 
-  const intact = await runLeg("code-review", [PROSE("pass")], 0, {
-    outputCut: "stderr",
-  });
+  const intact = await runLeg("code-review", [PROSE("pass")], 0, { outputCut: "stderr" });
   assert.equal(intact.runResult.status, "pass");
   assert.deepEqual(intact.outcome.structuredOutput, { verdict: "pass" });
 });

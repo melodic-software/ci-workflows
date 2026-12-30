@@ -249,11 +249,7 @@ test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJ
 });
 
 test("deriveTraceContext derives distinct spanIds per (stage, legId/partition) while preserving shared traceId", () => {
-  const parent = deriveTraceContext({
-    runId: "50570376267",
-    runAttempt: 1,
-    stage: "pr-context",
-  });
+  const parent = deriveTraceContext({ runId: "50570376267", runAttempt: 1, stage: "pr-context" });
   const child = (stage: string, legId: string) =>
     deriveTraceContext({
       traceparent: parent.traceparent,
@@ -302,10 +298,7 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
   assert.equal(attrs["automation.entity.id"], "22639");
   assert.equal(attrs["automation.repository"], "melodic-software/claude-code-plugins");
 
-  const trace = deriveTraceContext({
-    runId: "50570376267",
-    stage: "security-review",
-  });
+  const trace = deriveTraceContext({ runId: "50570376267", stage: "security-review" });
   const event = buildLifecycleEvent({
     eventType: "stage.completed",
     timestamp: "2026-12-20T03:00:00Z",

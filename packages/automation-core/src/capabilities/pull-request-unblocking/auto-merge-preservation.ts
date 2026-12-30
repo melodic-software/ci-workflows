@@ -8,10 +8,7 @@ export interface PrAutoMergeState {
 }
 
 export type AutoMergeRearmPlan =
-  | {
-      readonly shouldRearm: false;
-      readonly reason: string;
-    }
+  | { readonly shouldRearm: false; readonly reason: string }
   | {
       readonly shouldRearm: true;
       readonly pullRequestId: string;
@@ -25,18 +22,17 @@ export interface AutoMergeRearmInput {
   readonly expectedHeadOid: string;
 }
 
+interface EnabledAutoMerge {
+  readonly enabledAt?: string | undefined;
+  readonly mergeMethod?: string | undefined;
+}
+
 export interface AutoMergeRearmPort {
-  enableAutoMerge(input: AutoMergeRearmInput): Promise<{
-    readonly enabledAt?: string | undefined;
-    readonly mergeMethod?: string | undefined;
-  }>;
+  enableAutoMerge(input: AutoMergeRearmInput): Promise<EnabledAutoMerge>;
 }
 
 export type AutoMergeRearmResult =
-  | {
-      readonly outcome: "skipped";
-      readonly reason: string;
-    }
+  | { readonly outcome: "skipped"; readonly reason: string }
   | {
       readonly outcome: "rearmed";
       readonly pullRequestId: string;
@@ -85,11 +81,7 @@ function readPullRequestId(raw: Readonly<Record<string, unknown>>): string {
 
 export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   if (!isPlainObject(raw)) {
-    return {
-      pullRequestId: "",
-      isInMergeQueue: false,
-      autoMergeEnabled: false,
-    };
+    return { pullRequestId: "", isInMergeQueue: false, autoMergeEnabled: false };
   }
   const pullRequestId = readPullRequestId(raw);
   const isInMergeQueue = Boolean(raw.isInMergeQueue);
@@ -115,16 +107,10 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
 
 export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRearmPlan {
   if (input.state.isInMergeQueue) {
-    return {
-      shouldRearm: false,
-      reason: "PR is already in the merge queue",
-    };
+    return { shouldRearm: false, reason: "PR is already in the merge queue" };
   }
   if (!input.state.autoMergeEnabled) {
-    return {
-      shouldRearm: false,
-      reason: "Auto-merge was not enabled prior to push",
-    };
+    return { shouldRearm: false, reason: "Auto-merge was not enabled prior to push" };
   }
   const pullRequestId = input.state.pullRequestId.trim();
   if (pullRequestId === "") {
@@ -135,10 +121,7 @@ export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRea
   }
   const mergeMethod = normalizePullRequestMergeMethod(input.state.mergeMethod);
   if (mergeMethod === undefined) {
-    return {
-      shouldRearm: false,
-      reason: "Missing valid prior auto-merge mergeMethod",
-    };
+    return { shouldRearm: false, reason: "Missing valid prior auto-merge mergeMethod" };
   }
   const expectedHeadOid = input.newHeadOid.trim().toLowerCase();
   if (!SHA_PATTERN.test(expectedHeadOid)) {
@@ -147,21 +130,13 @@ export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRea
       reason: "Missing valid 40-hex new head commit OID for auto-merge re-arm",
     };
   }
-  return {
-    shouldRearm: true,
-    pullRequestId,
-    mergeMethod,
-    expectedHeadOid,
-  };
+  return { shouldRearm: true, pullRequestId, mergeMethod, expectedHeadOid };
 }
 
 export async function rearmAutoMergeAfterPush(
   input: ExecuteAutoMergeRearmInput,
 ): Promise<AutoMergeRearmResult> {
-  const plan = planAutoMergeRearm({
-    state: input.state,
-    newHeadOid: input.newHeadOid,
-  });
+  const plan = planAutoMergeRearm({ state: input.state, newHeadOid: input.newHeadOid });
   if (!plan.shouldRearm) {
     return { outcome: "skipped", reason: plan.reason };
   }
@@ -172,10 +147,7 @@ export async function rearmAutoMergeAfterPush(
   };
   try {
     await input.port.enableAutoMerge(request);
-    return {
-      outcome: "rearmed",
-      ...request,
-    };
+    return { outcome: "rearmed", ...request };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return {

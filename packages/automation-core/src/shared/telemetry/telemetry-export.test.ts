@@ -81,10 +81,7 @@ test("telemetry sha256Hex and derived trace context keep their known values", ()
     traceFlags: "01",
     traceparent: "00-a2aa1422ff51e08fb3d83a8285609b0f-1ac4cfceb318a1a3-01",
   });
-  const child = deriveTraceContext({
-    traceparent: root.traceparent,
-    deriveChildSpan: true,
-  });
+  const child = deriveTraceContext({ traceparent: root.traceparent, deriveChildSpan: true });
   assert.deepEqual(child, {
     traceId: root.traceId,
     spanId: "380372cd05576c25",

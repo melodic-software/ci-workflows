@@ -33,10 +33,7 @@ const FULL_CONVENTIONS = {
     exclude: ["generated/**"],
     keepOpening: ["Copyright"],
   },
-  ecosystems: {
-    node: { version: "24" },
-    python: { tool: "uv" },
-  },
+  ecosystems: { node: { version: "24" }, python: { tool: "uv" } },
 } as const;
 
 test("omitted conventions stays undefined so future delta-only extends never clobbers defaults", () => {
@@ -97,19 +94,10 @@ test("standardsRepository takes one repository, none or false, and nothing else"
 });
 
 test("partial conventions block keeps only specified fields and preserves raw regex whitespace", () => {
-  const raw = {
-    schemaVersion: 1,
-    conventions: {
-      sourceControl: {
-        subjectPattern: "^feat: ",
-      },
-    },
-  };
+  const raw = { schemaVersion: 1, conventions: { sourceControl: { subjectPattern: "^feat: " } } };
   assert.equal(validate(raw), true, JSON.stringify(validate.errors));
   const config = loadConfig(raw);
-  assert.deepEqual(config.conventions, {
-    sourceControl: { subjectPattern: "^feat: " },
-  });
+  assert.deepEqual(config.conventions, { sourceControl: { subjectPattern: "^feat: " } });
   assert.equal("home" in (config.conventions ?? {}), false);
   assert.equal("standardsRepository" in (config.conventions ?? {}), false);
   assert.equal("commentPolicy" in (config.conventions ?? {}), false);

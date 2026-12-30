@@ -105,10 +105,7 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
     labels: ["agent-ready"],
   });
 
-  const admission = evaluateWorkTriageAdmission({
-    ...issue,
-    authorTrusted: true,
-  });
+  const admission = evaluateWorkTriageAdmission({ ...issue, authorTrusted: true });
   assert.equal(admission.admitted, true);
   assert.equal(admission.outcome, "ready");
   assert.equal(evaluateWorkTriageAdmission(issue).outcome, "untrusted-author");
@@ -244,10 +241,7 @@ test("work triage admission accepts Bug issues with Steps to reproduce + Expecte
   assert.equal(rejectedBug.admitted, false);
   assert.equal(rejectedBug.outcome, "needs-clarification");
 
-  const taskWithBugBody = {
-    ...nativeBug,
-    issueTypeName: "Task",
-  };
+  const taskWithBugBody = { ...nativeBug, issueTypeName: "Task" };
   const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody);
   assert.equal(rejectedTask.admitted, false);
   assert.equal(rejectedTask.outcome, "needs-clarification");

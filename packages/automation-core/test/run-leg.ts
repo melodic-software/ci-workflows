@@ -28,12 +28,7 @@ export function toolResult(
     parent_tool_use_id: parent,
     message: {
       content: [
-        {
-          type: "tool_result",
-          tool_use_id: id,
-          content,
-          ...(isError ? { is_error: true } : {}),
-        },
+        { type: "tool_result", tool_use_id: id, content, ...(isError ? { is_error: true } : {}) },
       ],
     },
   };
@@ -57,9 +52,7 @@ export async function runLeg(
   {
     changesWorkspace = false,
     ...raw
-  }: Partial<RawExecutionOutput> & {
-    changesWorkspace?: boolean;
-  } = {},
+  }: Partial<RawExecutionOutput> & { changesWorkspace?: boolean } = {},
 ) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "run-leg-"));
   const outputDir = path.join(tempRoot, "out");
@@ -91,11 +84,7 @@ export async function runLeg(
         enforcement: "catalog-enforced",
         catalogSha: ZERO_SHA,
       },
-      judgeProvenance: {
-        catalogSha: ZERO_SHA,
-        resolvedModelId: MODEL,
-        rubricHash: "0".repeat(64),
-      },
+      judgeProvenance: { catalogSha: ZERO_SHA, resolvedModelId: MODEL, rubricHash: "0".repeat(64) },
       jsonSchema: {
         type: "object",
         properties: { verdict: { enum: ["pass", "fail"] } },

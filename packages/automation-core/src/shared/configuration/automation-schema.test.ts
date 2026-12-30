@@ -238,11 +238,7 @@ test("dangling internal and missing sibling $ref targets fail deterministically"
   const danglingInternal = {
     $schema: DRAFT_2020_12,
     type: "object",
-    $defs: {
-      unreferencedEntry: {
-        $ref: "#/$defs/doesNotExist",
-      },
-    },
+    $defs: { unreferencedEntry: { $ref: "#/$defs/doesNotExist" } },
   };
   assert.throws(
     () => assertAllRefsResolve(danglingInternal, AUTOMATION_SCHEMA_PATH),
@@ -252,9 +248,7 @@ test("dangling internal and missing sibling $ref targets fail deterministically"
   const missingSibling = {
     $schema: DRAFT_2020_12,
     type: "object",
-    properties: {
-      broken: { $ref: "./nonexistent-sibling.schema.json" },
-    },
+    properties: { broken: { $ref: "./nonexistent-sibling.schema.json" } },
   };
   assert.throws(
     () => assertAllRefsResolve(missingSibling, AUTOMATION_SCHEMA_PATH),

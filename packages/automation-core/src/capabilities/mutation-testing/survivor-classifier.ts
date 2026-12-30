@@ -240,11 +240,7 @@ export function renderMutationSummaryReport(input: MutationSummaryReportInput): 
     sha: input.headSha,
     summary,
     meta: {
-      ...omitUndefined({
-        model: input.model,
-        provider: input.provider,
-        harness: input.harness,
-      }),
+      ...omitUndefined({ model: input.model, provider: input.provider, harness: input.harness }),
       evaluated: c.totalEvaluated,
       diffSurvivors: c.diffScopedSurvivors.length,
       chainDigest: shortDigest,

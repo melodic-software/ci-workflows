@@ -85,10 +85,7 @@ test("codexDriver supports capability-inverted toolProfile for ad-hoc on hosted 
   assert.throws(
     () =>
       codexDriver.prepareInvocation({
-        invocation: makeCodexInvocation({
-          stage: "ad-hoc",
-          toolProfile: "readonly-inspect",
-        }),
+        invocation: makeCodexInvocation({ stage: "ad-hoc", toolProfile: "readonly-inspect" }),
         allowedEffects: ["read-only"],
         baseEnv: HOSTED_ENV,
         promptText: "Refuse untrusted oauth auth.json.",

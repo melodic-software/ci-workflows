@@ -184,10 +184,7 @@ test("createExecutionPipeline enforces driver.mutatingTools before calling prepa
     mutatingTools: Object.freeze(["CustomMutate"]),
     resolveTools: (requested) => resolveToolsWithMap(requested),
     parseStream: (stdout, stdoutCut = false) =>
-      parseJsonLinesStream(stdout, stdoutCut, {
-        harness: "claude-code",
-        handleEvent: () => {},
-      }),
+      parseJsonLinesStream(stdout, stdoutCut, { harness: "claude-code", handleEvent: () => {} }),
     prepareInvocation(input) {
       prepareCalls += 1;
       return Object.freeze({

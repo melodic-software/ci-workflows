@@ -23,12 +23,7 @@ test("a stage gets the servers that allow it, with their secrets", () => {
   assert.deepEqual(selected, [
     { name: "local", transport: "stdio", command: "run", args: ["--fast"], env: {} },
     { name: "empty", transport: "stdio", command: "run", env: {} },
-    {
-      name: "remote",
-      transport: "http",
-      url: "https://mcp.example.com/",
-      env: { TOKEN: "value" },
-    },
+    { name: "remote", transport: "http", url: "https://mcp.example.com/", env: { TOKEN: "value" } },
   ]);
   assert.ok([selected, ...selected, selected[0]?.args].every(Object.isFrozen));
   assert.deepEqual(selectMcpServersForStage({ servers: undefined, stage: "implement" }), []);

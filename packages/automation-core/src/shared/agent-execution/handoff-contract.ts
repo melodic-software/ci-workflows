@@ -72,11 +72,15 @@ function isoFromEpoch(value: unknown): string | null {
   return isoSeconds(new Date(value < 1e12 ? value * 1000 : value));
 }
 
-function extractRateLimitDetails(message: Record<string, unknown> | undefined): {
+interface RateLimitDetails {
   readonly status: unknown;
   readonly resetsAt: unknown;
   readonly rateLimitType: unknown;
-} | null {
+}
+
+function extractRateLimitDetails(
+  message: Record<string, unknown> | undefined,
+): RateLimitDetails | null {
   const info = message?.type === "rate_limit_event" ? message.rate_limit_info : undefined;
   if (info === null || info === undefined || typeof info !== "object" || Array.isArray(info)) {
     return null;
@@ -174,11 +178,7 @@ export function judgeLeg({
   ) {
     failureClass = "rate-limit";
   }
-  return {
-    failureClass,
-    resets: failureClass === "rate-limit" ? resetsAt : null,
-    messages,
-  };
+  return { failureClass, resets: failureClass === "rate-limit" ? resetsAt : null, messages };
 }
 
 export interface AdapterHandoffInput {

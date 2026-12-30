@@ -196,10 +196,7 @@ function appendSampledHunks(
     sampledFiles.push(f.filename);
   }
   const outText = sampledFiles.length > 0 ? `${text}${hunks.join("")}` : text;
-  return Object.freeze({
-    text: outText,
-    sampledFiles: Object.freeze(sampledFiles),
-  });
+  return Object.freeze({ text: outText, sampledFiles: Object.freeze(sampledFiles) });
 }
 
 export function buildStatSampledText(files: readonly ClassifiedDiffFile[]): {

@@ -44,12 +44,7 @@ function parseChecks(rawChecks: unknown): readonly CheckRunIR[] {
       item.kind === "code-review-gate" ? "code-review-gate" : "check";
     const state = normalizeCheckState(item.state ?? item.conclusion ?? item.status);
     const url = typeof item.url === "string" ? item.url : undefined;
-    result.push({
-      name: item.name,
-      kind,
-      state,
-      ...(url === undefined ? {} : { url }),
-    });
+    result.push({ name: item.name, kind, state, ...(url === undefined ? {} : { url }) });
   }
   return result;
 }
@@ -110,10 +105,7 @@ function normalizeAutoMergeRequest(raw: unknown): AutoMergeSnapshot | null | und
   if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
   const method = firstString(raw.mergeMethod)?.trim().toUpperCase();
   const mergeMethod = MERGE_METHODS.find((known) => known === method);
-  return {
-    enabled: true,
-    ...(mergeMethod === undefined ? {} : { mergeMethod }),
-  };
+  return { enabled: true, ...(mergeMethod === undefined ? {} : { mergeMethod }) };
 }
 
 export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {

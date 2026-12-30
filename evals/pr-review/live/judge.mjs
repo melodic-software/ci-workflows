@@ -54,10 +54,7 @@ function coversEachFinding(matches, count) {
 export async function judgeFindings({ defect, findings, workingDir, promptPath, invoke }) {
   fs.mkdirSync(path.dirname(promptPath), { recursive: true });
   fs.writeFileSync(promptPath, buildJudgePrompt(defect, findings));
-  const result = await invoke({
-    settings: judgeSettings(promptPath),
-    partition: { workingDir },
-  });
+  const result = await invoke({ settings: judgeSettings(promptPath), partition: { workingDir } });
   const matches = result.structuredOutput?.matches ?? [];
   return {
     ...result,

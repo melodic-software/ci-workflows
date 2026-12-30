@@ -47,11 +47,7 @@ export function pushEvent(
   fields: Omit<Parameters<typeof buildCanonicalEvent>[0], "sequence" | "harness">,
 ): void {
   state.events.push(
-    buildCanonicalEvent({
-      sequence: state.events.length,
-      harness: state.harness,
-      ...fields,
-    }),
+    buildCanonicalEvent({ sequence: state.events.length, harness: state.harness, ...fields }),
   );
 }
 

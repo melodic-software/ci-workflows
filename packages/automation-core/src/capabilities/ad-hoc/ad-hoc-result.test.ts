@@ -80,12 +80,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
       mode: "readonly",
       summary: "Identified 2 stale sections.",
       findings: [
-        {
-          severity: "low",
-          path: "README.md",
-          title: "Stale list",
-          detail: "Restates CLI",
-        },
+        { severity: "low", path: "README.md", title: "Stale list", detail: "Restates CLI" },
       ],
       files_changed: ["README.md"],
       verification_command: "npm test",
@@ -436,10 +431,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
     capability: "simplify-code",
     mode: "pr",
     hold: true,
-    output: {
-      ...evalPrHold.output,
-      files_changed: manyFiles,
-    },
+    output: { ...evalPrHold.output, files_changed: manyFiles },
   });
   assert.match(largePrBody, /\.\.\. and 18 more file\(s\)/u);
   assert.match(largePrBody, /^## Verification$/mu);

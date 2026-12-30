@@ -19,10 +19,7 @@ function editDistance(from: string, to: string): number {
 
 export function closestName(name: string, candidates: readonly string[]): string | undefined {
   const [closest] = candidates
-    .map((candidate) => ({
-      candidate,
-      distance: editDistance(name, candidate),
-    }))
+    .map((candidate) => ({ candidate, distance: editDistance(name, candidate) }))
     .sort((a, b) => a.distance - b.distance);
   return closest !== undefined && closest.distance <= name.length / 3
     ? closest.candidate

@@ -46,11 +46,7 @@ test("tool permission translation, D4 manifest subset, and provider credential b
       execution: {
         ...DEFAULT_AUTOMATION_CONFIG.execution,
         stages: {
-          "code-review": {
-            harness: "claude-code",
-            model: TEST_MODELS.claude,
-            effort: "xhigh",
-          },
+          "code-review": { harness: "claude-code", model: TEST_MODELS.claude, effort: "xhigh" },
         },
       },
     },
@@ -67,10 +63,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
     return JSON.parse(fs.readFileSync((args ?? [])[idx + 1] ?? "", "utf8"));
   };
   const sandboxed = claude.prepareInvocation({
-    invocation: makeInvocation({
-      blockOutsideReads: true,
-      sandbox: isolatedSandbox("bwrap"),
-    }),
+    invocation: makeInvocation({ blockOutsideReads: true, sandbox: isolatedSandbox("bwrap") }),
     promptText: "Inspect workspace.",
   });
   try {
@@ -85,10 +78,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   }
 
   const external = claude.prepareInvocation({
-    invocation: makeInvocation({
-      tools: ["read", "shell"],
-      sandbox: isolatedSandbox("external"),
-    }),
+    invocation: makeInvocation({ tools: ["read", "shell"], sandbox: isolatedSandbox("external") }),
     promptText: "Inspect workspace externally.",
   });
   try {
@@ -148,10 +138,7 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
     const prepared = claude.prepareInvocation({
       invocation: makeInvocation({
         blockOutsideReads: true,
-        sandbox: {
-          ...isolatedSandbox("bwrap"),
-          readOnlyPaths: [toolsDir],
-        },
+        sandbox: { ...isolatedSandbox("bwrap"), readOnlyPaths: [toolsDir] },
       }),
       promptText: "Run check tool.",
       runnerInstallRoot: fakeRunnerRoot,
@@ -179,10 +166,7 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
           claude.prepareInvocation({
             invocation: makeInvocation({
               blockOutsideReads: true,
-              sandbox: {
-                ...isolatedSandbox("bwrap"),
-                readOnlyPaths: [forbiddenPath],
-              },
+              sandbox: { ...isolatedSandbox("bwrap"), readOnlyPaths: [forbiddenPath] },
             }),
             promptText: "Attempt overlap.",
             runnerInstallRoot: fakeRunnerRoot,
@@ -196,10 +180,7 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
     const underRunnerWork = claude.prepareInvocation({
       invocation: makeInvocation({
         blockOutsideReads: true,
-        sandbox: {
-          ...isolatedSandbox("bwrap"),
-          readOnlyPaths: [runnerWorkToolsDir],
-        },
+        sandbox: { ...isolatedSandbox("bwrap"), readOnlyPaths: [runnerWorkToolsDir] },
       }),
       promptText: "Verify self-hosted runner _work/_temp tools dir is allowed.",
       runnerInstallRoot: fakeRunnerRoot,
@@ -262,10 +243,7 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
       toolProfile: "readonly-verify",
       permissionMode: "dontAsk",
       blockOutsideReads: true,
-      sandbox: {
-        ...isolatedSandbox("bwrap"),
-        allowNetworkHosts: [],
-      },
+      sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
     }),
     allowedEffects: ["read-only"],
     promptText: "Run verification checks and report.",
@@ -297,10 +275,7 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
       disallowedTools: [],
       toolProfile: "readonly-verify",
       permissionMode: "dontAsk",
-      sandbox: {
-        ...isolatedSandbox("bwrap"),
-        allowNetworkHosts: [],
-      },
+      sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
     }),
     allowedEffects: ["read-only"],
     promptText: "Run verification checks in read-only sandbox.",
@@ -322,10 +297,7 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
           disallowedTools: [],
           toolProfile: "readonly-verify",
           permissionMode: "dontAsk",
-          sandbox: {
-            ...isolatedSandbox("bwrap"),
-            allowNetworkHosts: [],
-          },
+          sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
         }),
         allowedEffects: ["read-only"],
         promptText: "Gemini must refuse readonly-verify fail-closed.",

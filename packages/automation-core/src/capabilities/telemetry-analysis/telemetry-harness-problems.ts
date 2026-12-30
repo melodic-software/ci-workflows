@@ -58,12 +58,7 @@ export function aggregateHarnessProblems(
     )
     .slice(0, MAX_TOP_HARNESS_PROBLEMS);
 
-  return {
-    totalCount,
-    affectedRuns: affectedRunIds.size,
-    byStage,
-    topProblems,
-  };
+  return { totalCount, affectedRuns: affectedRunIds.size, byStage, topProblems };
 }
 
 export function buildHarnessProblemRemediations(

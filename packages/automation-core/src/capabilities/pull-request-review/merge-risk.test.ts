@@ -12,12 +12,7 @@ import {
 import { SECURITY_PATH_PATTERN } from "./merge-risk.ts";
 
 test("merge-risk path-segment precision avoids substring, routine doc, and routine test false positives while keeping full recall", () => {
-  const fileChange = (filename: string) => ({
-    filename,
-    additions: 5,
-    deletions: 2,
-    changes: 7,
-  });
+  const fileChange = (filename: string) => ({ filename, additions: 5, deletions: 2, changes: 7 });
   const assess = (filename: string) => scoreMergeRisk({ files: [fileChange(filename)] });
 
   for (const securityPath of [
@@ -184,16 +179,8 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
   assert.equal(
     shouldSkipSecurityReview({
       files: [
-        {
-          filename: "docs/token-usage.md",
-          oldMode: "100644",
-          newMode: "100644",
-        },
-        {
-          filename: "docs/quota-guide.md",
-          oldMode: "100644",
-          newMode: "100644",
-        },
+        { filename: "docs/token-usage.md", oldMode: "100644", newMode: "100644" },
+        { filename: "docs/quota-guide.md", oldMode: "100644", newMode: "100644" },
       ],
       mergeRiskTier: routineDocRisk.tier,
     }).skip,
@@ -201,10 +188,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
   );
 
   assert.equal(
-    isSecuritySensitiveChange({
-      files: [{ filename: "src/JWTToken.ts" }],
-      filesTruncated: false,
-    }),
+    isSecuritySensitiveChange({ files: [{ filename: "src/JWTToken.ts" }], filesTruncated: false }),
     true,
   );
   assert.equal(
@@ -219,12 +203,7 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
 });
 
 test("plugin skill reference doc exemption keeps guardrails, security, SKILL.md, IaC, and traversal paths protected", () => {
-  const fileChange = (filename: string) => ({
-    filename,
-    additions: 4,
-    deletions: 1,
-    changes: 5,
-  });
+  const fileChange = (filename: string) => ({ filename, additions: 4, deletions: 1, changes: 5 });
 
   for (const protectedPluginPath of [
     "plugins/guardrails/skills/safety/reference/billing-rules.md",

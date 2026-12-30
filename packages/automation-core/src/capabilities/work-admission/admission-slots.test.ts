@@ -18,11 +18,7 @@ function decisionsFor(occupied: number) {
   return evaluateWorkAdmission({
     policy,
     candidates: [
-      {
-        workItemId: asWorkItemId("11"),
-        state: "open",
-        labels: [" Ready "],
-      },
+      { workItemId: asWorkItemId("11"), state: "open", labels: [" Ready "] },
       {
         workItemId: asWorkItemId("12"),
         state: "open",
@@ -70,11 +66,7 @@ test("an item is claimed by an open PR that closes it in this repository", () =>
       { headRef: "fix/a", body: "Closes #21\nFixes Example/App#22" },
       { headRef: "fix/b", body: "Closes example/other#23" },
       { headRef: "dependabot/npm/ajv-8", body: "Fixes #24" },
-      {
-        headRef: "deps/ajv-8",
-        authorLogin: "renovate[bot]",
-        body: "Fixes #25",
-      },
+      { headRef: "deps/ajv-8", authorLogin: "renovate[bot]", body: "Fixes #25" },
     ],
   });
   assert.deepEqual(

@@ -74,10 +74,7 @@ const PROMPTS = {
 function readBase(stage: string) {
   const prompt = path.join(REPO_ROOT, DEFAULT_STAGE_ROUTING[stage]?.prompt ?? "");
   const manifest = JSON.parse(readFileSync(prompt.replace(/\.md$/u, ".manifest.json"), "utf8"));
-  return {
-    base: readFileSync(prompt, "utf8"),
-    sections: parsePromptSections(manifest.sections),
-  };
+  return { base: readFileSync(prompt, "utf8"), sections: parsePromptSections(manifest.sections) };
 }
 
 test("every prompt with sections is covered here and has its fixed file names", () => {

@@ -15,16 +15,10 @@ import { ACCEPTED_STAGE_NAMES } from "./stage-normalization.ts";
 const validate = compileAutomationSchema();
 
 const STAGE_MAPS = [
-  {
-    at: "stages",
-    withStages: (stages: object) => ({ schemaVersion: 1, stages }),
-  },
+  { at: "stages", withStages: (stages: object) => ({ schemaVersion: 1, stages }) },
   ...["stages", "stageOverrides"].map((key) => ({
     at: `execution.${key}`,
-    withStages: (stages: object) => ({
-      schemaVersion: 1,
-      execution: { [key]: stages },
-    }),
+    withStages: (stages: object) => ({ schemaVersion: 1, execution: { [key]: stages } }),
   })),
 ];
 
@@ -86,10 +80,7 @@ for (const { at, withStages } of STAGE_MAPS) {
 }
 
 const hintFor = (name: string) => {
-  const outcome = parseAutomationConfig({
-    schemaVersion: 1,
-    stages: enabled([name]),
-  });
+  const outcome = parseAutomationConfig({ schemaVersion: 1, stages: enabled([name]) });
   assert.ok(!outcome.ok);
   const [rejection] = outcome.rejections;
   return /^Unknown stage "[^"]+" \((.+)\)\. Fix: /u.exec(rejection?.message ?? "")?.[1];

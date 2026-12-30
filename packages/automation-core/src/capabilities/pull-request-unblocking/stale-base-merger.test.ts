@@ -53,10 +53,7 @@ test("evaluateStaleBaseSyncPlan handles disabled mode, forks, missing refs, and 
     );
   }
 
-  const queuedPlan = evaluateStaleBaseSyncPlan({
-    ...mergeInput,
-    isInMergeQueue: true,
-  });
+  const queuedPlan = evaluateStaleBaseSyncPlan({ ...mergeInput, isInMergeQueue: true });
   assert.equal(queuedPlan.shouldMerge, false);
   assert.match(queuedPlan.reason, /merge queue/u);
 
@@ -99,9 +96,7 @@ test("classifyBranchMergeResponse maps 201, 204, 409 and rejects missing sha or 
     (err) => err instanceof StaleBaseMergeError && err.status === 201,
   );
 
-  assert.deepEqual(classifyBranchMergeResponse({ status: 204 }), {
-    outcome: "already-current",
-  });
+  assert.deepEqual(classifyBranchMergeResponse({ status: 204 }), { outcome: "already-current" });
 
   assert.deepEqual(classifyBranchMergeResponse({ status: 409, message: "Merge conflict" }), {
     outcome: "conflict",
@@ -206,10 +201,7 @@ test("executeStaleBaseMerge and createOctokitBranchMergePort handle 201, 204, th
     verdict: { action: "escalate-conflict", message: "Merge conflict" },
   });
 
-  const conflictResolve = await runMerge(throwConflict, {
-    ...plan,
-    conflictAction: "resolve",
-  });
+  const conflictResolve = await runMerge(throwConflict, { ...plan, conflictAction: "resolve" });
   assert.equal(conflictResolve.result.outcome, "conflict");
   assert.equal(conflictResolve.verdict.action, "proceed-to-agent");
 

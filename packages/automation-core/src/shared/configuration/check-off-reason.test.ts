@@ -9,10 +9,7 @@ const LINK = "https://example.invalid/evidence";
 const REASON = `outside-limit: the repository's own step runs it: ${LINK}`;
 const off = (reason: unknown) => ({ enabled: false, reason });
 
-const asCheck = (value: unknown) => ({
-  schemaVersion: 1,
-  checks: { runChecks: { typos: value } },
-});
+const asCheck = (value: unknown) => ({ schemaVersion: 1, checks: { runChecks: { typos: value } } });
 const asTool = (value: unknown) => ({
   schemaVersion: 1,
   checks: { staticAnalysis: { tools: { knip: value } } },
@@ -103,10 +100,7 @@ test("the switch of a check takes no other key and no missing reason", () => {
 });
 
 test("a static-analysis tool keeps its reason beside its other settings only", () => {
-  const config = {
-    schemaVersion: 1,
-    checks: { runChecks: { knip: off(REASON) } },
-  };
+  const config = { schemaVersion: 1, checks: { runChecks: { knip: off(REASON) } } };
   assert.equal(validate(config), false);
   assert.throws(() => loadConfigStrict(config), /checks\.staticAnalysis\.tools/u);
 });

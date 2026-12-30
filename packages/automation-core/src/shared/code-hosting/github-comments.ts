@@ -10,10 +10,7 @@ export interface GitHubCommentRecord {
   readonly id?: number | string | null;
   readonly body?: string | null;
   readonly user?: { readonly login?: string; readonly type?: string } | null;
-  readonly author?: {
-    readonly login?: string;
-    readonly __typename?: string;
-  } | null;
+  readonly author?: { readonly login?: string; readonly __typename?: string } | null;
 }
 
 export interface GitHubIssuesApi {
@@ -63,10 +60,7 @@ type GitHubPaginateFn = (
 
 export interface GitHubApiClient {
   readonly paginate?: GitHubPaginateFn;
-  readonly rest: {
-    readonly issues: GitHubIssuesApi;
-    readonly pulls?: GitHubPullsApi;
-  };
+  readonly rest: { readonly issues: GitHubIssuesApi; readonly pulls?: GitHubPullsApi };
 }
 
 export interface ListIssueCommentsParams {
@@ -184,11 +178,7 @@ export async function upsertIssueComment(
     existingCommentId > 0
   ) {
     try {
-      await github.rest.issues.updateComment({
-        ...repo,
-        comment_id: existingCommentId,
-        body,
-      });
+      await github.rest.issues.updateComment({ ...repo, comment_id: existingCommentId, body });
       return { id: existingCommentId, action: "updated" };
     } catch (error) {
       const canFallback =

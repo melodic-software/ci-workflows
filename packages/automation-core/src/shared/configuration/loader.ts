@@ -137,10 +137,7 @@ function checkSchemaAddress(value: unknown, rejections: Rejection[]): void {
 function decodeRawInput(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
   rejections: Rejection[],
-): {
-  readonly raw: unknown;
-  readonly options: LoadConfigInput;
-} {
+): { readonly raw: unknown; readonly options: LoadConfigInput } {
   if (typeof input === "string") {
     return decodeRawInput({ jsonText: input }, rejections);
   }
@@ -165,9 +162,7 @@ function decodeRawInput(
 }
 
 export function parseAutomationConfig(
-  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {
-    raw: undefined,
-  },
+  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = { raw: undefined },
 ): ConfigLoadResult {
   const rejections: Rejection[] = [];
   const warnings: ConfigWarning[] = [];
@@ -210,10 +205,7 @@ export function parseAutomationConfig(
     executionBase.stages,
     warnings,
   );
-  const execution = {
-    ...executionBase,
-    stages: executionStages,
-  };
+  const execution = { ...executionBase, stages: executionStages };
   const extensions = collectVendorExtensions(root, rejections);
 
   if (rejections.length > 0) {
@@ -224,9 +216,7 @@ export function parseAutomationConfig(
     ok: true,
     config: {
       schemaVersion: 1,
-      policy: {
-        path: decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH,
-      },
+      policy: { path: decoded.options.sourcePath ?? DEFAULT_CONFIG_PATH },
       secrets,
       workTracking,
       compute,

@@ -296,9 +296,7 @@ export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): Tele
     rework: baseRollup.rework,
     ...(baseRollup.semanticClassifierCalibration === undefined
       ? {}
-      : {
-          semanticClassifierCalibration: baseRollup.semanticClassifierCalibration,
-        }),
+      : { semanticClassifierCalibration: baseRollup.semanticClassifierCalibration }),
     ...(harnessProblems === undefined ? {} : { harnessProblems }),
     stages,
     remediations,

@@ -12,10 +12,7 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
   const parsed = loadConfigStrict({
     schemaVersion: 1,
     checks: {
-      mutation: {
-        setupCommand: "npm ci --offline",
-        coveringTestCommand: "npm test",
-      },
+      mutation: { setupCommand: "npm ci --offline", coveringTestCommand: "npm test" },
       mutationTesting: {
         excludePaths: ["**/*.test.ts", "dist/**"],
         partitionRules: [
@@ -32,10 +29,7 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
       },
     },
     stages: {
-      mutationTesting: {
-        coveringTestCommand: "npm run test:unit",
-        mutateGlobs: ["src/**/*.ts"],
-      },
+      mutationTesting: { coveringTestCommand: "npm run test:unit", mutateGlobs: ["src/**/*.ts"] },
       scanArchitecture: {
         maxOpenIssues: 4,
         maxProposalsPerRun: 3,
@@ -106,10 +100,7 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
         { execution: { stageOverrides: { [aliasKey]: disablePatch } } },
         { stages: { [aliasKey]: disablePatch } },
       ]) {
-        const resolved = loadConfigStrict({
-          schemaVersion: 1,
-          ...section,
-        });
+        const resolved = loadConfigStrict({ schemaVersion: 1, ...section });
         assert.equal(
           resolved.stages[canonicalKey]?.enabled,
           false,
@@ -134,14 +125,8 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
 
   const reEnabled = loadConfigStrict({
     schemaVersion: 1,
-    execution: {
-      stages: {
-        specVerify: { mode: "off" },
-      },
-    },
-    stages: {
-      "spec-verify": { enabled: true },
-    },
+    execution: { stages: { specVerify: { mode: "off" } } },
+    stages: { "spec-verify": { enabled: true } },
   });
   assert.equal(reEnabled.stages["spec-verify"]?.enabled, true);
   assert.equal(reEnabled.execution.stages["spec-verify"]?.enabled, true);
@@ -149,14 +134,8 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
 
   const overridden = loadConfigStrict({
     schemaVersion: 1,
-    execution: {
-      stages: {
-        scanArchitecture: { enabled: false },
-      },
-    },
-    stages: {
-      scanArchitecture: { enabled: true },
-    },
+    execution: { stages: { scanArchitecture: { enabled: false } } },
+    stages: { scanArchitecture: { enabled: true } },
   });
 
   assert.equal(overridden.stages["architecture-scanning"]?.enabled, true);
@@ -168,10 +147,7 @@ test("execution.stageOverrides parses per schema and execution.stages wins over 
     schemaVersion: 1,
     execution: {
       stageOverrides: {
-        "work-implementation": {
-          profile: { capabilityTier: "frontier" },
-          maxTurns: 60,
-        },
+        "work-implementation": { profile: { capabilityTier: "frontier" }, maxTurns: 60 },
         specVerify: { mode: "off" },
       },
     },
@@ -214,13 +190,7 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
   assert.equal(configured.checks.staticAnalysis?.tools?.biome?.includePlugins, false);
 
   assertConfigRejected(
-    {
-      checks: {
-        staticAnalysis: {
-          tools: { "not-a-tool": { enabled: false } },
-        },
-      },
-    },
+    { checks: { staticAnalysis: { tools: { "not-a-tool": { enabled: false } } } } },
     /checks\.staticAnalysis\.tools\.not-a-tool: Unknown static analysis tool "not-a-tool"\. Fix: .* or delete it\. Not a fix: /u,
   );
 });
@@ -263,35 +233,17 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
   assert.equal(configured.checks.runChecks?.tombi, false);
 
   assertConfigRejected(
-    {
-      checks: {
-        runChecks: {
-          tyMode: "invalid-mode",
-        },
-      },
-    },
+    { checks: { runChecks: { tyMode: "invalid-mode" } } },
     /checks\.runChecks\.tyMode/u,
   );
 
   assertConfigRejected(
-    {
-      checks: {
-        runChecks: {
-          maxFileLines: false,
-        },
-      },
-    },
+    { checks: { runChecks: { maxFileLines: false } } },
     /checks\.runChecks\.maxFileLines/u,
   );
 
   assertConfigRejected(
-    {
-      checks: {
-        runChecks: {
-          unknownKnob: true,
-        },
-      },
-    },
+    { checks: { runChecks: { unknownKnob: true } } },
     /checks\.runChecks\.unknownKnob/u,
   );
 });

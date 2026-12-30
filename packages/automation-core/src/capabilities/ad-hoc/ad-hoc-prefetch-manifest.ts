@@ -36,11 +36,7 @@ export function prefetchFilenameForUrl(url: string, index: number): string {
 export function formatUntrustedPrefetchedDocument(
   url: string,
   rawContent: string,
-): {
-  readonly content: string;
-  readonly bytes: number;
-  readonly sha256: string;
-} {
+): { readonly content: string; readonly bytes: number; readonly sha256: string } {
   const cleaned = stripBiDiControlChars(rawContent).slice(0, MAX_PREFETCH_BYTES);
   const escaped = escapeHtmlAngles(cleaned);
   const content = [

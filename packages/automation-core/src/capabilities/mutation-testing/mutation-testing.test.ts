@@ -84,19 +84,11 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   const fileContents = { "src/core/math.ts": fileSource };
 
   assert.equal(
-    validateMutantCandidate(validCandidate, {
-      trackedFiles,
-      fileContents,
-      settings,
-    }).valid,
+    validateMutantCandidate(validCandidate, { trackedFiles, fileContents, settings }).valid,
     true,
   );
   assert.equal(
-    validateMutantCandidate(unsafeCandidate, {
-      trackedFiles,
-      fileContents,
-      settings,
-    }).valid,
+    validateMutantCandidate(unsafeCandidate, { trackedFiles, fileContents, settings }).valid,
     false,
   );
 
@@ -136,9 +128,7 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
     partitionGitDiffClean: true,
     outcomes,
   });
-  const mergeReceipt = buildMergedExecutionReceipt({
-    partitionReceipts: [partReceipt],
-  });
+  const mergeReceipt = buildMergedExecutionReceipt({ partitionReceipts: [partReceipt] });
 
   const agentTriage = normalizeAgentSurvivorTriage({
     triage: [
@@ -189,10 +179,7 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   assert.match(report.cardMarkdown, /zero numeric % kill-rate gate/);
 
   const tamperedReceipt = { ...partReceipt, partitionGitDiffClean: false };
-  const tamperedVerify = verifyMutationChain({
-    ...chain,
-    partitionReceipts: [tamperedReceipt],
-  });
+  const tamperedVerify = verifyMutationChain({ ...chain, partitionReceipts: [tamperedReceipt] });
   assert.equal(tamperedVerify.valid, false);
   assert.ok(tamperedVerify.errors.length >= 2);
   assert.deepEqual(
@@ -238,9 +225,7 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
     'Missing execution receipt for partition "extra"',
   ]);
 
-  const emptyMergeReceipt = buildMergedExecutionReceipt({
-    partitionReceipts: [],
-  });
+  const emptyMergeReceipt = buildMergedExecutionReceipt({ partitionReceipts: [] });
   const emptyClassLink = buildClassificationChainLink({
     mergeDigest: emptyMergeReceipt.chainDigest,
     classifiedSurvivors: [],
@@ -281,10 +266,7 @@ test("classifySurvivingMutants counts all >25 survivors accurately while renderM
     replacementPreview: `preview-${String(index + 1)}`,
   }));
 
-  const classification = classifySurvivingMutants({
-    outcomes,
-    hasCoveringTestCommand: true,
-  });
+  const classification = classifySurvivingMutants({ outcomes, hasCoveringTestCommand: true });
 
   assert.equal(classification.diffScopedSurvivors.length, 30);
   assert.equal(classification.equivalentCount, 25);

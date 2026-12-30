@@ -95,14 +95,7 @@ test("Claude content that is no block, and an unknown event type, add no event",
     { type: "user", message: { content: [null, "text"] } },
   ]);
   assert.deepEqual(events, [
-    {
-      ...CLAUDE_EVENT,
-      sequence: 0,
-      kind: "turn.assistant",
-      role: "assistant",
-      turn: 3,
-      text: "a",
-    },
+    { ...CLAUDE_EVENT, sequence: 0, kind: "turn.assistant", role: "assistant", turn: 3, text: "a" },
   ]);
 });
 

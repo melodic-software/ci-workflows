@@ -20,13 +20,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
     runSpecVerify: true,
     specEnabled: true,
     specSkip: false,
-    partitions: [
-      {
-        id: "01",
-        partitionId: "partition-01",
-        requiredFilesReviewed: ["src/a.ts"],
-      },
-    ],
+    partitions: [{ id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/a.ts"] }],
     expectedCoverageMode: "partitioned",
     codeVerdictsByPartition: {
       "partition-01": {
@@ -45,12 +39,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
       head_sha: HEAD_SHA,
       verdict: "pass",
       criteria_checked: [
-        {
-          status: "pass",
-          exit_code: 0,
-          proof_command: "node --test",
-          evidence: "",
-        },
+        { status: "pass", exit_code: 0, proof_command: "node --test", evidence: "" },
       ],
     },
   });
@@ -79,10 +68,8 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
 
 test("DAG planner orders sync waves deterministically", () => {
   assert.equal(
-    planStageExecution({
-      executionMode: "sync",
-      enabledStages: ["spec-verify", "code-review"],
-    }).waves.length,
+    planStageExecution({ executionMode: "sync", enabledStages: ["spec-verify", "code-review"] })
+      .waves.length,
     2,
   );
 });
@@ -178,12 +165,7 @@ test("advisory spec-verify mode never relaxes a code-review failure, a failed co
         head_sha: HEAD_SHA,
         verdict: "fail",
         criteria_checked: [
-          {
-            status: "fail",
-            exit_code: 1,
-            proof_command: "node --test",
-            evidence: "1 failed",
-          },
+          { status: "fail", exit_code: 1, proof_command: "node --test", evidence: "1 failed" },
         ],
       },
       ...overrides,
@@ -191,13 +173,7 @@ test("advisory spec-verify mode never relaxes a code-review failure, a failed co
 
   const codeFail = advisoryWith({
     runCodeReview: true,
-    partitions: [
-      {
-        id: "01",
-        partitionId: "partition-01",
-        requiredFilesReviewed: ["src/a.ts"],
-      },
-    ],
+    partitions: [{ id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/a.ts"] }],
     expectedCoverageMode: "partitioned",
     codeVerdictsByPartition: {
       "partition-01": {
@@ -237,11 +213,7 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     rubricHash: "2".repeat(64),
   };
   const basePartitions = [
-    {
-      id: "01",
-      partitionId: "partition-01",
-      requiredFilesReviewed: ["src/a.ts"],
-    },
+    { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/a.ts"] },
   ];
   const passData = {
     head_sha: HEAD_SHA,
@@ -263,16 +235,9 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     specSkip: true,
     partitions: basePartitions,
     expectedCoverageMode: "full",
-    codeVerdictsByPartition: {
-      "partition-01": { leg: "primary", data: passData },
-    },
-    securityVerdictsByPartition: {
-      "partition-01": { leg: "primary", data: passData },
-    },
-    judgeProvenanceByStage: {
-      "code-review": codeJp,
-      "security-review": secJp,
-    },
+    codeVerdictsByPartition: { "partition-01": { leg: "primary", data: passData } },
+    securityVerdictsByPartition: { "partition-01": { leg: "primary", data: passData } },
+    judgeProvenanceByStage: { "code-review": codeJp, "security-review": secJp },
   });
   assert.deepEqual(judged.judgeProvenance, codeJp);
 
@@ -288,9 +253,7 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     partitions: basePartitions,
     expectedCoverageMode: "full",
     codeVerdictsByPartition: {},
-    securityVerdictsByPartition: {
-      "partition-01": { leg: "primary", data: passData },
-    },
+    securityVerdictsByPartition: { "partition-01": { leg: "primary", data: passData } },
     isSameRepo: true,
     codexFallback: {
       codeClaudeDisabled: true,
@@ -311,18 +274,11 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
             },
           )} -->`,
           created_at: "2026-12-16T00:00:00Z",
-          user: {
-            id: 199175422,
-            login: "chatgpt-codex-connector[bot]",
-            type: "Bot",
-          },
+          user: { id: 199175422, login: "chatgpt-codex-connector[bot]", type: "Bot" },
         },
       ],
     },
-    judgeProvenanceByStage: {
-      "code-review": codeJp,
-      "security-review": secJp,
-    },
+    judgeProvenanceByStage: { "code-review": codeJp, "security-review": secJp },
   });
   assert.equal(secFallback.codeProvenance, "codex-fallback");
   assert.deepEqual(secFallback.judgeProvenance, secJp);
@@ -339,13 +295,8 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     partitions: basePartitions,
     expectedCoverageMode: "full",
     isSameRepo: true,
-    degradation: {
-      isSameRepo: true,
-      automationDisabled: true,
-    },
-    judgeProvenanceByStage: {
-      "code-review": codeJp,
-    },
+    degradation: { isSameRepo: true, automationDisabled: true },
+    judgeProvenanceByStage: { "code-review": codeJp },
   });
   assert.equal(deterministic.judgeProvenance, undefined);
 });

@@ -13,9 +13,7 @@ export interface GithubApiHeadersOptions {
 export function buildGithubApiHeaders(
   options: GithubApiHeadersOptions = {},
 ): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: options.accept ?? GITHUB_JSON_ACCEPT,
-  };
+  const headers: Record<string, string> = { Accept: options.accept ?? GITHUB_JSON_ACCEPT };
   if (options.includeApiVersion ?? true) {
     headers["X-GitHub-Api-Version"] = GITHUB_API_VERSION;
   }

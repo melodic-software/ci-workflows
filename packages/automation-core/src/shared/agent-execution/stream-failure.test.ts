@@ -58,11 +58,7 @@ test("parseAgentStream normalizes Claude Code output into schema-valid canonical
       total_cost_usd: 0.04,
       duration_ms: 2100,
       structured_output: { verdict: "pass" },
-      usage: {
-        input_tokens: 120,
-        output_tokens: 45,
-        cache_read_input_tokens: 30,
-      },
+      usage: { input_tokens: 120, output_tokens: 45, cache_read_input_tokens: 30 },
     }),
   ].join("\n");
 
@@ -84,10 +80,7 @@ test("parseAgentStream normalizes Claude Code output into schema-valid canonical
       answer('```json\n{"verdict":"pass","findings":[]}\n```'),
     ].join("\n"),
   );
-  assert.deepEqual(progressParsed.structuredOutput, {
-    verdict: "pass",
-    findings: [],
-  });
+  assert.deepEqual(progressParsed.structuredOutput, { verdict: "pass", findings: [] });
   assert.equal(
     progressParsed.canonicalEvents.filter((ev) => ev.kind === "turn.assistant").length,
     2,
@@ -125,10 +118,7 @@ test("classifyExecutionFailure maps all failure signals into closed FailureClass
   assert.equal(auth.failureClass, "auth");
   assert.equal(auth.stopReason, "auth-failed");
 
-  const rate = classifyExecutionFailure({
-    exitCode: 1,
-    stderr: "HTTP 429 Too Many Requests",
-  });
+  const rate = classifyExecutionFailure({ exitCode: 1, stderr: "HTTP 429 Too Many Requests" });
   assert.equal(rate.failureClass, "rate-limit");
   assert.equal(rate.stopReason, "rate-limited");
   assert.equal(rate.retryable, true);
@@ -196,24 +186,9 @@ test("execution-classifier handles credit stops, API error facts, failed shell c
       type: "user",
       message: {
         content: [
-          {
-            type: "tool_result",
-            tool_use_id: "t1",
-            is_error: true,
-            content: "exit 1",
-          },
-          {
-            type: "tool_result",
-            tool_use_id: "t2",
-            is_error: true,
-            content: "exit 1",
-          },
-          {
-            type: "tool_result",
-            tool_use_id: "t3",
-            is_error: true,
-            content: "exit 1",
-          },
+          { type: "tool_result", tool_use_id: "t1", is_error: true, content: "exit 1" },
+          { type: "tool_result", tool_use_id: "t2", is_error: true, content: "exit 1" },
+          { type: "tool_result", tool_use_id: "t3", is_error: true, content: "exit 1" },
         ],
       },
     },

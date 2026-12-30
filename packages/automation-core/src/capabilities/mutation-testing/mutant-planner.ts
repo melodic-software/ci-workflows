@@ -145,22 +145,13 @@ export function validateMutantCandidate(
     return { valid: false, reason: `Untracked mutant path "${filePath}"` };
   }
   if (!isPathEligibleForMutation(filePath, context.settings)) {
-    return {
-      valid: false,
-      reason: `Path excluded by mutation config "${filePath}"`,
-    };
+    return { valid: false, reason: `Path excluded by mutation config "${filePath}"` };
   }
   if (!Number.isInteger(candidate.line) || candidate.line < 1) {
-    return {
-      valid: false,
-      reason: `Invalid target line ${String(candidate.line)}`,
-    };
+    return { valid: false, reason: `Invalid target line ${String(candidate.line)}` };
   }
   if (candidate.oldString.length === 0 || candidate.oldString === candidate.newString) {
-    return {
-      valid: false,
-      reason: "Mutant edit must make a non-empty code change",
-    };
+    return { valid: false, reason: "Mutant edit must make a non-empty code change" };
   }
 
   const content = context.fileContents[filePath];
@@ -169,10 +160,7 @@ export function validateMutantCandidate(
   }
   const firstIdx = content.indexOf(candidate.oldString);
   if (firstIdx < 0) {
-    return {
-      valid: false,
-      reason: `Target snippet not found in "${filePath}"`,
-    };
+    return { valid: false, reason: `Target snippet not found in "${filePath}"` };
   }
   const secondIdx = content.indexOf(candidate.oldString, firstIdx + 1);
   if (secondIdx >= 0) {
@@ -199,11 +187,7 @@ export function validateMutantCandidate(
 export function applyValidatedMutantEdit(
   fileContent: string,
   candidate: MutantCandidate,
-): {
-  readonly applied: boolean;
-  readonly content: string;
-  readonly reason?: string | undefined;
-} {
+): { readonly applied: boolean; readonly content: string; readonly reason?: string | undefined } {
   const idx = fileContent.indexOf(candidate.oldString);
   if (idx < 0 || fileContent.indexOf(candidate.oldString, idx + 1) >= 0) {
     return {

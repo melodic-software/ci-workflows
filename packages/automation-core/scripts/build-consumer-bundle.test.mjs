@@ -92,9 +92,7 @@ test("flat layout with manifest builds minimal default ESM+DTS bundle, executes 
     assert.deepEqual(contracts.manifest.exports, ["./config", "./types"]);
 
     syncConsumerTargets({ resolverDir }, contracts);
-    const verified = checkConsumerTargets({ resolverDir }, contracts, {
-      expectManifest: true,
-    });
+    const verified = checkConsumerTargets({ resolverDir }, contracts, { expectManifest: true });
     assert.equal(verified.ok, true, verified.errors.join("\n"));
 
     const offline = verifyManifestOnDisk(resolverDir);

@@ -163,11 +163,7 @@ export function claimNextSlotId(
       const remainingCapacity = availableSlotIds.filter(
         (candidate) => !nextOccupiedSlotIds.has(candidate),
       ).length;
-      return {
-        claimedSlotId: slotId,
-        nextOccupiedSlotIds,
-        remainingCapacity,
-      };
+      return { claimedSlotId: slotId, nextOccupiedSlotIds, remainingCapacity };
     }
   }
   return {
@@ -263,15 +259,8 @@ export function allocateWipSlots(input: {
     }
     occupied.add(claimedSlotId);
     claimedItems.add(candidate.workItemId);
-    allocations.push({
-      workItemId: candidate.workItemId,
-      slotId: claimedSlotId,
-    });
+    allocations.push({ workItemId: candidate.workItemId, slotId: claimedSlotId });
   }
 
-  return {
-    allocations,
-    skipped,
-    finalOccupiedSlotIds: occupied,
-  };
+  return { allocations, skipped, finalOccupiedSlotIds: occupied };
 }

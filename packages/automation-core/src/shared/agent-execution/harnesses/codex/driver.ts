@@ -152,10 +152,7 @@ function validateCodexAuthJson(raw: string): string {
       "codex oauth-secret auth document requires a non-empty tokens.access_token",
     );
   }
-  const sanitizedTokens: Record<string, unknown> = {
-    ...parsed.tokens,
-    refresh_token: "",
-  };
+  const sanitizedTokens: Record<string, unknown> = { ...parsed.tokens, refresh_token: "" };
   return JSON.stringify({ ...parsed, tokens: sanitizedTokens });
 }
 
@@ -184,19 +181,13 @@ function prepareCodexCredential(
     const validatedAuth = validateCodexAuthJson(credential.value);
     layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
     return {
-      envInvocation: {
-        ...invocation,
-        credential: { ...credential, envVar: "", value: "" },
-      },
+      envInvocation: { ...invocation, credential: { ...credential, envVar: "", value: "" } },
       extraDriverVars: {},
     };
   }
   if (credential.authMode === "metered-api-key" && trimmedValue !== "") {
     return {
-      envInvocation: {
-        ...invocation,
-        credential: { ...credential, envVar: "", value: "" },
-      },
+      envInvocation: { ...invocation, credential: { ...credential, envVar: "", value: "" } },
       extraDriverVars: { CODEX_API_KEY: trimmedValue },
     };
   }
@@ -280,9 +271,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
 
       args.push("-");
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
-        maxTurns: false,
-      });
+      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, { maxTurns: false });
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });

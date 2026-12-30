@@ -71,18 +71,8 @@ test("dependabot classifier separates safe bumps, review-only deps, major bumps,
 
 test("bot thread triage and auto-merge eligibility validate all PR gates cleanly", () => {
   const triage = triageBotThreads([
-    {
-      id: "t1",
-      resolved: false,
-      outdated: true,
-      authorLogin: "chatgpt-codex-connector[bot]",
-    },
-    {
-      id: "t2",
-      resolved: false,
-      outdated: false,
-      authorLogin: "chatgpt-codex-connector[bot]",
-    },
+    { id: "t1", resolved: false, outdated: true, authorLogin: "chatgpt-codex-connector[bot]" },
+    { id: "t2", resolved: false, outdated: false, authorLogin: "chatgpt-codex-connector[bot]" },
     { id: "t3", resolved: false, outdated: true, authorLogin: "alice" },
   ]);
   assert.deepEqual(triage.autoResolvableBotThreadIds, ["t1"]);

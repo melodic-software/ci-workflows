@@ -32,10 +32,7 @@ function resolveCommitFromSourceDir(sourceDir, explicitCommit) {
     const resolved = execFileSync(
       "git",
       ["-C", sourceDir, "rev-parse", "--verify", `${validated}^{commit}`],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
     if (resolved !== validated) {
       throw new Error(`Commit ${validated} did not resolve cleanly in ${sourceDir}`);
@@ -53,10 +50,7 @@ function readCommittedPromptFromGit(sourceDir, sourceCommit, sourcePath) {
   const treeLine = execFileSync(
     "git",
     ["-C", sourceDir, "ls-tree", sourceCommit, "--", sourcePath],
-    {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    },
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
   if (!treeLine) {
     throw new Error(
@@ -75,10 +69,7 @@ function readCommittedPromptFromGit(sourceDir, sourceCommit, sourcePath) {
   const rawBuffer = execFileSync(
     "git",
     ["-C", sourceDir, "show", `${sourceCommit}:${sourcePath}`],
-    {
-      maxBuffer: MAX_GIT_BLOB_BYTES,
-      stdio: ["ignore", "pipe", "pipe"],
-    },
+    { maxBuffer: MAX_GIT_BLOB_BYTES, stdio: ["ignore", "pipe", "pipe"] },
   );
   return rawBuffer.toString("utf8");
 }

@@ -108,9 +108,7 @@ async function describeDirtyFiles(
       : ["ls-files", "--cached", "-z"],
     { encoding },
   );
-  const untracked = await git(["ls-files", "--others", "--exclude-standard", "-z"], {
-    encoding,
-  });
+  const untracked = await git(["ls-files", "--others", "--exclude-standard", "-z"], { encoding });
   if (tracked.exitCode !== 0 || untracked.exitCode !== 0) {
     return { ok: false, listChangedAgain: () => [] };
   }

@@ -141,11 +141,7 @@ test("agent-execution-result schema rejects a missing judgeProvenance", () => {
     harness: "claude-code",
     provider: "anthropic",
     model: "claude-opus-4-6",
-    routing: {
-      workType: "review",
-      capabilityTier: "balanced",
-      enforcement: "catalog-enforced",
-    },
+    routing: { workType: "review", capabilityTier: "balanced", enforcement: "catalog-enforced" },
     stopReason: "completed",
     usage: {
       inputTokens: 10,
@@ -179,11 +175,7 @@ test("automation schema accepts integer per-file workflow input limits and rejec
   const withLimit = (limit: unknown): JsonObject => ({
     schemaVersion: 1,
     checks: {
-      ratchets: {
-        maxWorkflowInputsByFile: {
-          ".github/workflows/merge-pull-request.yml": limit,
-        },
-      },
+      ratchets: { maxWorkflowInputsByFile: { ".github/workflows/merge-pull-request.yml": limit } },
     },
   });
   assert.equal(validate(withLimit(13)), true);

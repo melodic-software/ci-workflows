@@ -164,9 +164,5 @@ export function extractTelemetryHotspots(rawTelemetrySummary: unknown): Telemetr
           ...bounded.map((item) => `- [${item.severity}] \`${item.name}\`: ${item.signal}`),
         ].join("\n");
 
-  return {
-    available: true,
-    hotspots: bounded,
-    advisoryMarkdown,
-  };
+  return { available: true, hotspots: bounded, advisoryMarkdown };
 }

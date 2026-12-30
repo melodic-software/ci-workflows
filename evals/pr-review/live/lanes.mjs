@@ -40,11 +40,7 @@ export const LANES = Object.freeze(Object.keys(LANE_TOOLS));
 
 const bundledFile = (relativePath) =>
   resolvePromptOrSchemaFile(
-    {
-      workspaceDir: BUNDLED_ROOT,
-      bundledRoot: BUNDLED_ROOT,
-      allowWorkspaceOverride: false,
-    },
+    { workspaceDir: BUNDLED_ROOT, bundledRoot: BUNDLED_ROOT, allowWorkspaceOverride: false },
     relativePath,
   );
 

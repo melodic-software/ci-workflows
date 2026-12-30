@@ -4,13 +4,7 @@ import test from "node:test";
 import { reducePrPipelineVerdicts } from "./verdict-reducer.ts";
 
 const HEAD_SHA = "a".repeat(40);
-const PARTITIONS = [
-  {
-    id: "01",
-    partitionId: "partition-01",
-    requiredFilesReviewed: ["src/a.ts"],
-  },
-];
+const PARTITIONS = [{ id: "01", partitionId: "partition-01", requiredFilesReviewed: ["src/a.ts"] }];
 const PASS_VERDICT = {
   "01": {
     leg: "primary",

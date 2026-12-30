@@ -12,10 +12,7 @@ const makePackageJson = (version: string, allowScripts?: Record<string, unknown>
     {
       name: "example-ci",
       private: true,
-      devDependencies: {
-        "@anthropic-ai/claude-code": version,
-        "@biomejs/biome": "2.6.11",
-      },
+      devDependencies: { "@anthropic-ai/claude-code": version, "@biomejs/biome": "2.6.11" },
       ...(allowScripts === undefined ? {} : { allowScripts }),
     },
     null,
@@ -25,10 +22,7 @@ const makePackageJson = (version: string, allowScripts?: Record<string, unknown>
 const makePackageLock = (version: string) =>
   JSON.stringify({
     lockfileVersion: 3,
-    packages: {
-      "": { name: "example-ci" },
-      "node_modules/@anthropic-ai/claude-code": { version },
-    },
+    packages: { "": { name: "example-ci" }, "node_modules/@anthropic-ai/claude-code": { version } },
   });
 
 const PLAYWRIGHT_DEPENDABOT_YML = `version: 2
@@ -101,9 +95,7 @@ describe("planAllowScriptsPinFix", () => {
   it("returns null when already synced, missing allowScripts, ranged, or lock disagrees", () => {
     assert.equal(
       planAllowScriptsPinFix(
-        makePackageJson("2.1.353", {
-          "@anthropic-ai/claude-code@2.1.353": true,
-        }),
+        makePackageJson("2.1.353", { "@anthropic-ai/claude-code@2.1.353": true }),
         makePackageLock("2.1.353"),
       ),
       null,
@@ -114,18 +106,14 @@ describe("planAllowScriptsPinFix", () => {
     );
     assert.equal(
       planAllowScriptsPinFix(
-        makePackageJson("^2.1.353", {
-          "@anthropic-ai/claude-code@2.1.352": true,
-        }),
+        makePackageJson("^2.1.353", { "@anthropic-ai/claude-code@2.1.352": true }),
         makePackageLock("2.1.353"),
       ),
       null,
     );
     assert.equal(
       planAllowScriptsPinFix(
-        makePackageJson("2.1.353", {
-          "@anthropic-ai/claude-code@2.1.352": true,
-        }),
+        makePackageJson("2.1.353", { "@anthropic-ai/claude-code@2.1.352": true }),
         makePackageLock("2.1.354"),
       ),
       null,
@@ -209,10 +197,7 @@ describe("planPipGroupParityFix", () => {
         path: "plugins/explainer-video/requirements.in",
         contents: "# Frame capture for stills.\nplaywright==1.66.1\n",
       },
-      {
-        path: "plugins/explainer-video/requirements.txt",
-        contents: makeReqTxt("1.66.1"),
-      },
+      { path: "plugins/explainer-video/requirements.txt", contents: makeReqTxt("1.66.1") },
     ]);
   });
 

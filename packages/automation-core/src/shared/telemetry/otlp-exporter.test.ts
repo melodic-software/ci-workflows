@@ -64,15 +64,13 @@ test("validateOtlpEndpoint blocks trailing-dot metadata hosts, IPv4-mapped IPv6,
     "collector.example.com",
   );
   assert.equal(
-    validateOtlpEndpoint("http://127.0.0.1:4318/v1/traces", {
-      allowInsecureLocalHttp: true,
-    }).hostname,
+    validateOtlpEndpoint("http://127.0.0.1:4318/v1/traces", { allowInsecureLocalHttp: true })
+      .hostname,
     "127.0.0.1",
   );
   assert.equal(
-    validateOtlpEndpoint("http://localhost.:4318/v1/traces", {
-      allowInsecureLocalHttp: true,
-    }).hostname,
+    validateOtlpEndpoint("http://localhost.:4318/v1/traces", { allowInsecureLocalHttp: true })
+      .hostname,
     "localhost.",
   );
 });
@@ -225,9 +223,7 @@ test("only the exact loopback addresses are accepted for an allowed localhost", 
   for (const address of ["127.0.0.1", "::1", "::1%lo", "0:0:0:0:0:0:0:1", "::0.0.0.1"]) {
     const url = await resolveTo(address, "localhost");
     assert.equal(url.hostname, "localhost", address);
-    await assert.rejects(() => resolveTo(address), {
-      code: "OTLP_ENDPOINT_SSRF_BLOCKED",
-    });
+    await assert.rejects(() => resolveTo(address), { code: "OTLP_ENDPOINT_SSRF_BLOCKED" });
   }
   for (const address of ["127.0.0.2", "::2", "::ffff:127.0.0.1"]) {
     await assert.rejects(() => resolveTo(address, "localhost"), {

@@ -64,10 +64,7 @@ function reduce(
   comments: readonly CodexCommentInput[],
   isSameRepo = true,
 ) {
-  return reduceReviewLane(lane, LEGS, {
-    isSameRepo,
-    codexFallback: { ...TRUSTED, comments },
-  });
+  return reduceReviewLane(lane, LEGS, { isSameRepo, codexFallback: { ...TRUSTED, comments } });
 }
 
 const CASES: readonly [string, readonly string[], "clean" | "unknown" | "open"][] = [
@@ -147,10 +144,7 @@ test("the order of Codex's comments is the order of their last change", () => {
   for (const lane of LANES) {
     assert.equal(read(lane, [first, second]), "open");
     assert.equal(read(lane, [second, first]), "open");
-    const edited: CodexCommentInput = {
-      ...first,
-      updated_at: "2026-12-15T00:01:00Z",
-    };
+    const edited: CodexCommentInput = { ...first, updated_at: "2026-12-15T00:01:00Z" };
     assert.equal(read(lane, [edited, second]), "clean");
   }
 });

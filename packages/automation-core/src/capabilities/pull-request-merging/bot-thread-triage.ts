@@ -37,9 +37,5 @@ export function triageBotThreads(
     }
   }
 
-  return {
-    autoResolvableBotThreadIds,
-    activeBotThreadIds,
-    humanOpenThreadIds,
-  };
+  return { autoResolvableBotThreadIds, activeBotThreadIds, humanOpenThreadIds };
 }

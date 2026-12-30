@@ -5,11 +5,7 @@ import { buildUnblockPrompt, evaluateUnblockEligibility, normalizeFailingChecks 
 import { openSnapshot } from "./pull-request-unblocking.fixture.ts";
 
 test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is enabled and preserves merge_group source in prompt", () => {
-  const cleanSnapshot = openSnapshot({
-    number: 302,
-    headSha: "112233445566",
-    checks: [],
-  });
+  const cleanSnapshot = openSnapshot({ number: 302, headSha: "112233445566", checks: [] });
 
   assert.equal(
     evaluateUnblockEligibility({
@@ -44,14 +40,7 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
   assert.equal(behindHeld.eligible, false);
 
   const normalized = normalizeFailingChecks(
-    [
-      {
-        name: "Queue Check",
-        kind: "check",
-        state: "FAILURE",
-        source: "merge_group",
-      },
-    ],
+    [{ name: "Queue Check", kind: "check", state: "FAILURE", source: "merge_group" }],
     { "Queue Check": "AssertionError: boom" },
   );
   assert.equal(normalized[0]?.source, "merge_group");

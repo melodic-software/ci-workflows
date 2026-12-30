@@ -187,9 +187,7 @@ export function evaluateSimplifyResult(
       commits: parsed.commits_reviewed,
     },
     ...(parsed.files_simplified.length > 0
-      ? {
-          bulletItems: parsed.files_simplified.slice(0, 12).map((f) => `\`${f}\``),
-        }
+      ? { bulletItems: parsed.files_simplified.slice(0, 12).map((f) => `\`${f}\``) }
       : {}),
     detailsSummary: "Simplification Verification & Details",
     detailsBody: prBody,
