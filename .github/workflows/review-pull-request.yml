@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`. Set `approval-environment` only in a caller that passes the output of the same name on to `pr-review-report-status.yml`, and only where no installed app can write deployments.
         type: string
         default: ""
     secrets:
@@ -89,6 +89,9 @@ on:
       pipeline-outcome:
         description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.pipeline-outcome }}
+      approval-environment:
+        description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
+        value: ${{ jobs.publish-pipeline-verdict.outputs.approval-environment }}
       auto-merge-status:
         description: Native auto-merge reconciliation outcome.
         value: ${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}
@@ -201,6 +204,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       id-token: write
       issues: write
@@ -212,6 +216,7 @@ jobs:
       verify-hold: ${{ steps.publish.outputs.verify-hold }}
       auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
+      approval-environment: ${{ steps.publish.outputs.approval-environment }}
       mint-skip-status: ${{ steps.mint.outputs.skip-status }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:

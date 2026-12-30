@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { asWorkItemId } from "#shared/kernel/index.ts";
+import { renderPrBriefing } from "#shared/presentation/index.ts";
 
 import { evaluateWorkAdmission } from "./index.ts";
 
@@ -78,5 +79,30 @@ test("an item is claimed by an open PR that closes it in this repository", () =>
       ["24", "admitted-conwip-slot"],
       ["25", "admitted-conwip-slot"],
     ],
+  );
+});
+
+test("an item that a pull request only names in its summary stays free for work", () => {
+  const body = renderPrBriefing({
+    summaryLines: ["Fixes #21"],
+    fixLines: [],
+    verificationLines: [],
+    closingRefs: ["#22"],
+  });
+  const { decisions } = evaluateWorkAdmission({
+    policy: { ...policy, lowWater: 9, highWater: 9 },
+    candidates: ["21", "22"].map((id) => ({
+      workItemId: asWorkItemId(id),
+      state: "open",
+      ready: true,
+    })),
+    openPullRequests: [{ headRef: "fix/a", body }],
+  });
+  assert.deepEqual(
+    new Map(decisions.map((d) => [d.workItemId, d.reasonCode])),
+    new Map([
+      ["21", "admitted-conwip-slot"],
+      ["22", "active-open-pr"],
+    ]),
   );
 });

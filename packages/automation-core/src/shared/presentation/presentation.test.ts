@@ -9,7 +9,6 @@ import {
   formatSeverityBadge,
   formatShortSha,
   MAX_PR_BRIEFING_LINES,
-  normalizePrBody,
   parseIssueBodySections,
   parsePrTemplateSections,
   parseStickyCardMeta,
@@ -210,7 +209,6 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
   });
   assert.equal(parsePrTemplateSections(template).size, 4);
   assert.match(resolved, /Closes #55/);
-  assert.ok(normalizePrBody("a\nb\nc", { maxLines: 2 }).endsWith("..."));
 });
 
 test("issue body helpers format contract sections and sanitize comments cleanly", () => {

@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: ""
+      approval-environment:
+        description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
+        required: false
+        type: string
+        default: ""
       head-sha:
         description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` or `pull_request` event.
         required: false
@@ -38,13 +43,103 @@ jobs:
       id-token: write
       pull-requests: read
       statuses: read
+    outputs:
+      approval-environment: ${{ steps.status.outputs.approval-environment }}
+      pr-number: ${{ steps.status.outputs.pr-number }}
+      sha: ${{ steps.status.outputs.sha }}
     steps:
       - name: Resolve review status
         id: status
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
+          approval-environment: ${{ inputs.approval-environment }}
           head-sha: ${{ inputs.head-sha }}
+          token: ${{ github.token }}
+
+      - name: Mint status token
+        id: mint
+        if: ${{ steps.status.outputs.state != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ vars.LANES_BROKER_URL }}
+          broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
+          lane: pr-review-report-status
+          activity: report-review-status
+          pr-number: ${{ steps.status.outputs.pr-number }}
+          options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+      - name: Write review status
+        if: ${{ steps.mint.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
+          CONTEXT: ${{ steps.status.outputs.context }}
+          STATE: ${{ steps.status.outputs.state }}
+          DESCRIPTION: ${{ steps.status.outputs.description }}
+          SHA: ${{ steps.status.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+          -f context="$CONTEXT" -f state="$STATE"
+          -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+      - name: Revoke status token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  approve-merge:
+    name: Approve Merge
+    needs: [report-review-status]
+    # Why: an answer counts only for a commit whose status waits for it.
+    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    # Why: the caller's review job uses this group and cancels it, so the next review withdraws the
+    # request. This job never cancels, or a late request would stop the review of a newer commit.
+    concurrency:
+      group: ${{ github.workflow }}-${{ needs.report-review-status.outputs.pr-number }}
+      cancel-in-progress: false
+    environment:
+      name: ${{ needs.report-review-status.outputs.approval-environment }}
+      deployment: false
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Confirm approval
+        env:
+          SHA: ${{ needs.report-review-status.outputs.sha }}
+        run: echo "The merge of $SHA was approved."
+
+  record-approval:
+    name: Record Approval
+    needs: [report-review-status, approve-merge]
+    if: ${{ !cancelled() && (needs.approve-merge.result == 'success' || needs.approve-merge.result == 'failure') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    concurrency:
+      group: review-status-${{ needs.report-review-status.outputs.sha }}
+      cancel-in-progress: false
+      queue: max
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Resolve review status
+        id: status
+        uses: $/.github/actions/resolve-review-status
+        with:
+          approval-environment: ${{ needs.report-review-status.outputs.approval-environment }}
+          approval-result: ${{ needs.approve-merge.result }}
+          head-sha: ${{ needs.report-review-status.outputs.sha }}
           token: ${{ github.token }}
 
       - name: Mint status token

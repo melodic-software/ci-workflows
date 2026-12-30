@@ -9,6 +9,7 @@ Decide whether a pull request requires human owner sign-off and whether follow-u
 - `.automation-context/policy-context.md`: Trusted base-branch hierarchical policy (org defaults -> repo `docs/review/policy.md` or `owner-threat-model.md` -> touched nested `REVIEW-POLICY.md`).
 - `.automation-context/classifier-context.json`: Deterministic pre-filter assessment, changed files, `policySelfEdit` flag, `breakGlassEligible` flag, and optional `priorApprovalSha`.
 - `.automation-context/pr-context.json`: PR metadata at `head_sha`. `partition-summary.json` beside it names every diff file (`partitions[].diffFile`) and what they leave out (`unseen_files`).
+- `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 
 ## Rules
 

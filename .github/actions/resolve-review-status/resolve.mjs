@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
+import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
 import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
 import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
@@ -16,12 +17,15 @@ import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
-/** @import { CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
+/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
 
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const NOT_REVIEWED =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
+const WAITS_FOR_APPROVAL = "Waits for approval";
+/** @type {Readonly<Record<string, string>>} */
+const DECISION_BY_RESULT = Object.freeze({ success: "approved", failure: "rejected" });
 /** @type {Readonly<Verdict>} */
 const HELD_BY_LABEL = Object.freeze({
   state: "pending",
@@ -84,6 +88,58 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {ReportRequest} params @returns {Promise<boolean>} */
+async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
+  const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
+  return hasRequiredReviewer(await (await request(route)).json());
+}
+
+/** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @returns {Promise<string>} */
+async function readDecision(params) {
+  const { request, repository, approvalEnvironment, approvalAnswer, trustedPeople } = params;
+  const { runId, result } = approvalAnswer;
+  const decision = DECISION_BY_RESULT[result];
+  const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
+  /** @type {RunApproval[]} */
+  const approvals = await response.json();
+  const answers = approvals.filter(({ environments }) =>
+    environments.some(({ name }) => name === approvalEnvironment),
+  );
+  // Why: a rerun keeps the answers of earlier attempts, so one trusted answer must not vouch for another.
+  const isAnswered =
+    answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
+    answers.some(({ state }) => state === decision);
+  // Why: a job gets through an environment that lost its reviewer, also with an older answer.
+  if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
+    throw new Error(
+      `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
+    );
+  }
+  return decision;
+}
+
+/** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decideAnswered(params, pull) {
+  const [newest] = await readOwnStatuses(params, params.headSha);
+  // Why: a later review of the same commit may have ended while this request still waited.
+  const isWaiting =
+    newest?.state === "pending" &&
+    newest.description === WAITS_FOR_APPROVAL &&
+    newest.target_url?.endsWith(`/actions/runs/${params.approvalAnswer.runId}`);
+  return isWaiting ? decideReviewed(await readDecision(params), pull) : null;
+}
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decide(params, pull) {
+  const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
+  if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
+  if (!reviewOutcome) return decideUnreviewed(params, pull);
+  const verdict = decideReviewed(reviewOutcome, pull);
+  return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
+    ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
+    : verdict;
+}
+
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideUnreviewed(params, pull) {
   const statuses = await readOwnStatuses(params, params.headSha);
@@ -103,17 +159,23 @@ async function decideUnreviewed(params, pull) {
 
 /** @param {ReportRequest} params @returns {Promise<Report | null>} */
 export async function resolveReport(params) {
-  const { mergeGroup, reviewOutcome, headSha } = params;
+  const { mergeGroup, headSha } = params;
   if (mergeGroup) return carryToMergeGroup({ ...params, mergeGroup });
   if (!SHA_RE.test(headSha)) throw new Error(`'${headSha}' is not a full commit SHA`);
   const found = await findPull(params);
   if (!found) return null;
   const pull = await readPull(params, `pulls/${found.number}`);
   if (pull.head.sha !== headSha) return null;
-  const verdict = reviewOutcome
-    ? decideReviewed(reviewOutcome, pull)
-    : await decideUnreviewed(params, pull);
+  const verdict = await decide(params, pull);
   return verdict && { prNumber: found.number, sha: headSha, ...verdict };
+}
+
+/** @param {Report | null} report @param {boolean} isAnswer @returns {string} */
+export function describeReport(report, isAnswer) {
+  if (report) return JSON.stringify(report);
+  return isAnswer
+    ? "::warning::The answer was not recorded, because the commit no longer waits for this request. Fix: start a new review."
+    : "No review status to report";
 }
 
 /** @param {NodeJS.ProcessEnv} env */
@@ -123,7 +185,7 @@ async function main(env) {
     readFileSync(env.GITHUB_EVENT_PATH ?? "", "utf8"),
   );
   const standardsDir = env.STANDARDS_DIR ?? "";
-  const { logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
+  const { humans, logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
   const statusWriterId = logins.get(STATUS_WRITER_LOGIN);
   if (statusWriterId === undefined) {
     throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
@@ -132,14 +194,19 @@ async function main(env) {
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
+    approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
+    approvalAnswer: env.APPROVAL_RESULT
+      ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
+      : null,
     headSha: env.HEAD_SHA || run?.head_sha || labeled?.head?.sha || "",
     mergeGroup:
       run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha ?? "" } : null,
     statusWriterId,
+    trustedPeople: humans,
     standardsDir,
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
-  process.stdout.write(`${report ? JSON.stringify(report) : "No review status to report"}\n`);
+  process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);
   writeGithubOutputs(
     {
       context: POLICY.context,
@@ -147,6 +214,7 @@ async function main(env) {
       description: report?.description,
       sha: report?.sha,
       "pr-number": report?.prNumber,
+      "approval-environment": report?.approvalEnvironment,
     },
     env.GITHUB_OUTPUT,
   );

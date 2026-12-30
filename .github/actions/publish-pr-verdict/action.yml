@@ -44,6 +44,9 @@ outputs:
   pipeline-outcome:
     description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
     value: ${{ steps.publish.outputs.pipeline-outcome }}
+  approval-environment:
+    description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
+    value: ${{ steps.publish.outputs.approval-environment }}
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
@@ -91,6 +94,35 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
+
+    # Why: only a full review writes the status, and without the required status only the label blocks the merge.
+    - name: Check that the review status is required
+      id: review-status
+      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BASE_REF: ${{ steps.opts.outputs.base-ref }}
+      run: |
+        if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
+          echo "required=true" >>"$GITHUB_OUTPUT"
+        else
+          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human'."
+        fi
+
+    - name: Find approval environment
+      id: approval
+      if: ${{ !cancelled() && steps.review-status.outputs.required == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-script
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+        APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
+      with:
+        # Why: the lane token cannot read environments; the job's own token can.
+        github-token: ${{ github.token }}
+        script: pr-review:find-approval-environment
 
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
@@ -143,6 +175,7 @@ runs:
         IS_SAME_REPO: ${{ steps.opts.outputs.is-same-repo }}
         SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
         OWNER_RELEASE_FILE: ${{ runner.temp }}/owner-release-evidence.json
+        APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
         runner: bash
@@ -181,6 +214,7 @@ runs:
         CTX_RESULT: ${{ steps.opts.outputs.ctx-result }}
         REVIEWED_BASE_REF: ${{ steps.opts.outputs.base-ref }}
         REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
+        APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}
         PARTITION_COUNT: ${{ steps.opts.outputs.partition-count }}
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}

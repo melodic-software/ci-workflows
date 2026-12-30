@@ -223,6 +223,13 @@ jobs:
           command: ensure-check-tools
           write-summary: "false"
 
+      - name: Download shared files for a review
+        id: shared-files
+        if: ${{ contains(',code-review,security-review,spec-verify,merge-risk-classifier,', format(',{0},', inputs.stage)) && steps.checkout.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/download-shared-files
+
       - name: Clear context folder
         shell: bash
         run: rm -rf .automation-context
@@ -249,6 +256,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/
+
+      - name: Tell the agent about the shared files
+        if: ${{ steps.shared-files.outcome == 'failure' || steps.shared-files.outputs.found == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-script
+        env:
+          SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}
+        with:
+          runner: bash
+          script: agent-stage-describe-shared-files.sh
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare

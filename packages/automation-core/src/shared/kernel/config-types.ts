@@ -184,7 +184,6 @@ export interface CommentPolicyConventionsConfig {
   readonly keepList?: string | undefined;
   readonly classCMaxLines?: number | undefined;
   readonly docScope?: CommentPolicyDocScope | undefined;
-  readonly docMaxLines?: number | undefined;
   readonly allow?: readonly string[] | undefined;
   readonly exclude?: readonly string[] | undefined;
   readonly keepOpening?: readonly string[] | undefined;

@@ -26,7 +26,7 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 300 }
     },
     "pr_title": { "type": "string", "maxLength": 120 },
-    "pr_body": { "type": "string", "maxLength": 6000 },
+    "pr_body": { "type": "string", "maxLength": 65536 },
     "escalation_reason": { "type": "string", "maxLength": 600 },
     "harness_problems": {
       "type": "array",

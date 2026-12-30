@@ -4,7 +4,9 @@
   "states": {
     "pass": "success",
     "hold": "pending",
-    "fail": "failure"
+    "fail": "failure",
+    "approved": "success",
+    "rejected": "failure"
   },
   "exemptions": {
     "melodic-standards-sync[bot]": {

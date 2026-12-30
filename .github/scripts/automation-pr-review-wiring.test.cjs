@@ -4,7 +4,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
@@ -848,4 +848,64 @@ test("review-pull-request wires timeout-minutes, model-level, classifier-provide
   const adapterStep = steps.find((s) => s.id === "adapter");
   assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_TIMEOUT_MINUTES);
   assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_MODEL_LEVEL);
+});
+
+test("the approval request waits only for a written hold and is withdrawn by the next review", () => {
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  const approve = jobs["approve-merge"];
+  const contexts = (result, environment) => ({
+    github: { workflow: "PR Review" },
+    needs: {
+      "report-review-status": {
+        result,
+        outputs: { "approval-environment": environment, "pr-number": "7", sha: "abc" },
+      },
+      "resolve-review-trigger": { outputs: { "pr-number": "7" } },
+    },
+  });
+  const waiting = contexts("success", "merge-approval");
+  assert.equal(evaluate(approve.if, waiting), true);
+  assert.equal(evaluate(approve.if, contexts("success", "")), false);
+  assert.equal(evaluate(approve.if, contexts("failure", "merge-approval")), false);
+
+  const reviewCaller = Object.values(readWorkflow("on-pull-request-review.yml").jobs).find(
+    ({ uses }) => uses?.includes("/review-pull-request.yml"),
+  );
+  assert.equal(
+    evaluateTemplate(approve.concurrency.group, waiting),
+    evaluateTemplate(reviewCaller.concurrency.group, waiting),
+  );
+  assert.equal(reviewCaller.concurrency["cancel-in-progress"], true);
+  assert.equal(approve.concurrency["cancel-in-progress"], false);
+  assert.equal(approve.environment.deployment, false);
+});
+
+test("only a full review of a caller that names an environment asks for approval", () => {
+  const step = readAction("publish-pr-verdict").runs.steps.find(({ id }) => id === "review-status");
+  const asks = (stage, environment) =>
+    evaluate(step.if, {
+      steps: {
+        opts: { outputs: { stage, "approval-environment": environment, "ctx-result": "success" } },
+      },
+    });
+  assert.equal(asks("all", "merge-approval"), true);
+  assert.equal(asks("security-review", "merge-approval"), false);
+  assert.equal(asks("all", ""), false);
+});
+
+test("the answer of an approval request is recorded, a withdrawn request is not", () => {
+  const record = readWorkflow("pr-review-report-status.yml").jobs["record-approval"];
+  const recorded = (result) => evaluate(record.if, { needs: { "approve-merge": { result } } });
+  assert.deepEqual(["success", "failure", "cancelled", "skipped"].map(recorded), [
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const needs = { "report-review-status": { outputs: { sha: "abc" } } };
+  const report = readWorkflow("pr-review-report-status.yml").jobs["report-review-status"];
+  assert.equal(
+    evaluateTemplate(record.concurrency.group, { needs }),
+    evaluateTemplate(report.concurrency.group, { inputs: { "head-sha": "abc" }, github: {} }),
+  );
 });
