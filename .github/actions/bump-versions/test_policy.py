@@ -333,7 +333,7 @@ class PolicyFolderTest(unittest.TestCase):
             for name, text in files.items():
                 (folder / name).write_text(text, encoding="utf-8")
             policy = bump.load_policy(folder)
-            self.assertEqual(policy["_dir"], Path(tmp).resolve())
+            self.assertEqual(policy["_dir"], folder.resolve())
             return policy
 
     def test_the_files_of_a_folder_are_one_policy(self) -> None:

@@ -415,7 +415,7 @@ def load_policy(
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, Any]:
     policy = read_policy(path)
-    policy["_dir"] = path.resolve().parent
+    policy["_dir"] = path.resolve() if path.is_dir() else path.resolve().parent
     if "cooldownDays" not in policy:
         policy["cooldownDays"] = standards_cooldown_days(path, checkout=checkout)
     if "tools" in policy:
