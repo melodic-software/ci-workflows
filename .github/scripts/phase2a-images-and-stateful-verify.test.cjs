@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -363,4 +364,22 @@ test("pr-verify-stateful.yml splits untrusted execution from PR write token and 
   assert.match(String(publishStep.with["body-file"]), /runner\.temp.*\/pr-artifact-summary\.md$/u);
   assert.doesNotMatch(String(publishStep.with["body-file"]), /\/pr-evidence\//u);
   assert.equal(publishStep.with.kind, "pr");
+});
+
+test("pr-verify-stateful.yml sets up the pinned Node before the repository command on every runner", () => {
+  const { steps } = parseWorkflow(readFile(".github/workflows/pr-verify-stateful.yml")).jobs.verify;
+  const command = steps.findIndex((s) => s.id === "verify");
+  assert.ok(command > 0, "verify job runs the repository command after other steps");
+  for (const environment of ["github-hosted", "self-hosted"]) {
+    const setup = steps
+      .slice(0, command)
+      .find(
+        (s) =>
+          s.uses === "$/.github/actions/setup-pinned-node" &&
+          (s.if === undefined || evaluate(s.if, { runner: { environment } })),
+      );
+    assert.ok(setup, `no step sets up Node before the command on a ${environment} runner`);
+    assert.equal(setup.with?.["node-version"], undefined);
+    assert.equal(setup.with?.["node-version-file"], undefined);
+  }
 });
