@@ -10,7 +10,7 @@ requires:
         lockfile: package-lock.json
     - name: the shared compiler settings that shared-files.json lists
       probe: "test -f .shared-files/standards/components/tsconfig/tsconfig.json"
-      hint: "npm run shared-files at the repository root, after `lefthook install`"
+      hint: "npm run --script-shell=bash shared-files at the repository root, after `lefthook install`"
   test-cmd:
     - name: the npm packages of the repository
       probe: "test -x node_modules/.bin/tsc"
@@ -20,4 +20,4 @@ requires:
         lockfile: package-lock.json
     - name: the shared compiler settings that shared-files.json lists
       probe: "test -f .shared-files/standards/components/tsconfig/tsconfig.json"
-      hint: "npm run shared-files at the repository root, after `lefthook install`"
+      hint: "npm run --script-shell=bash shared-files at the repository root, after `lefthook install`"

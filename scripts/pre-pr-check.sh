@@ -136,7 +136,7 @@ resolve_test_concurrency() {
 }
 
 if [[ -d "$repo_root/packages/automation-core/node_modules" || -d "$repo_root/node_modules" ]]; then
-  npm run --silent shared-files
+  npm run --silent --script-shell=bash shared-files
 fi
 
 if ((${#script_tests[@]} > 0)); then
