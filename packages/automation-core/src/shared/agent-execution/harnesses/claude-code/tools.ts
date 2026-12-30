@@ -6,7 +6,7 @@ import {
 
 import { resolveToolsWithMap, TOOL_PROFILE_PERMISSIONS, toolBaseName } from "../../tool-policy.ts";
 
-export const CLAUDE_SHELL = "Bash";
+const CLAUDE_SHELL = "Bash";
 const CLAUDE_TOOL_MAP: Readonly<Record<CanonicalToolPermission, readonly string[]>> = Object.freeze(
   {
     read: Object.freeze(["Read"]),
@@ -26,6 +26,62 @@ export const CLAUDE_MUTATING_TOOLS: readonly string[] = Object.freeze([
 
 export function resolveClaudeTools(requestedTools: readonly string[]): readonly string[] {
   return resolveToolsWithMap(requestedTools, CLAUDE_TOOL_MAP);
+}
+
+const DEFAULT_LOADED_TOOLS: readonly string[] = Object.freeze(["Read", "Grep", "Glob"]);
+
+/** Every run names its tools: Claude Code loads all of them, web and shell included, when none is named. */
+export function resolveClaudeLoadedTools(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
+): readonly string[] {
+  if (invocation.tools !== undefined) return resolveClaudeTools(invocation.tools);
+  const allowed = [...new Set(resolveClaudeTools(invocation.allowedTools).map(toolBaseName))];
+  return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
+}
+
+const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+
+export function assertPowerfulToolsNamed(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
+): void {
+  const loaded = new Set(resolveClaudeTools(invocation.tools ?? []));
+  const missing = [
+    ...new Set(
+      resolveClaudeTools(invocation.allowedTools)
+        .map(toolBaseName)
+        .filter((tool) => TOOLS_TO_NAME.includes(tool) && !loaded.has(tool)),
+    ),
+  ];
+  if (missing.length > 0) {
+    throw new SecurityGuardError(
+      "ALLOWED_TOOL_NOT_LOADED",
+      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: only the tools named there are loaded, so the agent would run without them`,
+    );
+  }
+}
+
+export function loadsShell(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools" | "disallowedTools">,
+): boolean {
+  const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
+  return (
+    resolveClaudeLoadedTools(invocation).includes(CLAUDE_SHELL) && !denied.includes(CLAUDE_SHELL)
+  );
+}
+
+export function confinesReads(
+  invocation: Pick<
+    AgentInvocation,
+    "tools" | "allowedTools" | "disallowedTools" | "blockOutsideReads"
+  >,
+): boolean {
+  return invocation.blockOutsideReads === true || !loadsShell(invocation);
+}
+
+/** A rule without a path lets the tool write anywhere: https://code.claude.com/docs/en/permissions#read-and-edit */
+export function limitEditsToDir(tools: readonly string[], dir: string): readonly string[] {
+  const rule = `Edit(/${dir}/**)`;
+  return [...new Set(tools.map((tool) => (CLAUDE_MUTATING_TOOLS.includes(tool) ? rule : tool)))];
 }
 
 const RESEARCH_PROFILE = "readonly-research";

@@ -211,7 +211,8 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     const allowedIdx = args.indexOf("--allowedTools");
     assert.ok(toolsIdx !== -1 && allowedIdx !== -1);
     assert.equal(args[toolsIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
-    assert.equal(args[allowedIdx + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+    const allowed = args[allowedIdx + 1] ?? "";
+    assert.match(allowed, /^Read,Grep,Glob,Edit\(\/\/.+\/\*\*\),Bash$/u);
   } finally {
     draftPrepared.cleanup();
   }
