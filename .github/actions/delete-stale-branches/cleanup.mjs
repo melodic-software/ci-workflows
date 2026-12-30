@@ -55,12 +55,7 @@ export const DELETE_REF = `mutation($repositoryId: ID!, $name: GitRefname!, $bef
 const deleteRef = (call, repositoryId, { name, sha }) =>
   call("POST", "/graphql", {
     query: DELETE_REF,
-    variables: {
-      repositoryId,
-      name: `refs/heads/${name}`,
-      beforeOid: sha,
-      afterOid: ZERO_OID,
-    },
+    variables: { repositoryId, name: `refs/heads/${name}`, beforeOid: sha, afterOid: ZERO_OID },
   });
 
 const CALLS_PER_DELETE = 5;
@@ -158,7 +153,8 @@ export async function plan(env, { call, log = printLine }) {
   );
 
   const candidates = results.filter((r) => r.verdict === "delete");
-  const planned = candidates.slice(0, cap).map(({ name, sha, rule, issue, pr }) => ({
+  const withinCap = candidates.slice(0, cap);
+  const planned = withinCap.map(({ name, sha, rule, issue, pr }) => ({
     name,
     sha,
     rule,
@@ -279,9 +275,7 @@ async function main(env = process.env) {
     else printLine(text);
   };
   if (env.STAGE === "plan") {
-    const result = await plan(env, {
-      call: client(env, { dryRun: true }),
-    });
+    const result = await plan(env, { call: client(env, { dryRun: true }) });
     writeFileSync(env.CANDIDATES_PATH, `${JSON.stringify(result.list)}\n`);
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `planned=${result.planned.length}\n`);
     summarize(result.summary);
