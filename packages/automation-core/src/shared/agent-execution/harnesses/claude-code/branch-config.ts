@@ -106,7 +106,8 @@ function filterMarkdownFiles(root: string): readonly string[] {
 
 function copyConfigFiles(source: string, target: string): readonly string[] {
   if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) return [];
-  for (const name of fs.readdirSync(source).filter((part) => COPIED_PARTS.has(part))) {
+  const parts = fs.readdirSync(source);
+  for (const name of parts.filter((part) => COPIED_PARTS.has(part))) {
     fs.cpSync(path.join(source, name), path.join(target, name), {
       recursive: true,
       // Why: a link could bring a file from outside the repository into the agent's reach.
@@ -114,7 +115,8 @@ function copyConfigFiles(source: string, target: string): readonly string[] {
         path.basename(entry) !== PLUGIN_DIR && !fs.lstatSync(entry).isSymbolicLink(),
     });
   }
-  return filterMarkdownFiles(target);
+  const others = parts.filter((part) => !COPIED_PARTS.has(part) && part !== SETTINGS_FILE);
+  return [...others, ...filterMarkdownFiles(target)];
 }
 
 const toLogText = (text: string) => text.replaceAll(/[^\x20-\x7e]|%/gu, "?");

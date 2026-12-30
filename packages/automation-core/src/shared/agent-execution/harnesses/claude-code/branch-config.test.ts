@@ -121,6 +121,15 @@ test("the config copy holds the branch's skills, agents and styles, without link
   });
 });
 
+test("the notice names every part of the config folder that the run does not use", (t) => {
+  const write = t.mock.method(process.stderr, "write", () => true);
+  const files = { ".claude/unknown/file.json": "{}", ".claude/settings.json": "{}" };
+  withBranch(files, () => {
+    const notice = String(write.mock.calls[0]?.arguments[0]);
+    assert.match(notice, /does not use unknown, because/u);
+  });
+});
+
 test("a branch without a config folder, or with broken settings, runs with empty settings", () => {
   for (const files of [{ "README.md": "x" }, { ".claude/settings.json": "{ broken" }]) {
     withBranch(files, (_branch, root) => {
