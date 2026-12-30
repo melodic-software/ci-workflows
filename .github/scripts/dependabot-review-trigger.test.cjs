@@ -12,15 +12,18 @@ const HEAD = "a".repeat(40);
 const readWorkflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
 const review = readWorkflow("on-pull-request-review.yml");
-const contexts = (eventName) => ({
-  github: { event_name: eventName, event: { workflow_run: { head_sha: HEAD } } },
+const contexts = (eventName, login = "dependabot[bot]") => ({
+  github: {
+    event_name: eventName,
+    event: { workflow_run: { head_sha: HEAD, actor: { login } } },
+  },
 });
 
-test("the checks that a push of Dependabot requests start the review", () => {
+test("the finished checks of a bot's version update start the review", () => {
   assert.deepEqual(review.on.workflow_run, {
     workflows: ["PR Require Checks"],
-    types: ["requested"],
-    branches: ["dependabot/**"],
+    types: ["completed"],
+    branches: ["dependabot/**", "version-bump/**"],
   });
 });
 
@@ -44,7 +47,8 @@ test("every trigger goes through the shared resolver, and only while both lane s
       AUTOMATION_LANES_ENABLED: organization,
       AUTOMATION_LANES_REPO_ENABLED: repository,
     };
-    assert.equal(evaluate(condition, { vars }), starts, JSON.stringify(vars));
+    const github = { event_name: "workflow_run", event: {} };
+    assert.equal(evaluate(condition, { vars, github }), starts, JSON.stringify(vars));
   }
 });
 
@@ -77,5 +81,9 @@ test("review options forward the dispatch trace and default to an empty trace fo
 test("the run title names the head commit, which the once-per-commit rule reads", () => {
   const title = review["run-name"];
   assert.equal(evaluate(title, contexts("workflow_run")), `Dependabot review ${HEAD}`);
+  assert.equal(
+    evaluate(title, contexts("workflow_run", "melodic-release[bot]")),
+    `PR review ${HEAD}`,
+  );
   assert.equal(evaluate(title, contexts("pull_request")), "");
 });

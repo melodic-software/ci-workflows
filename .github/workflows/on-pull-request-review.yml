@@ -1,13 +1,13 @@
 name: On Pull Request Review
-run-name: ${{ github.event_name == 'workflow_run' && format('Dependabot review {0}', github.event.workflow_run.head_sha) || '' }}
+run-name: ${{ github.event_name == 'workflow_run' && format('{0} review {1}', github.event.workflow_run.actor.login == 'dependabot[bot]' && 'Dependabot' || 'PR', github.event.workflow_run.head_sha) || '' }}
 
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened, edited, unlabeled]
   workflow_run:
     workflows: [PR Require Checks]
-    types: [requested]
-    branches: ["dependabot/**"]
+    types: [completed]
+    branches: ["dependabot/**", "version-bump/**"]
   workflow_dispatch:
     inputs:
       pr-number:
@@ -68,13 +68,14 @@ jobs:
   pr-automerge-version-bump:
     name: PR Automerge Version Bump
     needs: [resolve-review-trigger, review-pull-request]
-    if: ${{ !cancelled() && needs.review-pull-request.outputs.pipeline-outcome == 'pass' && github.event.pull_request.user.login == 'melodic-release[bot]' && startsWith(github.event.pull_request.head.ref, 'version-bump/') }}
-    permissions:
-      contents: write
-      issues: read
-      pull-requests: write
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.review-pull-request.outputs.pipeline-outcome == 'pass' && needs.resolve-review-trigger.outputs.pr-author == 'melodic-release[bot]' && startsWith(needs.resolve-review-trigger.outputs.head-ref, 'version-bump/') }}
+    permissions: {}
     cache-mode: none
     uses: $/.github/workflows/pr-automerge-version-bump.yml
     with:
       pr-number: ${{ needs.resolve-review-trigger.outputs.pr-number }}
       app-slug: melodic-release
+      environment: plugin-release
+      permission-workflows: true
+    secrets:
+      PLUGIN_RELEASE_APP_PRIVATE_KEY: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}

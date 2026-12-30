@@ -11,9 +11,38 @@ on:
         description: GitHub App slug that authored the version-bump PR.
         type: string
         required: true
+      environment:
+        description: >-
+          Optional caller-repository environment holding the App secrets (for
+          example `plugin-release` or `standards-sync`). Runs with
+          `deployment: false`, so the environment must not use custom protection
+          rules. Leave empty to use repository or organization secrets directly.
+        type: string
+        default: ""
+      permission-workflows:
+        description: >-
+          Request `workflows: write` on the minted App token, for a repository
+          whose version bumps change workflow files.
+        type: boolean
+        default: false
     secrets:
-      APP_TOKEN:
-        description: Optional GitHub App installation token with pull-requests and contents write.
+      MELODIC_PRIVATE_KEY:
+        description: Private key of the melodic-ai App.
+        required: false
+      PLUGIN_RELEASE_APP_PRIVATE_KEY:
+        description: >-
+          Private key of the release App (resolved from the caller's
+          `plugin-release` environment when `environment` is set).
+        required: false
+      STANDARDS_SYNC_APP_CLIENT_ID:
+        description: >-
+          Client ID of the standards-sync App (resolved from the caller's
+          `standards-sync` environment when `environment` is set).
+        required: false
+      STANDARDS_SYNC_APP_PRIVATE_KEY:
+        description: >-
+          Private key of the standards-sync App (resolved from the caller's
+          `standards-sync` environment when `environment` is set).
         required: false
 
 permissions: {}
@@ -25,14 +54,24 @@ jobs:
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
-    permissions:
-      contents: write
-      issues: read
-      pull-requests: write
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    permissions: {}
     steps:
+      - name: Mint the GitHub App token
+        id: app-token
+        uses: $/.github/actions/request-version-bump-token
+        with:
+          plugin-release-client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
+          plugin-release-private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}
+          standards-sync-client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          standards-sync-private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          melodic-private-key: ${{ secrets.MELODIC_PRIVATE_KEY }}
+          permission-workflows: ${{ inputs.permission-workflows && 'write' || '' }}
       - name: Arm auto-merge after clean AI review
         uses: $/.github/actions/bump-versions
         with:
           command: arm
-          token: ${{ secrets.APP_TOKEN || github.token }}
+          token: ${{ steps.app-token.outputs.token }}
           options-json: ${{ format('{{"pr-number":{0},"app-slug":{1}}}', toJSON(inputs.pr-number), toJSON(inputs.app-slug)) }}

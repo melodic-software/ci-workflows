@@ -1,0 +1,67 @@
+name: Request Version Bump Token
+description: >-
+  Get an installation token of the App whose key the caller has, for the version-bump pull requests
+  of the calling repository. A key and its client ID belong together, so pass every key that the
+  workflow knows and leave the choice to this action. Without a key the step fails: a pull request
+  that the job's own token queues gets no merge_group run and blocks the merge queue.
+
+inputs:
+  plugin-release-client-id:
+    description: Client ID of the release App.
+    default: ""
+  plugin-release-private-key:
+    description: Private key of the release App.
+    default: ""
+  standards-sync-client-id:
+    description: Client ID of the standards-sync App.
+    default: ""
+  standards-sync-private-key:
+    description: Private key of the standards-sync App.
+    default: ""
+  melodic-private-key:
+    description: Private key of the melodic-ai App.
+    default: ""
+  permission-workflows:
+    description: "`write` for pull requests that change workflow files, or empty."
+    default: ""
+
+outputs:
+  token:
+    description: Installation token for the calling repository.
+    value: ${{ steps.app-token.outputs.token }}
+  app-slug:
+    description: Slug of the App that the token belongs to.
+    value: ${{ steps.app-token.outputs.app-slug }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check that the caller passed an App key
+      shell: bash
+      env:
+        HAS_CLIENT_ID: >-
+          ${{ inputs.plugin-release-private-key != '' && inputs.plugin-release-client-id != ''
+          || inputs.plugin-release-private-key == '' && (inputs.standards-sync-private-key == ''
+          || inputs.standards-sync-client-id != '') }}
+        HAS_PRIVATE_KEY: >-
+          ${{ inputs.plugin-release-private-key != '' || inputs.standards-sync-private-key != ''
+          || inputs.melodic-private-key != '' }}
+      run: bash "$GITHUB_ACTION_PATH/check-key.sh"
+
+    - name: Mint the GitHub App token
+      id: app-token
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: >-
+          ${{ inputs.plugin-release-private-key != '' && inputs.plugin-release-client-id
+          || inputs.standards-sync-private-key != '' && inputs.standards-sync-client-id
+          || (inputs.plugin-release-private-key == '' && inputs.standards-sync-private-key == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
+        private-key: >-
+          ${{ inputs.plugin-release-private-key
+          || inputs.standards-sync-private-key
+          || inputs.melodic-private-key }}
+        owner: ${{ github.repository_owner }}
+        repositories: ${{ github.event.repository.name }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-workflows: ${{ inputs.permission-workflows }}

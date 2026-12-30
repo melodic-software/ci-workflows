@@ -14,6 +14,9 @@ description: >-
   for its head SHA. On `workflow_run` events the caller must set `run-name` to exactly
   `PR review <head SHA>`: the merge gate counts no other title, and this action finds earlier
   runs by it.
+  A version bump, a pull request that a bot opened from a `version-bump/` branch, is not reviewed
+  on a push event: its finished checks start the review, in a run on the default branch, so that
+  the job after it can read the key of the App that queues the pull request.
   On `workflow_run` of checks for a Dependabot push, completed runs must have succeeded, and the
   update is reviewed when the shared Dependabot policy sends it to an AI review: once per head
   commit, and for at most 30 Dependabot commits per repository, counting only commits that got a

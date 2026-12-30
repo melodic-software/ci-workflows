@@ -110,6 +110,40 @@ test("validateDispatchedPullRequest rejects closed, draft, held, cross-repo, and
   }
 });
 
+test("a version bump of a bot waits for its checks, and a person can still start its review", () => {
+  const RELEASE_BOT = { id: 2, login: "melodic-release[bot]" };
+  const reasonOf = ({
+    action = "opened",
+    user = RELEASE_BOT,
+    ref = "version-bump/biome",
+    ...rest
+  }) =>
+    evaluateReviewTrigger({
+      eventName: "pull_request",
+      repository: REPO,
+      repositoryId: REPO_ID,
+      trustedIds: new Set([MEMBER.id, RELEASE_BOT.id]),
+      payload: {
+        action,
+        sender: action === "unlabeled" ? MEMBER : user,
+        label: { name: "needs-human" },
+        changes: { base: {} },
+        pull_request: openPr({
+          user,
+          head: { sha: SHA_A, ref, repo: { full_name: REPO, id: Number(REPO_ID) } },
+        }),
+      },
+      ...rest,
+    }).reason;
+  for (const action of ["opened", "synchronize", "reopened", "edited"]) {
+    assert.equal(reasonOf({ action }), "version-bump-waits-for-checks", action);
+  }
+  assert.equal(reasonOf({ action: "unlabeled" }), "ok");
+  assert.equal(reasonOf({ user: MEMBER }), "ok");
+  assert.equal(reasonOf({ ref: "fix/demo" }), "ok");
+  assert.equal(reasonOf({ allowWorkflowRun: false }), "ok");
+});
+
 const EXEMPT_DOCS = JSON.stringify({ exemptPathsPattern: "docs/.+|a\\.lock" });
 const NEEDS_REVIEW = {
   proceed: true,

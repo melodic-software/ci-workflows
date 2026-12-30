@@ -84,6 +84,11 @@ export function isStandardsSyncBotPr({ senderLogin, authorLogin, headRef }) {
   );
 }
 
+/** @param {Pick<BotBranch, "authorLogin" | "headRef">} params */
+export function isVersionBumpBotPr({ authorLogin, headRef }) {
+  return authorLogin.endsWith("[bot]") && headRef.startsWith("version-bump/");
+}
+
 /** @type {ReadAll} */
 export async function readAll(request, route) {
   const items = [];

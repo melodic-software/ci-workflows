@@ -77,15 +77,21 @@ test("a caller passes options-json, optional environment, and optional App secre
 });
 
 test("the App token reaches only the calling repository, resolves per-App credentials, and requests workflows: write only on opt-in", () => {
-  const mint = step(bump, "app-token");
-  assert.equal(mint.if, `\${{ steps.prepare.outputs.prepared-count > 0 }}`);
+  const request = step(bump, "app-token");
+  assert.equal(request.if, `\${{ steps.prepare.outputs.prepared-count > 0 }}`);
+  assert.equal(
+    request.with["permission-workflows"],
+    `\${{ steps.options.outputs.permission-workflows }}`,
+  );
+  const { runs } = readYaml("actions/request-version-bump-token/action.yml");
+  const [check, mint] = runs.steps;
   assert.equal(mint.with.repositories, `\${{ github.event.repository.name }}`);
   assert.deepEqual(
     Object.entries(mint.with).filter(([key]) => key.startsWith("permission-")),
     [
       ["permission-contents", "write"],
       ["permission-pull-requests", "write"],
-      ["permission-workflows", `\${{ steps.options.outputs.permission-workflows }}`],
+      ["permission-workflows", `\${{ inputs.permission-workflows }}`],
     ],
   );
 
@@ -100,9 +106,17 @@ test("the App token reaches only the calling repository, resolves per-App creden
         ...secrets,
       },
     };
+    const inputs = Object.fromEntries(
+      Object.entries(request.with)
+        .filter(([name]) => name !== "permission-workflows")
+        .map(([name, value]) => [name, evaluate(value, ctx)]),
+    );
     return {
-      clientId: evaluate(mint.with["client-id"], ctx),
-      privateKey: evaluate(mint.with["private-key"], ctx),
+      clientId: evaluate(mint.with["client-id"], { inputs }),
+      privateKey: evaluate(mint.with["private-key"], { inputs }),
+      isAccepted: ["HAS_CLIENT_ID", "HAS_PRIVATE_KEY"].every((name) =>
+        evaluate(check.env[name], { inputs }),
+      ),
     };
   };
 
@@ -111,30 +125,33 @@ test("the App token reaches only the calling repository, resolves per-App creden
       { MELODIC_PRIVATE_KEY: "melodic-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "unrelated-release-id" },
     ),
-    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "melodic-key" },
+    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "melodic-key", isAccepted: true },
   );
   assert.deepEqual(
     resolveToken(
       { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "release-client-id" },
     ),
-    { clientId: "release-client-id", privateKey: "release-key" },
+    { clientId: "release-client-id", privateKey: "release-key", isAccepted: true },
   );
   assert.deepEqual(resolveToken({ PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" }), {
     clientId: "",
     privateKey: "release-key",
+    isAccepted: false,
   });
   assert.deepEqual(
     resolveToken({
       STANDARDS_SYNC_APP_CLIENT_ID: "sync-client-id",
       STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key",
     }),
-    { clientId: "sync-client-id", privateKey: "sync-key" },
+    { clientId: "sync-client-id", privateKey: "sync-key", isAccepted: true },
   );
   assert.deepEqual(resolveToken({ STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key" }), {
     clientId: "",
     privateKey: "sync-key",
+    isAccepted: false,
   });
+  assert.equal(resolveToken({}).isAccepted, false);
 });
 
 test("a run from any ref but main fails before it checks anything out", () => {

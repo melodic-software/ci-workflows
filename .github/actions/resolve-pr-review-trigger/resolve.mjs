@@ -20,6 +20,7 @@ import {
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
+  isVersionBumpBotPr,
   SHA_RE,
   STANDARDS_SYNC_STOP,
   stopIfHeld,
@@ -42,6 +43,7 @@ export { validateDispatchedPullRequest };
 /** @import { ActorIds, TriggerEvent } from "../check-trusted-trigger/types.ts" */
 
 export const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
+const PUSH_ACTIONS = new Set(["opened", "synchronize", "reopened", "edited"]);
 /** @param {Options} params */
 const lacksActionsRead = ({ allowWorkflowRun: isAllowed = true }) => !isAllowed;
 
@@ -85,8 +87,13 @@ function checkDependabotRouting({ eventName, sender, author }) {
   return null;
 }
 
-/** @param {BotBranch & { reviewStandardsSync: boolean }} params @returns {Stop | null} */
-function checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync }) {
+/** @param {Options} options @param {BotBranch} branch @returns {Stop | null} */
+function checkBotExclusions(options, { senderLogin, authorLogin, headRef }) {
+  const { payload, reviewStandardsSync } = options;
+  const isPush = PUSH_ACTIONS.has(String(payload?.action));
+  if (isPush && !lacksActionsRead(options) && isVersionBumpBotPr({ authorLogin, headRef })) {
+    return { proceed: false, reason: "version-bump-waits-for-checks" };
+  }
   if (isReleaseBotPr({ senderLogin, authorLogin, headRef })) {
     return { proceed: false, reason: "release-bot-pr" };
   }
@@ -128,7 +135,7 @@ export function evaluateReviewTrigger(options) {
   const senderLogin = payload.sender?.login ?? "";
   const authorLogin = pr.user?.login ?? "";
   const headRef = pr.head?.ref ?? "";
-  const botFailure = checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync });
+  const botFailure = checkBotExclusions(options, { senderLogin, authorLogin, headRef });
   if (botFailure) return botFailure;
 
   const dependabotFailure = checkDependabotRouting({

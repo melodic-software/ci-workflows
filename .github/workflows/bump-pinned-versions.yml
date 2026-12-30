@@ -96,20 +96,13 @@ jobs:
       - name: Mint the GitHub App token
         id: app-token
         if: ${{ steps.prepare.outputs.prepared-count > 0 }}
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        uses: $/.github/actions/request-version-bump-token
         with:
-          client-id: >-
-            ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY != '' && vars.PLUGIN_RELEASE_APP_CLIENT_ID
-            || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY != '' && secrets.STANDARDS_SYNC_APP_CLIENT_ID
-            || (secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY == '' && secrets.STANDARDS_SYNC_APP_PRIVATE_KEY == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
-          private-key: >-
-            ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY
-            || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY
-            || secrets.MELODIC_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write
-          permission-pull-requests: write
+          plugin-release-client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
+          plugin-release-private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY }}
+          standards-sync-client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          standards-sync-private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          melodic-private-key: ${{ secrets.MELODIC_PRIVATE_KEY }}
           permission-workflows: ${{ steps.options.outputs.permission-workflows }}
       - name: Publish the bumps and report the run
         if: ${{ !cancelled() && steps.prepare.outcome != 'skipped' }}
