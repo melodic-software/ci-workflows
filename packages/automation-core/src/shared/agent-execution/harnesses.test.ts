@@ -80,7 +80,7 @@ test("a harness or provider without a driver is refused", () => {
   }
 });
 
-test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
+test("claude-code driver enforces --project-config-root, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   assert.throws(
     () =>
@@ -110,7 +110,8 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
 
   try {
     const args = prepared.args ?? [];
-    assert.ok(args.includes("--restricted"));
+    const configRoot = args[args.indexOf("--project-config-root") + 1] ?? "";
+    assert.equal(path.dirname(configRoot), fs.realpathSync(path.dirname(prepared.isolatedHomeDir)));
     assert.equal(args[args.indexOf("--permission-prompts") + 1], "none");
     assert.ok(args.includes("--strict-mcp-config"));
     assert.ok(args.includes("--mcp-config"));
@@ -135,7 +136,7 @@ test("claude-code driver writes the main conversation's prompt cache for 5 minut
   assert.equal(prepared.env.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
 });
 
-test("claude-code driver refuses an allowed Bash that --restricted would remove, and loads it through --tools", () => {
+test("claude-code driver refuses an allowed Bash that --tools does not load, and names the tools of every run", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   for (const allowedTools of [["Read", "Bash"], ["shell"], ["Bash(npm test)"], ["PowerShell"]]) {
     assert.throws(
@@ -145,7 +146,7 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
           promptText: "Verify spec.",
         }),
       (error: unknown) =>
-        error instanceof SecurityGuardError && error.code === "RESTRICTED_TOOL_NOT_LOADED",
+        error instanceof SecurityGuardError && error.code === "ALLOWED_TOOL_NOT_LOADED",
     );
   }
 
@@ -165,10 +166,19 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
   });
   try {
     const args = prepared.args ?? [];
-    assert.ok(args.includes("--restricted"));
     assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Bash");
   } finally {
     prepared.cleanup();
+  }
+
+  for (const allowedTools of [["read", "search"], []]) {
+    const unnamed = driver.prepareInvocation({
+      invocation: makeInvocation({ allowedTools }),
+      promptText: "Review.",
+    });
+    unnamed.cleanup();
+    const args = unnamed.args ?? [];
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob");
   }
 });
 
@@ -227,7 +237,7 @@ test("claude-code driver maps capability toolProfile into native tool flags and 
     assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
     assert.equal(
       args[args.indexOf("--allowedTools") + 1],
-      "Read,Grep,Glob,Edit,MultiEdit,Write,Bash",
+      `Read,Grep,Glob,Edit(/${process.cwd()}/**),Bash`,
     );
     assert.equal(args[args.indexOf("--disallowedTools") + 1], "WebFetch,WebSearch");
   } finally {

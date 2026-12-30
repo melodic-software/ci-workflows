@@ -21,6 +21,7 @@ import type {
   PreparedHarnessInvocation,
   PrepareHarnessInput,
 } from "../types.ts";
+import { writeBranchConfig } from "./branch-config.ts";
 import {
   DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH,
   type ManagedSettingsIo,
@@ -43,31 +44,34 @@ import {
   applyClaudeToolProfile,
   CLAUDE_MUTATING_TOOLS,
   CLAUDE_SHELL,
+  confinesReads,
+  limitEditsToDir,
+  loadsShell,
+  resolveClaudeLoadedTools,
   resolveClaudeTools,
   resolveWebLimits,
 } from "./tools.ts";
 import { inspectClaudeWebAccess } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
-// Tools that --restricted removes: https://code.claude.com/docs/en/cli-reference
-const RESTRICTED_REMOVED_TOOLS = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
 const READ_BLOCK_SHELL_HINT =
   "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
 
-function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
+function assertPowerfulToolsNamed(input: PrepareHarnessInput): void {
   const { invocation } = input;
   const loaded = new Set(resolveClaudeTools(invocation.tools ?? []));
   const missing = [
     ...new Set(
       resolveClaudeTools(invocation.allowedTools)
         .map(toolBaseName)
-        .filter((tool) => RESTRICTED_REMOVED_TOOLS.includes(tool) && !loaded.has(tool)),
+        .filter((tool) => TOOLS_TO_NAME.includes(tool) && !loaded.has(tool)),
     ),
   ];
   if (missing.length > 0) {
     throw new SecurityGuardError(
-      "RESTRICTED_TOOL_NOT_LOADED",
-      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: --restricted removes them unless --tools lists them, so the agent would run without them`,
+      "ALLOWED_TOOL_NOT_LOADED",
+      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: only the tools named there are loaded, so the agent would run without them`,
     );
   }
 }
@@ -165,6 +169,7 @@ function sanitizeClaudeOutputSchema(
 function pushOptionalClaudeFlags(
   args: string[],
   input: PrepareHarnessInput,
+  realWorkingDir: string,
   schemaJsonText: string | undefined,
   extraAllowedTools: readonly string[] = [],
 ): void {
@@ -175,17 +180,17 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  const tools = resolveClaudeTools(invocation.tools ?? []);
+  const tools = resolveClaudeLoadedTools(invocation);
   const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
-  if (invocation.tools?.length === 0 || tools.length > 0) {
-    args.push("--tools", tools.join(","));
-  }
-  const hasShell = tools.includes(CLAUDE_SHELL) && !disallowed.includes(CLAUDE_SHELL);
-  if (invocation.blockOutsideReads && hasShell) {
+  args.push("--tools", tools.join(","));
+  if (invocation.blockOutsideReads && loadsShell(invocation)) {
     args.push("--append-system-prompt", READ_BLOCK_SHELL_HINT);
   }
   const allowedTools = [
-    ...new Set([...resolveClaudeTools(invocation.allowedTools), ...extraAllowedTools]),
+    ...new Set([
+      ...limitEditsToDir(resolveClaudeTools(invocation.allowedTools), realWorkingDir),
+      ...extraAllowedTools,
+    ]),
   ];
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
@@ -209,7 +214,12 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   id: "claude-code" as const,
   supportsNativeOutputSchema: true,
   defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
-  ownedConfigKeys: Object.freeze(["permissionMode", "strictMcpConfig", "hooks", "restricted"]),
+  ownedConfigKeys: Object.freeze([
+    "permissionMode",
+    "strictMcpConfig",
+    "hooks",
+    "projectConfigRoot",
+  ]),
   failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
   mutatingTools: CLAUDE_MUTATING_TOOLS,
   resolveTools: resolveClaudeTools,
@@ -237,7 +247,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const webLimits = resolveWebLimits(invocation);
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
-    assertRestrictedToolsLoaded(effectiveInput);
+    assertPowerfulToolsNamed(effectiveInput);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
     if (invocation.blockOutsideReads && sandboxEnabled) {
@@ -320,7 +330,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             denyRead,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
-            blockOutsideReads: invocation.blockOutsideReads,
+            blockOutsideReads: confinesReads(invocation),
             denyRules: webLimits.denyRules,
           }),
           null,
@@ -340,7 +350,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "--settings",
         settingsPath,
         "--strict-mcp-config",
-        "--restricted",
+        "--project-config-root",
+        writeBranchConfig(layout, realWorkingDir),
         "--permission-prompts",
         "none",
       ];
@@ -349,7 +360,13 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const schemaJsonText = input.jsonSchema
         ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
         : undefined;
-      pushOptionalClaudeFlags(args, effectiveInput, schemaJsonText, extraAllowedTools);
+      pushOptionalClaudeFlags(
+        args,
+        effectiveInput,
+        realWorkingDir,
+        schemaJsonText,
+        extraAllowedTools,
+      );
 
       const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
       const deadlineMs = discloseLimits.deadlineAt

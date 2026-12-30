@@ -233,7 +233,7 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.deepEqual(settings.mcp.allowed, ["__melodic_disabled_mcp__"]);
     assert.deepEqual(settings.mcp.excluded, ["*"]);
     assert.deepEqual(settings.extensions.disabled, ["*"]);
-    assert.deepEqual(settings.context.fileName, ["__melodic_disabled_context__.md"]);
+    assert.deepEqual(settings.context.fileName, ["AGENTS.md"]);
     assert.ok(settings.tools.core.includes("replace"));
     assert.ok(settings.tools.core.includes("write_file"));
     assert.equal(settings.tools.core.includes("run_shell_command"), false);

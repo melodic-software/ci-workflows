@@ -155,7 +155,7 @@ function buildGeminiSettingsJson(
         disabled: ["*"],
       },
       context: {
-        fileName: ["__melodic_disabled_context__.md"],
+        fileName: ["AGENTS.md"],
       },
       tools: {
         core: toolPolicy.coreTools,

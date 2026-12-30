@@ -35,7 +35,7 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
 function buildCodexConfigToml(effort: string | undefined, deadlineEpochMs?: number): string {
-  const lines = ["project_doc_max_bytes = 0", 'web_search = "disabled"'];
+  const lines = ['web_search = "disabled"'];
   if (effort !== undefined && effort.trim() !== "") {
     lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
   }

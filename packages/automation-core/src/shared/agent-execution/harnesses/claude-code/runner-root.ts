@@ -225,6 +225,7 @@ export function buildClaudeSettingsDocument(params: {
     permissions: {
       defaultMode: params.permissionMode ?? "acceptEdits",
       deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny, ...params.denyRules],
+      disableBypassPermissionsMode: "disable",
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },
   };

@@ -28,6 +28,41 @@ export function resolveClaudeTools(requestedTools: readonly string[]): readonly 
   return resolveToolsWithMap(requestedTools, CLAUDE_TOOL_MAP);
 }
 
+const DEFAULT_LOADED_TOOLS: readonly string[] = Object.freeze(["Read", "Grep", "Glob"]);
+
+/** Every run names its tools: Claude Code loads all of them, web and shell included, when none is named. */
+export function resolveClaudeLoadedTools(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
+): readonly string[] {
+  if (invocation.tools !== undefined) return resolveClaudeTools(invocation.tools);
+  const allowed = [...new Set(resolveClaudeTools(invocation.allowedTools).map(toolBaseName))];
+  return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
+}
+
+export function loadsShell(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools" | "disallowedTools">,
+): boolean {
+  const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
+  return (
+    resolveClaudeLoadedTools(invocation).includes(CLAUDE_SHELL) && !denied.includes(CLAUDE_SHELL)
+  );
+}
+
+export function confinesReads(
+  invocation: Pick<
+    AgentInvocation,
+    "tools" | "allowedTools" | "disallowedTools" | "blockOutsideReads"
+  >,
+): boolean {
+  return invocation.blockOutsideReads === true || !loadsShell(invocation);
+}
+
+/** A rule without a path lets the tool write anywhere: https://code.claude.com/docs/en/permissions#read-and-edit */
+export function limitEditsToDir(tools: readonly string[], dir: string): readonly string[] {
+  const rule = `Edit(/${dir}/**)`;
+  return [...new Set(tools.map((tool) => (CLAUDE_MUTATING_TOOLS.includes(tool) ? rule : tool)))];
+}
+
 const RESEARCH_PROFILE = "readonly-research";
 
 const researchesWeb = (invocation: AgentInvocation): boolean =>

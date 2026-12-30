@@ -211,7 +211,7 @@ test("geminiDriver refuses untrusted workspace .gemini/ directory and emits hard
       });
       assert.deepEqual(settings.mcpServers, {});
       assert.deepEqual(settings.extensions, { disabled: ["*"] });
-      assert.deepEqual(settings.context, { fileName: ["__melodic_disabled_context__.md"] });
+      assert.deepEqual(settings.context, { fileName: ["AGENTS.md"] });
     } finally {
       prepared.cleanup();
     }
