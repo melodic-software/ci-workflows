@@ -6,7 +6,6 @@ import { keepSafeFrontmatter } from "./branch-frontmatter.ts";
 
 const CONFIG_DIR = ".claude";
 const SETTINGS_FILE = "settings.json";
-const LOCAL_SETTINGS_FILE = "settings.local.json";
 
 // Why: a new setting of Claude Code may start a program or redirect the model credential, so only
 // reviewed settings pass: https://code.claude.com/docs/en/settings-reference
@@ -25,6 +24,16 @@ const KEPT_SETTINGS: ReadonlySet<string> = new Set([
   "skillOverrides",
 ]);
 const NARROWING_PERMISSIONS = ["ask", "deny"] as const;
+
+const COPIED_PARTS: ReadonlySet<string> = new Set([
+  "CLAUDE.md",
+  "agents",
+  "commands",
+  "output-styles",
+  "rules",
+  "skills",
+]);
+const PLUGIN_DIR = ".claude-plugin";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,12 +79,20 @@ function readBranchSettings(file: string): Readonly<Record<string, unknown>> {
   return {};
 }
 
+// Why: Claude Code reads only SKILL.md as configuration of a skill; its other files are material.
+function hasConfigFrontmatter(name: string): boolean {
+  const isSkillMaterial =
+    name.startsWith(`skills${path.sep}`) && !/^skill\.md$/iu.test(path.basename(name));
+  return /\.md$/iu.test(name) && !isSkillMaterial;
+}
+
 function filterMarkdownFiles(root: string): readonly string[] {
   const entries = fs.readdirSync(root, { recursive: true, withFileTypes: true });
-  const files = entries.filter((entry) => entry.isFile() && /\.md$/iu.test(entry.name));
-  return files.flatMap((entry) => {
-    const file = path.join(entry.parentPath, entry.name);
-    const name = path.relative(root, file);
+  const names = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)));
+  return names.filter(hasConfigFrontmatter).flatMap((name) => {
+    const file = path.join(root, name);
     const { text, withheld } = keepSafeFrontmatter(fs.readFileSync(file, "utf8"));
     if (text === undefined) {
       fs.rmSync(file);
@@ -88,12 +105,14 @@ function filterMarkdownFiles(root: string): readonly string[] {
 
 function copyConfigFiles(source: string, target: string): readonly string[] {
   if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()) return [];
-  const settings = [SETTINGS_FILE, LOCAL_SETTINGS_FILE].map((name) => path.join(source, name));
-  fs.cpSync(source, target, {
-    recursive: true,
-    // Why: a link could bring a file from outside the repository into the agent's reach.
-    filter: (entry) => !settings.includes(entry) && !fs.lstatSync(entry).isSymbolicLink(),
-  });
+  for (const name of fs.readdirSync(source).filter((part) => COPIED_PARTS.has(part))) {
+    fs.cpSync(path.join(source, name), path.join(target, name), {
+      recursive: true,
+      // Why: a link could bring a file from outside the repository into the agent's reach.
+      filter: (entry) =>
+        path.basename(entry) !== PLUGIN_DIR && !fs.lstatSync(entry).isSymbolicLink(),
+    });
+  }
   return filterMarkdownFiles(target);
 }
 
