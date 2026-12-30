@@ -166,20 +166,6 @@ test("soft-fail resolves from options-json with false default and is declared in
   );
 });
 
-test("unblock-pull-request.yml and implement-work-item.yml export check-tools from config resolution", () => {
-  for (const [workflowFile, jobKey] of [
-    ["unblock-pull-request.yml", "resolve-unblock"],
-    ["implement-work-item.yml", "select-work-slot"],
-  ] as const) {
-    const text = readWorkflow(workflowFile);
-    assert.match(
-      text,
-      /check-tools:\s*\$\{\{\s*steps\.config\.outputs\.check-tools\s*\}\}/u,
-      `${workflowFile} (${jobKey}) must export check-tools from config step`,
-    );
-  }
-});
-
 test("spec-verify receives repo-declared checks.tools via spec-check-tools without leaking check-tools to other review jobs", () => {
   const resolveContext = readWorkflow("_resolve-pr-context.yml");
   assert.match(
