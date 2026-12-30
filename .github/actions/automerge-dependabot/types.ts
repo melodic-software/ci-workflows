@@ -278,10 +278,6 @@ export type GateEnvironment = {
   readonly PUBLISHER_ALLOWLIST?: string;
   readonly PACKAGE_AUTO_MERGE?: string;
   readonly REVIEW_ONLY_DEPENDENCIES?: string;
-  readonly PR_NUMBER?: string;
-  readonly SENDER_ID?: string;
-  readonly METADATA_OUTCOME?: string;
-  readonly UPDATED_DEPENDENCIES_JSON?: string;
 };
 
 export interface GateInputs {
