@@ -58,14 +58,21 @@ async function countActiveWork(jobsByRun, options = {}) {
 test("a run of the shared caller counts only while its implementation lane works", async () => {
   const triage = { name: TRIAGE, status: "in_progress", conclusion: null };
   const verified = { name: `${LANE} / Verify Trigger`, status: "completed", conclusion: "success" };
-  const finished = { ...RUNNING, status: "completed", conclusion: "success" };
+  const [slot, , , last] = Object.values(jobsOf("implement-work-item.yml")).map(({ name }) => ({
+    name: `${IMPLEMENT} / ${name}`,
+    status: "completed",
+    conclusion: "success",
+  }));
   const refused = { name: IMPLEMENT, status: "completed", conclusion: "skipped" };
   for (const [jobs, counted] of [
     [[triage, OFF], []],
     [[RUNNING], [400]],
     [[verified], [400]],
     [[verified, refused, triage], []],
-    [[verified, finished, triage], []],
+    [[verified, slot, triage], [400]],
+    [[verified, slot, last, triage], []],
+    [[verified, slot, { ...last, conclusion: "skipped" }], []],
+    [[triage], [400]],
     [undefined, [400]],
   ]) {
     assert.deepEqual(await countActiveWork({ 400: jobs }), counted, JSON.stringify(jobs));

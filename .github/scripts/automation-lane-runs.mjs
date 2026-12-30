@@ -1,6 +1,7 @@
 const LANES_WORKFLOW = /\/run-automation-lanes\.ya?ml@/u;
 const IMPLEMENT_LANE = "Work Implement";
 const IMPLEMENT_JOB = "Implement Work Item";
+const LAST_JOB = "Publish Work";
 const JOB_PAGE_SIZE = 100;
 
 export function startsSeveralLanes(run) {
@@ -9,13 +10,13 @@ export function startsSeveralLanes(run) {
   );
 }
 
-function isImplementationActive(jobs) {
-  const steps = jobs.map(({ name, ...job }) => ({ ...job, path: String(name).split(" / ") }));
-  const lane = steps.filter(({ path }) => path.includes(IMPLEMENT_LANE));
-  const implementation = lane.filter(({ path }) => path.includes(IMPLEMENT_JOB));
-  return implementation.length > 0
-    ? implementation.some(({ status }) => status !== "completed")
-    : lane.some(({ conclusion }) => conclusion !== "skipped");
+function isImplementationFinished(jobs) {
+  return jobs.some(({ name, status, conclusion }) => {
+    const names = String(name).split(" / ");
+    const isLast = names.at(-1) === LAST_JOB && names.at(-2) === IMPLEMENT_JOB;
+    const isLeftOut = [IMPLEMENT_LANE, IMPLEMENT_JOB].includes(names.at(-1));
+    return (isLast && status === "completed") || (isLeftOut && conclusion === "skipped");
+  });
 }
 
 export async function hasActiveImplementation({ github, repo, run, core }) {
@@ -25,7 +26,7 @@ export async function hasActiveImplementation({ github, repo, run, core }) {
       run_id: run.id,
       per_page: JOB_PAGE_SIZE,
     });
-    return isImplementationActive(jobs);
+    return !isImplementationFinished(jobs);
   } catch (error) {
     core?.info?.(
       `Could not list the jobs of run ${run.id}, so it counts as active work: ${error?.message || error}`,
