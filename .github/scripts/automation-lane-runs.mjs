@@ -9,7 +9,7 @@ export function startsSeveralLanes(run) {
   );
 }
 
-export function isImplementationActive(jobs) {
+function isImplementationActive(jobs) {
   const steps = jobs.map(({ name, ...job }) => ({ ...job, path: String(name).split(" / ") }));
   const lane = steps.filter(({ path }) => path.includes(IMPLEMENT_LANE));
   const implementation = lane.filter(({ path }) => path.includes(IMPLEMENT_JOB));
