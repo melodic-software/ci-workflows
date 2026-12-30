@@ -88,7 +88,7 @@ resolve_title_rule() {
     echo "::error::check-contract: could not read the title rule from ${ORG_CONVENTION} of melodic-software/standards. Fix: re-run this job; if it fails again, repair that file. Not a fix: listing the types in checks.prContract.types."
     return 1
   fi
-  # shellcheck disable=SC2034 # outside-limit: read by resolve_section_aliases in template-sections.sh.
+  # shellcheck disable=SC2034 # outside-limit: read by policy_manifest in body-findings.sh.
   resolved_standards_dir="$standards"
   set_convention_rule "$pattern" "melodic-software/standards ${ORG_CONVENTION}"
 }

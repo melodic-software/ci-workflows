@@ -161,6 +161,23 @@ set_organization_convention() {
 }
 set_organization_convention "$organization_pattern"
 
+policy_file="$standards_directory/$standards_sha/components/pr-convention-policy/policy.json"
+manifest_file="$standards_directory/$standards_sha/components/preflight-providers/manifest.json"
+mkdir -p "$(dirname "$policy_file")" "$(dirname "$manifest_file")"
+set_section_aliases() {
+  jq -n --argjson aliases "$1" '{schemaVersion: 2, body: {requiredSections: ["Summary", "Fix", "Verification"], sectionAliases: $aliases}}' >"$policy_file"
+}
+set_section_aliases '{"Fix": ["Changes"]}'
+printf '{"schemaVersion":"preflight.provider.v1","prContractPolicy":"../pr-convention-policy/policy.json","providers":[]}\n' >"$manifest_file"
+
+export RUNNER_TEMP="$temporary_directory/runner-temp" RUNNER_OS=Linux ASSET_CACHE_DIR="$temporary_directory/asset-cache"
+export GITHUB_PATH="$temporary_directory/github-path"
+RUNNER_ARCH=X64
+[[ "$(uname -m)" != aarch64 ]] || RUNNER_ARCH=ARM64
+export RUNNER_ARCH
+mkdir -p "$RUNNER_TEMP"
+bash "$script_directory/install-gh-preflight.sh" >/dev/null
+
 own_automation=null
 set_own_automation() {
   own_automation="$(jq -n --arg text "$1" '{text: $text}')"

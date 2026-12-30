@@ -59,8 +59,7 @@ for _lib in \
   fork-guard.sh \
   reserved-branch-guard.sh \
   title-rule.sh \
-  template-sections.sh \
-  body-linkage-analysis.sh \
+  body-findings.sh \
   linkage-contract.sh \
   merge-queue-contract.sh; do
   source_sibling "$_lib"
@@ -120,6 +119,7 @@ hold_result=skipped
 fork_result=skipped
 reserved_branch_result=skipped
 linkage_result=skipped
+linkage_unchecked=false
 
 if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
   echo '::error::check-contract: issue-ref-pattern must be a single line'
@@ -246,6 +246,7 @@ jq -e '.data.repository.pullRequest.comments
 
 pr_title="$(jq -r .title <"$pr_json")"
 pr_author="$(jq -r .user.login <"$pr_json")"
+jq -r .title <"$pr_json" >"$scratch/title.txt"
 jq -r .body <"$pr_json" >"$scratch/body.txt"
 jq -r '.labels[].name' <"$pr_json" >"$scratch/labels.txt"
 
@@ -297,5 +298,9 @@ if [[ "$linkage_result" == fail && "$LINKAGE_MODE" == advisory ]]; then
 fi
 if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]] ||
   [[ "$linkage_result" == fail && "$LINKAGE_MODE" == enforce ]]; then
+  exit 1
+fi
+if [[ "$linkage_unchecked" == true && "$LINKAGE_MODE" == enforce ]]; then
+  emit_output unreadable true
   exit 1
 fi
