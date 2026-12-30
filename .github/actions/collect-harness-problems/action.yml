@@ -1,0 +1,27 @@
+name: Collect Harness Problems
+description: >-
+  Reads the harness problem reports that the agent stages of this run uploaded
+  and lists each fingerprint once. Needs no checkout and no token.
+
+inputs:
+  reports-dir:
+    description: Directory with the downloaded report files.
+    required: true
+
+outputs:
+  problems:
+    description: JSON array with one problem for each fingerprint, at most five, or empty.
+    value: ${{ steps.collect.outputs.problems }}
+
+runs:
+  using: composite
+  steps:
+    - name: List each fingerprint once
+      id: collect
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        REPORTS_DIR: ${{ inputs.reports-dir }}
+      with:
+        script: >-
+          require(require("node:path").join(process.env.ACTION_PATH, "collect.cjs")).run({ core });

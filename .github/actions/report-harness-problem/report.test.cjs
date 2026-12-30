@@ -1,9 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 const test = require("node:test");
 
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
@@ -94,19 +91,4 @@ test("agent text can neither leave its code span nor add a marker", async () => 
   await report(1, { problem: { ...PROBLEM, summary } });
   const [{ body }] = issues;
   assert.ok(body.includes("`'@someone <! -- report-failure-issue: other -- >' ## Heading`\n"));
-});
-
-test("collect lists a fingerprint of several stages once and ignores a malformed one", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-problem-reports-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const other = { ...PROBLEM, fingerprint: "fedcba9876543210" };
-  fs.writeFileSync(path.join(dir, "a.json"), JSON.stringify([PROBLEM]));
-  fs.writeFileSync(
-    path.join(dir, "b.json"),
-    JSON.stringify([{ ...PROBLEM, stage: "security-review" }, other, { fingerprint: "../x" }]),
-  );
-  const outputs = {};
-  const core = { setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
-  await run({ core, env: { COMMAND: "collect", REPORTS_DIR: dir } });
-  assert.deepEqual(JSON.parse(outputs.problems), [PROBLEM, other]);
 });

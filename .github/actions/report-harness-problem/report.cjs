@@ -8,29 +8,12 @@ const { markers } = require("../select-model-credential/gate.cjs");
 const { watch } = require("../report-api-budget/api-budget.cjs");
 
 const DAY_MS = 86_400_000;
-const MAX_PROBLEMS_PER_RUN = 5;
-const FINGERPRINT = /^[0-9a-f]{16}$/u;
 
 const nameFor = (fingerprint) => `harness-problem-${fingerprint}`;
 const asCode = (text) => {
   const line = String(text).replaceAll("`", "'").replace(/\s+/gu, " ");
   return `\`${line.replaceAll("<!--", "<! --").replaceAll("-->", "-- >")}\``;
 };
-
-function collect({ core, env }) {
-  const problems = new Map();
-  for (const file of fs.readdirSync(env.REPORTS_DIR).sort()) {
-    const reports = JSON.parse(fs.readFileSync(path.join(env.REPORTS_DIR, file), "utf8"));
-    for (const problem of reports) {
-      const { fingerprint } = problem;
-      if (FINGERPRINT.test(fingerprint) && !problems.has(fingerprint)) {
-        problems.set(fingerprint, problem);
-      }
-    }
-  }
-  const listed = [...problems.values()].slice(0, MAX_PROBLEMS_PER_RUN);
-  core.setOutput("problems", listed.length === 0 ? "" : JSON.stringify(listed));
-}
 
 function stage({ core, env }) {
   const { fingerprint } = JSON.parse(env.PROBLEM);
@@ -106,7 +89,7 @@ async function report({ github, context, core, env, now = Date.now() }) {
   });
 }
 
-const COMMANDS = { collect, stage, report };
+const COMMANDS = { stage, report };
 
 async function run({ env = process.env, ...rest }) {
   await COMMANDS[env.COMMAND]({ env, ...rest });

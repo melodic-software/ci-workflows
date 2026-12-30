@@ -277,9 +277,8 @@ jobs:
       - name: List each affected subject once
         id: collect
         continue-on-error: true
-        uses: $/.github/actions/report-harness-problem
+        uses: $/.github/actions/collect-harness-problems
         with:
-          command: collect
           reports-dir: ${{ runner.temp }}/harness-problems
 
   report-harness-problem:
@@ -307,7 +306,6 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/report-harness-problem
         with:
-          command: report
           problem: ${{ toJSON(matrix.problem) }}
           settings: ${{ needs.resolve-pr-context.outputs.harness-problem-issues }}
 
