@@ -61,6 +61,7 @@ before(() => {
     ".yamllint.yaml": "",
     "components/ast-grep/sgconfig.yaml": "",
     "components/go-analysis/golangci-complexity.yml": "version: '2'\n",
+    "components/lefthook/sqruff.cfg": "",
     "components/ty/ty.toml": "",
   });
   writeBiomeStandards(standardsDir);

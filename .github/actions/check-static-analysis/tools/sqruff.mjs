@@ -8,12 +8,14 @@ import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { SQL_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
+import { requireStandardsFile } from "./standards-config.mjs";
 
 const ACTION_WITH_THE_PIN = "check-estate-extras";
 export const SQRUFF = {
   binary: "sqruff",
   version: readActionVersion(ACTION_WITH_THE_PIN, "sqruff-version"),
 };
+const SHARED_CONFIG = "components/lefthook/sqruff.cfg";
 const SQRUFF_CONFIG_FILES = [
   ".sqruff",
   ".sqruffignore",
@@ -36,12 +38,14 @@ function withFixOncePerFile(findings) {
   });
 }
 
-function runSqruff(cwd, targets, env) {
+function runSqruff(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
   const findings = runScanner({
     tool: "sqruff",
     command: [
       ...resolvePinnedTool(SQRUFF, env, () => undefined),
+      "--config",
+      requireStandardsFile("sqruff", standardsDir, SHARED_CONFIG),
       "lint",
       "--format",
       "json",
@@ -68,6 +72,6 @@ export function checkSqruff(ctx) {
     filePattern: SQL_PATTERN,
     heldToBase: everyFinding,
     emptyMessage: "No SQL files found",
-    scanDir: (cwd, targets) => runSqruff(cwd, targets, ctx.env),
+    scanDir: (cwd, targets) => runSqruff(cwd, targets, ctx.standardsDir, ctx.env),
   });
 }

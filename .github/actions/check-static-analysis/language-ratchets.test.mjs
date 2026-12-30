@@ -4,16 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { changeFixtureRepo, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED = `#!${process.execPath}
-const { existsSync, readFileSync } = require("node:fs");
+const { existsSync, readFileSync, statSync } = require("node:fs");
+const config = process.argv[process.argv.indexOf("--config") + 1];
+const [, given = "20000"] = /^large_file_skip_byte_limit = ([0-9]+)$/m.exec(readFileSync(config, "utf8")) ?? [];
+const limit = Number(given);
+const isSkipped = (file) => limit > 0 && statSync(file).size > limit;
 const files = process.argv.slice(process.argv.indexOf("--") + 1);
 const isIgnored = existsSync(".sqruff");
 const findingsIn = (file) =>
   readFileSync(file, "utf8").split("\\n").flatMap((text, index) =>
-    text.includes("  ") && !isIgnored
+    text.includes("  ") && !isIgnored && !isSkipped(file)
       ? [{ range: { start: { line: index + 1 } }, message: "Expected only single space.", code: "LT01" }]
       : [],
   );
@@ -94,12 +98,17 @@ function change(t, scenario) {
   git("add", "-A");
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-bin-"));
   writePinnedTool(bin, "sqruff", FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED);
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-std-"));
+  writeFiles(standardsDir, {
+    "components/lefthook/sqruff.cfg": "[sqruff]\nlarge_file_skip_byte_limit = 0\n",
+  });
   t.after(() => {
-    for (const folder of [dir, bin]) fs.rmSync(folder, { recursive: true, force: true });
+    for (const folder of [dir, bin, standardsDir])
+      fs.rmSync(folder, { recursive: true, force: true });
   });
   const env = { ...gitEnv, PATH: `${bin}${path.delimiter}${gitEnv.PATH ?? ""}` };
-  const check = (options) =>
-    runStaticAnalysisCheck({ rootDir: dir, baseRef: "main", mode: "enforcing", env, ...options });
+  const defaults = { rootDir: dir, baseRef: "main", mode: "enforcing", env, standardsDir };
+  const check = (options) => runStaticAnalysisCheck({ ...defaults, ...options });
   return { dir, env, check };
 }
 
@@ -172,6 +181,13 @@ test("tombi does not ask to format a configuration that leaves itself out, as in
 
 test("sqruff blocks a finding that the change hides with a .sqruff file", (t) => {
   const { check } = change(t, { edit: { ".sqruff": "[sqruff]\n", "new.sql": "SELECT  1;\n" } });
+  assert.deepEqual(locate(check({ tool: "sqruff" }).blockingFindings), [["new.sql", "LT01"]]);
+});
+
+test("sqruff checks a file over its default size limit with the shared setting", (t) => {
+  const { check } = change(t, {
+    edit: { "new.sql": `-- ${"x".repeat(20_000)}\nSELECT  1;\n` },
+  });
   assert.deepEqual(locate(check({ tool: "sqruff" }).blockingFindings), [["new.sql", "LT01"]]);
 });
 
