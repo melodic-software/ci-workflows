@@ -11,6 +11,7 @@ import {
   applyLiveEffects,
   findRelevantOverflowTier,
   resolveCurrentRunnerState,
+  resolveManualOverride,
   resolveOverflowBilling,
   resolvePrimaryBillingSnapshot,
   resolvePrimaryMeter,
@@ -18,7 +19,6 @@ import {
   resolveWorkflowDispatcher,
 } from "./cli-adapters.ts";
 import {
-  buildManualOverride,
   type CliDependencies,
   type CliExecutionResult,
   type CliRunOptions,
@@ -123,7 +123,7 @@ export async function runFailoverCli(
     utcNow: options.utcNow,
     billing,
     overflowBilling,
-    manualOverride: buildManualOverride(options),
+    manualOverride: resolveManualOverride(runnerState, options),
   });
   const decision = withUnresolvedRepositoryAlert(
     withWorkflowsSwitch(

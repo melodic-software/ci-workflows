@@ -1,5 +1,5 @@
 import { buildSimulatedBillingSummary, roundCurrency } from "./billing.ts";
-import type { CliDependencies, CliRunOptions } from "./cli-options.ts";
+import { buildManualOverride, type CliDependencies, type CliRunOptions } from "./cli-options.ts";
 import { GitHubWorkflowDispatcher, type WorkflowDispatcher } from "./github-client.ts";
 import {
   GitHubBillingMeter,
@@ -14,6 +14,7 @@ import {
   type CappedOverflowTier,
   type FailoverDecision,
   type FailoverPolicy,
+  type ManualOverrideRequest,
   type OverflowBillingSnapshot,
   type RequeuePlan,
   type SpilloverRoleVariable,
@@ -259,6 +260,14 @@ export async function resolvePrimaryBillingSnapshot(
     ok: true,
     summary: buildSimulatedBillingSummary(options.simulatedSpendUsd, policy, options.utcNow),
   };
+}
+
+// Why: an override on top of an unknown state would lose track of who turned WORKFLOWS_DISABLED on.
+export function resolveManualOverride(
+  runnerState: RunnerStateResolution,
+  options: CliRunOptions,
+): ManualOverrideRequest | undefined {
+  return runnerState.ok ? buildManualOverride(options) : undefined;
 }
 
 export async function applyLiveEffects(params: {
