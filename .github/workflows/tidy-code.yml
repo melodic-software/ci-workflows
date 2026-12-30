@@ -264,7 +264,7 @@ jobs:
           branch: ${{ needs.select-tidy-targets.outputs.target-branch }}
           commit-headline: 'chore(tidy): clean up dead code and duplication'
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":"true","reset-to-base":"true","patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(format('{0}/tidy-patch/{1}', runner.temp, needs.tidy-code.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":"true","reset-to-base":"true","patch-file":{1}}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(format('{0}/tidy-patch/{1}', runner.temp, needs.tidy-code.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}

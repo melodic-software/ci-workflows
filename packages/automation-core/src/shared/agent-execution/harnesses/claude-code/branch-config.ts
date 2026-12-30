@@ -77,7 +77,8 @@ function copyConfigFiles(source: string, target: string): void {
   });
 }
 
-/** Copies the branch's `.claude` folder, without the settings that could reach the credential. */
+const toLogText = (text: string) => text.replaceAll(/[^\x20-\x7e]|%/gu, "?");
+
 export function writeBranchConfig(layout: IsolatedHomeLayout, workingDir: string): string {
   const root = path.join(fs.realpathSync(layout.rootDir), "branch-config");
   const source = path.join(workingDir, CONFIG_DIR);
@@ -87,7 +88,7 @@ export function writeBranchConfig(layout: IsolatedHomeLayout, workingDir: string
   layout.writeFile(`branch-config/${CONFIG_DIR}/${SETTINGS_FILE}`, JSON.stringify(kept, null, 2));
   if (withheld.length > 0) {
     process.stderr.write(
-      `::notice::.claude/settings.json: this run does not use ${withheld.join(", ")}, because they could start programs or reach the model credential\n`,
+      `::notice::.claude/settings.json: this run does not use ${toLogText(withheld.join(", "))}, because they could start programs or reach the model credential\n`,
     );
   }
   return root;

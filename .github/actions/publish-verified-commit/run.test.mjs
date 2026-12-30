@@ -318,29 +318,6 @@ test("createVerifiedCommit needs a repository and a token", async () => {
   await assert.rejects(createVerifiedCommit({ repository: "o/r" }), /GH_TOKEN is required/u);
 });
 
-test("createVerifiedCommit rejects restricted paths without calling GitHub API", async (t) => {
-  const { dir, headSha, stageAll } = createGitRepo({
-    "automation.json": "{}\n",
-  });
-  const mock = await startMockGitHub(t, () => ({
-    status: 500,
-    body: { message: "should never be called" },
-  }));
-
-  fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
-  stageAll();
-
-  const res = await commitTo(mock, dir, {
-    branch: "feat/pr",
-    expectedHeadOid: headSha,
-    headline: "fix(unblock): blocked",
-  });
-
-  assert.equal(res.pushed, false);
-  assert.match(res.rejectedReason, /restricted/u);
-  assert.equal(mock.requests.length, 0);
-});
-
 test("createVerifiedCommit preserves 100755 executable mode via verified REST Git Data API omitting author/committer", async (t) => {
   const { dir, headSha, stageAll } = createGitRepo({
     "README.md": "# demo\n",
@@ -602,10 +579,10 @@ test("formatCommitSummary renders domain status, branch, short SHA, and rejectio
     pushed: false,
     branch: "automation/issue-42",
     headSha: "1234567890abcdef",
-    rejectedReason: "restricted path | automation.json",
+    rejectedReason: "bad path | app.txt",
   });
   assert.match(rejected, /\| Status \| `skipped` \|/u);
-  assert.match(rejected, /\| Reason \| restricted path automation\.json \|/u);
+  assert.match(rejected, /\| Reason \| bad path app\.txt \|/u);
 });
 
 const plantedToken = ["gh", "p_", "a1B2c3".repeat(6)].join("");

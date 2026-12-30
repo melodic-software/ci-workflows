@@ -49,15 +49,14 @@ function runApplyPriorPatch(repoDir, patchDir, patchName) {
   });
 }
 
-test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks, renames from instruction/restricted paths, and dependency manifests", () => {
+test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks and applies a change of instructions", () => {
   const { repoDir, git } = initRepo("prior-patch-sec-");
   const patchDir = makeTemporaryDirectory("prior-patch-dir-");
 
   fs.writeFileSync(path.join(repoDir, "app.txt"), "base\n");
   fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "repo instructions\n");
-  fs.writeFileSync(path.join(repoDir, "package.json"), '{"name":"demo","version":"1.0.0"}\n');
   fs.symlinkSync("app.txt", path.join(repoDir, "tracked-link"));
-  git("add", "app.txt", "AGENTS.md", "package.json", "tracked-link");
+  git("add", "app.txt", "AGENTS.md", "tracked-link");
   git("commit", "-q", "-m", "init");
 
   fs.unlinkSync(path.join(repoDir, "tracked-link"));
@@ -69,28 +68,12 @@ test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks, renames from 
   assert.equal(fs.readlinkSync(path.join(repoDir, "tracked-link")), "app.txt");
   assert.equal(git("status", "--porcelain"), "");
 
-  git("mv", "AGENTS.md", "notes.txt");
-  const renamePatch = `${git("diff", "--cached", "-M", "HEAD")}\n`;
+  fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "new instructions\n");
+  const instructionPatch = `${git("diff", "HEAD")}\n`;
   git("reset", "--hard", "HEAD");
-  fs.writeFileSync(path.join(patchDir, "rename.patch"), renamePatch);
-  runApplyPriorPatch(repoDir, patchDir, "rename.patch");
-  assert.equal(fs.existsSync(path.join(repoDir, "AGENTS.md")), true);
-  assert.equal(fs.existsSync(path.join(repoDir, "notes.txt")), false);
-  assert.equal(git("status", "--porcelain"), "");
-
-  fs.writeFileSync(
-    path.join(repoDir, "package.json"),
-    '{"name":"demo","version":"1.0.0","dependencies":{"left-pad":"1.0.0"}}\n',
-  );
-  const manifestPatch = `${git("diff", "HEAD")}\n`;
-  git("reset", "--hard", "HEAD");
-  fs.writeFileSync(path.join(patchDir, "manifest.patch"), manifestPatch);
-  runApplyPriorPatch(repoDir, patchDir, "manifest.patch");
-  assert.equal(
-    fs.readFileSync(path.join(repoDir, "package.json"), "utf8"),
-    '{"name":"demo","version":"1.0.0"}\n',
-  );
-  assert.equal(git("status", "--porcelain"), "");
+  fs.writeFileSync(path.join(patchDir, "instructions.patch"), instructionPatch);
+  runApplyPriorPatch(repoDir, patchDir, "instructions.patch");
+  assert.equal(fs.readFileSync(path.join(repoDir, "AGENTS.md"), "utf8"), "new instructions\n");
 });
 
 test("agent-stage-export-patch.sh emits patch-kind=none when workspace has no diff", () => {

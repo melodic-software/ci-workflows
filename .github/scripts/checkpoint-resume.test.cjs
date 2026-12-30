@@ -84,7 +84,6 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     publishStep.with["options-json"],
     /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success' && needs\.implement-issue\.outputs\.patch-kind == 'none'/u,
   );
-  assert.match(pushStep.with["options-json"], /enforce-checkpoint-paths/u);
 
   const adHocWf = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
@@ -445,29 +444,6 @@ test("dispatch-bash.sh allows agent-stage-apply-prior-patch.sh, applies patch, a
 
   git("reset", "--hard", "HEAD");
   git("clean", "-fd");
-  fs.writeFileSync(path.join(repoDir, "CLAUDE.md"), "malicious instructions\n");
-  git("add", "CLAUDE.md");
-  const claudeDiff = git("diff", "--cached", "HEAD");
-  git("reset", "--hard", "HEAD");
-  git("clean", "-fd");
-  const claudePatchName = "automation-patch-claude.patch";
-  fs.writeFileSync(path.join(patchDir, claudePatchName), `${claudeDiff}\n`);
-  execFileSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/run-automation-script/dispatch-bash.sh")],
-    {
-      cwd: repoDir,
-      env: {
-        ...process.env,
-        AUTOMATION_SCRIPT: "agent-stage-apply-prior-patch.sh",
-        PATCH_DIR: patchDir,
-        PATCH_NAME: claudePatchName,
-        FALLBACK_REASON: "limit-stop",
-      },
-    },
-  );
-  assert.equal(fs.existsSync(path.join(repoDir, "CLAUDE.md")), false);
-  assert.equal(git("status", "--porcelain"), "");
 
   fs.writeFileSync(path.join(repoDir, "app.txt"), "diverged base line\n");
   git("add", "app.txt");

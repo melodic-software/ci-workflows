@@ -477,7 +477,6 @@ test("select-model-credential, publish-verified-commit, reconcile-auto-merge, re
     COMMIT_HEADLINE: "legacy headline",
     CREATE_BRANCH: "false",
     MAX_ATTEMPTS: "1",
-    ENFORCE_RESTRICTED_PATHS: "true",
     OPTIONS_JSON: JSON.stringify({
       branch: "feat/demo",
       "commit-headline": "from options",

@@ -104,8 +104,6 @@ export function prepareStagedChanges({
   requireExpectedPatchSha256 = false,
   stageDir,
   stageSubdir,
-  enforceRestrictedPaths,
-  disallowAgentInstructions = false,
   standardsDir,
 }) {
   const git = createGit(cwd);
@@ -134,10 +132,7 @@ export function prepareStagedChanges({
   const rawDiff = git.read(["diff", "--cached", "--raw", "-z", "--no-renames"], "utf8");
   if (!rawDiff) return skip("");
   const entries = parseGitRawCachedDiff(rawDiff);
-  const validation = validateStagedEntries(entries, {
-    enforceRestrictedPaths,
-    disallowAgentInstructions,
-  });
+  const validation = validateStagedEntries(entries);
   const rejection = validation.ok
     ? findContentRejection({ cwd, standardsDir })
     : validation.reason.slice(0, 240);

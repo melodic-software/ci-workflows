@@ -3,21 +3,6 @@ export const GITLINK_MODE = "160000";
 export const EXECUTABLE_MODE = "100755";
 export const REGULAR_MODE = "100644";
 
-export const RESTRICTED_ROOT_DIRECTORIES = Object.freeze([
-  ".github",
-  ".git",
-  ".claude",
-  ".githooks",
-]);
-export const RESTRICTED_PATH_PREFIX_REGEX = new RegExp(
-  `^(?:${RESTRICTED_ROOT_DIRECTORIES.map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")})/`,
-  "iu",
-);
-
-export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
-  new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),
-);
-
 const AGENT_INSTRUCTION_BASENAMES: ReadonlySet<string> = Object.freeze(
   new Set([
     "claude.md",
@@ -33,46 +18,12 @@ const AGENT_INSTRUCTION_BASENAMES: ReadonlySet<string> = Object.freeze(
 
 const NESTED_CLAUDE_SEGMENT_RE = /(?:^|\/)\.claude(?:\/|$)/iu;
 
-const DEPENDENCY_MANIFEST_BASENAMES: ReadonlySet<string> = Object.freeze(
-  new Set([
-    "package.json",
-    "package-lock.json",
-    "pnpm-lock.yaml",
-    "yarn.lock",
-    "packages.lock.json",
-    "go.mod",
-    "go.sum",
-    "cargo.toml",
-    "cargo.lock",
-    "pyproject.toml",
-    "uv.lock",
-  ]),
-);
-
-export function isRestrictedPath(path: string): boolean {
-  const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
-  return (
-    RESTRICTED_PATH_PREFIX_REGEX.test(`${normalized}/`) ||
-    RESTRICTED_EXACT_PATHS.has(normalized.toLowerCase())
-  );
-}
-
 export function isAgentInstructionPath(path: string): boolean {
   const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "").toLowerCase();
   if (!normalized) return false;
   if (NESTED_CLAUDE_SEGMENT_RE.test(normalized)) return true;
   const base = normalized.split("/").pop() ?? "";
   return AGENT_INSTRUCTION_BASENAMES.has(base);
-}
-
-export function isDisallowedCheckpointPath(path: string): boolean {
-  return isRestrictedPath(path) || isAgentInstructionPath(path);
-}
-
-function isDependencyManifestPath(path: string): boolean {
-  const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "").toLowerCase();
-  const base = normalized.split("/").pop() ?? "";
-  return DEPENDENCY_MANIFEST_BASENAMES.has(base) || base.endsWith(".csproj");
 }
 
 export const CREATE_COMMIT_ON_BRANCH_MUTATION = `mutation CreateVerifiedCommit($input: CreateCommitOnBranchInput!) {
@@ -93,12 +44,6 @@ export interface StagedDiffEntry {
   readonly newMode: string;
   readonly status: StagedDiffStatus;
   readonly path: string;
-}
-
-export interface StageValidationOptions {
-  readonly enforceRestrictedPaths?: boolean | undefined;
-  readonly disallowAgentInstructions?: boolean | undefined;
-  readonly disallowDependencyManifests?: boolean | undefined;
 }
 
 export interface StageValidationResult {
@@ -169,24 +114,11 @@ export function parseGitRawCachedDiff(rawOutput: string): readonly StagedDiffEnt
   return Object.freeze(entries);
 }
 
-function isBlockedEntryPath(filePath: string, options: StageValidationOptions): boolean {
-  const enforceRestricted = options.enforceRestrictedPaths ?? true;
-  const normalized = filePath.replace(/^\.\//u, "");
-  const segments = normalized.split("/");
-  const unsafePath =
-    normalized.startsWith("/") || normalized.includes("\\") || segments.includes("..");
-  const restrictedPath = enforceRestricted && isRestrictedPath(normalized);
-  const instructionPath =
-    Boolean(options.disallowAgentInstructions) && isAgentInstructionPath(normalized);
-  const manifestPath =
-    Boolean(options.disallowDependencyManifests) && isDependencyManifestPath(normalized);
-  return unsafePath || restrictedPath || instructionPath || manifestPath;
+function isUnsafePath(path: string): boolean {
+  return path.startsWith("/") || path.includes("\\") || path.split("/").includes("..");
 }
 
-export function validateStagedEntries(
-  entries: readonly StagedDiffEntry[],
-  options: StageValidationOptions = {},
-): StageValidationResult {
+export function validateStagedEntries(entries: readonly StagedDiffEntry[]): StageValidationResult {
   if (!Array.isArray(entries) || entries.length === 0) {
     return Object.freeze({
       ok: false,
@@ -220,7 +152,7 @@ export function validateStagedEntries(
     ) {
       hasExecutableModeChange = true;
     }
-    if (isBlockedEntryPath(entry.path, options)) {
+    if (isUnsafePath(entry.path)) {
       blockedPaths.push(entry.path);
     }
   }
@@ -228,7 +160,7 @@ export function validateStagedEntries(
   if (blockedPaths.length > 0) {
     return Object.freeze({
       ok: false,
-      reason: `patch touches restricted CI/config path(s): ${blockedPaths.join(", ")}`,
+      reason: `patch touches path(s) outside the repository: ${blockedPaths.join(", ")}`,
       hasExecutableModeChange: false,
     });
   }

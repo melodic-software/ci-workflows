@@ -289,7 +289,6 @@ test("renderCapabilityInstructions binds per-capability modes, cloud execution r
   );
   assert.match(docAblation, /`OUTPUT_MODE`: `read-only`/u);
   assert.match(docAblation, /`HARNESS_OVERLAY`: `none`/u);
-  assert.match(docAblation, /`\.lefthook\.yml`/u);
   assert.match(docAblation, /`ad-hoc\.md` rules .* ALWAYS supersede/u);
   assert.match(docAblation, /Steps 1 and 2/u);
   assert.match(docAblation, /Step 3 blinded multi-replicate ablation/u);

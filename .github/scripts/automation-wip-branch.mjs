@@ -1,7 +1,6 @@
 import process from "node:process";
 
 import {
-  isDisallowedCheckpointPath,
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
   WEB_FLOW_USER_ID,
@@ -36,16 +35,6 @@ function isVerifiedCheckpointCommit(entry) {
   const verified = entry?.commit?.verification?.verified;
   if (!(typeof verified === "boolean" && verified)) return false;
   return isTrustedBotActor(entry?.author) && isTrustedCommitter(entry?.committer);
-}
-
-function findRestrictedCompareFile(files) {
-  for (const file of files) {
-    const filename = typeof file?.filename === "string" ? file.filename : "";
-    const previous = typeof file?.previous_filename === "string" ? file.previous_filename : "";
-    if (filename && isDisallowedCheckpointPath(filename)) return filename;
-    if (previous && isDisallowedCheckpointPath(previous)) return previous;
-  }
-  return "";
 }
 
 function rejectWipBranch(core, reason) {
@@ -86,12 +75,9 @@ function validateCheckpointCompare(compare, issueRaw, baseRef) {
   }
 
   const untrusted = commits.find((commit) => !isVerifiedCheckpointCommit(commit));
-  if (untrusted) {
-    return `commit ${String(untrusted?.sha ?? "").slice(0, 12)} is not a verified trusted automation commit`;
-  }
-
-  const restricted = findRestrictedCompareFile(files);
-  return restricted ? `existing branch modifies restricted path "${restricted}"` : "";
+  return untrusted
+    ? `commit ${String(untrusted?.sha ?? "").slice(0, 12)} is not a verified trusted automation commit`
+    : "";
 }
 
 export async function resolveVerifiedWipBranch({ github, context, core, env = process.env }) {

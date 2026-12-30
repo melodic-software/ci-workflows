@@ -95,6 +95,16 @@ test("the config copy holds the branch's skills, agents and styles, without link
   });
 });
 
+test("the notice stays on one line, whatever a setting is called", (t) => {
+  const write = t.mock.method(process.stderr, "write", () => true);
+  const settings = JSON.stringify({ "x\n::error::forgedCommand": "a" });
+  withBranch({ ".claude/settings.json": settings }, () => {
+    const notice = String(write.mock.calls[0]?.arguments[0]);
+    assert.match(notice, /forgedCommand/u);
+    assert.equal(notice.trimEnd().includes("\n"), false);
+  });
+});
+
 test("a branch without a config folder, or with broken settings, runs with empty settings", () => {
   for (const files of [{ "README.md": "x" }, { ".claude/settings.json": "{ broken" }]) {
     withBranch(files, (_branch, root) => {
