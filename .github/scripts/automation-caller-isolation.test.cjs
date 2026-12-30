@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { REPO_ROOT } = require("./github-module-graph.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -86,6 +87,26 @@ test("the router gives an automation exactly the permissions and secrets that it
   const { permissions, secrets } = router.jobs["run-work-admission-after-triage"];
   assert.deepEqual(permissions, { contents: "read", "id-token": "write", issues: "write" });
   assert.equal(secrets, undefined);
+});
+
+test("the automations for the default branch start only after its own checks", () => {
+  const startedAfter = (name, branch) =>
+    Object.keys(router.jobs).filter((id) =>
+      evaluate(router.jobs[id].if, {
+        inputs: { allowlist: " red-main-recovery work-admission work-implement " },
+        github: {
+          event_name: "workflow_run",
+          event: { workflow_run: { name, head_branch: branch } },
+        },
+      }),
+    );
+  assert.deepEqual(startedAfter("PR Require Checks", "main"), [
+    "run-red-main-recovery",
+    "run-work-admission",
+    "run-work-implement",
+  ]);
+  assert.deepEqual(startedAfter("PR Require Checks", "feature"), []);
+  assert.deepEqual(startedAfter("On Pull Request Review", "main"), []);
 });
 
 test("work admission follows triage only when the trigger was accepted", () => {
