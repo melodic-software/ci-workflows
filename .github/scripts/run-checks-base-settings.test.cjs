@@ -521,7 +521,6 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "managed-files-guard-standards-ref": ["main", "old-branch"],
     "zizmor-paths": [".", "docs"],
     "zizmor-fail-on-severity": ["low", "never"],
-    "zizmor-require-lockfile": ["true", "false"],
     "workflow-policies": ["enforcing", "advisory"],
     traceparent: ["00-a", "00-b"],
   };

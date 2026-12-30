@@ -45,7 +45,6 @@ export const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "managed-files-guard-standards-ref": "main",
   "zizmor-paths": ".",
   "zizmor-fail-on-severity": "low",
-  "zizmor-require-lockfile": "when-eligible",
   "workflow-policies": "enforcing",
   traceparent: "",
 };
@@ -63,7 +62,6 @@ const CALLER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
   "zizmor",
   "zizmor-fail-on-severity",
   "zizmor-paths",
-  "zizmor-require-lockfile",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

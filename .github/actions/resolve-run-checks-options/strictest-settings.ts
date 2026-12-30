@@ -134,7 +134,6 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "managed-files-guard-standards-ref": { within: "managed-files-guard", merge: keepBase },
   "zizmor-paths": { within: "zizmor", merge: keepBase },
   "zizmor-fail-on-severity": { within: "zizmor", merge: keepBase },
-  "zizmor-require-lockfile": { within: "zizmor", merge: keepBase },
   "workflow-policies": { within: "zizmor", merge: strictestOf(WORKFLOW_POLICY_MODES) },
   traceparent: { within: "traceparent", merge: keepBase },
 };
