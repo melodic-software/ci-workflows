@@ -1,0 +1,82 @@
+name: PR Review Report Status
+
+on:
+  workflow_call:
+    inputs:
+      review-outcome:
+        description: Outcome of a full review (`pass`, `hold` or `fail`), or empty when none ran.
+        required: false
+        type: string
+        default: ''
+      head-sha:
+        description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` event.
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  report-review-status:
+    name: Report Review Status
+    if: >-
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    # Why: two reports on one commit must not mix, or a success could follow a failure it never read.
+    concurrency:
+      group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.run_id }}
+      cancel-in-progress: false
+      queue: max
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Resolve review status
+        id: status
+        uses: $/.github/actions/resolve-review-status
+        with:
+          review-outcome: ${{ inputs.review-outcome }}
+          head-sha: ${{ inputs.head-sha }}
+          token: ${{ github.token }}
+
+      - name: Mint status token
+        id: mint
+        if: ${{ steps.status.outputs.state != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ vars.LANES_BROKER_URL }}
+          broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
+          lane: pr-review-report-status
+          activity: report-review-status
+          pr-number: ${{ steps.status.outputs.pr-number }}
+          options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+      - name: Write review status
+        if: ${{ steps.mint.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
+          CONTEXT: ${{ steps.status.outputs.context }}
+          STATE: ${{ steps.status.outputs.state }}
+          DESCRIPTION: ${{ steps.status.outputs.description }}
+          SHA: ${{ steps.status.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+          -f context="$CONTEXT" -f state="$STATE"
+          -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+      - name: Revoke status token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
