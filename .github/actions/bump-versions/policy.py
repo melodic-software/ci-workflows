@@ -387,12 +387,34 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def read_policy(path: Path) -> dict[str, Any]:
+    if not path.is_dir():
+        return cast("dict[str, Any]", runtime.yq_json(".", path))
+    policy: dict[str, Any] = {}
+    for file in sorted(path.glob("*.y*ml")):
+        part: dict[str, Any] = runtime.yq_json(".", file)
+        tools: dict[str, Any] = policy.get("tools", {})
+        listed: dict[str, Any] = part.get("tools", {})
+        twice = [*(policy.keys() & part.keys() - {"tools"}), *(tools.keys() & listed)]
+        if twice:
+            raise SystemExit(
+                f"{file}: another file of {path} also sets {', '.join(sorted(twice))}."
+                " Keep each key and each tool in one file"
+            )
+        policy |= part
+        if tools or listed:
+            policy["tools"] = tools | listed
+    if not policy:
+        raise SystemExit(f"{path}: the folder holds no policy file (*.yaml or *.yml)")
+    return policy
+
+
 def load_policy(
     path: Path,
     *,
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, Any]:
-    policy: dict[str, Any] = runtime.yq_json(".", path)
+    policy = read_policy(path)
     policy["_dir"] = path.resolve().parent
     if "cooldownDays" not in policy:
         policy["cooldownDays"] = standards_cooldown_days(path, checkout=checkout)

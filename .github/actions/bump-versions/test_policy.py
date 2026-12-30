@@ -322,6 +322,54 @@ class LineTest(unittest.TestCase):
                 self.assertEqual(self.load(tool)["tools"], {"x": tool})
 
 
+@needs_yq
+class PolicyFolderTest(unittest.TestCase):
+    HEAD = "cooldownDays: {own: 0, patch: 1, minor: 2, major: 3}\n"
+
+    def load(self, files: dict[str, str]) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "policy"
+            folder.mkdir()
+            for name, text in files.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            policy = bump.load_policy(folder)
+            self.assertEqual(policy["_dir"], Path(tmp).resolve())
+            return policy
+
+    def test_the_files_of_a_folder_are_one_policy(self) -> None:
+        policy = self.load(
+            {
+                "a.yaml": self.HEAD + "tools: {b: {line: major}}\n",
+                "b.yml": "prNotes: [note]\n",
+                "c.yaml": "tools: {a: {line: minor}}\n",
+            }
+        )
+        self.assertEqual(
+            policy["tools"], {"b": {"line": "major"}, "a": {"line": "minor"}}
+        )
+        self.assertEqual(policy["prNotes"], ["note"])
+        self.assertEqual(policy["cooldownDays"]["major"], 3)
+
+    def test_a_key_or_a_tool_in_two_files_is_refused(self) -> None:
+        for second, named in (
+            ("tools: {b: {line: minor}}\n", "b"),
+            (self.HEAD, "cooldownDays"),
+        ):
+            with self.subTest(named=named), self.assertRaises(SystemExit) as raised:
+                self.load(
+                    {
+                        "a.yaml": self.HEAD + "tools: {b: {line: major}}\n",
+                        "c.yaml": second,
+                    }
+                )
+            self.assertIn("c.yaml: another file of ", str(raised.exception))
+            self.assertIn(f" also sets {named}. ", str(raised.exception))
+
+    def test_a_folder_without_a_policy_file_is_refused(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "holds no policy file"):
+            self.load({"notes.txt": ""})
+
+
 REPO = SCRIPT.parents[3]
 
 
