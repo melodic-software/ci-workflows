@@ -114,7 +114,8 @@ export function buildSemanticClassifierContext(
   input: BuildClassifierContextInput,
 ): SemanticClassifierContextPayload {
   const cap = Math.max(1, Math.trunc(input.maxFilesListed ?? DEFAULT_MAX_FILES_LISTED));
-  const listed = input.files.slice(0, cap).map((file) =>
+  const listedFiles = input.files.slice(0, cap);
+  const listed = listedFiles.map((file) =>
     Object.freeze({
       path: file.filename,
       status: file.status || "modified",
