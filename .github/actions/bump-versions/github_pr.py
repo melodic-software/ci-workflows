@@ -323,6 +323,20 @@ def arm_auto_merge(
     bump["autoMerge"] = True
 
 
+def _cooldown_text(row: dict[str, Any]) -> str:
+    if "cooldownDays" not in row:
+        return ""
+    held = " (held)" if row.get("cooldownApplied") else ""
+    bypassed = " (security fix skips it)" if row.get("securityBypass") else ""
+    return f"{row['cooldownDays']}d{held}{bypassed}"
+
+
+def _outcome_text(row: dict[str, Any]) -> str:
+    number = f" #{row['pr']}" if row.get("pr") else ""
+    detail = f": {row['detail']}" if row.get("detail") else ""
+    return f"{row.get('outcome', '')}{number}{detail}"
+
+
 def render_summary(results: dict[str, Any]) -> str:
     lines = [
         "## Version bumps",
@@ -331,17 +345,6 @@ def render_summary(results: dict[str, Any]) -> str:
         "|" + "---|" * len(SUMMARY_COLUMNS),
     ]
     for r in results["tools"]:
-        cooldown = (
-            f"{r['cooldownDays']}d{' (held)' if r.get('cooldownApplied') else ''}"
-            f"{' (security fix skips it)' if r.get('securityBypass') else ''}"
-            if "cooldownDays" in r
-            else ""
-        )
-        outcome = r.get("outcome", "")
-        if r.get("pr"):
-            outcome += f" #{r['pr']}"
-        if r.get("detail"):
-            outcome += f": {r['detail']}"
         latest = r.get("latest", "")
         if r.get("latestOutsideLine"):
             latest += f" ({r['latestOutsideLine']} outside the pinned line)"
@@ -352,9 +355,9 @@ def render_summary(results: dict[str, Any]) -> str:
             (r.get("latestDate") or "")[:10],
             r.get("target") or "",
             str(r.get("daysBehind", "")),
-            cooldown,
+            _cooldown_text(r),
             r.get("exception") or "",
-            outcome.replace("|", "\\|"),
+            _outcome_text(r).replace("|", "\\|"),
         ]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
