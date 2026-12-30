@@ -347,6 +347,26 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", ""), false);
 });
 
+test("issue triage starts each investigation that a label asks for, and both for two labels", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/_automation-issue-triage.yml"), "utf8"),
+  );
+  const startedFor = (command, invoke = "true") =>
+    ["explore", "research"].filter((id) =>
+      evaluate(jobs[id].if, {
+        needs: {
+          "triage-work-item": {
+            outputs: { "should-invoke-investigation": invoke, "investigation-command": command },
+          },
+        },
+      }),
+    );
+  assert.deepEqual(startedFor("needs-exploration"), ["explore"]);
+  assert.deepEqual(startedFor("needs-research"), ["research"]);
+  assert.deepEqual(startedFor("all"), ["explore", "research"]);
+  assert.deepEqual(startedFor("all", "false"), []);
+});
+
 test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
