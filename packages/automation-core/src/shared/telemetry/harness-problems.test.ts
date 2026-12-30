@@ -215,29 +215,36 @@ for (const [name, entries, expected] of [
     ["[permission-denied/[REDACTED_PATH]:silent] permission denied"],
   ],
   [
-    "gives an entry with a tool the subject of a later one",
-    [TOOL_ONLY, SUBJECT_A],
-    [{ ...TOOL_ONLY, subject: "a.md" }],
-  ],
-  [
-    "gives an entry with a subject the tool of a later one",
-    [SUBJECT_A, TOOL_ONLY],
-    [{ ...TOOL_ONLY, subject: "a.md" }],
-  ],
-  [
-    "keeps two subjects after an entry with only a tool",
+    "keeps a tool and a subject that no entry reports together",
     [TOOL_ONLY, SUBJECT_A, SUBJECT_B],
-    [{ ...TOOL_ONLY, subject: "a.md" }, SUBJECT_B],
+    [TOOL_ONLY, SUBJECT_A, SUBJECT_B],
   ],
   [
-    "keeps two subjects before an entry with only a tool",
-    [SUBJECT_A, SUBJECT_B, TOOL_ONLY],
-    [{ ...TOOL_ONLY, subject: "a.md" }, SUBJECT_B],
+    "drops an entry with only a tool beside one that also names a subject",
+    [SUBJECT_A, { ...TOOL_ONLY, subject: "b.md" }, TOOL_ONLY],
+    [SUBJECT_A, { ...TOOL_ONLY, subject: "b.md" }],
   ],
   [
-    "adds the tool that a plain text names to the entry with the subject",
-    ["[permission-denied/Read] a.md and b.md are denied", SUBJECT_A],
+    "replaces two entries with a later one that states the facts of both",
+    [TOOL_ONLY, SUBJECT_A, { ...TOOL_ONLY, subject: "a.md" }],
     [{ ...TOOL_ONLY, subject: "a.md" }],
+  ],
+  [
+    "keeps the silent mark of a formatted text",
+    [
+      { summary: "permission denied" },
+      READ_DENIED,
+      "[permission-denied/Read:silent] permission denied",
+    ],
+    ["[permission-denied/Read:silent] permission denied"],
+  ],
+  [
+    "prefers a silent failure to the same entry without the mark",
+    [
+      { ...READ_DENIED, silentFailure: false },
+      { ...READ_DENIED, silentFailure: true },
+    ],
+    [{ ...READ_DENIED, silentFailure: true }],
   ],
   [
     "matches a subject with the plain text that names it",
@@ -255,23 +262,38 @@ for (const [name, entries, expected] of [
   });
 }
 
-test("deduplication never loses a tool or a subject, in any order", async () => {
-  const anyEntry = fc.record(
+test("deduplication keeps every reported fact, invents none and leaves no repetition", async () => {
+  const summary = TOOL_ONLY.summary;
+  const anyFacts = fc.record(
     {
-      category: fc.constantFrom("permission-denied", "timeout", "other"),
+      category: fc.constantFrom("permission-denied", "timeout"),
       tool: fc.constantFrom("Read", "Bash"),
       subject: fc.constantFrom("a.md", "b.md"),
-      summary: fc.constant(TOOL_ONLY.summary),
+      silentFailure: fc.constant(true),
     },
-    { requiredKeys: ["category", "summary"] },
+    { requiredKeys: [] },
   );
-  const named = (entries: readonly HarnessProblemInput[], field: "tool" | "subject") =>
-    new Set(entries.map((entry) => entry[field]).filter((name) => name !== undefined));
+  const anyReport = fc.record({ facts: anyFacts, formatted: fc.boolean() }).map((report) => {
+    const { subject, ...rest } = report.facts;
+    return report.formatted
+      ? { facts: rest, entry: formatHarnessProblemText({ ...rest, summary }) }
+      : { facts: report.facts, entry: { ...report.facts, summary } };
+  });
+  const states = (facts: object, others: object) =>
+    Object.entries(others).every(([name, fact]) => Reflect.get(facts, name) === fact);
   await fc.assert(
-    fc.property(fc.array(anyEntry, { maxLength: 8 }), (entries) => {
-      const kept = deduplicateHarnessProblems<HarnessProblemInput>(entries);
-      assert.deepEqual(named(kept, "tool"), named(entries, "tool"));
-      assert.deepEqual(named(kept, "subject"), named(entries, "subject"));
+    fc.property(fc.array(anyReport, { maxLength: 8 }), (reports) => {
+      const kept = deduplicateHarnessProblems<string | HarnessProblemInput>(
+        reports.map(({ entry }) => entry),
+      ).map((entry) => {
+        const report = reports.find((candidate) => candidate.entry === entry);
+        assert.ok(report, "every kept entry is one that was reported");
+        return report.facts;
+      });
+      for (const { facts } of reports) assert.ok(kept.some((other) => states(other, facts)));
+      for (const facts of kept) {
+        assert.equal(kept.filter((other) => states(other, facts)).length, 1);
+      }
     }),
   );
 });
