@@ -46,7 +46,7 @@ function createActiveTierMockFetch(
     if (method === "GET" && url.includes("/actions/variables/")) {
       const body = url.endsWith(`/${ACTIVE_TIER_VARIABLE}`)
         ? variable
-        : { value: "ci-budget-paused", updated_at: "2026-12-28T09:00:00Z" };
+        : { value: "ubicloud-standard-2", updated_at: "2026-12-28T09:00:00Z" };
       return new Response(JSON.stringify(body), { status: 200 });
     }
     return new Response(null, { status: 204 });
@@ -578,9 +578,9 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
           "pause",
           new Date("2026-06-28T09:00:00Z"),
           {
-            RUNNER_ROLE_LIGHT: "ci-budget-paused",
-            RUNNER_ROLE_BUILD: "ci-budget-paused",
-            RUNNER_ROLE_AGENT: "ci-budget-paused",
+            RUNNER_ROLE_LIGHT: "ubuntu-slim",
+            RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+            RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
           },
           async () => {
             throw new Error("must not reset to Tier 0 when new month spend already exceeds trip");

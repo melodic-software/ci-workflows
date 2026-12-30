@@ -25,6 +25,7 @@ import {
   RepoVariableStore,
   type VariableStore,
 } from "./variable-store.ts";
+import { resolveWorkflowsSwitchChange } from "./workflows-switch.ts";
 
 export type RunnerStateResolution =
   | {
@@ -259,6 +260,7 @@ export async function resolvePrimaryBillingSnapshot(
 }
 
 export async function applyLiveEffects(params: {
+  readonly policy: FailoverPolicy;
   readonly effectiveDryRun: boolean;
   readonly decision: FailoverDecision;
   readonly requeuePlan: RequeuePlan;
@@ -268,7 +270,8 @@ export async function applyLiveEffects(params: {
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
 }> {
-  const { effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } = params;
+  const { policy, effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } =
+    params;
   if (effectiveDryRun || decision.failClosed) {
     return { appliedPatchCount: 0, dispatchedRequeueCount: 0 };
   }
@@ -277,6 +280,7 @@ export async function applyLiveEffects(params: {
     appliedPatchCount = await variableStore.applySpilloverPatches(
       decision.patches,
       decision.nextTierId,
+      resolveWorkflowsSwitchChange(policy, decision.previousTierId, decision.nextTierId),
     );
   }
   let dispatchedRequeueCount = 0;

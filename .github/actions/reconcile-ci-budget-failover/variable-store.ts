@@ -5,6 +5,8 @@ import {
   type RoleVariablePatch,
   SPILLOVER_ROLE_VARIABLES,
   type SpilloverRoleVariable,
+  WORKFLOWS_SWITCH_VARIABLE,
+  type WorkflowsSwitchChange,
 } from "./types.ts";
 
 export const CANARY_VARIABLES = [...SPILLOVER_ROLE_VARIABLES, ACTIVE_TIER_VARIABLE] as const;
@@ -19,8 +21,12 @@ export interface VariableStore {
   readonly scope: "organization" | "repository";
   readonly targetLabel: string;
   readRunnerState(): Promise<RunnerVariableState>;
-  applySpilloverPatches(patches: readonly RoleVariablePatch[], nextTierId: string): Promise<number>;
-  cleanupCanaryVariables?(): Promise<readonly string[]>;
+  applySpilloverPatches(
+    patches: readonly RoleVariablePatch[],
+    nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
+  ): Promise<number>;
+  cleanupCanaryVariables?(pauseTierId: string): Promise<readonly string[]>;
 }
 
 interface VariableResponse {
@@ -139,20 +145,27 @@ export class OrgVariableStore implements VariableStore {
   async applySpilloverPatches(
     patches: readonly RoleVariablePatch[],
     nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
     for (const patch of patches) {
-      await this.#patchExistingOrgRoleVariable(patch.variable, patch.nextValue);
+      await this.#patchExistingOrgVariable(patch.variable, patch.nextValue);
+    }
+    if (workflowsSwitch !== "keep") {
+      await this.#patchExistingOrgVariable(
+        WORKFLOWS_SWITCH_VARIABLE,
+        String(workflowsSwitch === "turn-on"),
+      );
     }
     await this.#upsertActiveTierVariable(nextTierId);
     return patches.length;
   }
 
-  async #patchExistingOrgRoleVariable(variableName: string, value: string): Promise<void> {
+  async #patchExistingOrgVariable(variableName: string, value: string): Promise<void> {
     const existing = await readVariableAtPath(this.#config, this.#collectionPath, variableName);
     if (existing === undefined) {
       throw new Error(
-        `Refused to create missing organization runner role variable '${variableName}' with broad visibility; provision it via github-iac first.`,
+        `Refused to create missing organization variable '${variableName}' with broad visibility; provision it via github-iac first.`,
       );
     }
     const encodedName = encodeURIComponent(variableName);
@@ -203,16 +216,24 @@ export class RepoVariableStore implements VariableStore {
   async applySpilloverPatches(
     patches: readonly RoleVariablePatch[],
     nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
     for (const patch of patches) {
       await this.#writeRepoVariable(patch.variable, patch.nextValue);
     }
+    if (workflowsSwitch === "turn-on") {
+      await this.#writeRepoVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
+    }
+    // Why: deleted instead of set to false, because a repository value would override the organization's switch.
+    if (workflowsSwitch === "turn-off") {
+      await this.#deleteRepoVariable(WORKFLOWS_SWITCH_VARIABLE);
+    }
     await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
     return patches.length;
   }
 
-  async cleanupCanaryVariables(): Promise<readonly string[]> {
+  async cleanupCanaryVariables(pauseTierId: string): Promise<readonly string[]> {
     const activeTier = await readVariableAtPath(
       this.#config,
       this.#collectionPath,
@@ -234,19 +255,27 @@ export class RepoVariableStore implements VariableStore {
       return Object.freeze([]);
     }
 
+    const ownsWorkflowsSwitch = activeTier.value === pauseTierId;
     const deleted: string[] = [];
-    for (const variableName of CANARY_VARIABLES) {
-      const encodedName = encodeURIComponent(variableName);
-      const response = await requestGitHubJson(
-        this.#config,
-        "DELETE",
-        `${this.#collectionPath}/${encodedName}`,
-      );
-      if (response.status !== HTTP_NOT_FOUND) {
+    for (const variableName of [
+      ...(ownsWorkflowsSwitch ? [WORKFLOWS_SWITCH_VARIABLE] : []),
+      ...CANARY_VARIABLES,
+    ]) {
+      if (await this.#deleteRepoVariable(variableName)) {
         deleted.push(variableName);
       }
     }
     return Object.freeze(deleted);
+  }
+
+  async #deleteRepoVariable(variableName: string): Promise<boolean> {
+    const encodedName = encodeURIComponent(variableName);
+    const response = await requestGitHubJson(
+      this.#config,
+      "DELETE",
+      `${this.#collectionPath}/${encodedName}`,
+    );
+    return response.status !== HTTP_NOT_FOUND;
   }
 
   async #writeRepoVariable(variableName: string, value: string): Promise<void> {

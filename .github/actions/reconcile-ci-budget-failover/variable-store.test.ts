@@ -117,6 +117,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
         nextValue: "ubicloud-standard-2",
       })),
       "tier-1-overflow",
+      "keep",
     );
     assert.equal(applied, 3);
     assert.equal(repoVars.get(ACTIVE_TIER_VARIABLE)?.value, "tier-1-overflow");
@@ -126,7 +127,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
     assert.equal(loaded.roleValues.RUNNER_ROLE_LIGHT, "ubicloud-standard-2");
 
     repoVars.delete("RUNNER_ROLE_AGENT");
-    const deleted = await store.cleanupCanaryVariables();
+    const deleted = await store.cleanupCanaryVariables("pause");
     assert.deepEqual(deleted, ["RUNNER_ROLE_LIGHT", "RUNNER_ROLE_BUILD", ACTIVE_TIER_VARIABLE]);
     assert.equal(repoVars.size, 0);
 
@@ -153,11 +154,11 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
       },
     ];
     await assert.rejects(
-      () => orgStore.applySpilloverPatches(badPatch, "tier-1-overflow"),
+      () => orgStore.applySpilloverPatches(badPatch, "tier-1-overflow", "keep"),
       ProtectedRoleViolationError,
     );
     await assert.rejects(
-      () => repoStore.applySpilloverPatches(badPatch, "tier-1-overflow"),
+      () => repoStore.applySpilloverPatches(badPatch, "tier-1-overflow", "keep"),
       ProtectedRoleViolationError,
     );
   });
@@ -202,8 +203,9 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
             },
           ],
           "tier-1-overflow",
+          "keep",
         ),
-      /Refused to create missing organization runner role variable 'RUNNER_ROLE_AGENT'/u,
+      /Refused to create missing organization variable 'RUNNER_ROLE_AGENT'/u,
     );
     assert.deepEqual(postBodies, []);
 
@@ -217,6 +219,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
         },
       ],
       "tier-1-overflow",
+      "keep",
     );
     assert.deepEqual(postBodies, [
       {
@@ -251,13 +254,13 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
     });
 
     await assert.rejects(
-      () => store.cleanupCanaryVariables(),
+      () => store.cleanupCanaryVariables("pause"),
       /CI_BUDGET_ACTIVE_TIER is absent while RUNNER_ROLE_LIGHT exist/u,
     );
     assert.deepEqual(deleteUrls, []);
 
     repoVars.clear();
-    const cleanedWhenEmpty = await store.cleanupCanaryVariables();
+    const cleanedWhenEmpty = await store.cleanupCanaryVariables("pause");
     assert.deepEqual(cleanedWhenEmpty, []);
     assert.deepEqual(deleteUrls, []);
   });

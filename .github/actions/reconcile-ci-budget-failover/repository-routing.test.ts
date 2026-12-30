@@ -328,9 +328,9 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "pause",
       currentTierSince: new Date("2026-12-25T00:00:00Z"),
       currentRoleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
       utcNow: new Date("2026-12-25T00:15:00Z"),
       billing: {
@@ -363,9 +363,9 @@ describe("evaluateRepositoryOverride", () => {
       overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
       currentTierId: "pause",
       currentRoleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
     assert.equal(secondRunStaysPaused.nextTierId, "pause");
@@ -650,9 +650,9 @@ describe("runFailoverCli repository override reconciliation", () => {
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
       roleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
     let overflowMeterCalls = 0;
@@ -825,9 +825,9 @@ describe("runFailoverCli repository override reconciliation", () => {
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
       roleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
 

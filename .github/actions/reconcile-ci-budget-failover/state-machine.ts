@@ -229,7 +229,7 @@ function evaluateSingleTier({
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-          message: `${tier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+          message: `${tier.displayName}: WORKFLOWS_DISABLED is on for private repositories, and runs started by hand still work.`,
         }),
       );
       return { advance: false };
@@ -436,7 +436,7 @@ function evaluatePrimaryBillingError(
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-          message: `${pauseTier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+          message: `${pauseTier.displayName}: WORKFLOWS_DISABLED is on for private repositories, and runs started by hand still work.`,
         }),
       ]),
       metrics,

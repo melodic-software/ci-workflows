@@ -1,6 +1,6 @@
 import { roundCurrency } from "./billing.ts";
 import type { CliDependencies, CliExecutionResult, CliRunOptions } from "./cli-options.ts";
-import { getPrimaryTier } from "./policy.ts";
+import { getPauseTier, getPrimaryTier } from "./policy.ts";
 import { evaluateRepositoryOverride } from "./repository-routing.ts";
 import { planFreshEventRequeues } from "./requeue.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
@@ -14,6 +14,7 @@ import {
   TRANSITION_REASONS,
 } from "./types.ts";
 import { parseTargetRepository, RepoVariableStore, type VariableStore } from "./variable-store.ts";
+import { resolveWorkflowsSwitchChange } from "./workflows-switch.ts";
 
 export async function runCanaryCleanup(
   options: CliRunOptions,
@@ -38,7 +39,7 @@ export async function runCanaryCleanup(
         "cleanup-canary requires a repository-scoped VariableStore with credentials.",
       );
     }
-    cleanedCanaryVariables = await variableStore.cleanupCanaryVariables();
+    cleanedCanaryVariables = await variableStore.cleanupCanaryVariables(getPauseTier(policy).id);
   }
 
   const protectedReserveUsd = roundCurrency(
@@ -114,6 +115,7 @@ function resolveRepoStoreFactory(
 }
 
 async function applySingleRepositoryOverrideEffects(params: {
+  readonly policy: FailoverPolicy;
   readonly effectiveDryRun: boolean;
   readonly strategy: RepositoryOverrideDecision["strategy"];
   readonly evaluated: RepositoryOverrideDecision;
@@ -122,7 +124,7 @@ async function applySingleRepositoryOverrideEffects(params: {
   readonly appliedPatchCount: number;
   readonly cleanedVariables?: readonly string[] | undefined;
 }> {
-  const { effectiveDryRun, strategy, evaluated, repoStore } = params;
+  const { policy, effectiveDryRun, strategy, evaluated, repoStore } = params;
   if (effectiveDryRun || evaluated.failClosed || !evaluated.changed || repoStore === undefined) {
     return { appliedPatchCount: 0 };
   }
@@ -130,12 +132,13 @@ async function applySingleRepositoryOverrideEffects(params: {
     strategy === REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG &&
     repoStore.cleanupCanaryVariables !== undefined
   ) {
-    const cleanedVariables = await repoStore.cleanupCanaryVariables();
+    const cleanedVariables = await repoStore.cleanupCanaryVariables(getPauseTier(policy).id);
     return { appliedPatchCount: 0, cleanedVariables };
   }
   const appliedPatchCount = await repoStore.applySpilloverPatches(
     evaluated.patches,
     evaluated.nextTierId,
+    resolveWorkflowsSwitchChange(policy, evaluated.previousTierId, evaluated.nextTierId),
   );
   return { appliedPatchCount };
 }
@@ -194,6 +197,7 @@ async function reconcileSingleRepositoryOverride(params: {
       currentRoleValues: liveState.roleValues,
     });
     const { appliedPatchCount, cleanedVariables } = await applySingleRepositoryOverrideEffects({
+      policy,
       effectiveDryRun,
       strategy: override.strategy,
       evaluated,

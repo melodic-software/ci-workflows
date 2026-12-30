@@ -105,6 +105,7 @@ export async function runFailoverCli(
   let orgApplyError: string | undefined;
   try {
     const effects = await applyLiveEffects({
+      policy,
       effectiveDryRun,
       decision,
       requeuePlan,

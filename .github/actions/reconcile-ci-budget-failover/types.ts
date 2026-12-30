@@ -19,6 +19,10 @@ export const PROTECTED_HOSTED_ROLE_PREFIX = "RUNNER_ROLE_HOSTED_";
 
 export const ACTIVE_TIER_VARIABLE = "CI_BUDGET_ACTIVE_TIER";
 
+export const WORKFLOWS_SWITCH_VARIABLE = "WORKFLOWS_DISABLED";
+
+export type WorkflowsSwitchChange = "turn-on" | "turn-off" | "keep";
+
 export const TIER_KINDS = {
   PRIMARY_BUDGET: "primary-budget",
   CAPPED_OVERFLOW: "capped-overflow",

@@ -510,10 +510,7 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.equal(decision.nextTierId, PAUSE_ID);
     assert.equal(decision.changed, true);
     assert.equal(decision.reason, TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED);
-    assert.deepEqual(
-      decision.patches.map((patch) => [patch.variable, patch.nextValue]),
-      SPILLOVER_ROLE_VARIABLES.map((variable) => [variable, "ci-budget-paused"]),
-    );
+    assert.deepEqual(decision.patches, []);
     assert.deepEqual(
       decision.alerts.map((alert) => alert.code),
       [
