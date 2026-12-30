@@ -11,12 +11,13 @@ const LIMIT_CLASS_BY_STOP_REASON = Object.freeze({
   "budget-exhausted": "credit-stop",
 });
 
-function buildPayload(settings, partition, outputDir) {
+function buildPayload(settings, partition, outputDir, env) {
   return {
     providerId: "anthropic",
     harness: "claude-code",
     credentialKind: "subscription",
     promptPath: settings.promptPath,
+    standingInstructionsPath: env.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH,
     jsonSchemaPath: settings.schemaPath,
     workingDir: partition.workingDir,
     stage: settings.stage,
@@ -103,7 +104,9 @@ export async function invokeAdapter({
           GITHUB_OUTPUT: outputsFile,
           AUTOMATION_COMMAND: "invoke-agent-adapter",
           AUTOMATION_STAGE: settings.stage,
-          AUTOMATION_PAYLOAD_JSON: JSON.stringify(buildPayload(settings, partition, outputDir)),
+          AUTOMATION_PAYLOAD_JSON: JSON.stringify(
+            buildPayload(settings, partition, outputDir, env),
+          ),
         },
       });
   const durationMs = Date.now() - started;
