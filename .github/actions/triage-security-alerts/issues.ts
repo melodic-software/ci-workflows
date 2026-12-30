@@ -110,7 +110,7 @@ function privateBody(snapshot: Snapshot) {
     const digest = createHash("sha256")
       .update(JSON.stringify([lines, scan?.fingerprint]))
       .digest("hex");
-    const parts = [];
+    const parts: string[] = [];
     for (let i = 0; i < digest.length; i += chunkSize) parts.push(digest.slice(i, i + chunkSize));
     body.push(`<!-- snapshot ${parts.join(" ")} -->`, "");
   }
