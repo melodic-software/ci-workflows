@@ -18,6 +18,7 @@ import {
   stripBiDiControlChars,
   touchesProtectedPath,
   visibleText,
+  withRenameSources,
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
 import { globMatchesPath } from "#automation-core/runtime";
@@ -72,10 +73,8 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const merged = readMergedDiff(payload, ctx.workspaceDir, loadWorkspaceConfig(ctx).config);
   const selection = selectPathsForPatchFetch(merged);
   if (payload.pathsOutputFile) {
-    writeTextFile(
-      String(payload.pathsOutputFile),
-      selection.pathsToFetch.length > 0 ? `${selection.pathsToFetch.join("\0")}\0` : "",
-    );
+    const paths = withRenameSources(merged, selection.pathsToFetch);
+    writeTextFile(String(payload.pathsOutputFile), paths.map((name) => `${name}\0`).join(""));
   }
   return {
     outputs: {

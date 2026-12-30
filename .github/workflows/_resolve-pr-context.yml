@@ -394,7 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           : >"$PATCH_FILE"
-          [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
+          [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --find-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
       - name: Stage partition and overlap payloads
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         uses: $/.github/actions/run-automation-script

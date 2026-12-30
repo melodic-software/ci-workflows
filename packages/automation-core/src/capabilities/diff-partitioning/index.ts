@@ -17,6 +17,7 @@ export {
   deduplicateSyncedPluginCopies,
   selectPathsForPatchFetch,
   TIER2_MAX_FILES_FOR_FETCH,
+  withRenameSources,
 } from "./diff-classify.ts";
 export {
   type GitNumstatEntry,
