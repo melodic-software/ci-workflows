@@ -153,5 +153,10 @@ test("policy_digest follows the criteria files that the reviewer reads from the 
   assert.equal(await digestAt({ "src/app.ts": "1\n" }), first);
   const agents = await digestAt({ "AGENTS.md": "v2\n" });
   assert.notEqual(agents, first);
-  assert.notEqual(await digestAt({ "automation.json": '{"schemaVersion":1}\n' }), agents);
+  let previous = agents;
+  for (const file of ["automation.json", "CLAUDE.md", ".claude/rules/x.md", "docs/AGENTS.md"]) {
+    const digest = await digestAt({ [file]: "{}\n v2" });
+    assert.notEqual(digest, previous, `a changed ${file} must change policy_digest`);
+    previous = digest;
+  }
 });

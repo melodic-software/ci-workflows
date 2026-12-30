@@ -16,6 +16,7 @@ import {
   isReviewCoverageComplete,
   verifyOwnerReleaseReceipt,
 } from "#automation-core";
+import { isAgentInstructionPath } from "#automation-core/code-hosting";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
 import { heldReviewRefusal } from "../actions/_review-verdict/pass-file.mjs";
@@ -47,8 +48,9 @@ export {
   hasReviewWorkflowOfBase,
 };
 
-const CRITERIA_FILES_READ_FROM_HEAD = Object.freeze(["AGENTS.md", "automation.json"]);
+const isReadFromHead = (file) => file === "automation.json" || isAgentInstructionPath(file);
 
+const MAX_TREE_BYTES = 256 * 1024 * 1024;
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..");
 const CODE_SCHEMA_PATH = path.join(
   REPO_ROOT,
@@ -158,12 +160,15 @@ function writeStagedIncrementalPlan(params) {
 
 function readHeadCriteria(cwd, gitEnv, headSha) {
   if (!SHA_RE.test(headSha)) return null;
-  const tree = spawnSync("git", ["ls-tree", headSha, "--", ...CRITERIA_FILES_READ_FROM_HEAD], {
+  const tree = spawnSync("git", ["ls-tree", "-r", "-z", headSha], {
     cwd,
     env: gitEnv,
     encoding: "utf8",
+    maxBuffer: MAX_TREE_BYTES,
   });
-  return tree.status === 0 ? tree.stdout : null;
+  if (tree.status !== 0) return null;
+  const entries = tree.stdout.split("\0");
+  return entries.filter((entry) => isReadFromHead(entry.slice(entry.indexOf("\t") + 1))).join("\0");
 }
 
 function readMergeBaseTree(cwd, env, sha) {
