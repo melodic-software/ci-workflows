@@ -393,6 +393,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     pulls: [syncListPr],
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
+    files: [{ filename: "src/index.ts", status: "modified" }],
   });
   assert.deepEqual(withoutFile.decision, {
     proceed: false,
@@ -400,12 +401,20 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
   });
   assert.ok(withoutFile.routes.includes(`/repos/${REPO}/pulls/42`));
 
+  const deletion = await resolve({
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 1 },
+    run: syncRun,
+    files: [{ filename: "src/index.ts", status: "removed" }],
+  });
+  assert.equal(deletion.decision.reason, "standards-sync-needs-review");
+
   const exemptOnly = await resolve({
     pulls: [syncListPr],
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "docs/guide.md" }],
+    files: [{ filename: "docs/guide.md", status: "modified" }],
   });
   assert.deepEqual(exemptOnly.decision, {
     proceed: false,
@@ -417,7 +426,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     fullPr: { ...syncListPr, changed_files: 2 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "docs/guide.md" }],
+    files: [{ filename: "docs/guide.md", status: "modified" }],
   });
   assert.deepEqual(truncatedFiles.decision, {
     proceed: true,
@@ -433,7 +442,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "src/index.ts" }],
+    files: [{ filename: "src/index.ts", status: "modified" }],
   });
   assert.deepEqual(nonExempt.decision, {
     proceed: true,
