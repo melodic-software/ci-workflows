@@ -6,14 +6,7 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 const { GATE_REASONS } = require("./constants.cjs");
-const {
-  REPOSITORY,
-  commitMessage,
-  commitWith,
-  fakeCore,
-  pull,
-  run,
-} = require("./fleet-fixtures.cjs");
+const { REPOSITORY, commitMessage, commitWith, pull, run } = require("./fleet-fixtures.cjs");
 
 const GATE = "./gate.cjs";
 const FLEET = "./fleet.cjs";
@@ -39,38 +32,17 @@ function isolated(file, imports = {}) {
   return scope;
 }
 
-function scenario() {
-  const { core, lines } = fakeCore();
-  const writes = [];
-  const pulls = {
-    get: async () => ({ data: pr }),
-    list: async () => [pr],
-    listCommits: async () => [commit],
-    merge: async () => writes.push("merge"),
-  };
-  const github = {
-    graphql: async (query) => writes.push(query),
-    rest: { pulls, repos: { getContent: async () => ({ data: STANDARDS }) } },
-    paginate: (route) => route(),
-  };
-  const context = { repo: { owner: "example", repo: "demo" }, payload: { pull_request: pr } };
-  const env = {
-    PR_NUMBER: String(pr.number),
-    SENDER_ID: String(gate.DEPENDABOT_ID),
-    METADATA_OUTCOME: "success",
-    UPDATED_DEPENDENCIES_JSON: JSON.stringify(
-      gate.parseCommitMetadata(commit.commit.message, pr.head.ref),
-    ),
-    PUBLISHER_ALLOWLIST: JSON.stringify([PUBLISHER]),
-    REVIEW_ONLY_DEPENDENCIES: "[]",
-  };
-  return { github, context, core, env, readStandards: () => ({ text: policy }), writes, lines };
-}
-
-function checkRefusal({ writes, lines }, expected) {
-  assert.deepEqual(writes, []);
-  assert.equal(lines[0], `notice: Auto-merge not armed: ${expected}.`);
-}
+const scenario = () => ({
+  github: {
+    rest: { pulls: {}, repos: { getContent: async () => ({ data: STANDARDS }) } },
+  },
+  context: { repo: { owner: "example", repo: "demo" } },
+  pr,
+  env: { PUBLISHER_ALLOWLIST: JSON.stringify([PUBLISHER]), REVIEW_ONLY_DEPENDENCIES: "[]" },
+  readStandards: () => ({ text: policy }),
+  updates: gate.parseCommitMetadata(commit.commit.message, pr.head.ref),
+  listCommits: async () => [commit],
+});
 
 const QUEUE_NOTICE = `#${pr.number} left alone`;
 const AUTHORS = "parseVerdictAuthorsInput";
@@ -100,21 +72,15 @@ for (const failure of ["", null, undefined, DETAIL]) {
   const failed = () => ({ failure });
   const expected = failure === DETAIL ? DETAIL : GATE_REASONS.NO_FAILURE_REASON;
 
-  for (const entry of ["runEvent", "runReviewEvent"]) {
-    test(`${entry} refuses a base policy failure of ${label}`, async () => {
-      const options = scenario();
-      await gate[entry]({ ...options, readStandards: failed });
-      checkRefusal(options, expected);
-    });
-  }
+  test(`the gate refuses a base policy failure of ${label}`, async () => {
+    assert.equal(await gate.gateAtBase({ ...scenario(), readStandards: failed }), expected);
+  });
 
   for (const producer of [NAMED, "resolvePolicyInputs", AUTHORS, "readAllowlist"]) {
-    test(`runEvent refuses a ${producer} failure of ${label}`, async (t) => {
+    test(`the gate refuses a ${producer} failure of ${label}`, async (t) => {
       const scope = isolated(GATE);
       t.mock.method(scope, producer, failed);
-      const options = scenario();
-      await scope.module.exports.runEvent(options);
-      checkRefusal(options, expected);
+      assert.equal(await scope.module.exports.gateAtBase(scenario()), expected);
     });
   }
 

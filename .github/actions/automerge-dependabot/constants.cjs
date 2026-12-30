@@ -11,7 +11,6 @@ const MERGE_STRATEGIES = Object.freeze({
   DIRECT_SQUASH: "direct-squash",
 });
 const MERGE_OUTCOMES = Object.freeze({ QUEUED: "queued", SKIPPED: "skipped", FAILED: "failed" });
-const CHECK_CONCLUSIONS = Object.freeze({ SUCCESS: "success" });
 const GATE_STATES = Object.freeze({ OPEN: "open", PASS: "pass", AI_REVIEW: "ai-review" });
 const GATE_REASONS = Object.freeze({
   NOT_DEPENDABOT: "the PR author is not Dependabot",
@@ -20,7 +19,6 @@ const GATE_REASONS = Object.freeze({
 });
 
 module.exports = {
-  CHECK_CONCLUSIONS,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
   PULL_REQUEST_REVIEW_TITLE,

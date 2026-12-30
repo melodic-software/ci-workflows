@@ -6,10 +6,10 @@ const { test } = require("node:test");
 const {
   DEPENDABOT_ID,
   WEB_FLOW_ID,
+  gateAtBase,
   gateFailure,
   parseCommitMetadata,
   readAiVerdicts,
-  runReviewEvent,
 } = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
@@ -79,41 +79,6 @@ for (const [label, inputs, expected] of [
     assert.equal(failure, expected);
   });
 }
-
-test("a successful review run without a listed PR finds the Dependabot head in its title", async () => {
-  const pulls = { list: Symbol("list"), listCommits: Symbol("listCommits") };
-  const calls = [];
-  await runReviewEvent({
-    github: {
-      rest: { pulls },
-      paginate: async (route, params) => {
-        calls.push([route, params.pull_number]);
-        if (route === pulls.listCommits) return [];
-        return [
-          { number: 1, user: { id: 1 }, head: { sha: HEAD } },
-          { number: 2, state: "open", user: { id: DEPENDABOT_ID }, head: { sha: HEAD } },
-        ];
-      },
-    },
-    context: {
-      repo: { owner: "example", repo: "demo" },
-      payload: {
-        workflow_run: {
-          conclusion: "success",
-          head_sha: "b".repeat(40),
-          head_branch: "main",
-          display_title: `Dependabot review ${HEAD}`,
-        },
-      },
-    },
-    env: {},
-    core: { notice: () => {} },
-  });
-  assert.deepEqual(calls, [
-    [pulls.list, undefined],
-    [pulls.listCommits, 2],
-  ]);
-});
 
 const gate = (body, review) =>
   gateFailure({
@@ -344,8 +309,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
   assert.match(humanTier, /yaml is a community update requiring human review/u);
 });
 
-test("runEvent fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
-  const { runEvent } = require("./gate.cjs");
+test("gateAtBase fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
   const makePolicy = (reviewOnly) =>
     JSON.stringify({
       autoMerge: {
@@ -356,15 +320,12 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
       fastTrack: { "github-actions": ["actions/*"], own: [] },
     });
 
-  const runWithFiles = async ({ updates, reviewOnly, files }) => {
-    const notices = [];
-    const armed = [];
-    const listCommits = Symbol("listCommits");
+  const runWithFiles = ({ updates, reviewOnly, files }) => {
     const listFiles = files === undefined ? undefined : Symbol("listFiles");
-    await runEvent({
+    return gateAtBase({
       github: {
         rest: {
-          pulls: { listCommits, ...(listFiles ? { listFiles } : {}) },
+          pulls: { ...(listFiles ? { listFiles } : {}) },
           repos: {
             getContent: async (params) => {
               if (params.path === "automation.json") {
@@ -375,52 +336,34 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
           },
         },
         paginate: async (route) => {
-          if (route === listFiles) return files;
-          return [
-            {
-              sha: HEAD,
-              author: { id: DEPENDABOT_ID },
-              committer: { id: WEB_FLOW_ID },
-              commit: { verification: { verified: true, reason: "valid" } },
-            },
-          ];
-        },
-        graphql: async () => {
-          armed.push(true);
-          return {};
+          assert.equal(route, listFiles);
+          return files;
         },
       },
-      context: {
-        repo: { owner: "melodic-software", repo: "demo" },
-        payload: {
-          pull_request: {
-            number: 9,
-            node_id: "PR_9",
-            user: { id: DEPENDABOT_ID },
-            title: "build: bump dep",
-            body: updates
-              .map(
-                (u) => `Updates \`${u.dependencyName}\` from ${u.prevVersion} to ${u.newVersion}`,
-              )
-              .join("\n"),
-            head: { sha: HEAD },
-            base: { ref: "main", sha: "b".repeat(40) },
-            auto_merge: null,
-          },
-        },
+      context: { repo: { owner: "melodic-software", repo: "demo" } },
+      pr: {
+        number: 9,
+        user: { id: DEPENDABOT_ID },
+        title: "build: bump dep",
+        body: updates
+          .map((u) => `Updates \`${u.dependencyName}\` from ${u.prevVersion} to ${u.newVersion}`)
+          .join("\n"),
+        head: { sha: HEAD },
+        base: { ref: "main", sha: "b".repeat(40) },
       },
-      core: { notice: (m) => notices.push(m), info: () => {}, warning: () => {} },
-      env: {
-        SENDER_ID: String(DEPENDABOT_ID),
-        METADATA_OUTCOME: "success",
-        UPDATED_DEPENDENCIES_JSON: JSON.stringify(updates),
-        PUBLISHER_ALLOWLIST: "",
-        PACKAGE_AUTO_MERGE: "true",
-        REVIEW_ONLY_DEPENDENCIES: "[]",
-      },
+      env: { PUBLISHER_ALLOWLIST: "", PACKAGE_AUTO_MERGE: "true", REVIEW_ONLY_DEPENDENCIES: "[]" },
       readStandards: () => ({ text: makePolicy(reviewOnly) }),
+      updates,
+      listCommits: async () => [
+        {
+          sha: HEAD,
+          author: { id: DEPENDABOT_ID },
+          committer: { id: WEB_FLOW_ID },
+          commit: { verification: { verified: true, reason: "valid" } },
+        },
+      ],
+      proveReview: () => assert.fail("a version 2 policy asks for no review"),
     });
-    return { notices, armed };
   };
 
   const dotGithubNoFiles = await runWithFiles({
@@ -444,8 +387,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: undefined,
   });
-  assert.equal(dotGithubNoFiles.armed.length, 0);
-  assert.match(dotGithubNoFiles.notices[0], /actions\/checkout is a review-only dependency/u);
+  assert.match(dotGithubNoFiles, /actions\/checkout is a review-only dependency/u);
 
   const groupedHeld = await runWithFiles({
     updates: [
@@ -468,8 +410,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "package.json" }, { filename: "services/api/package.json" }],
   });
-  assert.equal(groupedHeld.armed.length, 0);
-  assert.match(groupedHeld.notices[0], /yaml is a review-only dependency/u);
+  assert.match(groupedHeld, /yaml is a review-only dependency/u);
 
   const rootOnlyAllowed = await runWithFiles({
     updates: [
@@ -492,8 +433,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "package.json" }],
   });
-  assert.equal(rootOnlyAllowed.armed.length, 1);
-  assert.deepEqual(rootOnlyAllowed.notices, []);
+  assert.equal(rootOnlyAllowed, "");
 
   const nugetNestedHeld = await runWithFiles({
     updates: [
@@ -516,8 +456,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "src/App/App.csproj" }],
   });
-  assert.equal(nugetNestedHeld.armed.length, 0);
-  assert.match(nugetNestedHeld.notices[0], /Example\.Api is a review-only dependency/u);
+  assert.match(nugetNestedHeld, /Example\.Api is a review-only dependency/u);
 });
 
 test("parseCommitMetadata infers updateType for SemVer versions carrying build metadata", () => {
@@ -536,7 +475,7 @@ test("parseCommitMetadata infers updateType for SemVer versions carrying build m
   assert.equal(updates?.[0]?.updateType, "version-update:semver-patch");
 });
 
-test("gateFailure lazily fetches listFiles so queue and reconcile match runEvent directory scoping", async () => {
+test("gateFailure lazily fetches listFiles so queue and reconcile match gateAtBase directory scoping", async () => {
   let listed = 0;
   const base = {
     pr: {

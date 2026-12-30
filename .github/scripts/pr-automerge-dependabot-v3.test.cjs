@@ -16,7 +16,9 @@ const {
 } = require("./pr-automerge-dependabot-fixtures.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
-const { SOURCE_CONTROL_PATH, runEvent, runReviewEvent } = require(path.join(actionDir, "gate.cjs"));
+const { SOURCE_CONTROL_PATH, gateAtBase, proveDependabotReview } = require(
+  path.join(actionDir, "gate.cjs"),
+);
 const { reviewActions } = require(path.join(actionDir, "review-run-fixtures.cjs"));
 
 const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
@@ -115,35 +117,15 @@ const aiVerdictComment = ({
 
 const PULL_REPOSITORY = "melodic-software/example";
 const REPO = { owner: "melodic-software", repo: "example" };
-const paginateWith = (comments, commits, github) => async (route, params) => {
-  if (route === github.rest.issues.listComments) return comments;
-  return route === github.rest.pulls.listCommits ? commits : (await route(params)).data;
-};
 
 async function runGate({
-  armError = null,
   updates = [update("actions/checkout", "version-update:semver-patch")],
-  commits = [dependabotCommit()],
   comments = [],
   review = { runs: [] },
-  packageAutoMerge = "true",
-  reviewOnly = "[]",
-  publisherAllowlist = "",
   policy = v3PolicyText(),
 } = {}) {
-  const armCalls = [];
-  const mergeCalls = [];
-  const notices = [];
-  const warnings = [];
   const github = {
     rest: {
-      pulls: {
-        listCommits: Symbol("listCommits"),
-        merge: async (params) => {
-          mergeCalls.push(params);
-          return {};
-        },
-      },
       issues: { listComments: Symbol("listComments") },
       actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 7, headSha: HEAD }, review),
       repos: {
@@ -156,56 +138,31 @@ async function runGate({
         },
       },
     },
-    paginate: (...call) => paginateWith(comments, commits, github)(...call),
-    graphql: async (query, variables) => {
-      if (/enablePullRequestAutoMerge/u.test(query)) {
-        armCalls.push({ query, variables });
-        if (armError) throw armError;
-      }
-      return {};
-    },
+    paginate: async (route, params) =>
+      route === github.rest.issues.listComments ? comments : (await route(params)).data,
   };
-  await runEvent({
+  const pr = {
+    number: 7,
+    user: { id: DEPENDABOT_ID },
+    title: "build: bump dependency",
+    body: updatesBody(updates),
+    head: { sha: HEAD },
+    base: { ref: "main", sha: BASE },
+  };
+  const reason = await gateAtBase({
     github,
-    context: {
-      repo: REPO,
-      payload: {
-        pull_request: {
-          number: 7,
-          node_id: "PR_node",
-          user: { id: DEPENDABOT_ID },
-          title: "build: bump dependency",
-          body: updatesBody(updates),
-          head: { sha: HEAD },
-          base: { ref: "main", sha: BASE },
-          auto_merge: null,
-        },
-      },
-    },
-    core: { notice: (m) => notices.push(m), warning: (m) => warnings.push(m), info: () => {} },
-    env: {
-      UPDATED_DEPENDENCIES_JSON: JSON.stringify(updates),
-      PUBLISHER_ALLOWLIST: publisherAllowlist,
-      SENDER_ID: String(DEPENDABOT_ID),
-      METADATA_OUTCOME: "success",
-      PACKAGE_AUTO_MERGE: packageAutoMerge,
-      REVIEW_ONLY_DEPENDENCIES: reviewOnly,
-    },
+    context: { repo: REPO },
+    pr,
+    env: { PUBLISHER_ALLOWLIST: "", PACKAGE_AUTO_MERGE: "true", REVIEW_ONLY_DEPENDENCIES: "[]" },
     readStandards: () => ({ text: policy }),
+    updates,
+    listCommits: async () => [dependabotCommit()],
+    proveReview: () => proveDependabotReview({ github, repo: REPO, pr }),
   });
-  return { armCalls, mergeCalls, notices, warnings };
+  return { reason };
 }
 
-test("an arm refused because the PR is in clean status squash-merges directly at head sha", async () => {
-  const { armCalls, mergeCalls, warnings } = await runGate({
-    armError: new Error("Pull request is in clean status"),
-  });
-  assert.equal(armCalls.length, 1);
-  assert.equal(warnings.length, 0);
-  assert.deepEqual(mergeCalls, [{ ...REPO, pull_number: 7, merge_method: "squash", sha: HEAD }]);
-});
-
-test("v3 trustTiers arms all 8 ecosystems across own, platform, and ecosystem non-major updates including 0.x minors", async () => {
+test("v3 trustTiers passes all 8 ecosystems across own, platform, and ecosystem non-major updates including 0.x minors", async () => {
   const cases = [
     ["github_actions", "melodic-software/ci-workflows", "0.3.0", "0.4.0"],
     ["github_actions", "actions/checkout", "0.3.0", "0.4.0"],
@@ -223,11 +180,10 @@ test("v3 trustTiers arms all 8 ecosystems across own, platform, and ecosystem no
     ["docker", "ubuntu", "24.04", "24.10"],
   ];
   for (const [eco, name, prevVersion, newVersion] of cases) {
-    const { armCalls, notices } = await runGate({
+    const { reason } = await runGate({
       updates: [update(name, "version-update:semver-minor", eco, { prevVersion, newVersion })],
     });
-    assert.deepEqual(notices, [], `${eco}:${name} should arm immediately`);
-    assert.equal(armCalls.length, 1, `${eco}:${name} should arm`);
+    assert.equal(reason, "", `${eco}:${name} should pass`);
   }
 });
 
@@ -290,9 +246,8 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
   for (const [label, depUpdate, expectedReason, reviewOnly] of gatedCases) {
     const policy = v3PolicyText({ reviewOnly });
     assertSkipped(await runGate({ policy, updates: [depUpdate], comments: [] }), expectedReason);
-    const armed = await runGate({ policy, updates: [depUpdate], review: {} });
-    assert.deepEqual(armed.notices, [], `${label} should arm when its review run passed`);
-    assert.equal(armed.armCalls.length, 1, `${label} should call arm`);
+    const reviewed = await runGate({ policy, updates: [depUpdate], review: {} });
+    assert.equal(reviewed.reason, "", `${label} should pass when its review run passed`);
   }
 });
 
@@ -310,21 +265,20 @@ test("v3 AI verdict rejects findings, hold outcome and degraded provenance altho
   ];
   for (const [label, comment] of badVerdicts) {
     const result = await runGate({ updates: [communityUpdate], comments: [comment], review: {} });
-    assert.equal(result.armCalls.length, 0, `${label} must not arm`);
-    assert.match(result.notices[0], /awaits a clean AI review verdict/u);
+    assert.match(result.reason, /awaits a clean AI review verdict/u, label);
   }
   const mixed = await runGate({
     updates: [communityUpdate],
     comments: [aiVerdictComment(), aiVerdictComment({ codeFindings: "1" })],
     review: {},
   });
-  assert.equal(mixed.armCalls.length, 0, "mixed clean+dirty verdicts must not arm");
+  assert.match(mixed.reason, /awaits a clean AI review verdict/u, "one bad verdict is enough");
   const earlierCommit = await runGate({
     updates: [communityUpdate],
     comments: [aiVerdictComment({ sha: "f".repeat(40), outcome: "fail", codeFindings: "1" })],
     review: {},
   });
-  assert.equal(earlierCommit.armCalls.length, 1, "a verdict on an earlier commit does not count");
+  assert.equal(earlierCommit.reason, "", "a verdict on an earlier commit does not count");
 });
 
 test("v3 fails closed on 0.x updates with missing or unrecognized updateType", async () => {
@@ -341,141 +295,4 @@ test("v3 fails closed on 0.x updates with missing or unrecognized updateType", a
       /actions\/checkout is not a patch, minor, or major semver update/u,
     );
   }
-});
-
-const LEFT_PAD_PULL = {
-  number: 42,
-  node_id: "PR_42",
-  state: "open",
-  user: { id: DEPENDABOT_ID },
-  title: "build: bump left-pad from 1.2.0 to 1.2.1",
-  body: "Updates `left-pad` from 1.2.0 to 1.2.1",
-  head: { sha: HEAD, ref: "dependabot/npm_and_yarn/left-pad-1.2.1" },
-  base: { ref: "main", sha: BASE },
-  auto_merge: null,
-};
-
-test("runReviewEvent arms a gated community Dependabot PR after AI review completes and squash-merges on clean status", async () => {
-  const commitMsg = [
-    "build: bump left-pad from 1.2.0 to 1.2.1",
-    "",
-    "Bumps left-pad from 1.2.0 to 1.2.1.",
-    "",
-    "---",
-    "updated-dependencies:",
-    "- dependency-name: left-pad",
-    "  dependency-version: 1.2.1",
-    "  dependency-type: direct:development",
-    "  update-type: version-update:semver-patch",
-    "...",
-  ].join("\n");
-  const mergeCalls = [];
-  const github = {
-    rest: {
-      pulls: {
-        list: async () => ({
-          data: [{ ...LEFT_PAD_PULL, number: 41, head: { sha: BASE, ref: "x" } }, LEFT_PAD_PULL],
-        }),
-        get: async () => assert.fail("the listed pull request is used"),
-        listCommits: Symbol("listCommits"),
-        merge: async (params) => {
-          mergeCalls.push(params);
-          return {};
-        },
-      },
-      issues: { listComments: Symbol("listComments") },
-      actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 42, headSha: HEAD }),
-      repos: { getContent: async () => ({ data: NAMES_STANDARDS }) },
-    },
-    paginate: (...call) =>
-      paginateWith(
-        [],
-        [{ ...dependabotCommit(), commit: { ...dependabotCommit().commit, message: commitMsg } }],
-        github,
-      )(...call),
-    graphql: async () => {
-      throw new Error("Pull request is in clean status");
-    },
-  };
-  const notices = [];
-  const infos = [];
-  await runReviewEvent({
-    github,
-    context: {
-      repo: REPO,
-      payload: {
-        workflow_run: {
-          conclusion: "success",
-          display_title: `Dependabot review ${HEAD}`,
-          head_branch: "main",
-          head_sha: "d".repeat(40),
-          pull_requests: [],
-        },
-      },
-    },
-    core: {
-      notice: (m) => notices.push(m),
-      warning: (m) => assert.fail(`unexpected warning: ${m}`),
-      info: (m) => infos.push(m),
-    },
-    env: { PACKAGE_AUTO_MERGE: "true", REVIEW_ONLY_DEPENDENCIES: "[]", PUBLISHER_ALLOWLIST: "" },
-    readStandards: () => ({ text: v3PolicyText() }),
-  });
-  assert.deepEqual(notices, []);
-  assert.deepEqual(mergeCalls, [{ ...REPO, pull_number: 42, merge_method: "squash", sha: HEAD }]);
-  assert.match(infos[0], /Squash-merged #42/u);
-});
-
-async function reviewNotices({ payload, env, sourceControl, readStandards }) {
-  const requested = [];
-  const notices = [];
-  const message = [
-    "---",
-    "updated-dependencies:",
-    "- dependency-name: left-pad",
-    "  dependency-version: 1.2.1",
-    "...",
-  ].join("\n");
-  await runReviewEvent({
-    github: {
-      rest: {
-        pulls: {
-          get: async (params) => {
-            requested.push(params);
-            return { data: LEFT_PAD_PULL };
-          },
-        },
-        repos: { getContent: async () => ({ data: sourceControl }) },
-      },
-      paginate: async () => [{ sha: HEAD, commit: { message } }],
-    },
-    context: { repo: REPO, payload },
-    core: { notice: (m) => notices.push(m) },
-    env,
-    readStandards,
-  });
-  return { notices, requested };
-}
-
-test("runReviewEvent reports the base policy failure for an explicit pull request number", async () => {
-  const { notices, requested } = await reviewNotices({
-    payload: {},
-    env: { PR_NUMBER: "42", REVIEW_ONLY_DEPENDENCIES: "[]" },
-    sourceControl: NAMES_STANDARDS,
-    readStandards: () => ({ failure: "the policy is unreadable" }),
-  });
-  assert.deepEqual(requested, [{ ...REPO, pull_number: 42 }]);
-  assert.deepEqual(notices, ["Auto-merge not armed: the policy is unreadable."]);
-});
-
-test("runReviewEvent reports an invalid policy for a pull request comment", async () => {
-  const { notices, requested } = await reviewNotices({
-    payload: { issue: { number: 42, pull_request: {} } },
-    env: { REVIEW_ONLY_DEPENDENCIES: "[]" },
-    sourceControl: NAMES_STANDARDS,
-    readStandards: () => ({ text: "not JSON" }),
-  });
-  assert.deepEqual(requested, [{ ...REPO, pull_number: 42 }]);
-  assert.equal(notices.length, 1);
-  assert.match(notices[0], /^Auto-merge not armed: .* is not a readable dependabot policy/u);
 });

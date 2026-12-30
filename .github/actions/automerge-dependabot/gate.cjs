@@ -22,7 +22,6 @@ const {
 } = policyEngine;
 
 const {
-  CHECK_CONCLUSIONS,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
   PULL_REQUEST_REVIEW_TITLE,
@@ -31,20 +30,16 @@ const {
   REVIEW_WORKFLOW_FILE,
 } = require("./constants.cjs");
 const { errorMessage, httpStatus } = require("./http-status.cjs");
-const { createMergeOps } = require("./merge-ops.cjs");
 const { updatesFailure } = require("./update-policy.cjs");
 
-/** @import { ChangedFile, Failure, GateEnvironment, GateInputs, Log, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, ReviewRun, StandardsPolicy, TrustTiers } from "./types.ts" */
+/** @import { ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
 /** @import { DependencyUpdate } from "./update-policy.cjs" */
 /** @typedef {{ pr: PullRequest, updates: DependencyUpdate[] | null, listCommits: () => Promise<PullCommit[]> }} PullUpdates */
 /** @typedef {{ listComments?: (() => Promise<PullComment[]>) | undefined, proveReview: ProveReview }} ReviewProof */
 /** @typedef {() => Promise<(ChangedFile | string)[]>} ListFiles */
 /** @typedef {PullReader & { env: GateEnvironment }} GateTarget */
 /** @typedef {(env: GateEnvironment) => StandardsPolicy} ReadStandards */
-/** @typedef {GateTarget & { core: Log, readStandards?: ReadStandards }} GateEvent */
 /** @typedef {{ inputs: GateInputs, repository: string, ecosystems: unknown, reviewOnly: ReviewOnlyEntry[] | undefined }} PolicySettings */
-/** @typedef {Pick<ReviewRun, "conclusion" | "display_title" | "head_branch"> & { head_sha: string, pull_requests?: Pick<PullRequest, "number">[] }} WorkflowRun */
-/** @typedef {{ issue?: { pull_request?: object, number: number }, comment?: PullComment, workflow_run?: WorkflowRun }} ReviewPayload */
 
 const NOT_FOUND = 404;
 const ACTIONS = policyEngine.POLICY_ECOSYSTEM_BY_METADATA.github_actions;
@@ -501,38 +496,6 @@ async function readBasePolicy({ github, context, pr, env, readStandards }) {
   return "failure" in named ? { failure: failureReason(named.failure) } : readStandards(env);
 }
 
-/** @param {Pick<GateEvent, "github" | "context" | "core"> & { pr: PullRequest, reason: string }} outcome */
-async function applyGateOutcome({ github, context, core, pr, reason }) {
-  const ops = createMergeOps(github);
-  if (reason !== "") {
-    core.notice(`Auto-merge not armed: ${failureReason(reason)}.`);
-    if (pr.auto_merge) {
-      await ops.disarm(pr.node_id);
-      core.notice("Disarmed the auto-merge armed on an earlier head.");
-    }
-    return;
-  }
-  try {
-    await ops.armSquash({ id: pr.node_id, head: pr.head.sha });
-  } catch (error) {
-    const message = errorMessage(error);
-    if (/is in clean status/iu.test(message)) {
-      await github.rest.pulls.merge({
-        ...context.repo,
-        pull_number: pr.number,
-        merge_method: "squash",
-        sha: pr.head.sha,
-      });
-      core.info(`Squash-merged #${pr.number} at ${pr.head.sha} directly (PR is in clean status).`);
-      return;
-    }
-    if (!/is in unstable status/iu.test(message)) throw error;
-    core.warning(`Could not arm auto-merge on #${pr.number}: ${message}`);
-    return;
-  }
-  core.info(`Armed squash auto-merge on #${pr.number} at ${pr.head.sha}.`);
-}
-
 /** @param {PullQuery} target */
 function listPrComments({ github, context, pullNumber }) {
   if (!github?.rest?.issues?.listComments) return async () => [];
@@ -571,8 +534,17 @@ const callerInputs = (env) => ({
   reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
 });
 
-/** @param {GateTarget & PullUpdates & { readStandards: ReadStandards }} target */
-async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {
+/** @param {GateTarget & PullUpdates & { readStandards: ReadStandards, proveReview: ProveReview }} target */
+async function gateAtBase({
+  github,
+  context,
+  pr,
+  env,
+  readStandards,
+  updates,
+  listCommits,
+  proveReview,
+}) {
   const policy = await readBasePolicy({ github, context, pr, env, readStandards });
   if ("failure" in policy) return failureReason(policy.failure);
   const resolved = resolvePolicyInputs(
@@ -587,102 +559,9 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     listCommits,
     listComments: listPrComments({ github, context, pullNumber: pr.number }),
     listFiles: () => listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
-    proveReview: () => proveDependabotReview({ github, repo: context.repo, pr }),
+    proveReview,
     inputs: resolved.inputs,
   });
-}
-
-/** @param {GateEvent & { context: { payload: { pull_request: PullRequest } } }} options */
-async function runEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
-  const pr = context.payload.pull_request;
-  async function eventFailure() {
-    if (pr.user?.id !== DEPENDABOT_ID) return GATE_REASONS.NOT_DEPENDABOT;
-    if (env.SENDER_ID !== String(DEPENDABOT_ID)) return "this event was not sent by Dependabot";
-    if (env.METADATA_OUTCOME !== CHECK_CONCLUSIONS.SUCCESS)
-      return "fetching the Dependabot metadata failed";
-    const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
-    if (updates === undefined) return "the Dependabot metadata is not valid JSON";
-    return gateAtBase({
-      github,
-      context,
-      pr,
-      env,
-      readStandards,
-      updates: Array.isArray(updates) ? updates : null,
-      listCommits: () => listPrCommits({ github, context, pullNumber: pr.number }),
-    });
-  }
-
-  const reason = await eventFailure();
-  await applyGateOutcome({ github, context, core, pr, reason });
-}
-
-/** @param {GateTarget & { context: { payload?: ReviewPayload } }} options */
-async function resolveTargetPullRequest({ github, context, env }) {
-  /** @param {number} pullNumber */
-  const getPull = async (pullNumber) => {
-    const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
-    return data;
-  };
-  const explicitNumber = Number.parseInt(String(env.PR_NUMBER ?? "").trim(), 10);
-  if (Number.isInteger(explicitNumber) && explicitNumber > 0) {
-    return getPull(explicitNumber);
-  }
-  const issue = context.payload?.issue;
-  if (issue?.pull_request && Number.isInteger(issue.number)) {
-    const commentAuthor = context.payload?.comment?.user?.login;
-    if (commentAuthor && commentAuthor !== LANE_AUTHOR) return null;
-    return getPull(issue.number);
-  }
-  const workflowRun = context.payload?.workflow_run;
-  if (workflowRun?.conclusion !== CHECK_CONCLUSIONS.SUCCESS) return null;
-  const listedPr = workflowRun.pull_requests?.[0]?.number;
-  if (listedPr !== undefined && Number.isInteger(listedPr)) {
-    return getPull(listedPr);
-  }
-  return findWorkflowRunPullRequest({ github, context }, workflowRun);
-}
-
-/** @param {PullReader} reader @param {WorkflowRun} workflowRun */
-async function findWorkflowRunPullRequest({ github, context }, workflowRun) {
-  const pulls = await github.paginate(github.rest.pulls.list, {
-    ...context.repo,
-    state: GATE_STATES.OPEN,
-    per_page: 100,
-  });
-  const reviewedSha = String(workflowRun.display_title ?? "").replace(DEPENDABOT_REVIEW_TITLE, "");
-  return (
-    pulls.find(
-      (candidate) =>
-        candidate.user?.id === DEPENDABOT_ID &&
-        ([workflowRun.head_sha, reviewedSha].includes(candidate.head?.sha) ||
-          candidate.head?.ref === workflowRun.head_branch),
-    ) ?? null
-  );
-}
-
-/** @param {GateEvent & { context: { payload?: ReviewPayload } }} options */
-async function runReviewEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
-  const pr = await resolveTargetPullRequest({ github, context, env });
-  if (pr?.state !== GATE_STATES.OPEN || pr.user?.id !== DEPENDABOT_ID) {
-    core.notice("Auto-merge review trigger skipped: no matching open Dependabot PR.");
-    return;
-  }
-  const commits = await listPrCommits({ github, context, pullNumber: pr.number });
-  const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head?.ref);
-  const reason =
-    updates === null
-      ? GATE_REASONS.NO_METADATA
-      : await gateAtBase({
-          github,
-          context,
-          pr,
-          env,
-          readStandards,
-          updates,
-          listCommits: async () => commits,
-        });
-  await applyGateOutcome({ github, context, core, pr, reason });
 }
 
 module.exports = {
@@ -697,8 +576,8 @@ module.exports = {
   STANDARDS_POLICY_PATH,
   TRUSTED_ACTORS_PATH,
   WEB_FLOW_ID,
-  callerInputs,
   failureReason,
+  gateAtBase,
   gateFailure,
   listPrChangedFilePaths,
   listPrComments,
@@ -710,7 +589,5 @@ module.exports = {
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,
-  runEvent,
-  runReviewEvent,
   standardsNamed,
 };
