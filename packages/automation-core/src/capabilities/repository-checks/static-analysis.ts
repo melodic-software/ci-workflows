@@ -11,8 +11,10 @@ export {
   FORMAT_CODE,
   parseGdformatFindings,
   parseGdlintFindings,
+  parseGltfReport,
   parseJqCompileFindings,
   parseSqruffJsonFindings,
+  UNCHECKED_GLTF_EXTENSION_CODE,
 } from "./static-analysis-language-parsers.ts";
 export {
   parseAstGrepJsonFindings,

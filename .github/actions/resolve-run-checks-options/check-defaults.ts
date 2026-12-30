@@ -39,6 +39,7 @@ export const CHECK_TOGGLES = [
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
 ] as const;
 
 export const STATIC_ANALYSIS_TOOLS = [
@@ -55,6 +56,7 @@ export const STATIC_ANALYSIS_TOOLS = [
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
 ] as const;
 
 const GIT_HOOK_KEYS = ["gitHookBudgetMs", "commandTiming"];

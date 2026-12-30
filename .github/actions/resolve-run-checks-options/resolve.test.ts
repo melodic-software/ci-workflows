@@ -70,6 +70,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out.gdscript, "true");
     assert.equal(out.sqruff, "true");
     assert.equal(out.jq, "true");
+    assert.equal(out.gltf, "true");
     assert.equal(out["needs-standards"], "true");
     assert.equal(out["repo-code-needs-standards"], "true");
 
@@ -84,7 +85,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     >;
     assert.equal(
       sa.tools,
-      "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi,gdscript,sqruff,jq",
+      "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi,gdscript,sqruff,jq,gltf",
     );
     assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
@@ -468,6 +469,7 @@ test("the repository-code checks include markdown, links, static-analysis tools,
     "gdscript",
     "sqruff",
     "jq",
+    "gltf",
     "tsc",
     "pyright",
     "shfmt",

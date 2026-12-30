@@ -73,11 +73,11 @@ export function buildIsolatedNpmEnv(env, emptyNpmrc) {
   return installEnv;
 }
 
-function isCacheReady(baseCache, binPath) {
-  return fs.existsSync(binPath) && fs.existsSync(path.join(baseCache, ".provisioned"));
+function isCacheReady(baseCache, installedPath) {
+  return fs.existsSync(installedPath) && fs.existsSync(path.join(baseCache, ".provisioned"));
 }
 
-function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
+function stageAndInstallPackage(toolsCacheRoot, pathInModules, pkgSpec, env) {
   const stagingDir = fs.mkdtempSync(path.join(toolsCacheRoot, ".staging-"));
   const emptyNpmrc = path.join(stagingDir, "empty.npmrc");
   fs.writeFileSync(emptyNpmrc, "", { encoding: "utf8", mode: 0o600 });
@@ -99,8 +99,8 @@ function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
       encoding: "utf8",
     },
   );
-  const stagedBinPath = path.join(stagingDir, "node_modules", ".bin", binName);
-  if (installRes.error || installRes.status !== 0 || !fs.existsSync(stagedBinPath)) {
+  const stagedPath = path.join(stagingDir, "node_modules", pathInModules);
+  if (installRes.error || installRes.status !== 0 || !fs.existsSync(stagedPath)) {
     fs.rmSync(stagingDir, { recursive: true, force: true });
     throw new Error(
       `Failed to provision trusted ${pkgSpec}: ${installRes.error?.message || (installRes.stderr || "").trim() || `exit ${String(installRes.status)}`}`,
@@ -113,31 +113,34 @@ function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
   return stagingDir;
 }
 
-function provisionNpmBinary(binName, pkgSpec, env) {
+function provisionFromNpm(pin, pathInModules, env) {
+  const pkgSpec = `${pin.npmPackage}@${pin.version}`;
   const toolsCacheRoot = resolveToolsCacheRoot(env);
-  const cacheSlug = `${binName}-${pkgSpec.replace(/[^a-zA-Z0-9._-]/gu, "_")}`;
+  const cacheSlug = `${path.basename(pathInModules)}-${pkgSpec.replace(/[^a-zA-Z0-9._-]/gu, "_")}`;
   const baseCache = path.join(toolsCacheRoot, cacheSlug);
-  const binPath = path.join(baseCache, "node_modules", ".bin", binName);
-  if (isCacheReady(baseCache, binPath)) return binPath;
+  const installedPath = path.join(baseCache, "node_modules", pathInModules);
+  if (isCacheReady(baseCache, installedPath)) return installedPath;
 
   fs.mkdirSync(toolsCacheRoot, { recursive: true, mode: 0o700 });
   return withProvisionLock(path.join(toolsCacheRoot, `${cacheSlug}.lock`), () => {
-    if (isCacheReady(baseCache, binPath)) return binPath;
+    if (isCacheReady(baseCache, installedPath)) return installedPath;
     fs.rmSync(baseCache, { recursive: true, force: true });
-    const stagingDir = stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env);
+    const stagingDir = stageAndInstallPackage(toolsCacheRoot, pathInModules, pkgSpec, env);
     try {
       fs.renameSync(stagingDir, baseCache);
     } catch (error) {
       fs.rmSync(stagingDir, { recursive: true, force: true });
       throw error;
     }
-    return binPath;
+    return installedPath;
   });
 }
 
+export const provisionNpmPackage = (pin, env) => provisionFromNpm(pin, pin.npmPackage, env);
+
 export function resolveTrustedNpmBinary(pin, env) {
   return resolvePinnedTool(pin, env, () => [
-    provisionNpmBinary(pin.binary, `${pin.npmPackage}@${pin.version}`, env),
+    provisionFromNpm(pin, path.join(".bin", pin.binary), env),
   ]);
 }
 

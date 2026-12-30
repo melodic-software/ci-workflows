@@ -40,6 +40,8 @@ test("options-json sets the enabled flag and the mode of every tool", () => {
     STATIC_ANALYSIS_MODE_SQRUFF: "mode of sqruff",
     STATIC_ANALYSIS_ENABLED_JQ: "false",
     STATIC_ANALYSIS_MODE_JQ: "mode of jq",
+    STATIC_ANALYSIS_ENABLED_GLTF: "false",
+    STATIC_ANALYSIS_MODE_GLTF: "mode of gltf",
   });
 });
 

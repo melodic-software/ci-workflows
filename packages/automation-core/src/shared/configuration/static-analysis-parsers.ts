@@ -48,6 +48,7 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
   "json-syntax",
   "psscriptanalyzer",
 ]);
@@ -63,6 +64,7 @@ export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
 ] as const;
 
 export const CHECKS_WITH_EXCLUSIONS = [

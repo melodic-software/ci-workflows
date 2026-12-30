@@ -19,6 +19,7 @@ resolve_tools() {
     STATIC_ANALYSIS_ENABLED_GDSCRIPT="${GDSCRIPT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_SQRUFF="${SQRUFF_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_JQ="${JQ_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_GLTF="${GLTF_ENABLED:-true}" \
     OPTIONS_JSON="${OPTIONS_JSON:-}" \
     node "$action_dir/run.mjs" --resolve-probe
 }

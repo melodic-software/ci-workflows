@@ -19,6 +19,7 @@ export {
   parseBiomeJsonFindings,
   parseGdformatFindings,
   parseGdlintFindings,
+  parseGltfReport,
   parseGolangciJsonFindings,
   parseHadolintJsonFindings,
   parseJqCompileFindings,
@@ -33,4 +34,5 @@ export {
   type StaticAnalysisFinding,
   type StaticAnalysisRatchetResult,
   type StaticAnalysisTool,
+  UNCHECKED_GLTF_EXTENSION_CODE,
 } from "./static-analysis.ts";

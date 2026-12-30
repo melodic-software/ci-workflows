@@ -55,6 +55,7 @@ const CHECKS = [
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
   "tsc",
   "pyright",
   "shfmt",

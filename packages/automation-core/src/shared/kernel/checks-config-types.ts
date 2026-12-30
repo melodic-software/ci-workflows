@@ -80,6 +80,8 @@ export interface RunChecksConfig {
   readonly sqruffMode?: StaticAnalysisMode | undefined;
   readonly jq?: boolean | undefined;
   readonly jqMode?: StaticAnalysisMode | undefined;
+  readonly gltf?: boolean | undefined;
+  readonly gltfMode?: StaticAnalysisMode | undefined;
   readonly tsc?: boolean | undefined;
   readonly pyright?: boolean | undefined;
   readonly shfmt?: boolean | undefined;

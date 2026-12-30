@@ -51,6 +51,7 @@ before(() => {
     "package.json": '{"name":"guard-fixture","type":"module"}\n',
     "query.sql": "SELECT 1;\n",
     "program.jq": ".\n",
+    "lamp.gltf": '{"asset":{"version":"2.0"}}\n',
     "player.gd": "extends Node\n",
     "settings.toml": "value = 1\n",
   });
@@ -80,7 +81,21 @@ exit ${exitCodeOf(tool)}
 `,
     );
   }
-  env = { ...repo.gitEnv, PATH: `${fakeBin}:${repo.gitEnv.PATH || ""}` };
+  writePinnedTool(
+    fakeBin,
+    "npm",
+    `#!/usr/bin/env bash
+[[ "$1 $2" == "install --prefix" ]] || exit 2
+package="$3/node_modules/gltf-validator"
+mkdir -p "$package"
+echo 'console.error("new failure format"); process.exit(1);' >"$package/index.js"
+`,
+  );
+  env = {
+    ...repo.gitEnv,
+    AUTOMATION_SA_TOOLS_CACHE_DIR: path.join(fakeBin, "npm-tools"),
+    PATH: `${fakeBin}:${repo.gitEnv.PATH || ""}`,
+  };
 });
 
 after(() => {

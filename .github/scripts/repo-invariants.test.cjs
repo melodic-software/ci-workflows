@@ -468,6 +468,7 @@ test("run-checks.yml wires every static-analysis tool with automation.json absor
     "gdscript",
     "sqruff",
     "jq",
+    "gltf",
   ];
   for (const [workflowDoc, job, id, output, tools, stageId] of [
     [

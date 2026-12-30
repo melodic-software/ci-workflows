@@ -14,6 +14,7 @@ export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "gdscript",
   "sqruff",
   "jq",
+  "gltf",
 ] as const);
 
 export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];
