@@ -7,5 +7,27 @@
       // outside-limit: a minified build that a script makes from the npm package yaml: https://www.npmjs.com/package/yaml
       "!vendor/yaml.min.cjs"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["packages/automation-core/src/capabilities/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["node:*", "node:*/**"],
+                    "message": "A capability holds no input or output. Take the value as a parameter, and read or write it in the action that calls this one."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
