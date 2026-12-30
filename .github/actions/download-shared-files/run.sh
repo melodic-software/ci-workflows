@@ -28,10 +28,15 @@ fail_list() {
   exit 1
 }
 
-# Why: Git runs hooks and settings from its own folder, and the tool accepts that folder as a target when .gitignore names it.
-refuse_git_folder() {
+# Why: Git runs hooks and settings from its own folder, and the tool accepts that folder as a target when .gitignore names it. The tool also deletes old files in its work folder, and a tracked link there leads out of the checkout.
+refuse_unsafe_folders() {
+  local -a tracked=()
   jq -e '[.homes[]?.to? | strings | select(test("(^|[/\\\\])(\\.git|git~1)([/\\\\]|$)"; "i"))] == []' "$1" >/dev/null ||
     fail_list "$1" "nothing was fetched, because $1 is not valid JSON or names a folder of Git as a target. Fix: use a folder such as .shared-files/<home> as the \"to\" of each home."
+  collect_paths "download-shared-files: git could not list the tracked files beside $1; its error is above." \
+    tracked git ls-files -z -- ":(literal)$(dirname -- "$1")/.shared-files"
+  ((${#tracked[@]} == 0)) ||
+    fail_list "$1" "nothing was fetched, because Git tracks ${tracked[0]}, and the fetch tool works in that folder. Fix: remove .shared-files beside $1 from Git, and name it in .gitignore."
 }
 
 case "${1:-}" in
@@ -43,7 +48,7 @@ case "${1:-}" in
   fetch)
     run_tool=(node --input-type=module --eval "$RUN_TOOL" "${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL")
     for list in "${lists[@]}"; do
-      refuse_git_folder "$list"
+      refuse_unsafe_folders "$list"
       "${run_tool[@]}" "$PWD/$(dirname -- "$list")" check-commits ||
         fail_list "$list" "the commits and the starter of $list were not confirmed. The message above names the cause. Fix: for a commit that is not on the default branch of its home, merge the change there and record that commit. For a starter that differs, copy the original again. When the network was the cause, re-run the failed job. Not a fix: a commit of an open pull request or a fork."
       "${run_tool[@]}" "$PWD/$(dirname -- "$list")" fetch ||

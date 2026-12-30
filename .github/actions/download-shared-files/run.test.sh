@@ -117,6 +117,13 @@ add_list . '{"homes": [{"to": ".shared-files/a.git"}]}'
 run fetch
 [[ $rc -eq 0 ]] || fail "a target that only ends in .git: exit $rc ($output)"
 
+new_repository
+mkdir -p -- "$repository/app/.shared-files/.tool"
+ln -s "$temporary_directory" "$repository/app/.shared-files/.tool/unfinished"
+add_list app '{}'
+run fetch
+[[ $rc -eq 1 && $output == *'Git tracks app/.shared-files/.tool/unfinished'* && ! -s $FETCHED ]] || fail "a tracked link in the work folder: exit $rc ($output)"
+
 commit() {
   git -C "$repository" -c user.name=test -c user.email=test@example.com commit -qm change
   git -C "$repository" rev-parse HEAD
