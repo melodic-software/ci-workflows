@@ -67,7 +67,6 @@
         ".github/actions/publish-agent-output/**",
         ".github/actions/publish-pr-context/**",
         ".github/actions/publish-pr-verdict/**",
-        ".github/actions/publish-review-status/**",
         ".github/actions/reconcile-auto-merge/**",
         ".github/actions/request-lane-token/**",
         ".github/actions/resolve-incremental-review/**",

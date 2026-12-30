@@ -5,6 +5,7 @@ import { findApprovalEnvironment } from "./find-approval-environment.mjs";
 
 const httpError = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
 const reviewed = {
+  name: "Merge-Approval",
   protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }],
 };
 
@@ -30,7 +31,7 @@ async function find({ environment, labels = [] }) {
       },
       warning: (message) => warnings.push(message),
     },
-    env: { PR_NUMBER: "9" },
+    env: { PR_NUMBER: "9", APPROVAL_ENVIRONMENT: "merge-approval" },
   });
   return { found: outputs["approval-environment"] ?? "", warnings: warnings.length };
 }
@@ -38,9 +39,9 @@ async function find({ environment, labels = [] }) {
 describe("the environment for a held pull request", () => {
   for (const [name, scenario, expected] of [
     [
-      "is used when it has a required reviewer",
+      "is used, by its stored name, when it has a required reviewer",
       { environment: reviewed },
-      { found: "merge-approval", warnings: 0 },
+      { found: "Merge-Approval", warnings: 0 },
     ],
     [
       "is not used under the label needs-human",

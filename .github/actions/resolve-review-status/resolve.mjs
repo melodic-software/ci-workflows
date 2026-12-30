@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
+import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
 import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
 import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
@@ -87,32 +88,50 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {ReportRequest} params @returns {Promise<boolean>} */
+async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
+  const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
+  return hasRequiredReviewer(await (await request(route)).json());
+}
+
 /** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @returns {Promise<string>} */
-async function readDecision({ request, repository, approvalEnvironment, approvalAnswer }) {
+async function readDecision(params) {
+  const { request, repository, approvalEnvironment, approvalAnswer, trustedPeople } = params;
   const { runId, result } = approvalAnswer;
   const decision = DECISION_BY_RESULT[result];
   const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
   /** @type {RunApproval[]} */
   const approvals = await response.json();
-  // Why: a job also gets through an environment that lost its required reviewer.
   const isAnswered = approvals.some(
-    ({ state, environments }) =>
-      state === decision && environments.some(({ name }) => name === approvalEnvironment),
+    ({ state, user, environments }) =>
+      state === decision &&
+      trustedPeople.has(user?.id ?? 0) &&
+      environments.some(({ name }) => name === approvalEnvironment),
   );
-  if (!decision || !isAnswered) {
+  // Why: a job gets through an environment that lost its reviewer, also with an older answer.
+  if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
-      `Nobody answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check that the environment has a required reviewer, then run the review again.`,
+      `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
     );
   }
   return decision;
 }
 
+/** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decideAnswered(params, pull) {
+  const [newest] = await readOwnStatuses(params, params.headSha);
+  // Why: a later review of the same commit may have ended while this request still waited.
+  const isWaiting =
+    newest?.state === "pending" &&
+    newest.description === WAITS_FOR_APPROVAL &&
+    newest.target_url?.endsWith(`/actions/runs/${params.approvalAnswer.runId}`);
+  return isWaiting ? decideReviewed(await readDecision(params), pull) : null;
+}
+
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decide(params, pull) {
   const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
-  if (approvalAnswer) {
-    return decideReviewed(await readDecision({ ...params, approvalAnswer }), pull);
-  }
+  if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
@@ -157,7 +176,7 @@ async function main(env) {
     readFileSync(env.GITHUB_EVENT_PATH ?? "", "utf8"),
   );
   const standardsDir = env.STANDARDS_DIR ?? "";
-  const { logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
+  const { humans, logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
   const statusWriterId = logins.get(STATUS_WRITER_LOGIN);
   if (statusWriterId === undefined) {
     throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
@@ -174,6 +193,7 @@ async function main(env) {
     mergeGroup:
       run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha ?? "" } : null,
     statusWriterId,
+    trustedPeople: humans,
     standardsDir,
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });

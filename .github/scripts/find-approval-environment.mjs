@@ -2,34 +2,35 @@ import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { findLabel } from "./automation-pr-review-label-state.mjs";
 
-export const APPROVAL_ENVIRONMENT = "merge-approval";
-
-const hasRequiredReviewer = ({ protection_rules: rules = [] }) =>
+export const hasRequiredReviewer = ({ protection_rules: rules = [] }) =>
   rules.some(({ type, reviewers = [] }) => type === "required_reviewers" && reviewers.length > 0);
 
-async function readApprovalEnvironment({ github, context, core }) {
+async function readEnvironment({ github, context, core, env }) {
+  const name = env.APPROVAL_ENVIRONMENT;
+  const holdsByLabel = `so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'`;
   try {
     const { data } = await github.rest.repos.getEnvironment({
       ...context.repo,
-      environment_name: APPROVAL_ENVIRONMENT,
+      environment_name: name,
     });
-    if (hasRequiredReviewer(data)) return APPROVAL_ENVIRONMENT;
+    if (hasRequiredReviewer(data)) return data.name;
     core.warning(
-      `The environment '${APPROVAL_ENVIRONMENT}' has no required reviewer, so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'. Fix: add a required reviewer to the environment.`,
+      `The environment '${name}' has no required reviewer, ${holdsByLabel}. Fix: add a required reviewer to the environment.`,
     );
   } catch (error) {
     if (error?.status === 404) return "";
     core.warning(
-      `Could not read the environment '${APPROVAL_ENVIRONMENT}': ${error?.message || String(error)}. A hold uses the label '${PR_LABELS.NEEDS_HUMAN}'.`,
+      `Could not read the environment '${name}': ${error?.message || String(error)}, ${holdsByLabel}.`,
     );
   }
   return "";
 }
 
 /** Names the environment in which a held pull request waits for approval, or nothing when the label holds it. */
-export async function findApprovalEnvironment({ github, context, core, env }) {
-  const environment = await readApprovalEnvironment({ github, context, core });
+export async function findApprovalEnvironment(runtime) {
+  const environment = await readEnvironment(runtime);
   if (environment === "") return;
+  const { github, context, core, env } = runtime;
   const { data: pr } = await github.rest.pulls.get({
     ...context.repo,
     pull_number: Number(env.PR_NUMBER),

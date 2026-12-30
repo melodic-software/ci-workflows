@@ -57,16 +57,39 @@ jobs:
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 
-      - name: Publish review status
-        uses: $/.github/actions/publish-review-status
+      - name: Mint status token
+        id: mint
+        if: ${{ steps.status.outputs.state != '' }}
+        uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
           broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
-          context: ${{ steps.status.outputs.context }}
-          state: ${{ steps.status.outputs.state }}
-          description: ${{ steps.status.outputs.description }}
-          sha: ${{ steps.status.outputs.sha }}
+          lane: pr-review-report-status
+          activity: report-review-status
           pr-number: ${{ steps.status.outputs.pr-number }}
+          options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+      - name: Write review status
+        if: ${{ steps.mint.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
+          CONTEXT: ${{ steps.status.outputs.context }}
+          STATE: ${{ steps.status.outputs.state }}
+          DESCRIPTION: ${{ steps.status.outputs.description }}
+          SHA: ${{ steps.status.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+          -f context="$CONTEXT" -f state="$STATE"
+          -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+      - name: Revoke status token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   approve-merge:
     name: Approve Merge
@@ -118,13 +141,36 @@ jobs:
           head-sha: ${{ needs.report-review-status.outputs.sha }}
           token: ${{ github.token }}
 
-      - name: Publish review status
-        uses: $/.github/actions/publish-review-status
+      - name: Mint status token
+        id: mint
+        if: ${{ steps.status.outputs.state != '' }}
+        uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
           broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
-          context: ${{ steps.status.outputs.context }}
-          state: ${{ steps.status.outputs.state }}
-          description: ${{ steps.status.outputs.description }}
-          sha: ${{ steps.status.outputs.sha }}
+          lane: pr-review-report-status
+          activity: report-review-status
           pr-number: ${{ steps.status.outputs.pr-number }}
+          options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+      - name: Write review status
+        if: ${{ steps.mint.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
+          CONTEXT: ${{ steps.status.outputs.context }}
+          STATE: ${{ steps.status.outputs.state }}
+          DESCRIPTION: ${{ steps.status.outputs.description }}
+          SHA: ${{ steps.status.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+          -f context="$CONTEXT" -f state="$STATE"
+          -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+      - name: Revoke status token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

@@ -68,8 +68,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.code-has-primary-key }}
       sec-has-primary-key:
         value: ${{ jobs.resolve-pr-context.outputs.sec-has-primary-key }}
-      spec-has-primary-key:
-        value: ${{ jobs.resolve-pr-context.outputs.spec-has-primary-key }}
       code-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.code-claude-disabled }}
       codex-advisory-disabled:
@@ -176,6 +174,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.role }}
       plugin-dirs:
         value: ${{ jobs.resolve-pr-context.outputs.plugin-dirs }}
+      approval-environment:
+        value: ${{ jobs.resolve-pr-context.outputs.approval-environment }}
       config-path:
         value: ${{ jobs.resolve-pr-context.outputs.config-path }}
       broker-url:
@@ -224,7 +224,6 @@ jobs:
       allowed-harnesses: ${{ steps.stage-configs.outputs.allowed-harnesses }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
-      spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       codex-advisory-disabled: ${{ steps.opts.outputs.codex-advisory-disabled }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
@@ -278,6 +277,7 @@ jobs:
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      approval-environment: ${{ steps.opts.outputs.approval-environment }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}

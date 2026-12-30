@@ -95,13 +95,29 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
 
+    # Why: without the required status only the label blocks the merge.
+    - name: Check that the review status is required
+      id: review-status
+      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.ctx-result == 'success' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BASE_REF: ${{ steps.opts.outputs.base-ref }}
+      run: |
+        if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
+          echo "required=true" >>"$GITHUB_OUTPUT"
+        else
+          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human'."
+        fi
+
     - name: Find approval environment
       id: approval
-      if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.opts.outputs.ctx-result == 'success' }}
+      if: ${{ !cancelled() && steps.review-status.outputs.required == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
+        APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
         # Why: the lane token cannot read environments; the job's own token can.
         github-token: ${{ github.token }}

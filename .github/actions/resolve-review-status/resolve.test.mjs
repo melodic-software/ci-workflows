@@ -105,6 +105,8 @@ const labeled = (scenario = {}, name = "needs-human") => ({
   pr: { ...(scenario.pr ?? pullBy(HUMAN, "feat/change")), labels: [{ name }] },
 });
 
+const REVIEWED = { protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] };
+
 const report = ({
   pr = pullBy(HUMAN, "feat/change"),
   commits = [],
@@ -114,6 +116,7 @@ const report = ({
   approvalEnvironment = "",
   approvalAnswer = null,
   approvals = [],
+  environment = REVIEWED,
   mergeGroup = null,
   hasPassedReview = () => false,
 }) => {
@@ -125,6 +128,7 @@ const report = ({
     [/\/pulls\/\d+$/u, pr],
     [/\/comments/u, []],
     [/\/actions\/runs\/77\/approvals$/u, approvals],
+    [/\/environments\/merge-approval$/u, environment],
   ];
   const request = async (route) => {
     const answer = answers.find(([pattern]) => pattern.test(route));
@@ -142,6 +146,7 @@ const report = ({
     approvalAnswer,
     mergeGroup,
     statusWriterId: LANES.id,
+    trustedPeople: new Set([HUMAN.id]),
     standardsDir,
     hasPassedReview,
   });
@@ -285,12 +290,22 @@ describe("the status on the head commit", () => {
 
 describe("the approval of a held merge", () => {
   const ENVIRONMENT = "merge-approval";
-  const approval = (state, name = ENVIRONMENT) => ({ state, environments: [{ name }] });
+  const approval = (state, name = ENVIRONMENT, user = HUMAN) => ({
+    state,
+    user,
+    environments: [{ name }],
+  });
+  const waiting = {
+    ...status(LANES, "pending", CONTEXT, "Waits for approval"),
+    target_url: `https://github.com/${REPO}/actions/runs/77`,
+  };
+  const approved = [approval("approved")];
   const answer = (result, approvals, scenario = {}) =>
     report({
       approvalEnvironment: ENVIRONMENT,
       approvalAnswer: { runId: "77", result },
       approvals,
+      statuses: [waiting],
       ...scenario,
     });
 
@@ -318,7 +333,9 @@ describe("the approval of a held merge", () => {
 
   for (const result of ["success", "failure", "cancelled", "skipped"]) {
     for (const [history, approvals] of [
-      ["approved", [approval("approved")]],
+      ["approved", approved],
+      ["approved by an untrusted account", [approval("approved", ENVIRONMENT, { id: 999 })]],
+      ["approved by a trusted bot", [approval("approved", ENVIRONMENT, LANES)]],
       ["rejected", [approval("rejected")]],
       ["approved in another environment", [approval("approved", "production")]],
       ["unanswered", []],
@@ -327,7 +344,7 @@ describe("the approval of a held merge", () => {
       const state = expected[`${result} ${history}`] ?? "refused";
       test(`is ${state} when the job ends as ${result} and the request is ${history}`, async () => {
         const decided = await answer(result, approvals).catch(({ message }) => ({
-          state: message.startsWith("Nobody answered the request") ? "refused" : message,
+          state: message.startsWith("No trusted person answered") ? "refused" : message,
         }));
         assert.equal(decided.state, state);
       });
@@ -336,12 +353,31 @@ describe("the approval of a held merge", () => {
 
   test("does not count for a newer head commit", async () => {
     const pr = pullBy(HUMAN, "x", { head: { sha: GROUP, ref: "x", repo: { full_name: REPO } } });
-    assert.equal(await answer("success", [approval("approved")], { pr }), null);
+    assert.equal(await answer("success", approved, { pr }), null);
+  });
+
+  for (const [name, newest] of [
+    ["a later review of the commit failed", status(LANES, "failure")],
+    ["a later review of the commit passed", status(LANES, "success")],
+    [
+      "another run asks for the approval now",
+      { ...waiting, target_url: "https://x/actions/runs/78" },
+    ],
+  ]) {
+    test(`does not count when ${name}`, async () => {
+      assert.equal(await answer("success", approved, { statuses: [newest, waiting] }), null);
+    });
+  }
+
+  test("does not count when the environment lost its reviewer", async () => {
+    await assert.rejects(
+      answer("success", approved, { environment: { protection_rules: [] } }),
+      /No trusted person answered/u,
+    );
   });
 
   test("does not override the label", async () => {
-    const approved = await answer("success", [approval("approved")], labeled());
-    assert.deepEqual(approved, LABEL_HOLD);
+    assert.deepEqual(await answer("success", approved, labeled()), LABEL_HOLD);
   });
 });
 
