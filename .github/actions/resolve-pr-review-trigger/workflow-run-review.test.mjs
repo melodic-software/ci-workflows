@@ -15,7 +15,7 @@ const {
 } = require("../../scripts/trusted-list-fixture.cjs");
 
 const REPO = "melodic-software/example";
-const REPO_ID = "1277265216";
+const REPO_ID = "1000000001";
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 const RUN_ID = 5000;

@@ -436,11 +436,11 @@ const recordOf = (line) =>
   JSON.parse(line.slice(line.indexOf(RECORD_MARKER) + RECORD_MARKER.length));
 
 const SKIPPED_KEY_LEG = Object.freeze({
-  PIPELINE_NAME: "upstream-apply-changelog",
-  TASK_NAME: "upstream-apply-changelog",
-  STAGE: "upstream-apply-changelog",
-  LANE: "upstream-apply-changelog",
-  CAPABILITY: "upstream-apply-changelog",
+  PIPELINE_NAME: "custom-maintenance",
+  TASK_NAME: "custom-maintenance",
+  STAGE: "custom-maintenance",
+  LANE: "custom-maintenance",
+  CAPABILITY: "custom-maintenance",
   LEG_ID: "key",
   TASK_RESULT: "skipped",
   FAILURE_CLASS: "credit-stop",
@@ -453,10 +453,10 @@ const SKIPPED_KEY_LEG = Object.freeze({
 
 test("laneRecordLine writes a skipped key leg's lane-outcome record as a notice, as report-lane-outcome did for it", () => {
   const line = laneRecordLine(SKIPPED_KEY_LEG);
-  assert.match(line, /^::notice::upstream-apply-changelog leg recorded\. lane-outcome \{/u);
+  assert.match(line, /^::notice::custom-maintenance leg recorded\. lane-outcome \{/u);
   assert.deepEqual(recordOf(line), {
     v: 1,
-    lane: "upstream-apply-changelog",
+    lane: "custom-maintenance",
     outcome: "skip",
     class: "credit-stop",
     credential: { secret: "ISSUE_LANE_CLAUDE_API_KEY", kind: "api-key", role: "ISSUE_LANE" },
@@ -464,7 +464,7 @@ test("laneRecordLine writes a skipped key leg's lane-outcome record as a notice,
     runId: 1234,
     runAttempt: 2,
     traceId: "53cffdbf9f7aa9e7814e89d72690c3e5",
-    spanId: "a3af111f329fbbba",
+    spanId: "67236d9dcb11ff76",
   });
 });
 
