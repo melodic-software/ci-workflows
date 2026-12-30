@@ -53,7 +53,8 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
-      - /.github/actions/setup-agent-runner/playwright
+      # Dependabot refuses npm changes under .github/ (https://github.com/dependabot/dependabot-core/issues/15721).
+      - /vendor/playwright
     labels: ["dependencies"]
     schedule:
       interval: weekly
