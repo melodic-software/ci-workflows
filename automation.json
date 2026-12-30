@@ -70,13 +70,11 @@
         "effort": "medium"
       },
       "exploration": {
-        "enabled": false,
         "profile": {
           "workType": "exploration"
         }
       },
       "research": {
-        "enabled": false,
         "profile": {
           "workType": "research"
         }
