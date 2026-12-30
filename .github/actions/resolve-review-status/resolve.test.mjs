@@ -63,6 +63,7 @@ const pullBy = (user, ref, overrides = {}) => ({
   user,
   head: { sha: HEAD, ref, repo: { full_name: REPO } },
   base: { ref: "main", sha: GROUP, repo: { default_branch: "main" } },
+  labels: [],
   commits: 1,
   changed_files: 1,
   ...overrides,
@@ -85,11 +86,23 @@ const update = (type, to) => ({
   files: [{ filename: ".github/workflows/ci.yml", status: "modified" }],
 });
 
-const status = (creator, state, context = CONTEXT) => ({
+const status = (creator, state, context = CONTEXT, description = "Review outcome: pass") => ({
   creator,
   state,
   context,
-  description: "Review outcome: pass",
+  description,
+});
+const LABEL_HOLD = {
+  prNumber: NUMBER,
+  sha: HEAD,
+  state: "pending",
+  description: "Waits for a person: label needs-human",
+};
+const labelHold = status(LANES, "pending", CONTEXT, LABEL_HOLD.description);
+const reviewHold = status(LANES, "pending", CONTEXT, "Waits for a person: see the review");
+const labeled = (scenario = {}, name = "needs-human") => ({
+  ...scenario,
+  pr: { ...(scenario.pr ?? pullBy(HUMAN, "feat/change")), labels: [{ name }] },
 });
 
 const report = ({
@@ -99,6 +112,7 @@ const report = ({
   statuses = [],
   reviewOutcome = "",
   mergeGroup = null,
+  hasPassedReview = () => false,
 }) => {
   const answers = [
     [/\/commits\/\w+\/pulls/u, [pr]],
@@ -123,24 +137,64 @@ const report = ({
     mergeGroup,
     statusWriterId: LANES.id,
     standardsDir,
+    hasPassedReview,
   });
 };
 
 describe("the status on the head commit", () => {
-  for (const [reviewOutcome, state] of [
-    ["pass", "success"],
-    ["hold", "failure"],
-    ["fail", "failure"],
+  for (const [reviewOutcome, state, description] of [
+    ["pass", "success", "Review outcome: pass"],
+    ["hold", "pending", "Waits for a person: see the review"],
+    ["fail", "failure", "Review outcome: fail"],
   ]) {
     test(`is ${state} after the review outcome ${reviewOutcome}`, async () => {
       assert.deepEqual(await report({ reviewOutcome }), {
         prNumber: NUMBER,
         sha: HEAD,
         state,
-        description: `Review outcome: ${reviewOutcome}`,
+        description,
       });
     });
   }
+
+  for (const [name, scenario] of [
+    ["a review that passed before the label", { statuses: [status(LANES, "success")] }],
+    ["a review that passes under the label", { reviewOutcome: "pass" }],
+    ["no review yet", {}],
+    ["a pull request that needs no review", sync()],
+  ]) {
+    test(`waits for a person while needs-human is set, with ${name}`, async () => {
+      assert.deepEqual(await report(labeled(scenario)), LABEL_HOLD);
+    });
+  }
+
+  test("stays a failure when a review fails under the label", async () => {
+    const { state } = await report(labeled({ reviewOutcome: "fail" }));
+    assert.equal(state, "failure");
+  });
+
+  test("ignores a label that holds nothing", async () => {
+    const { state } = await report(labeled({ reviewOutcome: "pass" }, "documentation"));
+    assert.equal(state, "success");
+  });
+
+  test("is success again after the label is removed from a reviewed commit", async () => {
+    const asked = [];
+    const hasPassedReview = ({ number }) => asked.push(number) > 0;
+    const statuses = [labelHold, reviewHold];
+    assert.deepEqual(await report({ statuses, hasPassedReview }), {
+      prNumber: NUMBER,
+      sha: HEAD,
+      state: "success",
+      description: "Review outcome: pass",
+    });
+    assert.deepEqual(asked, [NUMBER]);
+  });
+
+  test("is success again after the label is removed from a pull request that needs no review", async () => {
+    const { state } = await report({ ...sync(), statuses: [labelHold] });
+    assert.equal(state, "success");
+  });
 
   test("follows the review of a sync that deletes a file", async () => {
     const deletion = sync({ filename: MANAGED, status: "removed" });
@@ -172,6 +226,18 @@ describe("the status on the head commit", () => {
     ["a person's pull request", {}],
     ["a sync with a commit of someone else", sync(undefined, HUMAN)],
     ["a sync whose review failed", { ...sync(), statuses: [status(LANES, "failure")] }],
+    ["a sync whose review waits for a person", { ...sync(), statuses: [reviewHold] }],
+    [
+      "a sync whose review failed before the label was removed",
+      { ...sync(), statuses: [labelHold, status(LANES, "failure")] },
+    ],
+    ["a review hold that gets its label", labeled({ statuses: [reviewHold] })],
+    ["a failed review that gets the label", labeled({ statuses: [status(LANES, "failure")] })],
+    ["a label removed from a commit without a passed review", { statuses: [labelHold] }],
+    [
+      "a review hold without its label and with an older pass",
+      { statuses: [reviewHold], hasPassedReview: () => true },
+    ],
     [
       "a sync whose failed review lies behind 100 statuses of someone else",
       {
@@ -229,12 +295,19 @@ describe("the status on the commit of a merge group", () => {
     ["has only the status of another writer", [status(HUMAN, "success")]],
     ["has another status of the App", [status(LANES, "success", "Other")]],
     ["failed after an earlier pass", [status(LANES, "failure"), status(LANES, "success")]],
+    ["waits for a person after an earlier pass", [labelHold, status(LANES, "success")]],
   ]) {
     test(`is failure when the queued head commit ${name}`, async () => {
       const { state, sha } = await report({ mergeGroup, statuses });
       assert.deepEqual({ state, sha }, { state: "failure", sha: GROUP });
     });
   }
+
+  test("is failure when the label came after the success", async () => {
+    const statuses = [status(LANES, "success")];
+    const { state } = await report(labeled({ mergeGroup, statuses }));
+    assert.equal(state, "failure");
+  });
 
   test("is refused for a branch that is no merge group", async () => {
     await assert.rejects(

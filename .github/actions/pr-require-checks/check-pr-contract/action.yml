@@ -25,7 +25,8 @@ inputs:
   enforce-hold-label:
     description: >-
       `true` to fail while the pull request carries the configured hold label
-      (default `needs-human`). When empty, falls back to base-branch
+      (default `needs-human`), unless the review status that a ruleset
+      requires already waits for that label. When empty, falls back to base-branch
       `automation.json` (`checks.prContract.enforceHoldLabel`), then `true`.
     required: false
     default: ""

@@ -276,8 +276,13 @@ fi
 if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   hold_result=pass
   if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
-    hold_result=fail
-    echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label. ${hold_fix}"
+    if [[ "$HOLD_LABEL" == needs-human && -n "${BASE_REF:-}" ]] && bash "$_script_dir/requires-review-status.sh" "$REPOSITORY" "$BASE_REF"; then
+      hold_result=skipped
+      echo "::notice::check-contract: this PR carries the 'needs-human' hold label and waits for a person; the required review status blocks the merge until then."
+    else
+      hold_result=fail
+      echo "::error::check-contract: this PR carries the '$(escape_data "$HOLD_LABEL")' hold label. ${hold_fix}"
+    fi
   fi
 fi
 

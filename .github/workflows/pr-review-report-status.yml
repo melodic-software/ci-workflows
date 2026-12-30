@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       head-sha:
-        description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` event.
+        description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` or `pull_request` event.
         required: false
         type: string
         default: ''
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 5
     # Why: two reports on one commit must not mix, or a success could follow a failure it never read.
     concurrency:
-      group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.run_id }}
+      group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.run_id }}
       cancel-in-progress: false
       queue: max
     cache-mode: none

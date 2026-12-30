@@ -1,8 +1,9 @@
 {
   "context": "Pull Request Review",
+  "writerAppId": 5183041,
   "states": {
     "pass": "success",
-    "hold": "failure",
+    "hold": "pending",
     "fail": "failure"
   },
   "exemptions": {

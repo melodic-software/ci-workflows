@@ -40,6 +40,60 @@ run_case 1 ENFORCE_HOLD_LABEL=true 'HOLD_LABEL=owner hold'
 expect_output 'hold=fail'
 expect_log "carries the 'owner hold' hold label"
 
+rules_key="GET_repos_melodic-software_ci-workflows_rules_branches_main"
+set_required_check() {
+  jq -n --arg context "$1" --argjson app "$2" \
+    '[{type: "deletion"}, {type: "required_status_checks", parameters: {required_status_checks: [{context: $context, integration_id: $app}]}}]' \
+    >"$fixtures/${rules_key}.json"
+}
+review_status_policy="$script_directory/../../resolve-review-status/policy.json"
+review_context="$(jq -r .context "$review_status_policy")"
+writer_app="$(jq .writerAppId "$review_status_policy")"
+
+echo 'case: the hold label does not fail the check where a ruleset requires the review status of the App'
+label_pull 'needs-human'
+set_required_check "$review_context" "$writer_app"
+run_case 0 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=skipped'
+expect_log "::notice::check-contract: this PR carries the 'needs-human' hold label and waits for a person"
+expect_no_log '::error::'
+
+echo 'case: do-not-merge still fails the check there'
+label_pull 'needs-human,do-not-merge'
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'do-not-merge=fail'
+
+echo 'case: another hold label still fails the check there'
+label_pull 'owner hold'
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main 'HOLD_LABEL=owner hold'
+expect_output 'hold=fail'
+
+echo 'case: the hold label fails the check when the ruleset requires another status or another writer'
+label_pull 'needs-human'
+set_required_check 'CI Status' "$writer_app"
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+set_required_check "$review_context" 15368
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+set_required_check "$review_context" null
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+
+echo 'case: the hold label fails the check when the rules cannot be read'
+set_required_check "$review_context" "$writer_app"
+printf '99\n' >"$fixtures/${rules_key}.fail-times"
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+rm -f -- "$fixtures/${rules_key}.fail-times" "$fixtures/${rules_key}.json"
+
+echo 'case: the rules are not read for a pull request without the hold label'
+label_pull 'documentation'
+run_case 0 ENFORCE_HOLD_LABEL=true BASE_REF=main
+if grep -qF 'rules/branches' "$gh_log"; then
+  fail_case 'the rules were read although no hold label is set' "$gh_log"
+fi
+
 echo 'case: an enforce-hold-label other than true or false fails before any read'
 run_case 1 ENFORCE_HOLD_LABEL=True
 expect_log "::error::check-contract: enforce-hold-label must be 'true' or 'false', got: True"
