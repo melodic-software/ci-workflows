@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=contract-test-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/contract-test-helpers.sh"
@@ -95,6 +96,42 @@ expect_log '::warning::check-contract: gh-preflight could not check the body'
 run_case_in "$empty_dir" 1 RUNNER_OS=macOS LINKAGE_MODE=enforce
 expect_output 'unreadable=true'
 expect_log '::error::check-contract: gh-preflight could not check the body'
+expect_output 'title=pass'
+
+echo 'case: a label that blocks the merge is not reported as unreadable when the body is'
+set_pull 'feat: add check-contract' 'Closes #5' someone do-not-merge
+run_case_in "$empty_dir" 1 RUNNER_OS=macOS LINKAGE_MODE=enforce
+expect_output 'do-not-merge=fail'
+expect_no_output 'unreadable=true'
+
+echo 'case: a body that was not checked keeps the comment of an earlier run'
+set_comments "[$(bot_comment 1001 '<!-- check-contract:linkage -->\nstill true')]"
+set_pull 'feat: add check-contract' 'nothing here' someone ''
+run_case_in "$empty_dir" 0 RUNNER_OS=macOS
+expect_no_gh_call 'DELETE'
+set_comments '[]'
+
+echo 'case: a failed run without a valid report is no pass, and the program gets no token'
+broken_runner="$workdir/broken-runner"
+mkdir -p "$broken_runner/ci-workflows/bin"
+pinned_sha="$(sed -n 's/^sha256="\(.*\)"$/\1/p' "$script_directory/install-gh-preflight.sh")"
+printf '%s\n' "$pinned_sha" >"$broken_runner/ci-workflows/bin/.gh-preflight.sha256"
+cat >"$broken_runner/ci-workflows/bin/gh-preflight" <<'STUB'
+#!/usr/bin/env bash
+[[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]] || printf 'token\n' >>"$STUB_LOG"
+[[ "$1" != --version ]] || exit 0
+printf '%s' "$STUB_REPORT"
+exit 1
+STUB
+chmod +x "$broken_runner/ci-workflows/bin/gh-preflight"
+set_pull 'feat: add check-contract' 'Closes #5' someone ''
+for report in '' '{}' '{"diagnostics":[]}'; do
+  run_case_in "$empty_dir" 1 RUNNER_TEMP="$broken_runner" RUNNER_OS=Linux RUNNER_ARCH=X64 ASSET_CACHE_DIR="$workdir/cache" \
+    STUB_LOG="$workdir/stub.log" STUB_REPORT="$report" LINKAGE_MODE=enforce
+  expect_output 'unreadable=true'
+  expect_log 'without a valid report'
+done
+[[ ! -e "$workdir/stub.log" ]] || fail_case 'gh-preflight received a token' "$workdir/stub.log"
 
 echo 'case: comment-only template falls back cleanly to the default sections'
 comment_only='[{"filename":"PULL_REQUEST_TEMPLATE.md","body":"<!--\n## Not Active\n-->\n"}]'

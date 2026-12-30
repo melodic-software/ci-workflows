@@ -119,6 +119,7 @@ hold_result=skipped
 fork_result=skipped
 reserved_branch_result=skipped
 linkage_result=skipped
+linkage_unchecked=false
 
 if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
   echo '::error::check-contract: issue-ref-pattern must be a single line'
@@ -297,5 +298,9 @@ if [[ "$linkage_result" == fail && "$LINKAGE_MODE" == advisory ]]; then
 fi
 if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]] ||
   [[ "$linkage_result" == fail && "$LINKAGE_MODE" == enforce ]]; then
+  exit 1
+fi
+if [[ "$linkage_unchecked" == true && "$LINKAGE_MODE" == enforce ]]; then
+  emit_output unreadable true
   exit 1
 fi

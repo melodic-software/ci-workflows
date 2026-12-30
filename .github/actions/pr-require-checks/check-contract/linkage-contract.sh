@@ -35,10 +35,10 @@ evaluate_pr_linkage() {
   # shellcheck disable=SC2310 # outside-limit: body_findings returns its own failure at each step.
   if ! body_findings "$scratch_dir" "$response_file" >"${scratch_dir}/findings.txt"; then
     linkage_result=skipped
+    linkage_unchecked=true
     if [[ "${LINKAGE_MODE:-advisory}" == enforce ]]; then
       echo '::error::check-contract: gh-preflight could not check the body, so this run fails. Fix: re-run this job; if it fails again, the lines above name the cause. Not a fix: removing this check.'
-      emit_output unreadable true
-      exit 1
+      return 0
     fi
     echo '::warning::check-contract: gh-preflight could not check the body; the lines above name the cause.'
     return 0
@@ -88,6 +88,7 @@ delete_marker_comment() {
 publish_linkage_comment() {
   local scratch_dir="$1" comments_file="$2"
   marker_comment_id=""
+  [[ "${linkage_unchecked:-false}" == false ]] || return 0
 
   local comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract: issue linkage**'$'\n\n'
   if [[ "$linkage_result" == fail ]]; then

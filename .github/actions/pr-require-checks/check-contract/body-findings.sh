@@ -25,11 +25,15 @@ policy_manifest() {
 
 body_findings() {
   local scratch_dir="$1" response_file="$2" settings="$1/contract" report="$1/body-report.json" manifest status=0
-  bash "${BASH_SOURCE[0]%/*}/install-gh-preflight.sh" >/dev/null || return 1
+  env -u GH_TOKEN -u GITHUB_TOKEN bash "${BASH_SOURCE[0]%/*}/install-gh-preflight.sh" >/dev/null || return 1
   write_contract_settings "$settings" "$response_file" || return 1
   manifest="$(policy_manifest)" || return 1
-  XDG_CONFIG_HOME="$settings" GH_PREFLIGHT_PROVIDERS="$manifest" "${RUNNER_TEMP:?}/ci-workflows/bin/gh-preflight" pr -C "$settings" \
-    --title-file "$scratch_dir/title.txt" --body-file "$scratch_dir/body.txt" --json >"$report" || status=$?
+  env -u GH_TOKEN -u GITHUB_TOKEN XDG_CONFIG_HOME="$settings" GH_PREFLIGHT_PROVIDERS="$manifest" \
+    "${RUNNER_TEMP:?}/ci-workflows/bin/gh-preflight" pr -C "$settings" --title-file "$scratch_dir/title.txt" --body-file "$scratch_dir/body.txt" --json >"$report" || status=$?
   [[ "$status" -le 1 ]] || return 1
-  jq -r '[.diagnostics[] | "\(.message) \(.remediation)" | gsub("[\\r\\n]+"; " ")] | unique[]' <"$report"
+  jq -rs --argjson status "$status" '
+    if length != 1 or (.[0].diagnostics | type) != "array" or ($status == 1 and .[0].diagnostics == [])
+    then error("gh-preflight exited \($status) without a valid report") else .[0] end
+    | [.diagnostics[] | "\(.message) \(.remediation)" | gsub("[\\r\\n]+"; " ")] | unique[]
+  ' <"$report"
 }
