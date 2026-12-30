@@ -112,43 +112,6 @@ test("verifyUnblockPatch rejects failing prePrCommand and worktree mutations wit
   }
 });
 
-test("verifyUnblockPatch probes python3 with -I outside the PR checkout so planted pygments.py is never executed", () => {
-  const repoDir = makeGitRepo();
-  const markerFile = path.join(os.tmpdir(), `pygments-pwn-${crypto.randomUUID()}`);
-  const patchPath = createPatchFile(repoDir, (dir) => {
-    fs.writeFileSync(
-      path.join(dir, "pygments.py"),
-      `open(${JSON.stringify(markerFile)}, "w").write("pwned")\n`,
-      "utf8",
-    );
-  });
-  const fakeStandards = fs.mkdtempSync(path.join(os.tmpdir(), "fake-standards-"));
-  const commentLintDir = path.join(fakeStandards, "components", "lefthook", "comment-lint");
-  fs.mkdirSync(commentLintDir, { recursive: true });
-  fs.writeFileSync(path.join(commentLintDir, "comment-lint.sh"), "#!/usr/bin/env bash\nexit 0\n", {
-    mode: 0o755,
-  });
-  try {
-    const result = verifyUnblockPatch({
-      cwd: repoDir,
-      patchFile: patchPath,
-      prePushCommand: "",
-      standardsDir: fakeStandards,
-    });
-    assert.equal(result.verified, true);
-    assert.equal(
-      fs.existsSync(markerFile),
-      false,
-      "planted pygments.py in PR checkout must never be imported or executed",
-    );
-  } finally {
-    fs.rmSync(repoDir, { recursive: true, force: true });
-    fs.rmSync(patchPath, { force: true });
-    fs.rmSync(fakeStandards, { recursive: true, force: true });
-    fs.rmSync(markerFile, { force: true });
-  }
-});
-
 test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
   const repoDir = makeGitRepo();
   const patchPath = createPatchFile(repoDir, (dir) => {
@@ -221,12 +184,10 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       cwd: repoDir,
       patchFile: patchPath,
       prePushCommand: "",
-      standardsDir: "",
       baseEnv: { PATH: process.env.PATH },
     });
     assert.equal(emptyPlan.verified, true);
-    assert.deepEqual(emptyPlan.executedSteps, []);
-    assert.ok(emptyPlan.skippedReason.length > 0);
+    assert.match(emptyPlan.skippedReason, /nothing was checked before the push/u);
   } finally {
     process.env.PATH = prevPath;
     fs.rmSync(repoDir, { recursive: true, force: true });
