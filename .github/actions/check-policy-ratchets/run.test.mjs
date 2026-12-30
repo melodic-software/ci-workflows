@@ -321,7 +321,7 @@ test("the step summary lists each advisory finding, and its message once", (t) =
   };
   const summary = summaryOf([
     { ...FINDING, line: 3 },
-    { file: "a\n```\n.mjs", rule: "no-magic-id", message: "name its owner" },
+    { file: "a\n```\n.mjs", rule: "known-account-id", message: "name its owner" },
     { ...FINDING, line: 9 },
   ]);
   assert.ok(
@@ -333,7 +333,7 @@ test("the step summary lists each advisory finding, and its message once", (t) =
 [max-workflow-lines] too many
 - ${SAMPLE}:3
 - ${SAMPLE}:9
-[no-magic-id] name its owner
+[known-account-id] name its owner
 - a \`\`\` .mjs
 \`\`\`
 `,

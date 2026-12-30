@@ -37,15 +37,11 @@ const runOn = (standardsRoot, mode) =>
     mode,
   });
 
-test("the policy ratchets alone report model names and magic IDs", () => {
-  const elsewhere = [
-    "components/literal-ban-policy/check-literal-bans.mjs",
-    "components/no-magic-ids/check-no-magic-ids.mjs",
-  ];
+test("the policy ratchets alone report model names and other literals", () => {
   const { result } = runOn(
     makeStandards({
       "components/literal-ban-policy/model-version.json": "{}",
-      ...Object.fromEntries(elsewhere.map((file) => [file, reporting([UNREGISTERED_VAR])])),
+      "components/literal-ban-policy/check-literal-bans.mjs": reporting([UNREGISTERED_VAR]),
       [VARS_REGISTRY]: reporting([]),
     }),
     "enforcing",

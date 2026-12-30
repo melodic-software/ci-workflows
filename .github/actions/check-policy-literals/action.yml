@@ -5,7 +5,7 @@ description: >-
   declared repository variables that nothing reads. Enforcing mode blocks so
   misspelled or undocumented `vars.*` names cannot silently evaluate empty
   (melodic-software/ci-workflows#2185; standards#1714).
-  `check-policy-ratchets` reports banned literals, model versions and magic IDs.
+  `check-policy-ratchets` reports banned literals, model versions and known account IDs.
 
 inputs:
   mode:
