@@ -50,6 +50,7 @@ function createGitHub(othersInEachList = 0) {
   const github = {
     outcome: "answered" as Outcome,
     canList: true,
+    showsEntries: true,
     requests: [] as string[],
     entries: () => [...lists.values()].flat().filter((one) => one.html_url !== ""),
     fetchImpl: async (address: string, init?: RequestInit): Promise<Response> => {
@@ -60,6 +61,7 @@ function createGitHub(othersInEachList = 0) {
         if (!github.canList) return new Response("{}", { status: 503 });
         const size = Number(url.searchParams.get("per_page"));
         const from = (Number(url.searchParams.get("page")) - 1) * size;
+        if (!github.showsEntries) return Response.json([]);
         return Response.json(list.slice(from, from + size));
       }
       if (github.outcome === "refused") return new Response("{}", { status: 500 });
@@ -153,19 +155,21 @@ describe("a repeated id", () => {
         const { kv, entries, stored, answers } = await sendAll(sends, others);
         assert.equal(entries.length, stored.size);
         assert.ok(answers.size <= stored.size, "a repeated id got another answer");
-        assert.ok(entries.every((one) => kv.store.has(pictureOf(one))));
+        const pictures = new Set(entries.map(pictureOf));
+        assert.equal(pictures.size, entries.length, "two entries share a picture");
+        assert.ok([...pictures].every((key) => kv.store.has(key)));
       },
     );
     await fc.assert(property);
   });
 
-  it("finds a closed issue, and asks only for issues with its label", async () => {
+  it("is looked for in open and closed feedback issues of the last 30 days", async () => {
     const github = createGitHub();
     const { send } = createService(github);
     await send("reviewer-1", { id: "a" });
     assert.equal(
       github.requests[0],
-      "GET /repos/acme/demo/issues?per_page=100&page=1&state=all&labels=feedback",
+      "GET /repos/acme/demo/issues?per_page=100&page=1&since=2026-12-16T08:00:00.000Z&state=all&labels=feedback",
     );
   });
 
@@ -176,6 +180,23 @@ describe("a repeated id", () => {
     assert.equal((await send("reviewer-1", { id: "a" })).status, 502);
     assert.equal(github.entries().length, 0);
     assert.equal(kv.store.size, 0);
+  });
+
+  it("keeps the pictures of its entry when a second try misses that entry and fails", async () => {
+    const github = createGitHub();
+    const { kv, send } = createService(github);
+    const picture = { filename: "shot.png", mimeType: "image/png", bytesBase64: VALID_PNG_BASE64 };
+    const submission = { id: "a", attachments: [picture, picture] };
+    await send("reviewer-1", submission);
+    const before = [...kv.store.keys()];
+    github.showsEntries = false;
+    const { put } = kv;
+    kv.put = async (key, ...rest) => {
+      if (key === before[1]) throw new Error("KV is not available");
+      await put(key, ...rest);
+    };
+    assert.equal((await send("reviewer-1", submission)).status, 502);
+    assert.deepEqual([...kv.store.keys()], before);
   });
 
   it("is not looked for when the request has none", async () => {

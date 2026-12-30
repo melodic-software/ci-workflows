@@ -120,10 +120,12 @@ function defaultSubmissionId(): string {
 
 async function repeatableSubmissionId(
   identity: FeedbackIdentity,
+  repository: string,
+  targetNumber: number | null,
   senderId: string,
 ): Promise<string> {
-  const parts = JSON.stringify([identity.authMethod, identity.subject, senderId]);
-  return await sha256Hex(new TextEncoder().encode(parts));
+  const parts = [identity.authMethod, identity.subject, repository, targetNumber, senderId];
+  return await sha256Hex(new TextEncoder().encode(JSON.stringify(parts)));
 }
 
 async function gateAuthAndRateLimit(
@@ -254,15 +256,18 @@ async function handleIntakePost(
       cors,
     );
   }
-  const { senderId } = sanitized.draft;
+  const { senderId, targetNumber } = sanitized.draft;
   const record: SanitizedFeedbackRecord = {
     schemaVersion: FEEDBACK_SCHEMA_VERSION,
-    id: senderId === null ? deps.idFn() : await repeatableSubmissionId(gated.identity, senderId),
+    id:
+      senderId === null
+        ? deps.idFn()
+        : await repeatableSubmissionId(gated.identity, repoAuth.repository, targetNumber, senderId),
     submittedAt: new Date(gated.nowMs).toISOString(),
     actor: gated.identity.subject,
     authMethod: gated.identity.authMethod,
     repository: repoAuth.repository,
-    targetNumber: sanitized.draft.targetNumber,
+    targetNumber,
     category: sanitized.draft.category,
     decision: sanitized.draft.decision,
     message: sanitized.draft.message,

@@ -15,6 +15,7 @@ import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
 const GITHUB_PAGE_SIZE = 100;
+const REPEAT_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
 const SAFE_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const DEFAULT_ISSUE_LABELS = Object.freeze(["feedback", "untrusted-input"] as const);
@@ -150,12 +151,13 @@ export class GitHubIssueSink implements FeedbackSink {
   async find(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult | null> {
     const start = feedbackMarkerStart(record.id);
     const [label] = this.defaultLabels;
+    const since = new Date(Date.parse(record.submittedAt) - REPEAT_WINDOW_MS).toISOString();
     const filter =
       record.targetNumber === null
         ? `&state=all${label ? `&labels=${encodeURIComponent(label)}` : ""}`
         : "";
     for (let page = 1; ; page += 1) {
-      const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}${filter}`;
+      const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}&since=${since}${filter}`;
       const entries = await this.request("GET", endpoint);
       if (!Array.isArray(entries)) throw new Error(`GitHubIssueSink GET ${endpoint} gave no list`);
       const entry = entries.find((one: unknown) => readText(one, "body").startsWith(start));

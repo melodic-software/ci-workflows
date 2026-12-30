@@ -84,16 +84,15 @@ export async function checkRateLimitSafe(
 }
 
 async function rollbackAttachments(
-  store: AttachmentStore | undefined,
+  { attachmentStore: store, record, mayBeRepeated, onEvent }: PersistSubmissionContext,
   stored: readonly StoredFeedbackAttachment[],
-  submissionId: string,
-  onEvent: FeedbackAuditLogger | undefined,
 ): Promise<void> {
-  if (!store || stored.length === 0) return;
+  // Invariant: an entry keeps its pictures, and an earlier try with this id may have stored the entry.
+  if (!store || stored.length === 0 || mayBeRepeated) return;
   if (typeof store.delete !== "function") {
     emitAuditSafe(onEvent, {
       kind: "attachment_orphaned",
-      submissionId,
+      submissionId: record.id,
       reason: stored.map((item) => item.key).join(","),
     });
     return;
@@ -109,22 +108,18 @@ async function rollbackAttachments(
   if (failedKeys.length > 0) {
     emitAuditSafe(onEvent, {
       kind: "attachment_orphaned",
-      submissionId,
+      submissionId: record.id,
       reason: failedKeys.join(","),
     });
   }
 }
 
-async function persistDraftAttachments(
-  store: AttachmentStore | undefined,
-  record: SanitizedFeedbackRecord,
-  attachments: readonly ValidatedFeedbackAttachment[],
-  onEvent: FeedbackAuditLogger | undefined,
-): Promise<{
+async function persistDraftAttachments(ctx: PersistSubmissionContext): Promise<{
   readonly ok: boolean;
   readonly stored: readonly StoredFeedbackAttachment[];
   readonly error: string;
 }> {
+  const { attachmentStore: store, record, attachments } = ctx;
   if (attachments.length === 0) return { ok: true, stored: [], error: "" };
   if (!store) {
     return { ok: false, stored: [], error: "Attachments are not enabled on this ingress" };
@@ -148,7 +143,7 @@ async function persistDraftAttachments(
     }
     return { ok: true, stored, error: "" };
   } catch (error) {
-    await rollbackAttachments(store, stored, record.id, onEvent);
+    await rollbackAttachments(ctx, stored);
     throw error;
   }
 }
@@ -190,12 +185,7 @@ export async function persistSubmissionWithRollback(
   }
   let storedAttachments: readonly StoredFeedbackAttachment[] = [];
   try {
-    const attResult = await persistDraftAttachments(
-      ctx.attachmentStore,
-      ctx.record,
-      ctx.attachments,
-      ctx.onEvent,
-    );
+    const attResult = await persistDraftAttachments(ctx);
     if (!attResult.ok) {
       return jsonResponse(400, { ok: false, error: attResult.error }, ctx.cors);
     }
@@ -215,15 +205,7 @@ export async function persistSubmissionWithRollback(
     const sinkResult = await ctx.resolveSink(finalRecord.repository).persist(finalRecord);
     sinkName = sinkResult.sink;
   } catch (error) {
-    // Invariant: an entry keeps its pictures, also when it was stored and only the answer was lost.
-    if (!ctx.mayBeRepeated) {
-      await rollbackAttachments(
-        ctx.attachmentStore,
-        storedAttachments,
-        finalRecord.id,
-        ctx.onEvent,
-      );
-    }
+    await rollbackAttachments(ctx, storedAttachments);
     return sinkFailure(ctx, error);
   }
   emitAuditSafe(ctx.onEvent, {

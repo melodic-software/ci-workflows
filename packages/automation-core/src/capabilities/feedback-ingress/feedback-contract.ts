@@ -150,7 +150,7 @@ export interface StoredAttachmentBlob {
 }
 
 export interface FeedbackSubmissionRaw {
-  /** Chosen by the sender. A person who sends the same id again gets the first entry, not a second one. */
+  /** A random id of the sender, such as a UUID. Sent again to the same target within 30 days, it gives the first entry, not a second one. */
   readonly id?: string | undefined;
   readonly repository?: string | undefined;
   readonly category?: string | undefined;
