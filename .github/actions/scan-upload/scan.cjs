@@ -24,8 +24,8 @@ const IMPORTS =
   /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
 
 function writeGate(content, temp) {
-  const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
-  const gate = path.join(directory, "publish-gate.mjs");
+  const directory = fs.mkdtempSync(path.join(temp, "custom-gate-"));
+  const gate = path.join(directory, "custom-gate.mjs");
   fs.writeFileSync(gate, content, { flag: "wx", mode: 0o444 });
   return gate;
 }
@@ -160,12 +160,7 @@ async function main(env = process.env, gatePath = null) {
   return 0;
 }
 
-module.exports = {
-  DEFAULT_GATE,
-  checkImports,
-  main,
-  scanPaths,
-};
+module.exports = { DEFAULT_GATE, checkImports, main, scanPaths };
 
 if (require.main === module) {
   main().then(

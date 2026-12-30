@@ -64,11 +64,7 @@ if (!existsSync(read)) throw new Error("ci-workflows has no ${reads}");
 if (read.endsWith(".yml") && !readFileSync(read, "utf8").includes("ruff")) throw new Error("no ruff");
 `,
   });
-  const verdicts = await judgeReaders({
-    root: dir,
-    base: "HEAD~1",
-    standards,
-  });
+  const verdicts = await judgeReaders({ root: dir, base: "HEAD~1", standards });
   return (reader: string) => {
     const verdict = verdicts.find(({ message }) => message.includes(`${reader} of `));
     assert.ok(verdict, `no verdict of ${reader}`);

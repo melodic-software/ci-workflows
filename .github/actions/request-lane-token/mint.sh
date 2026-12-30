@@ -14,7 +14,6 @@ ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-}"
 ALLOW_CLOSED_PR_SKIP="${ALLOW_CLOSED_PR_SKIP:-}"
 OPTIONS_JSON="${OPTIONS_JSON:-}"
 REQUIRE_BROKER="${REQUIRE_BROKER:-}"
-RELEASE="${RELEASE:-}"
 REPOSITORY_IDS="${REPOSITORY_IDS:-}"
 EFFECT="${EFFECT:-}"
 CONTENTS="${CONTENTS:-}"
@@ -46,14 +45,13 @@ fail() {
 
 if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$OPTIONS_JSON" || fail "options-json must be a JSON object"
-  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","closed-pr-ok","other-base-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","repository-ids","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","closed-pr-ok","other-base-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
   [[ -z "$unknown_keys" ]] || fail "options-json contains unsupported key(s): ${unknown_keys}"
   opt_of() {
     jq -r --arg key "$1" 'if has($key) and (.[$key] | type) != "null" then (.[$key] | tostring) else "" end' <<<"$OPTIONS_JSON"
   }
   [[ -n "$REQUIRE_BROKER" ]] || REQUIRE_BROKER="$(opt_of require-broker)"
   [[ -n "$EXISTING_TOKEN" ]] || EXISTING_TOKEN="$(opt_of existing-token)"
-  [[ -n "$RELEASE" ]] || RELEASE="$(opt_of release)"
   if [[ -z "$REPOSITORY_IDS" ]]; then
     REPOSITORY_IDS="$(jq -rc 'if has("repository-ids") and (.["repository-ids"] | type) != "null" then .["repository-ids"] else "" end' <<<"$OPTIONS_JSON")"
   fi
@@ -113,10 +111,6 @@ name_re='^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
 if [[ -n "$PR_NUMBER" ]]; then
   [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]] || fail "Invalid pr-number"
 fi
-if [[ -n "$RELEASE" ]]; then
-  [[ $RELEASE =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,5})$ ]] ||
-    fail "the release must be one MAJOR.MINOR.PATCH"
-fi
 
 grant_mode="false"
 if [[ "$VERIFY_GRANT" == "true" || -n "$EFFECT" || -n "$CONTENTS" || -n "$PULL_REQUESTS" || -n "$ISSUES" || -n "$ACTIONS" || -n "$ACTIONS_VARIABLES" ]]; then
@@ -173,10 +167,9 @@ if [[ -n "$REPOSITORY_IDS" ]]; then
   fi
 fi
 
-body="$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --arg pr "$PR_NUMBER" --arg release "$RELEASE" --argjson repo_ids "$repo_ids_json" \
+body="$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --arg pr "$PR_NUMBER" --argjson repo_ids "$repo_ids_json" \
   '{lane: $lane, activity: $activity}
     + (if $pr == "" then {} else {pr_number: ($pr | tonumber)} end)
-    + (if $release == "" then {} else {release: $release} end)
     + (if $repo_ids == null then {} else {repository_ids: $repo_ids} end)')"
 
 field_of() { jq -r --arg key "$1" 'if type == "object" and (.[$key] | type) == "string" then .[$key] else "" end' "$resp"; }

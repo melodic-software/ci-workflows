@@ -182,11 +182,7 @@ async function runGate({
         },
       },
     },
-    core: {
-      notice: (m) => notices.push(m),
-      warning: (m) => warnings.push(m),
-      info: () => {},
-    },
+    core: { notice: (m) => notices.push(m), warning: (m) => warnings.push(m), info: () => {} },
     env: {
       UPDATED_DEPENDENCIES_JSON: JSON.stringify(updates),
       PUBLISHER_ALLOWLIST: publisherAllowlist,
@@ -206,14 +202,7 @@ test("an arm refused because the PR is in clean status squash-merges directly at
   });
   assert.equal(armCalls.length, 1);
   assert.equal(warnings.length, 0);
-  assert.deepEqual(mergeCalls, [
-    {
-      ...REPO,
-      pull_number: 7,
-      merge_method: "squash",
-      sha: HEAD,
-    },
-  ]);
+  assert.deepEqual(mergeCalls, [{ ...REPO, pull_number: 7, merge_method: "squash", sha: HEAD }]);
 });
 
 test("v3 trustTiers arms all 8 ecosystems across own, platform, and ecosystem non-major updates including 0.x minors", async () => {
@@ -235,12 +224,7 @@ test("v3 trustTiers arms all 8 ecosystems across own, platform, and ecosystem no
   ];
   for (const [eco, name, prevVersion, newVersion] of cases) {
     const { armCalls, notices } = await runGate({
-      updates: [
-        update(name, "version-update:semver-minor", eco, {
-          prevVersion,
-          newVersion,
-        }),
-      ],
+      updates: [update(name, "version-update:semver-minor", eco, { prevVersion, newVersion })],
     });
     assert.deepEqual(notices, [], `${eco}:${name} should arm immediately`);
     assert.equal(armCalls.length, 1, `${eco}:${name} should arm`);
@@ -306,11 +290,7 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
   for (const [label, depUpdate, expectedReason, reviewOnly] of gatedCases) {
     const policy = v3PolicyText({ reviewOnly });
     assertSkipped(await runGate({ policy, updates: [depUpdate], comments: [] }), expectedReason);
-    const armed = await runGate({
-      policy,
-      updates: [depUpdate],
-      review: {},
-    });
+    const armed = await runGate({ policy, updates: [depUpdate], review: {} });
     assert.deepEqual(armed.notices, [], `${label} should arm when its review run passed`);
     assert.equal(armed.armCalls.length, 1, `${label} should call arm`);
   }
@@ -329,11 +309,7 @@ test("v3 AI verdict rejects findings, hold outcome and degraded provenance altho
     ],
   ];
   for (const [label, comment] of badVerdicts) {
-    const result = await runGate({
-      updates: [communityUpdate],
-      comments: [comment],
-      review: {},
-    });
+    const result = await runGate({ updates: [communityUpdate], comments: [comment], review: {} });
     assert.equal(result.armCalls.length, 0, `${label} must not arm`);
     assert.match(result.notices[0], /awaits a clean AI review verdict/u);
   }
@@ -409,9 +385,7 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
       },
       issues: { listComments: Symbol("listComments") },
       actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 42, headSha: HEAD }),
-      repos: {
-        getContent: async () => ({ data: NAMES_STANDARDS }),
-      },
+      repos: { getContent: async () => ({ data: NAMES_STANDARDS }) },
     },
     paginate: (...call) =>
       paginateWith(
@@ -444,22 +418,11 @@ test("runReviewEvent arms a gated community Dependabot PR after AI review comple
       warning: (m) => assert.fail(`unexpected warning: ${m}`),
       info: (m) => infos.push(m),
     },
-    env: {
-      PACKAGE_AUTO_MERGE: "true",
-      REVIEW_ONLY_DEPENDENCIES: "[]",
-      PUBLISHER_ALLOWLIST: "",
-    },
+    env: { PACKAGE_AUTO_MERGE: "true", REVIEW_ONLY_DEPENDENCIES: "[]", PUBLISHER_ALLOWLIST: "" },
     readStandards: () => ({ text: v3PolicyText() }),
   });
   assert.deepEqual(notices, []);
-  assert.deepEqual(mergeCalls, [
-    {
-      ...REPO,
-      pull_number: 42,
-      merge_method: "squash",
-      sha: HEAD,
-    },
-  ]);
+  assert.deepEqual(mergeCalls, [{ ...REPO, pull_number: 42, merge_method: "squash", sha: HEAD }]);
   assert.match(infos[0], /Squash-merged #42/u);
 });
 
@@ -486,10 +449,7 @@ async function reviewNotices({ payload, env, sourceControl, readStandards }) {
       },
       paginate: async () => [{ sha: HEAD, commit: { message } }],
     },
-    context: {
-      repo: REPO,
-      payload,
-    },
+    context: { repo: REPO, payload },
     core: { notice: (m) => notices.push(m) },
     env,
     readStandards,

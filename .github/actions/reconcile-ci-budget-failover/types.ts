@@ -85,11 +85,7 @@ export const TRANSITION_REASONS = {
 
 export type TransitionReason = (typeof TRANSITION_REASONS)[keyof typeof TRANSITION_REASONS];
 
-export const ALERT_SEVERITIES = {
-  INFO: "info",
-  WARNING: "warning",
-  CRITICAL: "critical",
-} as const;
+export const ALERT_SEVERITIES = { INFO: "info", WARNING: "warning", CRITICAL: "critical" } as const;
 
 type AlertSeverity = (typeof ALERT_SEVERITIES)[keyof typeof ALERT_SEVERITIES];
 
@@ -221,11 +217,7 @@ export interface BillingSummary {
 
 export type BillingSnapshot =
   | { readonly ok: true; readonly summary: BillingSummary }
-  | {
-      readonly ok: false;
-      readonly errorCode: string;
-      readonly errorMessage: string;
-    };
+  | { readonly ok: false; readonly errorCode: string; readonly errorMessage: string };
 
 export type OverflowBillingSnapshot =
   | {
@@ -234,11 +226,7 @@ export type OverflowBillingSnapshot =
       readonly spendUsd: number | null;
       readonly source: string;
     }
-  | {
-      readonly ok: false;
-      readonly errorCode: string;
-      readonly errorMessage: string;
-    };
+  | { readonly ok: false; readonly errorCode: string; readonly errorMessage: string };
 
 export interface ManualOverrideRequest {
   readonly targetTierId: string;

@@ -219,28 +219,16 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
   { key: "branch", envVar: "BRANCH", defaultValue: "" },
   { key: "commit-headline", envVar: "COMMIT_HEADLINE", defaultValue: "" },
   { key: "commit-body", envVar: "COMMIT_BODY", defaultValue: "" },
-  {
-    key: "expected-head-oid",
-    envVar: "EXPECTED_HEAD_OID",
-    defaultValue: "",
-  },
+  { key: "expected-head-oid", envVar: "EXPECTED_HEAD_OID", defaultValue: "" },
   { key: "base-sha", envVar: "BASE_SHA", defaultValue: "" },
   { key: "create-branch", envVar: "CREATE_BRANCH", defaultValue: "false" },
   { key: "reset-to-base", envVar: "RESET_TO_BASE", defaultValue: "false" },
   { key: "max-attempts", envVar: "MAX_ATTEMPTS", defaultValue: "1" },
   { key: "patch-file", envVar: "PATCH_FILE", defaultValue: "" },
-  {
-    key: "structured-output-file",
-    envVar: "STRUCTURED_OUTPUT_FILE",
-    defaultValue: "",
-  },
+  { key: "structured-output-file", envVar: "STRUCTURED_OUTPUT_FILE", defaultValue: "" },
   { key: "stage-dir", envVar: "STAGE_DIR", defaultValue: "" },
   { key: "stage-subdir", envVar: "STAGE_SUBDIR", defaultValue: "" },
-  {
-    key: "expected-patch-sha256",
-    envVar: "EXPECTED_PATCH_SHA256",
-    defaultValue: "",
-  },
+  { key: "expected-patch-sha256", envVar: "EXPECTED_PATCH_SHA256", defaultValue: "" },
 ];
 
 export function resolvePublishCommitEnv(rawEnv = process.env) {

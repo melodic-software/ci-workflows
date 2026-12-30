@@ -41,18 +41,12 @@ function handleRepoVariableRequest(
       visibility?: string;
     };
     assert.equal(parsed.visibility, undefined, "repo variable POST must not send visibility");
-    repoVars.set(parsed.name, {
-      value: parsed.value,
-      updated_at: "2026-06-15T12:00:00Z",
-    });
+    repoVars.set(parsed.name, { value: parsed.value, updated_at: "2026-06-15T12:00:00Z" });
     return new Response(null, { status: 204 });
   }
   if (method === "PATCH" && varName !== undefined) {
     const parsed = JSON.parse(rawBody ?? "{}") as { value: string };
-    repoVars.set(varName, {
-      value: parsed.value,
-      updated_at: "2026-06-15T12:05:00Z",
-    });
+    repoVars.set(varName, { value: parsed.value, updated_at: "2026-06-15T12:05:00Z" });
     return new Response(null, { status: 204 });
   }
   if (method === "DELETE" && varName !== undefined) {
@@ -176,10 +170,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
           const name = decodeURIComponent(url.split("/").at(-1) ?? "");
           return existingRoles.has(name)
             ? new Response(
-                JSON.stringify({
-                  value: "ubuntu-24.04",
-                  updated_at: "2026-06-01T00:00:00Z",
-                }),
+                JSON.stringify({ value: "ubuntu-24.04", updated_at: "2026-06-01T00:00:00Z" }),
                 { status: 200 },
               )
             : new Response(null, { status: 404 });
@@ -195,13 +186,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
     await assert.rejects(
       () =>
         store.applySpilloverPatches(
-          [
-            {
-              variable: "RUNNER_ROLE_AGENT",
-              previousValue: "",
-              nextValue: "ubicloud-standard-2",
-            },
-          ],
+          [{ variable: "RUNNER_ROLE_AGENT", previousValue: "", nextValue: "ubicloud-standard-2" }],
           "tier-1-overflow",
           "keep",
         ),
@@ -222,11 +207,7 @@ describe("VariableStore adapters (OrgVariableStore & RepoVariableStore)", () => 
       "keep",
     );
     assert.deepEqual(postBodies, [
-      {
-        name: ACTIVE_TIER_VARIABLE,
-        value: "tier-1-overflow",
-        visibility: "private",
-      },
+      { name: ACTIVE_TIER_VARIABLE, value: "tier-1-overflow", visibility: "private" },
     ]);
   });
 
@@ -373,10 +354,7 @@ describe("Org simulation safety guard and isolated canary drills", () => {
     );
 
     assert.throws(
-      () =>
-        parseCliOptionsFromEnv({
-          OPTIONS_JSON: JSON.stringify({ "billing-token": "leaked" }),
-        }),
+      () => parseCliOptionsFromEnv({ OPTIONS_JSON: JSON.stringify({ "billing-token": "leaked" }) }),
       /Secret input "billing-token" must be passed as a dedicated input/u,
     );
 

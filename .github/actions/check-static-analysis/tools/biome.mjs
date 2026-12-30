@@ -18,7 +18,7 @@ import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./n
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
-const PINNED_BIOME_VERSION = "2.6.11";
+const PINNED_BIOME_VERSION = "2.6.12";
 export const BIOME = {
   binary: "biome",
   npmPackage: "@biomejs/biome",

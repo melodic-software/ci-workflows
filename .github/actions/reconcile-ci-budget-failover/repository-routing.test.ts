@@ -41,10 +41,7 @@ function requireOverflowTierTargets(policy: FailoverPolicy) {
 }
 
 function makePolicyWithOverrides(overrides: readonly Record<string, unknown>[]): FailoverPolicy {
-  return validateFailoverPolicy({
-    ...DEFAULT_POLICY,
-    repositoryOverrides: overrides,
-  });
+  return validateFailoverPolicy({ ...DEFAULT_POLICY, repositoryOverrides: overrides });
 }
 
 function makeHealthyOrgDecision(policy: FailoverPolicy) {

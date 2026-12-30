@@ -146,14 +146,7 @@ async function runGate({
   const disarmCalls = graphqlCalls.filter((call) =>
     /disablePullRequestAutoMerge/u.test(call.query),
   );
-  return {
-    armCalls,
-    disarmCalls,
-    notices,
-    warnings,
-    policyReads,
-    standardsReads,
-  };
+  return { armCalls, disarmCalls, notices, warnings, policyReads, standardsReads };
 }
 
 test("a narrowed allowlist skips a publisher it leaves out", async () => {
@@ -307,9 +300,7 @@ const belowOne = (name) =>
   );
 
 test("with the standards policy, an own action's minor below 1.0 arms", async () => {
-  const { armCalls, notices } = await runGate({
-    updates: [ownMinor()],
-  });
+  const { armCalls, notices } = await runGate({ updates: [ownMinor()] });
   assert.deepEqual(notices, []);
   assert.equal(armCalls.length, 1);
 });
@@ -348,9 +339,7 @@ test("with the standards policy, an own action's move to 1.0 still goes to a per
     /psscriptanalyzer is not a patch or minor update/u,
   );
   assertSkipped(
-    await runGate({
-      updates: [ownMinor({ prevVersion: "0.74.0", newVersion: "1.0.0" })],
-    }),
+    await runGate({ updates: [ownMinor({ prevVersion: "0.74.0", newVersion: "1.0.0" })] }),
     belowOne(PSSA),
   );
 });
@@ -655,9 +644,7 @@ for (const [ecosystem, name, updateType] of [
   ["nuget", "Microsoft.Extensions.Logging", "version-update:semver-minor"],
 ]) {
   test(`a ${ecosystem} ${updateType.split("-").at(-1)} from any publisher is armed`, async () => {
-    const { armCalls, notices } = await runGate({
-      updates: [update(name, updateType, ecosystem)],
-    });
+    const { armCalls, notices } = await runGate({ updates: [update(name, updateType, ecosystem)] });
     assert.equal(notices.length, 0);
     assert.equal(armCalls.length, 1);
   });
@@ -781,10 +768,7 @@ test("a package named like an allowlisted publisher is judged as a package", asy
 });
 
 test("a skipped PR armed on an earlier head is disarmed", async () => {
-  const result = await runGate({
-    commits: [foreignHead],
-    autoMerge: { merge_method: "squash" },
-  });
+  const result = await runGate({ commits: [foreignHead], autoMerge: { merge_method: "squash" } });
   assert.equal(result.armCalls.length, 0);
   assert.equal(result.disarmCalls.length, 1);
   assert.deepEqual(result.disarmCalls[0].variables, { id: "PR_node" });
@@ -812,10 +796,7 @@ const setupDotnet = update(
   "actions/setup-dotnet",
   "version-update:semver-minor",
   "github_actions",
-  {
-    prevVersion: "6.0.0",
-    newVersion: "6.1.0",
-  },
+  { prevVersion: "6.0.0", newVersion: "6.1.0" },
 );
 
 test("a single update whose title names its versions arms", async () => {

@@ -60,6 +60,9 @@ jobs:
         uses: $/.github/actions/dotnet-build
         with:
           project: fixtures/dotnet/good/good.csproj
+      - name: Download shared files
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: $/.github/actions/download-shared-files
       - parallel:
           - name: Install test dependencies
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
@@ -349,6 +352,8 @@ jobs:
           budget-seconds: "240"
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Download shared files
+        uses: $/.github/actions/download-shared-files
       - name: Test selector and generated workflow contracts
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'

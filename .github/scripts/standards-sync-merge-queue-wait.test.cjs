@@ -93,11 +93,7 @@ async function runQueueCheck({ response, hasNextPage = false }) {
   await checkSyncMergeQueue({
     github,
     core,
-    env: {
-      OWNER: "melodic-software",
-      REPO: "example",
-      BRANCH: "chore/standards-sync",
-    },
+    env: { OWNER: "melodic-software", REPO: "example", BRANCH: "chore/standards-sync" },
   });
   return { queries, infos, warnings, failures, outputs, summaries };
 }
@@ -147,9 +143,7 @@ test("a queued PR is detected from its queue event when isInMergeQueue reads fal
       ...queueEvents("AddedToMergeQueueEvent"),
     },
   ];
-  const { queries, failures, outputs } = await runQueueCheck({
-    response: enqueued,
-  });
+  const { queries, failures, outputs } = await runQueueCheck({ response: enqueued });
   assert.equal(queries.length, 1);
   assert.equal(failures.length, 0);
   assert.equal(outputs.queued, "true");
@@ -183,9 +177,7 @@ test("no open sync PR proceeds after one query", async () => {
 });
 
 test("an open PR outside any merge queue proceeds at once (repos without a queue)", async () => {
-  const { queries, failures, outputs } = await runQueueCheck({
-    response: open,
-  });
+  const { queries, failures, outputs } = await runQueueCheck({ response: open });
   assert.equal(queries.length, 1);
   assert.equal(failures.length, 0);
   assert.equal(outputs.queued, "false");

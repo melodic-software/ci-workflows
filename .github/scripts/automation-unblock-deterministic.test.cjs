@@ -54,9 +54,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
     )}\n`;
     const lockText = JSON.stringify({
       lockfileVersion: 3,
-      packages: {
-        "node_modules/@anthropic-ai/claude-code": { version: "2.1.353" },
-      },
+      packages: { "node_modules/@anthropic-ai/claude-code": { version: "2.1.353" } },
     });
     let gqlCall = null;
     const outputs = {};
@@ -71,22 +69,10 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
           repos: {
             getContent: async ({ path: filePath }) => {
               if (filePath === "package.json") {
-                return {
-                  data: {
-                    type: "file",
-                    encoding: "base64",
-                    content: b64(pkgBefore),
-                  },
-                };
+                return { data: { type: "file", encoding: "base64", content: b64(pkgBefore) } };
               }
               if (filePath === "package-lock.json") {
-                return {
-                  data: {
-                    type: "file",
-                    encoding: "base64",
-                    content: b64(lockText),
-                  },
-                };
+                return { data: { type: "file", encoding: "base64", content: b64(lockText) } };
               }
               throw Object.assign(new Error("Not Found"), { status: 404 });
             },
@@ -97,9 +83,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
           return { createCommitOnBranch: { commit: { oid: newSha } } };
         },
       },
-      context: {
-        repo: { owner: "melodic-software", repo: "example" },
-      },
+      context: { repo: { owner: "melodic-software", repo: "example" } },
       core: {
         info() {},
         warning() {},
@@ -138,9 +122,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
     const stageOutputs = {};
     await stageUnblockPublish({
       github: { paginate: async () => [], rest: { issues: {} } },
-      context: {
-        repo: { owner: "melodic-software", repo: "example" },
-      },
+      context: { repo: { owner: "melodic-software", repo: "example" } },
       core: {
         info() {},
         setOutput(k, v) {

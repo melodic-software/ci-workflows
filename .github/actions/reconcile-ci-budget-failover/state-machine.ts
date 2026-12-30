@@ -42,13 +42,7 @@ function buildSpilloverPatches(
     const previousValue = currentRoleValues[variable] ?? "";
     const nextValue = targetTier.roleTargets[variable];
     if (previousValue !== nextValue) {
-      patches.push(
-        Object.freeze({
-          variable,
-          previousValue,
-          nextValue,
-        }),
-      );
+      patches.push(Object.freeze({ variable, previousValue, nextValue }));
     }
   }
   assertSpilloverOnlyPatches(patches);
@@ -136,10 +130,7 @@ function evaluatePrimaryTier(
         message: `${tier.displayName} reached ${summary.utilizationPercent}% (trip >= ${tier.tripPercent}%, lag window ${min}-${max}h); moving non-secret roles to the next tier.`,
       }),
     );
-    return {
-      advance: true,
-      tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
-    };
+    return { advance: true, tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED };
   }
   return { advance: false };
 }
@@ -190,10 +181,7 @@ function evaluateCappedOverflowTier(
         message: `${tier.displayName} reached $${overflowBilling.spendUsd} (trip >= $${tier.tripUsd} of $${tier.monthlyBudgetCapUsd} cap via ${overflowBilling.source}); moving non-secret roles to the next tier.`,
       }),
     );
-    return {
-      advance: true,
-      tripReason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED,
-    };
+    return { advance: true, tripReason: TRANSITION_REASONS.OVERFLOW_CAP_TRIPPED };
   }
 
   return { advance: false };
@@ -296,14 +284,7 @@ function resolveTierLadder(
       alerts,
     });
     if (!outcome.advance) {
-      return buildStoppedResolution({
-        tier,
-        index,
-        startIndex,
-        outcome,
-        lastTripReason,
-        alerts,
-      });
+      return buildStoppedResolution({ tier, index, startIndex, outcome, lastTripReason, alerts });
     }
     if (outcome.tripReason !== undefined) {
       lastTripReason = outcome.tripReason;

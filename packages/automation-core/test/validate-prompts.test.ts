@@ -151,9 +151,7 @@ test("validatePrompts rejects Draft 2020-12, Draft-04 and unknown $schema declar
 });
 
 test("validatePrompts rejects BiDi Unicode characters and emits soft warnings on byte-budget overflows", () => {
-  const bidi = validateFixture({
-    promptContent: "Safe prefix\u202Eunsafe suffix.\n",
-  });
+  const bidi = validateFixture({ promptContent: "Safe prefix\u202Eunsafe suffix.\n" });
   assertRejected(bidi, "BiDi/invisible Unicode");
 
   const overBudget = validateFixture({
@@ -228,13 +226,9 @@ test("validatePrompts rejects invalid JSON or non-object outputSchema files", ()
 });
 
 test("validatePrompts rejects invalid allowedEffects and legacy lane manifests", () => {
-  const badEffects = validateFixture({
-    manifestOverrides: { allowedEffects: ["read"] },
-  });
+  const badEffects = validateFixture({ manifestOverrides: { allowedEffects: ["read"] } });
   assertRejected(badEffects, "invalid allowedEffects");
 
-  const missingCap = validateFixture({
-    manifestOverrides: { capability: "" },
-  });
+  const missingCap = validateFixture({ manifestOverrides: { capability: "" } });
   assertRejected(missingCap, "invalid capability identifier");
 });

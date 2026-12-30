@@ -30,6 +30,7 @@
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",
+    "shared-files": "node \"${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/shared-files/fetch-shared-files.mjs\"",
     "typecheck": "npm --prefix packages/automation-core run typecheck && tsc --noEmit -p tsconfig.json",
     "biome": "node .github/scripts/run-biome.ts",
     "test:scripts": "node --import ./.github/scripts/use-test-git-settings.mjs --test --test-concurrency=4 '.github/scripts/**/*.test.{cjs,mjs,ts}'",

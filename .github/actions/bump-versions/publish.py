@@ -324,10 +324,7 @@ def publish_bump(
         and not stale_failed
     ):
         bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
-        try:
-            github_pr.sync_failed_tools(prs[0], bump.get("failedTools", []), pub.repo)
-        finally:
-            arm_fn(bump, rows, pub.repo, tip)
+        arm_fn(bump, rows, pub.repo, tip)
         if prs[0]["mergeable"] == "UNKNOWN":
             unknown = f"mergeable still UNKNOWN after {github_pr.MERGEABLE_TRIES} reads"
             bump["detail"] = "; ".join(filter(None, (bump.get("detail"), unknown)))

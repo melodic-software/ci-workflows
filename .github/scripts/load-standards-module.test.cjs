@@ -109,10 +109,7 @@ test("explicit standards-root without an engine is not hijacked by ambient STAND
 
   assert.equal(
     loadStandardsModule(
-      {
-        "INPUT_STANDARDS-ROOT": explicitWithoutEngine,
-        STANDARDS_DIR: ambientWithEngine,
-      },
+      { "INPUT_STANDARDS-ROOT": explicitWithoutEngine, STANDARDS_DIR: ambientWithEngine },
       RUNNER_ROLES_ENGINE,
     ),
     null,
