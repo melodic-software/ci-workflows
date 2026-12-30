@@ -94,6 +94,5 @@ export interface PrContractChecksConfig {
   readonly requireScope?: boolean | undefined;
   readonly doNotMergeLabel?: string | undefined;
   readonly linkageMode?: PrContractLinkageMode | undefined;
-  readonly issueRefPattern?: string | undefined;
   readonly rateLimitWaitSeconds?: number | undefined;
 }
