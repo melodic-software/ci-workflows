@@ -50,8 +50,12 @@ export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, s
   return parseMarkdownSections(markdown, 2);
 }
 
+export function boundPrBody(body: string): string {
+  return boundCommentBody(body, GITHUB_COMMENT_LIMIT);
+}
+
 export function normalizePrBody(body: string): string {
-  return boundCommentBody(sanitizeMultilineText(body).trim(), GITHUB_COMMENT_LIMIT);
+  return boundPrBody(sanitizeMultilineText(body).trim());
 }
 
 function toBullets(lines: readonly string[]): readonly string[] {
