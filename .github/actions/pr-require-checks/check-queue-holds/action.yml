@@ -30,7 +30,7 @@ inputs:
       `untrusted-label-pattern`, `block-bot-untrusted-removal`,
       `trusted-human-ids`, `trusted-actors-file`).
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   checked-prs:
@@ -46,7 +46,7 @@ runs:
     - name: Set up Node
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Check merge-queue holds
       id: check

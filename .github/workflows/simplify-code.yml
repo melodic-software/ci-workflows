@@ -6,7 +6,7 @@ on:
       pr-number:
         description: Optional positive integer pull request number to simplify in-place.
         type: string
-        default: ''
+        default: ""
       base-branch:
         description: Target base branch for batch simplification PRs (`main`).
         type: string
@@ -18,7 +18,7 @@ on:
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides (`head-sha`, `scope`, `targets`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -100,7 +100,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -130,7 +130,7 @@ jobs:
           command: derive-trace-context
           stage: code-simplification
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(inputs.pr-number != '' && 'pr' || 'repo'), toJSON(inputs.pr-number || github.run_id)) }}
 
       - name: Mint OIDC simplification read token
@@ -143,7 +143,7 @@ jobs:
           lane: simplify-code
           activity: simplify-code
           pr-number: ${{ inputs.pr-number }}
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Collect simplification targets and window context
         id: prepare
@@ -173,7 +173,7 @@ jobs:
           command: simplify-code
           config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/simplify-plan-input.json
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Upload simplification context artifact
         if: ${{ steps.plan.outputs.simplify-should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}
@@ -247,7 +247,7 @@ jobs:
           output-artifact: ${{ needs.simplify-code.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.simplify-code.outputs.patch-artifact }}
           payload-json: ${{ format('{{"head-sha":{0},"pr-number":{1},"base-branch":{2}}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number), toJSON(needs.select-simplify-targets.outputs.base-branch)) }}
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Mint OIDC branch push token
         id: mint
@@ -259,7 +259,7 @@ jobs:
           lane: simplify-code
           activity: simplify-code
           pr-number: ${{ needs.select-simplify-targets.outputs.pr-number }}
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Apply exported patch and create verified commit
         id: push
@@ -267,7 +267,7 @@ jobs:
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-simplify-targets.outputs.target-branch }}
-          commit-headline: 'chore(simplify): simplify scoped code changes'
+          commit-headline: "chore(simplify): simplify scoped code changes"
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"expected-head-oid":{1},"create-branch":{2},"reset-to-base":{2},"patch-file":{3},"enforce-restricted-paths":"true"}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''), toJSON(needs.select-simplify-targets.outputs.pr-number == ''), toJSON(format('{0}/simplify-patch/{1}', runner.temp, needs.simplify-code.outputs.patch-artifact))) }}
 
@@ -318,7 +318,7 @@ jobs:
           output-artifact: ${{ needs.simplify-code.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.simplify-code.outputs.patch-artifact }}
           payload-json: ${{ format('{{"head-sha":{0},"pr-number":{1},"base-branch":{2}}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number), toJSON(needs.select-simplify-targets.outputs.base-branch)) }}
-          write-summary: 'true'
+          write-summary: "true"
 
       - name: Mint OIDC pull-request token
         id: mint
@@ -330,7 +330,7 @@ jobs:
           lane: simplify-code
           activity: open-pr
           pr-number: ${{ needs.select-simplify-targets.outputs.pr-number }}
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Publish simplification PR or sticky comment
         id: publish

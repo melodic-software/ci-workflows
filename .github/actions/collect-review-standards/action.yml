@@ -16,15 +16,15 @@ inputs:
   stage-review:
     description: "`true` to compose and stage org-review.md and glossary.md into existing target directories."
     required: false
-    default: 'true'
+    default: "true"
   target-dirs:
     description: Newline-separated list of target directories where staged review criteria files are written.
     required: false
-    default: ''
+    default: ""
   raw-diff-file:
     description: Optional path to pr-raw.tsv (git diff --raw -z) used to scope context-level glossaries.
     required: false
-    default: ''
+    default: ""
   automation-file:
     description: Repository-relative path to automation.json checked first for conventions.standardsRepository opt-in.
     required: false

@@ -18,7 +18,7 @@ inputs:
       JSON list of `{"glob", "reason"}` objects, each with an optional `rule`, that leaves suppressions
       out of the report. Only for files that are copied into another repository where the suppression
       does hide a finding. An entry that leaves out nothing is reported.
-    default: ''
+    default: ""
   prepare-script:
     description: >-
       Repository-relative path of a Bash script that adds the files that shell scripts source but the
@@ -27,11 +27,11 @@ inputs:
       the folder that holds the copy of the tracked files. The files it adds are read, not judged. Its
       changes to tracked files there are discarded, so reported lines match the repository. It can reach
       the token of its job, so never check out an untrusted ref together with this input.
-    default: ''
+    default: ""
 
 outputs:
   found:
-    description: '`true` when at least one suppression hides no finding or one `exclude` entry leaves out nothing, else `false`.'
+    description: "`true` when at least one suppression hides no finding or one `exclude` entry leaves out nothing, else `false`."
     value: ${{ steps.detect.outputs.found }}
   body:
     description: Markdown issue text that lists the dead suppressions and unused `exclude` entries and how to remove them, or empty.
@@ -47,13 +47,13 @@ runs:
     - name: Install ShellCheck
       uses: $/.github/actions/shellcheck
       with:
-        install-only: 'true'
+        install-only: "true"
 
     - name: Install zizmor
       id: zizmor
       uses: $/.github/actions/zizmor
       with:
-        install-only: 'true'
+        install-only: "true"
 
     - name: Find the repository's zizmor config
       id: caller

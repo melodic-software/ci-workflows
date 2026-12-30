@@ -12,11 +12,11 @@ inputs:
   repository:
     description: Repository that the checkout will read, as `owner/name`, or empty.
     required: false
-    default: ''
+    default: ""
   ref:
     description: Commit that the checkout will read, or empty.
     required: false
-    default: ''
+    default: ""
 
 runs:
   using: composite

@@ -2,6 +2,6 @@ test-cmd: "npm run test:shell"
 requires:
   test-cmd:
     - name: the tools that the shell tests call
-      probe: 'command -v jq && command -v lychee && command -v gitleaks && yq --version | grep -qF mikefarah'
+      probe: "command -v jq && command -v lychee && command -v gitleaks && yq --version | grep -qF mikefarah"
       hint: "install jq, lychee, gitleaks and the mikefarah yq"
 notes: "npm run test:shell leaves out the tests that need a GitHub token and names them. A test case that reads the real standards files is skipped unless REAL_STANDARDS_ROOT names a melodic-software/standards checkout; a skip is not a pass."

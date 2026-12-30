@@ -8,11 +8,11 @@ inputs:
   event-before:
     description: Git SHA before the push event, or empty on manual dispatch.
     required: false
-    default: ''
+    default: ""
   event-after:
     description: Git SHA after the push event, or empty to scan HEAD.
     required: false
-    default: ''
+    default: ""
   script-path:
     description: Repository-relative path to the silent-revert detector script.
     required: false
@@ -20,7 +20,7 @@ inputs:
   verify-restoration:
     description: When `true`, also run `--verify-restoration` after scanning.
     required: false
-    default: 'true'
+    default: "true"
 
 runs:
   using: composite

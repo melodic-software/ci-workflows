@@ -21,11 +21,11 @@ inputs:
       Optional repository path to extract from the resolved live commit via
       `git archive` into `$RUNNER_TEMP/deployed-XXXXXX`.
     required: false
-    default: ''
+    default: ""
   remedy:
     description: Optional remediation instructions appended to undeployed or unknown reports.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object for behavioral tuning: `runStatus` (`success`|`completed`),
@@ -33,7 +33,7 @@ inputs:
       `overdueHours` (non-negative integer), `failOnUnknown` (boolean),
       `writeSummary` (boolean), `summaryHeading` (string), `emitNotice` (boolean).
     required: false
-    default: '{}'
+    default: "{}"
   token:
     description: "GitHub token with actions:read permission for querying workflow runs and jobs."
     required: false

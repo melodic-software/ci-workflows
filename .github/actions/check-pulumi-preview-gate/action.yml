@@ -18,11 +18,11 @@ inputs:
   allow-destructive:
     description: When `true` in `up` mode, permits destructive operations (`delete`, `replace`, etc.).
     required: false
-    default: 'false'
+    default: "false"
   require-non-empty-steps:
     description: When `true`, rejects preview JSON with an empty `steps` array.
     required: false
-    default: 'true'
+    default: "true"
   resource-label:
     description: Human-readable resource label used in diagnostic messages.
     required: false
@@ -30,7 +30,7 @@ inputs:
   runbook-hint:
     description: Optional runbook or operator instruction appended to block messages.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   ok:

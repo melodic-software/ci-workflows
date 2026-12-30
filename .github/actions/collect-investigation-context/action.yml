@@ -17,7 +17,7 @@ inputs:
   investigation-branch:
     description: Deprecated optional investigation branch name (unused; artifacts live on the issue).
     required: false
-    default: ''
+    default: ""
   github-token:
     description: GitHub token used to read repository commits, pull requests, and issue context.
     required: false
@@ -53,7 +53,7 @@ runs:
       with:
         command: evaluate-existing-fix-precheck
         payload-file: ${{ runner.temp }}/${{ inputs.mode }}-precheck-input.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Download standards
       id: standards

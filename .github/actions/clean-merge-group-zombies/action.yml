@@ -22,7 +22,7 @@ inputs:
   min-age-seconds:
     description: Minimum run age in whole seconds before a superseded run is eligible for cancellation.
     required: false
-    default: '20'
+    default: "20"
   repository:
     description: Target `owner/repo` slug.
     required: false

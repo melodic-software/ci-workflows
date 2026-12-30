@@ -23,22 +23,22 @@ inputs:
       or 'auto', resolves from checks.codeql.languages or checks.languages in
       automation.json (falling back to .github/automation.json or ["actions"]).
     required: false
-    default: ''
+    default: ""
   force:
     description: When 'true', bypass rate-limit and freshness checks and run all requested languages.
     required: false
-    default: 'false'
+    default: "false"
   default-branch:
     description: Default branch name to query prior CodeQL analyses on.
     required: false
-    default: 'main'
+    default: "main"
   options-json:
     description: >-
       Optional JSON object carrying kebab-case scan options (min-rate-limit-remaining,
       max-age-days, force, default-branch, event-name, base-sha, repository-visibility,
       is-private, is-fork). Secrets such as token must be passed as dedicated inputs.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   should-run:

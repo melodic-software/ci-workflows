@@ -8,22 +8,22 @@ inputs:
   dry-run:
     description: When `true`, report candidates without deleting any branch.
     required: false
-    default: 'true'
+    default: "true"
   call-budget:
     description: Maximum GitHub REST/GraphQL calls permitted in plan stage.
     required: false
-    default: '600'
+    default: "600"
   candidates-path:
     description: Path to the candidate JSON file written by `plan` or read by `delete`.
     required: true
   ledger-path:
     description: Path to the JSONL deletion ledger file (stage=delete).
     required: false
-    default: ''
+    default: ""
   max-deletes-per-run:
     description: Optional cap on branches deleted per run (0..100, default 25).
     required: false
-    default: ''
+    default: ""
   token:
     description: GitHub token with contents:read (plan) or contents:write (delete).
     required: false

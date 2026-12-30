@@ -52,7 +52,7 @@ runs:
       if: ${{ inputs.is-dependabot == 'true' }}
       uses: $/.github/actions/collect-review-standards
       with:
-        stage-review: 'false'
+        stage-review: "false"
 
     - name: Stage Dependabot payload
       if: ${{ inputs.is-dependabot == 'true' }}

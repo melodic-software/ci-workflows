@@ -14,11 +14,11 @@ inputs:
   triage-output-artifact:
     description: Optional survivor triage structured output artifact name.
     required: false
-    default: ''
+    default: ""
   partition-result:
     description: Job result of `run-mutation-partition`.
     required: false
-    default: ''
+    default: ""
   config-path:
     description: Repository-relative path to `automation.json`.
     required: false
@@ -26,7 +26,7 @@ inputs:
   options-json:
     description: JSON object carrying `head-sha`, `model`, `provider`, `harness`, and `traceparent`.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   chain-valid:
@@ -51,7 +51,7 @@ runs:
       if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Resolve report options
       id: opts
@@ -100,7 +100,7 @@ runs:
         command: merge-verify-classify-mutations
         config-path: ${{ inputs.config-path }}
         payload-file: ${{ runner.temp }}/mutation-merge-payload.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Upload final mutation survivor report
       if: ${{ !cancelled() }}

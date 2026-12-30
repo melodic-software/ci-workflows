@@ -37,7 +37,7 @@ inputs:
       pull request or a trusted person started it, and the newest one decides. A standards sync
       pull request and a Dependabot update that merges without a review need none.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   verdict:
@@ -56,7 +56,7 @@ runs:
     - name: Set up Node
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Verify review verdict
       id: verify

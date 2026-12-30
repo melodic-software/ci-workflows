@@ -12,16 +12,16 @@ inputs:
     required: true
   standards-path:
     description: Checkout of standards whose lychee config applies; empty for none.
-    default: ''
+    default: ""
   config:
     description: Caller's lychee config file; empty for none.
-    default: ''
+    default: ""
   extra-args:
     description: Quoted extra lychee arguments.
-    default: ''
+    default: ""
   globs:
     description: Quoted globs of the files to read.
-    default: ''
+    default: ""
 
 outputs:
   exit-code:

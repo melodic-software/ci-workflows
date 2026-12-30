@@ -14,7 +14,7 @@ on:
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides (`base-sha`, `head-sha`, `scope`, `targets`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -98,7 +98,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -128,7 +128,7 @@ jobs:
           command: derive-trace-context
           stage: code-tidying
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
       - name: Mint OIDC tidying read token
@@ -140,7 +140,7 @@ jobs:
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: tidy-code
           activity: tidy-code
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Collect periodic tidying targets and open PR state
         id: prepare
@@ -243,7 +243,7 @@ jobs:
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.tidy-code.outputs.patch-artifact }}
           payload-json: ${{ format('{{"head-sha":{0},"base-branch":{1},"advisory-clones-count":{2}}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(needs.select-tidy-targets.outputs.base-branch), toJSON(needs.select-tidy-targets.outputs.advisory-clones-count)) }}
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Mint OIDC branch push token
         id: mint
@@ -254,7 +254,7 @@ jobs:
           broker-audience: ${{ needs.select-tidy-targets.outputs.broker-audience }}
           lane: tidy-code
           activity: tidy-code
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Apply exported patch and create verified commit
         id: push
@@ -262,7 +262,7 @@ jobs:
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-tidy-targets.outputs.target-branch }}
-          commit-headline: 'chore(tidy): clean up dead code and duplication'
+          commit-headline: "chore(tidy): clean up dead code and duplication"
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":"true","reset-to-base":"true","patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(format('{0}/tidy-patch/{1}', runner.temp, needs.tidy-code.outputs.patch-artifact))) }}
 
@@ -313,7 +313,7 @@ jobs:
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.tidy-code.outputs.patch-artifact }}
           payload-json: ${{ format('{{"head-sha":{0},"base-branch":{1},"advisory-clones-count":{2}}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(needs.select-tidy-targets.outputs.base-branch), toJSON(needs.select-tidy-targets.outputs.advisory-clones-count)) }}
-          write-summary: 'true'
+          write-summary: "true"
 
       - name: Mint OIDC pull-request token
         id: mint
@@ -324,7 +324,7 @@ jobs:
           broker-audience: ${{ needs.select-tidy-targets.outputs.broker-audience }}
           lane: tidy-code
           activity: open-pr
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Publish tidying PR and sticky comment
         id: publish
