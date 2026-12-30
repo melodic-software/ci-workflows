@@ -58,6 +58,9 @@ function checkPullRequestPayload({ pr, payload, repository, repositoryId }) {
   if (payload.action === "edited" && !payload.changes?.base) {
     return { proceed: false, reason: "non-base-edit" };
   }
+  if (payload.action === "labeled") {
+    return { proceed: false, reason: "label-added" };
+  }
   if (payload.action === "unlabeled" && !isHoldRelease(payload)) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }

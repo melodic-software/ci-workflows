@@ -4,6 +4,8 @@ description: >-
   request: the outcome of a review that ran, a success with its reason for a
   pull request that needs no review (`policy.json`), or, for a merge group, the
   status that the same App wrote on the head commit of the queued pull request.
+  While a pull request carries `needs-human`, a pass is reported as pending;
+  without the label, a review that already passed counts again.
   It writes nothing; the outputs are empty when there is nothing to report.
 
 inputs:
@@ -12,7 +14,7 @@ inputs:
     required: false
     default: ""
   head-sha:
-    description: 40-hex head commit of the pull request; defaults to the commit of the `workflow_run` event.
+    description: 40-hex head commit of the pull request; defaults to the commit of the `workflow_run` or `pull_request` event.
     required: false
     default: ""
   token:
@@ -25,7 +27,7 @@ outputs:
     description: Name of the commit status.
     value: ${{ steps.resolve.outputs.context }}
   state:
-    description: "`success`, `failure`, or empty when there is nothing to report."
+    description: "`success`, `failure`, `pending` while a person must decide, or empty when there is nothing to report."
     value: ${{ steps.resolve.outputs.state }}
   description:
     description: One line that explains the state.

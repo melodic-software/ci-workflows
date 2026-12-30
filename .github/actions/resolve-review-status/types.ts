@@ -15,13 +15,16 @@ export interface Exemption {
   followsDependabotPolicy?: boolean;
 }
 
+type State = "success" | "failure" | "pending";
+
 export interface Policy {
   context: string;
-  states: Record<string, "success" | "failure">;
+  writerAppId: number;
+  states: Record<string, State>;
   exemptions: Record<string, Exemption>;
 }
 
-export type Pull = DependabotPull & { changed_files: number };
+export type Pull = DependabotPull & { changed_files: number; labels: { name: string }[] };
 export type PullReader = Reader & { standardsDir: string; pull: Pull };
 export interface CommitStatus {
   context: string;
@@ -29,16 +32,16 @@ export interface CommitStatus {
   description: string | null;
   creator: User | null;
 }
-export interface Report {
-  prNumber: number;
-  sha: string;
-  state: "success" | "failure";
+export interface Verdict {
+  state: State;
   description: string;
 }
+export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
   reviewOutcome: string;
   headSha: string;
   mergeGroup: { ref: string; sha: string } | null;
   statusWriterId: number;
   standardsDir: string;
+  hasPassedReview: (pull: Pull) => boolean;
 };

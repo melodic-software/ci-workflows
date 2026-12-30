@@ -545,6 +545,22 @@ test("needs-human that the review lifts itself starts no second review of the sa
   assert.equal(reviewAfterRelease(lanesApp, "do-not-merge").proceed, true);
 });
 
+test("adding a label starts no review", () => {
+  const decision = evaluateReviewTrigger({
+    eventName: "pull_request",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "labeled",
+      label: { name: "needs-human" },
+      sender: MEMBER,
+      pull_request: openPr({ user: MEMBER, author_association: "MEMBER" }),
+    },
+    trustedIds: new Set([MEMBER.id]),
+  });
+  assert.deepEqual(decision, { proceed: false, reason: "label-added" });
+});
+
 test("allowWorkflowRun: false fails closed on workflow_run without calling the API", async () => {
   let called = false;
   await assert.rejects(
