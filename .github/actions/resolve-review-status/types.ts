@@ -39,6 +39,6 @@ export type ReportRequest = Reader & {
   reviewOutcome: string;
   headSha: string;
   mergeGroup: { ref: string; sha: string } | null;
-  statusWriterId: number | undefined;
+  statusWriterId: number;
   standardsDir: string;
 };

@@ -1,9 +1,4 @@
-import type {
-  ChangedFile,
-  PullComment,
-  PullCommit,
-  PullRequest,
-} from "../automerge-dependabot/types.ts";
+import type { ChangedFile, PullRequest } from "../automerge-dependabot/types.ts";
 import type {
   Account,
   ActorIds,
@@ -13,10 +8,7 @@ import type {
 } from "../check-trusted-trigger/types.ts";
 
 export type Request = (route: string, accept?: string) => Promise<Pick<Response, "json" | "text">>;
-export type ReadAll = <Item extends ChangedFile | PullComment | PullCommit>(
-  request: Request,
-  route: string,
-) => Promise<Item[]>;
+export type ReadAll = <Item extends object>(request: Request, route: string) => Promise<Item[]>;
 export type Reader = { request: Request; repository: string };
 export type RunReader = Reader & { workflowRun: WorkflowRun };
 type Repository = Pick<Reader, "repository"> & { repositoryId: string };
