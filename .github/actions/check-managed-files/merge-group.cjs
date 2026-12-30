@@ -4,6 +4,7 @@
 // https://docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group
 
 const { execFileSync } = require("node:child_process");
+const { DEPENDABOT_USER_ID } = require("#automation-core/code-hosting");
 const { createRetry, ReadError } = require("./retry.cjs");
 const { FILE_LIST_CAP, pullFiles: listPullFiles, writePathList } = require("./pull-files.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
@@ -13,7 +14,6 @@ const MAX_GROUP_PULLS = 50;
 
 function selectMode(pr) {
   const author = pr.user?.login ?? "";
-  const authorId = String(pr.user?.id ?? "");
   const headRepo = pr.head?.repo?.full_name ?? "";
   const baseRepo = pr.base?.repo?.full_name ?? "";
   let mode = "hand-edit";
@@ -25,7 +25,7 @@ function selectMode(pr) {
   ) {
     mode = "sync";
   }
-  if (author === "dependabot[bot]" && authorId === "49699333") {
+  if (author === "dependabot[bot]" && pr.user?.id === DEPENDABOT_USER_ID) {
     mode = "dependabot";
   }
   return mode;

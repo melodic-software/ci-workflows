@@ -1,7 +1,6 @@
 import process from "node:process";
 
 import {
-  isRefusedByPublisher,
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
   WEB_FLOW_USER_ID,
@@ -10,7 +9,6 @@ import {
 
 const TRUSTED_CHECKPOINT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const SHA_RE = /^[0-9a-f]{40}$/u;
-const MAX_COMPARE_FILES = 300;
 
 function isTrustedBotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
@@ -38,16 +36,6 @@ function isVerifiedCheckpointCommit(entry) {
   return isTrustedBotActor(entry?.author) && isTrustedCommitter(entry?.committer);
 }
 
-function findRestrictedCompareFile(files) {
-  for (const file of files) {
-    const filename = typeof file?.filename === "string" ? file.filename : "";
-    const previous = typeof file?.previous_filename === "string" ? file.previous_filename : "";
-    if (filename && isRefusedByPublisher(filename)) return filename;
-    if (previous && isRefusedByPublisher(previous)) return previous;
-  }
-  return "";
-}
-
 function rejectWipBranch(core, reason) {
   core?.info?.(`Skipping WIP branch resume: ${reason}`);
   core?.setOutput?.("head-sha", "");
@@ -72,12 +60,9 @@ async function fetchWipBranchSha(github, repo, issueRaw) {
 function validateCheckpointCompare(compare, issueRaw, baseRef) {
   const aheadBy = Number(compare?.ahead_by ?? 0);
   const commits = Array.isArray(compare?.commits) ? compare.commits : [];
-  const files = Array.isArray(compare?.files) ? compare.files : [];
 
   if (aheadBy <= 0 || commits.length === 0) return `branch is not ahead of ${baseRef}`;
-  if (aheadBy > commits.length || files.length >= MAX_COMPARE_FILES) {
-    return "branch diff exceeds verifiable compare window";
-  }
+  if (aheadBy > commits.length) return "branch has more commits than one comparison lists";
 
   const expectedPrefix = `wip(automation): checkpoint issue #${issueRaw}`;
   const headHeadline = String(commits.at(-1)?.commit?.message ?? "").split("\n")[0];
@@ -86,12 +71,9 @@ function validateCheckpointCompare(compare, issueRaw, baseRef) {
   }
 
   const untrusted = commits.find((commit) => !isVerifiedCheckpointCommit(commit));
-  if (untrusted) {
-    return `commit ${String(untrusted?.sha ?? "").slice(0, 12)} is not a verified trusted automation commit`;
-  }
-
-  const restricted = findRestrictedCompareFile(files);
-  return restricted ? `existing branch modifies restricted path "${restricted}"` : "";
+  return untrusted
+    ? `commit ${String(untrusted?.sha ?? "").slice(0, 12)} is not a verified trusted automation commit`
+    : "";
 }
 
 export async function resolveVerifiedWipBranch({ github, context, core, env = process.env }) {

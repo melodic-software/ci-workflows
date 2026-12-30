@@ -1,18 +1,16 @@
 # Keep write tokens and pull request settings away from agents
 
-An agent reviewing or fixing a pull request reads an author-controlled checkout and may execute its code. Every agent job therefore holds read-only repository access; a separate non-model job validates output and publishes changes with a short-lived token. Claude and Codex start isolated from checkout settings, hooks, and plugins so pull requests cannot run beside model credentials or alter their review.
+Agents reviewing or fixing pull requests read author-controlled checkouts and may run their code. Every agent job therefore holds read-only access ([`_execute-agent.yml`](../../.github/workflows/_execute-agent.yml)); a non-model job validates output and publishes with a short-lived token. Claude and Codex start isolated from checkout settings, hooks, and plugins so PRs cannot run beside credentials or alter reviews.
 
 ## Considered options
 
-- **Give agents a write token.** Used earlier; the model could push to any unprotected branch.
-- **Load checkout harness settings.** Pull requests could inject hooks or plugins beside model credentials.
-- **Read policy from the target branch.** An unprotected target could alter it; threat models and org policy load from the default branch.
-- **Use Anthropic's `claude-security` Action.** Pull request text can steer it, it runs untrusted code, public alerts risk disclosure, and it requires metered billing.
+- **Agent write token.** Earlier design; models could push to unprotected branches.
+- **Load checkout harness settings.** PRs could inject hooks or plugins beside model credentials.
+- **Read policy from target branch.** Unprotected targets could alter it; threat models and org policy load from default branch.
+- **Anthropic's `claude-security` Action.** Steerable by PR text, runs untrusted code, risks public disclosure, requires metered billing.
 
 ## Consequences
 
-- Shell-enabled stages run head code, making the absent write token the binding boundary.
-- On `pull_request`, base-branch settings (stage policy, additive review criteria, standards opt-in, sync exemptions) may come from an unprotected branch.
-- Accepted risks: sandboxing enables unprivileged user namespaces on hosted runners, and `pull_request` runs this repository's workflow files from the pull request branch.
-- Stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint without passing `publish-verified-commit` guards. A workflow change already on the base side reaches the pull request branch unchecked; this is accepted because the change comes from the base side, not from the agent patch.
-- Repository review prompt overrides (`docs/review/<stage>.md`) load only from the default branch. Their text is trusted and can contradict fixed rules, so it is only as safe as default-branch protection. The Codex fallback does not read these prompts, and a section can be renamed or removed only after repositories stop using it.
+- Shell stages run head code; the absent write token is the binding boundary.
+- Accepted risks: `pull_request` base-branch settings may come from an unprotected branch; sandboxing enables unprivileged user namespaces; `pull_request` runs this repo's workflows from head; a steered agent could push a workflow running with org secrets before review (remedy: move secrets, not limit agents); stale-base sync via GitHub's merges endpoint bypasses `publish-verified-commit` for base-side changes.
+- Default-branch review overrides (`docs/review/<stage>.md`) are trusted and can contradict fixed rules (only as safe as default-branch protection); Codex ignores them, and renames/removals need caller coordination.

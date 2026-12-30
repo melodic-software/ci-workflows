@@ -156,7 +156,7 @@ export function buildCheckpointComment({
       "",
       "#### Resume Locally",
       "",
-      "Inspect the downloaded patch and exclude any restricted paths before applying:",
+      "Read the downloaded patch before you apply it:",
       "",
       "```bash",
       `gh run download ${safeRunId} -n ${safeFile}`,
@@ -253,11 +253,7 @@ export async function transitionWorkStatus({
     .trim()
     .toLowerCase();
   if (currentValue === normalizedTarget) {
-    return {
-      updated: false,
-      reason: `already-${normalizedTarget}`,
-      value: normalizedTarget,
-    };
+    return { updated: false, reason: `already-${normalizedTarget}`, value: normalizedTarget };
   }
   const workStatusField = findByLowerName(
     data?.repository?.issueFields?.nodes,
@@ -341,13 +337,7 @@ export async function safeTransitionWorkStatus({
   targetOptionName,
 }) {
   try {
-    return await transitionWorkStatus({
-      github,
-      context,
-      core,
-      issueNumber,
-      targetOptionName,
-    });
+    return await transitionWorkStatus({ github, context, core, issueNumber, targetOptionName });
   } catch (error) {
     core?.warning?.(
       `Could not transition issue #${issueNumber} Work status to ${targetOptionName}: ${error?.message || error}`,

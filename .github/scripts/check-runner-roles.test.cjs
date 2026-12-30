@@ -145,14 +145,9 @@ test("a hosted role's variable holds a GitHub label; the other roles may leave",
     variables: { ...VARIABLES, RUNNER_ROLE_HOSTED_BUILD: other },
   });
   refuses(job(named("LIGHT")), /HOSTED_LIGHT holds 'melodic-ubuntu/u, {
-    variables: {
-      ...VARIABLES,
-      RUNNER_ROLE_HOSTED_LIGHT: "melodic-ubuntu-24.04-x64",
-    },
+    variables: { ...VARIABLES, RUNNER_ROLE_HOSTED_LIGHT: "melodic-ubuntu-24.04-x64" },
   });
-  accepts(job(named("LIGHT")), {
-    variables: { ...VARIABLES, RUNNER_ROLE_BUILD: other },
-  });
+  accepts(job(named("LIGHT")), { variables: { ...VARIABLES, RUNNER_ROLE_BUILD: other } });
   accepts(job(named("LIGHT")), {
     variables: {
       ...VARIABLES,
@@ -175,9 +170,7 @@ test("a movable role writes only issues and pull requests, and declares it", () 
       refuses(job(named(role), [], { permissions: granted }), held);
     accepts(job(named("HOSTED_LIGHT"), [], { permissions: granted }));
   }
-  accepts(job(named("BUILD"), [], { permissions: null }), {
-    header: "permissions: {}\n",
-  });
+  accepts(job(named("BUILD"), [], { permissions: null }), { header: "permissions: {}\n" });
 });
 
 test("a deployment environment needs a hosted role or AGENT", () => {
@@ -281,9 +274,7 @@ test("a platform label is for a public repository's platform checks", () => {
   accepts(job("ubuntu-24.04-arm"), { isPublic: true });
   refuses(platforms, /no runner role/u);
   refuses(job("ubuntu-24.04-arm"), /no runner role/u);
-  refuses(matrix("ubuntu-latest, windows-2025"), /no runner role/u, {
-    isPublic: true,
-  });
+  refuses(matrix("ubuntu-latest, windows-2025"), /no runner role/u, { isPublic: true });
   refuses(job("ubuntu-24.04"), /no runner role/u, { isPublic: true });
 });
 
@@ -338,10 +329,7 @@ test("a label, an old expression and a passed runner are refused everywhere", ()
 test("a finding names the job's line, and an unreadable file is a finding", () => {
   const root = makeRepository(job("ubuntu-latest"));
   fs.writeFileSync(path.join(root, ".github/workflows/bad.yaml"), "jobs: [");
-  const { findings, checkedWorkflows } = checkRunnerRoles({
-    root,
-    isPublic: true,
-  });
+  const { findings, checkedWorkflows } = checkRunnerRoles({ root, isPublic: true });
   assert.equal(checkedWorkflows, 2);
   assert.deepEqual(
     findings.map(({ file, line }) => [file, line]),
@@ -399,11 +387,7 @@ test("this repository's workflows pass", () => {
 
 test("a reusable workflow may forward its own runner-role input to an internal helper workflow only", () => {
   const checkRaw = (text) =>
-    checkRunnerRoles({
-      root: writeWorkflow(text),
-      isPublic: false,
-      variables: VARIABLES,
-    })
+    checkRunnerRoles({ root: writeWorkflow(text), isPublic: false, variables: VARIABLES })
       .findings.map(({ message }) => message)
       .join("\n");
   const forwarded = `name: Checks
@@ -547,10 +531,7 @@ test("loads role capabilities and model secret groups from standards runner-role
         },
       ],
       secretGroups: {
-        modelCredentials: {
-          requireHostedRole: false,
-          secrets: ["CUSTOM_SSOT_MODEL_TOKEN"],
-        },
+        modelCredentials: { requireHostedRole: false, secrets: ["CUSTOM_SSOT_MODEL_TOKEN"] },
       },
     }),
   );

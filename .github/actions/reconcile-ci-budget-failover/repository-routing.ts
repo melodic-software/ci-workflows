@@ -285,13 +285,7 @@ function buildOverridePatches(
     const previousValue = currentRoleValues[variable] ?? "";
     const nextValue = targetTier.roleTargets[variable];
     if (previousValue !== nextValue) {
-      patches.push(
-        Object.freeze({
-          variable,
-          previousValue,
-          nextValue,
-        }),
-      );
+      patches.push(Object.freeze({ variable, previousValue, nextValue }));
     }
   }
   assertSpilloverOnlyPatches(patches);

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import pathlib
 import subprocess
 import tempfile
 import unittest
-from typing import Any
 from unittest import mock
 
 import github_pr
@@ -15,43 +13,6 @@ import resolve as resolve_mod
 import runtime
 import verify
 from sources.base import Release
-
-TOOL_ROW: dict[str, Any] = {
-    "tool": "tool",
-    "current": "1.2.2",
-    "target": "1.2.3",
-    "releaseUrl": "https://example.invalid/1.2.3",
-    "class": "third-party",
-    "targetCooldown": 3,
-    "edits": [{"path": "f", "old": "1.2.2", "new": "1.2.3"}],
-    "verification": "sums from checksums.txt",
-}
-
-
-def _open_pr(number: int, sha: str, body: str) -> dict[str, Any]:
-    return {
-        "number": number,
-        "state": "OPEN",
-        "isCrossRepository": False,
-        "headRefName": "version-bump/tool",
-        "headRefOid": sha,
-        "author": {"login": "app/melodic-release"},
-        "body": body,
-    }
-
-
-def _arm_reviewed(
-    pr: dict[str, Any], *, now: dt.datetime | None = None, merge_error: str = ""
-) -> tuple[dict[str, Any], mock.Mock, mock.Mock]:
-    merged = subprocess.CompletedProcess([], int(bool(merge_error)), "", merge_error)
-    with (
-        mock.patch.object(runtime, "run", side_effect=[json.dumps(pr), ""]) as run,
-        mock.patch.object(runtime, "run_raw", return_value=merged) as run_raw,
-    ):
-        result = github_pr.arm_reviewed_pr(
-            pr["number"], "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
-        )
-    return result, run, run_raw
 
 
 class TrustTierFastTrackTest(unittest.TestCase):
@@ -169,74 +130,6 @@ class TrustTierFastTrackTest(unittest.TestCase):
                 lanes.assert_called_once_with(15, "o/r", sha)
                 self.assertFalse(bump["autoMerge"])
 
-    def test_arm_reviewed_pr_arms_or_squash_merges_clean_pr_and_rejects_ineligible(
-        self,
-    ) -> None:
-        sha = "c" * 40
-        base_pr = _open_pr(
-            21, sha, "Summary\n<!-- version-bump-targets: tool=1.2.3 -->\n"
-        )
-        res, _, run_raw = _arm_reviewed(base_pr)
-        self.assertEqual(res, {"armed": True, "pr": 21, "sha": sha})
-        self.assertIn("--auto", run_raw.call_args.args[0])
-
-        res, run, _ = _arm_reviewed(
-            base_pr, merge_error="Pull request is in clean status"
-        )
-        self.assertTrue(res["armed"])
-        self.assertIn("--squash", run.call_args_list[1].args[0])
-
-        manifest_pr = {
-            **base_pr,
-            "body": f"{base_pr['body']}\n{github_pr.MANIFEST_CHANGE_BANNER}\n",
-        }
-        res, _, _ = _arm_reviewed(manifest_pr)
-        self.assertFalse(res["armed"])
-        self.assertIn("manifestChanges", res["reason"])
-
-    def test_arm_reviewed_pr_holds_a_bump_whose_group_had_a_failed_tool(self) -> None:
-        def event(failed: list[str]) -> tuple[dict[str, Any], mock.Mock]:
-            bump = {"paths": ["f"], "targets": "tool=1.2.3", "failedTools": failed}
-            body = github_pr.pr_body(bump, [TOOL_ROW], "u", "policy.yaml", [])
-            result, _, run_raw = _arm_reviewed(_open_pr(23, "e" * 40, body))
-            return result, run_raw
-
-        held, run_raw = event(["other", "third"])
-        self.assertFalse(held["armed"])
-        self.assertIn("other, third failed", held["reason"])
-        run_raw.assert_not_called()
-
-        whole, run_raw = event([])
-        self.assertTrue(whole["armed"])
-        run_raw.assert_called_once()
-
-    def test_sync_failed_tools_edits_the_body_only_when_the_hold_changes(self) -> None:
-        plain = "## Summary\n\n<!-- version-bump-targets: tool=1.2.3 -->\n"
-        held = f"{plain}<!-- version-bump-failed-tools: other -->\n"
-        cases = (
-            (plain, [], None),
-            (held, ["other"], None),
-            (plain, ["other"], held),
-            (held, [], plain),
-        )
-        for body, failed, written in cases:
-            with (
-                self.subTest(body=body, failed=failed),
-                mock.patch.object(runtime, "run", return_value="") as run,
-            ):
-                github_pr.sync_failed_tools({"number": 23, "body": body}, failed, "o/r")
-                self.assertEqual(
-                    run.call_args_list,
-                    [
-                        mock.call(
-                            ["gh", "pr", "edit", "23", "-R", "o/r", "--body-file", "-"],
-                            input_text=text,
-                        )
-                        for text in [written]
-                        if text is not None
-                    ],
-                )
-
     def test_verifier_publisher_runs_checksums_eagerly_for_version_only_pins(
         self,
     ) -> None:
@@ -263,36 +156,6 @@ class TrustTierFastTrackTest(unittest.TestCase):
                 verifier.publisher()
             dl.assert_called_once_with("pulumi-3.150.0-checksums.txt")
             self.assertFalse(verifier.is_cryptographically_verified())
-
-    def test_arm_reviewed_pr_respects_first_sighting_tag_cooldown(self) -> None:
-        sha = "d" * 40
-        now = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
-        body = github_pr.pr_body(
-            {"paths": ["f"], "targets": "tool=1.2.3", "tagCooldown": 3},
-            [TOOL_ROW],
-            "https://example.invalid/run",
-            ".github/version-bump/policy.yaml",
-            [],
-        )
-        self.assertIn("<!-- version-bump-tag-cooldown: 3 -->", body)
-
-        def event(age_days: int) -> tuple[dict[str, Any], mock.Mock]:
-            committed = (now - dt.timedelta(days=age_days)).isoformat()
-            pr = {
-                **_open_pr(22, sha, body),
-                "commits": [{"oid": sha, "committedDate": committed}],
-            }
-            result, _, run_raw = _arm_reviewed(pr, now=now)
-            return result, run_raw
-
-        res, run_raw = event(1)
-        self.assertFalse(res["armed"])
-        self.assertIn("cooldown from first sighting", res["reason"])
-        run_raw.assert_not_called()
-
-        res, run_raw = event(4)
-        self.assertTrue(res["armed"])
-        self.assertIn("--auto", run_raw.call_args.args[0])
 
     def test_planned_edits_verifies_checksums_with_zero_fields_and_fails_closed_on_empty(
         self,

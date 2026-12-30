@@ -89,10 +89,7 @@ describe("credential patterns", () => {
   for (const [label, line] of credentials) {
     test(`a ${label} sample is caught on its line`, () => {
       assert.deepEqual(findSecret(`clean\n${line}`), [label, 2]);
-      assert.deepEqual(scanLeak(Buffer.from(`clean\n${line}`)), {
-        block: label,
-        credential: true,
-      });
+      assert.deepEqual(scanLeak(Buffer.from(`clean\n${line}`)), { block: label, credential: true });
     });
   }
 
@@ -206,18 +203,12 @@ describe("normalization and encoding", () => {
     const doubleJson = Buffer.from(
       JSON.stringify({ payload: JSON.stringify({ text: `intro\n${key}` }) }),
     );
-    assert.deepEqual(scanLeak(doubleJson), {
-      block: "GitHub token",
-      credential: true,
-    });
+    assert.deepEqual(scanLeak(doubleJson), { block: "GitHub token", credential: true });
     const aws = `${"AKIA"}${"Q".repeat(16)}`;
     const doubleJsonAws = Buffer.from(
       JSON.stringify({ payload: JSON.stringify({ text: `intro\n${aws}` }) }),
     );
-    assert.deepEqual(scanLeak(doubleJsonAws), {
-      block: "AWS access key",
-      credential: true,
-    });
+    assert.deepEqual(scanLeak(doubleJsonAws), { block: "AWS access key", credential: true });
     assert.deepEqual(scanLeak(json(`${clean}\tindented\r\n`)), {});
   });
 

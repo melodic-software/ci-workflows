@@ -11,8 +11,6 @@ In scheduled or manual Loop 3 maintenance, remove verified dead code, unused exp
 
 ## Rules
 
-{{publisher_path_rule}}
-
 1. Scope edits strictly to `targets` and `scope` (never modify frozen legacy directories, lockfiles, or unrelated modules).
 2. Protect public exports, schema contracts, and tested extension points (`protectedSkipped`); remove only provably dead code, unused imports/branches, and zero-info comments.
 3. Review `advisory_clones` as optional hints only; consolidate genuine structural duplication into shared helpers only when behavior stays identical and tests remain green, ignoring any coincidental matches.

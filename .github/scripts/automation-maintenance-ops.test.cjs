@@ -26,11 +26,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
 
   const admitPayload = path.join(tmpDir, "admit.json");
   await admissionOps.fetchAdmissionState({
-    github: queueGithub([
-      readyIssue(77, {
-        labels: { nodes: [{ name: "priority:high" }] },
-      }),
-    ]),
+    github: queueGithub([readyIssue(77, { labels: { nodes: [{ name: "priority:high" }] } })]),
     context: repoContext({ runId: 10 }),
     core: silentCore,
     env: {
@@ -81,12 +77,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
     },
     context: repoContext({ runId: 10 }),
     core: silentCore,
-    env: {
-      LOOKBACK_DAYS: "14",
-      RUN_ID: "10",
-      RUN_ATTEMPT: "1",
-      PAYLOAD_FILE: telemetryPayload,
-    },
+    env: { LOOKBACK_DAYS: "14", RUN_ID: "10", RUN_ATTEMPT: "1", PAYLOAD_FILE: telemetryPayload },
     now,
   });
   const parsedTelemetry = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
@@ -106,10 +97,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
         pulls: {
           get: async () => ({
             data: {
-              base: {
-                ref: "main",
-                repo: { full_name: "melodic-software/ci-workflows" },
-              },
+              base: { ref: "main", repo: { full_name: "melodic-software/ci-workflows" } },
               head: {
                 ref: "feat/demo",
                 sha: "a".repeat(40),
@@ -141,26 +129,17 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   await simplifyRun.prepareSimplifyContext(simplifyInput);
   const simplifyCtx = JSON.parse(fs.readFileSync(ctxFile, "utf8"));
   assert.equal(simplifyCtx.pr_number, 99);
-  assert.deepEqual(simplifyCtx.changed_files, ["packages/automation-core/src/index.ts"]);
-  assert.equal(simplifyCtx.restricted_files_omitted, 2);
-
-  await simplifyRun.prepareSimplifyContext({
-    ...simplifyInput,
-    env: { ...simplifyInput.env, TARGETS: ".github,.claude/,docs/AGENTS.md" },
-  });
-  const restrictedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
-  assert.deepEqual(restrictedPlan.changedFiles, []);
-  assert.deepEqual(restrictedPlan.targets, []);
+  assert.deepEqual(simplifyCtx.changed_files, [
+    ".github/workflows/ci.yml",
+    "automation.json",
+    "packages/automation-core/src/index.ts",
+  ]);
 
   const tidyPlan = path.join(tmpDir, "tidy-plan.json");
   await tidyOps.prepareTidyContext({
     github: {
       rest: {
-        repos: {
-          getBranch: async () => ({
-            data: { commit: { sha: "b".repeat(40) } },
-          }),
-        },
+        repos: { getBranch: async () => ({ data: { commit: { sha: "b".repeat(40) } } }) },
         pulls: { list: async () => ({ data: [] }) },
       },
     },
@@ -194,12 +173,7 @@ test("admission, telemetry, and cleanup workflows match runner-policy surface, o
         "verify-proceed",
       ],
       secrets: [],
-      permissions: {
-        actions: "read",
-        contents: "read",
-        "id-token": "write",
-        issues: "write",
-      },
+      permissions: { actions: "read", contents: "read", "id-token": "write", issues: "write" },
     },
     "simplify-code.yml": {
       inputs: ["pr-number", "base-branch", "role", "options-json"],
@@ -250,9 +224,7 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
         issueFieldValues: { nodes: [] },
         comments: { nodes: [] },
       },
-      readyIssue(2, {
-        body: "Depends on #1",
-      }),
+      readyIssue(2, { body: "Depends on #1" }),
       readyIssue(3, {
         body: "Wait for #99 after #99 closed.",
         blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
@@ -295,9 +267,7 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
             ],
           }),
           getCommit: async () => ({
-            data: {
-              files: [{ filename: "packages/automation-core/src/a.ts" }],
-            },
+            data: { files: [{ filename: "packages/automation-core/src/a.ts" }] },
           }),
         },
         pulls: { list: async () => ({ data: [] }) },
@@ -305,11 +275,7 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
     },
     context: repoContext(),
     core: silentCore,
-    env: {
-      RUN_ID: "3",
-      RUN_ATTEMPT: "1",
-      PLAN_PAYLOAD_FILE: planFile,
-    },
+    env: { RUN_ID: "3", RUN_ATTEMPT: "1", PLAN_PAYLOAD_FILE: planFile },
     now: () => Date.parse("2026-12-13T15:00:00Z"),
   });
   const simplifyPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
@@ -443,11 +409,7 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
             name: "automation-tidy-watermarks",
             expired: false,
             created_at: createdAt,
-            workflow_run: {
-              repository_id: 123,
-              head_repository_id: 123,
-              head_branch: "main",
-            },
+            workflow_run: { repository_id: 123, head_repository_id: 123, head_branch: "main" },
           },
         ],
       },
@@ -493,22 +455,13 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
     github: {
       rest: {
         actions: watermarkActions(78, "2026-12-13T18:00:00Z", JSON.stringify(savedAfterFailure)),
-        repos: {
-          getBranch: async () => ({
-            data: { commit: { sha: "b".repeat(40) } },
-          }),
-        },
+        repos: { getBranch: async () => ({ data: { commit: { sha: "b".repeat(40) } } }) },
         pulls: { list: async () => ({ data: [] }) },
       },
     },
     context: repoContext(),
     core: silentCore,
-    env: {
-      BASE_BRANCH: "main",
-      RUN_ID: "4",
-      RUN_ATTEMPT: "1",
-      PLAN_PAYLOAD_FILE: planFile,
-    },
+    env: { BASE_BRANCH: "main", RUN_ID: "4", RUN_ATTEMPT: "1", PLAN_PAYLOAD_FILE: planFile },
     now: () => Date.parse("2026-12-13T19:00:00Z"),
   });
   const parsedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));

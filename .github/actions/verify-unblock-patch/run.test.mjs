@@ -124,9 +124,7 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
   fs.writeFileSync(
     path.join(guardrailsDir, "pre-commit-content.sh"),
     "#!/usr/bin/env bash\nexit 0\n",
-    {
-      mode: 0o755,
-    },
+    { mode: 0o755 },
   );
   fs.writeFileSync(path.join(fakeBin, "gitleaks"), "#!/usr/bin/env bash\nexit 0\n", {
     mode: 0o755,
@@ -139,7 +137,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       cwd: repoDir,
       patchFile: patchPath,
       expectedPatchSha256: "0".repeat(64),
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(mismatched.ready, false);
@@ -149,7 +146,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       cwd: repoDir,
       patchFile: patchPath,
       expectedPatchSha256: "not-a-sha",
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(invalid.ready, false);
@@ -160,7 +156,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       patchFile: patchPath,
       expectedPatchSha256: "",
       requireExpectedPatchSha256: true,
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(missingRequired.ready, false);
@@ -171,7 +166,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       patchFile: patchPath,
       expectedPatchSha256: actualSha,
       requireExpectedPatchSha256: true,
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(matched.ready, true);

@@ -74,6 +74,9 @@ check_shared_files() {
       ! head_mode="$(git "${modes[@]}" "$HEAD_REF" -- "$file")"; then
       fail "could not read the mode of $file at the merge base and the head"
     fi
+    if [[ "$file" == "$shared_starter" && -z "$mode$head_mode" ]]; then
+      continue
+    fi
     if [[ ! "$mode" =~ ^100(644|755)$ || "$mode" != "$head_mode" ]]; then
       problems+=("$file: must remain a regular file with the same mode")
       return

@@ -62,13 +62,7 @@ function bash(dir, script, { input = "", env = {} } = {}) {
   return spawnSync("bash", ["-c", `. "${LIB}"\n${script}`], {
     input,
     encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      RUNNER_TEMP: dir,
-      API_BUDGET_FORMAT,
-      ...RUNNER,
-      ...env,
-    },
+    env: { PATH: process.env.PATH, RUNNER_TEMP: dir, API_BUDGET_FORMAT, ...RUNNER, ...env },
   });
 }
 const state = (dir, token = "github-token") =>
@@ -320,9 +314,7 @@ test("api_budget_emit_calls counts each reading as a request, a 304 as not-modif
     "a bad token name is skipped and a token with no reading is suppressed",
   );
   assert.equal(
-    bash(dir, "api_budget_emit_calls github-token", {
-      env: { RUNNER_TEMP: "" },
-    }).stdout,
+    bash(dir, "api_budget_emit_calls github-token", { env: { RUNNER_TEMP: "" } }).stdout,
     "",
     "no RUNNER_TEMP writes no line",
   );
@@ -330,9 +322,7 @@ test("api_budget_emit_calls counts each reading as a request, a 304 as not-modif
 
 test("the action suppresses output for a job that made no request, and never fails", () => {
   const dir = makeTemporaryDirectory("api-budget-none-");
-  const { out, summary, output } = runAction(dir, {
-    responses: path.join(dir, "missing.http"),
-  });
+  const { out, summary, output } = runAction(dir, { responses: path.join(dir, "missing.http") });
   assert.deepEqual([out, summary, output], ["", "", ""]);
 });
 

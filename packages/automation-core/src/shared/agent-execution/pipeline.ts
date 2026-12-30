@@ -15,7 +15,6 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -292,11 +291,7 @@ function createTerminalExecutor(
       return;
     }
     execCtx.transportResponse = await withFileCommandLock(
-      {
-        baseEnv: input.baseEnv,
-        cliDir: input.cliDir,
-        extraDirs: input.isolationLockDirs,
-      },
+      { baseEnv: input.baseEnv, cliDir: input.cliDir, extraDirs: input.isolationLockDirs },
       async (lockedTargets) => {
         if (lockedTargets.length === 0) {
           return transport.execute(execCtx.transportRequest);
@@ -321,7 +316,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = prependStandingInstructions(
-        renderPublisherPaths(loadPromptText(input)),
+        loadPromptText(input),
         input.standingInstructionsPath,
       );
       const jsonSchema = loadJsonSchema(input);

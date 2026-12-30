@@ -5,7 +5,7 @@ import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { CHECK_TOGGLES } from "./check-defaults.ts";
-import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
+import { listEntries, MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
@@ -150,6 +150,21 @@ export function coerceGlobList(value: unknown, separator: string, label: string)
   throw new Error(`${label} must be a string or array of strings`);
 }
 
+export function coerceCommentExclusions(value: unknown, label: string): string {
+  if (typeof value === "string") return value;
+  const globs = coerceGlobList(value, "\n", label).split("\n");
+  const spaced = globs.find((glob) => /\s/u.test(glob));
+  if (spaced !== undefined) {
+    throw new Error(
+      `conventions.commentPolicy.exclude holds "${spaced}", a glob with a space, which the marker scan cannot read. Fix: name the files with a glob without a space, or rename the folder. Not a fix: "?" or "*" for the space where it also matches other files.`,
+    );
+  }
+  return globs
+    .filter((glob) => glob !== "")
+    .map((glob) => (glob.startsWith(":(exclude") ? glob : `:(exclude,glob)${glob}`))
+    .join(" ");
+}
+
 export function configCandidates(configPath: string): readonly string[] {
   return configPath === "automation.json"
     ? ["automation.json", ".github/automation.json"]
@@ -243,12 +258,26 @@ export function parseJsonLayer(
   return normalizeObjectKeys(parsed);
 }
 
+function commentPolicyExclude(doc: Readonly<Record<string, unknown>> | undefined): unknown {
+  const policy = isRecord(doc?.conventions) ? doc.conventions.commentPolicy : undefined;
+  return isRecord(policy) ? policy.exclude : undefined;
+}
+
 export function extractRepositoryLayer(
   doc: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(extractAutomationLayer(doc)).filter(([key]) => !CALLER_ONLY_OPTIONS.has(key)),
+  const ownSettings = Object.entries(extractAutomationLayer(doc)).filter(
+    ([key]) => !CALLER_ONLY_OPTIONS.has(key),
   );
+  const layer: Record<string, unknown> = Object.fromEntries(ownSettings);
+  const policyExclude = commentPolicyExclude(doc);
+  if (policyExclude === undefined) return layer;
+  const ownExclude = layer["comment-hygiene-exclude"];
+  layer["comment-hygiene-exclude"] =
+    Array.isArray(policyExclude) && typeof ownExclude === "string"
+      ? [...policyExclude, ...listEntries(ownExclude)]
+      : policyExclude;
+  return layer;
 }
 
 export function listRepositorySwitches(

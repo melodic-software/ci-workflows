@@ -7,7 +7,7 @@ description: >
   fails the step with nothing sealed. It is then gzipped and sealed in memory
   as one record, and only the sealed file is uploaded, as
   `lane-transcript-<job-id>-<run attempt>` holding `transcript.json.gz.sealed`.
-  The record is claude-code-plugins' seal-lane-output format for the payload
+  seal-transcript.cjs in this folder defines the record format for the payload
   name `transcript.json.gz`, bound to GITHUB_RUN_ID and job-id, so a record
   moved to another run or job name does not open. An empty public key skips
   with a notice and scans nothing; a missing, empty or linked execution file
@@ -44,9 +44,8 @@ inputs:
     default: ""
   gate-path:
     description: >-
-      scan-upload's `gate-path`: a lib/publish-gate.mjs the caller trusts.
-      Empty (the default) fetches claude-code-plugins' gate at the commit
-      scan-upload pins.
+      scan-upload's `gate-path`: an optional scanner module the caller trusts.
+      Empty (the default) uses scan-upload's local leak-scan.mjs.
     required: false
     default: ""
   transcript-format:

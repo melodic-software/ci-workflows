@@ -89,9 +89,7 @@ test("a sync commit whose message names no standards commit fails", async () => 
 test("a commit authored by anyone but the sync App fails, named", async () => {
   const other = "1111111111111111111111111111111111111111";
   const result = await runCommits(
-    fakeGithub({
-      commits: [commit(other, { login: "some-contributor" }), commit(HEAD_SHA)],
-    }),
+    fakeGithub({ commits: [commit(other, { login: "some-contributor" }), commit(HEAD_SHA)] }),
   );
   assertFailed(result, `commit ${other}: author some-contributor`);
 });
@@ -105,11 +103,7 @@ test("a commit with no linked GitHub account fails", async () => {
 
 test("the bot login with another author email fails", async () => {
   assertFailed(
-    await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { email: "someone@example.com" })],
-      }),
-    ),
+    await runCommits(fakeGithub({ commits: [commit(HEAD_SHA, { email: "someone@example.com" })] })),
     `commit ${HEAD_SHA}: author email someone@example.com`,
   );
 });
@@ -117,9 +111,7 @@ test("the bot login with another author email fails", async () => {
 test("a verified commit with a committer other than web-flow fails", async () => {
   assertFailed(
     await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { committer: "some-contributor" })],
-      }),
+      fakeGithub({ commits: [commit(HEAD_SHA, { committer: "some-contributor" })] }),
     ),
     `commit ${HEAD_SHA}: committer some-contributor, not web-flow`,
   );
@@ -128,9 +120,7 @@ test("a verified commit with a committer other than web-flow fails", async () =>
 test("an unverified commit fails, named", async () => {
   assertFailed(
     await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { verified: false, reason: "unsigned" })],
-      }),
+      fakeGithub({ commits: [commit(HEAD_SHA, { verified: false, reason: "unsigned" })] }),
     ),
     `commit ${HEAD_SHA}: signature verified=false, reason unsigned`,
   );
@@ -203,14 +193,14 @@ import path from "node:path";
 export function run(root, commands, { earlierList }) {
   const read = name => fs.readFileSync(path.join(root, name), "utf8");
   const list = JSON.parse(read("${LIST}"));
-  const starter = read("${STARTER}");
+  const starter = fs.existsSync(path.join(root, "${STARTER}")) ? read("${STARTER}") : undefined;
   fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter, earlierList }));
   fs.mkdirSync(path.join(root, ".shared-files", ".tool"), { recursive: true });
-  if ([list.tool, ...list.homes].some(entry => entry.commit === "${UNMERGED}")) {
+  if ([list.tool, ...list.homes].some(entry => entry?.commit === "${UNMERGED}")) {
     process.stderr.write("${OFF_BRANCH}");
     return 1;
   }
-  if (starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
+  if (list.tool && starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
     process.stderr.write("${WRONG_STARTER}");
     return 1;
   }
@@ -259,6 +249,31 @@ for (const [name, list, starter] of [
     });
   });
 }
+
+const withoutTool = (text) => JSON.stringify({ ...JSON.parse(text), tool: undefined });
+const LIST_ONLY = { [LIST]: withoutTool(BASE_FILES[LIST]) };
+
+test("a shared files update passes in a repository that has the list without a starter", () => {
+  const list = withoutTool(HOME_UPDATE);
+  const fx = sharedFixture({ [LIST]: list }, LIST_ONLY);
+  const result = verify(fx);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(checked(fx))), {
+    commands: [COMMAND],
+    list: JSON.parse(list),
+    earlierList: LIST_ONLY[LIST],
+  });
+});
+
+test("the sync cannot add a starter to a list without one", () => {
+  const fx = sharedFixture({ [LIST]: withoutTool(HOME_UPDATE), [STARTER]: UPDATED }, LIST_ONLY);
+  assertRejected(verify(fx), fx.sha, STARTER, "sync can only modify existing root files");
+});
+
+test("shared files refuse a list whose named tool has no starter", () => {
+  const fx = sharedFixture({ [LIST]: HOME_UPDATE }, { [LIST]: BASE_FILES[LIST] });
+  assertRejected(verify(fx), fx.sha, `  - ${LIST}:`, WRONG_STARTER);
+});
 
 const outside = (text) => text.replace("/tools", "/outside");
 const starterProblem = `${STARTER} changed without a change to tool.commit`;
@@ -352,9 +367,7 @@ test("shared files keep their modes and must both be regular files", () => {
 });
 
 test("content of another standards commit than the checked-out one fails", () => {
-  const fx = fixture({
-    mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
-  });
+  const fx = fixture({ mutateStandards: (s) => write(s, "src/config.txt", "config v3\n") });
   assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
@@ -374,9 +387,7 @@ test("a changed path outside the managed destinations fails, named", () => {
 });
 
 test("a deletion fails, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => fs.rmSync(path.join(t, "README.md")),
-  });
+  const fx = fixture({ mutateHead: (t) => fs.rmSync(path.join(t, "README.md")) });
   assertRejected(verify(fx), fx.sha, "README.md: deleted; sync never deletes");
 });
 
@@ -446,16 +457,12 @@ test("a move from a retired path to a managed one with the same bytes passes", (
 });
 
 test("managed bytes that differ from apply fail, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => write(t, "managed/config.txt", "config v2 tampered\n"),
-  });
+  const fx = fixture({ mutateHead: (t) => write(t, "managed/config.txt", "config v2 tampered\n") });
   assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
 test("a managed mode that differs from apply fails, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => fs.chmodSync(path.join(t, "managed/tool.sh"), 0o644),
-  });
+  const fx = fixture({ mutateHead: (t) => fs.chmodSync(path.join(t, "managed/tool.sh"), 0o644) });
   assertRejected(verify(fx), fx.sha, `managed/tool.sh: differs from apply at ${fx.sha}`);
 });
 
@@ -580,9 +587,7 @@ test("an enrolled repository is checked whatever the letter case of its name", (
 });
 
 test("the standards repository passes as the source of the managed files", () => {
-  const result = spawnScript(fixture(), "run.sh", {
-    REPOSITORY: "melodic-software/standards",
-  });
+  const result = spawnScript(fixture(), "run.sh", { REPOSITORY: "melodic-software/standards" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /is the source of the managed files/u);
 });

@@ -229,7 +229,7 @@ const activities = (...names) => ({
 });
 
 const localWorkflow = {
-  ".github/workflows/upstream-apply-changelog.yaml": `---
+  ".github/workflows/custom-maintenance.yaml": `---
 on: push
 jobs:
   apply-changelog:
@@ -253,7 +253,7 @@ test("activities can name the workflow itself, its jobs, inputs, stages and capa
         "verify-trigger": activities("verify-trigger"),
         "recover-red-main": activities("push-red-main-revert"),
         "review-pull-request": activities("code-review", "label", "pull-request-review"),
-        "upstream-apply-changelog": activities(
+        "custom-maintenance": activities(
           "apply-changelog",
           "inspect-changelog",
           "publish-changelog-intake",
@@ -273,7 +273,7 @@ test("unknown activities fail under their own capability with the closest name w
       schemaVersion: 1,
       capabilities: {
         "implement-work-item": activities("open-prs", "push-red-main-revert"),
-        "upstream-apply-changelog": activities("unused"),
+        "custom-maintenance": activities("unused"),
       },
     }),
   });
@@ -281,7 +281,7 @@ test("unknown activities fail under their own capability with the closest name w
   assert.ok(log.includes(`${file}: capabilities.implement-work-item.activities.open-prs:`), log);
   assert.match(log, /open-prs: .*Fix: .*"open-pr"/u);
   assert.match(log, /implement-work-item\.activities\.push-red-main-revert: .*Fix: /u);
-  assert.match(log, /upstream-apply-changelog\.activities\.unused: .*Fix: /u);
+  assert.match(log, /custom-maintenance\.activities\.unused: .*Fix: /u);
 });
 
 test("an unreadable workflow names the file and line instead of reporting an unknown activity", () => {

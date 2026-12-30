@@ -13,7 +13,6 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map 'dry-run=BUMP_DRY_RUN=false' \
     --map 'batch=BUMP_BATCH=' \
     --map 'app-slug=BUMP_APP_SLUG=' \
-    --map 'pr-number=BUMP_PR_NUMBER=' \
     --map 'max-prs-per-run=BUMP_MAX_PRS_PER_RUN=0' \
     --map 'pr-delay-seconds=BUMP_PR_DELAY_SECONDS=0')"
   eval "$_merged_opts"
@@ -99,11 +98,6 @@ case "$BUMP_COMMAND" in
     ;;
   finish)
     finish
-    ;;
-  arm)
-    : "${BUMP_PR_NUMBER:?arm needs pr-number}"
-    : "${BUMP_APP_SLUG:?arm needs app-slug}"
-    python3 -B "$engine" arm --pr "$BUMP_PR_NUMBER" --app-slug "$BUMP_APP_SLUG"
     ;;
   *)
     echo "::error::unknown command: $BUMP_COMMAND" >&2

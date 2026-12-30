@@ -4,10 +4,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const apiBudget = require("../report-api-budget/api-budget.cjs");
-const { resolveMergeGroup } = require("./merge-group.cjs");
+const { resolveMergeGroup, selectMode } = require("./merge-group.cjs");
 const { writePullPaths } = require("./pull-files.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 const { checkoutSyncSource } = require("./sync-source.cjs");
+
+function runSelectModeStep({ context, core, env = process.env }) {
+  const { eventName, payload } = context;
+  const pr = payload.pull_request ?? {};
+  const mode = eventName === "merge_group" ? "merge-group" : selectMode(pr);
+  const canListFiles =
+    eventName === "pull_request" &&
+    env.INPUT_REPOSITORY === env.GITHUB_REPOSITORY &&
+    env.INPUT_BASE_REF === pr.base?.sha &&
+    env.INPUT_HEAD_REF === pr.head?.sha;
+  core.setOutput("mode", mode);
+  core.setOutput("can-list-files", String(canListFiles));
+  core.info(`managed-files-guard mode: ${mode}`);
+}
 
 async function runDependabotModeStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
@@ -90,6 +104,7 @@ async function runMergeGroupStep({ github, context, core, env = process.env }) {
 module.exports = {
   runDependabotModeStep,
   runMergeGroupStep,
+  runSelectModeStep,
   runCheckoutSyncSourceStep,
   runVerifySyncCommitsStep,
   runWritePullPathsStep,

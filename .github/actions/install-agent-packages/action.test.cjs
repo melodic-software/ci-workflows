@@ -29,10 +29,19 @@ test("an agent that edits or runs spec-verify gets locked packages after the bub
   assert.equal(runsFor("true", "work-implementation"), true);
   assert.equal(runsFor("false", "spec-verify"), true);
   assert.equal(runsFor("false", "code-review"), false);
-  const goesOnFor = (stage) => evaluate(step["continue-on-error"], { inputs: { stage } });
+  const goesOnFor = (stage, options = {}) =>
+    evaluate(step["continue-on-error"], {
+      inputs: { stage },
+      github: { sha: "base" },
+      steps: {
+        opts: { outputs: { "prior-patch-artifact": "", "checkout-ref": "base", ...options } },
+      },
+    });
   assert.equal(goesOnFor("pull-request-unblocking"), true);
   assert.equal(goesOnFor("work-implementation"), false);
-  assert.equal(goesOnFor("spec-verify"), false);
+  assert.equal(goesOnFor("work-implementation", { "checkout-ref": "unfinished" }), true);
+  assert.equal(goesOnFor("work-implementation", { "prior-patch-artifact": "patch" }), true);
+  assert.equal(goesOnFor("spec-verify", { "checkout-ref": "head" }), false);
   const limits = ["npm.sh", "nuget.sh", "python.sh", "go.sh"].map((file) =>
     Number(/^limit=(\d+)$/mu.exec(read(file))[1]),
   );

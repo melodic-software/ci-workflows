@@ -66,6 +66,7 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly shfmt?: boolean | undefined;
   readonly psscriptanalyzer?: boolean | undefined;
   readonly dotnetFormat?: boolean | undefined;
+  readonly goTest?: boolean | undefined;
   readonly commentLintScope?: "diff" | "repo" | undefined;
   readonly commentLintMaxFindings?: string | number | undefined;
 }

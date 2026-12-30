@@ -407,7 +407,7 @@ jobs:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
           commit-headline: "fix(unblock): remediate PR #${{ needs.resolve-unblock.outputs.pr-number }} failures"
           token: ${{ steps.mint.outputs.token || github.token }}
-          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"enforce-restricted-paths":"true","expected-patch-sha256":{3}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact)), toJSON(needs.verify-unblock.outputs.patch-sha256)) }}
+          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"expected-patch-sha256":{3}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact)), toJSON(needs.verify-unblock.outputs.patch-sha256)) }}
       - name: Re-arm pull request auto-merge
         id: rearm-auto-merge
         if: ${{ steps.push.outputs.pushed == 'true' && steps.merge-queue-guard.outputs.auto-merge-enabled == 'true' }}

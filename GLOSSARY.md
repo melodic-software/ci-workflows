@@ -17,8 +17,6 @@ A level is a trade of speed, cost and intelligence. Ask for the lowest level tha
 
 The order never changes, but two neighboring levels can stand for the same model. Name the level that the work needs, not the model that you expect.
 
-The first three rows follow the speed and cost order of Anthropic's [model selection matrix](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model#model-selection-matrix). For `frontier`, we currently map to `best` rather than `fable`: `fable` [costs more](https://platform.claude.com/docs/en/about-claude/pricing), and [independent scores](https://artificialanalysis.ai/leaderboards/models) (reviewed 2026-12-23) put Opus first even though Anthropic's selection matrix and [task table](https://claude.dev/blog/which-claude-model-should-you-build-with#pick-a-model-by-task) name Fable for the highest capability, deep research, and leading many subagents. The rest is our judgment.
-
 ## Partition
 
 One bounded slice of a pull request diff or mutant set evaluated independently by a review or mutation-testing stage and reduced into a single stage verdict. Distinct from a leg.
