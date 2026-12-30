@@ -122,6 +122,9 @@ test("snapshot cross-tool filename collisions and symlinks fail closed to exclus
   assert.equal(getToolConcurrencyPolicy("hadolint", dualSnapshot).exclusive, true);
   assert.equal(getToolConcurrencyPolicy("yamllint", dualSnapshot).exclusive, true);
   assert.equal(getToolConcurrencyPolicy("ast-grep", dualSnapshot).exclusive, false);
+  const workflow = { repoFiles: [".github/workflows/ci.yml"] };
+  assert.equal(getToolConcurrencyPolicy("ast-grep", workflow).exclusive, false);
+  assert.equal(getToolConcurrencyPolicy("yamllint", workflow).exclusive, false);
 
   const symlinkRepo = changeFixtureRepo({
     base: { "app.sh": "echo ok\n" },
@@ -226,9 +229,14 @@ test("runBoundedToolBatch isolates workspace-mutating tools and domain conflicts
     "golangci and yamllint share yaml domain",
   );
   assert.equal(
-    overlappedWith("hadolint", "yamllint"),
+    overlappedWith("ast-grep", "yamllint"),
+    false,
+    "ast-grep and yamllint share yaml domain",
+  );
+  assert.equal(
+    overlappedWith("ast-grep", "hadolint"),
     true,
-    "disjoint hadolint and yamllint should run concurrently",
+    "disjoint ast-grep and hadolint should run concurrently",
   );
 });
 
