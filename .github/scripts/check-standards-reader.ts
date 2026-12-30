@@ -9,7 +9,6 @@ import callerBreaks from "./caller-breaks.cjs";
 import workflowCommands from "./workflow-commands.cjs";
 
 const STANDARDS = "melodic-software/standards";
-const PLUGINS = "melodic-software/claude-code-plugins";
 const THIS_CHECK = ".github/scripts/check-standards-reader.ts";
 const PACKAGE_FOLDERS = [".", "distribution"];
 const MAX_BUFFER = 256 * 1024 * 1024;
@@ -24,7 +23,6 @@ interface Sources {
   readonly root: string;
   readonly base: string;
   readonly standards: string;
-  readonly plugins: string;
 }
 
 interface Reader {
@@ -66,12 +64,12 @@ async function withScratch<T>(use: (scratch: string) => Promise<T>): Promise<T> 
   }
 }
 
-function runTest(file: string, ciWorkflows: string, { standards, plugins }: Sources): string {
+function runTest(file: string, ciWorkflows: string, { standards }: Sources): string {
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
   const { error, status, stdout, stderr } = spawnSync(process.execPath, ["--test", file], {
     cwd: standards,
     encoding: "utf8",
-    env: { ...env, CI_WORKFLOWS_DIR: ciWorkflows, CLAUDE_CODE_PLUGINS_DIR: plugins },
+    env: { ...env, CI_WORKFLOWS_DIR: ciWorkflows },
     maxBuffer: MAX_BUFFER,
   });
   if (error) throw error;
@@ -158,30 +156,6 @@ export async function judgeReaders(sources: Sources): Promise<Verdict[]> {
   return verdicts;
 }
 
-function findPluginFolders(node: unknown): string[] {
-  if (typeof node !== "object" || node === null) return [];
-  const {
-    repository,
-    "sparse-checkout": folders,
-    "sparse-checkout-cone-mode": listsFolders = true,
-  } = node as Record<string, unknown>;
-  if (repository !== PLUGINS || typeof folders !== "string") {
-    return Object.values(node).flatMap(findPluginFolders);
-  }
-  return listsFolders ? folders.split("\n").filter(Boolean) : [];
-}
-
-export function clonePlugins(standards: string, scratch: string): string {
-  const workflows = callerBreaks.readTree({
-    directory: standards,
-    revision: "HEAD",
-    repository: STANDARDS,
-    mentions: PLUGINS,
-  });
-  const folders = [...workflows.values()].flatMap(findPluginFolders);
-  return callerBreaks.cloneCaller(PLUGINS, scratch, folders);
-}
-
 export function installPackages(standards: string): void {
   const flags = ["--ignore-scripts", "--no-audit", "--no-fund"];
   for (const folder of PACKAGE_FOLDERS.map((name) => path.join(standards, name))) {
@@ -194,12 +168,9 @@ export function installPackages(standards: string): void {
 async function main(standards: string, base: string): Promise<number> {
   try {
     installPackages(standards);
-    return await withScratch(async (scratch) => {
-      const plugins = clonePlugins(standards, scratch);
-      const verdicts = await judgeReaders({ root: process.cwd(), base, standards, plugins });
-      for (const { message, output } of verdicts) process.stdout.write(`${output}\n${message}\n`);
-      return verdicts.some(({ blocks }) => blocks) ? 1 : 0;
-    });
+    const verdicts = await judgeReaders({ root: process.cwd(), base, standards });
+    for (const { message, output } of verdicts) process.stdout.write(`${output}\n${message}\n`);
+    return verdicts.some(({ blocks }) => blocks) ? 1 : 0;
   } catch (error) {
     if (!(error instanceof callerBreaks.CallerReadError)) throw error;
     process.stdout.write(`::error title=Standards reader::${error.message}\n`);

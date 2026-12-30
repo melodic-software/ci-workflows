@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import process from "node:process";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 
-import {
-  changeFixtureRepo,
-  initFixtureRepo,
-  writeFiles,
-} from "../actions/check-static-analysis/git-fixture.mjs";
-import { clonePlugins, installPackages, judgeReaders } from "./check-standards-reader.ts";
+import { changeFixtureRepo, writeFiles } from "../actions/check-static-analysis/git-fixture.mjs";
+import { installPackages, judgeReaders } from "./check-standards-reader.ts";
 import temporaryDirectories from "./temporary-directories.cjs";
 
-const PLUGINS = "melodic-software/claude-code-plugins";
 const RUFF = ".github/actions/ruff/action.yml";
 const MOVED_RUFF = ".github/actions/python.yml";
 const ANALYSIS = ".github/actions/check-static-analysis/run.mjs";
@@ -74,7 +68,6 @@ if (read.endsWith(".yml") && !readFileSync(read, "utf8").includes("ruff")) throw
     root: dir,
     base: "HEAD~1",
     standards,
-    plugins: path.join(standards, "plugins"),
   });
   return (reader: string) => {
     const verdict = verdicts.find(({ message }) => message.includes(`${reader} of `));
@@ -164,68 +157,6 @@ test("a reader that standards moved warns and names the list to correct", async 
   );
   assert.equal(blocks, false);
   assert.match(message, /^::warning .* correct READERS in \S+check-standards-reader\.ts\. /u);
-});
-
-const PLUGIN_FILES = ["read/a.txt", "read/deep/c.txt", "other/b.txt", "other/deep/d.py"];
-
-function clonedFiles(t: TestContext, withInputs: string): string[] {
-  const github = temporaryDirectories.makeTemporaryDirectory("standards-reader-github-");
-  const { dir: plugins } = initFixtureRepo(
-    Object.fromEntries(PLUGIN_FILES.map((file) => [file, `${file}\n`])),
-  );
-  mkdirSync(path.join(github, "melodic-software"));
-  renameSync(plugins, path.join(github, `${PLUGINS}.git`));
-  const { dir: standards } = initFixtureRepo({
-    ".github/workflows/policy.yml": `jobs:
-  policy:
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: ${PLUGINS}
-${withInputs}`,
-  });
-  const settings = {
-    GIT_CONFIG_COUNT: "2",
-    GIT_CONFIG_KEY_0: `url.file://${github}/.insteadOf`,
-    GIT_CONFIG_VALUE_0: "https://github.com/",
-    GIT_CONFIG_KEY_1: "uploadpack.allowFilter",
-    GIT_CONFIG_VALUE_1: "true",
-  };
-  const { env: before } = process;
-  t.after(() => {
-    process.env = before;
-  });
-  process.env = { ...before, ...settings };
-  const clone = clonePlugins(
-    standards,
-    temporaryDirectories.makeTemporaryDirectory("standards-reader-clone-"),
-  );
-  return PLUGIN_FILES.filter((file) => existsSync(path.join(clone, file)));
-}
-
-test("the plugins clone holds the folders that standards checks out", (t) => {
-  const files = clonedFiles(t, "          sparse-checkout: |\n            read\n");
-  assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
-});
-
-test("the plugins clone leaves out what standards checks out by pattern for another check", (t) => {
-  const files = clonedFiles(
-    t,
-    `          sparse-checkout: |
-            read/deep
-      - uses: actions/checkout@v7
-        with:
-          repository: ${PLUGINS}
-          sparse-checkout: |
-            *.py
-          sparse-checkout-cone-mode: false
-`,
-  );
-  assert.deepEqual(files, ["read/a.txt", "read/deep/c.txt"]);
-});
-
-test("the plugins clone holds every folder when standards checks out all of them", (t) => {
-  assert.deepEqual(clonedFiles(t, ""), PLUGIN_FILES);
 });
 
 test("packages are installed where standards has them, and a missing folder is left out", () => {
