@@ -311,15 +311,15 @@ jobs:
           runner: bash
           script: agent-stage-apply-prior-patch.sh
 
+      - name: Check out standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
-
-      - name: Check out standards
-        id: standards
-        uses: $/.github/actions/download-standards
 
       - name: Invoke headless agent adapter
         id: adapter
