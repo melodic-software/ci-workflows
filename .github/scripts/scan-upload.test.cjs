@@ -34,7 +34,7 @@ export function hitFingerprint(bytes, block, where) {
 `;
 
 function gateFile(dir, text = GATE + FINGERPRINT) {
-  const file = path.join(dir, "publish-gate.mjs");
+  const file = path.join(dir, "custom-gate.mjs");
   fs.writeFileSync(file, text);
   return file;
 }
@@ -82,9 +82,9 @@ test("the caller's gate is imported from a read-only copy under RUNNER_TEMP, the
   const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const temp = path.join(dir, "runner-temp");
-  const copies = fs.readdirSync(temp).filter((name) => name.startsWith("publish-gate-"));
+  const copies = fs.readdirSync(temp).filter((name) => name.startsWith("custom-gate-"));
   assert.equal(copies.length, 1);
-  const copy = path.join(temp, copies[0], "publish-gate.mjs");
+  const copy = path.join(temp, copies[0], "custom-gate.mjs");
   assert.equal(fs.readFileSync(copy, "utf8"), fs.readFileSync(gate, "utf8"));
   assert.equal(fs.statSync(copy).mode & 0o777, 0o444);
 });
@@ -93,13 +93,13 @@ test("SCAN_GATE scans with the caller's gate, relative to the workspace, and fet
   const dir = makeTemporaryDirectory("scan-gate-");
   gateFile(dir);
   fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
-  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "publish-gate.mjs" });
+  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "custom-gate.mjs" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.outputs, "clean=true\n");
   assert.equal(result.stdout, "scan-upload: 1 file(s) clean\n", "no fetched gate is announced");
   fs.writeFileSync(path.join(dir, "handoff.json"), `{"review":"${PLANTED}"}\n`);
   withheld(
-    run(dir, path.join(dir, "handoff.json"), { SCAN_GATE: "publish-gate.mjs" }),
+    run(dir, path.join(dir, "handoff.json"), { SCAN_GATE: "custom-gate.mjs" }),
     "GitHub token; nothing is uploaded. Rotate this credential",
   );
 });
@@ -109,7 +109,7 @@ test("a caller's gate that imports more than node builtins, or is absent, withho
   gateFile(dir, `import "./elsewhere.mjs";\n${GATE}`);
   fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
   withheld(
-    run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "publish-gate.mjs" }),
+    run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "custom-gate.mjs" }),
     "no finished scan \\(Error\\); nothing is uploaded",
   );
   withheld(

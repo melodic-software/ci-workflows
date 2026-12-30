@@ -12,8 +12,8 @@ import {
   validateDispatchedPullRequest,
 } from "./resolve.mjs";
 
-const REPO = "melodic-software/claude-code-plugins";
-const REPO_ID = "1277265216";
+const REPO = "melodic-software/example";
+const REPO_ID = "1000000001";
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 const MEMBER = { id: 1, login: "kyle-sexton" };
