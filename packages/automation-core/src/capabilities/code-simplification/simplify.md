@@ -11,8 +11,6 @@ Remove accidental complexity and local duplication from the scoped files and com
 
 ## Rules
 
-{{publisher_path_rule}}
-
 1. Inspect only files within `changed_files` / `targets` / `scope` plus their direct callers and unit tests.
 2. Keep every edit strictly behavior-preserving: flatten deep nesting with early returns and simplify overly complex control flow in recently changed code (leaving repository-wide dead-code and clone sweeps to `code-tidying`).
 3. Never weaken security checks, widen workflow permissions, alter public schemas, or change external behavior.

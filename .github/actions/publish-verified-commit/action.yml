@@ -1,7 +1,6 @@
 name: Publish Verified Commit
 description: >-
-  Apply a staged patch or directory changes, enforce symlink and restricted-path
-  policy, scan the staged content for secrets and machine-specific paths with the
+  Apply a staged patch or directory changes, refuse links and paths outside the repository, scan the staged content for secrets and machine-specific paths with the
   standards rules, and push a GitHub-verified signed commit via GraphQL
   createCommitOnBranch.
 
@@ -22,8 +21,8 @@ inputs:
       Optional JSON object carrying non-secret kebab-case commit options
       (commit-body, expected-head-oid, base-sha, create-branch, reset-to-base,
       max-attempts, patch-file, structured-output-file, stage-dir, stage-subdir,
-      enforce-restricted-paths, expected-patch-sha256). Secrets such as token
-      must be passed as dedicated inputs.
+      expected-patch-sha256). Secrets such as token must be passed as dedicated
+      inputs.
     required: false
     default: "{}"
 
@@ -76,7 +75,6 @@ runs:
         STRUCTURED_OUTPUT_FILE: ""
         STAGE_DIR: ""
         STAGE_SUBDIR: ""
-        ENFORCE_RESTRICTED_PATHS: "true"
         EXPECTED_PATCH_SHA256: ""
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         OPTIONS_JSON: ${{ inputs.options-json }}

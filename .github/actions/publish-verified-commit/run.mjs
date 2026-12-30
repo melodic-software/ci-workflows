@@ -160,7 +160,6 @@ export async function createVerifiedCommit(opts) {
     requireExpectedPatchSha256: Boolean(opts.requireExpectedPatchSha256),
     stageDir: opts.stageDir,
     stageSubdir: opts.stageSubdir,
-    enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
     standardsDir: opts.standardsDir,
   });
   if (!staged.ready) {
@@ -238,11 +237,6 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
   { key: "stage-dir", envVar: "STAGE_DIR", defaultValue: "" },
   { key: "stage-subdir", envVar: "STAGE_SUBDIR", defaultValue: "" },
   {
-    key: "enforce-restricted-paths",
-    envVar: "ENFORCE_RESTRICTED_PATHS",
-    defaultValue: "true",
-  },
-  {
     key: "expected-patch-sha256",
     envVar: "EXPECTED_PATCH_SHA256",
     defaultValue: "",
@@ -292,7 +286,6 @@ async function main() {
     structuredOutputFile: text("STRUCTURED_OUTPUT_FILE"),
     stageDir: text("STAGE_DIR"),
     stageSubdir: text("STAGE_SUBDIR"),
-    enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
     expectedPatchSha256: text("EXPECTED_PATCH_SHA256"),
     requireExpectedPatchSha256,
     standardsDir: text("STANDARDS_DIR"),

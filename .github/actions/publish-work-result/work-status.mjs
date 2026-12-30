@@ -156,7 +156,7 @@ export function buildCheckpointComment({
       "",
       "#### Resume Locally",
       "",
-      "Inspect the downloaded patch and exclude any restricted paths before applying:",
+      "Read the downloaded patch before you apply it:",
       "",
       "```bash",
       `gh run download ${safeRunId} -n ${safeFile}`,
