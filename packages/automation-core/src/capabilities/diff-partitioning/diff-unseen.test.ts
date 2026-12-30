@@ -47,6 +47,7 @@ for (const [label, file] of [
   ["an identical copy", change("src/a.ts", { ...RENAMED, status: "C100" })],
   ["a changed copy", change("src/a.ts", { status: "C090", oldFilename: "old" })],
   ["code in a vendor folder", change("plugins/p/vendor/lib/a.js")],
+  ["the lock file of a package that runs with sudo", change("vendor/playwright/package-lock.json")],
   ["a rename that only adds lines", change("a.ts", { status: "R090", deletions: 0 })],
 ] as const) {
   test(`${label} has no unseen content`, () => {
