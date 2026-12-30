@@ -242,7 +242,15 @@ test("a repository without a tier of its own gets the switch when it is paused",
 
 test("a repository deletes its own switch, so that the organization's value applies again", async () => {
   const { variables, config } = createVariablesApi({});
-  const store = new RepoVariableStore("example", "app", config);
+  let visibility = "public";
+  const fetchImpl: typeof fetch = async (input, init) =>
+    String(input).endsWith("/repos/example/app")
+      ? Response.json({ visibility })
+      : config.fetchImpl(input, init);
+  const store = new RepoVariableStore("example", "app", { ...config, fetchImpl });
+  await assert.rejects(store.applySpilloverPatches([], "pause", "turn-on"), /Only private/u);
+  assert.equal(variables.size, 0);
+  visibility = "private";
   await store.applySpilloverPatches([], "pause", "turn-on");
   assert.equal(variables.get(WORKFLOWS_SWITCH_VARIABLE), "true");
   await store.applySpilloverPatches([], "tier-1-overflow", "turn-off");

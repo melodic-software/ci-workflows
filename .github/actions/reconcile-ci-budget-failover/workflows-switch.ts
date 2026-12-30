@@ -57,8 +57,21 @@ export function withWorkflowsSwitch(
   if (workflowsSwitch === "keep") {
     return decision;
   }
-  if (workflowsSwitch !== "held") {
+  if (workflowsSwitch === "turn-on") {
     return Object.freeze({ ...decision, workflowsSwitch, changed: true });
+  }
+  if (workflowsSwitch === "turn-off") {
+    const enabledAlert = Object.freeze({
+      severity: ALERT_SEVERITIES.INFO,
+      code: ALERT_CODES.WORKFLOWS_ENABLED_AGAIN,
+      message: "WORKFLOWS_DISABLED is off again. Turn it on by hand if you still need it.",
+    });
+    return Object.freeze({
+      ...decision,
+      workflowsSwitch,
+      changed: true,
+      alerts: Object.freeze([...decision.alerts, enabledAlert]),
+    });
   }
   const currentTier = findTierById(policy, decision.previousTierId) ?? getPrimaryTier(policy);
   const alert = Object.freeze({

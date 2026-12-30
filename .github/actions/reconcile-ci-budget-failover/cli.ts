@@ -35,7 +35,12 @@ import {
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
-import { ALERT_CODES, type FailoverPolicy, type RequeuePlan } from "./types.ts";
+import {
+  ALERT_CODES,
+  type FailoverPolicy,
+  REPOSITORY_ROUTING_STRATEGIES,
+  type RequeuePlan,
+} from "./types.ts";
 import { isWorkflowsSwitchOn, withWorkflowsSwitch } from "./workflows-switch.ts";
 
 export {
@@ -56,7 +61,9 @@ function planRequeues(
     nextTierId === getPauseTier(policy).id || isWorkflowsSwitchOn(workflowsDisabled);
   const toName = (repository: string) => repository.split("/").at(-1)?.toLowerCase();
   const routedNames = new Set(
-    policy.repositoryOverrides.map(({ repository }) => toName(repository)),
+    policy.repositoryOverrides
+      .filter(({ strategy }) => strategy !== REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG)
+      .map(({ repository }) => toName(repository)),
   );
   const candidates = isStopped
     ? []

@@ -229,12 +229,14 @@ export class RepoVariableStore implements VariableStore {
   readonly scope = "repository" as const;
   readonly targetLabel: string;
   readonly #config: GitHubClientConfig;
+  readonly #repositoryPath: string;
   readonly #collectionPath: string;
 
   constructor(owner: string, repo: string, config: GitHubClientConfig) {
     this.targetLabel = `${owner}/${repo}`;
     this.#config = config;
-    this.#collectionPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/variables`;
+    this.#repositoryPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    this.#collectionPath = `${this.#repositoryPath}/actions/variables`;
   }
 
   async readRunnerState(): Promise<RunnerVariableState> {
@@ -248,6 +250,7 @@ export class RepoVariableStore implements VariableStore {
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
     if (workflowsSwitch === "turn-on") {
+      await this.#requireNonPublicRepository();
       await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
       await this.#writeRepoVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
     }
@@ -262,6 +265,16 @@ export class RepoVariableStore implements VariableStore {
       await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
     }
     return patches.length;
+  }
+
+  async #requireNonPublicRepository(): Promise<void> {
+    const { data } = await requestGitHubJson(this.#config, "GET", this.#repositoryPath);
+    const visibility = (data as VariableResponse | null)?.visibility;
+    if (visibility !== "private" && visibility !== "internal") {
+      throw new Error(
+        `Refused to turn ${WORKFLOWS_SWITCH_VARIABLE} on in '${this.targetLabel}': its visibility is '${visibility ?? "unknown"}'. Only private repositories use the budget.`,
+      );
+    }
   }
 
   async cleanupCanaryVariables(pauseTierId: string): Promise<readonly string[]> {

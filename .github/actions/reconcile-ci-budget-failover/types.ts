@@ -104,6 +104,7 @@ export const ALERT_CODES = {
   OVERFLOW_METER_UNAVAILABLE: "overflow-meter-unavailable",
   NON_SECRET_ROLES_PAUSED: "non-secret-roles-paused",
   WORKFLOWS_ALREADY_DISABLED: "workflows-already-disabled",
+  WORKFLOWS_ENABLED_AGAIN: "workflows-enabled-again",
   MANUAL_OVERRIDE_APPLIED: "manual-override-applied",
   MONTHLY_UTC_RESET_APPLIED: "monthly-utc-reset-applied",
 } as const;
