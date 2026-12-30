@@ -57,7 +57,7 @@ export const STATIC_ANALYSIS_TOOLS = [
   "jq",
 ] as const;
 
-const GIT_HOOK_KEYS = ["gitHookBudgetMs"];
+const GIT_HOOK_KEYS = ["gitHookBudgetMs", "commandTiming"];
 
 type Section = Readonly<Record<string, unknown>>;
 
