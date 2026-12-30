@@ -109,8 +109,7 @@ export function isAdHocMode(value: string): value is AdHocMode {
 }
 
 export function sanitizeTaskInstructions(raw: string | undefined): string {
-  const cleaned = replaceDisallowedControls(stripBiDiControlChars(raw ?? ""), " ").trim();
-  return cleaned.slice(0, MAX_TASK_INSTRUCTIONS_CHARS);
+  return replaceDisallowedControls(stripBiDiControlChars(raw ?? ""), " ").trim();
 }
 
 function tokenizeExcludeInput(raw: string | readonly string[] | undefined): {
@@ -247,6 +246,11 @@ function collectPrepareValidationErrors(params: {
   if (params.prefetchUrlsError) errors.push(params.prefetchUrlsError);
   if (params.capability === "custom" && params.instructions === "") {
     errors.push('capability "custom" requires non-empty task-instructions');
+  }
+  if (params.instructions.length > MAX_TASK_INSTRUCTIONS_CHARS) {
+    errors.push(
+      `task-instructions has ${params.instructions.length} characters, more than the limit of ${MAX_TASK_INSTRUCTIONS_CHARS}. Shorten it, or put the details in an issue artifact and pass issue-artifact-ref`,
+    );
   }
   return errors;
 }
