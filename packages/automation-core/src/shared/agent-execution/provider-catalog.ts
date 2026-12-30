@@ -1,4 +1,4 @@
-import { activeBreaker, type EffectiveSwitches } from "#shared/configuration/index.ts";
+import { activeKillSwitch, type EffectiveSwitches } from "#shared/configuration/index.ts";
 import {
   type AgentCredential,
   type AuthMode,
@@ -102,7 +102,7 @@ export function selectPartitionFallback(params: {
 
   for (const harness of allowedHarnesses) {
     const candidate = getProviderMetadata(harness);
-    if (activeBreaker(candidate.id, switches)) continue;
+    if (activeKillSwitch(candidate.id, switches)) continue;
     if (candidate.supportsFallbackCredential) {
       return { provider: candidate.id, credentialKind: "fallback" };
     }

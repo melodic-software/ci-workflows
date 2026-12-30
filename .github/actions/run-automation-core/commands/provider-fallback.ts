@@ -9,7 +9,7 @@ import {
   selectPartitionFallback,
 } from "#automation-core/agent-execution";
 import {
-  activeBreaker,
+  activeKillSwitch,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_STAGE_ROUTING,
   resolveEffectiveSwitches,
@@ -91,18 +91,18 @@ function isClaudeFallbackPermitted(
   if (!allowedHarnesses.includes("claude-code")) {
     return false;
   }
-  return activeBreaker("anthropic", resolveEffectiveSwitches(env)) === undefined;
+  return activeKillSwitch("anthropic", resolveEffectiveSwitches(env)) === undefined;
 }
 
 function assertProviderEnabled(
   provider: ProviderId,
   env: Readonly<Record<string, string | undefined>>,
 ): void {
-  const breaker = activeBreaker(provider, resolveEffectiveSwitches(env));
-  if (breaker !== undefined) {
+  const killSwitch = activeKillSwitch(provider, resolveEffectiveSwitches(env));
+  if (killSwitch !== undefined) {
     throw new SecurityGuardError(
       "PROVIDER_DISABLED",
-      `provider "${provider}" is disabled by circuit breaker ${breaker}`,
+      `provider "${provider}" is disabled by kill switch ${killSwitch}`,
     );
   }
 }

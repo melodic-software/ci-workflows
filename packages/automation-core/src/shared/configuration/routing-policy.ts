@@ -1,11 +1,11 @@
 import type { EffectiveSwitches } from "./switches.ts";
 
-interface ProviderBreakerBinding {
+interface ProviderKillSwitchBinding {
   readonly envVar: string;
   readonly isDisabled: (switches: EffectiveSwitches) => boolean;
 }
 
-const PROVIDER_BREAKERS: Readonly<Record<string, ProviderBreakerBinding>> = Object.freeze({
+const PROVIDER_KILL_SWITCHES: Readonly<Record<string, ProviderKillSwitchBinding>> = Object.freeze({
   anthropic: {
     envVar: "ANTHROPIC_PROVIDER_DISABLED",
     isDisabled: (switches) => switches.anthropicProviderDisabled,
@@ -20,8 +20,11 @@ const PROVIDER_BREAKERS: Readonly<Record<string, ProviderBreakerBinding>> = Obje
   },
 });
 
-export function activeBreaker(provider: string, switches: EffectiveSwitches): string | undefined {
-  const binding = PROVIDER_BREAKERS[provider.trim().toLowerCase()];
+export function activeKillSwitch(
+  provider: string,
+  switches: EffectiveSwitches,
+): string | undefined {
+  const binding = PROVIDER_KILL_SWITCHES[provider.trim().toLowerCase()];
   if (binding === undefined || !binding.isDisabled(switches)) {
     return undefined;
   }

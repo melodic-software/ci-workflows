@@ -3,16 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import {
-  CONFIGURATION_SWITCHES as KERNEL_CONFIGURATION_SWITCHES,
-  SWITCH_KINDS,
-} from "#shared/kernel/index.ts";
+import { CONFIGURATION_SWITCHES as KERNEL_CONFIGURATION_SWITCHES } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 
-import {
-  CONFIGURATION_SWITCHES as ROOT_CONFIGURATION_SWITCHES,
-  type SwitchKind as RootSwitchKind,
-} from "../../index.ts";
+import { CONFIGURATION_SWITCHES as ROOT_CONFIGURATION_SWITCHES } from "../../index.ts";
 import {
   CONFIGURATION_SWITCH_NAMES,
   CONFIGURATION_SWITCHES,
@@ -25,7 +19,6 @@ import {
   MODEL_LEVELS,
   parseAutomationConfig,
   resolveEffectiveSwitches,
-  type SwitchKind,
 } from "./index.ts";
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
@@ -84,7 +77,7 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(overridden.stages["merge-risk"]?.semanticClassifier?.mode, "off");
 });
 
-test("switches share one canonical 10-switch catalog without SwitchKind shadowing or legacy aliases", () => {
+test("switches share one canonical 10-switch catalog without legacy aliases", () => {
   assert.equal(CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.equal(ROOT_CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.deepEqual(CONFIGURATION_SWITCH_NAMES, [
@@ -99,13 +92,9 @@ test("switches share one canonical 10-switch catalog without SwitchKind shadowin
     "OPENAI_PROVIDER_DISABLED",
     "GOOGLE_PROVIDER_DISABLED",
   ]);
-  const configKinds: readonly SwitchKind[] = SWITCH_KINDS;
-  const rootKinds: readonly RootSwitchKind[] = SWITCH_KINDS;
-  assert.equal(configKinds, rootKinds);
   for (const def of CONFIGURATION_SWITCHES) {
     assert.equal("legacyAliases" in def, false);
     assert.equal("invertedLegacyAliases" in def, false);
-    assert.ok(SWITCH_KINDS.includes(def.kind));
     assert.equal(def.unsetState, def.polarity === "enabled" ? "disabled" : "enabled");
     assert.equal(def.failClosed, def.polarity === "enabled");
   }

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
+import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -30,11 +30,11 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
   assert.equal(getProviderMetadata("google").defaultEnvVar, "GEMINI_API_KEY");
   assert.equal(providerSupportsFallbackCredential("google"), false);
   assert.equal(
-    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "true" })),
+    activeKillSwitch("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "true" })),
     "GOOGLE_PROVIDER_DISABLED",
   );
   assert.equal(
-    activeBreaker("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "false" })),
+    activeKillSwitch("google", resolveEffectiveSwitches({ GOOGLE_PROVIDER_DISABLED: "false" })),
     undefined,
   );
 
