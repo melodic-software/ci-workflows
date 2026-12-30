@@ -50,6 +50,7 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "implement-work-item.yml",
   "maintenance-run-review-evals.yml",
   "on-ad-hoc-agent.yml",
+  "on-command-label.yml",
   "on-pull-request-review.yml",
   "on-pull-request-unblock.yml",
   "on-work-implement.yml",
