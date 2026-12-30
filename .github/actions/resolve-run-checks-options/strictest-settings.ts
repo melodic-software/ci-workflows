@@ -16,7 +16,7 @@ const COMMENT_SCOPE_KEY = "comment-lint-scope";
 const EXCLUSION_ENTRY = /^(?:[!#]|:[!^]|:\([^)]*\bexclude\b)/u;
 const ADDED_PATH_ENTRY =
   /^(?:(?![-#:])|:\((?:glob|icase|literal|top)(?:,(?:glob|icase|literal|top))*\))[^!]+$/u;
-const EXCLUDED_TREE = /^(:\(exclude\)[^*?[\\]+?)(?:\/(?:\*\*)?)?$/u;
+const EXCLUDED_TREE = /^(:\(exclude(?:,glob)?\)[^*?[\\]+?)(?:\/(?:\*\*)?)?$/u;
 
 const settingOf = (settings: Settings, key: string): string => settings[key] ?? "";
 

@@ -88,7 +88,6 @@ test("an exclusion added in the change does not apply, and one it removes is gon
       ":(exclude)a/",
       ":(exclude)b/",
     ],
-    ["commentHygieneExclude", "comment-hygiene-exclude", ":(exclude)a/", ":(exclude)b/"],
     ["lycheeOfflineExclude", "lychee-offline-exclude", "^a/", "^b/"],
     ["typosExclude", "typos-exclude", "a/**", "b/**"],
     ["editorconfigExclude", "editorconfig-exclude", "^a/", "^b/"],
@@ -99,6 +98,42 @@ test("an exclusion added in the change does not apply, and one it removes is gon
     assert.equal(await changedOutput(key, both, one), first, option);
     assert.equal(await changedOutput(key, runChecks({}), one), "", option);
   }
+});
+
+const policyExcludes = (exclude) => ({
+  "automation.json": JSON.stringify({ conventions: { commentPolicy: { exclude } }, checks: {} }),
+});
+
+test("the comment policy of the base says which files the marker scan leaves out", async () => {
+  const entry = (glob) => `:(exclude,glob)${glob}`;
+  for (const [base, head, effective] of [
+    [["a/**", "b/**"], ["a/**", "b/**"], `${entry("a/**")} ${entry("b/**")}`],
+    [["a/**"], ["a/**", "b/**"], entry("a/**")],
+    [["a/**", "b/**"], ["a/**"], entry("a/**")],
+    [[], ["a/**"], ""],
+    [["a/**"], ["a/b/**", "a/c.sh"], `${entry("a/b/**")} ${entry("a/c.sh")}`],
+    [["a/b/**"], ["a/**"], ""],
+    [["a/**"], ["ab/**"], ""],
+    [{ glob: "a/**" }, ["a/**"], ""],
+  ]) {
+    const exclusions = await changedOutput(
+      "comment-hygiene-exclude",
+      policyExcludes(base),
+      policyExcludes(head),
+    );
+    assert.equal(exclusions, effective, `${JSON.stringify(base)} -> ${JSON.stringify(head)}`);
+  }
+});
+
+test("git leaves out exactly the files that the comment policy names", async () => {
+  const left = ["my.sh", "my own/deep/a.sh", "saved/a.js", "src/fixtures.sh", "src/saved/a.html"];
+  const excluded = ["my own/a.sh", "saved/a.html", "saved/x/a.html", ".github/x/fixtures/a.sh"];
+  const policy = policyExcludes(["my own/*.sh", "saved/**/*.html", ".github/**/fixtures/**"]);
+  const files = Object.fromEntries([...left, ...excluded].map((file) => [file, "x"]));
+  const dir = newRepository({ ...policy, ...files });
+  const exclusions = await changedOutput("comment-hygiene-exclude", policy, policy);
+  const listed = git(dir, "ls-files", "--", ...exclusions.split(" "));
+  assert.deepEqual(new Set(listed.trim().split("\n")), new Set(["automation.json", ...left]));
 });
 
 test("a typos glob that puts files back holds from either side", async () => {
@@ -131,10 +166,7 @@ test("the typos paths of the base are still read when the change names fewer", a
 });
 
 test("a path exclusion can be narrowed in one change but not moved or widened", async () => {
-  for (const [option, key] of [
-    ["machineSpecificPathsExclude", "machine-specific-paths-exclude"],
-    ["commentHygieneExclude", "comment-hygiene-exclude"],
-  ]) {
+  for (const [option, key] of [["machineSpecificPathsExclude", "machine-specific-paths-exclude"]]) {
     for (const [base, head, accepted] of [
       [":(exclude)a/**", ":(exclude)a/b.sh :(exclude)a/c/**", true],
       [":(exclude)a/", ":(exclude)a/b.sh", true],
@@ -283,21 +315,21 @@ test("a check the base leaves off starts with the change's own settings", async 
       }),
     },
     {
-      "automation.json": settings({
-        staticAnalysis: {
-          mode: "enforcing",
-          tools: { ty: { enabled: true, mode: "auto" } },
-        },
-        runChecks: {
-          commentHygiene: true,
-          commentHygieneExclude: ":(exclude)vendor/",
+      "automation.json": JSON.stringify({
+        conventions: { commentPolicy: { exclude: ["vendor/**"] } },
+        checks: {
+          staticAnalysis: {
+            mode: "enforcing",
+            tools: { ty: { enabled: true, mode: "auto" } },
+          },
+          runChecks: { commentHygiene: true },
         },
       }),
     },
   );
   assert.equal(outputs.ty, "true");
   assert.equal(outputs["ty-mode"], "auto");
-  assert.equal(outputs["comment-hygiene-exclude"], ":(exclude)vendor/");
+  assert.equal(outputs["comment-hygiene-exclude"], ":(exclude,glob)vendor/**");
   assert.deepEqual(keptFromBase, []);
 });
 
