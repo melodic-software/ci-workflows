@@ -227,9 +227,9 @@ jobs:
           command: ensure-check-tools
           write-summary: "false"
 
-      - name: Download shared files for a review
+      - name: Download shared files
         id: shared-files
-        if: ${{ contains(',code-review,security-review,spec-verify,merge-risk-classifier,', format(',{0},', inputs.stage)) && steps.checkout.outcome == 'success' }}
+        if: ${{ steps.checkout.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: $/.github/actions/download-shared-files
@@ -364,6 +364,7 @@ jobs:
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
+          AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}

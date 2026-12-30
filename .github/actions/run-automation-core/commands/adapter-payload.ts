@@ -20,7 +20,7 @@ import {
 } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./payload.ts";
+import { readPayload, splitNonEmptyLines } from "./payload.ts";
 import { MODELS_BY_HARNESS } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
@@ -184,13 +184,6 @@ export function parseStrictBoolean(raw: unknown, name: string): boolean | undefi
   );
 }
 
-function splitNonEmptyLines(text: string | undefined): string[] {
-  return String(text ?? "")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
 export function parsePluginDirs(raw: unknown): readonly string[] {
   if (Array.isArray(raw)) {
     return raw
@@ -288,6 +281,7 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
     credentialEnvVar: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_ENV"),
     promptPath: envString(e, "AUTOMATION_INVOKE_PROMPT_PATH"),
     standingInstructionsPath: envString(e, "AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH"),
+    standardsDir: envString(e, "AUTOMATION_INVOKE_STANDARDS_DIR"),
     jsonSchemaPath: envString(e, "AUTOMATION_INVOKE_SCHEMA_PATH"),
     workingDir: envString(e, "AUTOMATION_INVOKE_WORKING_DIR", ctx.workspaceDir),
     stage: envString(e, "AUTOMATION_INVOKE_STAGE", ctx.stage),

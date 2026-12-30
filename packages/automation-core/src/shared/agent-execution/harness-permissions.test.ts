@@ -6,7 +6,7 @@ import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
-import { TOOL_PROFILES } from "#shared/kernel/index.ts";
+import { type AgentInvocation, TOOL_PROFILES } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
@@ -252,6 +252,70 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
   } finally {
     fs.rmSync(toolsDir, { recursive: true, force: true });
     fs.rmSync(fakeRunnerRoot, { recursive: true, force: true });
+  }
+});
+
+test("claude-code gives only an agent with a sandboxed shell the standards checkout, to read and not to write", () => {
+  const standardsDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "standards-ro-")));
+  const prepare = (overrides: Partial<AgentInvocation>) => {
+    const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap"), ...overrides }),
+      promptText: "Run the checks.",
+    });
+    try {
+      const args = prepared.args ?? [];
+      const text = fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8");
+      const harnessRoot = path.dirname(prepared.isolatedHomeDir);
+      return {
+        settings: JSON.parse(text.replaceAll(harnessRoot, "/harness")),
+        addedDirs: args.filter((_, at) => args[at - 1] === "--add-dir"),
+        environment: prepared.env,
+      };
+    } finally {
+      prepared.cleanup();
+    }
+  };
+  const shell = { tools: ["read", "shell"], allowedTools: ["read", "shell"] };
+  try {
+    for (const blockOutsideReads of [true, false]) {
+      const before = prepare({ ...shell, blockOutsideReads });
+      const after = prepare({ ...shell, blockOutsideReads, standardsDir });
+      assert.equal(before.environment.STANDARDS_DIR, undefined);
+      assert.equal(after.environment.STANDARDS_DIR, standardsDir);
+      assert.deepEqual(after.addedDirs, blockOutsideReads ? [standardsDir] : []);
+      const { filesystem } = before.settings.sandbox;
+      assert.deepEqual(after.settings, {
+        ...before.settings,
+        sandbox: {
+          ...before.settings.sandbox,
+          filesystem: {
+            ...filesystem,
+            denyWrite: [...filesystem.denyWrite, standardsDir],
+            allowRead: [standardsDir],
+          },
+        },
+        permissions: {
+          ...before.settings.permissions,
+          deny: [
+            ...before.settings.permissions.deny,
+            `Edit(/${standardsDir}/**)`,
+            `Write(/${standardsDir}/**)`,
+          ],
+        },
+      });
+    }
+    for (const withoutSandboxedShell of [
+      { blockOutsideReads: true },
+      { ...shell, sandbox: isolatedSandbox("external") },
+    ]) {
+      const before = prepare(withoutSandboxedShell);
+      const after = prepare({ ...withoutSandboxedShell, standardsDir });
+      assert.equal(after.environment.STANDARDS_DIR, undefined);
+      assert.deepEqual(after.addedDirs, []);
+      assert.deepEqual(after.settings, before.settings);
+    }
+  } finally {
+    fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });
 
