@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 import { shellQuote } from "#scripts/merge-action-options";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { RUFF_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
 import { findInStandards } from "./standards-config.mjs";
@@ -262,12 +262,11 @@ export function checkRuff(ctx) {
     readChange: () => ({
       changedMinor: readTargetMinor(
         rootDir,
-        snapshot.repoFiles.find((file) => RUFF_PATTERN.test(file)),
+        snapshot.repoFiles.find((file) => STATIC_ANALYSIS_TOOL_REGISTRY.ruff.files.test(file)),
         resolveRuffInvocation(rootDir, standardsDir, env),
         env,
       ),
     }),
-    filePattern: RUFF_PATTERN,
     emptyMessage: "No Python files found",
     scanDir: (cwd, targets, judged) => {
       if (targets.length === 0) return [];

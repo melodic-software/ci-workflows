@@ -5,7 +5,7 @@ import { parseJqCompileFindings } from "#automation-core/checks";
 
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { JQ_PATTERN, repoPrefix, withBaseTree } from "./git-snapshots.mjs";
+import { repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { requireOnPath } from "./pinned-tool.mjs";
 
@@ -79,7 +79,6 @@ export function checkJq({ rootDir, env, mode, maxFindings, snapshot }) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: JQ_PATTERN,
     heldToBase: everyFinding,
     listLoadedFiles: listLoadedModules,
     emptyMessage: "No jq files found",

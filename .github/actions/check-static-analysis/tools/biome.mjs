@@ -4,10 +4,15 @@ import path from "node:path";
 import process from "node:process";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
+import {
+  JS_TS_PATTERN,
+  LOCKFILE_PATTERN,
+  STATIC_ANALYSIS_TOOL_REGISTRY,
+} from "#automation-core/types";
 import { shellQuote } from "#scripts/merge-action-options";
 
 import { collectChangedMatching, runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { JS_TS_PATTERN, LOCKFILE_PATTERN, listIgnoredTrackedFiles } from "./git-snapshots.mjs";
+import { listIgnoredTrackedFiles } from "./git-snapshots.mjs";
 import { parseJsonConfig } from "./json-config.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
@@ -72,7 +77,7 @@ function findHiddenFiles(cwd, targets) {
   if (!readsIgnoreFiles(cwd)) return [];
   const hidden = [".gitignore", ".ignore"].flatMap((name) => listIgnoredTrackedFiles(cwd, name));
   return [...new Set(hidden)]
-    .filter((file) => BIOME_PATTERN.test(file))
+    .filter((file) => STATIC_ANALYSIS_TOOL_REGISTRY.biome.files.test(file))
     .filter((file) => targets.includes(".") || targets.includes(file))
     .map((file) => ({ tool: "biome", file, code: "ignored-file", message: HIDDEN_FILE_MESSAGE }));
 }
@@ -135,11 +140,6 @@ const BIOME_CONFIG_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:${BIOME_JSON}|\.gitignore|\.ignore|\.editorconfig)$|\.grit$`,
   "u",
 );
-const LOADED_AS_CONFIG = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
-export const BIOME_PATTERN = new RegExp(
-  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?|ya?ml)$)(?<!${LOADED_AS_CONFIG}|${LOCKFILE_PATTERN.source})`,
-  "u",
-);
 
 const JSON_PATTERN = /\.jsonc?$/u;
 const PACKAGE_NAME_PATTERN = /^(?:@[^/]+\/)?[^./][^/]*/u;
@@ -180,7 +180,6 @@ function scanBiome(ctx) {
     isConfig: (file) => BIOME_CONFIG_PATTERN.test(file),
     listExtended: listExtendedByBiome,
     isUnusedSuppression: ({ code }) => code === "suppressions/unused",
-    filePattern: BIOME_PATTERN,
     emptyMessage: "No JS, TS, CSS, HTML, JSON or YAML files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),

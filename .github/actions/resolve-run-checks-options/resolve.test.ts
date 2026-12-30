@@ -65,14 +65,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["zizmor-require-lockfile"], "when-eligible");
     assert.equal(out["workflow-policies"], "enforcing");
     assert.equal(out["policy-ratchets-mode"], "auto");
-    assert.equal(out.ty, "true");
-    assert.equal(out.hadolint, "true");
-    assert.equal(out.yamllint, "true");
-    assert.equal(out.tombi, "true");
-    assert.equal(out.gdscript, "true");
-    assert.equal(out.sqruff, "true");
-    assert.equal(out.jq, "true");
-    assert.equal(out.gltf, "true");
+    for (const tool of STATIC_ANALYSIS_TOOLS) assert.equal(out[tool], "true", tool);
     assert.equal(out["needs-standards"], "true");
     assert.equal(out["repo-code-needs-standards"], "true");
 
@@ -85,10 +78,8 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
       string,
       string
     >;
-    assert.equal(
-      sa.tools,
-      "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi,gdscript,sqruff,jq,gltf",
-    );
+    const repoCodeTools = STATIC_ANALYSIS_TOOLS.filter((tool) => tool !== "osv-scanner");
+    assert.equal(sa.tools, repoCodeTools.join());
     assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
     assert.equal(sa["hadolint-enabled"], "true");

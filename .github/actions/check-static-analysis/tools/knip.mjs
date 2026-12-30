@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseKnipJsonFindings } from "#automation-core/checks";
+import { JS_TS_PATTERN } from "#automation-core/types";
 
 import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base-config.mjs";
 import { warn } from "./baseline.mjs";
-import { JS_TS_PATTERN, listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
+import { listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
 import { openKnipCache, openRootCache } from "./knip-cache.mjs";
 import {

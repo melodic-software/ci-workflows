@@ -1,8 +1,7 @@
 name: Check Static Analysis
 description: >-
-  Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
-  `gdscript` (`gdlint` and `gdformat`), `sqruff`, `jq`, or `gltf`)
+  Run org-wide static-analysis tools (the records of
+  `packages/automation-core/src/shared/kernel/static-analysis-tools.ts`)
   individually or batched in a single pass with fleet-safe auto-activation and
   shrinking-ratchet enforcement via `@melodic-software/automation-core`. `ty`
   resolves third-party imports from the wheels of a hash-pinned
@@ -13,9 +12,8 @@ description: >-
 inputs:
   tool:
     description: >-
-      Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
-      `gdscript`, `sqruff`, `jq`, or `gltf`).
+      Single static-analysis tool to run, by its name in the registry, such as
+      `biome` or `ast-grep`.
     required: false
     default: ''
   mode:
@@ -24,9 +22,9 @@ inputs:
       each tool activates only when matching files exist and blocks regressions
       against PR `base-ref` or recorded ceilings in `ratchet-config`. In
       `enforcing` mode, a run with a `base-ref` checks the changed files, and
-      every file when the change edits the settings of the check. `gdscript`,
-      `sqruff`, `jq`, `gltf` and the format check of `tombi` block only what a change
-      adds, also in `enforcing` mode.
+      every file when the change edits the settings of the check. Tools added
+      later, such as `gdscript`, and the format check of `tombi` block only
+      what a change adds, also in `enforcing` mode.
     required: false
     default: auto
   token:
