@@ -6,7 +6,14 @@ const { test } = require("node:test");
 const vm = require("node:vm");
 
 const { GATE_REASONS } = require("./constants.cjs");
-const { REPOSITORY, commitMessage, commitWith, pull, run } = require("./fleet-fixtures.cjs");
+const {
+  REPOSITORY,
+  commitMessage,
+  commitWith,
+  policyWith,
+  pull,
+  run,
+} = require("./fleet-fixtures.cjs");
 
 const GATE = "./gate.cjs";
 const FLEET = "./fleet.cjs";
@@ -16,10 +23,6 @@ const { runOperation } = require(FLEET);
 const DETAIL = "  policy refused this update  ";
 const STANDARDS = JSON.stringify({
   conventions: { standardsRepository: "melodic-software/standards" },
-});
-const PUBLISHER = "actions/*";
-const policy = JSON.stringify({
-  autoMerge: { publishers: { [PUBLISHER]: { tier: "auto" } }, ecosystems: ["github-actions"] },
 });
 const commit = commitWith(commitMessage("6.0.0", "6.1.0", "minor"));
 const pr = pull(7, { state: "open" });
@@ -38,8 +41,8 @@ const scenario = () => ({
   },
   context: { repo: { owner: "example", repo: "demo" } },
   pr,
-  env: { PUBLISHER_ALLOWLIST: JSON.stringify([PUBLISHER]), REVIEW_ONLY_DEPENDENCIES: "[]" },
-  readStandards: () => ({ text: policy }),
+  env: { PUBLISHER_ALLOWLIST: '["actions/*"]', REVIEW_ONLY_DEPENDENCIES: "[]" },
+  readStandards: () => ({ text: policyWith([]) }),
   updates: gate.parseCommitMetadata(commit.commit.message, pr.head.ref),
   listCommits: async () => [commit],
 });

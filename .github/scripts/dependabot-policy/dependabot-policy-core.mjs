@@ -100,18 +100,6 @@ export function calculateUpdateType(previous, next) {
   return "version-update:semver-patch";
 }
 
-export function breaksBelowOne(update, own) {
-  const prevRaw = String(update?.prevVersion ?? "").trim();
-  const nextRaw = String(update?.newVersion ?? "").trim();
-  const prev = MAJOR_MINOR_PATTERN.exec(prevRaw);
-  const next = MAJOR_MINOR_PATTERN.exec(nextRaw);
-  if (prev === null) {
-    return next?.[1] === "0" && !own;
-  }
-  if (prev[1] !== "0") return false;
-  return next === null || next[1] !== "0" || (!own && next[2] !== prev[2]);
-}
-
 function classifyBelowOneUpdate(prev, next, type) {
   if (prev !== null) {
     if (next === null || next[1] !== "0") return "major";
