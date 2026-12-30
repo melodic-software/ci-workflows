@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { SecurityGuardError } from "#shared/kernel/index.ts";
+import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
@@ -78,6 +78,21 @@ function resolveExternalPluginCandidates(
     }
   }
   return external;
+}
+
+function shareStandards(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+): {
+  readonly readOnlyPaths: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+} {
+  const { standardsDir } = invocation;
+  // Why: only the sandbox keeps a shell command from writing to the checkout.
+  if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {
+    return { readOnlyPaths: [], env: {} };
+  }
+  return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
 }
 
 function appendAddDirs(
@@ -290,8 +305,13 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         realWorkingDir,
         invocation.pluginDirs,
       );
+      const standards = shareStandards(invocation, sandboxEnabled);
       const readOnlyPaths = resolveSandboxReadOnlyPaths(
-        [...invocation.sandbox.readOnlyPaths, ...externalPluginCandidates],
+        [
+          ...invocation.sandbox.readOnlyPaths,
+          ...standards.readOnlyPaths,
+          ...externalPluginCandidates,
+        ],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
       );
       const denyRead = [
@@ -368,6 +388,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...(Number.isFinite(deadlineMs)
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
+          ...standards.env,
           ...envScrub(sandboxEnabled),
           ...webLimits.env,
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",

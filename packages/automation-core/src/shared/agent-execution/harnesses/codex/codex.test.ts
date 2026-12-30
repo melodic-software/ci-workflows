@@ -174,6 +174,26 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   }
 });
 
+test("codexDriver names the standards checkout for the shell and changes no other setting", () => {
+  const readConfig = (standardsDir?: string) => {
+    const prepared = codexDriver.prepareInvocation({
+      invocation: makeCodexInvocation({ standardsDir }),
+      baseEnv: HOSTED_ENV,
+      promptText: "Implement change",
+    });
+    try {
+      return fs.readFileSync(path.join(prepared.env.CODEX_HOME ?? "", "config.toml"), "utf8");
+    } finally {
+      prepared.cleanup();
+    }
+  };
+  const before = readConfig().trimEnd();
+  assert.equal(
+    readConfig("/runner/standards").trimEnd(),
+    `${before}\n\n[shell_environment_policy.set]\nSTANDARDS_DIR = "/runner/standards"`,
+  );
+});
+
 test("codexDriver derives sandbox from allowedEffects, writes hardened config.toml, and materializes vault-exec auth.json", async () => {
   const readOnlyPrepared = codexDriver.prepareInvocation({
     invocation: makeCodexInvocation({ permissionMode: "dontAsk" }),

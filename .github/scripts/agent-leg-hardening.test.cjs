@@ -85,6 +85,12 @@ test("every agent and the live review eval get the owner's standing instructions
   }
 });
 
+test("every agent run is told where the standards checkout is", () => {
+  const steps = executeAgentSteps();
+  const { env } = steps.find(({ id }) => id === "adapter");
+  assert.equal(env.AUTOMATION_INVOKE_STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
+});
+
 function exportPatchWithLog(root, repo, baseSha) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {

@@ -8,6 +8,7 @@ In scheduled or manual Loop 3 maintenance, remove verified dead code, unused exp
 
 - `.automation-context/context.json`: target context containing `base_branch`, `head_sha`, `targets`, `scope`, and optional `advisory_clones` (non-blocking duplication hints from the deterministic D8 clone sensor). Read it first.
 - `automation.json` and repository verification scripts.
+- `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 
 ## Rules
 
