@@ -1,12 +1,4 @@
-import { assertBwrapRoBindAvailable } from "./index.ts";
-
-let bwrapWorks = false;
-try {
-  assertBwrapRoBindAvailable();
-  bwrapWorks = true;
-} catch {
-  bwrapWorks = false;
-}
+import { bwrapWorks } from "./parity.fixture.ts";
 
 const inCi = Boolean(process.env.CI);
 const withBwrap = { skip: !bwrapWorks && !inCi && "bwrap unavailable on this host" };
