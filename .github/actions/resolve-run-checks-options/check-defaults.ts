@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isPlainObject } from "#automation-core/types";
+import {
+  isPlainObject,
+  STATIC_ANALYSIS_TOOL_SETTINGS,
+  STATIC_ANALYSIS_TOOLS,
+} from "#automation-core/types";
 
 import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 
@@ -25,38 +29,8 @@ export const CHECK_TOGGLES = [
   "policyRatchets",
   "managedFilesGuard",
   "zizmor",
-  "osvScanner",
-  "biome",
+  ...STATIC_ANALYSIS_TOOL_SETTINGS,
   "biomeIncludePlugins",
-  "ruff",
-  "golangci",
-  "knip",
-  "astGrep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-  "gltf",
-] as const;
-
-export const STATIC_ANALYSIS_TOOLS = [
-  "osv-scanner",
-  "biome",
-  "ruff",
-  "golangci",
-  "knip",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-  "gltf",
 ] as const;
 
 const GIT_HOOK_KEYS = ["gitHookBudgetMs", "commandTiming"];

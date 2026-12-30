@@ -1,9 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  REPO_CODE_STATIC_ANALYSIS_TOOLS,
+  STANDARDS_READING_STATIC_ANALYSIS_TOOLS,
+} from "#automation-core/types";
+
 import { listRepoFiles, TY_PATTERN } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { readBaseText } from "./base-document.ts";
-import { STATIC_ANALYSIS_TOOLS } from "./check-defaults.ts";
 import type { Settings } from "./strictest-settings.ts";
 import { findTscInput } from "./tsconfig-scope.ts";
 
@@ -25,7 +29,7 @@ export const OPTIONAL_REPO_CODE_CHECKS = [
 export const REPO_CODE_CHECKS: readonly string[] = [
   "markdown",
   "lychee-offline",
-  ...STATIC_ANALYSIS_TOOLS.filter((tool) => tool !== "osv-scanner"),
+  ...REPO_CODE_STATIC_ANALYSIS_TOOLS,
   ...OPTIONAL_REPO_CODE_CHECKS,
 ];
 
@@ -41,14 +45,7 @@ export const STANDARDS_READING_CHECKS = [
   "policy-ratchets",
   "managed-files-guard",
   "zizmor",
-  "biome",
-  "ruff",
-  "golangci",
-  "sqruff",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
+  ...STANDARDS_READING_STATIC_ANALYSIS_TOOLS,
   "psscriptanalyzer",
 ] as const;
 

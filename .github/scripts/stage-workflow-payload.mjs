@@ -4,6 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { appendGithubOutputRaw } from "#automation-core/runtime";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
@@ -31,7 +32,6 @@ const CHECKS = [
   "estate-extras",
   "max-file-lines",
   "policy-ratchets",
-  "osv-scanner",
   "managed-files-guard",
   "zizmor-config",
   "zizmor",
@@ -43,19 +43,7 @@ const CHECKS = [
   "adr-policy",
   "language-coverage",
   "shared-files",
-  "biome",
-  "ruff",
-  "knip",
-  "ast-grep",
-  "golangci",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-  "gltf",
+  ...STATIC_ANALYSIS_TOOLS,
   "tsc",
   "pyright",
   "shfmt",

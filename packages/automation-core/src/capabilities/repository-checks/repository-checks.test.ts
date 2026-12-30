@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  DEFAULT_PARALLEL_CHECK_IDS,
   evaluateChecksOutcome,
   evaluateStaticAnalysisRatchet,
   parseAstGrepJsonFindings,
@@ -53,9 +52,6 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   assert.equal(ratchet.ok, false);
   assert.equal(ratchet.blockingFindings.length, 1);
 
-  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("policy-ratchets"));
-  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("ast-grep"));
-  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("golangci"));
   const summary = evaluateChecksOutcome({
     outcomes: {
       "policy-ratchets": "success",

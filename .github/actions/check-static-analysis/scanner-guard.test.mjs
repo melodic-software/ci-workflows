@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { writeBiomeStandards } from "./biome-fixture.mjs";
 import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";

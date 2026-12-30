@@ -1,3 +1,5 @@
+import type { StaticAnalysisTool } from "#shared/kernel/index.ts";
+
 import {
   normalizeFindingPath,
   type StaticAnalysisFinding,
@@ -9,10 +11,8 @@ const SYNTAX_ERROR_CODE = "syntax-error";
 const FORMAT_FAILURE_CODE = "format-failure";
 const UNDEFINED_NAME_CODE = "undefined-name";
 
-type LanguageTool = "gdscript" | "gltf" | "jq" | "sqruff";
-
 interface FindingParts {
-  readonly tool: LanguageTool;
+  readonly tool: StaticAnalysisTool;
   readonly file: string;
   readonly line?: unknown;
   readonly code: string;
