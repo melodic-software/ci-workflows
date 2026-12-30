@@ -30,7 +30,6 @@ export function resolveClaudeTools(requestedTools: readonly string[]): readonly 
 
 const DEFAULT_LOADED_TOOLS: readonly string[] = Object.freeze(["Read", "Grep", "Glob"]);
 
-/** Every run names its tools: Claude Code loads all of them, web and shell included, when none is named. */
 export function resolveClaudeLoadedTools(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
 ): readonly string[] {
@@ -78,7 +77,6 @@ export function confinesReads(
   return invocation.blockOutsideReads === true || !loadsShell(invocation);
 }
 
-/** A rule without a path lets the tool write anywhere: https://code.claude.com/docs/en/permissions#read-and-edit */
 export function limitEditsToDir(tools: readonly string[], dir: string): readonly string[] {
   const rule = `Edit(/${dir}/**)`;
   return [...new Set(tools.map((tool) => (CLAUDE_MUTATING_TOOLS.includes(tool) ? rule : tool)))];
