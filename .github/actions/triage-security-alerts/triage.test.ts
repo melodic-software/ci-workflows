@@ -178,7 +178,7 @@ test("public secret checks leave stale trackers and other feeds alone", async (t
 });
 
 test("public secret checks report the same generic skip with or without alerts", async (t) => {
-  const results = [];
+  const results: [string[], string][] = [];
   for (const alerts of [[alert], []]) {
     const f = fixture(t, "secret-scanning", {
       "/installation/repositories": { repositories: [{ ...repository, private: false }] },

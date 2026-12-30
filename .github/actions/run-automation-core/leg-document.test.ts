@@ -137,7 +137,7 @@ async function verdictOf(
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "made-up-value";
   const tmp = makeTemporaryDirectory("leg-document-");
   mkdirSync(path.join(tmp, "documents"));
-  const rows = [];
+  const rows: Awaited<ReturnType<typeof runLeg>>[] = [];
   for (const leg of legs) rows.push(await runLeg(tmp, stage, leg));
   const { outputs } = await executeCommandAsync({
     command: "reduce-pr-verdicts",
