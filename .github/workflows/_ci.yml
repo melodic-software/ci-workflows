@@ -175,6 +175,7 @@ jobs:
               .github/workflows/_ci.yml
               .github/workflows/pr-run-checks-go.yml
               .github/actions/_shared/**
+              .github/actions/download-standards/**
               .github/actions/govulncheck/**
               .github/actions/install-golangci-lint/**
               .github/actions/run-go-checks/**
