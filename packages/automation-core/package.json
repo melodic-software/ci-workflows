@@ -58,5 +58,8 @@
     "validate:prompts": "node scripts/validate-prompts.ts",
     "verify": "npm run typecheck && npm test && npm run validate:prompts && npm run verify:upstream-prompts",
     "verify:upstream-prompts": "node scripts/sync-upstream-prompts.mjs --check"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
   }
 }

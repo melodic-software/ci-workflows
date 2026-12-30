@@ -150,6 +150,8 @@ export interface StoredAttachmentBlob {
 }
 
 export interface FeedbackSubmissionRaw {
+  /** Chosen by the sender. A person who sends the same id again gets the first entry, not a second one. */
+  readonly id?: string | undefined;
   readonly repository?: string | undefined;
   readonly category?: string | undefined;
   readonly decision?: string | undefined;
@@ -172,6 +174,7 @@ export interface FeedbackIdentity {
 }
 
 export interface SanitizedFeedbackDraft {
+  readonly senderId: string | null;
   readonly category: FeedbackCategory;
   readonly decision: FeedbackDecision | null;
   readonly message: string;
@@ -210,6 +213,8 @@ export interface FeedbackSinkResult {
 export interface FeedbackSink {
   readonly name: string;
   readonly persist: (record: SanitizedFeedbackRecord) => Promise<FeedbackSinkResult>;
+  /** The stored entry with the id of this record, or `null`. */
+  readonly find: (record: SanitizedFeedbackRecord) => Promise<FeedbackSinkResult | null>;
 }
 
 export interface AttachmentWriteInput {

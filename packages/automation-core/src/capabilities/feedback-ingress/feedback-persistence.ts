@@ -23,6 +23,8 @@ export interface PersistSubmissionContext {
   readonly resolveSink: FeedbackSinkResolver;
   readonly onEvent?: FeedbackAuditLogger | undefined;
   readonly record: SanitizedFeedbackRecord;
+  /** The sender chose the id, so the sink may already hold this record. */
+  readonly mayBeRepeated: boolean;
   readonly attachments: readonly ValidatedFeedbackAttachment[];
   readonly attachmentBaseUrl: string | null;
   readonly cors: Readonly<Record<string, string>>;
@@ -151,9 +153,41 @@ async function persistDraftAttachments(
   }
 }
 
+function sinkFailure(ctx: PersistSubmissionContext, error: unknown): Response {
+  emitAuditSafe(ctx.onEvent, {
+    kind: "sink_error",
+    submissionId: ctx.record.id,
+    reason: error instanceof Error ? error.message : String(error),
+  });
+  return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, ctx.cors);
+}
+
+function submittedAnswer(ctx: PersistSubmissionContext, sink: string): Response {
+  return jsonResponse(
+    201,
+    {
+      ok: true,
+      id: ctx.record.id,
+      repository: ctx.record.repository,
+      sink,
+      attachmentsCount: ctx.attachments.length,
+      redactionCount: ctx.record.redactionCount,
+    },
+    ctx.cors,
+  );
+}
+
 export async function persistSubmissionWithRollback(
   ctx: PersistSubmissionContext,
 ): Promise<Response> {
+  if (ctx.mayBeRepeated) {
+    try {
+      const first = await ctx.resolveSink(ctx.record.repository).find(ctx.record);
+      if (first) return submittedAnswer(ctx, first.sink);
+    } catch (error) {
+      return sinkFailure(ctx, error);
+    }
+  }
   let storedAttachments: readonly StoredFeedbackAttachment[] = [];
   try {
     const attResult = await persistDraftAttachments(
@@ -181,29 +215,21 @@ export async function persistSubmissionWithRollback(
     const sinkResult = await ctx.resolveSink(finalRecord.repository).persist(finalRecord);
     sinkName = sinkResult.sink;
   } catch (error) {
-    await rollbackAttachments(ctx.attachmentStore, storedAttachments, finalRecord.id, ctx.onEvent);
-    emitAuditSafe(ctx.onEvent, {
-      kind: "sink_error",
-      submissionId: finalRecord.id,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, ctx.cors);
+    // Invariant: an entry keeps its pictures, also when it was stored and only the answer was lost.
+    if (!ctx.mayBeRepeated) {
+      await rollbackAttachments(
+        ctx.attachmentStore,
+        storedAttachments,
+        finalRecord.id,
+        ctx.onEvent,
+      );
+    }
+    return sinkFailure(ctx, error);
   }
   emitAuditSafe(ctx.onEvent, {
     kind: "submitted",
     submissionId: finalRecord.id,
     authMethod: finalRecord.authMethod,
   });
-  return jsonResponse(
-    201,
-    {
-      ok: true,
-      id: finalRecord.id,
-      repository: finalRecord.repository,
-      sink: sinkName,
-      attachmentsCount: storedAttachments.length,
-      redactionCount: finalRecord.redactionCount,
-    },
-    ctx.cors,
-  );
+  return submittedAnswer(ctx, sinkName);
 }
