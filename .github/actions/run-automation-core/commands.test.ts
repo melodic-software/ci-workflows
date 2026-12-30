@@ -50,11 +50,7 @@ test("batch helpers validate steps, build child context, and merge non-result ou
     {
       id: "b",
       command: "resolve-prompt",
-      outputs: {
-        "result-json": "{}",
-        model: "claude-sonnet",
-        "resolved-prompt-file": "/p.md",
-      },
+      outputs: { "result-json": "{}", model: "claude-sonnet", "resolved-prompt-file": "/p.md" },
       summaryMarkdown: "",
     },
   ]);
@@ -77,11 +73,7 @@ test("a batch keeps a step's request to always write its summary", () => {
   const step = { command: "resolve-config", outputs: {}, summaryMarkdown: "x" };
   const alwaysSummarize = (flags: readonly boolean[]) =>
     finalizeBatchResult(
-      flags.map((flag, index) => ({
-        ...step,
-        id: `step-${index}`,
-        alwaysSummarize: flag,
-      })),
+      flags.map((flag, index) => ({ ...step, id: `step-${index}`, alwaysSummarize: flag })),
     ).alwaysSummarize;
   assert.equal(alwaysSummarize([false, true]), true);
   assert.equal(alwaysSummarize([false, false]), false);
@@ -231,10 +223,7 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
       verdict: "pass",
       winner: "fallback",
     });
-    assert.deepEqual(loaded.specArtifactData, {
-      verdict: "pass",
-      criteria_checked: [],
-    });
+    assert.deepEqual(loaded.specArtifactData, { verdict: "pass", criteria_checked: [] });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -244,12 +233,7 @@ test("zeroTurnErrorLines logs harness problems only for a failed run with no tur
   const harnessProblems = [
     "harness exited with status 1 before its first turn: Error: 100% off\r\nx",
   ];
-  const base = {
-    isSuccess: false,
-    handoff: false,
-    turnsUsed: 0,
-    harnessProblems,
-  };
+  const base = { isSuccess: false, handoff: false, turnsUsed: 0, harnessProblems };
   assert.deepEqual(zeroTurnErrorLines(base), [
     "::error::harness exited with status 1 before its first turn: Error: 100%25 off%0D%0Ax\n",
   ]);

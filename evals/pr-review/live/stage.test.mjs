@@ -229,7 +229,7 @@ test("the agent folder is a one-commit head checkout that names neither the case
   assert.equal(fs.existsSync(path.join(workingDir, ".git/FETCH_HEAD")), false);
 });
 
-test("a split diff gives each review its own partition and the classifier no diff", async () => {
+test("a split diff gives each review its own partition and the classifier every partition", async () => {
   const { partitions, coverageMode } = await stage(split, "security-review");
   assert.equal(coverageMode, "partitioned");
   assert.ok(partitions.length > 1);
@@ -246,7 +246,11 @@ test("a split diff gives each review its own partition and the classifier no dif
   const classifier = await stage(split, "merge-risk-classifier");
   assert.equal(classifier.partitions.length, 1);
   assert.equal(classifier.partitions[0].manifest, null);
-  assert.equal(fs.readdirSync(contextOf(classifier.partitions[0])).includes("pr.diff"), false);
+  const names = fs.readdirSync(contextOf(classifier.partitions[0]));
+  assert.deepEqual(
+    partitions.map(({ manifest }) => manifest.diff_file).filter((name) => !names.includes(name)),
+    [],
+  );
 });
 
 const readAllContext = (partition) =>

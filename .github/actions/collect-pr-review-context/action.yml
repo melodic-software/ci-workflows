@@ -24,13 +24,13 @@ inputs:
     required: true
   stage-owner-threat-model:
     description: "`true` to stage the owner threat model, `policy-context.md`, the review prompts, `org-review.md`, and the glossaries after partitioning."
-    default: 'true'
+    default: "true"
   owner-threat-model-prefetched:
     description: "`true` when the default branch tip was already prefetched into origin/<default-branch>."
-    default: 'false'
+    default: "false"
   prompt-files:
     description: JSON object with the configured base prompt path of each stage whose prompt is composed here. Required when `stage-owner-threat-model` is `true`.
-    default: '{}'
+    default: "{}"
 
 outputs:
   partition-count:

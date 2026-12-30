@@ -206,16 +206,10 @@ export function resolveTelemetryUrls(params: {
   }
   const cleanId = params.entityId.trim();
   if (cleanId && params.entityKind === "pr") {
-    return {
-      runUrl,
-      entityUrl: `${repoBase}/pull/${encodeURIComponent(cleanId)}`,
-    };
+    return { runUrl, entityUrl: `${repoBase}/pull/${encodeURIComponent(cleanId)}` };
   }
   if (cleanId && params.entityKind === "issue") {
-    return {
-      runUrl,
-      entityUrl: `${repoBase}/issues/${encodeURIComponent(cleanId)}`,
-    };
+    return { runUrl, entityUrl: `${repoBase}/issues/${encodeURIComponent(cleanId)}` };
   }
   return { runUrl, entityUrl: runUrl };
 }
@@ -233,11 +227,7 @@ export function resolveTelemetryProviderAndHarness(params: {
   readonly explicitProvider: string;
   readonly explicitProviderSystem: string;
   readonly explicitHarness: string;
-}): {
-  readonly provider: ProviderId;
-  readonly genAiSystem: string;
-  readonly harness: HarnessId;
-} {
+}): { readonly provider: ProviderId; readonly genAiSystem: string; readonly harness: HarnessId } {
   const provider = telemetryProvider(params.explicitProvider, params.explicitProviderSystem);
   return {
     provider,

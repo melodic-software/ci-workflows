@@ -171,12 +171,7 @@ export function downloadIssueArtifactText({
       `issue-artifact-ref (${targetRepo}) must target the current repository (${currentRepository})`,
     );
   }
-  const artifactNumber = resolveTrustedIssueArtifactNumber({
-    ref,
-    token,
-    targetRepo,
-    execImpl,
-  });
+  const artifactNumber = resolveTrustedIssueArtifactNumber({ ref, token, targetRepo, execImpl });
   const workDir = mkdtempSync(path.join(tmpdir(), "ad-hoc-artifact-"));
   try {
     const args = ["issue", "artifact", "download", String(ref.issueNumber)];
@@ -223,14 +218,7 @@ async function refuseRun(preliminary, skipReason, env) {
     "artifact-name": "",
   };
   writeGithubOutputs(outputs, env.GITHUB_OUTPUT ?? "");
-  return {
-    decision: {
-      ...preliminary,
-      shouldRun: false,
-      skipReason,
-    },
-    outputs,
-  };
+  return { decision: { ...preliminary, shouldRun: false, skipReason }, outputs };
 }
 
 function applyExternalContextHold(decision, preliminary) {

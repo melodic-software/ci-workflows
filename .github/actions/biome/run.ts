@@ -58,10 +58,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     process.stderr.write("biome: CONFIG and VERSION environment variables are required.\n");
     process.exitCode = 2;
   } else {
-    process.exitCode = runBiome({
-      config,
-      version,
-      paths: process.env.PATHS ?? "",
-    });
+    process.exitCode = runBiome({ config, version, paths: process.env.PATHS ?? "" });
   }
 }

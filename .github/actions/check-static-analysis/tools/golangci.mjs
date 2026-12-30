@@ -2,14 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseGolangciJsonFindings } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import {
-  GO_MODULE_PATTERN,
-  GO_PATTERN,
-  SKIP_DIRS_PATTERN,
-  withBaseTree,
-} from "./git-snapshots.mjs";
+import { SKIP_DIRS_PATTERN, withBaseTree } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireInStandardsIfSet } from "./standards-config.mjs";
@@ -82,10 +78,7 @@ function withMeasure(finding) {
       `golangci: cannot read the function and its complexity from the gocyclo finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping gocyclo findings`,
     );
   }
-  return {
-    ...finding,
-    measure: { subject: subject.replaceAll("`", ""), value: Number(value) },
-  };
+  return { ...finding, measure: { subject: subject.replaceAll("`", ""), value: Number(value) } };
 }
 
 function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary, env }) {
@@ -116,7 +109,7 @@ function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary
 }
 
 function isGoInput(file) {
-  return !SKIP_DIRS_PATTERN.test(file) && (GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file));
+  return !SKIP_DIRS_PATTERN.test(file) && STATIC_ANALYSIS_TOOL_REGISTRY.golangci.files.test(file);
 }
 
 function listPackageDirs(moduleCwd, env) {
@@ -182,7 +175,7 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectB
 export function checkGolangci(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
   const moduleDirs = listModuleDirs(snapshot.repoFiles);
-  const goFiles = snapshot.repoFiles.filter((p) => GO_PATTERN.test(p));
+  const goFiles = snapshot.repoFiles.filter((p) => p.endsWith(".go"));
   if (moduleDirs.length === 0 || goFiles.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool: "golangci",
@@ -199,11 +192,7 @@ export function checkGolangci(ctx) {
       ? moduleDirs.filter((dir) => changedModuleDirs.has(dir))
       : moduleDirs;
   if (scannedDirs.length === 0) {
-    return evaluateStaticAnalysisRatchet({
-      tool: "golangci",
-      findings: [],
-      mode,
-    });
+    return evaluateStaticAnalysisRatchet({ tool: "golangci", findings: [], mode });
   }
 
   const configPath = resolveGolangciConfig(rootDir, standardsDir);
@@ -215,37 +204,17 @@ export function checkGolangci(ctx) {
   const everyPackage = (dirs) => dirs.map((moduleDir) => ({ moduleDir, packages: EVERY_PACKAGE }));
   const findings = scan(rootDir, everyPackage(scannedDirs));
   const evaluate = (baseFindings) =>
-    evaluateStaticAnalysisRatchet({
-      tool: "golangci",
-      findings,
-      baseFindings,
-      maxFindings,
-      mode,
-    });
+    evaluateStaticAnalysisRatchet({ tool: "golangci", findings, baseFindings, maxFindings, mode });
   if (mode !== "auto" || !changedGo?.length || findings.length === 0) {
     return evaluate();
   }
 
   const evaluateAgainst = (selectBaseTargets) =>
-    evaluate(
-      scanBaseModules(ctx, {
-        findings,
-        moduleDirs,
-        scannedDirs,
-        scan,
-        selectBaseTargets,
-      }),
-    );
+    evaluate(scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectBaseTargets }));
   const comparedFiles = [...findings.map(({ file }) => file), ...changedGo];
   try {
     const compared = evaluateAgainst((baseModuleDirs, baseDir) =>
-      basePackagesOf({
-        files: comparedFiles,
-        snapshot,
-        baseDir,
-        moduleDirs: baseModuleDirs,
-        env,
-      }),
+      basePackagesOf({ files: comparedFiles, snapshot, baseDir, moduleDirs: baseModuleDirs, env }),
     );
     if (compared.ok) return compared;
   } catch (error) {

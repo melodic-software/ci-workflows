@@ -55,10 +55,7 @@ export async function executeCreateCommitOnBranch({ graphqlUrl, token, variables
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      query: CREATE_COMMIT_ON_BRANCH_MUTATION,
-      variables,
-    }),
+    body: JSON.stringify({ query: CREATE_COMMIT_ON_BRANCH_MUTATION, variables }),
   });
   const text = await response.text();
   let parsed;
@@ -105,12 +102,7 @@ export async function executeVerifiedRestCommit(params) {
     });
   }
   for (const del of params.deletions) {
-    treeEntries.push({
-      path: del.path,
-      mode: "100644",
-      type: "blob",
-      sha: null,
-    });
+    treeEntries.push({ path: del.path, mode: "100644", type: "blob", sha: null });
   }
   const treeRes = await repoRequest(params, "POST", "git/trees", {
     base_tree: baseTreeSha,

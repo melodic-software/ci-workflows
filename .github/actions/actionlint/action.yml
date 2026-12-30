@@ -31,7 +31,7 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case action options (paths,
       config-file, standards-ref, color).
-    default: '{}'
+    default: "{}"
 
 outputs:
   judged:
@@ -130,13 +130,13 @@ runs:
       id: lint
       shell: bash
       env:
-        PATHS: ''
+        PATHS: ""
         EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         GH_TOKEN: ${{ github.token }}
-        BASE_SETTINGS: ''
-        CONFIG_FILE: ''
+        BASE_SETTINGS: ""
+        CONFIG_FILE: ""
         STANDARDS_REF: main
-        COLOR: 'true'
+        COLOR: "true"
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

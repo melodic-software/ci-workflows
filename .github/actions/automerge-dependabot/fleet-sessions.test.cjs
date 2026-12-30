@@ -24,14 +24,9 @@ const labelHistory = (name, hasNextPage = false) => ({
   pageInfo: { hasNextPage },
   nodes: [{ label: { name } }],
 });
-const removed = (reason) => ({
-  __typename: "RemovedFromMergeQueueEvent",
-  reason,
-});
+const removed = (reason) => ({ __typename: "RemovedFromMergeQueueEvent", reason });
 const OWN_LIST = ".github/merge-paths.json";
-const listOf = (...session_) => ({
-  [OWN_LIST]: JSON.stringify({ owner: [], session: session_ }),
-});
+const listOf = (...session_) => ({ [OWN_LIST]: JSON.stringify({ owner: [], session: session_ }) });
 const PUSH = { __typename: "PullRequestCommit" };
 const FORCE_PUSH = { __typename: "HeadRefForcePushedEvent" };
 const BASE_CHANGED = { nodes: [{ __typename: "BaseRefChangedEvent" }] };
@@ -114,9 +109,7 @@ for (const [label, overrides] of [
   ["a standards sync", { head: { sha: HEAD, ref: "chore/standards-sync" } }],
 ]) {
   test(`a pull request of ${label} is left to its own merge path`, async () => {
-    const { counts, mutations } = await session({
-      pulls: [sessionPull(7, overrides)],
-    });
+    const { counts, mutations } = await session({ pulls: [sessionPull(7, overrides)] });
     assert.deepEqual(mutations, []);
     assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 0 });
   });
@@ -146,11 +139,7 @@ const holds = [
   ["a closed pull request", { state: "CLOSED" }, /not open/u],
   [
     "two failed merge queue checks on this commit",
-    {
-      queueEvents: {
-        nodes: [PUSH, removed("failed_checks"), removed("checks_timed_out")],
-      },
-    },
+    { queueEvents: { nodes: [PUSH, removed("failed_checks"), removed("checks_timed_out")] } },
     /removed this commit 2 times/u,
   ],
 ];
@@ -185,9 +174,7 @@ for (const [label, nodes] of [
   ["removals that were no failed check", [PUSH, removed("manual"), removed("merge_conflict")]],
 ]) {
   test(`${label} does not stop the merge`, async () => {
-    const { mutations } = await session({
-      states: [{ queueEvents: { nodes } }],
-    });
+    const { mutations } = await session({ states: [{ queueEvents: { nodes } }] });
     assert.deepEqual(mutations, MERGED);
   });
 }
@@ -208,10 +195,7 @@ for (const dependabot of [false, true]) {
   test(`auto-merge that a person turned on stays on (${dependabot ? "Dependabot" : "session"})`, async () => {
     const auto_merge = { enabled_by: { login: "someone", type: "User" } };
     const pulls = [(dependabot ? pull : sessionPull)(7, { auto_merge })];
-    const { counts, mutations } = await session({
-      rules: [CI_RULE, QUEUE_RULE],
-      pulls,
-    });
+    const { counts, mutations } = await session({ rules: [CI_RULE, QUEUE_RULE], pulls });
     assert.deepEqual(mutations, []);
     assert.equal(counts.skipped, 1);
   });
@@ -238,9 +222,7 @@ test("a listed path gets one comment that names it, and no merge or label", asyn
 });
 
 test("a listed path holds a Dependabot update too", async () => {
-  const { mutations, posted } = await run({
-    files: LISTED,
-  });
+  const { mutations, posted } = await run({ files: LISTED });
   assert.deepEqual(mutations, []);
   assert.equal(posted.length, 1);
 });
@@ -257,9 +239,7 @@ test("the paths of the decided commit count, not those of the branch at that mom
 test("a file list that GitHub cut short holds the pull request", async () => {
   const short = await session({ states: [{ changedFiles: 3001 }] });
   assert.deepEqual(short.mutations, []);
-  const files = Array.from({ length: 300 }, (_, index) => ({
-    filename: `src/${index}.js`,
-  }));
+  const files = Array.from({ length: 300 }, (_, index) => ({ filename: `src/${index}.js` }));
   assert.deepEqual((await session({ files })).mutations, []);
   assert.deepEqual((await session({ files: files.slice(1) })).mutations, MERGED);
 });
@@ -329,10 +309,7 @@ for (const repository of [{ visibility: "private" }, { visibility: "internal" },
     ["a failed merge", { errors: { mergePullRequest: httpError(403, "#4711 feat/x") } }],
     [
       "a failed comment",
-      {
-        contents: listOf("src/**"),
-        errors: { createComment: httpError(403, "#4711") },
-      },
+      { contents: listOf("src/**"), errors: { createComment: httpError(403, "#4711") } },
     ],
     [
       "an auto-merge that has to go",
@@ -347,11 +324,7 @@ for (const repository of [{ visibility: "private" }, { visibility: "internal" },
     ],
     [
       "no policy",
-      {
-        contents: {
-          "docs/conventions/source-control.yaml": "standards_repository: x/y\n",
-        },
-      },
+      { contents: { "docs/conventions/source-control.yaml": "standards_repository: x/y\n" } },
     ],
   ]) {
     test(`with visibility=${repository.visibility}, ${label} prints only counts`, async () => {
@@ -374,10 +347,7 @@ test("a repository that is not public merges only with its own path list", async
   const merged = await session({ repository, contents: listOf() });
   assert.deepEqual(merged.mutations, MERGED);
   for (const text of [undefined, "{", "[]", '{"owner":[]}', "null"]) {
-    const { mutations } = await session({
-      repository,
-      contents: { [OWN_LIST]: text },
-    });
+    const { mutations } = await session({ repository, contents: { [OWN_LIST]: text } });
     assert.deepEqual(mutations, [], String(text));
   }
 });

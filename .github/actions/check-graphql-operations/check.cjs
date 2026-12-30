@@ -545,9 +545,7 @@ function problems(schema, operation) {
 }
 
 function loadSchema(file = SCHEMA) {
-  return buildSchema(gunzipSync(fs.readFileSync(file)).toString("utf8"), {
-    assumeValid: true,
-  });
+  return buildSchema(gunzipSync(fs.readFileSync(file)).toString("utf8"), { assumeValid: true });
 }
 
 function countFailure(file, have, want) {
@@ -633,10 +631,7 @@ function check({ root, paths, schema, allowlist = "" }) {
   ];
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
-  return {
-    failures: failures.map(oneLine),
-    diagnostics: diagnostics.map(oneLine),
-  };
+  return { failures: failures.map(oneLine), diagnostics: diagnostics.map(oneLine) };
 }
 
 const printLine = (line) => process.stdout.write(`${line}\n`);

@@ -10,57 +10,18 @@ resolve_tools() {
     node "$action_dir/run.mjs" --resolve-probe
 }
 probe="$(resolve_tools)"
-{
-  IFS= read -r tools
-  IFS= read -r unpinned
-  IFS= read -r base_ref_output
-} <<<"$probe"
-tools=",$tools,"
-unpinned=",$unpinned,"
+mapfile -t answers <<<"$probe"
+tools=",${answers[0]},"
+unpinned=",${answers[1]},"
 installable=""
 if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
   installable="$unpinned"
 fi
-needs_standards="false"
-needs_uv="false"
 needs_go="false"
 go_mod_path=""
 needs_golangci="false"
 needs_hadolint="false"
 needs_sqruff="false"
-
-if [[ "$tools" == *",biome,"* ]] ||
-  [[ "$tools" == *",ruff,"* ]] ||
-  [[ "$tools" == *",ast-grep,"* ]] ||
-  [[ "$tools" == *",golangci,"* ]] ||
-  [[ "$tools" == *",ty,"* ]] ||
-  [[ "$tools" == *",hadolint,"* ]] ||
-  [[ "$tools" == *",sqruff,"* ]] ||
-  [[ "$tools" == *",yamllint,"* ]]; then
-  needs_standards="true"
-fi
-
-uv_file_patterns=()
-if [[ "$unpinned" == *",ruff,"* ]]; then
-  uv_file_patterns+=('*.py' '*.pyi' '*.ipynb')
-fi
-if [[ "$unpinned" == *",ty,"* ]] ||
-  { [[ "$tools" == *",ty,"* ]] && ! command -v uv >/dev/null 2>&1; }; then
-  uv_file_patterns+=('*.py' '*.pyi')
-fi
-if [[ "$unpinned" == *",yamllint,"* ]]; then
-  uv_file_patterns+=('*.yml' '*.yaml')
-fi
-if [[ "$unpinned" == *",tombi,"* ]]; then
-  uv_file_patterns+=('*.toml')
-fi
-if [[ "$unpinned" == *",gdscript,"* ]]; then
-  uv_file_patterns+=('*.gd')
-fi
-if ((${#uv_file_patterns[@]} > 0)); then
-  uv_files="$(git ls-files -- "${uv_file_patterns[@]}" 2>/dev/null || true)"
-  [[ -n "$uv_files" ]] && needs_uv="true"
-fi
 
 if [[ "$tools" == *",golangci,"* ]]; then
   go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
@@ -90,12 +51,10 @@ if [[ "$installable" == *",sqruff,"* ]]; then
 fi
 
 {
-  echo "needs-standards=${needs_standards}"
-  echo "needs-uv=${needs_uv}"
+  printf '%s\n' "${answers[@]:2}"
   echo "needs-go=${needs_go}"
   echo "go-mod-path=${go_mod_path}"
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
   echo "needs-sqruff=${needs_sqruff}"
-  printf '%s\n' "$base_ref_output"
 } >>"${GITHUB_OUTPUT:?}"

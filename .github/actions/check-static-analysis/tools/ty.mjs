@@ -3,9 +3,10 @@ import os from "node:os";
 import path from "node:path";
 
 import { parseTyConciseFindings } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { baseFile, TY_PATTERN } from "./git-snapshots.mjs";
+import { baseFile } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { createPackageFolders } from "./pinned-packages.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
@@ -23,11 +24,7 @@ export function buildTyEnv(standardsDir, env) {
   const cfgPath = requireInStandardsIfSet("ty", standardsDir, "components", "ty", "ty.toml");
   if (!cfgPath) return env;
   const cfgRoot = path.join(String(standardsDir).trim(), "components");
-  return {
-    ...env,
-    XDG_CONFIG_HOME: cfgRoot,
-    APPDATA: cfgRoot,
-  };
+  return { ...env, XDG_CONFIG_HOME: cfgRoot, APPDATA: cfgRoot };
 }
 
 function readPythonMinor(rootDir) {
@@ -105,7 +102,7 @@ function withFilesBesideChangedPins(snapshot) {
   const changed = new Set([...changedAll, ...renames.keys()]);
   const beside = repoFiles.filter(
     (file) =>
-      TY_PATTERN.test(file) &&
+      STATIC_ANALYSIS_TOOL_REGISTRY.ty.files.test(file) &&
       (changed.has(requirementsBeside(file)) || uvLockDirs(file).some((lock) => changed.has(lock))),
   );
   return { ...snapshot, changedAll: [...new Set([...changedAll, ...beside])] };
@@ -153,7 +150,6 @@ export function checkTy(ctx) {
         isConfig: (file) => file === "ty.toml" || file === "pyproject.toml",
         isUnusedSuppression: ({ code }) => code === "unused-ignore-comment",
         readChange: () => ({ changedMinor: readPythonMinor(ctx.rootDir) }),
-        filePattern: TY_PATTERN,
         emptyMessage: "No Python files found",
         judgesFilesTogether: true,
         scanDir: (cwd, targets, judged, base) => {

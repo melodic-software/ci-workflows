@@ -9,7 +9,7 @@ inputs:
     description: >-
       Additional git pathspec exclusions, space-separated (e.g.
       ':(exclude)docs/**'). Appended to the scan. Default none.
-    default: ''
+    default: ""
 
 outputs:
   judged:
@@ -26,7 +26,7 @@ runs:
     - name: Install gitleaks
       uses: $/.github/actions/gitleaks
       with:
-        install-only: 'true'
+        install-only: "true"
 
     - name: Find home folders
       id: scan

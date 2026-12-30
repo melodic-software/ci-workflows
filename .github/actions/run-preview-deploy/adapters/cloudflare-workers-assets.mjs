@@ -166,11 +166,7 @@ async function createWorkersVersion({
   const assetsConfig = {
     html_handling: "auto-trailing-slash",
     ...controlConfigs,
-    ...(intakeRelay
-      ? {
-          run_worker_first: [...intakeRelay.runWorkerFirstPaths],
-        }
-      : {}),
+    ...(intakeRelay ? { run_worker_first: [...intakeRelay.runWorkerFirstPaths] } : {}),
   };
   const metadata = {
     ...(intakeRelay
@@ -183,10 +179,7 @@ async function createWorkersVersion({
           ],
         }
       : {}),
-    assets: {
-      jwt: completionJwt,
-      config: assetsConfig,
-    },
+    assets: { jwt: completionJwt, config: assetsConfig },
     annotations,
   };
   const versionForm = new FormData();
@@ -460,10 +453,5 @@ export async function deployCloudflareWorkersAssets({
         })
       : versionId;
 
-  return {
-    previewUrl: urlCheck.url,
-    deploymentId,
-    versionId,
-    filesUploaded: assets.length,
-  };
+  return { previewUrl: urlCheck.url, deploymentId, versionId, filesUploaded: assets.length };
 }

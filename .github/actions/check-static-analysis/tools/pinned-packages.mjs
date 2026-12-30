@@ -100,10 +100,7 @@ function extractDependencyEdges(block, topSection) {
 function collectUvWheelHashes(name, version, topSection) {
   const wheels = extractWheelEntries(topSection);
   if (wheels.length === 0) {
-    return {
-      problem: `${name}==${version} has no locked wheels`,
-      fault: "noWheel",
-    };
+    return { problem: `${name}==${version} has no locked wheels`, fault: "noWheel" };
   }
   const hashes = [];
   for (const wheel of wheels) {
@@ -301,10 +298,7 @@ function buildPinnedLine(entry, edgeCond) {
   const line = `${entry.name}==${entry.version}${markerClause} ${entry.hashes.join(" ")}`;
   return HASH_PINNED_PACKAGE.test(line)
     ? { line }
-    : {
-        problem: `${entry.name}==${entry.version} failed hash-pin validation`,
-        fault: "unpinned",
-      };
+    : { problem: `${entry.name}==${entry.version} failed hash-pin validation`, fault: "unpinned" };
 }
 
 export function parseUvLock(text) {

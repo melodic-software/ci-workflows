@@ -91,11 +91,7 @@ export function resolveStageProviderAndHarness(params: {
       `harness "${harness}" is not enabled in execution.harnesses for stage "${params.canonicalStage}"`,
     );
   }
-  return {
-    providerMeta,
-    harness,
-    overridden: harness !== fallbackHarness,
-  };
+  return { providerMeta, harness, overridden: harness !== fallbackHarness };
 }
 
 export function resolveStageModel(params: {
@@ -195,10 +191,7 @@ export function buildResolvedConfigOutputs(params: {
   readonly setup: TrustedSetup;
   readonly activeAuthorCooldownMinutes: number | undefined;
   readonly nestedClassifier:
-    | {
-        readonly confidenceThreshold: number;
-        readonly allowScopeDeltaCarryForward: boolean;
-      }
+    | { readonly confidenceThreshold: number; readonly allowScopeDeltaCarryForward: boolean }
     | undefined;
 }): Record<string, string> {
   const resolvedStageConfig = {

@@ -213,10 +213,7 @@ test("pulls.list: three 503s fail closed and name the 3 attempts", async () => {
 
 test("one merge-group run waits at most 120 s across all its reads", async () => {
   const wait29 = () => httpError(503, "Service Unavailable", { "retry-after": "29" });
-  const dependabot = {
-    ...PR,
-    user: { login: "dependabot[bot]", id: 49699333 },
-  };
+  const dependabot = { ...PR, user: { login: "dependabot[bot]", id: 49699333 } };
   const github = fakeGithub({
     get: [wait29(), wait29(), dependabot],
     pages: [wait29(), wait29(), ["a.txt"]],

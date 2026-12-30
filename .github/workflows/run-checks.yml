@@ -22,11 +22,11 @@ on:
       filters:
         description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`).
         type: string
-        default: '{}'
+        default: "{}"
       run-managed-files-guard:
         description: Opt-in toggle to run `check-managed-files` inline on `pull_request` and `merge_group` events.
         type: boolean
@@ -34,17 +34,17 @@ on:
       repository:
         description: Only for the canary of `ci-workflows`, which passes `melodic-software/pr-pipeline-sandbox`; any other foreign repository fails the run before its checkout. Empty reads the calling repository at the commit of the run.
         type: string
-        default: ''
+        default: ""
       ref:
         description: Full commit SHA of `repository` that the checks read. Required with a foreign `repository`, refused without one.
         type: string
-        default: ''
+        default: ""
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
         value: ${{ jobs.run-checks.outputs.results || jobs.run-checks-single.outputs.results }}
       outcome:
-        description: '`success` when no enabled check failed, `failure` otherwise.'
+        description: "`success` when no enabled check failed, `failure` otherwise."
         value: >-
           ${{ ((jobs.run-checks-single.result == 'skipped' && jobs.run-checks.outputs.outcome == 'success' && jobs.run-repo-code-checks.outputs.outcome == 'success')
           || (jobs.run-checks.result == 'skipped' && jobs.run-checks-single.outputs.outcome == 'success'))
@@ -90,7 +90,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Detect relevant checks
         id: detect
         uses: $/.github/actions/detect-changes
@@ -232,7 +232,7 @@ jobs:
         timeout-minutes: 3
         uses: $/.github/actions/download-full-history
         with:
-          full-blobs: 'false'
+          full-blobs: "false"
       - parallel:
           - name: Validate configuration files against their schemas
             id: configuration_schemas

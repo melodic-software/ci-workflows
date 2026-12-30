@@ -63,10 +63,7 @@ function resolveEffectiveOverlay(overlayText, headAllowed, { strictRules, overla
     if (!strictRules || headAllowed === null) {
       throw error;
     }
-    const baseAllowed = parseOverlayAllowedRules(overlayText, {
-      strictRules: false,
-      overlayName,
-    });
+    const baseAllowed = parseOverlayAllowedRules(overlayText, { strictRules: false, overlayName });
     if (!isOverlaySubset(headAllowed, baseAllowed)) {
       throw error;
     }
@@ -82,13 +79,7 @@ function contentRows(workflowText) {
       const content = stripComment(raw).trimEnd();
       return content.trim().length === 0
         ? []
-        : [
-            {
-              number: index + 1,
-              indent: indentOf(content),
-              text: content.trim(),
-            },
-          ];
+        : [{ number: index + 1, indent: indentOf(content), text: content.trim() }];
     });
 }
 
@@ -174,9 +165,7 @@ function locateStep(entry, workflowsDirectory) {
   );
   if (matches.length === 0) {
     const place = job === undefined ? shownFile : `job "${job}" of ${shownFile}`;
-    return {
-      problem: `${place} has no block-style step with id "${step}". ${remedy}`,
-    };
+    return { problem: `${place} has no block-style step with id "${step}". ${remedy}` };
   }
   if (matches.length > 1) {
     return { problem: describeAmbiguousStep(entry, matches) };
@@ -329,10 +318,7 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
   for (const entries of headAllowed?.values() ?? []) {
     pinToLines(entries, null, workflowsDirectory);
   }
-  const effective = resolveEffectiveOverlay(overlayText, headAllowed, {
-    strictRules,
-    overlayName,
-  });
+  const effective = resolveEffectiveOverlay(overlayText, headAllowed, { strictRules, overlayName });
   const pendingSteps = (headAllowed?.get("github-app") ?? []).filter(
     (entry) => !effective.get("github-app")?.includes(entry),
   );
@@ -365,18 +351,9 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
   }
 
   const overlayIgnores = joins.flatMap(({ rule, pins, base }) =>
-    pins.map((pin) => ({
-      rule,
-      ...pin,
-      inBase: base.existing.includes(pin.entry),
-    })),
+    pins.map((pin) => ({ rule, ...pin, inBase: base.existing.includes(pin.entry) })),
   );
-  return {
-    config: lines.join("\n"),
-    overlayIgnores,
-    droppedIgnores,
-    pendingSteps,
-  };
+  return { config: lines.join("\n"), overlayIgnores, droppedIgnores, pendingSteps };
 }
 
 function workflowsDirectoryBeside(overlayPath) {

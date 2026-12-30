@@ -74,9 +74,7 @@ test("an empty diff writes an empty list, not a fallback", async () => {
 });
 
 test("a list at the API cap falls back to the clone", async () => {
-  const files = Array.from({ length: FILE_LIST_CAP }, (_, i) => ({
-    filename: `f${i}`,
-  }));
+  const files = Array.from({ length: FILE_LIST_CAP }, (_, i) => ({ filename: `f${i}` }));
   const { core, dir, file } = await write(files);
   assert.equal(file, "");
   assert.deepEqual(fs.readdirSync(dir), []);

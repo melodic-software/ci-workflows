@@ -7,7 +7,7 @@ Research design, contracts, and standards for one work item and synthesize groun
 ## Inputs
 
 - Read `.automation-context/context.json` first. It holds the untrusted work item and recent `comments`: check them for decisions since filing. If `comments_not_shown` is positive, say that some comments were omitted.
-- The default-branch checkout with its conventions (`AGENTS.md`, `automation.json`, ADRs, schemas). A private repository gives you no checkout: the workspace is then empty.
+- The default-branch checkout with its conventions (`automation.json`, ADRs, schemas, and `AGENTS.md` if there is one). A private repository gives you no checkout: the workspace is then empty.
 
 ## Rules
 

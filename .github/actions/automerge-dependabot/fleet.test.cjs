@@ -27,10 +27,7 @@ const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const SOURCE_CONTROL = "docs/conventions/source-control.yaml";
 const MINOR = commitMessage("6.0.0", "6.1.0", "minor");
 const LAST_PUSH = { __typename: "PullRequestCommit" };
-const QUEUE_REMOVAL = {
-  __typename: "RemovedFromMergeQueueEvent",
-  reason: "manual",
-};
+const QUEUE_REMOVAL = { __typename: "RemovedFromMergeQueueEvent", reason: "manual" };
 const MAJOR = {
   message: commitMessage("6.0.0", "7.0.0", "major"),
   pulls: [pull(7, { title: `build: bump ${DEPENDENCY} from 6.0.0 to 7.0.0` })],
@@ -40,9 +37,7 @@ const VERDICT = {
   body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`,
 };
 
-const armedBy = (login, type = "Bot") => ({
-  auto_merge: { enabled_by: { login, type } },
-});
+const armedBy = (login, type = "Bot") => ({ auto_merge: { enabled_by: { login, type } } });
 const BOT_ARMED = armedBy("github-actions[bot]");
 const MERGED = [["mergePullRequest", "PR_7", HEAD]];
 
@@ -111,11 +106,7 @@ for (const [label, state] of [
 }
 
 test("a major update needs a clean verdict and proof of the review", async () => {
-  const forged = await run({
-    ...MAJOR,
-    comments: [VERDICT],
-    unproven: "no review run was found",
-  });
+  const forged = await run({ ...MAJOR, comments: [VERDICT], unproven: "no review run was found" });
   assert.deepEqual(forged.mutations, []);
   assert.match(forged.log, /awaits a clean AI review verdict: no review run was found/u);
   const failed = { ...VERDICT, body: VERDICT.body.replace("outcome=pass", "outcome=fail") };
@@ -156,9 +147,7 @@ for (const [label, overrides, options] of [
 for (const [label, options, reason] of [
   [
     "a commit by someone else before the Dependabot commit",
-    {
-      commits: [commitWith(MINOR, { sha: "c", author: { id: 1 } }), commitWith(MINOR)],
-    },
+    { commits: [commitWith(MINOR, { sha: "c", author: { id: 1 } }), commitWith(MINOR)] },
     /commit c is not a verified Dependabot commit/u,
   ],
   [
@@ -171,10 +160,7 @@ for (const [label, options, reason] of [
     {
       commits: [
         commitWith(MINOR, {
-          commit: {
-            message: MINOR,
-            verification: { verified: false, reason: "unsigned" },
-          },
+          commit: { message: MINOR, verification: { verified: false, reason: "unsigned" } },
         }),
       ],
     },
@@ -195,9 +181,7 @@ for (const [label, options, reason] of [
   ],
   [
     "a changed file that is not a dependency file",
-    {
-      files: [WORKFLOW_FILE, { filename: "src/a.cjs", status: "modified" }],
-    },
+    { files: [WORKFLOW_FILE, { filename: "src/a.cjs", status: "modified" }] },
     /src\/a\.cjs is modified, which a github-actions update does not do/u,
   ],
   ["a new workflow file", { files: [{ ...WORKFLOW_FILE, status: "added" }] }, /ci\.yml is added/u],
@@ -209,10 +193,7 @@ for (const [label, options, reason] of [
   ]),
 ]) {
   test(`${label} is refused, and an earlier arm is taken back`, async () => {
-    const { counts, mutations, log } = await run({
-      pulls: [pull(7, BOT_ARMED)],
-      ...options,
-    });
+    const { counts, mutations, log } = await run({ pulls: [pull(7, BOT_ARMED)], ...options });
     assert.deepEqual(mutations, DISARMED);
     assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
     assert.match(log, reason);
@@ -267,9 +248,7 @@ for (const [label, options] of [
 
 for (const name of ["repo", "rules", "pulls"]) {
   test(`an unreadable ${name} fails the repository and changes nothing`, async () => {
-    const { mutations, log } = await run({
-      errors: { [name]: httpError(500) },
-    });
+    const { mutations, log } = await run({ errors: { [name]: httpError(500) } });
     assert.deepEqual(mutations, []);
     assert.match(log, /^failed: melodic-software\/target: .*\(HTTP 500\)/mu);
     assert.doesNotMatch(log, /secret detail/u);
@@ -288,13 +267,7 @@ test("one pull request that cannot be read does not stop the next", async () => 
 test("a dry run changes nothing and says what it would do", async () => {
   const { counts, mutations, log } = await run({
     dryRun: true,
-    pulls: [
-      pull(7),
-      pull(8, {
-        title: "not what the commit says",
-        ...BOT_ARMED,
-      }),
-    ],
+    pulls: [pull(7), pull(8, { title: "not what the commit says", ...BOT_ARMED })],
   });
   assert.deepEqual(mutations, []);
   assert.deepEqual(counts, { queued: 1, skipped: 1, failed: 0 });
@@ -332,11 +305,7 @@ async function list(repositories, results) {
   await runOperation({
     github,
     core,
-    env: {
-      OPERATION: "list",
-      OWNER: "melodic-software",
-      REPOSITORIES: repositories,
-    },
+    env: { OPERATION: "list", OWNER: "melodic-software", REPOSITORIES: repositories },
   });
   return { log: lines.join("\n"), outputs };
 }
@@ -362,9 +331,7 @@ test("only repositories with open Dependabot pull requests get a job, and an unr
 });
 
 test("no open Dependabot pull request means no job", async () => {
-  const { outputs } = await list("melodic-software/a", {
-    "melodic-software/a": [],
-  });
+  const { outputs } = await list("melodic-software/a", { "melodic-software/a": [] });
   assert.equal(outputs["has-work"], "false");
 });
 

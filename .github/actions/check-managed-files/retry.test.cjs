@@ -163,11 +163,7 @@ test("a primary rate limit with a past x-ratelimit-reset waits 1 s and retries",
 
 test("a primary rate limit without reset headers falls back to 60 s", async () => {
   const { withRetry, sleeps } = setup({ now: fixedNow });
-  const read = flaky(
-    httpError(403, "API rate limit exceeded", {
-      "x-ratelimit-remaining": "0",
-    }),
-  );
+  const read = flaky(httpError(403, "API rate limit exceeded", { "x-ratelimit-remaining": "0" }));
   assert.equal(await withRetry(read, "read"), "ok");
   assert.equal(read.calls(), 2);
   assert.deepEqual(sleeps, [60_000]);
@@ -224,9 +220,7 @@ test("a secondary rate limit without Retry-After backs off exponentially (60 s, 
 test("a 429 or abuse-detection 403 respects Retry-After and succeeds on retry", async () => {
   for (const error of [
     httpError(429, "Too Many Requests", { "Retry-After": "15" }),
-    httpError(403, "You have triggered an abuse detection mechanism", {
-      "retry-after": "15",
-    }),
+    httpError(403, "You have triggered an abuse detection mechanism", { "retry-after": "15" }),
   ]) {
     const { withRetry, sleeps } = setup({ now: fixedNow });
     const read = flaky(error);
@@ -250,9 +244,7 @@ test("a secondary rate limit whose Retry-After exceeds 420 s fails without waiti
 test("a non-rate-limit 403 fails at once without waiting", async () => {
   const { withRetry, sleeps, logs } = setup({ now: fixedNow });
   const read = flaky(
-    httpError(403, "Resource not accessible by integration", {
-      "x-ratelimit-remaining": "4999",
-    }),
+    httpError(403, "Resource not accessible by integration", { "x-ratelimit-remaining": "4999" }),
   );
   await assert.rejects(
     withRetry(read, "read"),

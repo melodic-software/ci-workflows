@@ -75,10 +75,7 @@ async function readText({ github, repo, path, ref }) {
 function combine(list) {
   /** @param {PathGroup} group */
   const patterns = (group) => [...RULES.everyRepository[group], ...list[group]].map(globToRegExp);
-  return {
-    owner: patterns("owner"),
-    session: patterns("session"),
-  };
+  return { owner: patterns("owner"), session: patterns("session") };
 }
 
 /**

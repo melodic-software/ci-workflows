@@ -11,7 +11,7 @@ inputs:
   targets:
     description: Comma-separated exact target allowlist; empty selects all manifest targets.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   expected-repositories:

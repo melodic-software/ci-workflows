@@ -43,11 +43,7 @@ export function readOptions(env) {
     liveRepositories.every((name) => REPOSITORY.test(name)),
     "live-repositories holds something other than owner/name",
   );
-  return {
-    maxAgeMinutes,
-    liveRepositories,
-    skippableJobs: new Set(listed(env.SKIPPABLE_JOBS)),
-  };
+  return { maxAgeMinutes, liveRepositories, skippableJobs: new Set(listed(env.SKIPPABLE_JOBS)) };
 }
 
 async function readQueue({ read, env, event }) {

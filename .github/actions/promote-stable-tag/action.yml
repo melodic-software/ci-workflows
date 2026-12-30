@@ -41,13 +41,13 @@ inputs:
 
 outputs:
   decision:
-    description: '`promote`, `current`, `freeze`, `superseded`, `refuse`, or, only from `report`, `unknown`.'
+    description: "`promote`, `current`, `freeze`, `superseded`, `refuse`, or, only from `report`, `unknown`."
     value: ${{ steps.run.outputs.decision }}
   promoted:
-    description: '`true` when `promote` moved the tag in this run.'
+    description: "`true` when `promote` moved the tag in this run."
     value: ${{ steps.run.outputs.promoted }}
   issue-state:
-    description: 'From `report`: `open`, `close` or `none`.'
+    description: "From `report`: `open`, `close` or `none`."
     value: ${{ steps.run.outputs.issue-state }}
 
 runs:

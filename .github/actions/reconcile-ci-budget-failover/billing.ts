@@ -362,10 +362,7 @@ export function withUnresolvedRepositoryAlert(
     code: ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED,
     message: `Counted as private because GitHub no longer lists them: ${subject}.`,
   });
-  return Object.freeze({
-    ...decision,
-    alerts: Object.freeze([...decision.alerts, alert]),
-  });
+  return Object.freeze({ ...decision, alerts: Object.freeze([...decision.alerts, alert]) });
 }
 
 export function buildSimulatedBillingSummary(

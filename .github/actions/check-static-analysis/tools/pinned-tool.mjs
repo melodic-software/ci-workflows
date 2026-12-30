@@ -89,8 +89,10 @@ export const resolveUvTool = (pin, env) =>
     isMissing(askVersion("uvx", env)) ? undefined : ["uvx", ...uvxTarget(pin)],
   );
 
+export const isOnPath = (binary, env) => !isMissing(askVersion(binary, env));
+
 export function requireOnPath(binary, env, howToInstall) {
-  if (!isMissing(askVersion(binary, env))) return;
+  if (isOnPath(binary, env)) return;
   throw new Error(
     `${binary} is needed, but PATH has no such tool. Fix: ${howToInstall}. Not a fix: switching the check off.`,
   );

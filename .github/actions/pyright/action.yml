@@ -9,7 +9,7 @@ inputs:
       consumer setup); set it to scope a repo whose shipped ruleset carries no
       project-scope keys. Pyright has no CLI exclude — narrow via `paths` here or
       via `exclude` in the config.
-    default: ''
+    default: ""
   config:
     description: >-
       Path to the pyrightconfig.json ruleset (or its directory) in the caller
@@ -21,13 +21,13 @@ inputs:
       Default true keeps the strict posture; set false to let a ruleset that
       deliberately downgrades rules to "warning" (e.g. reportMissingTypeStubs)
       pass.
-    default: 'true'
+    default: "true"
   version:
     description: Exact Pyright version to run.
     default: 1.1.414
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
-    default: '3.14.11'
+    default: "3.14.11"
 
 outputs:
   judged:

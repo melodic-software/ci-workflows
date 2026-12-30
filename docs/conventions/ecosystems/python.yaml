@@ -2,5 +2,5 @@ test-cmd: "python3 -B -m unittest discover -s .github/actions/bump-versions -p '
 requires:
   test-cmd:
     - name: the tools without which the tests are skipped
-      probe: 'command -v git && command -v jq && command -v node && command -v openssl && yq --version | grep -qF mikefarah'
+      probe: "command -v git && command -v jq && command -v node && command -v openssl && yq --version | grep -qF mikefarah"
       hint: "install git, jq, node, openssl and the mikefarah yq"

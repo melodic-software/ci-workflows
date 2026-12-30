@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 import { globMatchesPath } from "#automation-core/runtime";
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { repoPrefix, SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
@@ -128,8 +129,9 @@ function withFilesThatLoad({ rootDir, snapshot, filePattern, listLoadedFiles }) 
 }
 
 export function runFileScopedRatchet(options) {
-  const params = { ...options, snapshot: withFilesThatLoad(options) };
-  const { filePattern, snapshot, resolveFullTargets = (files) => files } = params;
+  const filePattern = STATIC_ANALYSIS_TOOL_REGISTRY[options.tool].files;
+  const params = { ...options, snapshot: withFilesThatLoad({ ...options, filePattern }) };
+  const { snapshot, resolveFullTargets = (files) => files } = params;
   const { exclusions = [] } = snapshot;
   const toolFiles = snapshot.repoFiles.filter(
     (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
@@ -152,18 +154,10 @@ export function runFileScopedRatchet(options) {
       return matching.length === 0;
     });
   };
-  const result = evaluateFiles({
-    ...params,
-    matchingFiles,
-    fullTargets,
-    scanDir,
-  });
+  const result = evaluateFiles({ ...params, filePattern, matchingFiles, fullTargets, scanDir });
   return {
     ...result,
-    exclusions: leftOut.map(({ exclusion, files }) => ({
-      ...exclusion,
-      fileCount: files.size,
-    })),
+    exclusions: leftOut.map(({ exclusion, files }) => ({ ...exclusion, fileCount: files.size })),
   };
 }
 

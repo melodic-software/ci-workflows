@@ -3,7 +3,6 @@ import { shellQuote } from "#scripts/merge-action-options";
 
 import { describeFormatFix, everyFinding, withoutRepeats } from "./file-findings.mjs";
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { GDSCRIPT_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
 
@@ -43,7 +42,6 @@ export function checkGdscript(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "gdscript",
     isConfig: isGdtoolkitConfig,
-    filePattern: GDSCRIPT_PATTERN,
     heldToBase: everyFinding,
     emptyMessage: "No GDScript files found",
     scanDir: (cwd, targets) => runGdscript(cwd, targets, ctx.env),

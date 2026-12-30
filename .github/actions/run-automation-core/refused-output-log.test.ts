@@ -10,9 +10,7 @@ import { captureStderr, makeTemporaryDirectory, withEnv } from "./test-helpers.t
 const REFUSED = [
   {
     type: "assistant",
-    message: {
-      content: [{ type: "tool_use", id: "doc-1", name: "StructuredOutput", input: {} }],
-    },
+    message: { content: [{ type: "tool_use", id: "doc-1", name: "StructuredOutput", input: {} }] },
   },
   {
     type: "user",

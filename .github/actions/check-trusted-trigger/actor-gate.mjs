@@ -83,14 +83,7 @@ async function checkAppLabel({
   }
   printLine(`check-trusted-trigger: ${trigger} from the lanes App`);
   const pool = list.ids.has(lanesAppId) ? new Set([...list.humans, lanesAppId]) : list.humans;
-  await checkRerunner({
-    github,
-    repository,
-    runId,
-    runAttempt,
-    pool,
-    deniedIds,
-  });
+  await checkRerunner({ github, repository, runId, runAttempt, pool, deniedIds });
   return { ...stopped("ok"), proceed: "true" };
 }
 

@@ -9,7 +9,7 @@ on:
           automation.json (`checks.prContract.draft`), then `allow`.
         required: false
         type: string
-        default: ''
+        default: ""
       exempt-authors:
         description: >-
           Comma-separated exact PR-author logins exempt from issue-linkage
@@ -17,26 +17,26 @@ on:
           base-branch automation.json (`checks.prContract.exemptAuthors`).
         required: false
         type: string
-        default: ''
+        default: ""
       enforce-hold-label:
         description: >-
           `true` to fail while the pull request carries the configured hold
           label. Empty falls back to base-branch automation.json.
         required: false
         type: string
-        default: ''
+        default: ""
       allow-forks:
         description: >-
           `true` to allow cross-repo fork pull requests; `false` fails closed.
           Empty falls back to base-branch automation.json.
         required: false
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object carrying additional contract options.
         required: false
         type: string
-        default: '{}'
+        default: "{}"
       config-path:
         description: Path to automation.json on the base branch.
         required: false

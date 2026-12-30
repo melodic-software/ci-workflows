@@ -56,10 +56,7 @@ test("validate-resolved-threads writes the same five outputs on every path", asy
     },
   );
   assert.deepEqual(
-    await run("validate-resolved-threads", {
-      trustedThreadIds: ["t1"],
-      requested: ["t1", "t2"],
-    }),
+    await run("validate-resolved-threads", { trustedThreadIds: ["t1"], requested: ["t1", "t2"] }),
     {
       "result-json":
         '{"accepted":[{"id":"t1","reply":"Resolved by automation unblock"}],"rejected":["t2"]}',
@@ -110,10 +107,7 @@ test("resolve-pr-template prefers a non-blank repository template, then the orga
   });
   assert.equal(org["pr-template-source"], "org");
   assert.equal(org["pr-template-markdown"], "## Org\ny\n");
-  const fallback = await run("resolve-pr-template", {
-    repoTemplate: "",
-    orgTemplate: " ",
-  });
+  const fallback = await run("resolve-pr-template", { repoTemplate: "", orgTemplate: " " });
   assert.equal(fallback["pr-template-source"], "default");
   assert.equal(fallback["required-sections"], '["Summary","Changes","Verification"]');
 });
@@ -122,10 +116,7 @@ test("normalize-pr-body and render-unblock-comment write a requested output file
   const dir = mkdtempSync(path.join(os.tmpdir(), "work-output-file-"));
   try {
     const bodyFile = path.join(dir, "nested", "body.md");
-    const body = await run("normalize-pr-body", {
-      body: "Text",
-      outputFile: bodyFile,
-    });
+    const body = await run("normalize-pr-body", { body: "Text", outputFile: bodyFile });
     assert.equal(readFileSync(bodyFile, "utf8"), body["pr-body"]);
     const commentFile = path.join(dir, "other", "comment.md");
     const comment = await run("render-unblock-comment", {
@@ -133,10 +124,7 @@ test("normalize-pr-body and render-unblock-comment write a requested output file
       outputFile: commentFile,
     });
     assert.equal(readFileSync(commentFile, "utf8"), comment["comment-body"]);
-    const blank = await run("normalize-pr-body", {
-      body: "Text",
-      outputFile: " ",
-    });
+    const blank = await run("normalize-pr-body", { body: "Text", outputFile: " " });
     assert.equal(blank["pr-body"], body["pr-body"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });

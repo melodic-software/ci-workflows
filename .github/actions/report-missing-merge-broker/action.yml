@@ -9,10 +9,10 @@ inputs:
     required: true
   broker-url:
     description: Broker URL; empty when it is not set.
-    default: ''
+    default: ""
   broker-audience:
     description: Broker audience; empty when it is not set.
-    default: ''
+    default: ""
 
 outputs:
   skip-status:

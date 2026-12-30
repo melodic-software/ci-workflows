@@ -11,7 +11,7 @@ inputs:
     description: >-
       Project or solution to check (relative to the caller repo). Leave empty to
       use the project/solution in the working directory.
-    default: ''
+    default: ""
   dotnet-version:
     description: >-
       .NET SDK version to install. Left empty (the default),
@@ -19,7 +19,7 @@ inputs:
       global.json, so the installed SDK always matches what the caller's repo
       declares instead of a version hardcoded here. Pass an explicit value to
       override that. With neither, the action fails.
-    default: ''
+    default: ""
 
 outputs:
   judged:

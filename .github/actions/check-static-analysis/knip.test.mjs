@@ -101,10 +101,7 @@ test("knip blocks an unused dependency added to package.json", () => {
   const manifest = JSON.parse(KNIP_FIXTURE["package.json"]);
   const { result } = knipAfter(KNIP_FIXTURE, (dir) =>
     writeFiles(dir, {
-      "package.json": JSON.stringify({
-        ...manifest,
-        dependencies: { "left-pad": "1.3.0" },
-      }),
+      "package.json": JSON.stringify({ ...manifest, dependencies: { "left-pad": "1.3.0" } }),
     }),
   );
   assert.equal(result.ok, false);
@@ -207,10 +204,7 @@ test("a change that edits a code configuration fails without running it, and kni
     );
   }
   const { result } = knipAfter(
-    {
-      ...WITHOUT_CONFIG,
-      "knip.ts": `export default ${KNIP_FIXTURE["knip.json"]};\n`,
-    },
+    { ...WITHOUT_CONFIG, "knip.ts": `export default ${KNIP_FIXTURE["knip.json"]};\n` },
     (dir) => {
       fs.rmSync(path.join(dir, "knip.ts"));
       writeFiles(dir, { "knip.json": KNIP_FIXTURE["knip.json"] });
@@ -291,10 +285,7 @@ test("a change that deletes the knip configuration is judged by the one it delet
 
 test("a change to a JSON knip configuration is judged with the changed configuration and with the base one", () => {
   const EXTRA = { "extra/old.mjs": "export const old = 1;\n" };
-  const widened = {
-    entry: ["src/index.mjs"],
-    project: ["{src,extra}/**/*.mjs"],
-  };
+  const widened = { entry: ["src/index.mjs"], project: ["{src,extra}/**/*.mjs"] };
   for (const [edited, base, config] of [
     ["knip.json", KNIP_FIXTURE, { "knip.json": JSON.stringify(widened) }],
     [
@@ -354,18 +345,14 @@ test("naming a file that knip can't follow as an entry, as the finding says, cle
   const named = knipAfter(KNIP_FIXTURE, (dir) =>
     writeFiles(dir, {
       ...script,
-      "knip.json": knipJson({
-        entry: ["src/index.mjs", "src/loaded.mjs"],
-      }),
+      "knip.json": knipJson({ entry: ["src/index.mjs", "src/loaded.mjs"] }),
     }),
   );
   assert.deepEqual(named.result.blockingFindings, []);
   const inProduction = knipAfter(KNIP_FIXTURE, (dir) =>
     writeFiles(dir, {
       ...script,
-      "knip.json": knipJson({
-        entry: ["src/index.mjs", "src/loaded.mjs!"],
-      }),
+      "knip.json": knipJson({ entry: ["src/index.mjs", "src/loaded.mjs!"] }),
     }),
   );
   assert.deepEqual(inProduction.result.blockingFindings, []);
@@ -450,10 +437,7 @@ test("a knip configuration that is a link fails, and a change that makes it a fi
 });
 
 test("knip still runs when package.json changes outside its knip field", () => {
-  const files = {
-    ...WITHOUT_CONFIG,
-    "package.json": withKnipField(KNIP_CONFIG),
-  };
+  const files = { ...WITHOUT_CONFIG, "package.json": withKnipField(KNIP_CONFIG) };
   const { result, logs } = knipAfter(files, (dir) => {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
     fs.writeFileSync(
@@ -476,16 +460,11 @@ test("knip still runs when package.json changes outside its knip field", () => {
 test("compareKnipConfig compares the working tree's knip configuration with the base branch", () => {
   const { dir, git } = initFixtureRepo({
     ...KNIP_FIXTURE,
-    "sub/package.json": JSON.stringify({
-      name: "sub",
-      knip: { entry: ["a.mjs"] },
-    }),
+    "sub/package.json": JSON.stringify({ name: "sub", knip: { entry: ["a.mjs"] } }),
     "sub/knip.json": "{}",
   });
   const change = (root = dir, resolvedBaseRef = "HEAD") => {
-    const { edited, cannotCompare, refusal } = compareKnipConfig(root, {
-      resolvedBaseRef,
-    });
+    const { edited, cannotCompare, refusal } = compareKnipConfig(root, { resolvedBaseRef });
     if (cannotCompare) return "cannot compare";
     const names = edited.map(({ name }) => name).join(", ");
     return refusal?.split(/, (?:and|which) |\. Fix/u)[0] ?? (names || undefined);
@@ -614,10 +593,7 @@ test("compareKnipConfig ignores the package type for a JSON configuration", () =
 });
 
 test("knip configuration names that knip itself does not read are not configuration", () => {
-  const files = {
-    ...WITHOUT_CONFIG,
-    "knip.config.mjs": "export default {};\n",
-  };
+  const files = { ...WITHOUT_CONFIG, "knip.config.mjs": "export default {};\n" };
   const { result } = knipAfter(files, (dir) =>
     fs.writeFileSync(path.join(dir, "knip.config.mjs"), "export {};\n"),
   );

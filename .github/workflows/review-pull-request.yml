@@ -7,11 +7,11 @@ on:
         description: "Positive integer pull request number (optional on `pull_request` and `workflow_dispatch` when `options-json` sets `resolve-trigger: true`; `workflow_run` uses `pr-review-resolve-trigger.yml`)."
         type: string
         required: false
-        default: ''
+        default: ""
       head-sha:
         description: Exact 40-hex commit SHA under review.
         type: string
-        default: ''
+        default: ""
       stage:
         description: Review stage selector (`all`, `code-review`, `security-review`, `spec-verify`).
         type: string
@@ -27,15 +27,15 @@ on:
       broker-url:
         description: Optional lanes token broker `/token` HTTPS URL.
         type: string
-        default: ''
+        default: ""
       broker-audience:
         description: Optional lanes token broker OIDC audience.
         type: string
-        default: ''
+        default: ""
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
         type: string
-        default: ''
+        default: ""
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -225,7 +225,7 @@ jobs:
           lane: review-pull-request
           activity: review-pull-request
           pr-number: ${{ needs.resolve-pr-context.outputs.pr-number || inputs.pr-number }}
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
           options-json: '{"closed-pr-ok":true}'
 
       - name: Publish PR verdict

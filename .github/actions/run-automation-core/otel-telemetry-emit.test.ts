@@ -136,10 +136,7 @@ test("cli.ts forwards entity-kind and entity-id from options-json into emit-tele
       GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
       AUTOMATION_COMMAND: "emit-telemetry",
       AUTOMATION_STAGE: "security-review",
-      OPTIONS_JSON: JSON.stringify({
-        "entity-kind": "pr",
-        "entity-id": "22639",
-      }),
+      OPTIONS_JSON: JSON.stringify({ "entity-kind": "pr", "entity-id": "22639" }),
       AUTOMATION_PAYLOAD_JSON: JSON.stringify({
         stage: "security-review",
         capability: "security-review",
@@ -197,10 +194,7 @@ test("cli.ts exposes entity-kind and entity-id from options-json to a partition 
       AUTOMATION_COMMAND: "execute-mutation-partition",
       AUTOMATION_ENTITY_KIND: "",
       AUTOMATION_ENTITY_ID: "",
-      OPTIONS_JSON: JSON.stringify({
-        "entity-kind": "repo",
-        "entity-id": "9",
-      }),
+      OPTIONS_JSON: JSON.stringify({ "entity-kind": "repo", "entity-id": "9" }),
       AUTOMATION_PAYLOAD_JSON: JSON.stringify({ partitionSpecFile }),
     });
     assert.equal(fs.readFileSync(path.join(tmp, "entity.txt"), "utf8"), "repo/9");

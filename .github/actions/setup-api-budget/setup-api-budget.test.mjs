@@ -70,10 +70,7 @@ test("shared report-api-budget.sh emits plain api-calls, api-routes, api-budget,
       ACTION_DIR,
       resp,
     ],
-    {
-      env: { PATH: process.env.PATH, RUNNER_TEMP: dir },
-      encoding: "utf8",
-    },
+    { env: { PATH: process.env.PATH, RUNNER_TEMP: dir }, encoding: "utf8" },
   );
   assert.equal(record.status, 0, record.stderr);
   assert.equal(record.stdout.trim(), '{"ok":true}');

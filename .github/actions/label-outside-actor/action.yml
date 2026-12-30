@@ -11,7 +11,7 @@ inputs:
   label-name:
     description: Outside-actor hold label name.
     required: false
-    default: 'security: outside-actor'
+    default: "security: outside-actor"
   needs-human-label:
     description: Human-review hold label applied alongside label-name on pull requests.
     required: false

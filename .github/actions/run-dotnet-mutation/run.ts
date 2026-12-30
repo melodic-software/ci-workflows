@@ -8,11 +8,7 @@ export interface DotnetMutationDeps {
   readonly spawn?: (
     command: string,
     args: readonly string[],
-    options: {
-      readonly cwd?: string;
-      readonly env: NodeJS.ProcessEnv;
-      readonly stdio: "inherit";
-    },
+    options: { readonly cwd?: string; readonly env: NodeJS.ProcessEnv; readonly stdio: "inherit" },
   ) => Pick<SpawnSyncReturns<string>, "status">;
   readonly writeStdout?: (chunk: string) => void;
 }

@@ -39,11 +39,7 @@ function appendOutput(outputPath, key, value) {
 }
 
 function defaultRun(command, args, env) {
-  return spawnSync(command, args, {
-    encoding: "utf8",
-    env,
-    maxBuffer: MAX_BUFFER,
-  });
+  return spawnSync(command, args, { encoding: "utf8", env, maxBuffer: MAX_BUFFER });
 }
 
 const failureText = ({ stderr, stdout }) => (stderr || stdout || "").trim();
@@ -168,21 +164,10 @@ export function runEcosystemRadar({
   if (hasFindings && !dryRun && repository) {
     const quarter = currentQuarterLabel(now);
     const body = `${ROLLUP_MARKER}\n\n${reportMarkdown}\n`;
-    issueNumber = reconcileTrackingIssue({
-      repository,
-      body,
-      quarter,
-      env,
-      run,
-    });
+    issueNumber = reconcileTrackingIssue({ repository, body, quarter, env, run });
   }
 
-  return {
-    skipped: false,
-    hasFindings,
-    issueNumber,
-    markdown: reportMarkdown,
-  };
+  return { skipped: false, hasFindings, issueNumber, markdown: reportMarkdown };
 }
 
 export function main(env = process.env, { run = defaultRun } = {}) {

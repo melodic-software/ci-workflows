@@ -15,9 +15,7 @@ const defaults = Object.fromEntries(
   Object.entries(inputs).map(([name, input]) => [name, String(input.default)]),
 );
 const onMiss = {
-  "editorconfig-checker-local": {
-    outputs: { "should-restore": "true", "should-save": "true" },
-  },
+  "editorconfig-checker-local": { outputs: { "should-restore": "true", "should-save": "true" } },
   "editorconfig-checker-cache": { outputs: {} },
 };
 

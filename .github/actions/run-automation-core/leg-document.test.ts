@@ -69,12 +69,7 @@ async function runLeg(tmp: string, stage: string, leg: Leg) {
     {
       type: "assistant",
       message: {
-        content: [
-          {
-            type: "text",
-            text: `\`\`\`json\n${JSON.stringify(leg.document)}\n\`\`\``,
-          },
-        ],
+        content: [{ type: "text", text: `\`\`\`json\n${JSON.stringify(leg.document)}\n\`\`\`` }],
       },
     },
     leg.result,
@@ -132,10 +127,7 @@ async function verdictOf(
   {
     isSameRepo = true,
     securitySensitive = false,
-  }: {
-    readonly isSameRepo?: boolean;
-    readonly securitySensitive?: boolean;
-  } = {},
+  }: { readonly isSameRepo?: boolean; readonly securitySensitive?: boolean } = {},
 ) {
   const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   t.after(() => {
@@ -203,13 +195,7 @@ test("security-review is hold after a leg that hit a limit on a sensitive change
   const reduced = await verdictOf(
     t,
     "security-review",
-    [
-      {
-        leg: "p01-primary",
-        document: { ...REVIEWED, verdict: "pass" },
-        result: LIMIT,
-      },
-    ],
+    [{ leg: "p01-primary", document: { ...REVIEWED, verdict: "pass" }, result: LIMIT }],
     { securitySensitive: true },
   );
   assert.equal(reduced.securityVerdict, "hold");
@@ -228,11 +214,7 @@ test("a fork's review fails after a leg that hit a limit", async (t) => {
   assert.equal(reduced.pipelineOutcome, "fail");
 });
 
-const REQUESTED = {
-  ...REVIEWED,
-  verdict: "changes-requested",
-  findings: [FINDING],
-};
+const REQUESTED = { ...REVIEWED, verdict: "changes-requested", findings: [FINDING] };
 
 test("findings of a leg that did not succeed still count", async (t) => {
   for (const result of [TURN_CAP, LIMIT]) {
@@ -251,11 +233,7 @@ test("a fallback leg that finished counts after a primary that did not", async (
     [REQUESTED, "fail"],
   ] as const) {
     const reduced = await verdictOf(t, "code-review", [
-      {
-        leg: "p01-primary",
-        document: { ...REVIEWED, verdict: "pass" },
-        result: LIMIT,
-      },
+      { leg: "p01-primary", document: { ...REVIEWED, verdict: "pass" }, result: LIMIT },
       { leg: "p01-fallback", document: fallback, result: DONE },
     ]);
     assert.equal(reduced.pipelineOutcome, outcome);

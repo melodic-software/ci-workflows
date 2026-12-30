@@ -60,7 +60,7 @@ test("Go quality exposes only the consumer-owned path contract", () => {
     workflow,
     /^ {6}config:\n {8}description:[^\n]+\n {8}required: true\n {8}type: string$/mu,
   );
-  assert.match(workflow, /^ {6}working-directory:[\s\S]*?default: '\.'/mu);
+  assert.match(workflow, /^ {6}working-directory:[\s\S]*?default: "\."/mu);
   assert.match(workflow, /^ {6}go-version-file:[\s\S]*?default: go\.mod/mu);
   assert.deepEqual(
     Object.keys(parsedWorkflow.on.workflow_call.inputs),
@@ -145,7 +145,7 @@ test("approved native tests and module hygiene stay blocking", () => {
   assert.equal(occurrences(workflow, /go test -race -count=1 -timeout=10m \.\/\.\.\./gu), 2);
   assert.match(windowsRaceScript, /--print-file-name libsynchronization\.a/u);
   assert.match(workflow, /CC: gcc/u);
-  assert.match(workflow, /CGO_ENABLED: '1'/u);
+  assert.match(workflow, /CGO_ENABLED: "1"/u);
   assert.doesNotMatch(workflow, /go test -count=1/u);
 });
 

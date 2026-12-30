@@ -176,10 +176,7 @@ test("a success with execution evidence is a review that ran", async () => {
 
 test("a success with no execution evidence is the validation-skip shape, not a review", async () => {
   for (const executionFile of ["", path.join(temporaryDirectory, "never-written.json")]) {
-    const { outputs, errors, warnings } = await runOutcome({
-      outcome: "success",
-      executionFile,
-    });
+    const { outputs, errors, warnings } = await runOutcome({ outcome: "success", executionFile });
     assert.equal(outputs.review_failed, "false", executionFile);
     assert.equal(outputs.review_ran, "false", executionFile);
     assert.equal(outputs.failure_class, "skipped-validation", executionFile);
@@ -197,10 +194,7 @@ test("a success with no execution evidence is the validation-skip shape, not a r
 
 test("a genuine failure still classifies and reports as failed", async () => {
   const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 401 })]);
-  const { outputs, errors } = await runOutcome({
-    outcome: "failure",
-    executionFile: file,
-  });
+  const { outputs, errors } = await runOutcome({ outcome: "failure", executionFile: file });
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.review_ran, "false");
   assert.equal(outputs.failure_class, "auth");
@@ -242,10 +236,7 @@ test("a review the sandbox probe kept from starting is a failure of its own clas
 
 test("a usage limit reads as a skipped review and names its class", async () => {
   const file = writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 429 })]);
-  const { outputs, errors } = await runOutcome({
-    outcome: "failure",
-    executionFile: file,
-  });
+  const { outputs, errors } = await runOutcome({ outcome: "failure", executionFile: file });
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.failure_class, "rate-limit");
   assert.equal(errors.length, 1);
@@ -270,10 +261,7 @@ test("a usage limit on a lane that is not a review names the lane", async () => 
 });
 
 test("a failure with no execution file keeps the fail-path class, not the skip class", async () => {
-  const { outputs } = await runOutcome({
-    outcome: "failure",
-    executionFile: "",
-  });
+  const { outputs } = await runOutcome({ outcome: "failure", executionFile: "" });
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.review_ran, "false");
   assert.equal(outputs.failure_class, "no-execution");
@@ -310,11 +298,7 @@ test("a failed step that stopped inside its budget, or reported no start, is not
 test("a limit stop puts resets, credential, turns, max-turns and models on the record", async () => {
   const file = writeExecutionFile([
     limitEvent({ resetsAt: 1767225600 }),
-    failedResult({
-      num_turns: 3,
-      api_error_status: 429,
-      modelUsage: { "claude-sonnet-5": {} },
-    }),
+    failedResult({ num_turns: 3, api_error_status: 429, modelUsage: { "claude-sonnet-5": {} } }),
   ]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
@@ -326,10 +310,7 @@ test("a limit stop puts resets, credential, turns, max-turns and models on the r
   assert.equal(errors.length, 1);
   const record = readRecord(errors[0]);
   assert.equal(record.class, "rate-limit");
-  assert.deepEqual(record.resets, {
-    at: "2026-01-01T00:00:00Z",
-    window: "five_hour",
-  });
+  assert.deepEqual(record.resets, { at: "2026-01-01T00:00:00Z", window: "five_hour" });
   assert.equal(record.credential.secret, "CLAUDE_CODE_OAUTH_TOKEN");
   assert.equal(record.turns, 3);
   assert.equal(record.maxTurns, 30);
@@ -340,10 +321,7 @@ test("a limit stop puts resets, credential, turns, max-turns and models on the r
 
 test("a non-limit failure carries the record but no resets", async () => {
   const file = writeExecutionFile([
-    {
-      type: "rate_limit_event",
-      rate_limit_info: { status: "allowed", resetsAt: 1767225600 },
-    },
+    { type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1767225600 } },
     failedResult({ num_turns: 1, api_error_status: 401 }),
   ]);
   const { outputs, errors } = await runOutcome({
@@ -363,10 +341,7 @@ test("a non-limit failure carries the record but no resets", async () => {
 
 test("a success writes a notice with turn headroom and models, and no class", async () => {
   const file = writeExecutionFile([
-    successResult({
-      num_turns: 11,
-      modelUsage: { "claude-sonnet-5": {}, "claude-haiku-5": {} },
-    }),
+    successResult({ num_turns: 11, modelUsage: { "claude-sonnet-5": {}, "claude-haiku-5": {} } }),
   ]);
   const { outputs, errors, notices } = await runOutcome({
     outcome: "success",
@@ -429,11 +404,7 @@ test("an infrastructure error no longer lists max-turns among its examples", asy
   const file = writeExecutionFile([
     failedResult({ subtype: "error_during_execution", num_turns: 3 }),
   ]);
-  const { errors } = await runOutcome({
-    outcome: "failure",
-    executionFile: file,
-    maxTurns: "30",
-  });
+  const { errors } = await runOutcome({ outcome: "failure", executionFile: file, maxTurns: "30" });
   assert.match(errors[0], /\(infrastructure error, not a code-quality signal/u);
   assert.doesNotMatch(errors[0], /max-turns exhaustion/u);
 });
@@ -496,11 +467,7 @@ test("a fallback reason outside the closed list fails the step and reports nothi
   const file = writeExecutionFile([successResult({ num_turns: 5 })]);
   for (const outcome of ["success", "failure"]) {
     for (const fallbackReason of ["Auth", "Credit-Stop", " credit-stop"]) {
-      const run = await runOutcome({
-        outcome,
-        executionFile: file,
-        fallbackReason,
-      });
+      const run = await runOutcome({ outcome, executionFile: file, fallbackReason });
       const label = `${outcome}/${JSON.stringify(fallbackReason)}`;
       assert.equal(run.failed.length, 1, label);
       assert.match(run.failed[0], /credit-stop/u, label);
@@ -572,10 +539,7 @@ test("the schema accepts the contract's four examples and rejects malformed reco
     { ...good, outcome: "incomplete" },
     { v: 1, lane: "pr-review", outcome: "failure", credential },
     { v: 1, lane: "pr-review", outcome: "success" },
-    {
-      ...good,
-      credential: { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "token" },
-    },
+    { ...good, credential: { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "token" } },
     { ...good, credential: { secret: "lower_case", kind: "oauth-token" } },
     { ...good, fallback: { reason: "Auth" } },
     { ...good, turns: -1 },
@@ -584,16 +548,10 @@ test("the schema accepts the contract's four examples and rejects malformed reco
     { ...good, models: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] },
     { ...good, usage: { input: -1 } },
     { ...good, usage: { cacheRead: 1.5 } },
-    {
-      ...good,
-      windows: { five_hour: { utilization: 1.2, status: "allowed" } },
-    },
+    { ...good, windows: { five_hour: { utilization: 1.2, status: "allowed" } } },
     { ...good, windows: { seven_day: { status: "ok" } } },
     { ...good, windows: { overage: { utilization: 0.5 } } },
-    {
-      ...good,
-      windows: { five_hour: { resetsAt: "soon", status: "allowed" } },
-    },
+    { ...good, windows: { five_hour: { resetsAt: "soon", status: "allowed" } } },
   ]) {
     assert.notDeepEqual(schemaErrors(schema, bad), [], JSON.stringify(bad));
   }
@@ -610,11 +568,7 @@ test("with a lane id and a credential, every message carries one record that val
       completion: "no summary",
     },
     { outcome: "success", executionFile: "" },
-    {
-      outcome: "skipped",
-      executionFile: "",
-      knownFailureClass: "sandbox-unavailable",
-    },
+    { outcome: "skipped", executionFile: "", knownFailureClass: "sandbox-unavailable" },
     {
       outcome: "failure",
       executionFile: writeExecutionFile([failedResult({ num_turns: 1, api_error_status: 429 })]),
@@ -663,11 +617,7 @@ test("the run's list-price cost reaches the record on a success and a failure, a
 
 test("the record sits before the free text and survives a 5,000-character SDK result", async () => {
   const file = writeExecutionFile([
-    failedResult({
-      subtype: "x".repeat(5000),
-      num_turns: 2,
-      api_error_status: 401,
-    }),
+    failedResult({ subtype: "x".repeat(5000), num_turns: 2, api_error_status: 401 }),
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -692,10 +642,7 @@ test("the record sits before the free text and survives a 5,000-character SDK re
 
 test("the intake subscription leg after a credit stop writes the contract's success example", async () => {
   const file = writeExecutionFile([
-    successResult({
-      num_turns: 5,
-      modelUsage: { "model-name-from-modelUsage": {} },
-    }),
+    successResult({ num_turns: 5, modelUsage: { "model-name-from-modelUsage": {} } }),
   ]);
   const { notices } = await runOutcome({
     outcome: "success",
@@ -765,11 +712,7 @@ test("the step outcome and class map to the record's outcome", async () => {
     [{ outcome: "success", executionFile: succeeded }, ["success", undefined]],
     [{ outcome: "success", executionFile: "" }, ["skip", "skipped-validation"]],
     [
-      {
-        outcome: "success",
-        executionFile: succeeded,
-        requireCompletion: "true",
-      },
+      { outcome: "success", executionFile: succeeded, requireCompletion: "true" },
       ["failure", "incomplete"],
     ],
     [{ outcome: "cancelled", executionFile: "" }, ["cancellation", "no-execution"]],
@@ -780,20 +723,11 @@ test("the step outcome and class map to the record's outcome", async () => {
     [{ outcome: "failure", ...skip }, ["failure", "skipped-validation"]],
     [{ outcome: "cancelled", ...skip }, ["cancellation", "skipped-validation"]],
     [
-      {
-        outcome: "failure",
-        executionFile: succeeded,
-        knownFailureClass: "credential-stop",
-      },
+      { outcome: "failure", executionFile: succeeded, knownFailureClass: "credential-stop" },
       ["failure", "credential-stop"],
     ],
     [
-      {
-        outcome: "failure",
-        executionFile: "",
-        startedAt: startedLongAgo,
-        timeoutMinutes: "11",
-      },
+      { outcome: "failure", executionFile: "", startedAt: startedLongAgo, timeoutMinutes: "11" },
       ["timeout", "timeout"],
     ],
     [{ outcome: "failure", executionFile: "" }, ["failure", "no-execution"]],
@@ -814,14 +748,7 @@ const shellRun = (ids, ok = []) =>
       {
         type: "assistant",
         message: {
-          content: [
-            {
-              type: "tool_use",
-              id,
-              name: "Bash",
-              input: { command: "gh pr diff 7" },
-            },
-          ],
+          content: [{ type: "tool_use", id, name: "Bash", input: { command: "gh pr diff 7" } }],
         },
       },
       {
@@ -1028,10 +955,7 @@ test("a caller with no lane-id, credential-only or neither, gets the sentence al
 
 test("the fallback leg after a subscription limit stop writes the contract's fallback example", async () => {
   const file = writeExecutionFile([
-    successResult({
-      num_turns: 4,
-      modelUsage: { "model-name-from-modelUsage": {} },
-    }),
+    successResult({ num_turns: 4, modelUsage: { "model-name-from-modelUsage": {} } }),
   ]);
   const { notices } = await runOutcome({
     outcome: "success",
@@ -1061,10 +985,7 @@ test("the schema states the emitter's own patterns, closed sets and limits", () 
 
 const MAIN_OUTPUT = {
   success: {
-    outputs: {
-      review_failed: "false",
-      review_ran: "true",
-    },
+    outputs: { review_failed: "false", review_ran: "true" },
     errors: [],
     warnings: [],
     notices: ["Claude review completed. Findings (if any) are in the PR comments."],
@@ -1130,10 +1051,7 @@ const MAIN_OUTPUT = {
     failed: [],
   },
   "1,000,000 turns": {
-    outputs: {
-      review_failed: "false",
-      review_ran: "true",
-    },
+    outputs: { review_failed: "false", review_ran: "true" },
     errors: [],
     warnings: [],
     notices: ["Claude review completed. Findings (if any) are in the PR comments."],
@@ -1214,17 +1132,8 @@ test("with no lane-id, every branch writes its sentence alone", async () => {
   const key = "AUTOMATIONS_CLAUDE_API_KEY";
   const token = "CLAUDE_CODE_OAUTH_TOKEN";
   const cases = {
-    success: {
-      outcome: "success",
-      executionFile: files.ok,
-      credential: token,
-      maxTurns: "30",
-    },
-    "validation skip": {
-      outcome: "success",
-      executionFile: "",
-      credential: token,
-    },
+    success: { outcome: "success", executionFile: files.ok, credential: token, maxTurns: "30" },
+    "validation skip": { outcome: "success", executionFile: "", credential: token },
     incomplete: {
       outcome: "success",
       executionFile: files.denied,
@@ -1246,16 +1155,8 @@ test("with no lane-id, every branch writes its sentence alone", async () => {
       credential: token,
       fallbackReason: "credit-stop",
     },
-    "1,000,000 turns": {
-      outcome: "success",
-      executionFile: files.manyTurns,
-      credential: token,
-    },
-    denied: {
-      outcome: "failure",
-      executionFile: files.denied,
-      credential: key,
-    },
+    "1,000,000 turns": { outcome: "success", executionFile: files.manyTurns, credential: token },
+    denied: { outcome: "failure", executionFile: files.denied, credential: key },
     cancelled: { outcome: "cancelled", executionFile: "", credential: token },
     "sandbox skip": {
       outcome: "skipped",
@@ -1316,10 +1217,7 @@ test("with 45 long model ids the record still ends inside the runner's 4,096-cha
 
 test('a failing key leg that did not hand off stays an error; only handoff "true" makes it a notice', async () => {
   const file = writeExecutionFile([
-    failedResult({
-      num_turns: 1,
-      usage: { input_tokens: 0, output_tokens: 0 },
-    }),
+    failedResult({ num_turns: 1, usage: { input_tokens: 0, output_tokens: 0 } }),
   ]);
   const leg = (handoff) =>
     runOutcome({
@@ -1410,11 +1308,7 @@ test("with log-file the record carries the leg's token usage and windows from th
     cacheCreation: 0,
   });
   assert.deepEqual(record.windows, {
-    five_hour: {
-      utilization: 0.75,
-      resetsAt: "2026-01-01T05:00:00Z",
-      status: "allowed_warning",
-    },
+    five_hour: { utilization: 0.75, resetsAt: "2026-01-01T05:00:00Z", status: "allowed_warning" },
   });
   assert.deepEqual(schemaErrors(schema, record), []);
   const without = readRecord((await runOutcome(inputs)).notices[0]);
@@ -1437,10 +1331,7 @@ test("the schema accepts a record with every run-context field and rejects value
     },
   };
   assert.deepEqual(schemaErrors(schema, full), []);
-  const secret = (value) => ({
-    ...full,
-    credential: { secret: value, kind: "oauth-token" },
-  });
+  const secret = (value) => ({ ...full, credential: { secret: value, kind: "oauth-token" } });
   for (const bad of [
     secret("sk-ant-oat01-AbCdEf0123456789"),
     secret("SK_ANT_OAT01_ABCDEF0123456789"),
@@ -1457,10 +1348,7 @@ test("the schema accepts a record with every run-context field and rejects value
     { ...full, durationMs: -1 },
     { ...full, runAttempt: 0 },
     { ...full, githubCalls: { githubToken: { requests: 1, graphql: 0 } } },
-    {
-      ...full,
-      githubCalls: { lanesApp: { requests: "5", graphql: 0, notModified: 0 } },
-    },
+    { ...full, githubCalls: { lanesApp: { requests: "5", graphql: 0, notModified: 0 } } },
   ]) {
     assert.notDeepEqual(schemaErrors(schema, bad), [], JSON.stringify(bad));
   }
@@ -1559,14 +1447,7 @@ test("a run-context field is absent, not guessed, when its input is missing or o
   assert.equal(noJob.traceId, sha256("lane-outcome:42:1").slice(0, 32));
   assert.equal("spanId" in noJob || "githubCalls" in noJob, false);
   const forged = readRecord(
-    (
-      await runOutcome({
-        ...base,
-        runId: "42; rm",
-        runAttempt: "1",
-        jobId: "review",
-      })
-    ).notices[0],
+    (await runOutcome({ ...base, runId: "42; rm", runAttempt: "1", jobId: "review" })).notices[0],
   );
   assert.equal("runId" in forged || "traceId" in forged || "spanId" in forged, false);
 });

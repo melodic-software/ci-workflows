@@ -93,11 +93,7 @@ function stageAndInstallPackage(toolsCacheRoot, pathInModules, pkgSpec, env) {
       "--no-save",
       pkgSpec,
     ],
-    {
-      cwd: stagingDir,
-      env: buildIsolatedNpmEnv(env, emptyNpmrc),
-      encoding: "utf8",
-    },
+    { cwd: stagingDir, env: buildIsolatedNpmEnv(env, emptyNpmrc), encoding: "utf8" },
   );
   const stagedPath = path.join(stagingDir, "node_modules", pathInModules);
   if (installRes.error || installRes.status !== 0 || !fs.existsSync(stagedPath)) {

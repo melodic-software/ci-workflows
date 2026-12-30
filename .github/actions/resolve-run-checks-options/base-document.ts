@@ -58,10 +58,7 @@ export function readBaseDocument(
         `cannot read ${candidate} as a regular file at ${baseRef || JSON.stringify(rawBaseRef)}. A change may not be judged by its own check settings alone, so this run stops. Fix: re-run the job so the base branch is fetched again; if ${candidate} is a symbolic link on ${branch}, an owner replaces it there with the JSON file itself. Not a fix: editing ${candidate} in this change.`,
       );
     }
-    return {
-      source: `${candidate} on ${branch}`,
-      text: content.toString("utf8"),
-    };
+    return { source: `${candidate} on ${branch}`, text: content.toString("utf8") };
   }
   return undefined;
 }

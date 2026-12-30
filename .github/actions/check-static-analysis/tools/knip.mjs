@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseKnipJsonFindings } from "#automation-core/checks";
+import { JS_TS_PATTERN } from "#automation-core/types";
 
 import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base-config.mjs";
 import { warn } from "./baseline.mjs";
-import { JS_TS_PATTERN, listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
+import { listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
 import { openKnipCache, openRootCache } from "./knip-cache.mjs";
 import {
@@ -86,10 +87,7 @@ function runKnip(cwd, env, { root, extraArgs }) {
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints", "--no-suppressions", ...extraArgs],
     cwd,
-    env: {
-      ...env,
-      KNIP_DISABLE_RAW_TRANSFER: isRawTransferDisabled(env),
-    },
+    env: { ...env, KNIP_DISABLE_RAW_TRANSFER: isRawTransferDisabled(env) },
     findingsExitCodes: [1],
     parse: (output) => {
       assertNothingSkipped(output.stderr);
@@ -244,13 +242,7 @@ function judgeTree(judged, isConfigEdited) {
     mode === "auto" && snapshot.resolvedBaseRef
       ? snapshot.atCurrentPaths(scanBaseTree(judged, isConfigEdited))
       : undefined;
-  return evaluateStaticAnalysisRatchet({
-    tool: "knip",
-    findings,
-    baseFindings,
-    maxFindings,
-    mode,
-  });
+  return evaluateStaticAnalysisRatchet({ tool: "knip", findings, baseFindings, maxFindings, mode });
 }
 
 const isWildcardEntry = (entry) => /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));

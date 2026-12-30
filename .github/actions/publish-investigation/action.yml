@@ -15,15 +15,15 @@ inputs:
   investigation-branch:
     description: Deprecated optional investigation branch name (unused; artifacts are published on the issue).
     required: false
-    default: ''
+    default: ""
   traceparent:
     description: Optional W3C `traceparent` propagated from caller.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: JSON object carrying `command-label`, `existing-fix-pivot`, `explore-artifact`, and `research-artifact`.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   emitted-events:
@@ -34,7 +34,7 @@ outputs:
     value: ${{ steps.stage.outputs.pivot }}
   pruned:
     description: Deprecated branch-prune flag (always `'false'`; investigation branches are retired).
-    value: 'false'
+    value: "false"
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
@@ -51,7 +51,7 @@ runs:
       if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Resolve investigation options
       id: opts
@@ -118,7 +118,7 @@ runs:
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic
-        ARTIFACT_REQUIRED: 'true'
+        ARTIFACT_REQUIRED: "true"
       with:
         kind: issue
         target: ${{ inputs.issue-number }}
@@ -132,7 +132,7 @@ runs:
       uses: $/.github/actions/publish-github-artifact
       env:
         ARTIFACT_TYPE: generic
-        ARTIFACT_REQUIRED: 'true'
+        ARTIFACT_REQUIRED: "true"
       with:
         kind: issue
         target: ${{ inputs.issue-number }}
@@ -168,7 +168,7 @@ runs:
       with:
         command: render-investigation-comment
         payload-file: ${{ runner.temp }}/investigation-comment-payload.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Post sticky investigation comment
       id: comment
@@ -190,7 +190,7 @@ runs:
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
-        PRUNED: 'false'
+        PRUNED: "false"
         EVENTS: ${{ steps.stage.outputs.events }}
         PIVOT: ${{ steps.stage.outputs.pivot }}
         EXPLORE_OUTCOME: ${{ steps.opts.outputs.explore-outcome }}
@@ -199,7 +199,7 @@ runs:
         RESEARCH_FAILURE_CLASS: ${{ steps.opts.outputs.research-failure-class }}
         RUN_EXPLORE: ${{ steps.opts.outputs.run-explore }}
         RUN_RESEARCH: ${{ steps.opts.outputs.run-research }}
-        ISSUE_LABELS: ''
+        ISSUE_LABELS: ""
         SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
       with:
         github-token: ${{ inputs.github-token }}

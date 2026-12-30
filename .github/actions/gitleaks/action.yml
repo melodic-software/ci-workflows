@@ -10,7 +10,7 @@ inputs:
     description: >-
       File or directory to scan (relative to the caller repo). Git mode requires
       a directory within a valid local Git worktree or repository.
-    default: '.'
+    default: "."
   scan-mode:
     description: >-
       What to scan: `dir` (the working tree, the default) or `git` (commit
@@ -34,7 +34,7 @@ inputs:
     default: d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e
   install-only:
     description: When `true`, install gitleaks onto PATH without running secret scans.
-    default: 'false'
+    default: "false"
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (path, scan-mode,
@@ -45,7 +45,7 @@ inputs:
       stops partway through the history is not noticed, and what a merge commit
       adds is scanned only without `log-opts` on a pull request or in a merge
       queue, and not for a merge of more than two branches.
-    default: '{}'
+    default: "{}"
 
 outputs:
   judged:
@@ -108,16 +108,16 @@ runs:
       env:
         PATH_TO_SCAN: ${{ inputs.path }}
         SCAN_MODE: ${{ inputs.scan-mode }}
-        LOG_OPTS: ''
+        LOG_OPTS: ""
         EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         GH_TOKEN: ${{ github.token }}
-        BASE_SETTINGS: ''
+        BASE_SETTINGS: ""
         CONFIG: .gitleaks.toml
         STANDARDS_REF: main
-        REPORT_FORMAT: ''
-        REPORT_PATH: ''
-        REDACT: 'true'
+        REPORT_FORMAT: ""
+        REPORT_PATH: ""
+        REDACT: "true"
         TIME_LIMIT: 5m
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/scan.sh"
@@ -132,6 +132,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         CONFIG: .gitleaks.toml
         STANDARDS_REF: main
-        REDACT: 'true'
+        REDACT: "true"
         TIME_LIMIT: 2m
       run: bash "$GITHUB_ACTION_PATH/scan-pull-request.sh"

@@ -146,6 +146,7 @@ workflows:
     '.github/workflows/pr-require-checks-report-status.yml': []
     '.github/workflows/pr-require-checks-review-verdict.yml': []
     '.github/workflows/pr-require-checks.yml': []
+    '.github/workflows/pr-review-report-status.yml': []
     '.github/workflows/pr-review-resolve-trigger.yml': []
     '.github/workflows/pr-run-checks-dotnet-mutation.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'

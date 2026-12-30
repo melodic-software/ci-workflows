@@ -46,7 +46,7 @@ runs:
     - name: Set up Node
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Install analyzer dependencies
       shell: bash

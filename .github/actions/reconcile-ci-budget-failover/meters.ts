@@ -49,10 +49,7 @@ function classifyBillingFetchError(error: unknown): {
   readonly errorMessage: string;
 } {
   if (error instanceof RepositoryVisibilityLookupMissingError) {
-    return {
-      errorCode: "missing-repository-list",
-      errorMessage: error.message,
-    };
+    return { errorCode: "missing-repository-list", errorMessage: error.message };
   }
   const status =
     typeof (error as { status?: unknown })?.status === "number"
@@ -159,11 +156,7 @@ export class GitHubBillingMeter implements PrimaryBudgetMeter {
       return undefined;
     }
     return listOrgRepositoryVisibility(
-      {
-        token: orgToken,
-        apiBaseUrl: this.#config.apiBaseUrl,
-        fetchImpl: this.#config.fetchImpl,
-      },
+      { token: orgToken, apiBaseUrl: this.#config.apiBaseUrl, fetchImpl: this.#config.fetchImpl },
       organization,
     );
   }
@@ -181,12 +174,7 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
     const token = this.#config.token?.trim() ?? "";
     const projectId = this.#config.projectId?.trim() ?? "";
     if (token.length === 0 || projectId.length === 0) {
-      return {
-        ok: true,
-        configured: false,
-        spendUsd: null,
-        source: this.adapterId,
-      };
+      return { ok: true, configured: false, spendUsd: null, source: this.adapterId };
     }
 
     const fetcher = this.#config.fetchImpl ?? fetch;
@@ -196,10 +184,7 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
     try {
       const response = await fetcher(url, {
         method: "GET",
-        headers: {
-          accept: "application/json",
-          authorization: `Bearer ${token}`,
-        },
+        headers: { accept: "application/json", authorization: `Bearer ${token}` },
       });
       if (!response.ok) {
         return {
@@ -210,12 +195,7 @@ export class UbicloudInvoiceMeter implements OverflowBudgetMeter {
       }
       const payload = await response.json();
       const spendUsd = parseUbicloudInvoiceSpend(payload);
-      return {
-        ok: true,
-        configured: true,
-        spendUsd,
-        source: this.adapterId,
-      };
+      return { ok: true, configured: true, spendUsd, source: this.adapterId };
     } catch {
       return {
         ok: false,

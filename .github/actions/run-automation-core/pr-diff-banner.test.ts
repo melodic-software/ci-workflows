@@ -162,9 +162,7 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
 
     const manifest = JSON.parse(readFileSync(path.join(ctxDir, "manifest.json"), "utf8")) as {
       required_files_reviewed: string[];
-      deduped_summary: {
-        copies_unchanged: Array<{ filename: string; old_filename: string }>;
-      };
+      deduped_summary: { copies_unchanged: Array<{ filename: string; old_filename: string }> };
     };
 
     assert.deepEqual([...manifest.required_files_reviewed].sort(compareCodeUnits), [

@@ -6,14 +6,11 @@ import { parseGltfReport, UNCHECKED_GLTF_EXTENSION_CODE } from "#automation-core
 
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { GLTF_PATTERN, repoPrefix, withBaseTree } from "./git-snapshots.mjs";
+import { repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { provisionNpmPackage, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_GLTF_VALIDATOR_VERSION = "2.0.0-dev.3.10";
-const GLTF_VALIDATOR = {
-  npmPackage: "gltf-validator",
-  version: PINNED_GLTF_VALIDATOR_VERSION,
-};
+const GLTF_VALIDATOR = { npmPackage: "gltf-validator", version: PINNED_GLTF_VALIDATOR_VERSION };
 const REPORT_SCRIPT = fileURLToPath(new URL("./gltf-report.mjs", import.meta.url));
 
 function validateModels(cwd, models, { env, repositoryRoot }) {
@@ -79,7 +76,6 @@ export function checkGltf({ rootDir, env, mode, maxFindings, snapshot }) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: GLTF_PATTERN,
     heldToBase: everyFinding,
     reportOnly: ({ code }) => code === UNCHECKED_GLTF_EXTENSION_CODE,
     listLoadedFiles: listNamedFiles,

@@ -1,8 +1,7 @@
 name: Check Static Analysis
 description: >-
-  Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
-  `gdscript` (`gdlint` and `gdformat`), `sqruff`, `jq`, or `gltf`)
+  Run org-wide static-analysis tools (the records of
+  `packages/automation-core/src/shared/kernel/static-analysis-tools.ts`)
   individually or batched in a single pass with fleet-safe auto-activation and
   shrinking-ratchet enforcement via `@melodic-software/automation-core`. `ty`
   resolves third-party imports from the wheels of a hash-pinned
@@ -13,20 +12,19 @@ description: >-
 inputs:
   tool:
     description: >-
-      Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, `tombi`,
-      `gdscript`, `sqruff`, `jq`, or `gltf`).
+      Single static-analysis tool to run, by its name in the registry, such as
+      `biome` or `ast-grep`.
     required: false
-    default: ''
+    default: ""
   mode:
     description: >-
       Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       each tool activates only when matching files exist and blocks regressions
       against PR `base-ref` or recorded ceilings in `ratchet-config`. In
       `enforcing` mode, a run with a `base-ref` checks the changed files, and
-      every file when the change edits the settings of the check. `gdscript`,
-      `sqruff`, `jq`, `gltf` and the format check of `tombi` block only what a change
-      adds, also in `enforcing` mode.
+      every file when the change edits the settings of the check. Tools added
+      later, such as `gdscript`, and the format check of `tombi` block only
+      what a change adds, also in `enforcing` mode.
     required: false
     default: auto
   token:
@@ -43,7 +41,7 @@ inputs:
       ratchet-config, base-ref). Secrets such as token must be passed as
       dedicated inputs.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   outcomes:
@@ -66,7 +64,7 @@ runs:
       env:
         TOOLS_LIST: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ''
+        STATIC_ANALYSIS_TOOLS: ""
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPTIONS_JSON: ${{ inputs.options-json }}
@@ -81,7 +79,7 @@ runs:
       if: ${{ steps.probe.outputs.needs-uv == 'true' }}
       uses: $/.github/actions/setup-uv
       with:
-        python-version: '3.14.11'
+        python-version: "3.14.11"
 
     - name: Set up Go for golangci
       if: ${{ steps.probe.outputs.needs-go == 'true' }}
@@ -119,9 +117,9 @@ runs:
       shell: bash
       env:
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ''
+        STATIC_ANALYSIS_TOOLS: ""
         STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
-        INCLUDE_PLUGINS: 'true'
+        INCLUDE_PLUGINS: "true"
         RATCHET_CONFIG: .github/static-analysis-ratchets.json
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}

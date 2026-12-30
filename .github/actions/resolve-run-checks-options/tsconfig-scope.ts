@@ -1,6 +1,8 @@
 import path from "node:path";
 
-import { JS_TS_PATTERN, listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
+import { JS_TS_PATTERN } from "#automation-core/types";
+
+import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { parseJsonConfig } from "../check-static-analysis/tools/json-config.mjs";
 
 const TYPESCRIPT_FILE = /\.[cm]?tsx?$/u;

@@ -219,11 +219,7 @@ test("digest mode uses core.summary when available and handles empty outside-lin
     github: null,
     context: { repo: { owner: "o", repo: "r" } },
     core,
-    env: {
-      OUTSIDE_LINE: "[]",
-      UNFINISHED_GROUPS: "[]",
-      OUTPUT_MODE: "digest",
-    },
+    env: { OUTSIDE_LINE: "[]", UNFINISHED_GROUPS: "[]", OUTPUT_MODE: "digest" },
   });
   assert.deepEqual(outputs, {
     "output-mode": "digest",
@@ -245,11 +241,7 @@ test("invalid output-mode is rejected cleanly", async () => {
         github: null,
         context: { repo: { owner: "o", repo: "r" } },
         core: { setOutput() {} },
-        env: {
-          OUTSIDE_LINE: "[]",
-          UNFINISHED_GROUPS: "[]",
-          OUTPUT_MODE: "slack",
-        },
+        env: { OUTSIDE_LINE: "[]", UNFINISHED_GROUPS: "[]", OUTPUT_MODE: "slack" },
       }),
     /Invalid output-mode "slack"/u,
   );

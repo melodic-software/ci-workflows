@@ -16,11 +16,7 @@ const SOMEONE = { id: 5, login: "octocat", type: "User" };
 
 interface Comment {
   readonly id: number;
-  readonly user: {
-    readonly id: number;
-    readonly login: string;
-    readonly type: string;
-  };
+  readonly user: { readonly id: number; readonly login: string; readonly type: string };
   readonly body: string;
 }
 
@@ -56,11 +52,7 @@ async function runWait(
   return { posted, comments, reason: result.outputs?.["wait-reason"] };
 }
 
-const request = (user: Comment["user"], body: string, id = 1): Comment => ({
-  id,
-  user,
-  body,
-});
+const request = (user: Comment["user"], body: string, id = 1): Comment => ({ id, user, body });
 
 test("each review is requested once, and a rerun doesn't request it again", async () => {
   const first = await runWait([]);

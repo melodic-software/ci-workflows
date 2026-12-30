@@ -1,7 +1,6 @@
 import { parseYamllintParsableFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { YAML_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
@@ -31,7 +30,6 @@ export function checkYamllint(ctx) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: YAML_PATTERN,
     emptyMessage: "No YAML files found",
     scanDir: (cwd, targets) => runYamllint(cwd, targets, standardsDir, env),
   });

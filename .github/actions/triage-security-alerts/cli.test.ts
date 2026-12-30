@@ -127,9 +127,7 @@ test("an empty incomplete private scan is not usable evidence when the API is de
   const f = fixture(
     t,
     "opengrep",
-    {
-      [`${org}/code-scanning/alerts`]: new Response("unsafe", { status: 403, headers }),
-    },
+    { [`${org}/code-scanning/alerts`]: new Response("unsafe", { status: 403, headers }) },
     0,
     false,
   );

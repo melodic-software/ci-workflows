@@ -22,28 +22,28 @@ inputs:
       which sets the wait. The tag entries of actions, anthropics and github
       move too while it rates them `tier: auto`; empty moves none.
     required: false
-    default: ''
+    default: ""
   managed-workflows:
     description: >-
       Newline-separated list of sync-managed .github/workflows/*.yml paths for
       the target repository. Any path not yet listed in actions.lock is added
       once the entries of `repository` have moved.
     required: false
-    default: ''
+    default: ""
   retired-workflows:
     description: >-
       Newline-separated list of the paths that the sync deletes from the target
       repository. The entry of a listed workflow leaves actions.lock once its
       file is gone.
     required: false
-    default: ''
+    default: ""
   advance-own:
     description: >-
       `'true'` to advance `repository`'s locked entries to its current heads;
       `'false'` skips `advance_own` while keeping `register_added_workflows`,
       `drop_retired_workflows`, and `advance_official` cooldown policy active.
     required: false
-    default: 'false'
+    default: "false"
   token:
     description: Read-only GitHub token.
     required: true

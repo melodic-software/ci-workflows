@@ -10,11 +10,11 @@ inputs:
   head-sha:
     description: Head commit SHA the sync PR step pushed.
     required: false
-    default: ''
+    default: ""
   head-retry-seconds:
     description: Delay in seconds before re-reading a trailing pull request head OID once.
     required: false
-    default: '5'
+    default: "5"
   operation:
     description: Pull request operation emitted by the sync PR step ('created', 'updated', or 'none').
     required: true

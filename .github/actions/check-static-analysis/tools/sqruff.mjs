@@ -5,16 +5,12 @@ import { shellQuote } from "#scripts/merge-action-options";
 
 import { everyFinding } from "./file-findings.mjs";
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { SQL_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { readInstallerVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
 const INSTALLER = path.join(import.meta.dirname, "../install-sqruff.sh");
-export const SQRUFF = {
-  binary: "sqruff",
-  version: readInstallerVersion(INSTALLER),
-};
+export const SQRUFF = { binary: "sqruff", version: readInstallerVersion(INSTALLER) };
 const SHARED_CONFIG = "components/lefthook/sqruff.cfg";
 const SQRUFF_CONFIG_FILES = [
   ".sqruff",
@@ -69,7 +65,6 @@ export function checkSqruff(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "sqruff",
     isConfig: isSqruffConfig,
-    filePattern: SQL_PATTERN,
     heldToBase: everyFinding,
     emptyMessage: "No SQL files found",
     scanDir: (cwd, targets) => runSqruff(cwd, targets, ctx.standardsDir, ctx.env),

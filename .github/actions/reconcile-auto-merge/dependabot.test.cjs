@@ -124,11 +124,7 @@ function makePr({
       ref: `dependabot/${ecosystem}/${dep}-${to}`,
       repo: { full_name: "melodic-software/ci-workflows" },
     },
-    base: {
-      ref: "main",
-      sha: BASE_SHA,
-      repo: { full_name: "melodic-software/ci-workflows" },
-    },
+    base: { ref: "main", sha: BASE_SHA, repo: { full_name: "melodic-software/ci-workflows" } },
     labels: [],
     ...overrides,
   };
@@ -250,11 +246,7 @@ test("fetchState emits merge-route output when core is provided", async () => {
     },
     context: CONTEXT,
     core,
-    env: {
-      PR_NUMBER: "101",
-      HEAD_SHA,
-      PAYLOAD_FILE: payloadFile,
-    },
+    env: { PR_NUMBER: "101", HEAD_SHA, PAYLOAD_FILE: payloadFile },
   });
   assert.equal(outputs["merge-route"], "dependabot");
 });

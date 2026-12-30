@@ -358,10 +358,10 @@ printf 'PASS: the most severe batch status is the action status\n'
 run_action 1 FAKE_STATUS_MATCH='fanout/f50.sh=1'
 printf 'PASS: findings in one batch fail the action when the other batches are clean\n'
 
-grep -F "FILES: ''" "$action_directory/action.yml" >/dev/null
-grep -F "FILES_FROM: ''" "$action_directory/action.yml" >/dev/null
-grep -F "EXTRA_GLOBS: ''" "$action_directory/action.yml" >/dev/null
-grep -F "EXTRA_EXCLUDE_CODES: ''" "$action_directory/action.yml" >/dev/null
+grep -F 'FILES: ""' "$action_directory/action.yml" >/dev/null
+grep -F 'FILES_FROM: ""' "$action_directory/action.yml" >/dev/null
+grep -F 'EXTRA_GLOBS: ""' "$action_directory/action.yml" >/dev/null
+grep -F 'EXTRA_EXCLUDE_CODES: ""' "$action_directory/action.yml" >/dev/null
 grep -F "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_directory/action.yml" >/dev/null
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata forwards options-json to the tested runner\n'
@@ -516,7 +516,7 @@ printf 'PASS: an .editorconfig beside other scripts does not stop the check\n'
 run_without_tool 2 "shellcheck: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'
 
-grep -F "SHELLCHECK_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null
-grep -F "SHELLCHECK_JOBS: ''" "$action_directory/action.yml" >/dev/null
-grep -F "SHELLCHECK_CPU_MAX_FILE: ''" "$action_directory/action.yml" >/dev/null
+grep -F 'SHELLCHECK_BATCH_SIZE: "40"' "$action_directory/action.yml" >/dev/null
+grep -F 'SHELLCHECK_JOBS: ""' "$action_directory/action.yml" >/dev/null
+grep -F 'SHELLCHECK_CPU_MAX_FILE: ""' "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata pins the fan-out knobs against the caller environment\n'

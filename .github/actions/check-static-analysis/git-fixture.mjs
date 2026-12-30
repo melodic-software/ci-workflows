@@ -4,7 +4,7 @@ import path from "node:path";
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { TOOL_PINS } from "./tools/tool-pins.mjs";
+import { TOOL_PINS } from "./tools/tool-adapters.mjs";
 
 const ANY_VERSION = "1.0.0";
 
@@ -69,13 +69,7 @@ export function runProbe(dir, env, bash = "bash") {
   fs.writeFileSync(output, "", "utf8");
   execFileSync(bash, [path.join(import.meta.dirname, "probe-tools.sh")], {
     cwd: dir,
-    env: {
-      ...process.env,
-      RUNNER_OS: "Linux",
-      RUNNER_ARCH: "X64",
-      ...env,
-      GITHUB_OUTPUT: output,
-    },
+    env: { ...process.env, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", ...env, GITHUB_OUTPUT: output },
   });
   return fs.readFileSync(output, "utf8");
 }

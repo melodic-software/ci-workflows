@@ -4,11 +4,12 @@ import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseOsvJsonFindings } from "#automation-core/checks";
+import { LOCKFILE_PATTERN } from "#automation-core/types";
 import osvPin from "#osv-scanner-pin" with { type: "json" };
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import { LOCKFILE_PATTERN, SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import { SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { resolvePinnedTool } from "./pinned-tool.mjs";
 
@@ -138,10 +139,7 @@ export function checkOsvScanner(ctx) {
     });
   }
   const osvBinary = resolveOsvBinary(actionDir, env);
-  const configuration = {
-    tool: "osv-scanner",
-    isConfig: (file) => OSV_CONFIG_PATTERN.test(file),
-  };
+  const configuration = { tool: "osv-scanner", isConfig: (file) => OSV_CONFIG_PATTERN.test(file) };
   return judgeWithOwnAndBaseConfig(ctx, configuration, (judged) =>
     judgeLockfiles(judged, osvBinary),
   );

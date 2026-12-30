@@ -36,12 +36,7 @@ function formatWaitResult(
 ): CommandResult {
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        waitReason,
-        polls,
-        requestsPosted,
-        commentsCount,
-      }),
+      "result-json": JSON.stringify({ waitReason, polls, requestsPosted, commentsCount }),
       "wait-reason": waitReason,
       polls: String(polls),
       "requests-posted": String(requestsPosted),

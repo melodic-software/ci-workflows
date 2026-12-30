@@ -78,9 +78,7 @@ test("step summary includes remediation advice for findings", () => {
 });
 
 test("enforcing mode passes with zero findings and reports stats", () => {
-  const standards = makeStandards({
-    [CHECKER]: reporting([], { glossaryCount: 0, termCount: 0 }),
-  });
+  const standards = makeStandards({ [CHECKER]: reporting([], { glossaryCount: 0, termCount: 0 }) });
   const summary = path.join(makeTemporaryDirectory("glossary-policy-ok-"), "summary.md");
   const exitCode = main({
     MODE: "enforcing",

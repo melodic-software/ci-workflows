@@ -11,11 +11,7 @@ const DEPS = {
 };
 
 test("applyManagedSettings validates settings then installs root-owned 644 managed-settings.json", () => {
-  const calls: Array<{
-    command: string;
-    args: readonly string[];
-    input?: string;
-  }> = [];
+  const calls: Array<{ command: string; args: readonly string[]; input?: string }> = [];
   const rc = applyManagedSettings(
     { SETTINGS: '{"apiKeyHelper":""}' },
     {
@@ -82,10 +78,7 @@ test("applyDropIn stops at the first failing sudo step and returns its status", 
     {
       ...DEPS,
       spawn: (command, args, options) => {
-        calls.push({
-          line: [command, ...args].join(" "),
-          input: options.input,
-        });
+        calls.push({ line: [command, ...args].join(" "), input: options.input });
         return args[0] === "chown"
           ? { status: 4, stdout: "", stderr: "chown refused\n" }
           : { status: 0, stdout: "checked", stderr: "" };
@@ -97,10 +90,7 @@ test("applyDropIn stops at the first failing sudo step and returns its status", 
   assert.equal(rc, 4);
   assert.deepEqual(stderr, ["chown refused\n"]);
   assert.deepEqual(calls, [
-    {
-      line: "node /actions/apply-claude-managed-settings/drop-in.cjs",
-      input: undefined,
-    },
+    { line: "node /actions/apply-claude-managed-settings/drop-in.cjs", input: undefined },
     { line: "sudo -n true", input: undefined },
     {
       line: "sudo install -d -o root -g root -m 755 /etc/claude-code /etc/claude-code/managed-settings.d",

@@ -98,11 +98,7 @@ async function audit({ binary, tree, token, cache }, config, files) {
         locations.find((location) => location.symbolic.kind === "Primary") ?? locations[0];
       const file = symbolic.key.Local.verbatim_path;
       const { row, column } = concrete.location.start_point;
-      return {
-        rule: ident,
-        path: file,
-        key: JSON.stringify([ident, file, row, column]),
-      };
+      return { rule: ident, path: file, key: JSON.stringify([ident, file, row, column]) };
     });
 }
 
@@ -115,9 +111,7 @@ async function auditLoadable(zizmor, config, files) {
     } catch (error) {
       const file = UNLOADABLE.exec(error.stderr)?.groups.file;
       if (!loadable.delete(file))
-        throw new Error(`zizmor failed: ${error.stderr ?? error.message}`, {
-          cause: error,
-        });
+        throw new Error(`zizmor failed: ${error.stderr ?? error.message}`, { cause: error });
       unread.push(file);
     }
   }
@@ -146,10 +140,7 @@ export async function findDeadZizmorIgnores({ binary, tree, files, work, configs
     const merged = mergeZizmorConfigs(
       base.text,
       overlayWith(entries.filter((entry) => working.has(entry))),
-      {
-        baseName: base.file,
-        workflowsDirectory: path.join(tree, ".github", "workflows"),
-      },
+      { baseName: base.file, workflowsDirectory: path.join(tree, ".github", "workflows") },
     );
     writeFileSync(config, merged.config);
   };

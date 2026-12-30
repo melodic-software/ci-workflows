@@ -19,7 +19,7 @@ inputs:
     description: >-
       Newline-separated top-level names or globs that the group leaves out on
       purpose because no test reads them. An entry of only wildcards fails.
-    default: ''
+    default: ""
 
 runs:
   using: node24

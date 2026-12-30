@@ -209,7 +209,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare")
-    p.add_argument("--policy", required=True, help="policy file, relative to the root")
+    p.add_argument(
+        "--policy", required=True, help="policy file or folder, relative to the root"
+    )
     p.add_argument("--out", required=True)
     p.add_argument("--only", default="", help="comma-separated tool or group names")
     p.add_argument(

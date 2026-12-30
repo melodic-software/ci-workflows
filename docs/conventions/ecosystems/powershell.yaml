@@ -2,5 +2,5 @@ test-cmd: "pwsh -NoProfile -File .github/scripts/Invoke-CompositeRunPssa.test.ps
 requires:
   test-cmd:
     - name: the mikefarah yq
-      probe: 'yq --version | grep -qF mikefarah'
+      probe: "yq --version | grep -qF mikefarah"
       hint: "install yq from https://github.com/mikefarah/yq"

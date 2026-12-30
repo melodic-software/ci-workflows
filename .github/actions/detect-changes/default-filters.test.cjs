@@ -8,10 +8,6 @@ const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
-const adapterPatterns = Promise.all([
-  import("../check-static-analysis/tools/git-snapshots.mjs"),
-  import("../check-static-analysis/tools/biome.mjs"),
-]).then((modules) => Object.assign({}, ...modules));
 const resolver = import("../resolve-run-checks-options/resolve.ts");
 
 const JS_FILES = ["cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"].map(
@@ -19,57 +15,45 @@ const JS_FILES = ["cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"].map(
 );
 const FILES_CHECKED = {
   biome: [
-    "BIOME_PATTERN",
-    [
-      ...JS_FILES,
-      "src/app.css",
-      "src/app.htm",
-      "src/app.html",
-      "src/App.HTML",
-      "src/App.TS",
-      "package.json",
-      "tsconfig.jsonc",
-      "a.yml",
-      "b/c.yaml",
-    ],
+    ...JS_FILES,
+    "src/app.css",
+    "src/app.htm",
+    "src/app.html",
+    "src/App.HTML",
+    "src/App.TS",
+    "package.json",
+    "tsconfig.jsonc",
+    "a.yml",
+    "b/c.yaml",
   ],
-  knip: ["JS_TS_PATTERN", JS_FILES],
-  "ast-grep": [
-    "AST_GREP_PATTERN",
-    [...JS_FILES, "a.py", "a.pyi", "a.go", "a.cs", "a.sh", "a.bash"],
-  ],
-  ruff: ["RUFF_PATTERN", ["tool.py", "tool.pyi", "tool.ipynb"]],
-  ty: ["TY_PATTERN", ["tool.py", "tool.pyi"]],
-  golangci: ["GO_PATTERN", ["cmd/main.go"]],
-  yamllint: ["YAML_PATTERN", ["a.yml", "b/c.yaml"]],
-  tombi: ["TOML_PATTERN", ["pyproject.toml"]],
-  gdscript: ["GDSCRIPT_PATTERN", ["scripts/player.gd"]],
-  sqruff: ["SQL_PATTERN", ["db/query.sql"]],
-  jq: ["JQ_PATTERN", ["scripts/lib/rows.jq"]],
-  gltf: ["GLTF_PATTERN", ["models/lamp.glb", "models/lamp.gltf"]],
-  hadolint: [
-    "DOCKERFILE_PATTERN",
-    ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],
-  ],
+  knip: JS_FILES,
+  "ast-grep": [...JS_FILES, "a.py", "a.pyi", "a.go", "a.cs", "a.sh", "a.bash"],
+  ruff: ["tool.py", "tool.pyi", "tool.ipynb"],
+  ty: ["tool.py", "tool.pyi"],
+  golangci: ["cmd/main.go"],
+  yamllint: ["a.yml", "b/c.yaml"],
+  tombi: ["pyproject.toml"],
+  gdscript: ["scripts/player.gd"],
+  sqruff: ["db/query.sql"],
+  jq: ["scripts/lib/rows.jq"],
+  gltf: ["models/lamp.glb", "models/lamp.gltf"],
+  hadolint: ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],
   "osv-scanner": [
-    "LOCKFILE_PATTERN",
-    [
-      "package-lock.json",
-      "pnpm-lock.yaml",
-      "yarn.lock",
-      "go.mod",
-      "go.sum",
-      "uv.lock",
-      "poetry.lock",
-      "requirements-dev.txt",
-      "src/packages.lock.json",
-      "Cargo.lock",
-      "Gemfile.lock",
-      "composer.lock",
-      "pom.xml",
-      "build.gradle",
-      "build.gradle.kts",
-    ],
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "go.mod",
+    "go.sum",
+    "uv.lock",
+    "poetry.lock",
+    "requirements-dev.txt",
+    "src/packages.lock.json",
+    "Cargo.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
   ],
 };
 
@@ -143,15 +127,19 @@ function relevantChecks(changedFile) {
   return JSON.parse(results[1]);
 }
 
-test("a change to any kind of file a static-analysis check scans runs that check", async () => {
-  const patterns = await adapterPatterns;
-  const kinds = Object.entries(FILES_CHECKED);
-  const everyFile = new Set(kinds.flatMap(([, [, files]]) => files));
-  const resultsOf = new Map([...everyFile].map((file) => [file, relevantChecks(file)]));
-  for (const [check, [patternName, files]] of kinds) {
-    for (const file of files) {
-      assert.match(file, patterns[patternName], check);
-      assert.equal(resultsOf.get(file)[check], "true", `${check}: ${file}`);
+test("a change to any kind of file a static-analysis tool scans runs that tool", async () => {
+  const { STATIC_ANALYSIS_TOOL_REGISTRY } = await import("#automation-core/types");
+  const resultsOf = new Map(
+    [...new Set(Object.values(FILES_CHECKED).flat())].map((file) => [file, relevantChecks(file)]),
+  );
+  for (const [tool, { files: pattern }] of Object.entries(STATIC_ANALYSIS_TOOL_REGISTRY)) {
+    assert.ok(
+      FILES_CHECKED[tool],
+      `FILES_CHECKED has no file for ${tool}. Fix: add one of each kind that it scans.`,
+    );
+    for (const file of FILES_CHECKED[tool]) {
+      assert.match(file, pattern, tool);
+      assert.equal(resultsOf.get(file)[tool], "true", `${tool}: ${file}`);
     }
   }
 });
