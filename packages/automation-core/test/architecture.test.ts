@@ -201,12 +201,9 @@ function auditSharedImport(
   }
   if (resolved !== null) {
     const relTarget = toPosixRelative(srcRoot, resolved);
-    if (
-      ZERO_IO_SHARED_DIRS.has(sharedDir) &&
-      relTarget.startsWith("shared/agent-execution/harnesses/")
-    ) {
+    if (ZERO_IO_SHARED_DIRS.has(sharedDir) && relTarget.startsWith("shared/agent-execution/")) {
       violations.push(
-        `${rel} imported harness module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
+        `${rel} imported agent-execution module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
       );
     } else if (
       rel.startsWith("shared/agent-execution/") &&
@@ -247,12 +244,9 @@ function auditCapabilityTarget(
   if (relTarget === "index.ts" || relTarget === "index.mjs") {
     return [`${rel} imported root barrel ${spec}`];
   }
-  if (
-    !/\.test\.(?:mjs|ts)$/u.test(rel) &&
-    relTarget.startsWith("shared/agent-execution/harnesses/")
-  ) {
+  if (!/\.test\.(?:mjs|ts)$/u.test(rel) && relTarget.startsWith("shared/agent-execution/")) {
     return [
-      `${rel} imported harness module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
+      `${rel} imported agent-execution module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
     ];
   }
   const [area, targetCap = ""] = relTarget.split("/");
@@ -594,7 +588,7 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
   write(
     "src/shared/presentation/index.ts",
     [
-      'import { claude } from "#shared/agent-execution/harnesses/claude-code/driver.ts";',
+      'import { claude } from "#shared/agent-execution/index.ts";',
       'export const ping = () => fetch("https://example.invalid") ?? claude;',
       "",
     ].join("\n"),
@@ -607,7 +601,8 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
     "src/capabilities/alpha/index.ts",
     [
       'import { claude } from "#shared/agent-execution/harnesses/claude-code/driver.ts";',
-      'export const run = () => fetch("https://example.invalid") ?? claude;',
+      'import { claude as fromBarrel } from "#shared/agent-execution/index.ts";',
+      'export const run = () => fetch("https://example.invalid") ?? claude ?? fromBarrel;',
       "",
     ].join("\n"),
   );
@@ -620,9 +615,10 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
   assert.deepEqual(boundaryViolations, [
     "shared/agent-execution/pipeline.ts imported concrete harness driver ./harnesses/claude-code/driver.ts; go through harnesses/types.ts or harnesses/registry.ts",
     "shared/presentation/index.ts must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter",
-    "shared/presentation/index.ts imported harness module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
+    "shared/presentation/index.ts imported agent-execution module #shared/agent-execution/index.ts; keep core policy, prompt, and reducer logic free of harness details",
     "capabilities/alpha/index.ts must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter",
-    "capabilities/alpha/index.ts imported harness module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
+    "capabilities/alpha/index.ts imported agent-execution module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
+    "capabilities/alpha/index.ts imported agent-execution module #shared/agent-execution/index.ts; keep core policy, prompt, and reducer logic free of harness details",
     "capabilities/telemetry-analysis/index.ts must stay zero-I/O (imported node:fs); move I/O to a thin .github/actions/ or .github/scripts/ adapter",
   ]);
 });

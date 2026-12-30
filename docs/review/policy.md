@@ -10,7 +10,9 @@ Repository-specific review policy for `melodic-software/ci-workflows` (public re
 
 ## Architecture
 
-- **Contract compatibility:** Preserve backward compatibility for `schemas/v1/*.schema.json` and reusable workflow inputs/outputs.
+- **Pure-vs-I/O vertical slices:** Every capability under `packages/automation-core/src/capabilities/**` must remain pure TypeScript with zero Node.js builtins and zero `fetch()` calls; keep I/O strictly in thin `.github/actions/` and `.github/scripts/` adapters.
+- **Harness seam:** Keep core policy, prompt, and reducer logic free of Claude Code details; the `claude-code` driver holds them.
+- **Contract and eval compatibility:** Preserve backward compatibility for `schemas/v1/*.schema.json` and reusable workflow inputs/outputs, keep `npm run verify` green, and ensure prompt or classifier changes pass `evals/pr-review/` checks.
 
 ## Decisions
 
