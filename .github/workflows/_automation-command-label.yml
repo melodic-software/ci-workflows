@@ -1,4 +1,4 @@
-name: Lane Command Label
+name: Automation Command Label
 
 on:
   workflow_call:

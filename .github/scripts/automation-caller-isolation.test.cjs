@@ -9,7 +9,7 @@ const { REPO_ROOT } = require("./github-module-graph.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS = path.join(REPO_ROOT, ".github", "workflows");
-const LANE_FILE = /^\$\/\.github\/workflows\/(_lane-[\w-]+\.yml)$/u;
+const AUTOMATION_FILE = /^\$\/\.github\/workflows\/(_automation-[\w-]+\.yml)$/u;
 const SECRET = /^\$\{\{ secrets\.(\w+) \}\}$/u;
 const FALLBACK = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 const AUTOMATIONS = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
@@ -32,7 +32,7 @@ function highestPermissions(jobs) {
   return highest;
 }
 
-function findLaneJobProblems(jobs) {
+function findJobProblems(jobs) {
   return Object.entries(jobs).flatMap(([id, { permissions, secrets, uses }]) => {
     if (secrets === "inherit") return [`${id} inherits every secret`];
     const allowed = [TOKEN_OF_WORKFLOW[uses] ?? AUTOMATIONS, FALLBACK];
@@ -44,27 +44,27 @@ function findLaneJobProblems(jobs) {
   });
 }
 
-const router = readWorkflow("run-automation-lanes.yml");
-const lanes = Object.entries(router.jobs).flatMap(([id, job]) => {
-  const file = LANE_FILE.exec(job.uses)?.[1];
+const router = readWorkflow("run-automations.yml");
+const automations = Object.entries(router.jobs).flatMap(([id, job]) => {
+  const file = AUTOMATION_FILE.exec(job.uses)?.[1];
   return file ? [{ id, job, file, jobs: readWorkflow(file).jobs }] : [];
 });
 
-test("the router starts every lane file", () => {
-  const files = fs.readdirSync(WORKFLOWS).filter((name) => name.startsWith("_lane-"));
-  assert.deepEqual(lanes.map(({ file }) => file).sort(), files.sort());
+test("the router starts every automation file", () => {
+  const files = fs.readdirSync(WORKFLOWS).filter((name) => name.startsWith("_automation-"));
+  assert.deepEqual(automations.map(({ file }) => file).sort(), files.sort());
 });
 
-test("each job of a lane states its permissions and gets only its own token and the fallback", () => {
-  for (const { file, jobs } of lanes) {
-    assert.deepEqual(findLaneJobProblems(jobs), [], file);
+test("each job of an automation states its permissions and gets only its own token and the fallback", () => {
+  for (const { file, jobs } of automations) {
+    assert.deepEqual(findJobProblems(jobs), [], file);
   }
 });
 
 test("a missing permissions block, a foreign token and inherited secrets are found", () => {
-  const { jobs } = readWorkflow("_lane-issue-triage.yml");
+  const { jobs } = readWorkflow("_automation-issue-triage.yml");
   const problemsAfter = (change) =>
-    findLaneJobProblems({ job: { ...jobs["triage-work-item"], ...change } });
+    findJobProblems({ job: { ...jobs["triage-work-item"], ...change } });
   assert.deepEqual(problemsAfter({}), []);
   assert.deepEqual(problemsAfter({ permissions: undefined }), ["job states no permissions"]);
   assert.deepEqual(problemsAfter({ secrets: "inherit" }), ["job inherits every secret"]);
@@ -73,13 +73,13 @@ test("a missing permissions block, a foreign token and inherited secrets are fou
   ]);
 });
 
-test("the router gives a lane exactly the permissions and secrets that its jobs use", () => {
-  for (const { id, job, jobs } of lanes) {
-    const laneJobs = Object.values(jobs);
-    assert.deepEqual(job.permissions, highestPermissions(laneJobs), id);
+test("the router gives an automation exactly the permissions and secrets that its jobs use", () => {
+  for (const { id, job, jobs } of automations) {
+    const calledJobs = Object.values(jobs);
+    assert.deepEqual(job.permissions, highestPermissions(calledJobs), id);
     assert.deepEqual(
       new Set(secretNames(job.secrets)),
-      new Set(laneJobs.flatMap(({ secrets }) => secretNames(secrets))),
+      new Set(calledJobs.flatMap(({ secrets }) => secretNames(secrets))),
       id,
     );
   }
@@ -93,13 +93,13 @@ test("work admission follows triage only when the trigger was accepted", () => {
   assert.deepEqual(needs, ["run-issue-triage"]);
   assert.match(condition, /&& needs\.run-issue-triage\.outputs\.proceed == 'true'/u);
   assert.equal(
-    readWorkflow("_lane-issue-triage.yml").on.workflow_call.outputs.proceed.value,
+    readWorkflow("_automation-issue-triage.yml").on.workflow_call.outputs.proceed.value,
     `\${{ jobs.verify-trigger.outputs.proceed }}`,
   );
 });
 
 test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
-  const triage = readWorkflow("_lane-issue-triage.yml").jobs["triage-work-item"];
+  const triage = readWorkflow("_automation-issue-triage.yml").jobs["triage-work-item"];
   assert.deepEqual(triage.permissions, {
     contents: "read",
     "id-token": "write",

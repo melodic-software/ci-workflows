@@ -1,4 +1,4 @@
-name: Lane Work Admission
+name: Automation Work Admission
 
 on:
   workflow_call:

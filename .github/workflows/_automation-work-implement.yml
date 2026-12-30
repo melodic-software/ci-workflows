@@ -1,4 +1,4 @@
-name: Lane Work Implement
+name: Automation Work Implement
 
 on:
   workflow_call:

@@ -1,4 +1,4 @@
-name: Lane Issue Triage
+name: Automation Issue Triage
 
 on:
   workflow_call:
