@@ -91,11 +91,7 @@ const RETIRED_SYMBOL_PATTERN = new RegExp(
 
 function walkFiles(
   dir: string,
-  {
-    includeTests = false,
-  }: {
-    readonly includeTests?: boolean;
-  } = {},
+  { includeTests = false }: { readonly includeTests?: boolean } = {},
 ): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
@@ -143,10 +139,8 @@ function isNodeBuiltin(spec: string): boolean {
 function resolveSelfReference(packageRoot: string, spec: string): string | null {
   const manifestFile = path.join(packageRoot, "package.json");
   if (!existsSync(manifestFile)) return null;
-  const manifest: {
-    readonly name: string;
-    readonly exports: Readonly<Record<string, string>>;
-  } = JSON.parse(readFileSync(manifestFile, "utf8"));
+  const manifest: { readonly name: string; readonly exports: Readonly<Record<string, string>> } =
+    JSON.parse(readFileSync(manifestFile, "utf8"));
   if (spec !== manifest.name && !spec.startsWith(`${manifest.name}/`)) {
     return null;
   }
@@ -381,8 +375,14 @@ function countOpenParens(line: string, openBefore: number): number {
   return open;
 }
 
-function isMutableMember(line: string): boolean {
-  return /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(line) && !/^\s+readonly\s/u.test(line);
+function listMutableMembers(line: string, openBefore: number): string[] {
+  const members: string[] = [];
+  let openParens = openBefore;
+  for (const part of line.replace(/\/\/.*$/u, "").split(/(?<=[{;])/u)) {
+    if (openParens === 0 && /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(part)) members.push(part.trim());
+    openParens = countOpenParens(part, openParens);
+  }
+  return members;
 }
 
 function findMutableMembers(source: string): MutableMember[] {
@@ -395,8 +395,8 @@ function findMutableMembers(source: string): MutableMember[] {
       interfaceName = opened ?? "";
       openParens = 0;
     } else if (interfaceName !== "") {
-      if (openParens === 0 && isMutableMember(line)) {
-        members.push({ interfaceName, lineNumber: index + 1, text: line.trim() });
+      for (const text of listMutableMembers(line, openParens)) {
+        members.push({ interfaceName, lineNumber: index + 1, text });
       }
       openParens = countOpenParens(line, openParens);
     }
@@ -537,6 +537,7 @@ test("readonly interface audit catches non-allowlisted mutable fields in shared/
       "}",
       "export interface DisallowedMutable {",
       "  leakedMutable: string;",
+      "  readonly nested: { readonly kept: string; leakedInner: string };",
       "}",
       "export interface ReadonlyDriver {",
       "  readonly id: string;",
@@ -557,6 +558,7 @@ test("readonly interface audit catches non-allowlisted mutable fields in shared/
   );
   assert.deepEqual(violations, [
     "shared/agent-execution/sample.ts:5: leakedMutable: string;",
+    "shared/agent-execution/sample.ts:6: leakedInner: string };",
     "stale MUTABLE_INTERFACE_ALLOWLIST entry: shared/agent-execution/missing.ts#StaleBag",
   ]);
 });
@@ -906,10 +908,7 @@ test("Rule 9: every non-barrel automation-core/src module has at least one produ
     srcRoot: SRC_ROOT,
     allowlist: TEST_ONLY_MODULE_ALLOWLIST,
   });
-  assert.deepEqual(report, {
-    unreferencedModules: [],
-    staleAllowlistEntries: [],
-  });
+  assert.deepEqual(report, { unreferencedModules: [], staleAllowlistEntries: [] });
 });
 
 test("dead-module audit catches barrel-re-exported test-only modules and accepts production callers", (t) => {
@@ -922,11 +921,7 @@ test("dead-module audit catches barrel-re-exported test-only modules and accepts
   };
   write(
     "package.json",
-    JSON.stringify({
-      imports: {
-        "#automation-core": "./packages/automation-core/src/index.ts",
-      },
-    }),
+    JSON.stringify({ imports: { "#automation-core": "./packages/automation-core/src/index.ts" } }),
   );
   write("packages/automation-core/package.json", JSON.stringify({ name: "@example/core" }));
   write(
