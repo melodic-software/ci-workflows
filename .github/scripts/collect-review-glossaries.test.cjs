@@ -121,25 +121,6 @@ test("a glossary that is missing or unreadable leaves the rest of the review con
   assert.match(directory.stdout, /::notice::/u);
 });
 
-test("glossaries of any size reach the review", () => {
-  const [root, map, shared, context] = ["r", "m", "s", "c"].map((letter) => letter.repeat(200_000));
-  const { glossary, stdout } = runGlossaryStage({
-    repositoryFiles: {
-      ".github/glossary-policy.json": JSON.stringify({
-        additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
-      }),
-      "GLOSSARY.md": root,
-      "GLOSSARY-MAP.md": map,
-      "contexts/a/GLOSSARY.md": context,
-    },
-    standardsFiles: { [SHARED_GLOSSARY]: shared },
-  });
-  for (const text of [shared, root, map, context]) {
-    assert.ok(glossary.includes(text));
-  }
-  assert.doesNotMatch(stdout, /::notice::/u);
-});
-
 test("a glossary symlink is refused and does not stop the review", async () => {
   const { runStage } = await import(pathToFileURL(COLLECT_CLI).href);
   const workspace = makeTemporaryDirectory("collect-glossary-link-");
@@ -311,6 +292,35 @@ export async function stageGlossaries({ trackedPaths, changedFiles = [], config,
   return { staged };
 }
 `;
+
+test("glossaries of any size reach the review, with and without the standards modules", () => {
+  const [root, map, shared, context] = ["r", "m", "s", "c"].map((letter) => letter.repeat(200_000));
+  const standardsModules = {
+    "components/glossary-policy/policy.json": JSON.stringify({
+      glossaryFileName: "GLOSSARY.md",
+      glossaryMapFileName: "GLOSSARY-MAP.md",
+    }),
+    "components/glossary-policy/lib/config.mjs": MOCK_STANDARDS_CONFIG_MJS,
+    "components/glossary-policy/lib/stage-budget.mjs": MOCK_STANDARDS_STAGE_MJS,
+  };
+  for (const modules of [{}, standardsModules]) {
+    const { glossary, stdout } = runGlossaryStage({
+      repositoryFiles: {
+        ".github/glossary-policy.json": JSON.stringify({
+          additionalGlossaryPaths: ["contexts/a/GLOSSARY.md"],
+        }),
+        "GLOSSARY.md": root,
+        "GLOSSARY-MAP.md": map,
+        "contexts/a/GLOSSARY.md": context,
+      },
+      standardsFiles: { [SHARED_GLOSSARY]: shared, ...modules },
+    });
+    for (const text of [shared, root, map, context]) {
+      assert.ok(glossary.includes(text));
+    }
+    assert.doesNotMatch(stdout, /::notice::/u);
+  }
+});
 
 test("delegates to standards for CHANGED_FILES progressive disclosure and DDD YAML", () => {
   const standardsFiles = {
