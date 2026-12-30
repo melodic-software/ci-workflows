@@ -12,12 +12,7 @@ export interface MergeKillSwitchResult {
 
 export function evaluateMergeKillSwitch(env: NodeJS.ProcessEnv): MergeKillSwitchResult {
   if (env.ORG_ON === "true" && env.REPO_ON === "true") {
-    return {
-      enabled: true,
-      skipStatus: "",
-      skipReason: "",
-      summaryMarkdown: "",
-    };
+    return { enabled: true, skipStatus: "", skipReason: "", summaryMarkdown: "" };
   }
   const prNumber = env.PR_NUMBER ?? "";
   return {

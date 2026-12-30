@@ -50,10 +50,7 @@ function scenario() {
   };
   const github = {
     graphql: async (query) => writes.push(query),
-    rest: {
-      pulls,
-      repos: { getContent: async () => ({ data: STANDARDS }) },
-    },
+    rest: { pulls, repos: { getContent: async () => ({ data: STANDARDS }) } },
     paginate: (route) => route(),
   };
   const context = { repo: { owner: "example", repo: "demo" }, payload: { pull_request: pr } };
@@ -67,15 +64,7 @@ function scenario() {
     PUBLISHER_ALLOWLIST: JSON.stringify([PUBLISHER]),
     REVIEW_ONLY_DEPENDENCIES: "[]",
   };
-  return {
-    github,
-    context,
-    core,
-    env,
-    readStandards: () => ({ text: policy }),
-    writes,
-    lines,
-  };
+  return { github, context, core, env, readStandards: () => ({ text: policy }), writes, lines };
 }
 
 function checkRefusal({ writes, lines }, expected) {

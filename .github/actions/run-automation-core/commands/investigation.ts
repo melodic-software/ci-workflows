@@ -65,10 +65,7 @@ function readStageInvestigationFiles(
           typeof f === "object" &&
           typeof (f as { fileName?: unknown }).fileName === "string",
       )
-      .map((f) => ({
-        fileName: f.fileName,
-        content: String(f.content ?? ""),
-      }));
+      .map((f) => ({ fileName: f.fileName, content: String(f.content ?? "") }));
   }
   const files: { fileName: string; content: string }[] = [];
   if (typeof stageDir === "string" && stageDir.trim() !== "") {
@@ -157,11 +154,7 @@ function handleRenderInvestigationComment(ctx: CommandExecutionContext): Command
   writeRequestedOutputFile(payload, body);
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        length: body.length,
-        publishedCount: files.length,
-        events,
-      }),
+      "result-json": JSON.stringify({ length: body.length, publishedCount: files.length, events }),
       "comment-body": body,
     },
     summaryMarkdown: "",

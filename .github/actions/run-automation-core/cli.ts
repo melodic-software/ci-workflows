@@ -63,18 +63,10 @@ export async function executeCommandAsync(params: CommandParams): Promise<Comman
 }
 
 const AUTOMATION_CORE_OPTION_SPECS = [
-  {
-    key: "config-path",
-    envVar: "AUTOMATION_CONFIG_PATH",
-    defaultValue: DEFAULT_CONFIG_PATH,
-  },
+  { key: "config-path", envVar: "AUTOMATION_CONFIG_PATH", defaultValue: DEFAULT_CONFIG_PATH },
   { key: "stage", envVar: "AUTOMATION_STAGE", defaultValue: "" },
   { key: "prompt-file", envVar: "AUTOMATION_PROMPT_FILE", defaultValue: "" },
-  {
-    key: "json-schema-file",
-    envVar: "AUTOMATION_JSON_SCHEMA_FILE",
-    defaultValue: "",
-  },
+  { key: "json-schema-file", envVar: "AUTOMATION_JSON_SCHEMA_FILE", defaultValue: "" },
   {
     key: "allow-workspace-override",
     envVar: "AUTOMATION_ALLOW_WORKSPACE_OVERRIDE",
@@ -82,11 +74,7 @@ const AUTOMATION_CORE_OPTION_SPECS = [
   },
   { key: "payload-file", envVar: "AUTOMATION_PAYLOAD_FILE", defaultValue: "" },
   { key: "payload-json", envVar: "AUTOMATION_PAYLOAD_JSON", defaultValue: "" },
-  {
-    key: "write-summary",
-    envVar: "AUTOMATION_WRITE_SUMMARY",
-    defaultValue: "true",
-  },
+  { key: "write-summary", envVar: "AUTOMATION_WRITE_SUMMARY", defaultValue: "true" },
   { key: "traceparent", envVar: "AUTOMATION_TRACEPARENT", defaultValue: "" },
   { key: "entity-kind", envVar: "AUTOMATION_ENTITY_KIND", defaultValue: "" },
   { key: "entity-id", envVar: "AUTOMATION_ENTITY_ID", defaultValue: "" },
@@ -95,10 +83,7 @@ const AUTOMATION_CORE_OPTION_SPECS = [
 export function resolveAutomationCoreEnv(
   rawEnv: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string | undefined> {
-  return mergeActionOptions({
-    env: rawEnv,
-    specs: AUTOMATION_CORE_OPTION_SPECS,
-  });
+  return mergeActionOptions({ env: rawEnv, specs: AUTOMATION_CORE_OPTION_SPECS });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

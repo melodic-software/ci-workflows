@@ -154,11 +154,7 @@ async function applyAndRender(
       ...env,
     },
   });
-  await executeCommandAsync({
-    command: "render-triage-comment",
-    workspaceDir: dir,
-    payloadFile,
-  });
+  await executeCommandAsync({ command: "render-triage-comment", workspaceDir: dir, payloadFile });
   const handoffInput = path.join(dir, "handoff-input.json");
   return {
     body: readFileSync(path.join(dir, "comment.md"), "utf8"),
@@ -210,10 +206,7 @@ const ROUTINE = {
 async function renderRoutine(fields: object): Promise<string> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
   try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      ...fields,
-    });
+    const { body } = await applyAndRender(await loadOps(), dir, { ...ROUTINE, ...fields });
     return body;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -469,10 +462,7 @@ test("the admission result reaches the workflow output callers read", () => {
   const workflow = parseWorkflow(readFileSync(WORKFLOW, "utf8")) as {
     jobs: Record<
       string,
-      {
-        outputs?: Record<string, string>;
-        steps?: { id?: string; env?: Record<string, string> }[];
-      }
+      { outputs?: Record<string, string>; steps?: { id?: string; env?: Record<string, string> }[] }
     >;
   };
   assert.equal(
@@ -500,9 +490,7 @@ test("the admission result reaches the workflow output callers read", () => {
 
 test("the agent's comment is shown as plain text and cannot close the details block", async () => {
   const comment = "</details>\n<img src=x onerror=alert(1)>\n```\n`code` &lt; <b>done</b>";
-  const body = await renderRoutine({
-    comment,
-  });
+  const body = await renderRoutine({ comment });
   const lines = body.split("\n");
   const open = lines.indexOf("````text");
   assert.notEqual(open, -1, body);
@@ -511,9 +499,7 @@ test("the agent's comment is shown as plain text and cannot close the details bl
 });
 
 test("invisible characters cannot rebuild a fence that closes the agent's comment", async () => {
-  const body = await renderRoutine({
-    comment: "`\u200b`\u200b`\ufeff`\n</details><h1>x</h1>",
-  });
+  const body = await renderRoutine({ comment: "`\u200b`\u200b`\ufeff`\n</details><h1>x</h1>" });
   const lines = body.split("\n");
   const open = lines.indexOf("`````text");
   assert.notEqual(open, -1, body);
@@ -562,9 +548,7 @@ test("a comment ending in a token prefix keeps its closing fence", async () => {
     "note x-access-token: \\u0000\t",
     "note X-Access-Token:",
   ]) {
-    const body = await renderRoutine({
-      comment,
-    });
+    const body = await renderRoutine({ comment });
     const lines = body.split("\n");
     const open = lines.indexOf("```text");
     assert.deepEqual(
@@ -576,9 +560,7 @@ test("a comment ending in a token prefix keeps its closing fence", async () => {
 });
 
 test("a comment of only invisible characters adds no details text", async () => {
-  const body = await renderRoutine({
-    comment: "\u200b\ufeff",
-  });
+  const body = await renderRoutine({ comment: "\u200b\ufeff" });
   assert.doesNotMatch(body, /```/u);
 });
 
@@ -622,12 +604,7 @@ test("an investigation handoff carries the next action the apply step chose", as
       await executeCommandAsync({
         command: "build-triage-investigation-handoff",
         workspaceDir: dir,
-        payload: {
-          issueNumber: 7,
-          commandLabel: "needs-research",
-          nextAction,
-          outputFile,
-        },
+        payload: { issueNumber: 7, commandLabel: "needs-research", nextAction, outputFile },
       });
       assert.equal(JSON.parse(readFileSync(outputFile, "utf8")).nextAction, nextAction);
     }
@@ -701,11 +678,7 @@ test("the triage agent sees the same label list the apply step accepts", () => {
   const allowed = (id: string) => {
     const step = steps.find((s) => s.id === id);
     assert.ok(step, id);
-    return {
-      ...(workflow.env ?? {}),
-      ...(step.jobEnv ?? {}),
-      ...(step.env ?? {}),
-    }.ALLOWED_LABELS;
+    return { ...(workflow.env ?? {}), ...(step.jobEnv ?? {}), ...(step.env ?? {}) }.ALLOWED_LABELS;
   };
   assert.ok(allowed("apply"));
   assert.equal(allowed("stage"), allowed("apply"));
@@ -729,12 +702,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
     const postedValues: unknown[] = [];
     const github = {
       paginate: async () => [{ name: "needs-exploration" }],
-      rest: {
-        issues: {
-          addLabels: async () => ({}),
-          update: async () => ({}),
-        },
-      },
+      rest: { issues: { addLabels: async () => ({}), update: async () => ({}) } },
       graphql: async () => ({
         repository: {
           issueFields: {
@@ -804,9 +772,7 @@ test("org issue field write failure warns without aborting triage comment public
     const commentPayload = path.join(dir, "comment.json");
     const github = {
       paginate: async () => [],
-      rest: {
-        issues: { addLabels: async () => ({}), update: async () => ({}) },
-      },
+      rest: { issues: { addLabels: async () => ({}), update: async () => ({}) } },
       graphql: async () => {
         throw new Error("simulated GraphQL outage");
       },

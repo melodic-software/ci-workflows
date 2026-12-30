@@ -51,11 +51,7 @@ const WARNING_FINDING = {
 };
 
 const runOn = (standardsRoot, mode) =>
-  runAdrPolicy({
-    standardsRoot,
-    targetRoot: makeTemporaryDirectory("adr-policy-repo-"),
-    mode,
-  });
+  runAdrPolicy({ standardsRoot, targetRoot: makeTemporaryDirectory("adr-policy-repo-"), mode });
 
 test("an error finding fails enforcing mode only", () => {
   const standards = makeStandards({ [CHECKER]: reporting([ERROR_FINDING]) });
@@ -118,9 +114,7 @@ test("advisory mode tolerates missing standards checkout while enforcing fails",
 });
 
 test("enforcing mode passes with zero findings and reports ADR count", () => {
-  const standards = makeStandards({
-    [CHECKER]: reporting([], { adrCount: 0, findingCount: 0 }),
-  });
+  const standards = makeStandards({ [CHECKER]: reporting([], { adrCount: 0, findingCount: 0 }) });
   const summary = path.join(makeTemporaryDirectory("adr-policy-ok-"), "summary.md");
   const exitCode = main({
     MODE: "enforcing",

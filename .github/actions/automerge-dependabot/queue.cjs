@@ -90,11 +90,4 @@ async function mergePull({ ops, core, pr, strategy, appSlug }) {
   return MERGE_OUTCOMES.QUEUED;
 }
 
-module.exports = {
-  CI_STATUS,
-  MERGE_STRATEGIES,
-  createMergeOps,
-  isApp,
-  mergePull,
-  skipReason,
-};
+module.exports = { CI_STATUS, MERGE_STRATEGIES, createMergeOps, isApp, mergePull, skipReason };

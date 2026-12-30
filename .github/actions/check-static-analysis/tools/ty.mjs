@@ -24,11 +24,7 @@ export function buildTyEnv(standardsDir, env) {
   const cfgPath = requireInStandardsIfSet("ty", standardsDir, "components", "ty", "ty.toml");
   if (!cfgPath) return env;
   const cfgRoot = path.join(String(standardsDir).trim(), "components");
-  return {
-    ...env,
-    XDG_CONFIG_HOME: cfgRoot,
-    APPDATA: cfgRoot,
-  };
+  return { ...env, XDG_CONFIG_HOME: cfgRoot, APPDATA: cfgRoot };
 }
 
 function readPythonMinor(rootDir) {

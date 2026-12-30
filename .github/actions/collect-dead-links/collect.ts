@@ -23,10 +23,7 @@ interface RawLycheeEntry {
     readonly details?: unknown;
     readonly text?: unknown;
   };
-  readonly span?: {
-    readonly line?: unknown;
-    readonly column?: unknown;
-  };
+  readonly span?: { readonly line?: unknown; readonly column?: unknown };
 }
 
 function compareStrings(a: string, b: string): number {
@@ -78,8 +75,9 @@ export function extractDeadLinksFromReport(report: Record<string, unknown>): Dea
   if (!errorMap || typeof errorMap !== "object" || Array.isArray(errorMap)) {
     return [];
   }
-  const links = Object.entries(errorMap).flatMap(([sourcePath, entries]) =>
-    (Array.isArray(entries) ? entries : []).filter(isLinkEntry).map((raw) => ({
+  const links = Object.entries(errorMap).flatMap(([sourcePath, entries]) => {
+    const linkEntries = (Array.isArray(entries) ? entries : []).filter(isLinkEntry);
+    return linkEntries.map((raw) => ({
       url: raw.url,
       ...readStatus(raw.status),
       location: {
@@ -87,8 +85,8 @@ export function extractDeadLinksFromReport(report: Record<string, unknown>): Dea
         line: numberOrNull(raw.span?.line),
         column: numberOrNull(raw.span?.column),
       },
-    })),
-  );
+    }));
+  });
   return [...Map.groupBy(links, ({ url }) => url)]
     .sort(([a], [b]) => compareStrings(a, b))
     .map(([url, group]) => ({

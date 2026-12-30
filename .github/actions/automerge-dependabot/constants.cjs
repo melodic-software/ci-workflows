@@ -10,19 +10,9 @@ const MERGE_STRATEGIES = Object.freeze({
   MERGE_QUEUE: "merge-queue",
   DIRECT_SQUASH: "direct-squash",
 });
-const MERGE_OUTCOMES = Object.freeze({
-  QUEUED: "queued",
-  SKIPPED: "skipped",
-  FAILED: "failed",
-});
-const CHECK_CONCLUSIONS = Object.freeze({
-  SUCCESS: "success",
-});
-const GATE_STATES = Object.freeze({
-  OPEN: "open",
-  PASS: "pass",
-  AI_REVIEW: "ai-review",
-});
+const MERGE_OUTCOMES = Object.freeze({ QUEUED: "queued", SKIPPED: "skipped", FAILED: "failed" });
+const CHECK_CONCLUSIONS = Object.freeze({ SUCCESS: "success" });
+const GATE_STATES = Object.freeze({ OPEN: "open", PASS: "pass", AI_REVIEW: "ai-review" });
 const GATE_REASONS = Object.freeze({
   NOT_DEPENDABOT: "the PR author is not Dependabot",
   NO_METADATA: "its head commit carries no readable Dependabot metadata",

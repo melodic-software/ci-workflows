@@ -32,9 +32,7 @@ test("expectedBaseUrl defaults to the Anthropic API pin and accepts only exact l
   assert.deepEqual(expectedBaseUrl("http://127.0.0.1:47100"), {
     baseUrl: "http://127.0.0.1:47100",
   });
-  assert.deepEqual(expectedBaseUrl("http://[::1]:47100"), {
-    baseUrl: "http://[::1]:47100",
-  });
+  assert.deepEqual(expectedBaseUrl("http://[::1]:47100"), { baseUrl: "http://[::1]:47100" });
   for (const invalid of [
     "http://localhost:47100",
     "https://127.0.0.1:47100",

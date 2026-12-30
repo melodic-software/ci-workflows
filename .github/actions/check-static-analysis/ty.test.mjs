@@ -220,9 +220,7 @@ test("the probe asks for uv when only ty is installed", (t) => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   const find = (name) =>
-    execFileSync("bash", ["-c", `command -v ${name}`], {
-      encoding: "utf8",
-    }).trim();
+    execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
   for (const name of ["bash", "dirname", "git"]) {
     fs.symlinkSync(find(name), path.join(bin, name));
   }
@@ -266,9 +264,7 @@ test("ty installs nothing from a requirements file that is a symbolic link", (t)
   const { uvCalls } = scan(
     t,
     { "locked.txt": LOCKED, "a.py": "import pygments\n" },
-    {
-      prepare: (dir) => fs.symlinkSync("locked.txt", path.join(dir, "requirements.txt")),
-    },
+    { prepare: (dir) => fs.symlinkSync("locked.txt", path.join(dir, "requirements.txt")) },
   );
   assert.deepEqual(uvCalls, []);
 });
@@ -334,10 +330,7 @@ version = "2.21.0"
 source = { git = "https://github.com/pygments/pygments" }
 wheels = []
 `;
-  const { uvCalls, tyCalls } = scan(t, {
-    "uv.lock": badLock,
-    "src/a.py": "import pygments\n",
-  });
+  const { uvCalls, tyCalls } = scan(t, { "uv.lock": badLock, "src/a.py": "import pygments\n" });
   assert.deepEqual(uvCalls, []);
   assert.deepEqual(tyCalls.map(packagesOf), [""]);
 });
@@ -346,9 +339,7 @@ test("ty installs nothing from a uv.lock that is a symbolic link", (t) => {
   const { uvCalls } = scan(
     t,
     { "real.lock": UV_LOCK_PYGMENTS, "src/a.py": "import pygments\n" },
-    {
-      prepare: (dir) => fs.symlinkSync("real.lock", path.join(dir, "uv.lock")),
-    },
+    { prepare: (dir) => fs.symlinkSync("real.lock", path.join(dir, "uv.lock")) },
   );
   assert.deepEqual(uvCalls, []);
 });
@@ -363,10 +354,7 @@ source = { registry = "https://pypi.org/simple" }
 resolution-markers = ["sys_platform == 'linux'"]
 wheels = [{ url = "https://files.pythonhosted.org/packages/pygments-2.21.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
 `;
-  const { result, installed } = scan(t, {
-    "uv.lock": inlineLock,
-    "src/a.py": "import pygments\n",
-  });
+  const { result, installed } = scan(t, { "uv.lock": inlineLock, "src/a.py": "import pygments\n" });
   assert.equal(result.ok, true, result.errorMessage);
   assert.equal(installed, `pygments==2.21.0 ; ((sys_platform == 'linux')) ${HASH}\n`);
 });
@@ -431,10 +419,7 @@ version = "308"
 source = { registry = "https://pypi.org/simple" }
 wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
 `;
-  const { result, installed } = scan(t, {
-    "uv.lock": multiParentLock,
-    "src/a.py": "x = 1\n",
-  });
+  const { result, installed } = scan(t, { "uv.lock": multiParentLock, "src/a.py": "x = 1\n" });
   assert.equal(result.ok, true, result.errorMessage);
   assert.match(
     installed,
@@ -469,10 +454,7 @@ version = "308"
 source = { registry = "https://pypi.org/simple" }
 wheels = [{ url = "https://files.pythonhosted.org/packages/pywin32-308-win_amd64.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
 `;
-  const { result, installed } = scan(t, {
-    "uv.lock": lockWithMetadata,
-    "src/a.py": "x = 1\n",
-  });
+  const { result, installed } = scan(t, { "uv.lock": lockWithMetadata, "src/a.py": "x = 1\n" });
   assert.equal(result.ok, true, result.errorMessage);
   assert.match(
     installed,
@@ -519,10 +501,7 @@ dependencies = [
 ]
 wheels = [{ url = "https://files.pythonhosted.org/packages/pkg_c-1.0.0-py3-none-any.whl", hash = "sha256:${"a".repeat(64)}", size = 1000 }]
 `;
-  const { result, installed } = scan(t, {
-    "uv.lock": cyclicLock,
-    "src/a.py": "x = 1\n",
-  });
+  const { result, installed } = scan(t, { "uv.lock": cyclicLock, "src/a.py": "x = 1\n" });
   assert.equal(result.ok, true, result.errorMessage);
   assert.match(
     installed,

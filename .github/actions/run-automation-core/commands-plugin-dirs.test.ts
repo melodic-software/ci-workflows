@@ -16,10 +16,7 @@ interface Layout {
   readonly outputDir: string;
 }
 
-const TRUSTED_ONLY = {
-  allowWorkspaceOverride: false,
-  trustedPromptsOnly: true,
-};
+const TRUSTED_ONLY = { allowWorkspaceOverride: false, trustedPromptsOnly: true };
 
 const assertBinary = (binary: string, workspaceDir: string, workingDir: string) =>
   assertTrustedRunBinary({ ...TRUSTED_ONLY, workspaceDir }, { binary }, workingDir);
@@ -46,22 +43,14 @@ async function withLayout(run: (layout: Layout) => Promise<void>) {
     symlinkSync(trustedPlugin, path.join(root, "trusted", "alias"));
     const promptPath = path.join(root, "prompt.md");
     writeFileSync(promptPath, "Evaluate plugin.", "utf8");
-    await run({
-      checkout,
-      trustedPlugin,
-      promptPath,
-      outputDir: path.join(root, "out"),
-    });
+    await run({ checkout, trustedPlugin, promptPath, outputDir: path.join(root, "out") });
   });
 }
 
 async function invokeWithPluginDirs(
   layout: Layout,
   pluginDirs: readonly string[],
-  trust: {
-    readonly allowWorkspaceOverride: boolean;
-    readonly trustedPromptsOnly: boolean;
-  },
+  trust: { readonly allowWorkspaceOverride: boolean; readonly trustedPromptsOnly: boolean },
   dirs: { readonly workspaceDir: string; readonly workingDir: string } = {
     workspaceDir: layout.checkout,
     workingDir: layout.checkout,
@@ -310,12 +299,7 @@ test("a trusted-only run refuses a binary override inside its working directory"
         workspaceDir: layout.checkout,
         stage: "work-implementation",
         allowWorkspaceOverride: false,
-        runProcess: async () => ({
-          exitCode: 0,
-          stdout: RESULT_LINE,
-          stderr: "",
-          timedOut: false,
-        }),
+        runProcess: async () => ({ exitCode: 0, stdout: RESULT_LINE, stderr: "", timedOut: false }),
         payload: {
           providerId: "claude",
           binary: path.join(workingDir, "claude"),

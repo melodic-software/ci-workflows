@@ -22,11 +22,7 @@ test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summa
   fs.writeFileSync(ghPath, "");
   fs.writeFileSync(summary, "");
 
-  const calls: Array<{
-    command: string;
-    args: readonly string[];
-    cwd?: string;
-  }> = [];
+  const calls: Array<{ command: string; args: readonly string[]; cwd?: string }> = [];
   const stdout: string[] = [];
 
   const rc = runDotnetMutation(
@@ -45,11 +41,7 @@ test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summa
     {
       writeStdout: (c) => stdout.push(c),
       spawn: (command, args, options) => {
-        calls.push({
-          command,
-          args,
-          ...(options.cwd ? { cwd: options.cwd } : {}),
-        });
+        calls.push({ command, args, ...(options.cwd ? { cwd: options.cwd } : {}) });
         if (command.endsWith("dotnet-stryker")) {
           writeReport(reportDir);
           return { status: 2 };
@@ -93,16 +85,10 @@ test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true"
   const toolDir = path.join(dir, "tools");
   const reportDir = path.join(dir, "report");
   fs.mkdirSync(toolDir, { recursive: true });
-  fs.writeFileSync(path.join(toolDir, "dotnet-stryker"), "#!/bin/sh\n", {
-    mode: 0o755,
-  });
+  fs.writeFileSync(path.join(toolDir, "dotnet-stryker"), "#!/bin/sh\n", { mode: 0o755 });
 
   const rc = runDotnetMutation(
-    {
-      TOOL_DIR: toolDir,
-      REPORT_DIR: reportDir,
-      FAIL_ON_THRESHOLD: "true",
-    },
+    { TOOL_DIR: toolDir, REPORT_DIR: reportDir, FAIL_ON_THRESHOLD: "true" },
     {
       spawn: () => {
         writeReport(reportDir);
@@ -142,11 +128,7 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
   const calls: string[] = [];
   const runVersion = (version: string) =>
     runDotnetMutation(
-      {
-        TOOL_DIR: toolDir,
-        REPORT_DIR: path.join(dir, "report"),
-        STRYKER_VERSION: version,
-      },
+      { TOOL_DIR: toolDir, REPORT_DIR: path.join(dir, "report"), STRYKER_VERSION: version },
       {
         writeStdout: () => {},
         spawn: (command, args) => {

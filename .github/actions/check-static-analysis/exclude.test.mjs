@@ -88,9 +88,7 @@ const TEMPLATES = {
 };
 
 test("a glob leaves out its files from the repository root, at any depth with **/, and with Windows separators", (t) => {
-  const { dir, env, standardsDir } = fixture(t, TEMPLATES, {
-    yamllint: FAKE_YAMLLINT,
-  });
+  const { dir, env, standardsDir } = fixture(t, TEMPLATES, { yamllint: FAKE_YAMLLINT });
   for (const [glob, judged] of [
     [
       "template.yaml",
@@ -107,9 +105,7 @@ test("a glob leaves out its files from the repository root, at any depth with **
 });
 
 test("a changed file that is excluded is judged on neither side, and its sibling still is", (t) => {
-  const { dir, env, standardsDir } = fixture(t, TEMPLATES, {
-    yamllint: FAKE_YAMLLINT,
-  });
+  const { dir, env, standardsDir } = fixture(t, TEMPLATES, { yamllint: FAKE_YAMLLINT });
   writeFiles(dir, { "template.yaml": "{{ y }}\n", "new.yml": "a: 1\n" });
   spawnSync("git", ["add", "."], { cwd: dir, env });
   const result = checkExcluding(
@@ -157,10 +153,7 @@ test("a tool that scans the whole folder leaves out and counts every excluded fi
     judged: ["data.json", "src/kept.js", "vendored/left-out.js"],
     counts: [],
   });
-  assert.deepEqual(scan("vendored/**", "data.json"), {
-    judged: ["src/kept.js"],
-    counts: [1, 1],
-  });
+  assert.deepEqual(scan("vendored/**", "data.json"), { judged: ["src/kept.js"], counts: [1, 1] });
   assert.deepEqual(scan("**/*.js"), { judged: ["data.json"], counts: [2] });
 });
 
@@ -172,11 +165,7 @@ test("an exclusion of one rule keeps the other rules and the other files", (t) =
     ["**", "lint/y", ["data.json", "src/kept.js", "vendored/left-out.js"], 0],
   ]) {
     const result = checkExcluding(repository, "biome", [
-      {
-        glob,
-        rule,
-        reason: "outside-limit: generated: https://example.invalid/why",
-      },
+      { glob, rule, reason: "outside-limit: generated: https://example.invalid/why" },
     ]);
     assert.deepEqual(blockedFiles(result), judged, `${rule} in ${glob}`);
     assert.equal(result.exclusions[0].fileCount, fileCount);
@@ -192,9 +181,7 @@ test("a change that moves a rule from automation.json to the tool's config keeps
     }));
   const automation = (...rules) =>
     JSON.stringify({
-      checks: {
-        staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } },
-      },
+      checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
     });
   const { dir, gitEnv } = initFixtureRepo({
     "automation.json": automation("F401", "F841"),
@@ -211,10 +198,7 @@ test("a change that moves a rule from automation.json to the tool's config keeps
     rootDir: dir,
     mode: "enforcing",
     baseRef: "HEAD",
-    env: {
-      ...gitEnv,
-      STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")),
-    },
+    env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
   });
   assert.deepEqual(result.blockingFindings, []);
 });

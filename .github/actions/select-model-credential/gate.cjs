@@ -142,12 +142,7 @@ async function decide({
     nowMs - probeSinceMs,
   );
   if (stop.created >= nowMs - windowMs) {
-    return {
-      skip: true,
-      origin: String(stop.run),
-      steps,
-      hours: windowMs / 3600000,
-    };
+    return { skip: true, origin: String(stop.run), steps, hours: windowMs / 3600000 };
   }
   if (!probe) return verdict;
   const prior = newestMarker(probes.artifacts, probe, stop.created);

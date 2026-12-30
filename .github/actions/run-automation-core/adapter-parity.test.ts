@@ -100,10 +100,7 @@ async function invokeCase(params: {
 }
 
 test("per-credential-kind handoff matrix gates handoff on fallbackReady across all auth modes and preserves Codex usage-limit handoff", async () => {
-  const apiKeyEnv = {
-    ANTHROPIC_API_KEY: API_KEY,
-    METERED_API_KEYS_ENABLED: "true",
-  };
+  const apiKeyEnv = { ANTHROPIC_API_KEY: API_KEY, METERED_API_KEYS_ENABLED: "true" };
   const subEnv = { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN };
   const fbEnv = { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: FALLBACK_TOKEN };
 
@@ -272,11 +269,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   ];
 
   const res = await withEnv(
-    {
-      ...CLEAR_ENV,
-      UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY,
-      METERED_API_KEYS_ENABLED: "true",
-    },
+    { ...CLEAR_ENV, UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY, METERED_API_KEYS_ENABLED: "true" },
     () =>
       executeCommandAsync({
         command: "invoke-agent-adapter",
@@ -356,10 +349,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
         UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY,
         UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN: ROLE_SUB_TOKEN,
       },
-      payload: {
-        credentialKind: "api-key",
-        role: "upstream-apply",
-      },
+      payload: { credentialKind: "api-key", role: "upstream-apply" },
       events: doneEvents.slice(1),
       exitCode: 0,
     });
@@ -376,13 +366,8 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   );
 
   const canonicalFallbackWithRole = await invokeCase({
-    env: {
-      CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN,
-    },
-    payload: {
-      credentialKind: "subscription",
-      role: "upstream-apply",
-    },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
+    payload: { credentialKind: "subscription", role: "upstream-apply" },
     events: doneEvents.slice(1),
     exitCode: 0,
   });
@@ -390,9 +375,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   assert.equal(canonicalFallbackWithRole.outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
 
   const explicitSecretOverrideWithRole = await invokeCase({
-    env: {
-      CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN,
-    },
+    env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
     payload: {
       credentialKind: "subscription",
       role: "upstream-apply",
@@ -408,9 +391,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   );
 
   const customFallbackEnvWithRole = await invokeCase({
-    env: {
-      CUSTOM_FALLBACK_TOKEN: FALLBACK_TOKEN,
-    },
+    env: { CUSTOM_FALLBACK_TOKEN: FALLBACK_TOKEN },
     payload: {
       credentialKind: "fallback",
       credentialEnvVar: "CUSTOM_FALLBACK_TOKEN",
@@ -436,10 +417,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
 
   const missingWithRoleOnly = await invokeCase({
     env: {},
-    payload: {
-      credentialKind: "subscription",
-      role: "upstream-apply",
-    },
+    payload: { credentialKind: "subscription", role: "upstream-apply" },
     events: [],
   });
   assert.equal(missingWithRoleOnly.outputs.outcome, "failure");

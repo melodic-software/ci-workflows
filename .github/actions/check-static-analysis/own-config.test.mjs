@@ -12,11 +12,7 @@ const UNFORMATTED = "x=1\n";
 const UNUSED_IMPORT = "import os\n";
 const WRONG_TYPE = 'x: int = "a"\n';
 const DEBUGGER = "debugger;\n";
-const STYLE_FREE = {
-  root: true,
-  formatter: { enabled: false },
-  assist: { enabled: false },
-};
+const STYLE_FREE = { root: true, formatter: { enabled: false }, assist: { enabled: false } };
 const biomeConfig = (settings) => JSON.stringify({ ...STYLE_FREE, ...settings });
 const LINTER_OFF = { linter: { enabled: false } };
 
@@ -59,10 +55,7 @@ const HIDES_OWN_FINDING = [
     tool: "ruff",
     how: "excludes its file from the formatter",
     base: { "ruff.toml": "line-length = 88\n" },
-    edit: {
-      "ruff.toml": 'line-length = 88\n[format]\nexclude = ["*.py"]\n',
-      "a.py": UNFORMATTED,
-    },
+    edit: { "ruff.toml": 'line-length = 88\n[format]\nexclude = ["*.py"]\n', "a.py": UNFORMATTED },
     found: ["a.py", "format"],
   },
   {
@@ -91,10 +84,7 @@ const HIDES_OWN_FINDING = [
     how: "edits the file that ruff.toml links to",
     base: { "shared/lint.cfg": '[lint]\nselect = ["F"]\n' },
     baseLinks: { "ruff.toml": "shared/lint.cfg" },
-    edit: {
-      "shared/lint.cfg": '[lint]\nselect = ["E"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
+    edit: { "shared/lint.cfg": '[lint]\nselect = ["E"]\n', "a.py": UNUSED_IMPORT },
     found: ["a.py", "F401"],
   },
   {
@@ -105,10 +95,7 @@ const HIDES_OWN_FINDING = [
       "shared/python/lint.cfg": '[lint]\nselect = ["F"]\n',
     },
     baseLinks: { conf: "shared" },
-    edit: {
-      "shared/python/lint.cfg": '[lint]\nselect = ["E"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
+    edit: { "shared/python/lint.cfg": '[lint]\nselect = ["E"]\n', "a.py": UNUSED_IMPORT },
     found: ["a.py", "F401"],
   },
   {
@@ -128,28 +115,19 @@ const HIDES_OWN_FINDING = [
     tool: "ruff",
     how: "ignores a rule that the base branch breaks elsewhere",
     base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "old.py": UNUSED_IMPORT },
-    edit: {
-      "ruff.toml": '[lint]\nselect = ["E"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
+    edit: { "ruff.toml": '[lint]\nselect = ["E"]\n', "a.py": UNUSED_IMPORT },
     found: ["a.py", "F401"],
   },
   {
     tool: "ty",
     how: "adds a ty.toml that excludes its file",
-    edit: {
-      "ty.toml": '[src]\nexclude = ["*.py"]\n',
-      "a.py": WRONG_TYPE,
-    },
+    edit: { "ty.toml": '[src]\nexclude = ["*.py"]\n', "a.py": WRONG_TYPE },
     found: ["a.py", "invalid-assignment"],
   },
   {
     tool: "ty",
     how: "turns the rule off in pyproject.toml",
-    edit: {
-      "pyproject.toml": '[tool.ty.rules]\nall = "ignore"\n',
-      "a.py": WRONG_TYPE,
-    },
+    edit: { "pyproject.toml": '[tool.ty.rules]\nall = "ignore"\n', "a.py": WRONG_TYPE },
     found: ["a.py", "invalid-assignment"],
   },
   ...["tombi.toml", ".tombi.toml", ".config/tombi.toml"].map((file) => ({
@@ -207,10 +185,7 @@ const HIDES_OWN_FINDING = [
       "biome.json": biomeConfig({ extends: ["./config/shared.json"] }),
       "config/shared.json": "{}",
     },
-    edit: {
-      "config/shared.json": JSON.stringify(LINTER_OFF),
-      "a.ts": DEBUGGER,
-    },
+    edit: { "config/shared.json": JSON.stringify(LINTER_OFF), "a.ts": DEBUGGER },
     found: ["a.ts", "lint/suspicious/noDebugger"],
   },
   {
@@ -228,10 +203,7 @@ const HIDES_OWN_FINDING = [
       }`,
       "config/shared.json": "{}",
     },
-    edit: {
-      "config/shared.json": JSON.stringify(LINTER_OFF),
-      "a.ts": DEBUGGER,
-    },
+    edit: { "config/shared.json": JSON.stringify(LINTER_OFF), "a.ts": DEBUGGER },
     found: ["a.ts", "lint/suspicious/noDebugger"],
   },
   {
@@ -247,10 +219,7 @@ const HIDES_OWN_FINDING = [
       "cfg/rules.json": "{}",
     },
     baseLinks: { "node_modules/@o/cfg": "../../cfg" },
-    edit: {
-      "cfg/rules.json": JSON.stringify(LINTER_OFF),
-      "a.ts": DEBUGGER,
-    },
+    edit: { "cfg/rules.json": JSON.stringify(LINTER_OFF), "a.ts": DEBUGGER },
     found: ["a.ts", "lint/suspicious/noDebugger"],
   },
   {
@@ -261,10 +230,7 @@ const HIDES_OWN_FINDING = [
       "shared/rules.json": "{}",
     },
     baseLinks: { conf: "shared" },
-    edit: {
-      "shared/rules.json": JSON.stringify(LINTER_OFF),
-      "a.ts": DEBUGGER,
-    },
+    edit: { "shared/rules.json": JSON.stringify(LINTER_OFF), "a.ts": DEBUGGER },
     found: ["a.ts", "lint/suspicious/noDebugger"],
   },
   {
@@ -279,9 +245,7 @@ const HIDES_OWN_FINDING = [
     tool: "biome",
     how: "names its file in the .gitignore that biome reads",
     base: {
-      "biome.json": biomeConfig({
-        vcs: { enabled: true, clientKind: "git", useIgnoreFile: true },
-      }),
+      "biome.json": biomeConfig({ vcs: { enabled: true, clientKind: "git", useIgnoreFile: true } }),
       "a.ts": "export {};\n",
     },
     edit: { ".gitignore": "/a.ts\n", "a.ts": DEBUGGER },
@@ -294,10 +258,7 @@ for (const { tool, how, found, ...files } of HIDES_OWN_FINDING) {
     test(`${tool} ${mode} mode blocks a finding in a change that ${how}`, (t) => {
       const repository = change(t, files);
       const contentOf = () =>
-        execFileSync("git", ["status", "--porcelain"], {
-          cwd: repository.dir,
-          encoding: "utf8",
-        });
+        execFileSync("git", ["status", "--porcelain"], { cwd: repository.dir, encoding: "utf8" });
       const before = contentOf();
       const result = check(repository, { tool, mode });
       assert.equal(result.ok, false);
@@ -313,15 +274,11 @@ for (const { tool, how, found, ...files } of HIDES_OWN_FINDING) {
 const excludeOnly = (tool, glob) =>
   JSON.stringify({
     checks: {
-      staticAnalysis: {
-        tools: { [tool]: { exclude: [{ glob, reason: "quoted source" }] } },
-      },
+      staticAnalysis: { tools: { [tool]: { exclude: [{ glob, reason: "quoted source" }] } } },
     },
   });
 const toolSwitch = (tool, enabled) =>
-  JSON.stringify({
-    checks: { staticAnalysis: { tools: { [tool]: { enabled } } } },
-  });
+  JSON.stringify({ checks: { staticAnalysis: { tools: { [tool]: { enabled } } } } });
 const OLD_TOML = { "old.toml": "a = 1\n" };
 const PROJECT = '[project]\nname = "x"\nversion = "1.0.0"\n';
 const EXCLUDED_FROM_FORMAT = '[format]\nexclude = ["quoted/**"]\n';
@@ -330,53 +287,31 @@ const LEGITIMATE = [
   {
     tool: "ruff",
     how: "turns a rule on and corrects the code",
-    base: {
-      "ruff.toml": '[lint]\nselect = ["F"]\n',
-      "a.py": "def f(x=[]):\n    return x\n",
-    },
-    edit: {
-      "ruff.toml": '[lint]\nselect = ["F", "B"]\n',
-      "a.py": "def f(x=()):\n    return x\n",
-    },
+    base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "a.py": "def f(x=[]):\n    return x\n" },
+    edit: { "ruff.toml": '[lint]\nselect = ["F", "B"]\n', "a.py": "def f(x=()):\n    return x\n" },
   },
   {
     tool: "ruff",
     how: "turns a rule on and ignores it for one line",
     base: { "ruff.toml": '[lint]\nselect = ["RUF100"]\n', "a.py": "l = 1\n" },
-    edit: {
-      "ruff.toml": '[lint]\nselect = ["RUF100", "E741"]\n',
-      "a.py": "l = 1  # noqa: E741\n",
-    },
+    edit: { "ruff.toml": '[lint]\nselect = ["RUF100", "E741"]\n', "a.py": "l = 1  # noqa: E741\n" },
   },
   {
     tool: "ruff",
     how: "raises the Python version and uses its syntax",
     base: { "ruff.toml": 'target-version = "py311"\n', "a.py": "x = 1\n" },
-    edit: {
-      "ruff.toml": 'target-version = "py312"\n',
-      "a.py": "type X = int\n",
-    },
+    edit: { "ruff.toml": 'target-version = "py312"\n', "a.py": "type X = int\n" },
   },
   {
     tool: "ruff",
     how: "moves an exclusion from ruff.toml to automation.json",
-    base: {
-      "ruff.toml": EXCLUDED_FROM_FORMAT,
-      "quoted/a.py": UNFORMATTED,
-      "kept.py": "x = 1\n",
-    },
-    edit: {
-      "ruff.toml": "",
-      "automation.json": excludeOnly("ruff", "quoted/**"),
-    },
+    base: { "ruff.toml": EXCLUDED_FROM_FORMAT, "quoted/a.py": UNFORMATTED, "kept.py": "x = 1\n" },
+    edit: { "ruff.toml": "", "automation.json": excludeOnly("ruff", "quoted/**") },
   },
   {
     tool: "ruff",
     how: "moves an exclusion from automation.json to ruff.toml",
-    base: {
-      "automation.json": excludeOnly("ruff", "quoted/**"),
-      "quoted/a.py": UNFORMATTED,
-    },
+    base: { "automation.json": excludeOnly("ruff", "quoted/**"), "quoted/a.py": UNFORMATTED },
     edit: { "ruff.toml": EXCLUDED_FROM_FORMAT, "automation.json": "{}" },
   },
   {
@@ -384,9 +319,7 @@ const LEGITIMATE = [
     how: "turns a rule on and ignores it for one line",
     base: { "biome.json": biomeConfig({}), "a.ts": "export const a = 1;\n" },
     edit: {
-      "biome.json": biomeConfig({
-        linter: { rules: { style: { useNamingConvention: "error" } } },
-      }),
+      "biome.json": biomeConfig({ linter: { rules: { style: { useNamingConvention: "error" } } } }),
       "a.ts":
         "// biome-ignore lint/style/useNamingConvention: read by name\nexport const A_b = 1;\n",
     },
@@ -406,22 +339,14 @@ const LEGITIMATE = [
   {
     tool: "ruff",
     how: "leaves the link and the outside file of the configuration alone",
-    base: {
-      "shared.cfg": 'extend = "../../outside.toml"\n',
-      "a.py": "x = 1\n",
-      "ruff.toml": "",
-    },
+    base: { "shared.cfg": 'extend = "../../outside.toml"\n', "a.py": "x = 1\n", "ruff.toml": "" },
     baseLinks: { ".ruff.toml": "shared.cfg" },
     edit: { "a.py": "x = 2\n" },
   },
   {
     tool: "ruff",
     how: "leaves an extended path alone that runs through a link to itself",
-    base: {
-      "ruff.toml": "",
-      "old/ruff.toml": 'extend = "../loop/lint.cfg"\n',
-      "a.py": "x = 1\n",
-    },
+    base: { "ruff.toml": "", "old/ruff.toml": 'extend = "../loop/lint.cfg"\n', "a.py": "x = 1\n" },
     baseLinks: { loop: "loop/deeper" },
     edit: { "a.py": "x = 2\n" },
   },
@@ -436,10 +361,7 @@ const LEGITIMATE = [
   {
     tool: "ruff",
     how: "turns ruff on together with its configuration",
-    base: {
-      "automation.json": toolSwitch("ruff", false),
-      "a.py": UNUSED_IMPORT,
-    },
+    base: { "automation.json": toolSwitch("ruff", false), "a.py": UNUSED_IMPORT },
     edit: {
       "automation.json": toolSwitch("ruff", true),
       "ruff.toml": '[lint]\nselect = ["E"]\n',
@@ -511,22 +433,13 @@ const LEGITIMATE = [
   {
     tool: "ty",
     how: "turns a rule on and ignores it for one line",
-    base: {
-      "ty.toml": '[rules]\ninvalid-assignment = "ignore"\n',
-      "a.py": WRONG_TYPE,
-    },
-    edit: {
-      "ty.toml": "",
-      "a.py": 'x: int = "a"  # ty: ignore[invalid-assignment]\n',
-    },
+    base: { "ty.toml": '[rules]\ninvalid-assignment = "ignore"\n', "a.py": WRONG_TYPE },
+    edit: { "ty.toml": "", "a.py": 'x: int = "a"  # ty: ignore[invalid-assignment]\n' },
   },
   {
     tool: "tombi",
     how: "deletes an exclusion and corrects the file",
-    base: {
-      "tombi.toml": '[files]\nexclude = ["bad.toml"]\n',
-      "bad.toml": "a =\n",
-    },
+    base: { "tombi.toml": '[files]\nexclude = ["bad.toml"]\n', "bad.toml": "a =\n" },
     edit: { "bad.toml": "a = 1\n" },
     remove: ["tombi.toml"],
   },
@@ -597,9 +510,7 @@ test("following the message clears two styles that contradict each other: off fi
     }),
   });
   const spaces = style({ formatter: { indentStyle: "space" } });
-  const code = (indent) => ({
-    "a.ts": `export function f() {\n${indent}return 1;\n}\n`,
-  });
+  const code = (indent) => ({ "a.ts": `export function f() {\n${indent}return 1;\n}\n` });
   const repository = change(t, {
     base: { ...style({}), ...code("\t") },
     edit: { ...spaces, ...code("  ") },
@@ -620,10 +531,7 @@ test("following the message clears two styles that contradict each other: off fi
 test("a configuration that the change replaces with a link is judged as the base branch has it, and the link comes back", (t) => {
   const repository = change(t, {
     base: { "ruff.toml": "line-length = 88\n" },
-    edit: {
-      "off.txt": '[lint]\nignore = ["ALL"]\n',
-      "a.py": UNUSED_IMPORT,
-    },
+    edit: { "off.txt": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
     remove: ["ruff.toml"],
   });
   const config = path.join(repository.dir, "ruff.toml");
@@ -667,15 +575,8 @@ test("a change that lowers the ceiling is held to the base branch's own ceiling 
   const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
   const RATCHETS = ".github/static-analysis-ratchets.json";
   const repository = change(t, {
-    base: {
-      [RATCHETS]: ceiling(1),
-      "ruff.toml": "",
-      "old.py": UNUSED_IMPORT,
-    },
-    edit: {
-      [RATCHETS]: ceiling(0),
-      "ruff.toml": '[lint.per-file-ignores]\n"old.py" = ["F401"]\n',
-    },
+    base: { [RATCHETS]: ceiling(1), "ruff.toml": "", "old.py": UNUSED_IMPORT },
+    edit: { [RATCHETS]: ceiling(0), "ruff.toml": '[lint.per-file-ignores]\n"old.py" = ["F401"]\n' },
   });
   assert.equal(check(repository, { tool: "ruff" }).ok, true);
 });
@@ -702,10 +603,7 @@ test("a configuration outside the checked folder is put back when it is reached 
       "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
     },
     baseLinks: { conf: "shared" },
-    edit: {
-      "shared/lint.cfg": '[lint]\nselect = ["E"]\n',
-      "project/a.py": UNUSED_IMPORT,
-    },
+    edit: { "shared/lint.cfg": '[lint]\nselect = ["E"]\n', "project/a.py": UNUSED_IMPORT },
   });
   const result = check(
     { ...repository, dir: path.join(repository.dir, "project") },

@@ -32,11 +32,7 @@ export async function checkUpstreamStatus({ fetchStatus } = {}) {
       notes,
     };
   }
-  return {
-    degraded: "false",
-    reason: unknown.length > 0 ? "unknown" : "ok",
-    notes,
-  };
+  return { degraded: "false", reason: unknown.length > 0 ? "unknown" : "ok", notes };
 }
 
 async function main() {

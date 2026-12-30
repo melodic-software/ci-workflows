@@ -102,12 +102,7 @@ function readWinningStructuredOutput<T>(
   maxAttempt: number,
   pattern: RegExp,
 ): { readonly leg: string; readonly attempt: number; readonly data: T } | null {
-  const matches: {
-    file: string;
-    leg: string;
-    attempt: number;
-    prio: number;
-  }[] = [];
+  const matches: { file: string; leg: string; attempt: number; prio: number }[] = [];
   for (const file of outputFiles) {
     const match = pattern.exec(file);
     if (!match) continue;
@@ -166,12 +161,7 @@ export function readPartitionSummary(
       unknown
     >;
   }
-  return (
-    asRecord(payload.partitionSummary) ?? {
-      partitions: [],
-      coverage_mode: "full",
-    }
-  );
+  return asRecord(payload.partitionSummary) ?? { partitions: [], coverage_mode: "full" };
 }
 
 export function listPartitions(summary: Readonly<Record<string, unknown>>) {

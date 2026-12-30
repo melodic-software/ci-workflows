@@ -235,10 +235,7 @@ export function buildManualOverride(options: CliRunOptions): ManualOverrideReque
   if (options.targetTierId === undefined) {
     return undefined;
   }
-  return {
-    targetTierId: options.targetTierId,
-    reason: options.overrideReason,
-  };
+  return { targetTierId: options.targetTierId, reason: options.overrideReason };
 }
 
 export function computeEffectiveDryRun(options: CliRunOptions): boolean {

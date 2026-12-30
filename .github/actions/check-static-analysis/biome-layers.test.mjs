@@ -56,10 +56,7 @@ for (const worktree of [undefined, ".claude/worktrees/task"]) {
 }
 
 test("a configuration that Biome rejects fails the check with Biome's error", (t) => {
-  const { check } = setUp(t, {
-    "biome.json": '{ "extends": [5] }',
-    "src/a.js": "debugger;\n",
-  });
+  const { check } = setUp(t, { "biome.json": '{ "extends": [5] }', "src/a.js": "debugger;\n" });
 
   assert.throws(check, /expected a string, but received a number/u);
 });

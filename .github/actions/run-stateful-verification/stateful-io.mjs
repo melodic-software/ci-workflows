@@ -34,13 +34,7 @@ function writeManifest(dir, mode, outcome, durationRaw, manifestOut) {
   fs.writeFileSync(
     manifestOut,
     `${JSON.stringify(
-      {
-        schemaVersion: 1,
-        mode,
-        outcome,
-        durationMs: Number(durationRaw) || 0,
-        files,
-      },
+      { schemaVersion: 1, mode, outcome, durationMs: Number(durationRaw) || 0, files },
       null,
       2,
     )}\n`,

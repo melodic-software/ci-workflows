@@ -24,9 +24,7 @@ function modelReader(stage: string) {
 }
 
 function atLevel(stage: string, capabilityTier: string) {
-  return {
-    execution: { stages: { [stage]: { profile: { capabilityTier } } } },
-  };
+  return { execution: { stages: { [stage]: { profile: { capabilityTier } } } } };
 }
 
 for (const stage of ["code-review", "security-review", "spec-verify"]) {
@@ -55,9 +53,7 @@ test("no level names a model version", () => {
 test("a stage runs on the model that the repository names", async () => {
   const modelOf = modelReader("code-review");
   assert.equal(
-    await modelOf({
-      execution: { stages: { "code-review": { model: "named" } } },
-    }),
+    await modelOf({ execution: { stages: { "code-review": { model: "named" } } } }),
     "named",
   );
 });

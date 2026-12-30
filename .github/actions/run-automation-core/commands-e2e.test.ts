@@ -67,10 +67,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   try {
     writeFileSync(
       path.join(specBatchDir, "automation.json"),
-      JSON.stringify({
-        schemaVersion: 1,
-        checks: { tools: ["shfmt", "biome"] },
-      }),
+      JSON.stringify({ schemaVersion: 1, checks: { tools: ["shfmt", "biome"] } }),
       "utf8",
     );
     const withTools = await executeCommandAsync({
@@ -210,11 +207,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
 
     for (const command of ["resolve-config", "resolve-adapter"] as const) {
       await assert.rejects(
-        executeCommandAsync({
-          command,
-          workspaceDir: codexOptInDir,
-          stage: "spec-verify",
-        }),
+        executeCommandAsync({ command, workspaceDir: codexOptInDir, stage: "spec-verify" }),
         /does not match harness "codex"/u,
         command,
       );
@@ -379,9 +372,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       true,
     );
     const structuredPath = res.outputs["structured-output-file"] ?? "";
-    assert.deepEqual(JSON.parse(readFileSync(structuredPath, "utf8")), {
-      verdict: "pass",
-    });
+    assert.deepEqual(JSON.parse(readFileSync(structuredPath, "utf8")), { verdict: "pass" });
     const transcript = readFileSync(path.join(outputDir, "transcript.jsonl"), "utf8");
     assert.ok(!transcript.includes("sk-ant-oat01-supersecret-value-123456"));
 
@@ -431,12 +422,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       await assert.rejects(
         () =>
           invokeIn(tmp, "code-review", {
-            runProcess: async () => ({
-              exitCode: 0,
-              stdout: "{}",
-              stderr: "",
-              timedOut: false,
-            }),
+            runProcess: async () => ({ exitCode: 0, stdout: "{}", stderr: "", timedOut: false }),
             credentialKind: "subscription",
             outputDir: path.join(tmp, "out-readonly-deny"),
             tools: ["Read", "Edit"],
@@ -510,10 +496,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
         )?.[0]?.spans as Array<Record<string, unknown>>
       )?.[0];
       const attrs =
-        (spans?.attributes as Array<{
-          key: string;
-          value?: { stringValue?: string };
-        }>) ?? [];
+        (spans?.attributes as Array<{ key: string; value?: { stringValue?: string } }>) ?? [];
       return attrs.find((a) => a.key === key)?.value?.stringValue;
     };
     const firstSpan = otelLines[0];
@@ -562,14 +545,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
       command: "score-merge-risk",
       workspaceDir: tmp,
       payload: {
-        files: [
-          {
-            filename: ".github/workflows/ci.yml",
-            additions: 5,
-            deletions: 2,
-            changes: 7,
-          },
-        ],
+        files: [{ filename: ".github/workflows/ci.yml", additions: 5, deletions: 2, changes: 7 }],
         hasLinkedIssueCriteria: false,
       },
     });
@@ -579,14 +555,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
       command: "score-merge-risk",
       workspaceDir: tmp,
       payload: {
-        files: [
-          {
-            filename: ".github/workflows/ci.yml",
-            additions: 5,
-            deletions: 2,
-            changes: 7,
-          },
-        ],
+        files: [{ filename: ".github/workflows/ci.yml", additions: 5, deletions: 2, changes: 7 }],
         hasLinkedIssueCriteria: true,
         linkedIssueCriteriaCount: 2,
       },

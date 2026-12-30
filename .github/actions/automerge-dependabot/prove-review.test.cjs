@@ -8,11 +8,7 @@ const { reviewActions, reviewRun, stage } = require("./review-run-fixtures.cjs")
 
 const HEAD = "a".repeat(40);
 const OTHER = "c".repeat(40);
-const PULL = {
-  repository: "melodic-software/target",
-  prNumber: 7,
-  headSha: HEAD,
-};
+const PULL = { repository: "melodic-software/target", prNumber: 7, headSha: HEAD };
 
 async function prove(scenario) {
   const { proveReview } = await import("./prove-review.mjs");
@@ -73,9 +69,7 @@ for (const [label, run] of [
     "with the shared review workflow of another branch",
     {
       referenced_workflows: [
-        {
-          path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@feature",
-        },
+        { path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@feature" },
       ],
     },
   ],
@@ -121,9 +115,7 @@ for (const name of ["code_review", "security_review"]) {
     ["covers no part", { partitions: [] }, /not from a reviewer/u],
     [
       "has a part without a reviewer",
-      {
-        partitions: [{ provenance: "primary" }, { provenance: "degraded-deterministic" }],
-      },
+      { partitions: [{ provenance: "primary" }, { provenance: "degraded-deterministic" }] },
       /not from a reviewer/u,
     ],
   ]) {

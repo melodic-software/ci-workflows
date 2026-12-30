@@ -42,19 +42,10 @@ function fakeRun(results) {
 test("fails when standardsRoot is given without check-ecosystem-radar.mjs, and skips when standardsRoot is omitted", () => {
   const dir = makeTemporaryDirectory("ecosystem-radar-empty-");
   assert.throws(
-    () =>
-      runEcosystemRadar({
-        standardsRoot: dir,
-        dryRun: false,
-        repository: "org/repo",
-      }),
+    () => runEcosystemRadar({ standardsRoot: dir, dryRun: false, repository: "org/repo" }),
     /components\/ecosystem-radar\/check-ecosystem-radar\.mjs/u,
   );
-  const result = runEcosystemRadar({
-    standardsRoot: "",
-    dryRun: false,
-    repository: "org/repo",
-  });
+  const result = runEcosystemRadar({ standardsRoot: "", dryRun: false, repository: "org/repo" });
   assert.equal(result.skipped, true);
   assert.equal(result.hasFindings, false);
   assert.equal(result.issueNumber, "");
@@ -177,7 +168,5 @@ test("each failed command stops the run and names what it printed", () => {
   assert.throws(runWith("edit", { status: 1, stdout: "", stderr: "no access\n" }, [issue]), {
     message: "gh issue edit #77 failed: no access",
   });
-  assert.throws(runWith("create", { status: null }), {
-    message: "gh issue create failed: ",
-  });
+  assert.throws(runWith("create", { status: null }), { message: "gh issue create failed: " });
 });

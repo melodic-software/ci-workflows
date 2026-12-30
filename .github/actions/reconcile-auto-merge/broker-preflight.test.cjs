@@ -80,9 +80,7 @@ test("review-pull-request.yml runs the merge job only for a review that a person
     evaluate(doc.jobs["merge-pull-request"].if, {
       github: { event_name: eventName },
       needs: {
-        "resolve-pr-context": {
-          outputs: { stage: "all", "run-auto-merge": "true", ...outputs },
-        },
+        "resolve-pr-context": { outputs: { stage: "all", "run-auto-merge": "true", ...outputs } },
         "publish-pipeline-verdict": {
           result: "success",
           outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },

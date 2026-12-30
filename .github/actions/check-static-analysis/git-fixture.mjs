@@ -69,13 +69,7 @@ export function runProbe(dir, env, bash = "bash") {
   fs.writeFileSync(output, "", "utf8");
   execFileSync(bash, [path.join(import.meta.dirname, "probe-tools.sh")], {
     cwd: dir,
-    env: {
-      ...process.env,
-      RUNNER_OS: "Linux",
-      RUNNER_ARCH: "X64",
-      ...env,
-      GITHUB_OUTPUT: output,
-    },
+    env: { ...process.env, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", ...env, GITHUB_OUTPUT: output },
   });
   return fs.readFileSync(output, "utf8");
 }

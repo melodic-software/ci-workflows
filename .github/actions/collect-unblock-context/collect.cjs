@@ -98,11 +98,7 @@ function extractHeadCommitMetadata(commitNodes, headSha, configuredBots = new Se
       : undefined) || nodes[nodes.length - 1];
   const commit = matched?.commit;
   if (!commit) {
-    return {
-      headCommitTimestamp: "",
-      headCommitAuthorLogin: "",
-      headCommitAuthorIsBot: false,
-    };
+    return { headCommitTimestamp: "", headCommitAuthorLogin: "", headCommitAuthorIsBot: false };
   }
   const userLogin = String(commit.author?.user?.login || "").trim();
   const authorName = String(commit.author?.name || "").trim();
@@ -172,11 +168,7 @@ async function listPaged({ readPage, onCapped }) {
 const listCheckRuns = ({ github, repo, core, headSha }) =>
   listPaged({
     readPage: async (paging) => {
-      const { data } = await github.rest.checks.listForRef({
-        ...repo,
-        ref: headSha,
-        ...paging,
-      });
+      const { data } = await github.rest.checks.listForRef({ ...repo, ref: headSha, ...paging });
       return data.check_runs || [];
     },
     onCapped: (count) => core.info(`Read the first ${count} check runs of ${headSha}.`),
@@ -257,12 +249,7 @@ async function collectFailedRunJobs({ github, repo, core, failedRunId }) {
     github.rest.actions?.listJobsForWorkflowRun
   ) {
     try {
-      const jobs = await listWorkflowRunJobs({
-        github,
-        repo,
-        core,
-        runId: parsedRunId,
-      });
+      const jobs = await listWorkflowRunJobs({ github, repo, core, runId: parsedRunId });
       const rawFailed = selectFailing(jobs).map((job) => ({
         id: job.id,
         name: job.name || "job",
@@ -272,13 +259,7 @@ async function collectFailedRunJobs({ github, repo, core, failedRunId }) {
         output: { title: "", summary: "" },
         _fallbackExcerpt: summarizeFailedJobSteps(job),
       }));
-      return await enrichFailingChecks({
-        rawFailed,
-        github,
-        repo,
-        core,
-        source: "merge_group",
-      });
+      return await enrichFailingChecks({ rawFailed, github, repo, core, source: "merge_group" });
     } catch (err) {
       core.info(`merge_group job lookup skipped for run ${parsedRunId}: ${err.message || err}`);
     }
@@ -317,10 +298,7 @@ function selectLatestChangesRequestedReviews(allReviews, feedbackBots, people) {
       (review) => review.state === "CHANGES_REQUESTED" && String(review.body || "").trim() !== "",
     )
     .slice(-5)
-    .map((review) => ({
-      severity: "changes-requested",
-      message: review.body || "",
-    }));
+    .map((review) => ({ severity: "changes-requested", message: review.body || "" }));
 }
 
 function inferPipelineOutcome({ inputPipelineOutcome, failingChecks, reviewFindings }) {
@@ -514,10 +492,9 @@ async function collectFeedback({
     issue_number: prNumber,
     per_page: 100,
   });
-  const comments = allComments.filter(isTrustedMarker).map((comment) => ({
-    body: comment.body || "",
-    authorLogin: comment.user.login,
-  }));
+  const comments = allComments
+    .filter(isTrustedMarker)
+    .map((comment) => ({ body: comment.body || "", authorLogin: comment.user.login }));
 
   const allReviews = headSha
     ? await github.paginate(github.rest.pulls.listReviews, {

@@ -65,10 +65,7 @@ function resolvePartitionSummary(rawPartition: string): {
     try {
       const parsed = JSON.parse(trimmed) as { readonly partition?: unknown };
       if (Array.isArray(parsed.partition) && parsed.partition.length > 0) {
-        return {
-          label: "partitioned",
-          partitionCount: parsed.partition.length,
-        };
+        return { label: "partitioned", partitionCount: parsed.partition.length };
       }
     } catch {
       return { label: trimmed, partitionCount: 1 };

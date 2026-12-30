@@ -30,10 +30,7 @@ function readSpanModels(file: string) {
   const { attributes } = JSON.parse(line).resourceSpans[0].scopeSpans[0].spans[0];
   const read = (key: string) =>
     attributes.find((entry: { key: string }) => entry.key === key)?.value.stringValue;
-  return {
-    requested: read("gen_ai.request.model"),
-    answered: read("gen_ai.response.model"),
-  };
+  return { requested: read("gen_ai.request.model"), answered: read("gen_ai.response.model") };
 }
 
 async function review(events: readonly object[]) {
@@ -104,10 +101,7 @@ test("the Judge line and both traces name the model that answered", async () => 
   ]);
   assert.match(comment, /^Judge: `answering-model` /mu);
   assert.equal(requested, "requested-model");
-  assert.deepEqual(run, {
-    requested: "requested-model",
-    answered: "answering-model",
-  });
+  assert.deepEqual(run, { requested: "requested-model", answered: "answering-model" });
   assert.equal(published.answered, "answering-model");
 });
 

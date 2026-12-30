@@ -48,11 +48,7 @@ const passed = {
   findings_count: 0,
   ...reviewedBy("primary", "fallback"),
 };
-const codex = {
-  ...passed,
-  provenance: "codex-fallback",
-  ...reviewedBy("codex-fallback"),
-};
+const codex = { ...passed, provenance: "codex-fallback", ...reviewedBy("codex-fallback") };
 const reviewFile = (overrides = {}) => ({
   schema_version: 2,
   repository: REPO,
@@ -84,12 +80,7 @@ const reviewRun = (overrides = {}) => ({
   ...overrides,
 });
 const handStarted = (overrides = {}) =>
-  reviewRun({
-    event: "workflow_dispatch",
-    head_sha: OTHER,
-    head_branch: "main",
-    ...overrides,
-  });
+  reviewRun({ event: "workflow_dispatch", head_sha: OTHER, head_branch: "main", ...overrides });
 const DEPENDABOT = { id: 49699333, type: "Bot" };
 const startedByDependabot = (overrides = {}) =>
   handStarted({
@@ -153,11 +144,7 @@ function prove({
     [`runs/${OLDER_ID}/artifacts`, [{ artifacts: olderRun?.artifacts ?? [] }]],
     [
       `runs/${RERUN_ID}/jobs`,
-      [
-        {
-          jobs: [passingJob(VERDICT, 11, RERUN_ID), passingJob(TRIGGER, 12, RERUN_ID)],
-        },
-      ],
+      [{ jobs: [passingJob(VERDICT, 11, RERUN_ID), passingJob(TRIGGER, 12, RERUN_ID)] }],
     ],
     [`runs/${RERUN_ID}/artifacts`, [{ artifacts: rerunArtifacts }]],
     [
@@ -174,10 +161,7 @@ function prove({
     endpoints.push(endpoint);
     if (failing && endpoint.includes(failing)) throw new Error("HTTP 502");
   };
-  const files = {
-    9: file,
-    19: reviewFile({ run_id: RERUN_ID, ...again?.file }),
-  };
+  const files = { 9: file, 19: reviewFile({ run_id: RERUN_ID, ...again?.file }) };
   const gh = {
     rest(endpoint) {
       read(endpoint);
@@ -211,9 +195,7 @@ function prove({
   return { reason, endpoints };
 }
 
-const GREEN_HOLD_ARTIFACT = {
-  name: `automation-review-nonpass-state-${NUMBER}-${RUN_ID}-1`,
-};
+const GREEN_HOLD_ARTIFACT = { name: `automation-review-nonpass-state-${NUMBER}-${RUN_ID}-1` };
 const UNSEEN = [
   { filename: "src/a.ts", reason: "git treats it as binary" },
   { filename: "package-lock.json", reason: "generated and media files are left out" },
@@ -223,11 +205,7 @@ const SKIPPED = {
   reason: "stages.diff-partitioning.skipPaths on the base branch leaves it out",
   skipped: true,
 };
-const docsOnly = {
-  verdict: "skip",
-  provenance: "",
-  skip_reason: "docs-only-low-risk",
-};
+const docsOnly = { verdict: "skip", provenance: "", skip_reason: "docs-only-low-risk" };
 
 test("an explicit workflow option cannot authorize arbitrary tags or loosen a commit pin", () => {
   const matches = (option, path) =>
@@ -287,14 +265,7 @@ for (const [label, options] of [
     "a review with a file that the base branch skips",
     { file: reviewFile({ unseen_files: [SKIPPED] }) },
   ],
-  [
-    "a review by Codex after a usage limit",
-    {
-      file: reviewFile({
-        code_review: codex,
-      }),
-    },
-  ],
+  ["a review by Codex after a usage limit", { file: reviewFile({ code_review: codex }) }],
   [
     "a passing review that a person started after a failed one",
     { run: reviewRun({ conclusion: "failure" }), again: {} },
@@ -349,12 +320,7 @@ for (const [label, options] of [
     "a review that ran again after a failed hand-started one",
     {
       run: reviewRun({ run_started_at: "2026-12-22T12:00:00Z" }),
-      again: {
-        run: {
-          run_started_at: "2026-12-22T11:00:00Z",
-          conclusion: "failure",
-        },
-      },
+      again: { run: { run_started_at: "2026-12-22T11:00:00Z", conclusion: "failure" } },
     },
   ],
 ]) {
@@ -374,9 +340,7 @@ const carried = {
   ...reviewedBy(`carried-forward:${FULL}`),
 };
 const partlyCarried = (provenance) => ({
-  file: reviewFile({
-    code_review: { ...passed, ...reviewedBy("primary", provenance) },
-  }),
+  file: reviewFile({ code_review: { ...passed, ...reviewedBy("primary", provenance) } }),
 });
 for (const [label, options, expected] of [
   [
@@ -447,10 +411,7 @@ for (const [label, options, expected] of [
     "a security review that the automation switch turned off",
     {
       file: reviewFile({
-        security_review: {
-          ...docsOnly,
-          provenance: "automation-off-deterministic",
-        },
+        security_review: { ...docsOnly, provenance: "automation-off-deterministic" },
       }),
     },
     /security review verdict is 'skip'/u,
@@ -512,27 +473,18 @@ for (const [label, options, expected] of [
   ],
   [
     "a passing review while a hand-started run names no pull request yet",
-    {
-      again: { run: { status: "queued", conclusion: null }, artifacts: [] },
-    },
+    { again: { run: { status: "queued", conclusion: null }, artifacts: [] } },
     /did not succeed/u,
   ],
   [
     "a passing review while a hand-started one runs again",
-    {
-      again: {
-        run: { run_attempt: 2, status: "in_progress", conclusion: null },
-      },
-    },
+    { again: { run: { run_attempt: 2, status: "in_progress", conclusion: null } } },
     /did not succeed/u,
   ],
   [
     "a passing hand-started review before the pull request's own run failed",
     {
-      run: reviewRun({
-        conclusion: "failure",
-        run_started_at: "2026-12-22T12:00:00Z",
-      }),
+      run: reviewRun({ conclusion: "failure", run_started_at: "2026-12-22T12:00:00Z" }),
       again: { run: { run_started_at: "2026-12-22T11:00:00Z" } },
     },
     /did not pass/u,
@@ -655,9 +607,7 @@ for (const [label, options, expected] of [
   ],
   [
     "an older passing review before a newer green one that ended on hold",
-    {
-      again: { artifacts: [`automation-review-nonpass-state-${NUMBER}-${RERUN_ID}-1`] },
-    },
+    { again: { artifacts: [`automation-review-nonpass-state-${NUMBER}-${RERUN_ID}-1`] } },
     /has no review file/u,
   ],
   [
@@ -677,11 +627,7 @@ for (const [label, options, expected] of [
   ],
   [
     "a shared review workflow on a feature branch",
-    {
-      run: reviewRun({
-        referenced_workflows: [{ path: `${review}@feat/z` }],
-      }),
-    },
+    { run: reviewRun({ referenced_workflows: [{ path: `${review}@feat/z` }] }) },
     /no passing trusted review run/u,
   ],
   ["a pull request from a fork", { pull: { headRepo: "outsider/app" } }, /fork PR/u],
@@ -828,9 +774,7 @@ for (const [label, options, expected] of [
   ["of a session", { isDependabot: false }, /no passing trusted review run/u],
   [
     "of another commit",
-    {
-      run: startedByDependabot({ display_title: `Dependabot review ${OTHER}` }),
-    },
+    { run: startedByDependabot({ display_title: `Dependabot review ${OTHER}` }) },
     /no passing trusted review run/u,
   ],
   [
@@ -862,11 +806,7 @@ for (const [label, options, expected] of [
   ],
   [
     "without a number of findings",
-    {
-      file: reviewFile({
-        security_review: { ...passed, findings_count: undefined },
-      }),
-    },
+    { file: reviewFile({ security_review: { ...passed, findings_count: undefined } }) },
     /security review has findings/u,
   ],
   ["by Codex", { file: reviewFile({ code_review: codex }) }, /'codex-fallback'/u],

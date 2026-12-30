@@ -51,37 +51,17 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
       defaultValue: "",
     },
   ]),
-  {
-    key: "biome-include-plugins",
-    envVar: "INCLUDE_PLUGINS",
-    defaultValue: "true",
-  },
-  {
-    key: "include-plugins",
-    envVar: "INCLUDE_PLUGINS",
-    defaultValue: "true",
-  },
+  { key: "biome-include-plugins", envVar: "INCLUDE_PLUGINS", defaultValue: "true" },
+  { key: "include-plugins", envVar: "INCLUDE_PLUGINS", defaultValue: "true" },
   ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => ({
     key: `${tool}-exclude`,
     envVar: `STATIC_ANALYSIS_EXCLUDE_${envKeyForTool(tool)}`,
     defaultValue: "",
   })),
-  {
-    key: "ratchet-config",
-    envVar: "RATCHET_CONFIG",
-    defaultValue: DEFAULT_RATCHET_CONFIG,
-  },
-  {
-    key: "base-ref",
-    envVar: "BASE_REF",
-    defaultEnvVar: "OPT_DEFAULT_BASE_REF",
-  },
+  { key: "ratchet-config", envVar: "RATCHET_CONFIG", defaultValue: DEFAULT_RATCHET_CONFIG },
+  { key: "base-ref", envVar: "BASE_REF", defaultEnvVar: "OPT_DEFAULT_BASE_REF" },
 ];
 
 export function resolveStaticAnalysisEnv(env = process.env) {
-  return mergeActionOptions({
-    env,
-    specs: STATIC_ANALYSIS_OPTION_SPECS,
-    forbiddenKeys: ["token"],
-  });
+  return mergeActionOptions({ env, specs: STATIC_ANALYSIS_OPTION_SPECS, forbiddenKeys: ["token"] });
 }

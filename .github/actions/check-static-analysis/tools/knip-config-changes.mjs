@@ -167,11 +167,7 @@ export function compareKnipConfig(
   }
   const baseField = packageField(pkg.base, "knip");
   const comparable = withoutCodeOfRemovedPackage(differing, pkg);
-  const edited = comparable.map(({ name, base }) => ({
-    file: name,
-    name,
-    content: base,
-  }));
+  const edited = comparable.map(({ name, base }) => ({ file: name, name, content: base }));
   if (headField !== baseField) edited.push(...restoreKnipField(pkg, baseField, configs));
   const cannotCompare =
     baseField === null ||

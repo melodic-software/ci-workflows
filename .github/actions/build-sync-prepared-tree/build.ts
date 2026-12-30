@@ -8,11 +8,7 @@ export interface PreparedTreeDeps {
   readonly spawn?: (
     command: string,
     args: readonly string[],
-    options: {
-      readonly cwd?: string;
-      readonly env: NodeJS.ProcessEnv;
-      readonly encoding: "utf8";
-    },
+    options: { readonly cwd?: string; readonly env: NodeJS.ProcessEnv; readonly encoding: "utf8" },
   ) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
   readonly writeStdout?: (chunk: string) => void;
   readonly cwd?: string;
@@ -21,11 +17,7 @@ export interface PreparedTreeDeps {
 function defaultSpawn(
   command: string,
   args: readonly string[],
-  options: {
-    readonly cwd?: string;
-    readonly env: NodeJS.ProcessEnv;
-    readonly encoding: "utf8";
-  },
+  options: { readonly cwd?: string; readonly env: NodeJS.ProcessEnv; readonly encoding: "utf8" },
 ): Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr"> {
   return spawnSync(command, [...args], {
     ...(options.cwd ? { cwd: options.cwd } : {}),

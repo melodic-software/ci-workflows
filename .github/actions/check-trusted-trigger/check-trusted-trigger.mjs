@@ -267,10 +267,7 @@ function readPublicOption(explicitValue, key, overlay, fallback) {
 /** @param {NodeJS.ProcessEnv} rawEnv @param {Options} [fallbackOptions] */
 function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
   const overlay = loadOptionsOverlay({
-    env: {
-      OPTIONS_JSON: rawEnv.OPTIONS_JSON,
-      OPTIONS_PAYLOAD_FILE: rawEnv.OPTIONS_PAYLOAD_FILE,
-    },
+    env: { OPTIONS_JSON: rawEnv.OPTIONS_JSON, OPTIONS_PAYLOAD_FILE: rawEnv.OPTIONS_PAYLOAD_FILE },
     forbiddenKeys: ["github-token"],
   });
   const name = readPublicOption(rawEnv.APP_FIELD_NAME, "app-field-name", overlay, fallbackOptions);

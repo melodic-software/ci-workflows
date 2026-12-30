@@ -49,10 +49,7 @@ test("headingForOutcome reflects spec hold, advisory warnings, and findings accu
     "Pull Request Review Passed (Spec Hold)",
   );
   assert.equal(
-    headingForOutcome({
-      ...BASE_REDUCED,
-      advisoryReasons: ["spec-verify failed (advisory)"],
-    }),
+    headingForOutcome({ ...BASE_REDUCED, advisoryReasons: ["spec-verify failed (advisory)"] }),
     "Pull Request Review Passed with Warnings",
   );
   assert.equal(
@@ -170,20 +167,14 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
 
     const commentContext = {
       highRiskFiles: [".github/workflows/deploy.yml"],
-      overlapFindings: {
-        matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
-      },
+      overlapFindings: { matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }] },
       partitionCount: "2",
       coverageMode: "full",
       riskTier: "high",
       riskScore: "80",
     };
     renderVerdictCommentIfRequested(
-      {
-        commentOutFile,
-        artifactOutFile,
-        commentContext,
-      },
+      { commentOutFile, artifactOutFile, commentContext },
       reduced,
       headSha,
     );
@@ -442,12 +433,7 @@ test("loadPrVerdictArtifacts matches p01-primary/p01-fallback spec-verify and me
     );
     writeFileSync(
       path.join(outDir, "automation-structured-output-merge-risk-classifier-p01-fallback-1.json"),
-      JSON.stringify({
-        head_sha: headSha,
-        verdict: "flag",
-        confidence: 0.9,
-        rationale: "flagged",
-      }),
+      JSON.stringify({ head_sha: headSha, verdict: "flag", confidence: 0.9, rationale: "flagged" }),
       "utf8",
     );
 

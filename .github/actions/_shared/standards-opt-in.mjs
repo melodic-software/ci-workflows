@@ -67,24 +67,12 @@ export function evaluateStandardsOptIn({
 
   if (present && normalizedValue.length > 0) {
     if (normalizedValue === normalizedStandards) {
-      return {
-        optedIn: true,
-        reason: "explicit-opt-in",
-        configuredValue: value,
-      };
+      return { optedIn: true, reason: "explicit-opt-in", configuredValue: value };
     }
     if (normalizedOptOut.has(normalizedValue)) {
-      return {
-        optedIn: false,
-        reason: "explicit-opt-out",
-        configuredValue: value,
-      };
+      return { optedIn: false, reason: "explicit-opt-out", configuredValue: value };
     }
-    return {
-      optedIn: false,
-      reason: "other-repository",
-      configuredValue: value,
-    };
+    return { optedIn: false, reason: "other-repository", configuredValue: value };
   }
 
   const normalizedRepo = String(repository || "")

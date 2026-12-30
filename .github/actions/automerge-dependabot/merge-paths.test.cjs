@@ -38,10 +38,7 @@ async function listed(files, { fullName = FULL_NAME, contents } = {}) {
 const file = (filename, previous_filename) => ({ filename, previous_filename });
 
 test("each pattern of a public repository is valid, and those of this one match a file", () => {
-  const tracked = execFileSync("git", ["ls-files"], {
-    cwd: ROOT,
-    encoding: "utf8",
-  }).split("\n");
+  const tracked = execFileSync("git", ["ls-files"], { cwd: ROOT, encoding: "utf8" }).split("\n");
   for (const list of Object.values(RULES.repositories)) {
     assert.ok(isPathList(list));
   }
@@ -222,9 +219,7 @@ for (const [label, before, after, held] of [
   [
     "a switched-off vulnerability scan",
     review(true),
-    review(true, {
-      checks: { staticAnalysis: { tools: { "osv-scanner": { enabled: false } } } },
-    }),
+    review(true, { checks: { staticAnalysis: { tools: { "osv-scanner": { enabled: false } } } } }),
     true,
   ],
   [
@@ -270,10 +265,7 @@ for (const [label, before, after, held] of [
 ]) {
   test(`a workflow that ${label} an environment ${held ? "is held" : "is not held"}`, async () => {
     const name = ".github/workflows/any.yml";
-    const contents = {
-      [`${BASE}:${name}`]: before,
-      [`${HEAD}:${name}`]: after,
-    };
+    const contents = { [`${BASE}:${name}`]: before, [`${HEAD}:${name}`]: after };
     const expected = held ? { path: name, group: "session" } : null;
     assert.deepEqual(await listed([file(name)], { contents }), expected);
     assert.deepEqual(await listed([file(name)], { contents, fullName: "acme/app" }), expected);

@@ -95,12 +95,7 @@ export function classify(
   if (!latched) {
     return { latched, low, reset_source: null, reset: null, pool: null };
   }
-  const [at, source] = resetAt({
-    retryAfter,
-    reset: spent ? reset : null,
-    secondary,
-    now,
-  });
+  const [at, source] = resetAt({ retryAfter, reset: spent ? reset : null, secondary, now });
   const resource = String(get("x-ratelimit-resource") ?? "");
   const every = retryAfter !== null || secondary || ((message || tooMany) && remaining !== 0);
   const named = /^[a-z_]+$/.test(resource) ? resource : poolOf(url);

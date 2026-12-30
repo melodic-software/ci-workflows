@@ -13,11 +13,7 @@ const STEP_OVERLAY = "rules:\n  github-app:\n    ignore:\n      - release.yml#to
 const TOKEN_JOB = "jobs:\n  publish:\n    steps:\n      - id: token\n        uses: x/y@v1\n";
 const NO_TOKEN_JOB = "jobs:\n  publish:\n    steps:\n      - run: 'true'\n";
 
-type Overlays = {
-  base: string;
-  localBase?: string;
-  head: Record<string, string>;
-};
+type Overlays = { base: string; localBase?: string; head: Record<string, string> };
 
 function resolve(context: TestContext, { base, localBase, head }: Overlays) {
   const root = mkdtempSync(path.join(tmpdir(), "zizmor-effective-"));
@@ -48,11 +44,7 @@ function resolve(context: TestContext, { base, localBase, head }: Overlays) {
     },
   });
   const config = /^config=(.+)$/mu.exec(readFileSync(output, "utf8"))?.[1];
-  return {
-    status,
-    log: stdout + stderr,
-    config: config && readFileSync(config, "utf8"),
-  };
+  return { status, log: stdout + stderr, config: config && readFileSync(config, "utf8") };
 }
 
 const LAYOUTS = [
@@ -87,14 +79,8 @@ test("a base step entry is resolved against the checked-out workflow", (context)
 
 test("removing the step fails until its entry, or the overlay file, is removed too", (context) => {
   for (const { layout, base, entryFile, headFiles } of LAYOUTS) {
-    const head = {
-      ...headFiles,
-      ".github/workflows/release.yml": NO_TOKEN_JOB,
-    };
-    const kept = resolve(context, {
-      ...base,
-      head: { ...head, [entryFile]: STEP_OVERLAY },
-    });
+    const head = { ...headFiles, ".github/workflows/release.yml": NO_TOKEN_JOB };
+    const kept = resolve(context, { ...base, head: { ...head, [entryFile]: STEP_OVERLAY } });
     assert.equal(kept.status, 1, layout);
     assert.match(kept.log, /delete the entry in the same change/u, layout);
 
@@ -135,10 +121,7 @@ test("the change that adds the first local overlay is checked, and its entry wai
 test("a broken overlay on the base branch is named as the copy it was read from", (context) => {
   const { status, log } = resolve(context, {
     base: "rules:\n  artipacked:\n    ignore:\n      - release.yml\n",
-    head: {
-      ".github/zizmor.yaml": STEP_OVERLAY,
-      ".github/workflows/release.yml": TOKEN_JOB,
-    },
+    head: { ".github/zizmor.yaml": STEP_OVERLAY, ".github/workflows/release.yml": TOKEN_JOB },
   });
   assert.equal(status, 1);
   assert.match(

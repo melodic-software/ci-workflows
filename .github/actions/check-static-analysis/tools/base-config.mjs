@@ -99,9 +99,7 @@ function assertNoLinkedFolder(rootDir, file) {
   for (const depth of folders.keys()) {
     const folder = folders.slice(0, depth + 1).join("/");
     if (folder === ".") continue;
-    const stat = fs.lstatSync(path.join(rootDir, folder), {
-      throwIfNoEntry: false,
-    });
+    const stat = fs.lstatSync(path.join(rootDir, folder), { throwIfNoEntry: false });
     if (stat?.isSymbolicLink()) {
       throw new Error(
         `${folder} is a symbolic link, so ${file} cannot be put back as the base branch has it. Fix: commit ${folder} as a folder`,
@@ -209,10 +207,7 @@ function requireBoth(own, base, files, baseRef) {
     report,
     blockingFindings: [
       ...own.blockingFindings,
-      ...kept.map((item) => ({
-        ...item,
-        message: `${item.message} ${marker}`,
-      })),
+      ...kept.map((item) => ({ ...item, message: `${item.message} ${marker}` })),
     ],
     advisoryFindings: own.advisoryFindings.filter((item) => !keptKeys.has(findingKey(item))),
     remedy: [...own.remedy, ...remedy],
@@ -241,10 +236,7 @@ function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }
         isUnchangedBase: true,
         mode: "enforcing",
         maxFindings: undefined,
-        snapshot: {
-          ...baseCtx.snapshot,
-          repoFiles: snapshot.listBaseTreeFiles(() => true),
-        },
+        snapshot: { ...baseCtx.snapshot, repoFiles: snapshot.listBaseTreeFiles(() => true) },
       }),
     ),
   );

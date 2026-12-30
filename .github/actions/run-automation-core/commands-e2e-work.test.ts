@@ -77,12 +77,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     const commentRes = await executeCommandAsync({
       command: "render-unblock-comment",
       workspaceDir: tmp,
-      payload: {
-        status: "unblocked",
-        round: 1,
-        maxRounds: 3,
-        headSha: "bbbb1234",
-      },
+      payload: { status: "unblocked", round: 1, maxRounds: 3, headSha: "bbbb1234" },
     });
     assert.match(
       commentRes.outputs["comment-body"] ?? "",
@@ -243,15 +238,9 @@ test("evaluate-unblock keeps other annotations that start like log boilerplate",
           conclusion: "failure",
           excerpt: "",
           annotations: [
-            {
-              annotation_level: "warning",
-              message: "npm warn deprecated left-pad",
-            },
+            { annotation_level: "warning", message: "npm warn deprecated left-pad" },
             { annotation_level: "warning", message: "Node 20 is deprecated" },
-            {
-              annotation_level: "failure",
-              message: "src/a.ts: unused import",
-            },
+            { annotation_level: "failure", message: "src/a.ts: unused import" },
           ],
         },
       ],
@@ -364,10 +353,7 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
       failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
       comments: [
         priorNonPushMarker,
-        {
-          authorLogin: "github-actions[bot]",
-          body: mgFirst.outputs["unblock-marker"] ?? "",
-        },
+        { authorLogin: "github-actions[bot]", body: mgFirst.outputs["unblock-marker"] ?? "" },
       ],
     });
     assert.equal(mgRepeat.outputs["unblock-status"], "already-attempted-head");
@@ -383,10 +369,7 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
       failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
       comments: [
         priorNonPushMarker,
-        {
-          authorLogin: "github-actions[bot]",
-          body: mgFirst.outputs["unblock-marker"] ?? "",
-        },
+        { authorLogin: "github-actions[bot]", body: mgFirst.outputs["unblock-marker"] ?? "" },
       ],
     });
     assert.equal(mgNewer.outputs["unblock-eligible"], "true");
@@ -419,11 +402,7 @@ test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non
         { body: spoofedMarker },
         { authorLogin: "outside-attacker", body: spoofedMarker },
         { authorLogin: "other-app[bot]", body: spoofedMarker },
-        {
-          authorLogin: "github-actions[bot]",
-          authorIsBot: false,
-          body: spoofedMarker,
-        },
+        { authorLogin: "github-actions[bot]", authorIsBot: false, body: spoofedMarker },
         {
           authorLogin: "github-actions[bot]",
           user: { login: "github-actions[bot]", type: "User" },
@@ -531,12 +510,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     const dedupRes = await executeCommandAsync({
       command: "evaluate-work-triage-dedup",
       workspaceDir: tmp,
-      payload: {
-        issueNumber: 88,
-        title: "Fix bug",
-        body: "abc",
-        openPullRequests: [],
-      },
+      payload: { issueNumber: 88, title: "Fix bug", body: "abc", openPullRequests: [] },
     });
     assert.equal(dedupRes.outputs["already-triaged"], "false");
 
@@ -606,10 +580,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
         branchName: "investigation/item-88",
         outcome: "ready",
         files: [
-          {
-            fileName: "explore.md",
-            content: `# Exploration\n${"x".repeat(200)}`,
-          },
+          { fileName: "explore.md", content: `# Exploration\n${"x".repeat(200)}` },
           { fileName: "research.md", content: "# Research" },
         ],
         summaries: {
@@ -629,11 +600,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     const compRes = await executeCommandAsync({
       command: "plan-investigation-compensation",
       workspaceDir: tmp,
-      payload: {
-        issueNumber: 88,
-        branchName: "investigation/item-88",
-        branchCreated: true,
-      },
+      payload: { issueNumber: 88, branchName: "investigation/item-88", branchCreated: true },
     });
     assert.equal(compRes.outputs["compensation-required"], "true");
 
@@ -662,18 +629,8 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          {
-            number: 12,
-            labels: [],
-            workStatus: "agent-ready",
-            ready: true,
-          },
-          {
-            number: 15,
-            labels: [],
-            workStatus: "agent-ready",
-            ready: true,
-          },
+          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 15, labels: [], workStatus: "agent-ready", ready: true },
         ],
       },
     });
@@ -697,18 +654,8 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          {
-            number: 12,
-            labels: [],
-            workStatus: "agent-ready",
-            ready: true,
-          },
-          {
-            number: 15,
-            labels: ["enhancement"],
-            explicitManualDispatch: true,
-            ready: true,
-          },
+          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 15, labels: ["enhancement"], explicitManualDispatch: true, ready: true },
         ],
       },
     });

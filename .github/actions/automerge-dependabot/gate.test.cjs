@@ -364,10 +364,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     await runEvent({
       github: {
         rest: {
-          pulls: {
-            listCommits,
-            ...(listFiles ? { listFiles } : {}),
-          },
+          pulls: { listCommits, ...(listFiles ? { listFiles } : {}) },
           repos: {
             getContent: async (params) => {
               if (params.path === "automation.json") {

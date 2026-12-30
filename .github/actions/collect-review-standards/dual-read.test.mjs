@@ -43,25 +43,16 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
     ],
     [
       "json explicit none",
-      JSON.stringify({
-        schemaVersion: 1,
-        conventions: { standardsRepository: "none" },
-      }),
+      JSON.stringify({ schemaVersion: 1, conventions: { standardsRepository: "none" } }),
     ],
     [
       "json other repo",
-      JSON.stringify({
-        schemaVersion: 1,
-        conventions: { standardsRepository: "acme/standards" },
-      }),
+      JSON.stringify({ schemaVersion: 1, conventions: { standardsRepository: "acme/standards" } }),
     ],
     ["json missing conventions", JSON.stringify({ schemaVersion: 1 })],
     [
       "json non-string standardsRepository",
-      JSON.stringify({
-        schemaVersion: 1,
-        conventions: { standardsRepository: true },
-      }),
+      JSON.stringify({ schemaVersion: 1, conventions: { standardsRepository: true } }),
     ],
     ["json false without quotes", JSON.stringify({ conventions: { standardsRepository: false } })],
     ["json blank", JSON.stringify({ conventions: { standardsRepository: "" } })],
@@ -79,10 +70,7 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
 
   for (const [label, jsonText] of jsonMatrix) {
     const jsParsed = parseStandardsRepositoryFromAutomationJson(jsonText);
-    const shRun = spawnSync("bash", [NAMED_SH], {
-      input: jsonText,
-      encoding: "utf8",
-    });
+    const shRun = spawnSync("bash", [NAMED_SH], { input: jsonText, encoding: "utf8" });
     const shValue = shRun.stdout.replace(/\r?\n$/u, "");
     assert.equal(jsParsed.value, shValue, `${label}: parsed value mismatch`);
     const expectedMatch =
@@ -124,11 +112,7 @@ test("collect.mjs opt-in reads automation.json conventions.standardsRepository f
     const automationWins = spawnSync(process.execPath, [COLLECT_MJS, "opt-in"], {
       cwd: workspace,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        REPOSITORY: "external-org/demo",
-        GITHUB_OUTPUT: outputsFile,
-      },
+      env: { ...process.env, REPOSITORY: "external-org/demo", GITHUB_OUTPUT: outputsFile },
     });
     assert.equal(automationWins.status, 0, automationWins.stderr);
     assert.equal(parseGithubOutputs(outputsFile)["opted-in"], "true");
@@ -139,11 +123,7 @@ test("collect.mjs opt-in reads automation.json conventions.standardsRepository f
     const yamlFallback = spawnSync(process.execPath, [COLLECT_MJS, "opt-in"], {
       cwd: workspace,
       encoding: "utf8",
-      env: {
-        ...process.env,
-        REPOSITORY: "melodic-software/demo",
-        GITHUB_OUTPUT: outputsFile,
-      },
+      env: { ...process.env, REPOSITORY: "melodic-software/demo", GITHUB_OUTPUT: outputsFile },
     });
     assert.equal(yamlFallback.status, 0, yamlFallback.stderr);
     assert.equal(parseGithubOutputs(outputsFile)["opted-in"], "false");

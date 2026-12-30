@@ -215,9 +215,7 @@ test("sqruff blocks a finding that the change hides with a .sqruff file", (t) =>
 });
 
 test("sqruff checks a file over its default size limit with the shared setting", (t) => {
-  const { check } = change(t, {
-    edit: { "new.sql": `-- ${"x".repeat(20_000)}\nSELECT  1;\n` },
-  });
+  const { check } = change(t, { edit: { "new.sql": `-- ${"x".repeat(20_000)}\nSELECT  1;\n` } });
   assert.deepEqual(locate(check({ tool: "sqruff" }).blockingFindings), [["new.sql", "LT01"]]);
 });
 
@@ -425,10 +423,7 @@ for (const { tool, extension, code, bad } of LANGUAGES) {
     const file = `template.${extension}`;
     const { check, env } = change(t, { edit: { [file]: bad } });
     const exclusions = JSON.stringify([{ glob: file, reason: "a template" }]);
-    const excludingEnv = {
-      ...env,
-      [`STATIC_ANALYSIS_EXCLUDE_${tool.toUpperCase()}`]: exclusions,
-    };
+    const excludingEnv = { ...env, [`STATIC_ANALYSIS_EXCLUDE_${tool.toUpperCase()}`]: exclusions };
     assert.equal(check({ tool, env: excludingEnv }).ok, true);
   });
 }

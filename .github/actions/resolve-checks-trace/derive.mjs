@@ -30,12 +30,7 @@ function sha256Hex(input) {
 
 function buildDerivedContext(traceId, rawSpanId, traceFlags) {
   const spanId = /^0{16}$/u.test(rawSpanId) ? FALLBACK_SPAN_ID : rawSpanId;
-  return {
-    traceId,
-    spanId,
-    traceFlags,
-    traceparent: `00-${traceId}-${spanId}-${traceFlags}`,
-  };
+  return { traceId, spanId, traceFlags, traceparent: `00-${traceId}-${spanId}-${traceFlags}` };
 }
 
 export function deriveChecksTrace({ traceparent = "", runId = "", runAttempt = 1, stage = "" }) {

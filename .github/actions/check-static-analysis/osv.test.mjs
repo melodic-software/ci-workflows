@@ -183,9 +183,7 @@ test("osv-scanner auto mode blocks new CVEs on changed lockfiles and keeps uncha
 });
 
 test("osv-scanner auto mode blocks newly added vulnerable lockfiles and honors maxFindings ceiling when no lockfiles changed", () => {
-  const addedFixture = createGitFixture({
-    "README.md": "# no lockfiles on base\n",
-  });
+  const addedFixture = createGitFixture({ "README.md": "# no lockfiles on base\n" });
   try {
     addedFixture.stage({ "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n" });
 
@@ -252,9 +250,7 @@ test("osv-scanner enforcing mode blocks all findings with or without baseRef and
 });
 
 test("osv-scanner auto mode blocks a new finding on a go.mod with no other lockfile", () => {
-  const { dir, scan, cleanup } = createGitFixture({
-    "go.mod": "module example.com/demo\n",
-  });
+  const { dir, scan, cleanup } = createGitFixture({ "go.mod": "module example.com/demo\n" });
   try {
     fs.appendFileSync(path.join(dir, "go.mod"), "vuln-go#GO-2026-0001\n");
     const result = scan({ baseRef: "HEAD" });
@@ -331,10 +327,7 @@ for (const mode of ["auto", "enforcing"]) {
     test(`osv-scanner ${mode} mode blocks a new vulnerability that the same change hides with ${file}`, (t) => {
       const { stage, scan, cleanup } = createGitFixture({ "requirements.txt": "safe==1.0.0\n" });
       t.after(cleanup);
-      stage({
-        [file]: content,
-        "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n",
-      });
+      stage({ [file]: content, "requirements.txt": "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n" });
       const together = scan({ mode, baseRef: "HEAD" });
       assert.deepEqual(
         together.blockingFindings.map((item) => [item.file, item.code]),
@@ -358,9 +351,7 @@ for (const mode of ["auto", "enforcing"]) {
       stage(files);
       return scan({ mode, baseRef: "HEAD" });
     };
-    const alone = judge({
-      "osv-scanner.toml": ignoring("GHSA-1111-2222-3333"),
-    });
+    const alone = judge({ "osv-scanner.toml": ignoring("GHSA-1111-2222-3333") });
     assert.deepEqual(alone.blockingFindings, []);
     assert.equal(alone.ok, true);
 

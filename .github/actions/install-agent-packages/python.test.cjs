@@ -144,9 +144,7 @@ test(
       fs.readdirSync(exportedBin).sort((a, b) => a.localeCompare(b)),
       ["python", "python3"],
     );
-    const shimOut = execFileSync(path.join(exportedBin, "python"), [], {
-      encoding: "utf8",
-    }).trim();
+    const shimOut = execFileSync(path.join(exportedBin, "python"), [], { encoding: "utf8" }).trim();
     assert.equal(shimOut, "persistent-python-ok");
   },
 );
@@ -177,10 +175,7 @@ test(
     const made = makeCheckout({ "bad\tdir\nfake/uv.lock": UV_LOCK });
     const { PATH } = fakeUv();
 
-    const run = await runInstall(made, "python.sh", {
-      PATH,
-      UV_PYTHON: "3.14.11",
-    });
+    const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
     assertRefused(run, /control characters/u);
   },
 );
@@ -205,10 +200,7 @@ wheels = []
   const made = makeCheckout({ "uv.lock": badLock });
   const { PATH } = fakeUv();
 
-  const run = await runInstall(made, "python.sh", {
-    PATH,
-    UV_PYTHON: "3.14.11",
-  });
+  const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
   assertRefused(run, /disallowed source/u);
 });
 
@@ -220,10 +212,7 @@ test("uv.lock with a non-PyPI wheel URL is refused", withBwrap, async () => {
   const made = makeCheckout({ "uv.lock": badWheel });
   const { PATH } = fakeUv();
 
-  const run = await runInstall(made, "python.sh", {
-    PATH,
-    UV_PYTHON: "3.14.11",
-  });
+  const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
   assertRefused(run, /unverified wheel URL or hash/u);
 });
 
@@ -243,10 +232,7 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/sample_pkg-1.2.3-cp31
     const made = makeCheckout({ "uv.lock": py312Lock });
     const { PATH } = fakeUv();
 
-    const run = await runInstall(made, "python.sh", {
-      PATH,
-      UV_PYTHON: "3.14.11",
-    });
+    const run = await runInstall(made, "python.sh", { PATH, UV_PYTHON: "3.14.11" });
     assert.equal(run.code, 0, run.output);
     assert.equal(run.problems, "");
     assert.match(

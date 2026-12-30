@@ -62,12 +62,7 @@ function runSerially({ enabledTools, shared }) {
     resultsByTool[tool] = result;
     if (!result.ok) allOk = false;
   }
-  return {
-    ok: allOk,
-    orderedTools: [...enabledTools],
-    resultsByTool,
-    snapshot: shared.snapshot,
-  };
+  return { ok: allOk, orderedTools: [...enabledTools], resultsByTool, snapshot: shared.snapshot };
 }
 
 export function runStaticAnalysisBatch(opts) {
@@ -119,16 +114,10 @@ export async function runStaticAnalysisBatchConcurrent(opts) {
     if (logs?.stdout) process.stdout.write(logs.stdout);
     if (logs?.stderr) process.stderr.write(logs.stderr);
   }
-  return {
-    ...batch,
-    snapshot: shared.snapshot,
-  };
+  return { ...batch, snapshot: shared.snapshot };
 }
 
 export function runStaticAnalysisCheck(opts) {
-  return runStaticAnalysisBatch({
-    ...opts,
-    tools: [opts.tool],
-    isolateErrors: false,
-  }).resultsByTool[opts.tool];
+  return runStaticAnalysisBatch({ ...opts, tools: [opts.tool], isolateErrors: false })
+    .resultsByTool[opts.tool];
 }

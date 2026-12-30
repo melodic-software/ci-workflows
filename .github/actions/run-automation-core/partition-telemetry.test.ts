@@ -84,11 +84,7 @@ async function emit(otelDir: string, stage: Stage, leg: Leg) {
       }),
     ),
   );
-  await executeCommandAsync({
-    command: "emit-telemetry",
-    workspaceDir: ROOT,
-    payloadFile,
-  });
+  await executeCommandAsync({ command: "emit-telemetry", workspaceDir: ROOT, payloadFile });
   if (leg.appended) appendFileSync(telemetryFile, leg.appended);
 }
 
@@ -197,9 +193,7 @@ async function select(legs: readonly Leg[], ids: readonly string[], prior: objec
   return selectPendingPartitionsPlan({
     stage: "code-review",
     priorLeg: "primary",
-    partitionMatrixJson: JSON.stringify({
-      partition: ids.map((id) => ({ id })),
-    }),
+    partitionMatrixJson: JSON.stringify({ partition: ids.map((id) => ({ id })) }),
     otelDir: await emitAll("code-review", legs),
     runAttempt: String(RUN_ATTEMPT),
     ...prior,
@@ -265,9 +259,7 @@ test("a split review asks Codex when only some partitions hit a limit", async ()
 });
 
 test("a split review asks Codex when its provider is off", async () => {
-  const reduced = await review([], {
-    switches: { codeProviderDisabled: true },
-  });
+  const reduced = await review([], { switches: { codeProviderDisabled: true } });
   assert.equal(reduced.asksCodex, true);
 });
 
@@ -334,13 +326,9 @@ for (const [name, legs, failureClass] of BLOCKING) {
 }
 
 test("a split review with findings or from a fork fails beside a limit stop", async () => {
-  const findings = await review(limited("01"), {
-    verdicts: { "02": "changes-requested" },
-  });
+  const findings = await review(limited("01"), { verdicts: { "02": "changes-requested" } });
   assert.equal(findings.outcome, "fail");
-  const fork = await review([...limited("01"), ...limited("02")], {
-    sameRepo: false,
-  });
+  const fork = await review([...limited("01"), ...limited("02")], { sameRepo: false });
   assert.equal(fork.asksCodex, true);
   assert.equal(fork.outcome, "fail");
 });

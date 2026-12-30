@@ -98,10 +98,7 @@ function normalizeRequestedThreadEntries(rawList: unknown): readonly ThreadReply
   const entries: ThreadReply[] = [];
   for (const item of rawList) {
     if (typeof item === "string" && item.trim() !== "") {
-      entries.push({
-        id: item.trim(),
-        reply: DEFAULT_THREAD_REPLY,
-      });
+      entries.push({ id: item.trim(), reply: DEFAULT_THREAD_REPLY });
       continue;
     }
     if (item && typeof item === "object" && !Array.isArray(item)) {

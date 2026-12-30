@@ -86,11 +86,7 @@ function withStubStandards(
       fs.writeFileSync(path.join(component, "package.json"), JSON.stringify(manifest));
       fs.writeFileSync(
         path.join(component, "package-lock.json"),
-        JSON.stringify({
-          ...manifest,
-          lockfileVersion: 3,
-          packages: { "": manifest },
-        }),
+        JSON.stringify({ ...manifest, lockfileVersion: 3, packages: { "": manifest } }),
       );
       fs.writeFileSync(path.join(component, `${policy}.mjs`), script);
     }
@@ -105,12 +101,7 @@ const reportScript = (findings: readonly object[], exitCode: number): string =>
 const PASSES = reportScript([], 0);
 
 test("a finding fails only in enforcing mode, and both modes name its policy, file and rule", () => {
-  const finding = {
-    rule: "some-rule",
-    file: WORKFLOW,
-    job: "check-example",
-    message: "do this",
-  };
+  const finding = { rule: "some-rule", file: WORKFLOW, job: "check-example", message: "do this" };
   const stubs = {
     "runner-policy": reportScript([finding], 1),
     "concurrency-policy": reportScript([{ ...finding, level: "info" }], 0),
@@ -153,10 +144,7 @@ test("a policy that cannot run fails enforcing mode and warns in advisory mode",
       const enforcing = checkPolicies(options);
       assert.equal(enforcing.status, 1, enforcing.log);
       assert.match(enforcing.log, /^runner-policy: could not run: /mu);
-      const advisory = checkPolicies({
-        ...options,
-        env: { MODE: "advisory" },
-      });
+      const advisory = checkPolicies({ ...options, env: { MODE: "advisory" } });
       assert.equal(advisory.status, 0, advisory.log);
       assert.match(advisory.log, /::warning .*runner-policy/u);
     }
@@ -172,10 +160,7 @@ test("a failed naming check fails enforcing mode only", () => {
     const enforcing = checkPolicies({ ...options, env: failed });
     assert.equal(enforcing.status, 1, enforcing.log);
     assert.match(enforcing.log, /::check-workflow-naming did not pass\./u);
-    const advisory = checkPolicies({
-      ...options,
-      env: { ...failed, MODE: "advisory" },
-    });
+    const advisory = checkPolicies({ ...options, env: { ...failed, MODE: "advisory" } });
     assert.equal(advisory.status, 0, advisory.log);
   });
 });
@@ -193,10 +178,7 @@ test("a line break in a workflow's job id cannot start a workflow command", () =
       'process.stderr.write("bad\\n::stop-commands::token"); process.exitCode = 2;',
   };
   withStubStandards(stubs, (standardsRoot) => {
-    const { log, summary } = checkPolicies({
-      workflow: FOLLOWS_EVERY_POLICY,
-      standardsRoot,
-    });
+    const { log, summary } = checkPolicies({ workflow: FOLLOWS_EVERY_POLICY, standardsRoot });
     const commands = log.match(/^::.*$/gmu) ?? [];
     assert.equal(commands.length, 2, log);
     assert.ok(commands.every((line) => line.startsWith("::error ")));
@@ -331,11 +313,7 @@ test("the real policies pass a good workflow and fail an undeclared input and a 
   skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
 }, () => {
   const check = (workflow: string, mode: string) =>
-    checkPolicies({
-      workflow,
-      standardsRoot: REAL_STANDARDS_ROOT,
-      env: { MODE: mode },
-    });
+    checkPolicies({ workflow, standardsRoot: REAL_STANDARDS_ROOT, env: { MODE: mode } });
   const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
   assert.equal(good.status, 0, good.log);
   for (const [workflow, expected] of [

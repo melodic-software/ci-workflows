@@ -386,10 +386,7 @@ export async function stageGlossaries({
   const compactSuffix =
     compactPaths.length > 0 ? `, compact=${compactPaths.map(escapeData).join(",")}` : "";
   withoutFailure(() => {
-    stageTrustedFiles({
-      entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }],
-      targetDirs,
-    });
+    stageTrustedFiles({ entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }], targetDirs });
     stdout.write(
       `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")}${compactSuffix})\n`,
     );

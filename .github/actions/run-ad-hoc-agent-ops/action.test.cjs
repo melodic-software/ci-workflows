@@ -345,11 +345,7 @@ test("prepare-prompts.mjs and prepare.mjs stage trusted capability-instructions.
         CONTEXT_DIR: failClosedContextDir,
       },
       loadCapabilityInstructions: ({ capability, mode }) =>
-        prepareCapabilityInstructions({
-          capability,
-          mode,
-          upstreamDir: tamperedUpstreamDir,
-        }),
+        prepareCapabilityInstructions({ capability, mode, upstreamDir: tamperedUpstreamDir }),
     }),
     /SHA-256 mismatch/u,
   );

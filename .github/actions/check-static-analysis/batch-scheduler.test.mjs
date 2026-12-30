@@ -589,14 +589,8 @@ async function waitForFile(filePath, timeoutMs = 5000) {
 
 test("parent defers SIGTERM until active worker restores swapped files before exiting", async (t) => {
   const { dir, gitEnv, git } = changeFixtureRepo({
-    base: {
-      Dockerfile: "FROM alpine:3.20\n",
-      "config.yaml": "ok: true\n",
-    },
-    edit: {
-      Dockerfile: "FROM alpine:latest\n",
-      "config.yaml": "ok: false\n",
-    },
+    base: { Dockerfile: "FROM alpine:3.20\n", "config.yaml": "ok: true\n" },
+    edit: { Dockerfile: "FROM alpine:latest\n", "config.yaml": "ok: false\n" },
   });
   const binDir = makeTemporaryDirectory("sa-bin-sig-");
   const standardsDir = makeTemporaryDirectory("sa-std-sig-");

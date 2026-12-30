@@ -137,21 +137,13 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     const spanAttrs = spanAttributes(spanRecord);
     assert.deepEqual(spanAttrs.get("automation.turns_used"), { intValue: "7" });
     assert.deepEqual(spanAttrs.get("automation.max_turns"), { intValue: "25" });
-    assert.deepEqual(spanAttrs.get("automation.cost_usd"), {
-      doubleValue: 0.185,
-    });
+    assert.deepEqual(spanAttrs.get("automation.cost_usd"), { doubleValue: 0.185 });
     assert.deepEqual(spanAttrs.get("automation.credential_ref"), {
       stringValue: "CLAUDE_CODE_OAUTH_TOKEN",
     });
-    assert.deepEqual(spanAttrs.get("gen_ai.usage.input_tokens"), {
-      intValue: "12000",
-    });
-    assert.deepEqual(spanAttrs.get("gen_ai.usage.output_tokens"), {
-      intValue: "3400",
-    });
-    assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_read_input_tokens"), {
-      intValue: "8000",
-    });
+    assert.deepEqual(spanAttrs.get("gen_ai.usage.input_tokens"), { intValue: "12000" });
+    assert.deepEqual(spanAttrs.get("gen_ai.usage.output_tokens"), { intValue: "3400" });
+    assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_read_input_tokens"), { intValue: "8000" });
     assert.deepEqual(spanAttrs.get("gen_ai.usage.cache_creation_input_tokens"), {
       intValue: "1500",
     });
@@ -255,9 +247,7 @@ test("report-harness-problems and emit-telemetry propagate bounded, sanitized ha
     assert.equal(validateLifecycle(lifecycleRecord), true);
 
     const spanAttrs = spanAttributes(spanRecord);
-    assert.deepEqual(spanAttrs.get("automation.harness_problems_count"), {
-      intValue: "2",
-    });
+    assert.deepEqual(spanAttrs.get("automation.harness_problems_count"), { intValue: "2" });
     const spanProblems = JSON.parse(
       String(
         (spanAttrs.get("automation.harness_problems") as { stringValue?: string })?.stringValue,

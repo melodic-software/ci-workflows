@@ -196,25 +196,15 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
   const rejectedMutants: { readonly id: string; readonly reason: string }[] = [];
   for (const candidate of normalized.mutants) {
     if (seenValidIds.has(candidate.id)) {
-      rejectedMutants.push({
-        id: candidate.id,
-        reason: `Duplicate mutant id "${candidate.id}"`,
-      });
+      rejectedMutants.push({ id: candidate.id, reason: `Duplicate mutant id "${candidate.id}"` });
       continue;
     }
-    const check = validateMutantCandidate(candidate, {
-      trackedFiles,
-      fileContents,
-      settings,
-    });
+    const check = validateMutantCandidate(candidate, { trackedFiles, fileContents, settings });
     if (check.valid) {
       seenValidIds.add(candidate.id);
       validMutants.push(candidate);
     } else {
-      rejectedMutants.push({
-        id: candidate.id,
-        reason: check.reason ?? "validation-failed",
-      });
+      rejectedMutants.push({ id: candidate.id, reason: check.reason ?? "validation-failed" });
     }
   }
 
@@ -230,11 +220,7 @@ function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandRes
     }
   }
 
-  const generation = buildGenerationChainLink({
-    baseSha,
-    headSha,
-    mutants: scheduledMutants,
-  });
+  const generation = buildGenerationChainLink({ baseSha, headSha, mutants: scheduledMutants });
   const expectedPartitionIds = partitions.map((part) => part.partitionId);
   const partitionsDir =
     nonBlankString(payload.partitionsDir) ??

@@ -68,11 +68,7 @@ test("evaluateStandardsOptIn prefers automation.json conventions.standardsReposi
       }),
       yamlText: "standards_repository: none\n",
     }),
-    {
-      optedIn: true,
-      reason: "explicit-opt-in",
-      configuredValue: "melodic-software/standards",
-    },
+    { optedIn: true, reason: "explicit-opt-in", configuredValue: "melodic-software/standards" },
   );
 
   assert.deepEqual(
@@ -84,11 +80,7 @@ test("evaluateStandardsOptIn prefers automation.json conventions.standardsReposi
       }),
       yamlText: "standards_repository: melodic-software/standards\n",
     }),
-    {
-      optedIn: false,
-      reason: "explicit-opt-out",
-      configuredValue: "none",
-    },
+    { optedIn: false, reason: "explicit-opt-out", configuredValue: "none" },
   );
 
   assert.deepEqual(
@@ -100,11 +92,7 @@ test("evaluateStandardsOptIn prefers automation.json conventions.standardsReposi
       }),
       yamlText: "standards_repository: melodic-software/standards\n",
     }),
-    {
-      optedIn: false,
-      reason: "other-repository",
-      configuredValue: "other-org/standards",
-    },
+    { optedIn: false, reason: "other-repository", configuredValue: "other-org/standards" },
   );
 });
 
@@ -115,11 +103,7 @@ test("evaluateStandardsOptIn falls back to legacy YAML when automation.json omit
       automationJsonText: JSON.stringify({ schemaVersion: 1 }),
       yamlText: "standards_repository: melodic-software/standards\n",
     }),
-    {
-      optedIn: true,
-      reason: "explicit-opt-in",
-      configuredValue: "melodic-software/standards",
-    },
+    { optedIn: true, reason: "explicit-opt-in", configuredValue: "melodic-software/standards" },
   );
 
   assert.deepEqual(
@@ -128,11 +112,7 @@ test("evaluateStandardsOptIn falls back to legacy YAML when automation.json omit
       automationJsonText: "{invalid-json",
       yamlText: "standards_repository: false\n",
     }),
-    {
-      optedIn: false,
-      reason: "explicit-opt-out",
-      configuredValue: "false",
-    },
+    { optedIn: false, reason: "explicit-opt-out", configuredValue: "false" },
   );
 
   assert.deepEqual(parseStandardsRepository("standards_repository: melodic-software/standards\n"), {
