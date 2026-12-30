@@ -2,13 +2,11 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { repoPrefix } from "./git-files.mjs";
-
 const NO_LIMIT = 0;
 const ERROR_SEVERITY = 0;
-const [validatorDir, ...models] = process.argv.slice(2);
+const [validatorDir, repositoryFolder, ...models] = process.argv.slice(2);
 const { validateBytes } = createRequire(import.meta.url)(validatorDir);
-const repositoryRoot = fs.realpathSync(path.relative(repoPrefix(".") ?? "", "") || ".");
+const repositoryRoot = fs.realpathSync(repositoryFolder);
 
 function readBeside(model, address) {
   const file = fs.realpathSync(path.join(path.dirname(model), decodeURIComponent(address)));

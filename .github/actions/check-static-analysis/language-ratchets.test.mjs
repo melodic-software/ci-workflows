@@ -331,6 +331,40 @@ test("gltf reads the files that a model names, but none outside the repository",
   ]);
 });
 
+for (const mode of ["enforcing", "auto"]) {
+  test(`gltf ${mode} mode blocks an edited model whose buffer the change deletes or cuts off, but not one whose buffer was already absent`, (t) => {
+    const withBuffer = (uri, scene = {}) =>
+      describeModel({ buffers: [{ uri, byteLength: 4 }], ...scene });
+    const edited = { scenes: [{}] };
+    const { dir, check } = change(t, {
+      base: {
+        "models/deleted.bin": "1234",
+        "models/cut.bin": "1234",
+        "models/deleted.gltf": withBuffer("deleted.bin"),
+        "models/cut.gltf": withBuffer("cut.bin"),
+        "models/old.gltf": withBuffer("absent.bin"),
+      },
+      remove: ["models/deleted.bin"],
+      edit: {
+        "models/cut.bin": "1",
+        "models/deleted.gltf": withBuffer("deleted.bin", edited),
+        "models/cut.gltf": withBuffer("cut.bin", edited),
+        "models/old.gltf": withBuffer("absent.bin", edited),
+      },
+    });
+    for (const [folder, prefix] of [
+      ["", "models/"],
+      ["models", ""],
+    ]) {
+      const { blockingFindings } = check({ tool: "gltf", mode, rootDir: path.join(dir, folder) });
+      assert.deepEqual(locate(blockingFindings).sort(), [
+        [`${prefix}cut.gltf`, "BUFFER_BYTE_LENGTH_MISMATCH"],
+        [`${prefix}deleted.gltf`, "IO_ERROR"],
+      ]);
+    }
+  });
+}
+
 test("gltf reports an extension that it cannot check, and passes", (t) => {
   const { check } = change(t, {
     edit: { "new.gltf": describeModel({ extensionsUsed: ["ACME_x"] }) },
