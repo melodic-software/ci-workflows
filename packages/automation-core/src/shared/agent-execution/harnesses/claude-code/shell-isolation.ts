@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 
 import type { AgentCredential } from "#shared/kernel/index.ts";
@@ -14,24 +13,16 @@ const HARNESS_CONTROL_PATHS: readonly string[] = Object.freeze([
   "xdg-config",
 ]);
 
-// Why: later steps of the job run these outside the sandbox.
-function runnerControlPaths(env: Readonly<Record<string, string | undefined>>): readonly string[] {
-  const temp = (env.RUNNER_TEMP ?? "").trim();
-  const workspace = (env.RUNNER_WORKSPACE ?? "").trim();
-  return [
-    ...(temp === "" ? [] : [path.join(temp, "_runner_file_commands")]),
-    ...(workspace === "" ? [] : [path.join(path.dirname(workspace), "_actions")]),
-  ].filter((entry) => fs.existsSync(entry));
-}
-
-export function shellWriteDenials(
-  harnessRoot: string,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): readonly string[] {
-  return [
-    ...HARNESS_CONTROL_PATHS.map((entry) => path.join(harnessRoot, entry)),
-    ...runnerControlPaths(env),
-  ];
+// Why: package tools and other checkouts need space outside the repository. The rest stays closed, because the job loads code from its temporary folder after the agent ends, in a process that holds the logins.
+export function shellWriteLimits(harnessRoot: string): {
+  readonly allowed: readonly string[];
+  readonly denied: readonly string[];
+} {
+  const inRoot = (entry: string) => path.join(harnessRoot, entry);
+  return {
+    allowed: ["/tmp", inRoot("home"), inRoot("xdg-data")],
+    denied: HARNESS_CONTROL_PATHS.map(inRoot),
+  };
 }
 
 export function secretEnvNames(credential: AgentCredential): readonly string[] {

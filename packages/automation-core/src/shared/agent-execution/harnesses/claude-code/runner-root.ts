@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import type { shellWriteLimits } from "./shell-isolation.ts";
+
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
   executable(pid: number): string | undefined;
@@ -194,7 +196,7 @@ export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
-  readonly denyWrite: readonly string[];
+  readonly writeLimits: ReturnType<typeof shellWriteLimits>;
   readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
@@ -220,10 +222,13 @@ export function buildClaudeSettingsDocument(params: {
             },
             network: { allowedDomains: params.allowedDomains },
             filesystem: {
-              // Why: package tools and other checkouts need space outside the repository. The read denials still hold.
-              allowWrite: ["/"],
+              allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,
-              denyWrite: [...params.denyRead, ...params.denyWrite, ...params.readOnlyPaths],
+              denyWrite: [
+                ...params.denyRead,
+                ...params.writeLimits.denied,
+                ...params.readOnlyPaths,
+              ],
               ...(params.readOnlyPaths.length > 0 ? { allowRead: params.readOnlyPaths } : {}),
             },
           },
