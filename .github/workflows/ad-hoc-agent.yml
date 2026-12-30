@@ -16,7 +16,7 @@ on:
         type: string
         default: ""
       issue-artifact-ref:
-        description: Optional GitHub Issue Artifact reference (`#issue`, `#issue/num`, or `#issue:name`), staged strictly as untrusted data.
+        description: Optional GitHub Issue Artifact reference (`#issue` for the latest artifact, `#issue/num`, or `#issue:name`), staged strictly as untrusted data. The issue must have the artifact. A PR refers to the issue and does not close it.
         type: string
         default: ""
       exclude-paths:
@@ -28,7 +28,7 @@ on:
         type: string
         default: main
       options-json:
-        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to apply `needs-human` hold label on `mode: pr` so CI + AI review run while auto-merge stays blocked, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`)."
+        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to apply `needs-human` hold label on `mode: pr` so CI + AI review run while auto-merge stays blocked, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
         type: string
         default: "{}"
     secrets:
@@ -138,6 +138,7 @@ jobs:
       context-repos: ${{ steps.prepare.outputs.context-repos || '[]' }}
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
+      closes-issue: ${{ steps.prepare.outputs.closes-issue }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
@@ -179,6 +180,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":true,"config-path":"automation.json"}'
+          strict-keys: '["role","model","effort","max-turns","timeout-minutes","max-open-prs","maxOpenPrs","plugin-dirs","config-path","broker-url","broker-audience","traceparent","context-repos","contextRepos","context_repos","context-repo-ids","contextRepoIds","context_repo_ids","prefetch-urls","prefetchUrls","prefetch_urls","hold","closes-issue"]'
           top-level-only-keys: '["capability","mode","task-instructions","issue-artifact-ref","exclude-paths","base-branch"]'
 
       - name: Resolve repository automation configuration
@@ -452,6 +454,7 @@ jobs:
           MODE: ${{ needs.resolve-ad-hoc.outputs.mode }}
           HOLD: ${{ needs.resolve-ad-hoc.outputs.hold }}
           ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
+          CLOSES_ISSUE: ${{ needs.resolve-ad-hoc.outputs.closes-issue }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}

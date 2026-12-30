@@ -393,3 +393,55 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
   assert.match(bodies[0], /^Refs: #42$/mu);
   assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
 });
+
+test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
+  const { runPublish } = await import("./publish.mjs");
+  const root = makeTemporaryDirectory("adhoc-closes-");
+  const structuredDir = path.join(root, "structured");
+  const patchDir = path.join(root, "patch");
+  fs.mkdirSync(structuredDir, { recursive: true });
+  fs.mkdirSync(patchDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(structuredDir, "output.json"),
+    JSON.stringify({
+      status: "changes-proposed",
+      capability: "simplify-code",
+      mode: "draft-pr",
+      summary: "Closes #999.",
+      findings: [],
+      files_changed: ["src/a.ts"],
+      verification_command: "npm test",
+      verification_passed: true,
+      harness_problems: [],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(patchDir, "patch.diff"),
+    "diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-a\n+b\n",
+  );
+  const bodies = [];
+  for (const issueEnv of [{ CLOSES_ISSUE: "#7" }, { ISSUE_ARTIFACT_REF: "#42:RESEARCH.md" }, {}]) {
+    await runPublish({
+      env: {
+        AD_HOC_OPERATION: "publish",
+        CAPABILITY: "simplify-code",
+        MODE: "draft-pr",
+        AGENT_OUTCOME: "success",
+        PUSHED: "true",
+        TARGET_BRANCH: "automation/ad-hoc-simplify-code-1",
+        BASE_BRANCH: "main",
+        GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+        STRUCTURED_OUTPUT_PATH: structuredDir,
+        PATCH_PATH: patchDir,
+        REPORT_DIR: path.join(root, `report-${bodies.length}`),
+        ...issueEnv,
+      },
+      openDraftPr: async ({ body }) => {
+        bodies.push(body);
+        return { number: "10", url: "https://github.com/org/repo/pull/10" };
+      },
+    });
+  }
+  const { extractClosingIssueNumbers } = await import("#automation-core/presentation");
+  assert.deepEqual(bodies.map(extractClosingIssueNumbers), [["#7"], [], []]);
+});

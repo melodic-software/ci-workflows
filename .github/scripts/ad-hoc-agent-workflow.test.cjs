@@ -419,3 +419,40 @@ test("ci-workflows hosts its own local on-ad-hoc-agent.yml caller with mode tag 
   assert.match(String(wf["run-name"] ?? ""), /\[mode=\$\{\{\s*inputs\.mode\b/u);
   assert.equal(wf.jobs["run-ad-hoc-agent"].uses, "$/.github/workflows/ad-hoc-agent.yml");
 });
+
+test("closes_issue reaches the reusable workflow through options-json", () => {
+  const callerPath = path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml");
+  const wf = parseWorkflow(fs.readFileSync(callerPath, "utf8"));
+  assert.equal(wf.on.workflow_dispatch.inputs.closes_issue.default, "");
+  const options = wf.jobs["run-ad-hoc-agent"].with["options-json"];
+  assert.match(options, /"closes-issue":\{6\}/u);
+  assert.match(options, /toJSON\(inputs\.closes_issue \|\| ''\)\) \}\}$/u);
+});
+
+test("a caller's options pass, and an option that the run does not know is refused before the agent", async () => {
+  const { resolveWorkflowOptions } = await import("../actions/resolve-workflow-options/resolve.ts");
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const step = wf.jobs["resolve-ad-hoc"].steps.find(({ id }) => id === "opts");
+  const resolve = (optionsJson) =>
+    resolveWorkflowOptions({
+      optionsJson,
+      defaultsJson: step.with["defaults-json"],
+      strictKeysJson: step.with["strict-keys"],
+      topLevelOnlyKeysJson: step.with["top-level-only-keys"],
+    });
+
+  for (const [file, job] of [
+    ["on-ad-hoc-agent.yml", "run-ad-hoc-agent"],
+    ["_automation-gardening-schedule.yml", "run-gardening-schedule"],
+  ]) {
+    const caller = parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", file), "utf8"),
+    );
+    const options = evaluate(caller.jobs[job].with["options-json"], { inputs: {}, vars: {} });
+    assert.equal(resolve(options).role, "automations", file);
+  }
+  assert.equal(resolve('{"closes-issue":7}')["closes-issue"], "7");
+  for (const key of ["closes_issue", "close-issue"]) {
+    assert.throws(() => resolve(JSON.stringify({ [key]: "7" })), new RegExp(`: ${key}\\.`, "u"));
+  }
+});

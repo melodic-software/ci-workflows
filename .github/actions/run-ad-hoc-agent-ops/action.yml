@@ -60,6 +60,9 @@ outputs:
   artifact-name:
     description: Context artifact name for agent stage handoff.
     value: ${{ steps.run.outputs.artifact-name }}
+  closes-issue:
+    description: Number of the issue that the merge of the pull request closes, or empty.
+    value: ${{ steps.run.outputs.closes-issue }}
   outcome:
     description: Evaluated ad-hoc run outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
     value: ${{ steps.run.outputs.outcome }}

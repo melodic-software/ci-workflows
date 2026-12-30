@@ -243,6 +243,17 @@ test("strict-keys rejects unknown options-json keys", () => {
   );
 });
 
+test("strict-keys names a key in the wrong spelling and lists the supported keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        optionsJson: JSON.stringify({ closes_issue: "7" }),
+        strictKeysJson: JSON.stringify(["model", "closes-issue"]),
+      }),
+    /unsupported key\(s\): closes_issue\. Supported keys: closes-issue, model/u,
+  );
+});
+
 test("multiline option values serialize with safe heredoc delimiters in GITHUB_OUTPUT", () => {
   const dir = makeTemporaryDirectory("rwo-test-");
   const outFile = path.join(dir, "output");

@@ -4,6 +4,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import workflowCommands from "../../scripts/workflow-commands.cjs";
+
 const SAFE_KEY_PATTERN = /^[a-z][a-z0-9-]*$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -130,7 +132,11 @@ function rejectKeys(keys: string[], reason: string): void {
   }
 }
 
-function checkOptionKeys(options: Options, input: ResolveWorkflowOptionsInput): void {
+function checkOptionKeys(
+  options: Options,
+  writtenKeys: string[],
+  input: ResolveWorkflowOptionsInput,
+): void {
   const allowedKeys = parseKeyList(input.strictKeysJson, "strict-keys");
   const topLevelOnlyKeys = parseKeyList(input.topLevelOnlyKeysJson, "top-level-only-keys");
   const keys = Object.keys(options);
@@ -138,10 +144,15 @@ function checkOptionKeys(options: Options, input: ResolveWorkflowOptionsInput): 
     keys.filter((key) => topLevelOnlyKeys?.has(key) && stringifyOptionValue(options[key]) !== ""),
     "options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group)",
   );
-  rejectKeys(
-    allowedKeys === null ? [] : keys.filter((key) => !allowedKeys.has(key)),
-    "options-json contains unsupported key(s)",
+  if (allowedKeys === null) return;
+  const unsupported = [...new Set([...keys, ...writtenKeys])].filter(
+    (key) => !allowedKeys.has(key),
   );
+  if (unsupported.length > 0) {
+    throw new Error(
+      `options-json contains unsupported key(s): ${unsupported.sort(compareKeys).join(", ")}. Supported keys: ${[...allowedKeys].sort(compareKeys).join(", ")}`,
+    );
+  }
 }
 
 function readOption(source: Options, key: string): string {
@@ -169,7 +180,10 @@ export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Reco
   );
   const options = flattenOptionsObject(parsedOptions);
   const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
-  checkOptionKeys(options, input);
+  const writtenKeys = Object.keys(parsedOptions).filter(
+    (key) => key !== "ctx" && key !== "defaults",
+  );
+  checkOptionKeys(options, writtenKeys, input);
 
   const sources = { inputs, defaults, options };
   const keys = new Set(Object.values(sources).flatMap((source) => Object.keys(source)));
@@ -218,5 +232,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  process.exitCode = main();
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`::error::${workflowCommands.escapeData(message)}\n`);
+    process.exitCode = 1;
+  }
 }

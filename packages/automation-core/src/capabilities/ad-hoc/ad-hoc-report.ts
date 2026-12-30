@@ -61,6 +61,8 @@ export interface RenderAdHocPrBodyInput {
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
   readonly relatedIssueNumber?: number | undefined;
   readonly relatedIssueRef?: string | undefined;
+  /** The one issue that the merge closes. Only the run's starter names it, never the agent. */
+  readonly closesIssueNumber?: number | undefined;
 }
 
 const CLOSING_KEYWORD_RE =
@@ -221,14 +223,17 @@ function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
     typeof params.relatedIssueNumber === "number" &&
     Number.isInteger(params.relatedIssueNumber) &&
     params.relatedIssueNumber > 0;
-  const relatedLine =
-    explicitRef === ""
-      ? hasIssue
-        ? `Refs: #${params.relatedIssueNumber}`
-        : `No related issue: ad-hoc dispatch (${params.capability})`
-      : `Refs: ${explicitRef}`;
+  const source = explicitRef || (hasIssue ? `#${params.relatedIssueNumber}` : "");
+  const closed = params.closesIssueNumber === undefined ? "" : `#${params.closesIssueNumber}`;
+  const issueLines = [
+    ...(closed ? [`Closes ${closed}`] : []),
+    ...(source && source !== closed ? [`Refs: ${source}`] : []),
+  ];
+  if (issueLines.length === 0) {
+    issueLines.push(`No related issue: ad-hoc dispatch (${params.capability})`);
+  }
   return [
-    relatedLine,
+    ...issueLines,
     ...(params.runId ? [`- Ad-hoc run: \`${safeCodeSpan(params.runId)}\``] : []),
     ...(params.mode === "pr" && params.hold
       ? ["- Hold: `needs-human` applied for operator review."]
