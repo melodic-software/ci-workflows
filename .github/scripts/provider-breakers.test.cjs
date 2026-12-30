@@ -15,7 +15,7 @@ const CORE_CLI = path.join(__dirname, "../actions/run-automation-core/cli.ts");
 const WORKFLOWS = path.join(__dirname, "../workflows");
 const jobsOf = (file) => parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8")).jobs;
 
-const BREAKER = "ANTHROPIC_PROVIDER_DISABLED";
+const KILL_SWITCH = "ANTHROPIC_PROVIDER_DISABLED";
 const RUNS_AN_AGENT = /_(?:partitioned-agent-stage|execute-agent)\.yml$/u;
 const HAS_ITS_OWN_SWITCH_STEP = "review-pull-request.yml";
 const LANES = fs
@@ -32,7 +32,7 @@ const configStepOf = (file) =>
     .find((step) => step.with?.command === "resolve-config");
 
 function runCore(command, env, stage = "") {
-  const dir = makeTemporaryDirectory("provider-breakers-");
+  const dir = makeTemporaryDirectory("provider-kill-switches-");
   const files = {
     GITHUB_OUTPUT: path.join(dir, "output"),
     GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
@@ -56,12 +56,12 @@ function runCore(command, env, stage = "") {
   };
 }
 
-test("every lane that runs an agent passes its breaker to its configuration", () => {
+test("every lane that runs an agent passes its kill switch to its configuration", () => {
   assert.equal(LANES.length, 10);
   for (const file of LANES) {
     const { env } = configStepOf(file);
-    for (const breaker of [BREAKER, "OPENAI_PROVIDER_DISABLED", "GOOGLE_PROVIDER_DISABLED"]) {
-      assert.equal(env?.[breaker], `\${{ vars.${breaker} == 'true' }}`, `${file}:${breaker}`);
+    for (const name of [KILL_SWITCH, "OPENAI_PROVIDER_DISABLED", "GOOGLE_PROVIDER_DISABLED"]) {
+      assert.equal(env?.[name], `\${{ vars.${name} == 'true' }}`, `${file}:${name}`);
     }
   }
 });
@@ -74,7 +74,7 @@ for (const file of LANES) {
   test(`${file} starts as before while its provider is on`, () => {
     const unset = resolve({});
     for (const value of ["", "false"]) {
-      const off = resolve({ [BREAKER]: value });
+      const off = resolve({ [KILL_SWITCH]: value });
       assert.equal(
         off.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
         unset.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
@@ -436,7 +436,7 @@ test("the unblock publish job skips disabled and no-op runs, runs on work or fai
 });
 
 test("a disabled unblock stage is skipped: no round, no write token, no comment, no label", async () => {
-  const payload = path.join(makeTemporaryDirectory("breaker-"), "payload.json");
+  const payload = path.join(makeTemporaryDirectory("kill-switch-"), "payload.json");
   fs.writeFileSync(
     payload,
     JSON.stringify({

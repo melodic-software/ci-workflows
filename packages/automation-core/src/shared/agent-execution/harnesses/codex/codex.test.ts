@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
+import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -27,11 +27,11 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   assert.equal(DEFAULT_HARNESS_REGISTRY.getDriver("openai"), codexDriver);
   assert.equal(providerSupportsFallbackCredential("openai"), false);
   assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
+    activeKillSwitch("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
     "OPENAI_PROVIDER_DISABLED",
   );
   assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
+    activeKillSwitch("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
     undefined,
   );
 

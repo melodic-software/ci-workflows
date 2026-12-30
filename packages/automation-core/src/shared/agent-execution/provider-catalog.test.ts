@@ -32,7 +32,7 @@ test("partition fallback follows the permitted harness order and uses a distinct
   assert.equal(choose(METERED, { primary: "codex", allowedHarnesses: ["codex"] }), undefined);
 });
 
-test("a circuit breaker or absent cost opt-in removes a candidate without bypassing policy", () => {
+test("a kill switch or absent cost opt-in removes a candidate without bypassing policy", () => {
   const noSubscription = { ANTHROPIC_PROVIDER_DISABLED: "true" };
   for (const raw of [undefined, "", "false", "True", "1"]) {
     assert.equal(

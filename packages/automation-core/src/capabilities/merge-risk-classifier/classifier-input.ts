@@ -86,7 +86,7 @@ export function shouldRunSemanticClassifier(
     return Object.freeze({
       run: false,
       effectiveMode: mode,
-      reason: "AI stages are disabled by circuit breaker switch",
+      reason: "AI stages are disabled by a kill switch",
     });
   }
   if (input.isDependabotAutoSkip && !input.policySelfEdit) {

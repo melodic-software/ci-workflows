@@ -99,15 +99,6 @@ export type SwitchPolarity = (typeof POLARITIES)[number];
 export const UNSET_STATES = Object.freeze(["enabled", "disabled"] as const);
 export type SwitchUnsetState = (typeof UNSET_STATES)[number];
 
-export const SWITCH_KINDS = Object.freeze([
-  "safety-brake",
-  "cost-gate",
-  "capability-opt-in",
-  "stage-opt-out",
-  "circuit-breaker",
-] as const);
-export type SwitchKind = (typeof SWITCH_KINDS)[number];
-
 export const FAILURE_CLASSES = Object.freeze([
   "auth",
   "credit-stop",
@@ -227,7 +218,6 @@ export interface ConfigurationSwitchDefinition {
   readonly name: string;
   readonly scope: SwitchScope;
   readonly overrideScopes?: readonly SwitchScope[] | undefined;
-  readonly kind: SwitchKind;
   readonly polarity: SwitchPolarity;
   readonly failClosed: boolean;
   readonly unsetState: SwitchUnsetState;
@@ -238,7 +228,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
   Object.freeze({
     name: "AUTOMATION_LANES_ENABLED",
     scope: "organization",
-    kind: "safety-brake",
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",
@@ -247,7 +236,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
   Object.freeze({
     name: "AUTOMATION_LANES_REPO_ENABLED",
     scope: "repository",
-    kind: "safety-brake",
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",
@@ -256,7 +244,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
   Object.freeze({
     name: "DEPENDABOT_REVIEW_ENABLED",
     scope: "repository",
-    kind: "capability-opt-in",
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",
@@ -266,7 +253,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "QUEUE_REUSE_ENABLED",
     scope: "organization",
     overrideScopes: Object.freeze(["repository"] as const),
-    kind: "capability-opt-in",
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",
@@ -275,7 +261,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
   Object.freeze({
     name: "METERED_API_KEYS_ENABLED",
     scope: "organization",
-    kind: "cost-gate",
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",
@@ -285,7 +270,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "PR_REVIEW_DISABLED",
     scope: "repository",
     overrideScopes: Object.freeze(["organization"] as const),
-    kind: "stage-opt-out",
     polarity: "disabled",
     failClosed: false,
     unsetState: "enabled",
@@ -295,7 +279,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "SECURITY_REVIEW_DISABLED",
     scope: "repository",
     overrideScopes: Object.freeze(["organization"] as const),
-    kind: "stage-opt-out",
     polarity: "disabled",
     failClosed: false,
     unsetState: "enabled",
@@ -305,7 +288,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "ANTHROPIC_PROVIDER_DISABLED",
     scope: "organization",
     overrideScopes: Object.freeze(["repository"] as const),
-    kind: "circuit-breaker",
     polarity: "disabled",
     failClosed: false,
     unsetState: "enabled",
@@ -315,7 +297,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "OPENAI_PROVIDER_DISABLED",
     scope: "organization",
     overrideScopes: Object.freeze(["repository"] as const),
-    kind: "circuit-breaker",
     polarity: "disabled",
     failClosed: false,
     unsetState: "enabled",
@@ -325,7 +306,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     name: "GOOGLE_PROVIDER_DISABLED",
     scope: "organization",
     overrideScopes: Object.freeze(["repository"] as const),
-    kind: "circuit-breaker",
     polarity: "disabled",
     failClosed: false,
     unsetState: "enabled",
