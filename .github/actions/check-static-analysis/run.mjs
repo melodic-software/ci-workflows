@@ -2,6 +2,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
+
 import { parseRequestedTools, resolveStaticAnalysisEnv } from "./tools/batch-options.mjs";
 import { writeBatchSummaries, writeGitHubOutputs } from "./tools/batch-report.mjs";
 import { runStaticAnalysisBatchConcurrent } from "./tools/batch-runner.mjs";
@@ -10,11 +12,12 @@ import {
   normalizeExplicitMode,
   resolveActiveStaticAnalysisTools,
 } from "./tools/batch-settings.mjs";
+import { listRepoFiles } from "./tools/git-files.mjs";
 import { normalizeBaseBranchName } from "./tools/git-refs.mjs";
-import { isPinnedVersion } from "./tools/pinned-tool.mjs";
+import { isOnPath, isPinnedVersion } from "./tools/pinned-tool.mjs";
 import { writeError } from "./tools/step-log.mjs";
+import { TOOL_PINS } from "./tools/tool-adapters.mjs";
 import { COULD_NOT_COMPARE } from "./tools/tool-execution.mjs";
-import { TOOL_PINS } from "./tools/tool-pins.mjs";
 
 export {
   runStaticAnalysisBatch,
@@ -46,12 +49,33 @@ const isUnpinned = (tool) =>
 const toolList = (tools) => tools.join(",");
 const unpinnedList = (tools) => toolList(tools.filter(isUnpinned));
 
+function needsUv(tools, unpinned) {
+  const patterns = tools
+    .map((tool) => ({ tool, ...STATIC_ANALYSIS_TOOL_REGISTRY[tool] }))
+    .filter(({ tool, needsUv: need }) =>
+      unpinned.includes(tool)
+        ? need !== undefined
+        : need === "always" && !isOnPath("uv", process.env),
+    )
+    .map(({ files }) => files);
+  return (
+    patterns.length > 0 &&
+    listRepoFiles(".").some((file) => patterns.some((pattern) => pattern.test(file)))
+  );
+}
+
 const TOOL_LISTS = {
   "--resolve-active": toolList,
   "--resolve-unpinned": unpinnedList,
   [PROBE_FLAG]: (tools, env) => {
-    const baseRef = normalizeBaseBranchName(env.BASE_REF);
-    return `${toolList(tools)}\n${unpinnedList(tools)}\nbase-ref=${baseRef}`;
+    const unpinned = tools.filter(isUnpinned);
+    return [
+      toolList(tools),
+      toolList(unpinned),
+      `needs-standards=${tools.some((tool) => STATIC_ANALYSIS_TOOL_REGISTRY[tool].readsStandards === true)}`,
+      `needs-uv=${needsUv(tools, unpinned)}`,
+      `base-ref=${normalizeBaseBranchName(env.BASE_REF)}`,
+    ].join("\n");
   },
 };
 

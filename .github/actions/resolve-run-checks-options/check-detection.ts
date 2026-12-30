@@ -4,9 +4,10 @@ import path from "node:path";
 import {
   REPO_CODE_STATIC_ANALYSIS_TOOLS,
   STANDARDS_READING_STATIC_ANALYSIS_TOOLS,
+  STATIC_ANALYSIS_TOOL_REGISTRY,
 } from "#automation-core/types";
 
-import { listRepoFiles, TY_PATTERN } from "../check-static-analysis/tools/git-snapshots.mjs";
+import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { readBaseText } from "./base-document.ts";
 import type { Settings } from "./strictest-settings.ts";
 import { findTscInput } from "./tsconfig-scope.ts";
@@ -93,7 +94,8 @@ const CONFIG_FOUND_CHECKS: Readonly<Record<string, ConfigFoundCheck>> = {
   pyright: {
     setting: "pyright",
     file: "pyrightconfig.json",
-    findInput: (rootDir) => listRepoFiles(rootDir).find((file) => TY_PATTERN.test(file)),
+    findInput: (rootDir) =>
+      listRepoFiles(rootDir).find((file) => STATIC_ANALYSIS_TOOL_REGISTRY.ty.files.test(file)),
   },
   "dotnet-format": { setting: "dotnetFormat", file: "global.json", findInput: findDotnetProject },
 };

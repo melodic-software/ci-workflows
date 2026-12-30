@@ -6,7 +6,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
-const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-pins.mjs");
+const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-adapters.mjs");
 const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");

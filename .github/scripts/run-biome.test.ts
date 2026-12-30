@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
+
 import { writeBiomeStandards } from "../actions/check-static-analysis/biome-fixture.mjs";
 import { writePinnedTool } from "../actions/check-static-analysis/git-fixture.mjs";
-import { BIOME_PATTERN } from "../actions/check-static-analysis/tools/biome.mjs";
 import { runBiome } from "./run-biome.ts";
 
 function repository(t: TestContext, { hasStandards = true } = {}) {
@@ -165,7 +166,7 @@ test("Biome's files are chosen by extension in any letter case", () => {
   ]);
   const left = ["package-lock.json", "pnpm-lock.yaml", "biome.json", "src/app.md", "src/app.json5"];
   assert.deepEqual(
-    [...files, ...left].filter((file) => BIOME_PATTERN.test(file)),
+    [...files, ...left].filter((file) => STATIC_ANALYSIS_TOOL_REGISTRY.biome.files.test(file)),
     files,
   );
 });

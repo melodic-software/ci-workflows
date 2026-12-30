@@ -3,7 +3,6 @@ import path from "node:path";
 import { parseHadolintJsonFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { DOCKERFILE_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { readInstallerVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
@@ -37,7 +36,6 @@ export function checkHadolint(ctx) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: DOCKERFILE_PATTERN,
     emptyMessage: "No Dockerfiles found",
     scanDir: (cwd, targets) => runHadolint(cwd, targets, standardsDir, env),
   });

@@ -5,7 +5,6 @@ import { parseAstGrepJsonFindings } from "#automation-core/checks";
 import workflowYaml from "#scripts/workflow-yaml";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { AST_GREP_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
@@ -84,7 +83,6 @@ export function checkAstGrep(ctx) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: AST_GREP_PATTERN,
     heldToBase: (finding) => gateFor(finding) === NEW_ONLY,
     reportOnly: (finding) => gateFor(finding) === REPORT,
     emptyMessage: "No files in a language with ast-grep rules",
