@@ -170,6 +170,14 @@ export async function resolveReport(params) {
   return verdict && { prNumber: found.number, sha: headSha, ...verdict };
 }
 
+/** @param {Report | null} report @param {boolean} isAnswer @returns {string} */
+export function describeReport(report, isAnswer) {
+  if (report) return JSON.stringify(report);
+  return isAnswer
+    ? "::warning::The answer was not recorded, because the commit no longer waits for this request. Fix: start a new review."
+    : "No review status to report";
+}
+
 /** @param {NodeJS.ProcessEnv} env */
 async function main(env) {
   /** @type {TriggerEvent} */
@@ -198,7 +206,7 @@ async function main(env) {
     standardsDir,
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
-  process.stdout.write(`${report ? JSON.stringify(report) : "No review status to report"}\n`);
+  process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);
   writeGithubOutputs(
     {
       context: POLICY.context,

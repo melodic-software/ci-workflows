@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
 
-import { resolveReport } from "./resolve.mjs";
+import { describeReport, resolveReport } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -423,4 +423,9 @@ describe("the status on the commit of a merge group", () => {
       /is not the branch of a merge group/u,
     );
   });
+});
+
+test("an answer that is not recorded gives a warning, a missing review does not", () => {
+  assert.match(describeReport(null, true), /^::warning::The answer was not recorded/u);
+  assert.equal(describeReport(null, false), "No review status to report");
 });
