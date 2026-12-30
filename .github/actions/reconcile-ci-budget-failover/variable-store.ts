@@ -14,6 +14,7 @@ export const CANARY_VARIABLES = [...SPILLOVER_ROLE_VARIABLES, ACTIVE_TIER_VARIAB
 export interface RunnerVariableState {
   readonly activeTierId?: string;
   readonly activeTierSince?: Date;
+  readonly workflowsDisabled?: string;
   readonly roleValues: Partial<Record<SpilloverRoleVariable, string>>;
 }
 
@@ -112,9 +113,16 @@ async function readStateAtPath(
       roleValues[variableName] = role.value;
     }
   }
+  const workflowsSwitch = await readVariableAtPath(
+    config,
+    collectionPath,
+    WORKFLOWS_SWITCH_VARIABLE,
+  );
+  const switchState =
+    workflowsSwitch === undefined ? {} : { workflowsDisabled: workflowsSwitch.value };
   const activeTier = await readVariableAtPath(config, collectionPath, ACTIVE_TIER_VARIABLE);
   if (activeTier === undefined) {
-    return { roleValues };
+    return { roleValues, ...switchState };
   }
   if (Number.isNaN(activeTier.updatedAt.getTime())) {
     throw new Error(`${ACTIVE_TIER_VARIABLE} has no readable updated_at`);
@@ -123,6 +131,7 @@ async function readStateAtPath(
     activeTierId: activeTier.value,
     activeTierSince: activeTier.updatedAt,
     roleValues,
+    ...switchState,
   };
 }
 
@@ -148,26 +157,35 @@ export class OrgVariableStore implements VariableStore {
     workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
+    // Why: the switch stops the jobs, so it is on before any role names a GitHub runner again. The tier comes first, because it lets the next run finish an interrupted change.
+    if (workflowsSwitch === "turn-on") {
+      await this.#requireOrgVariable(WORKFLOWS_SWITCH_VARIABLE);
+      await this.#upsertActiveTierVariable(nextTierId);
+      await this.#patchExistingOrgVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
+    }
     for (const patch of patches) {
       await this.#patchExistingOrgVariable(patch.variable, patch.nextValue);
     }
-    if (workflowsSwitch !== "keep") {
-      await this.#patchExistingOrgVariable(
-        WORKFLOWS_SWITCH_VARIABLE,
-        String(workflowsSwitch === "turn-on"),
-      );
+    if (workflowsSwitch === "turn-off") {
+      await this.#patchExistingOrgVariable(WORKFLOWS_SWITCH_VARIABLE, "false");
     }
-    await this.#upsertActiveTierVariable(nextTierId);
+    if (workflowsSwitch !== "turn-on") {
+      await this.#upsertActiveTierVariable(nextTierId);
+    }
     return patches.length;
   }
 
-  async #patchExistingOrgVariable(variableName: string, value: string): Promise<void> {
+  async #requireOrgVariable(variableName: string): Promise<void> {
     const existing = await readVariableAtPath(this.#config, this.#collectionPath, variableName);
     if (existing === undefined) {
       throw new Error(
         `Refused to create missing organization variable '${variableName}' with broad visibility; provision it via github-iac first.`,
       );
     }
+  }
+
+  async #patchExistingOrgVariable(variableName: string, value: string): Promise<void> {
+    await this.#requireOrgVariable(variableName);
     const encodedName = encodeURIComponent(variableName);
     await requestGitHubJson(this.#config, "PATCH", `${this.#collectionPath}/${encodedName}`, {
       name: variableName,
@@ -219,17 +237,20 @@ export class RepoVariableStore implements VariableStore {
     workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
+    if (workflowsSwitch === "turn-on") {
+      await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+      await this.#writeRepoVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
+    }
     for (const patch of patches) {
       await this.#writeRepoVariable(patch.variable, patch.nextValue);
-    }
-    if (workflowsSwitch === "turn-on") {
-      await this.#writeRepoVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
     }
     // Why: deleted instead of set to false, because a repository value would override the organization's switch.
     if (workflowsSwitch === "turn-off") {
       await this.#deleteRepoVariable(WORKFLOWS_SWITCH_VARIABLE);
     }
-    await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+    if (workflowsSwitch !== "turn-on") {
+      await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+    }
     return patches.length;
   }
 

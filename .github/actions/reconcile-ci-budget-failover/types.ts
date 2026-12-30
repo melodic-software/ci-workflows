@@ -53,6 +53,7 @@ export interface RepositoryOverrideDecision {
   readonly nextTierId: string;
   readonly changed: boolean;
   readonly failClosed: boolean;
+  readonly workflowsSwitch?: WorkflowsSwitchChange | undefined;
   readonly patches: readonly RoleVariablePatch[];
   readonly appliedPatchCount: number;
   readonly cleanedVariables?: readonly string[] | undefined;
@@ -102,6 +103,7 @@ export const ALERT_CODES = {
   OVERFLOW_METER_UNCONFIGURED: "overflow-meter-unconfigured",
   OVERFLOW_METER_UNAVAILABLE: "overflow-meter-unavailable",
   NON_SECRET_ROLES_PAUSED: "non-secret-roles-paused",
+  WORKFLOWS_ALREADY_DISABLED: "workflows-already-disabled",
   MANUAL_OVERRIDE_APPLIED: "manual-override-applied",
   MONTHLY_UTC_RESET_APPLIED: "monthly-utc-reset-applied",
 } as const;
@@ -279,6 +281,7 @@ export interface FailoverMetrics {
 }
 
 export interface FailoverDecision {
+  readonly workflowsSwitch?: WorkflowsSwitchChange | undefined;
   readonly previousTierId: string;
   readonly nextTierId: string;
   readonly nextTierDisplayName: string;

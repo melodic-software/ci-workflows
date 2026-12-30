@@ -4,14 +4,20 @@ import { test } from "node:test";
 import { buildSimulatedBillingSummary } from "./billing.ts";
 import { parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
 import { getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
-import { ACTIVE_TIER_VARIABLE, WORKFLOWS_SWITCH_VARIABLE } from "./types.ts";
+import {
+  ACTIVE_TIER_VARIABLE,
+  type RepositoryOverrideDecision,
+  WORKFLOWS_SWITCH_VARIABLE,
+} from "./types.ts";
 import { OrgVariableStore, RepoVariableStore } from "./variable-store.ts";
+import { type LiveWorkflowsSwitch, withRepositoryWorkflowsSwitch } from "./workflows-switch.ts";
 
 const POLICY = loadFailoverPolicy();
 const BASE = "https://api.example.test";
 
 function createVariablesApi(initial: Readonly<Record<string, string>>) {
   const variables = new Map(Object.entries(initial));
+  const refused = new Set<string>();
   let now = new Date("2026-12-01T00:00:00Z");
   const fetchImpl: typeof fetch = async (input, init) => {
     const method = init?.method ?? "GET";
@@ -26,6 +32,9 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
       return new Response(null, { status: variables.delete(name) ? 204 : 404 });
     }
     const body = JSON.parse(String(init?.body)) as { name: string; value: string };
+    if (refused.has(body.name)) {
+      return new Response(null, { status: 500 });
+    }
     variables.set(body.name, body.value);
     return new Response(null, { status: 204 });
   };
@@ -55,7 +64,7 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
       now = new Date(utcNow);
       return [variables.get(ACTIVE_TIER_VARIABLE), variables.get(WORKFLOWS_SWITCH_VARIABLE)];
     });
-  return { variables, config, run };
+  return { variables, refused, config, run };
 }
 
 test("the last tier turns automatic workflows off and the new month turns them on again", async () => {
@@ -71,14 +80,74 @@ test("the last tier turns automatic workflows off and the new month turns them o
   assert.deepEqual(await run("2027-01-01T00:07:00Z", 0, 0), ["tier-0-ghec", "false"]);
 });
 
-test("a switch that a person turned on stays on while the tier does not leave the last stage", async () => {
+test("the failover never enters the last tier while a person has the switch on", async () => {
   const { run } = createVariablesApi({
     ...getPrimaryTier(POLICY).roleTargets,
     [ACTIVE_TIER_VARIABLE]: "tier-0-ghec",
     [WORKFLOWS_SWITCH_VARIABLE]: "true",
   });
   assert.deepEqual(await run("2026-12-10T00:00:00Z", 260, 0), ["tier-1-overflow", "true"]);
+  assert.deepEqual(await run("2026-12-20T00:00:00Z", 260, 41), ["tier-1-overflow", "true"]);
   assert.deepEqual(await run("2027-01-01T00:07:00Z", 0, 0), ["tier-0-ghec", "true"]);
+});
+
+test("a last tier without the switch is repaired, also with labels of an older version", async () => {
+  const { variables, run } = createVariablesApi({
+    RUNNER_ROLE_LIGHT: "old-label",
+    RUNNER_ROLE_BUILD: "old-label",
+    RUNNER_ROLE_AGENT: "old-label",
+    [ACTIVE_TIER_VARIABLE]: "pause",
+    [WORKFLOWS_SWITCH_VARIABLE]: "false",
+  });
+  assert.deepEqual(await run("2026-12-20T00:00:00Z", 260, 41), ["pause", "true"]);
+  assert.equal(variables.get("RUNNER_ROLE_LIGHT"), "ubuntu-slim");
+});
+
+test("no role changes while the switch cannot be turned on, and the next run finishes the change", async () => {
+  const { variables, refused, run } = createVariablesApi({
+    RUNNER_ROLE_LIGHT: "ubicloud-standard-2",
+    RUNNER_ROLE_BUILD: "ubicloud-standard-2",
+    RUNNER_ROLE_AGENT: "ubicloud-standard-2",
+    [ACTIVE_TIER_VARIABLE]: "tier-1-overflow",
+  });
+  await assert.rejects(run("2026-12-20T00:00:00Z", 260, 41), /missing organization variable/u);
+  assert.equal(variables.get(ACTIVE_TIER_VARIABLE), "tier-1-overflow");
+
+  variables.set(WORKFLOWS_SWITCH_VARIABLE, "false");
+  refused.add(WORKFLOWS_SWITCH_VARIABLE);
+  await assert.rejects(run("2026-12-20T02:00:00Z", 260, 41), /HTTP 500/u);
+  assert.equal(variables.get("RUNNER_ROLE_BUILD"), "ubicloud-standard-2");
+
+  refused.clear();
+  assert.deepEqual(await run("2026-12-20T04:00:00Z", 260, 41), ["pause", "true"]);
+  assert.equal(variables.get("RUNNER_ROLE_BUILD"), "ubuntu-24.04-arm");
+});
+
+test("a repository without a tier of its own gets the switch when it is paused", () => {
+  const decision: RepositoryOverrideDecision = {
+    repository: "example/app",
+    strategy: "prefer-overflow",
+    reason: "test",
+    previousTierId: "pause",
+    nextTierId: "pause",
+    changed: false,
+    failClosed: false,
+    patches: [],
+    appliedPatchCount: 0,
+  };
+  const plan = (live: LiveWorkflowsSwitch, change: Partial<RepositoryOverrideDecision> = {}) =>
+    withRepositoryWorkflowsSwitch(POLICY, live, { ...decision, ...change });
+  assert.equal(plan({}).workflowsSwitch, "turn-on");
+  assert.equal(plan({}).changed, true);
+  const paused = { activeTierId: "pause", workflowsDisabled: "true" };
+  assert.equal(plan(paused).changed, false);
+  assert.equal(plan(paused, { nextTierId: "tier-0-ghec" }).workflowsSwitch, "turn-off");
+  const held = plan(
+    { activeTierId: "tier-1-overflow", workflowsDisabled: "true" },
+    { previousTierId: "tier-1-overflow" },
+  );
+  assert.equal(held.nextTierId, "tier-1-overflow");
+  assert.equal(held.workflowsSwitch, undefined);
 });
 
 test("a repository deletes its own switch, so that the organization's value applies again", async () => {

@@ -36,6 +36,7 @@ import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
 import { ALERT_CODES } from "./types.ts";
+import { withWorkflowsSwitch } from "./workflows-switch.ts";
 
 export {
   type CliDependencies,
@@ -90,7 +91,14 @@ export async function runFailoverCli(
     manualOverride: buildManualOverride(options),
   });
   const decision = withUnresolvedRepositoryAlert(
-    transition,
+    withWorkflowsSwitch(
+      policy,
+      {
+        activeTierId: runnerState.currentTierId,
+        workflowsDisabled: runnerState.workflowsDisabled,
+      },
+      transition,
+    ),
     billing,
     options.callingRepositoryVisibility,
   );
@@ -105,7 +113,6 @@ export async function runFailoverCli(
   let orgApplyError: string | undefined;
   try {
     const effects = await applyLiveEffects({
-      policy,
       effectiveDryRun,
       decision,
       requeuePlan,

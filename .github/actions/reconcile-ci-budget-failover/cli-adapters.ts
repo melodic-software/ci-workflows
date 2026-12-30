@@ -25,18 +25,19 @@ import {
   RepoVariableStore,
   type VariableStore,
 } from "./variable-store.ts";
-import { resolveWorkflowsSwitchChange } from "./workflows-switch.ts";
 
 export type RunnerStateResolution =
   | {
       readonly ok: true;
       readonly currentTierId: string;
       readonly currentTierSince?: Date | undefined;
+      readonly workflowsDisabled?: string | undefined;
       readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
     }
   | {
       readonly ok: false;
       readonly currentTierId: string;
+      readonly workflowsDisabled?: undefined;
       readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
       readonly errorCode: string;
       readonly errorMessage: string;
@@ -142,6 +143,7 @@ export async function resolveCurrentRunnerState(
       ok: true,
       currentTierId: options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
       currentTierSince: options.currentTierId === undefined ? liveState.activeTierSince : undefined,
+      workflowsDisabled: liveState.workflowsDisabled,
       currentRoleValues: {
         ...liveState.roleValues,
         ...options.currentRoleValues,
@@ -260,7 +262,6 @@ export async function resolvePrimaryBillingSnapshot(
 }
 
 export async function applyLiveEffects(params: {
-  readonly policy: FailoverPolicy;
   readonly effectiveDryRun: boolean;
   readonly decision: FailoverDecision;
   readonly requeuePlan: RequeuePlan;
@@ -270,8 +271,7 @@ export async function applyLiveEffects(params: {
   readonly appliedPatchCount: number;
   readonly dispatchedRequeueCount: number;
 }> {
-  const { policy, effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } =
-    params;
+  const { effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } = params;
   if (effectiveDryRun || decision.failClosed) {
     return { appliedPatchCount: 0, dispatchedRequeueCount: 0 };
   }
@@ -280,7 +280,7 @@ export async function applyLiveEffects(params: {
     appliedPatchCount = await variableStore.applySpilloverPatches(
       decision.patches,
       decision.nextTierId,
-      resolveWorkflowsSwitchChange(policy, decision.previousTierId, decision.nextTierId),
+      decision.workflowsSwitch ?? "keep",
     );
   }
   let dispatchedRequeueCount = 0;

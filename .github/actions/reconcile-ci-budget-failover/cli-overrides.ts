@@ -14,7 +14,7 @@ import {
   TRANSITION_REASONS,
 } from "./types.ts";
 import { parseTargetRepository, RepoVariableStore, type VariableStore } from "./variable-store.ts";
-import { resolveWorkflowsSwitchChange } from "./workflows-switch.ts";
+import { withRepositoryWorkflowsSwitch } from "./workflows-switch.ts";
 
 export async function runCanaryCleanup(
   options: CliRunOptions,
@@ -138,7 +138,7 @@ async function applySingleRepositoryOverrideEffects(params: {
   const appliedPatchCount = await repoStore.applySpilloverPatches(
     evaluated.patches,
     evaluated.nextTierId,
-    resolveWorkflowsSwitchChange(policy, evaluated.previousTierId, evaluated.nextTierId),
+    evaluated.workflowsSwitch ?? "keep",
   );
   return { appliedPatchCount };
 }
@@ -187,15 +187,19 @@ async function reconcileSingleRepositoryOverride(params: {
     const { owner, repo } = parseTargetRepository(options.organization, override.repository);
     const repoStore = createStore(owner, repo);
     const liveState = await repoStore.readRunnerState();
-    const evaluated = evaluateRepositoryOverride({
+    const evaluated = withRepositoryWorkflowsSwitch(
       policy,
-      override,
-      orgDecision,
-      orgStateReadable,
-      overflowBilling,
-      currentTierId: liveState.activeTierId,
-      currentRoleValues: liveState.roleValues,
-    });
+      liveState,
+      evaluateRepositoryOverride({
+        policy,
+        override,
+        orgDecision,
+        orgStateReadable,
+        overflowBilling,
+        currentTierId: liveState.activeTierId,
+        currentRoleValues: liveState.roleValues,
+      }),
+    );
     const { appliedPatchCount, cleanedVariables } = await applySingleRepositoryOverrideEffects({
       policy,
       effectiveDryRun,

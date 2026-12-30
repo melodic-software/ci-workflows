@@ -649,6 +649,7 @@ describe("runFailoverCli repository override reconciliation", () => {
     });
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
+      workflowsDisabled: "true",
       roleValues: {
         RUNNER_ROLE_LIGHT: "ubuntu-slim",
         RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
@@ -824,6 +825,7 @@ describe("runFailoverCli repository override reconciliation", () => {
 
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
+      workflowsDisabled: "true",
       roleValues: {
         RUNNER_ROLE_LIGHT: "ubuntu-slim",
         RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",

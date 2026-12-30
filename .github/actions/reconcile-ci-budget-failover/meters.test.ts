@@ -66,6 +66,7 @@ function createStaticOrgStore(
       activeTierId,
       activeTierSince,
       roleValues,
+      ...(activeTierId === "pause" ? { workflowsDisabled: "true" } : {}),
     }),
     applySpilloverPatches: onWrite,
   };
