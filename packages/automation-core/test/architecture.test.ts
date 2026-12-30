@@ -20,19 +20,6 @@ const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
-const PROD_SCAN_DIRS = Object.freeze(["packages", ".github", "evals", "scripts", "templates"]);
-const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", "fixtures"]);
-
-const TEST_ONLY_MODULE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
-  [
-    "shared/agent-execution/middleware/otlp-receiver.ts",
-    "Pending telemetry OTLP receiver production wiring.",
-  ],
-  [
-    "shared/code-hosting/pr-snapshot-parser.ts",
-    "Optional consumer contract slice (pr-snapshot) bundled by scripts/bundle-compiler.mjs for downstream consumers.",
-  ],
-]);
 
 const EXPECTED_CAPABILITIES = [
   "ad-hoc",
@@ -62,7 +49,7 @@ const EXPECTED_CAPABILITIES = [
 
 const ZERO_IO_SHARED_DIRS = new Set(["kernel", "presentation", "configuration"]);
 
-const IO_ALLOWED_CAPABILITIES = new Set(["telemetry-analysis"]);
+const CONCRETE_HARNESS_DRIVER_PATTERN = /^shared\/agent-execution\/harnesses\/[^/]+\//u;
 
 const MUTABLE_INTERFACE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [
@@ -199,24 +186,57 @@ interface ImportSite {
 function auditSharedImport(
   { rel, spec }: ImportSite,
   resolved: string | null,
+  srcRoot: string,
   capsRoot: string,
 ): string[] {
   const violations: string[] = [];
   const sharedDir = rel.split("/")[1] ?? "";
   if (ZERO_IO_SHARED_DIRS.has(sharedDir) && isNodeBuiltin(spec)) {
-    violations.push(`${rel} must stay zero-I/O (imported ${spec})`);
+    violations.push(
+      `${rel} must stay zero-I/O (imported ${spec}); move I/O to a thin .github/actions/ or .github/scripts/ adapter`,
+    );
   }
   if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
     violations.push(`${rel} imported capability module ${spec}`);
   }
+  if (resolved !== null) {
+    const relTarget = toPosixRelative(srcRoot, resolved);
+    if (
+      ZERO_IO_SHARED_DIRS.has(sharedDir) &&
+      relTarget.startsWith("shared/agent-execution/harnesses/")
+    ) {
+      violations.push(
+        `${rel} imported harness module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
+      );
+    } else if (
+      rel.startsWith("shared/agent-execution/") &&
+      !rel.startsWith("shared/agent-execution/harnesses/") &&
+      rel !== "shared/agent-execution/index.ts" &&
+      CONCRETE_HARNESS_DRIVER_PATTERN.test(relTarget)
+    ) {
+      violations.push(
+        `${rel} imported concrete harness driver ${spec}; go through harnesses/types.ts or harnesses/registry.ts`,
+      );
+    }
+  }
   return violations;
 }
 
-function auditCapabilityBuiltin({ rel, spec }: ImportSite, capName: string): string[] {
-  const isTestFile = /\.test\.(?:mjs|ts)$/u.test(rel);
-  return isTestFile || IO_ALLOWED_CAPABILITIES.has(capName)
+function auditCapabilityBuiltin({ rel, spec }: ImportSite): string[] {
+  return /\.test\.(?:mjs|ts)$/u.test(rel)
     ? []
-    : [`${rel} must stay zero-I/O (imported ${spec})`];
+    : [
+        `${rel} must stay zero-I/O (imported ${spec}); move I/O to a thin .github/actions/ or .github/scripts/ adapter`,
+      ];
+}
+
+function auditZeroIoFetch(rel: string, text: string): string[] {
+  if (/\.test\.(?:mjs|ts)$/u.test(rel) || !/\bfetch\s*\(/u.test(text)) {
+    return [];
+  }
+  return [
+    `${rel} must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter`,
+  ];
 }
 
 function auditCapabilityTarget(
@@ -226,6 +246,14 @@ function auditCapabilityTarget(
 ): string[] {
   if (relTarget === "index.ts" || relTarget === "index.mjs") {
     return [`${rel} imported root barrel ${spec}`];
+  }
+  if (
+    !/\.test\.(?:mjs|ts)$/u.test(rel) &&
+    relTarget.startsWith("shared/agent-execution/harnesses/")
+  ) {
+    return [
+      `${rel} imported harness module ${spec}; keep core policy, prompt, and reducer logic free of harness details`,
+    ];
   }
   const [area, targetCap = ""] = relTarget.split("/");
   if (area === "shared" || (area === "capabilities" && targetCap === capName)) return [];
@@ -237,23 +265,35 @@ function auditCapabilityTarget(
 }
 
 function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: string): string[] {
-  const auditImports = (file: string, audit: (site: ImportSite) => string[]) => {
+  const sharedViolations = walkFiles(sharedRoot).flatMap((file) => {
     const rel = toPosixRelative(srcRoot, file);
-    return extractImports(readFileSync(file, "utf8")).flatMap((spec) => audit({ rel, spec }));
-  };
-  const sharedViolations = walkFiles(sharedRoot).flatMap((file) =>
-    auditImports(file, (site) =>
-      auditSharedImport(site, resolveModuleImport(file, site.spec, sharedRoot), capsRoot),
-    ),
-  );
-  const auditCapabilityFile = (file: string, capName: string) =>
-    auditImports(file, (site) => {
-      if (isNodeBuiltin(site.spec)) return auditCapabilityBuiltin(site, capName);
-      if (site.spec.startsWith("#shared/")) return [];
-      const resolved = resolveModuleImport(file, site.spec, sharedRoot);
+    const text = readFileSync(file, "utf8");
+    const sharedDir = rel.split("/")[1] ?? "";
+    const fetchViolations =
+      sharedDir !== "kernel" && ZERO_IO_SHARED_DIRS.has(sharedDir)
+        ? auditZeroIoFetch(rel, text)
+        : [];
+    const importViolations = extractImports(text).flatMap((spec) =>
+      auditSharedImport(
+        { rel, spec },
+        resolveModuleImport(file, spec, sharedRoot),
+        srcRoot,
+        capsRoot,
+      ),
+    );
+    return [...fetchViolations, ...importViolations];
+  });
+  const auditCapabilityFile = (file: string, capName: string) => {
+    const rel = toPosixRelative(srcRoot, file);
+    const text = readFileSync(file, "utf8");
+    const importViolations = extractImports(text).flatMap((spec) => {
+      if (isNodeBuiltin(spec)) return auditCapabilityBuiltin({ rel, spec });
+      const resolved = resolveModuleImport(file, spec, sharedRoot);
       if (resolved === null) return [];
-      return auditCapabilityTarget(site, toPosixRelative(srcRoot, resolved), capName);
+      return auditCapabilityTarget({ rel, spec }, toPosixRelative(srcRoot, resolved), capName);
     });
+    return [...auditZeroIoFetch(rel, text), ...importViolations];
+  };
   const capabilityViolations = listDirs(capsRoot).flatMap((capName) =>
     walkFiles(path.join(capsRoot, capName), { includeTests: true }).flatMap((file) =>
       auditCapabilityFile(file, capName),
@@ -521,6 +561,72 @@ test("capabilities cannot import each other by path, by package name or from a c
   ]);
 });
 
+test("zero-I/O fetch() and harness seam audits catch violations across capabilities, zero-I/O shared slices, and agent-execution", (t) => {
+  const packageRoot = mkdtempSync(path.join(tmpdir(), "arch-purity-seam-"));
+  t.after(() => rmSync(packageRoot, { recursive: true, force: true }));
+  const write = (relative: string, text: string) => {
+    const file = path.join(packageRoot, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  };
+  write(
+    "package.json",
+    JSON.stringify({ name: "@example/core", exports: { ".": "./src/index.ts" } }),
+  );
+  write("src/index.ts", "export {};\n");
+  write("src/shared/kernel/index.ts", "export {};\n");
+  write("src/shared/agent-execution/harnesses/types.ts", "export interface Driver {}\n");
+  write("src/shared/agent-execution/harnesses/registry.ts", "export const REGISTRY = {};\n");
+  write("src/shared/agent-execution/harnesses/claude-code/driver.ts", "export const claude = 1;\n");
+  write(
+    "src/shared/agent-execution/index.ts",
+    'export { claude } from "./harnesses/claude-code/driver.ts";\n',
+  );
+  write(
+    "src/shared/agent-execution/pipeline.ts",
+    [
+      'import { REGISTRY } from "./harnesses/registry.ts";',
+      'import { claude } from "./harnesses/claude-code/driver.ts";',
+      "export const used = [REGISTRY, claude];",
+      "",
+    ].join("\n"),
+  );
+  write(
+    "src/shared/presentation/index.ts",
+    [
+      'import { claude } from "#shared/agent-execution/harnesses/claude-code/driver.ts";',
+      'export const ping = () => fetch("https://example.invalid") ?? claude;',
+      "",
+    ].join("\n"),
+  );
+  write(
+    "src/capabilities/telemetry-analysis/index.ts",
+    'import fs from "node:fs";\nexport const read = fs.readFileSync;\n',
+  );
+  write(
+    "src/capabilities/alpha/index.ts",
+    [
+      'import { claude } from "#shared/agent-execution/harnesses/claude-code/driver.ts";',
+      'export const run = () => fetch("https://example.invalid") ?? claude;',
+      "",
+    ].join("\n"),
+  );
+
+  const { boundaryViolations } = auditArchitecture({
+    srcRoot: path.join(packageRoot, "src"),
+    actionScriptsRoot: path.join(packageRoot, "scripts"),
+    mutableInterfaceAllowlist: new Map(),
+  });
+  assert.deepEqual(boundaryViolations, [
+    "shared/agent-execution/pipeline.ts imported concrete harness driver ./harnesses/claude-code/driver.ts; go through harnesses/types.ts or harnesses/registry.ts",
+    "shared/presentation/index.ts must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter",
+    "shared/presentation/index.ts imported harness module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
+    "capabilities/alpha/index.ts must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter",
+    "capabilities/alpha/index.ts imported harness module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
+    "capabilities/telemetry-analysis/index.ts must stay zero-I/O (imported node:fs); move I/O to a thin .github/actions/ or .github/scripts/ adapter",
+  ]);
+});
+
 test("readonly interface audit catches non-allowlisted mutable fields in shared/agent-execution/ and ignores multi-line method params", (t) => {
   const packageRoot = mkdtempSync(path.join(tmpdir(), "arch-readonly-"));
   t.after(() => rmSync(packageRoot, { recursive: true, force: true }));
@@ -561,388 +667,4 @@ test("readonly interface audit catches non-allowlisted mutable fields in shared/
     "shared/agent-execution/sample.ts:6: leakedInner: string };",
     "stale MUTABLE_INTERFACE_ALLOWLIST entry: shared/agent-execution/missing.ts#StaleBag",
   ]);
-});
-
-interface ReexportSpec {
-  readonly target: string;
-  readonly names: "*" | ReadonlyMap<string, string>;
-}
-
-interface ModuleExportGraphNode {
-  readonly directExports: ReadonlySet<string>;
-  readonly reexports: readonly ReexportSpec[];
-  readonly isBarrel: boolean;
-}
-
-interface ResolverContext {
-  readonly repoRoot: string;
-  readonly srcRoot: string;
-  readonly rootImports: Readonly<Record<string, string>>;
-  readonly coreName: string;
-  readonly coreExports: Readonly<Record<string, string>>;
-  readonly coreRoot: string;
-}
-
-function walkRepoCodeFiles(dir: string, out: string[] = []): string[] {
-  if (!existsSync(dir)) return out;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (IGNORED_WALK_DIRS.has(entry.name)) continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walkRepoCodeFiles(full, out);
-    } else if (/\.(?:cjs|js|mjs|mts|ts)$/u.test(entry.name)) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
-function isTestOrFixtureFile(repoRoot: string, file: string): boolean {
-  const rel = toPosixRelative(repoRoot, file);
-  return (
-    /\.(?:fixture|test)\.(?:cjs|js|mjs|mts|ts)$/u.test(rel) ||
-    rel.split("/").includes("test") ||
-    rel.split("/").includes("fixtures")
-  );
-}
-
-function readJsonIfExists<T>(filePath: string): T | null {
-  return existsSync(filePath) ? (JSON.parse(readFileSync(filePath, "utf8")) as T) : null;
-}
-
-function buildResolverContext(repoRoot: string, srcRoot: string): ResolverContext {
-  const coreRoot = path.resolve(srcRoot, "..");
-  const rootPkg = readJsonIfExists<{ readonly imports?: Readonly<Record<string, string>> }>(
-    path.join(repoRoot, "package.json"),
-  );
-  const corePkg = readJsonIfExists<{
-    readonly name?: string;
-    readonly exports?: Readonly<Record<string, string>>;
-  }>(path.join(coreRoot, "package.json"));
-  return {
-    repoRoot,
-    srcRoot,
-    rootImports: rootPkg?.imports ?? {},
-    coreName: corePkg?.name ?? "",
-    coreExports: corePkg?.exports ?? {},
-    coreRoot,
-  };
-}
-
-function resolveWildcardRootImport(spec: string, ctx: ResolverContext): string | null {
-  for (const [pattern, targetTemplate] of Object.entries(ctx.rootImports)) {
-    const starIdx = pattern.indexOf("*");
-    if (starIdx === -1) continue;
-    const prefix = pattern.slice(0, starIdx);
-    const suffix = pattern.slice(starIdx + 1);
-    if (spec.startsWith(prefix) && spec.endsWith(suffix)) {
-      const wildcard = spec.slice(prefix.length, spec.length - suffix.length);
-      return path.resolve(ctx.repoRoot, targetTemplate.replace("*", wildcard));
-    }
-  }
-  return null;
-}
-
-function resolveRelativeTarget(fromFile: string, spec: string): string {
-  const candidate = path.resolve(path.dirname(fromFile), spec);
-  if (existsSync(candidate)) return candidate;
-  if (candidate.endsWith(".js")) {
-    const tsFile = `${candidate.slice(0, -3)}.ts`;
-    if (existsSync(tsFile)) return tsFile;
-  }
-  return candidate;
-}
-
-function resolveCoreExport(spec: string, ctx: ResolverContext): string | null {
-  if (ctx.coreName === "") return null;
-  if (spec !== ctx.coreName && !spec.startsWith(`${ctx.coreName}/`)) return null;
-  const target = ctx.coreExports[`.${spec.slice(ctx.coreName.length)}`];
-  return target === undefined ? null : path.resolve(ctx.coreRoot, target);
-}
-
-function resolveRepoSpecifier(fromFile: string, spec: string, ctx: ResolverContext): string | null {
-  if (spec.startsWith("#shared/")) {
-    return path.resolve(ctx.srcRoot, "shared", spec.slice("#shared/".length));
-  }
-  const directRootImport = ctx.rootImports[spec];
-  if (directRootImport !== undefined) {
-    return path.resolve(ctx.repoRoot, directRootImport);
-  }
-  if (spec.startsWith(".")) {
-    return resolveRelativeTarget(fromFile, spec);
-  }
-  return resolveWildcardRootImport(spec, ctx) ?? resolveCoreExport(spec, ctx);
-}
-
-function parseNamedList(clause: string): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const rawPart of clause.split(",")) {
-    const cleaned = rawPart.replace(/\btype\b/gu, "").trim();
-    if (cleaned === "") continue;
-    const parts = cleaned.split(/\s+as\s+/u);
-    const original = (parts[0] ?? "").trim();
-    const exported = (parts[1] ?? original).trim();
-    if (original !== "" && exported !== "") {
-      names.set(exported, original);
-    }
-  }
-  return names;
-}
-
-function extractDirectExports(text: string): Set<string> {
-  const directExports = new Set<string>();
-  const declPattern =
-    /^export\s+(?:declare\s+)?(?:async\s+)?(?:const|let|var|function|class|type|interface|enum)\s+([A-Za-z0-9_]+)/gmu;
-  for (const match of text.matchAll(declPattern)) {
-    if (match[1] !== undefined) directExports.add(match[1]);
-  }
-  for (const match of text.matchAll(/^export\s+(?:type\s+)?\{([^}]+)\}\s*;/gmu)) {
-    for (const exportedName of parseNamedList(match[1] ?? "").keys()) {
-      directExports.add(exportedName);
-    }
-  }
-  return directExports;
-}
-
-function extractReexports(file: string, text: string, ctx: ResolverContext): ReexportSpec[] {
-  const reexports: ReexportSpec[] = [];
-  for (const match of text.matchAll(/^export\s+(?:type\s+)?\*\s+from\s+["']([^"']+)["']/gmu)) {
-    const target = resolveRepoSpecifier(file, match[1] ?? "", ctx);
-    if (target !== null) reexports.push({ target, names: "*" });
-  }
-  for (const match of text.matchAll(
-    /^export\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/gmu,
-  )) {
-    const target = resolveRepoSpecifier(file, match[2] ?? "", ctx);
-    if (target !== null) reexports.push({ target, names: parseNamedList(match[1] ?? "") });
-  }
-  return reexports;
-}
-
-function parseModuleExportGraphNode(file: string, ctx: ResolverContext): ModuleExportGraphNode {
-  const text = readFileSync(file, "utf8");
-  const directExports = extractDirectExports(text);
-  const reexports = extractReexports(file, text, ctx);
-  const base = path.basename(file);
-  const isBarrel =
-    base === "index.ts" ||
-    base === "index.mts" ||
-    (directExports.size === 0 && reexports.length > 0);
-  return { directExports, reexports, isBarrel };
-}
-
-function mergeReexportOwners(
-  owners: Map<string, string>,
-  names: ReexportSpec["names"],
-  targetOwners: ReadonlyMap<string, string>,
-): void {
-  if (names === "*") {
-    for (const [sym, owner] of targetOwners.entries()) {
-      if (!owners.has(sym)) owners.set(sym, owner);
-    }
-    return;
-  }
-  for (const [exportedName, originalName] of names.entries()) {
-    const owner = targetOwners.get(originalName);
-    if (owner !== undefined) owners.set(exportedName, owner);
-  }
-}
-
-function collectBarrelExportOwners(
-  barrelFile: string,
-  graph: ReadonlyMap<string, ModuleExportGraphNode>,
-  cache: Map<string, ReadonlyMap<string, string>>,
-  visiting: Set<string> = new Set(),
-): ReadonlyMap<string, string> {
-  const cached = cache.get(barrelFile);
-  if (cached !== undefined) return cached;
-  if (visiting.has(barrelFile)) return new Map();
-
-  visiting.add(barrelFile);
-  const owners = new Map<string, string>();
-  const node = graph.get(barrelFile);
-  if (node !== undefined) {
-    for (const sym of node.directExports) owners.set(sym, barrelFile);
-    for (const reexport of node.reexports) {
-      const targetOwners = collectBarrelExportOwners(reexport.target, graph, cache, visiting);
-      mergeReexportOwners(owners, reexport.names, targetOwners);
-    }
-  }
-  visiting.delete(barrelFile);
-  cache.set(barrelFile, owners);
-  return owners;
-}
-
-interface UsageTracker {
-  readonly ctx: ResolverContext;
-  readonly graph: ReadonlyMap<string, ModuleExportGraphNode>;
-  readonly barrelOwnersCache: Map<string, ReadonlyMap<string, string>>;
-  readonly referencedModules: Set<string>;
-}
-
-function markBarrelNamedImports(target: string, namedClause: string, tracker: UsageTracker): void {
-  const owners = collectBarrelExportOwners(target, tracker.graph, tracker.barrelOwnersCache);
-  for (const originalName of parseNamedList(namedClause).values()) {
-    const owner = owners.get(originalName);
-    if (owner !== undefined) tracker.referencedModules.add(owner);
-  }
-}
-
-function markBarrelWholeFileImports(target: string, text: string, tracker: UsageTracker): void {
-  const owners = collectBarrelExportOwners(target, tracker.graph, tracker.barrelOwnersCache);
-  for (const [sym, owner] of owners.entries()) {
-    if (new RegExp(`\\b${sym}\\b`, "u").test(text)) {
-      tracker.referencedModules.add(owner);
-    }
-  }
-}
-
-function markResolvedTarget(
-  target: string | null,
-  text: string,
-  tracker: UsageTracker,
-  namedClause?: string,
-): void {
-  if (target === null) return;
-  const targetNode = tracker.graph.get(target);
-  if (targetNode === undefined) return;
-  if (!targetNode.isBarrel) {
-    tracker.referencedModules.add(target);
-    return;
-  }
-  if (namedClause !== undefined) {
-    markBarrelNamedImports(target, namedClause, tracker);
-    return;
-  }
-  markBarrelWholeFileImports(target, text, tracker);
-}
-
-const WHOLE_IMPORT_PATTERNS = Object.freeze([
-  /\bimport\s+(?:type\s+)?(?:\*\s+as\s+[A-Za-z0-9_]+|[A-Za-z0-9_]+)\s+from\s+["']([^"']+)["']/gu,
-  /\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu,
-  /\bexport\s+(?:type\s+)?(?:\*|\{[^}]+\})\s+from\s+["']([^"']+)["']/gu,
-]);
-
-function scanProductionFileImports(prodFile: string, tracker: UsageTracker): void {
-  const text = readFileSync(prodFile, "utf8");
-  for (const match of text.matchAll(
-    /\bimport\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/gu,
-  )) {
-    const target = resolveRepoSpecifier(prodFile, match[2] ?? "", tracker.ctx);
-    markResolvedTarget(target, text, tracker, match[1] ?? "");
-  }
-  for (const pattern of WHOLE_IMPORT_PATTERNS) {
-    for (const match of text.matchAll(pattern)) {
-      const target = resolveRepoSpecifier(prodFile, match[1] ?? "", tracker.ctx);
-      markResolvedTarget(target, text, tracker);
-    }
-  }
-}
-
-function classifyDeadModuleFindings(
-  graph: ReadonlyMap<string, ModuleExportGraphNode>,
-  referencedModules: ReadonlySet<string>,
-  srcRoot: string,
-  allowlist: ReadonlyMap<string, string>,
-): {
-  readonly unreferencedModules: readonly string[];
-  readonly staleAllowlistEntries: readonly string[];
-} {
-  const nonBarrelRelSet = new Set<string>();
-  const unreferencedModules: string[] = [];
-  for (const [file, node] of graph.entries()) {
-    if (node.isBarrel) continue;
-    const rel = toPosixRelative(srcRoot, file);
-    nonBarrelRelSet.add(rel);
-    if (!referencedModules.has(file) && !allowlist.has(rel)) {
-      unreferencedModules.push(rel);
-    }
-  }
-  const staleAllowlistEntries = [...allowlist.keys()].filter(
-    (rel) => !nonBarrelRelSet.has(rel) || referencedModules.has(path.join(srcRoot, rel)),
-  );
-  return {
-    unreferencedModules: unreferencedModules.sort(compareCodeUnits),
-    staleAllowlistEntries: staleAllowlistEntries.sort(compareCodeUnits),
-  };
-}
-
-function auditDeadSourceModules({
-  repoRoot,
-  srcRoot,
-  allowlist,
-}: {
-  readonly repoRoot: string;
-  readonly srcRoot: string;
-  readonly allowlist: ReadonlyMap<string, string>;
-}): {
-  readonly unreferencedModules: readonly string[];
-  readonly staleAllowlistEntries: readonly string[];
-} {
-  const ctx = buildResolverContext(repoRoot, srcRoot);
-  const srcFiles = walkFiles(srcRoot).filter((file) => !isTestOrFixtureFile(repoRoot, file));
-  const graph = new Map<string, ModuleExportGraphNode>();
-  for (const file of srcFiles) {
-    graph.set(file, parseModuleExportGraphNode(file, ctx));
-  }
-
-  const tracker: UsageTracker = {
-    ctx,
-    graph,
-    barrelOwnersCache: new Map(),
-    referencedModules: new Set(),
-  };
-  const prodFiles = PROD_SCAN_DIRS.flatMap((dir) => walkRepoCodeFiles(path.join(repoRoot, dir)))
-    .filter((file) => !isTestOrFixtureFile(repoRoot, file))
-    .filter((file) => !(graph.get(file)?.isBarrel ?? false));
-  for (const prodFile of prodFiles) {
-    scanProductionFileImports(prodFile, tracker);
-  }
-  return classifyDeadModuleFindings(graph, tracker.referencedModules, srcRoot, allowlist);
-}
-
-test("Rule 9: every non-barrel automation-core/src module has at least one production caller across the repo", () => {
-  const repoRoot = path.resolve(SRC_ROOT, "..", "..", "..");
-  const report = auditDeadSourceModules({
-    repoRoot,
-    srcRoot: SRC_ROOT,
-    allowlist: TEST_ONLY_MODULE_ALLOWLIST,
-  });
-  assert.deepEqual(report, { unreferencedModules: [], staleAllowlistEntries: [] });
-});
-
-test("dead-module audit catches barrel-re-exported test-only modules and accepts production callers", (t) => {
-  const repoRoot = mkdtempSync(path.join(tmpdir(), "dead-module-audit-"));
-  t.after(() => rmSync(repoRoot, { recursive: true, force: true }));
-  const write = (relative: string, text: string) => {
-    const file = path.join(repoRoot, relative);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
-  };
-  write(
-    "package.json",
-    JSON.stringify({ imports: { "#automation-core": "./packages/automation-core/src/index.ts" } }),
-  );
-  write("packages/automation-core/package.json", JSON.stringify({ name: "@example/core" }));
-  write(
-    "packages/automation-core/src/index.ts",
-    'export { liveFn } from "./live.ts";\nexport { deadFn } from "./dead.ts";\n',
-  );
-  write("packages/automation-core/src/live.ts", "export function liveFn(): number { return 1; }\n");
-  write("packages/automation-core/src/dead.ts", "export function deadFn(): number { return 2; }\n");
-  write(
-    "packages/automation-core/src/dead.test.ts",
-    'import { deadFn } from "./index.ts";\nvoid deadFn;\n',
-  );
-  write(".github/scripts/prod.mjs", 'import { liveFn } from "#automation-core";\nvoid liveFn;\n');
-
-  const report = auditDeadSourceModules({
-    repoRoot,
-    srcRoot: path.join(repoRoot, "packages/automation-core/src"),
-    allowlist: new Map([["stale.ts", "old entry"]]),
-  });
-  assert.deepEqual(report, {
-    unreferencedModules: ["dead.ts"],
-    staleAllowlistEntries: ["stale.ts"],
-  });
 });

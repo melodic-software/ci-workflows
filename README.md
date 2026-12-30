@@ -1,30 +1,6 @@
 # ci-workflows
 
-Reusable composite actions and workflows for `melodic-software`.
-
-## Contract
-
-Inputs, defaults, and contracts are defined inline in `.github/actions/*/action.yml`, `.github/workflows/*.yml`, and `.github/scripts/*.test.cjs`.
-
-## Actions
-
-See `.github/actions/*/action.yml`.
-
-## Reusable workflows
-
-See `.github/workflows/*.yml`.
-
-## Claude lanes — shared consumption contract
-
-See [`schemas/lane-outcome.v1.schema.json`](schemas/lane-outcome.v1.schema.json) and [ADR 0011](docs/adr/0011-record-lane-outcomes-on-check-runs-with-public-safe-fields.md).
-
-## Policy ownership and action inputs
-
-Reusable policy lives in [`melodic-software/standards`](https://github.com/melodic-software/standards).
-
-## Glossary
-
-Repository-local terms live in [GLOSSARY.md](GLOSSARY.md).
+Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.md](GLOSSARY.md) for repository-local terms.
 
 ## When nothing runs
 
