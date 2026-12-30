@@ -25,8 +25,7 @@ import {
   loadQueuePolicyConfig,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
-
-export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
+import { stageOwnerStops } from "./stage-owner-stops.mjs";
 
 const ALLOWED_ISSUE_ARTIFACTS = new Set(["explore.md", "research.md"]);
 const TRUSTED_ARTIFACT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
@@ -440,7 +439,7 @@ export async function stageWorkContext({
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
     if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
   } catch {}
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  stageOwnerStops(env);
   const stagedArtifacts = downloadIssueArtifacts({
     issueNumber,
     repo: context.repo,
