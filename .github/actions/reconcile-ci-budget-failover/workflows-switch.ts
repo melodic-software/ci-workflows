@@ -12,6 +12,11 @@ import {
 const HELD_BY_A_PERSON =
   "A person already turned WORKFLOWS_DISABLED on, so automatic runs cost nothing and the tier stays.";
 
+const PAUSE_ALERT_CODES: ReadonlySet<string> = new Set([
+  ALERT_CODES.NON_SECRET_ROLES_PAUSED,
+  ALERT_CODES.MANUAL_OVERRIDE_APPLIED,
+]);
+
 export interface LiveWorkflowsSwitch {
   readonly activeTierId?: string | undefined;
   readonly workflowsDisabled?: string | undefined;
@@ -25,7 +30,8 @@ function resolveWorkflowsSwitch(
 ): WorkflowsSwitchChange | "held" {
   const pauseTierId = getPauseTier(policy).id;
   const isPaused = live.activeTierId === pauseTierId;
-  const isOn = live.workflowsDisabled === "true";
+  // Why: GitHub expressions ignore case, so "True" stops the workflows too.
+  const isOn = live.workflowsDisabled?.toLowerCase() === "true";
   if (nextTierId !== pauseTierId) {
     return isPaused ? "turn-off" : "keep";
   }
@@ -61,9 +67,10 @@ export function withWorkflowsSwitch(
     nextTierId: currentTier.id,
     nextTierDisplayName: currentTier.displayName,
     changed: false,
+    overrideApplied: false,
     patches: Object.freeze([]),
     alerts: Object.freeze([
-      ...decision.alerts.filter(({ code }) => code !== ALERT_CODES.NON_SECRET_ROLES_PAUSED),
+      ...decision.alerts.filter(({ code }) => !PAUSE_ALERT_CODES.has(code)),
       alert,
     ]),
   });

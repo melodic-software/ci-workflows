@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildSimulatedBillingSummary } from "./billing.ts";
-import { parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
+import { type CliRunOptions, parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
 import { getPrimaryTier, loadFailoverPolicy } from "./policy.ts";
+import { evaluateFailoverTransition } from "./state-machine.ts";
 import {
   ACTIVE_TIER_VARIABLE,
   type RepositoryOverrideDecision,
   WORKFLOWS_SWITCH_VARIABLE,
 } from "./types.ts";
 import { OrgVariableStore, RepoVariableStore } from "./variable-store.ts";
-import { type LiveWorkflowsSwitch, withRepositoryWorkflowsSwitch } from "./workflows-switch.ts";
+import {
+  type LiveWorkflowsSwitch,
+  withRepositoryWorkflowsSwitch,
+  withWorkflowsSwitch,
+} from "./workflows-switch.ts";
 
 const POLICY = loadFailoverPolicy();
 const BASE = "https://api.example.test";
@@ -39,10 +44,28 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
     return new Response(null, { status: 204 });
   };
   const config = { token: "test", apiBaseUrl: BASE, fetchImpl };
-  const run = (utcNow: string, spendUsd: number, overflowSpendUsd: number) =>
+  const requeued: string[] = [];
+  const run = (
+    utcNow: string,
+    spendUsd: number,
+    overflowSpendUsd: number,
+    options: Partial<CliRunOptions> = {},
+  ) =>
     runFailoverCli(
-      parseCliOptionsFromEnv({ DRY_RUN: "false", ORGANIZATION_NAME: "example", UTC_NOW: utcNow }),
       {
+        ...parseCliOptionsFromEnv({
+          DRY_RUN: "false",
+          ORGANIZATION_NAME: "example",
+          UTC_NOW: utcNow,
+        }),
+        ...options,
+      },
+      {
+        workflowDispatcher: {
+          dispatchFreshWorkflow: async ({ key }) => {
+            requeued.push(key);
+          },
+        },
         variableStore: new OrgVariableStore("example", config),
         primaryMeter: {
           readPrimaryBilling: async (policy, at) => ({
@@ -64,7 +87,7 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
       now = new Date(utcNow);
       return [variables.get(ACTIVE_TIER_VARIABLE), variables.get(WORKFLOWS_SWITCH_VARIABLE)];
     });
-  return { variables, refused, config, run };
+  return { variables, refused, requeued, config, run };
 }
 
 test("the last tier turns automatic workflows off and the new month turns them on again", async () => {
@@ -84,11 +107,63 @@ test("the failover never enters the last tier while a person has the switch on",
   const { run } = createVariablesApi({
     ...getPrimaryTier(POLICY).roleTargets,
     [ACTIVE_TIER_VARIABLE]: "tier-0-ghec",
-    [WORKFLOWS_SWITCH_VARIABLE]: "true",
+    [WORKFLOWS_SWITCH_VARIABLE]: "True",
   });
-  assert.deepEqual(await run("2026-12-10T00:00:00Z", 260, 0), ["tier-1-overflow", "true"]);
-  assert.deepEqual(await run("2026-12-20T00:00:00Z", 260, 41), ["tier-1-overflow", "true"]);
-  assert.deepEqual(await run("2027-01-01T00:07:00Z", 0, 0), ["tier-0-ghec", "true"]);
+  assert.deepEqual(await run("2026-12-10T00:00:00Z", 260, 0), ["tier-1-overflow", "True"]);
+  assert.deepEqual(await run("2026-12-20T00:00:00Z", 260, 41), ["tier-1-overflow", "True"]);
+  assert.deepEqual(await run("2027-01-01T00:07:00Z", 0, 0), ["tier-0-ghec", "True"]);
+});
+
+test("an override to the last tier is not reported as applied while a person has the switch on", () => {
+  const decision = evaluateFailoverTransition({
+    policy: POLICY,
+    currentTierId: "tier-1-overflow",
+    currentRoleValues: {},
+    utcNow: new Date("2026-12-20T00:00:00Z"),
+    billing: {
+      ok: true,
+      summary: buildSimulatedBillingSummary(260, POLICY, new Date("2026-12-20T00:00:00Z")),
+    },
+    manualOverride: { targetTierId: "pause" },
+  });
+  assert.equal(decision.overrideApplied, true);
+  const held = withWorkflowsSwitch(
+    POLICY,
+    { activeTierId: "tier-1-overflow", workflowsDisabled: "true" },
+    decision,
+  );
+  assert.equal(held.nextTierId, "tier-1-overflow");
+  assert.equal(held.overrideApplied, false);
+  assert.deepEqual(
+    held.alerts.map(({ code }) => code),
+    ["workflows-already-disabled"],
+  );
+});
+
+test("failed runs are started again in every tier except the last one", async () => {
+  const requeueCandidates = [
+    {
+      repo: "example/app",
+      workflowId: 1,
+      runId: 2,
+      headSha: "a".repeat(40),
+      headBranch: "main",
+      conclusion: "failure",
+      supportsWorkflowDispatch: true,
+      jobs: [
+        { name: "Test", conclusion: "failure", stepsCount: 0, annotations: ["spending limit"] },
+      ],
+    },
+  ];
+  const { requeued, run } = createVariablesApi({
+    ...getPrimaryTier(POLICY).roleTargets,
+    [ACTIVE_TIER_VARIABLE]: "tier-0-ghec",
+    [WORKFLOWS_SWITCH_VARIABLE]: "false",
+  });
+  await run("2026-12-10T00:00:00Z", 260, 0, { requeueCandidates });
+  assert.equal(requeued.length, 1);
+  await run("2026-12-20T00:00:00Z", 260, 41, { requeueCandidates });
+  assert.equal(requeued.length, 1);
 });
 
 test("a last tier without the switch is repaired, also with labels of an older version", async () => {

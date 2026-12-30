@@ -26,7 +26,7 @@ import {
   parseCliOptionsFromEnv,
 } from "./cli-options.ts";
 import { reconcileRepositoryOverrides, runCanaryCleanup } from "./cli-overrides.ts";
-import { getPrimaryTier, loadFailoverPolicyWithProvenance } from "./policy.ts";
+import { getPauseTier, getPrimaryTier, loadFailoverPolicyWithProvenance } from "./policy.ts";
 import {
   assertOverridesAllowedForCallingRepository,
   assertRawOverridesAllowedForCallingRepository,
@@ -35,7 +35,7 @@ import {
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
-import { ALERT_CODES } from "./types.ts";
+import { ALERT_CODES, type FailoverPolicy, type RequeuePlan } from "./types.ts";
 import { withWorkflowsSwitch } from "./workflows-switch.ts";
 
 export {
@@ -44,6 +44,19 @@ export {
   type CliRunOptions,
   parseCliOptionsFromEnv,
 };
+
+function planRequeues(
+  policy: FailoverPolicy,
+  options: CliRunOptions,
+  nextTierId: string,
+): RequeuePlan {
+  // Why: a requeue is a manual start, which the switch lets through.
+  const isPaused = nextTierId === getPauseTier(policy).id;
+  return planFreshEventRequeues(isPaused ? [] : options.requeueCandidates, {
+    maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
+    priorRequeueCounts: options.priorRequeueCounts,
+  });
+}
 
 export async function runFailoverCli(
   options: CliRunOptions,
@@ -103,10 +116,7 @@ export async function runFailoverCli(
     options.callingRepositoryVisibility,
   );
 
-  const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {
-    maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
-    priorRequeueCounts: options.priorRequeueCounts,
-  });
+  const requeuePlan = planRequeues(policy, options, decision.nextTierId);
 
   let appliedPatchCount = 0;
   let dispatchedRequeueCount = 0;
