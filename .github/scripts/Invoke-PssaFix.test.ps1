@@ -87,10 +87,8 @@ function Invoke-Runner {
 $failures = 0
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
-    if (-not $env:RUNNER_TEMP) {
-        $env:RUNNER_TEMP = $scratch
-    }
-    $standards = & bash (Join-Path $root '.github/actions/download-standards/checkout.sh')
+    $downloads = $env:RUNNER_TEMP ? $env:RUNNER_TEMP : $scratch
+    $standards = & env "RUNNER_TEMP=$downloads" bash (Join-Path $root '.github/actions/download-standards/checkout.sh')
     if ($LASTEXITCODE -ne 0) {
         throw 'The settings could not be downloaded from melodic-software/standards.'
     }
