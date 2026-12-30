@@ -49,6 +49,7 @@ for (const [label, file] of [
   ["code in a vendor folder", change("plugins/p/vendor/lib/a.js")],
   ["the lock file of a package that runs with sudo", change("vendor/playwright/package-lock.json")],
   ["a rename that only adds lines", change("a.ts", { status: "R090", deletions: 0 })],
+  ["a rename whose diff has its removed lines", change("a.ts", { status: "R090" })],
 ] as const) {
   test(`${label} has no unseen content`, () => {
     assert.deepEqual(unseenIn([file]), []);
@@ -88,6 +89,11 @@ for (const [label, file, reason] of [
     change("a.ts", { ...RENAMED, status: "C100", newBlob: NEW }),
     /not identical/u,
   ],
+  [
+    "a rename whose diff misses a removed line",
+    change("a.ts", { status: "R090", deletions: 2 }),
+    /removed lines/u,
+  ],
   ["a file that became a link", change("a.ts", { status: "T", deletions: 2 }), /removed lines/u],
   [
     "a pure rename to a name that stands for more than one file",
@@ -100,22 +106,6 @@ for (const [label, file, reason] of [
     assert.equal(unseen?.[0], file.filename);
     assert.match(unseen?.[1] ?? "", reason);
     assert.deepEqual(others, []);
-  });
-}
-
-for (const [label, hunk, unseen] of [
-  ["shows every changed line", "@@ -1,2 +1 @@\n-a\n-b\n+c\n", []],
-  ["misses a removed line", "@@ -1 +1 @@\n-a\n+c\n", ["its removed lines are not in the diff"]],
-  ["misses an added line", "@@ -1,2 +0,0 @@\n-a\n-b\n", ["its added lines are not in the diff"]],
-] as const) {
-  test(`a rename whose diff ${label} has ${unseen.length} reasons to be unseen`, () => {
-    const file = change("a.ts", { status: "R090", oldFilename: "b.ts", deletions: 2 });
-    const patch = `diff --git a/b.ts b/a.ts\nrename from b.ts\nrename to a.ts\n${hunk}`;
-    const { unseenFiles } = partitionPrDiff({ files: [file], patchesByPath: { "a.ts": patch } });
-    assert.deepEqual(
-      unseenFiles.map(({ reason }) => reason),
-      unseen,
-    );
   });
 }
 

@@ -12,8 +12,9 @@ set -euo pipefail
 : "${PATCH_FILE:=${RUNNER_TEMP:-}/pr-full.patch}"
 : "${SELECT_PAYLOAD:=${RUNNER_TEMP:-}/select-paths-payload.json}"
 : "${PATHS_FILE:=${RUNNER_TEMP:-}/paths-to-fetch.nul}"
+: "${RENAMES_FILE:=${RUNNER_TEMP:-}/edited-renames.nul}"
 : "${GITHUB_OUTPUT:?}"
-export META_FILE RAW_FILE NUMSTAT_FILE PATCH_FILE SELECT_PAYLOAD PATHS_FILE
+export META_FILE RAW_FILE NUMSTAT_FILE PATCH_FILE SELECT_PAYLOAD PATHS_FILE RENAMES_FILE
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"

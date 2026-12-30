@@ -324,13 +324,7 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     await run(tmp, "partition-pr-diff", { ...payload, contextOutDir, requireFullPatches: false });
     const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
     const { requiredFilesReviewed } = summary.partitions[0];
-    const renameSource = "src/run.mjs";
-    const fetched = read(pathsOutputFile).split("\0").filter(Boolean);
-    assert.ok(fetched.includes(renameSource));
-    assert.deepEqual(
-      fetched.filter((name) => name !== renameSource),
-      requiredFilesReviewed,
-    );
+    assert.equal(read(pathsOutputFile), `${requiredFilesReviewed.join("\0")}\0`);
     return { summary, requiredFilesReviewed };
   };
 

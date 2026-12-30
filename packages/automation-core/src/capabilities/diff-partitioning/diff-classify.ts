@@ -186,24 +186,6 @@ export function combineDiffNumstat(
   return Object.freeze([...combined.values()]);
 }
 
-const isShownAsEditOfOldName = (file: DiffFileInput): boolean =>
-  /^R/u.test(file.status ?? "") &&
-  (file.deletions ?? 0) > 0 &&
-  !movesIntoControl(file) &&
-  !file.comesFromSkippedPath;
-
-/** Adds the old name in front of a renamed file, so that git can show its removed lines. */
-export function withRenameSources(
-  entries: readonly DiffFileInput[],
-  paths: readonly string[],
-): readonly string[] {
-  const byName = new Map(entries.map((entry) => [entry.filename, entry]));
-  return paths.flatMap((name) => {
-    const file = byName.get(name);
-    return file?.oldFilename && isShownAsEditOfOldName(file) ? [file.oldFilename, name] : [name];
-  });
-}
-
 export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
   readonly pathsToFetch: readonly string[];
   readonly preclassifiedTier3: boolean;

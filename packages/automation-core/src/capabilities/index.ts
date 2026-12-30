@@ -15,6 +15,7 @@ export {
   parseGitDiffRaw,
   partitionPrDiff,
   selectPathsForPatchFetch,
+  splitEditedRenames,
   splitPatchIntoLineBoundedChunks,
   splitUnifiedDiffByFile,
   TIER1_MAX_BYTES,
@@ -22,7 +23,6 @@ export {
   TIER2_MAX_BYTES,
   TIER2_MAX_FILES,
   verifyBannerOnlyCopyPair,
-  withRenameSources,
 } from "./diff-partitioning/index.ts";
 export * from "./exploration/index.ts";
 export * from "./feedback-ingress/index.ts";

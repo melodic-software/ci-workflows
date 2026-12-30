@@ -265,6 +265,7 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
       MERGE_BASE: mergeBase,
       HEAD_SHA: headSha,
       PATHS_FILE: pathsFile,
+      RENAMES_FILE: path.join(tmpDir, "none"),
       PATCH_FILE: patchFile,
     },
   });

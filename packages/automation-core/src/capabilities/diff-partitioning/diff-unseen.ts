@@ -45,21 +45,17 @@ const isSameVersion = (file: ClassifiedDiffFile): boolean =>
 const isCopyOfAnotherChange = (file: ClassifiedDiffFile): boolean =>
   file.category === "copy_unchanged" && !(file.status.startsWith("C") && file.changes === 0);
 
-function countShownLines(patchText: string, sign: "+" | "-"): number {
+function countRemovedLines(patchText: string): number {
   const lines = patchText.split("\n");
   const firstHunk = lines.findIndex((line) => line.startsWith("@@ "));
   if (firstHunk < 0) return 0;
-  return lines.slice(firstHunk).filter((line) => line.startsWith(sign)).length;
+  return lines.slice(firstHunk).filter((line) => line.startsWith("-")).length;
 }
 
-function patchGap({ patchText, status, additions, deletions }: ClassifiedDiffFile): string {
+function patchGap({ patchText, status, deletions }: ClassifiedDiffFile): string {
   if (!patchText) return "it has no diff";
-  if (/^[RT]/u.test(status) && countShownLines(patchText, "-") < deletions) {
+  if (/^[RT]/u.test(status) && countRemovedLines(patchText) < deletions) {
     return "its removed lines are not in the diff";
-  }
-  // Why: git may pair a new file with another old one here than in the list of changes.
-  if (/^rename from /mu.test(patchText) && countShownLines(patchText, "+") < additions) {
-    return "its added lines are not in the diff";
   }
   return patchText.includes(REPLACEMENT_CHARACTER)
     ? "it is not valid UTF-8 or contains U+FFFD"
@@ -68,11 +64,10 @@ function patchGap({ patchText, status, additions, deletions }: ClassifiedDiffFil
 
 /**
  * A copy of another change in this diff counts as shown when that change is. The patch of a type
- * change, and of a rename whose old name git was not given, holds only the new version, so removed
- * lines are missing from it. Different
- * names that are not valid UTF-8 can decode to one name, and then only one of the files is in the
- * list of changes. A file from a skipped path can have merged unread, so its new name proves nothing
- * about its text. `skipped` marks a file that `skipPaths` names itself; the merge proof accepts it.
+ * change, and of a file that moves into a protected path, holds only the new version, so removed
+ * lines are missing from it. Different names that are not valid UTF-8 can decode to one name, and
+ * then only one of the files is in the list of changes. A file from a skipped path can have merged
+ * unread, so its new name proves nothing about its text. `skipped` marks a file that `skipPaths` names itself; the merge proof accepts it.
  */
 export function findUnseenFiles(
   files: readonly ClassifiedDiffFile[],
