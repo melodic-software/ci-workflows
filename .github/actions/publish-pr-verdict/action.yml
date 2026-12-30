@@ -117,6 +117,7 @@ runs:
       uses: $/.github/actions/run-automation-script
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
         # Why: the lane token cannot read environments; the job's own token can.

@@ -225,7 +225,6 @@ function renderStickyCommentBody(options: {
   });
 }
 
-/** Writes the requested files and says whether the comment offers the release of this commit. */
 export function renderVerdictCommentIfRequested(
   payload: Readonly<Record<string, unknown>>,
   reduced: ReducedPipelineVerdicts,

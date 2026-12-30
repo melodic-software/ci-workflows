@@ -38,13 +38,11 @@ export interface Verdict {
   description: string;
   approvalEnvironment?: string;
 }
-/** An entry of the review history of a workflow run. */
 export interface RunApproval {
   state: string;
   user: User | null;
   environments: { name: string }[];
 }
-/** How the job that waited in the environment ended. */
 export interface ApprovalAnswer {
   runId: string;
   result: string;

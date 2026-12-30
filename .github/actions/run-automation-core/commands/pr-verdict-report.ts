@@ -189,7 +189,6 @@ const isReleasable = (reduced: ReducedPipelineVerdicts, headSha: string): boolea
   headSha !== "" &&
   reduced.securityVerdict !== "hold";
 
-/** What the hold comment knows besides the verdicts. */
 export interface HoldContext {
   readonly fullReview?: string | undefined;
   readonly coverageBlocked?: boolean | undefined;
