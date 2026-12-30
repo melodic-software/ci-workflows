@@ -901,7 +901,10 @@ test("every step that may fail reaches the evaluation, so its failure counts", a
         OUTCOME_PAYLOAD: payload,
       });
       const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
-      assert.ok(Object.values(outcomes).includes("failure"), `${name}: ${id}`);
+      const isCounted = Object.values(outcomes).some((outcome) =>
+        ["failure", "not-judged"].includes(outcome),
+      );
+      assert.ok(isCounted, `${name}: ${id}`);
     }
   }
 });

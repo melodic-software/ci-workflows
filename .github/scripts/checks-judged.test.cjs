@@ -143,6 +143,57 @@ test("each static-analysis tool counts with the outcome that the run in its job 
   }
 });
 
+test("a static-analysis step that stops before it judged any code fails the run for every tool that is on", async () => {
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
+  const { evaluateChecksOutcome } = await import("#automation-core/checks");
+  const { STATIC_ANALYSIS_TOOL_SETTINGS, STATIC_ANALYSIS_TOOLS } = await import(
+    "#automation-core/types"
+  );
+  const { resolveRunChecksOptions } = await import(
+    "../actions/resolve-run-checks-options/resolve.ts"
+  );
+  const { outputs } = readYaml("actions/check-static-analysis/action.yml");
+  const repository = makeTemporaryDirectory("stopped-analysis-");
+  const runChecks = {
+    ...Object.fromEntries(STATIC_ANALYSIS_TOOL_SETTINGS.map((setting) => [setting, true])),
+    osvScanner: false,
+    jq: false,
+  };
+  fs.writeFileSync(
+    path.join(repository, "automation.json"),
+    JSON.stringify({ schemaVersion: 1, checks: { runChecks } }),
+  );
+  const opts = { outcome: "success", outputs: resolveRunChecksOptions({ rootDir: repository }) };
+  const payload = path.join(repository, "payload.json");
+  const toolsThatAreOn = STATIC_ANALYSIS_TOOLS.filter(
+    (tool) => !["osv-scanner", "jq"].includes(tool),
+  );
+  for (const [outcome, run] of [
+    ["failure", { outputs: {} }],
+    ["failure", undefined],
+    ["cancelled", { outputs: {} }],
+    ["success", { outputs: {} }],
+  ]) {
+    const stopped = {
+      outcome,
+      outputs: { outcomes: evaluate(outputs.outcomes.value, { steps: { run } }) },
+    };
+    for (const step of [stopped, { outcome, outputs: {} }]) {
+      stageWorkflowPayload("checks-outcome-payload", {
+        STEPS: JSON.stringify({ opts, osv_scanner: step, static_analysis: step }),
+        OUTCOME_PAYLOAD: payload,
+      });
+      const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+      assert.equal(outcomes.jq, "skipped");
+      assert.equal(outcomes["osv-scanner"], "skipped");
+      const evaluated = evaluateChecksOutcome({ outcomes });
+      assert.equal(evaluated.outcome, "failure");
+      assert.deepEqual(evaluated.failedChecks, toolsThatAreOn);
+      assert.match(evaluated.failureMessage, /^Stopped before judging any code: /u);
+    }
+  }
+});
+
 function scan(script, cwd) {
   const outputFile = path.join(makeTemporaryDirectory("judged-output-"), "output");
   fs.writeFileSync(outputFile, "");

@@ -73,15 +73,23 @@ function readComputedOutcomes(lines) {
   return outcomes;
 }
 
-function readToolOutcome(tool, outcomes) {
-  if (!STATIC_ANALYSIS_TOOLS.includes(tool) || !outcomes) return undefined;
-  return JSON.parse(outcomes)?.[`${tool}-outcome`] || "not-judged";
+const isSwitchedOff = (tool, options = {}) =>
+  ["osv-scanner-options-json", "repo-code-static-analysis-options-json"].some(
+    (name) => JSON.parse(options.outputs?.[name] || "{}")[`${tool}-enabled`] === "false",
+  );
+
+function readToolOutcome(tool, step, options) {
+  if (!step || step.outcome === "skipped") return step?.outcome;
+  const reported = JSON.parse(step.outputs?.outcomes || "{}")?.[`${tool}-outcome`];
+  return reported || (isSwitchedOff(tool, options) ? "skipped" : "not-judged");
 }
 
 function readCheckOutcome(computed, steps, check) {
   const step = steps[stepIdOf(check)];
-  const outcome =
-    computed.get(check) ?? readToolOutcome(check, step?.outputs?.outcomes) ?? step?.outcome;
+  const reported = STATIC_ANALYSIS_TOOLS.includes(check)
+    ? readToolOutcome(check, step, steps.opts)
+    : step?.outcome;
+  const outcome = computed.get(check) ?? reported;
   if (outcome === "failure" && step?.outputs?.judged === "false") return "not-judged";
   return outcome === "" ? "skipped" : outcome;
 }
