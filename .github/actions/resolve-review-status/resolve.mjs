@@ -8,7 +8,7 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
 import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
-import { SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
+import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
@@ -39,12 +39,10 @@ async function findPull({ request, repository, headSha }) {
 
 /** @param {ReportRequest} params @param {string} sha @returns {Promise<CommitStatus | undefined>} */
 async function readOwnStatus({ request, repository, statusWriterId }, sha) {
-  const response = await request(`/repos/${repository}/commits/${sha}/statuses?per_page=100`);
   /** @type {CommitStatus[]} */
-  const statuses = await response.json();
+  const statuses = await readAll(request, `/repos/${repository}/commits/${sha}/statuses`);
   return statuses.find(
-    ({ context, creator }) =>
-      statusWriterId !== undefined && context === POLICY.context && creator?.id === statusWriterId,
+    ({ context, creator }) => context === POLICY.context && creator?.id === statusWriterId,
   );
 }
 
@@ -93,6 +91,10 @@ async function main(env) {
   const { workflow_run: run } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH ?? "", "utf8"));
   const standardsDir = env.STANDARDS_DIR ?? "";
   const { logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
+  const statusWriterId = logins.get(STATUS_WRITER_LOGIN);
+  if (statusWriterId === undefined) {
+    throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
+  }
   const report = await resolveReport({
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
@@ -100,7 +102,7 @@ async function main(env) {
     headSha: env.HEAD_SHA || run?.head_sha || "",
     mergeGroup:
       run?.event === "merge_group" ? { ref: run.head_branch ?? "", sha: run.head_sha ?? "" } : null,
-    statusWriterId: logins.get(STATUS_WRITER_LOGIN),
+    statusWriterId,
     standardsDir,
   });
   process.stdout.write(`${report ? JSON.stringify(report) : "No review status to report"}\n`);

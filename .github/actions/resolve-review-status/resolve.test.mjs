@@ -111,7 +111,9 @@ const report = ({
   const request = async (route) => {
     const answer = answers.find(([pattern]) => pattern.test(route));
     if (!answer) throw Object.assign(new Error("HTTP 404"), { status: 404 });
-    return { json: async () => answer[1] };
+    const page = Number(new URL(route, "https://api.example.invalid").searchParams.get("page"));
+    const [, body] = answer;
+    return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
   };
   return resolveReport({
     request,
@@ -170,6 +172,13 @@ describe("the status on the head commit", () => {
     ["a person's pull request", {}],
     ["a sync with a commit of someone else", sync(undefined, HUMAN)],
     ["a sync whose review failed", { ...sync(), statuses: [status(LANES, "failure")] }],
+    [
+      "a sync whose failed review lies behind 100 statuses of someone else",
+      {
+        ...sync(),
+        statuses: [...Array(100).fill(status(HUMAN, "success")), status(LANES, "failure")],
+      },
+    ],
     ["a sync that deletes a file", sync({ filename: MANAGED, status: "removed" })],
     ["a sync of an unmanaged file", sync({ filename: "src/app.js", status: "modified" })],
     ["a release that changes code", release({ filename: "src/app.js", status: "modified" })],
