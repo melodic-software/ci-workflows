@@ -47,9 +47,7 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
     let baseSha = mergeBase;
     if (baseTipCallerYaml !== undefined) {
       git(repoDir, "checkout", "--quiet", "main");
-      baseSha = commitFiles(repoDir, {
-        [REVIEW_CALLER_PATH]: baseTipCallerYaml,
-      });
+      baseSha = commitFiles(repoDir, { [REVIEW_CALLER_PATH]: baseTipCallerYaml });
     }
     return hasReviewWorkflowOfBase({
       cwd: repoDir,
@@ -66,9 +64,7 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   assert.equal(check(localDollar, { ".github/workflows/helper.yml": "name: pr\n" }), false);
   assert.equal(check(localFlow, { ".github/workflows/helper.yml": "name: pr\n" }), false);
   assert.equal(
-    check(localBlock, {
-      "packages/automation-core/src/index.ts": "export const v = 2;\n",
-    }),
+    check(localBlock, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
     false,
   );
   assert.equal(check(localBlock, { "package.json": '{"name":"demo","imports":{}}\n' }), false);
@@ -81,9 +77,7 @@ test("hasReviewWorkflowOfBase checks local trust paths at mergeBase and baseSha 
   assert.equal(check(localBlock, { "docs/guide.md": "ok\n" }), true);
   assert.equal(check(external, { ".github/workflows/helper.yml": "name: pr\n" }), true);
   assert.equal(
-    check(external, {
-      "packages/automation-core/src/index.ts": "export const v = 2;\n",
-    }),
+    check(external, { "packages/automation-core/src/index.ts": "export const v = 2;\n" }),
     true,
   );
   assert.equal(
@@ -275,13 +269,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
             listJobsForWorkflowRunAttempt: listAttemptJobs,
             listWorkflowRunArtifacts: async () => ({
               data: {
-                artifacts: [
-                  {
-                    id: 888,
-                    name: "automation-review-state-77-5001-1",
-                    expired: false,
-                  },
-                ],
+                artifacts: [{ id: 888, name: "automation-review-state-77-5001-1", expired: false }],
               },
             }),
             downloadArtifact: async () => ({
@@ -333,12 +321,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   const makeHistory = ({
     baseChanges = [],
     sameBranch = [
-      {
-        number: 77,
-        baseRefName: "main",
-        isCrossRepository: false,
-        baseChanges: { nodes: [] },
-      },
+      { number: 77, baseRefName: "main", isCrossRepository: false, baseChanges: { nodes: [] } },
     ],
     hasNextPage = false,
   } = {}) => ({
@@ -348,10 +331,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
         baseRefName: "main",
         baseChanges: { nodes: baseChanges },
       },
-      pullRequests: {
-        pageInfo: { hasNextPage },
-        nodes: sameBranch,
-      },
+      pullRequests: { pageInfo: { hasNextPage }, nodes: sameBranch },
     },
   });
 
@@ -395,9 +375,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
     ["BaseRefChangedEvent", makeHistory({ baseChanges: [{ __typename: "BaseRefChangedEvent" }] })],
     [
       "AutomaticBaseChangeSucceededEvent",
-      makeHistory({
-        baseChanges: [{ __typename: "AutomaticBaseChangeSucceededEvent" }],
-      }),
+      makeHistory({ baseChanges: [{ __typename: "AutomaticBaseChangeSucceededEvent" }] }),
     ],
     [
       "earlier same-branch PR to another base",
@@ -459,11 +437,7 @@ test("resolveIncrementalReviewState rejects retargeted PRs and multi-base branch
   assert.equal(forkSameBranch["review-round"], "4");
   assert.equal(forkSameBranch["security-carried-forward"], "true");
 
-  const workflowRunLookup = await runResolve({
-    state,
-    headRef: "",
-    baseHistory: makeHistory(),
-  });
+  const workflowRunLookup = await runResolve({ state, headRef: "", baseHistory: makeHistory() });
   assert.equal(workflowRunLookup.listQueries[0].branch, "feat/demo");
   assert.equal(workflowRunLookup.outputs["review-round"], "4");
   assert.equal(workflowRunLookup.outputs["security-carried-forward"], "true");

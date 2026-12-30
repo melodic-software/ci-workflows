@@ -77,10 +77,7 @@ cp "${assetsDir}/$asset" "$out"
     ...(overrides.env ?? {}),
   };
 
-  const result = spawnSync("bash", [INSTALL_SCRIPT], {
-    encoding: "utf8",
-    env,
-  });
+  const result = spawnSync("bash", [INSTALL_SCRIPT], { encoding: "utf8", env });
   return {
     ...result,
     log: `${result.stdout}${result.stderr}`,

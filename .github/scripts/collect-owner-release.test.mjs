@@ -16,10 +16,7 @@ function setupTrustedStandardsDir(humanId) {
   fs.mkdirSync(listDir, { recursive: true });
   fs.writeFileSync(
     path.join(listDir, "trusted-actors.json"),
-    JSON.stringify({
-      version: 1,
-      actors: [{ id: humanId, kind: "human", login: "owner" }],
-    }),
+    JSON.stringify({ version: 1, actors: [{ id: humanId, kind: "human", login: "owner" }] }),
     "utf8",
   );
   return dir;

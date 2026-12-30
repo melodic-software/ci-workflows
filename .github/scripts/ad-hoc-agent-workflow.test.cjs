@@ -302,11 +302,7 @@ test("ad-hoc-agent.yml renders valid options-json with capability tool-profile f
             "context-artifact": "ctx-base",
           },
         },
-        "stage-context-repos": {
-          outputs: {
-            "context-artifact": "",
-          },
-        },
+        "stage-context-repos": { outputs: { "context-artifact": "" } },
       },
     });
     const parsed = JSON.parse(rendered);

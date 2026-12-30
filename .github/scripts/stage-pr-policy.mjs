@@ -95,11 +95,7 @@ function ensureBaseAncestorOfTip(git, branch, baseSha, tip) {
 
 function blobToPolicyDoc(blob, filePath) {
   if (!blob) return null;
-  return {
-    path: filePath,
-    content: blob.buffer.toString("utf8"),
-    sha: blob.sha,
-  };
+  return { path: filePath, content: blob.buffer.toString("utf8"), sha: blob.sha };
 }
 
 function readDefaultBranchPolicyBundle(env, changedFiles) {
@@ -150,10 +146,7 @@ function readOrganizationDefaults(env, defaultsPath) {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();
-  const content = readConfinedRegularFile({
-    rootDir: checkout,
-    relativePath: defaultsPath,
-  });
+  const content = readConfinedRegularFile({ rootDir: checkout, relativePath: defaultsPath });
   if (!content?.trim()) {
     throw new Error(
       `melodic-software/standards at ${path.basename(checkout)} has no text in ${defaultsPath}, and every review applies it first. Fix: restore ${defaultsPath} on main in melodic-software/standards, then re-run this job. Not a fix: placeholder text in that file, or removing this repository's use of standards.`,

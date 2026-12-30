@@ -255,11 +255,7 @@ test("a scheduled run that fails on a commit that was green has no culprit", asy
     shas: [, tip],
   } = repositoryWithCommits(2);
   const failed = run("schedule", tip, "failure", 9);
-  const { outputs } = await assess({
-    dir,
-    runs: [failed, run("push", tip, "success", 1)],
-    failed,
-  });
+  const { outputs } = await assess({ dir, runs: [failed, run("push", tip, "success", 1)], failed });
   assert.equal(outputs["culprit-sha"], "");
   assert.equal(outputs["should-revert"], "false");
   assert.equal(outputs.decision, "fix-forward");

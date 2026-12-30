@@ -39,9 +39,7 @@ function run({ sudoers, dropIns = {}, principals }) {
   fs.mkdirSync(path.join(etc, "sudoers.d"));
   for (const [name, body] of Object.entries(dropIns))
     fs.writeFileSync(path.join(etc, "sudoers.d", name), body);
-  const result = spawnSync("bash", [script, etc, ...principals], {
-    encoding: "utf8",
-  });
+  const result = spawnSync("bash", [script, etc, ...principals], { encoding: "utf8" });
   return {
     status: result.status,
     output: result.stdout + result.stderr,
@@ -83,10 +81,7 @@ test("rules for a group, a uid, ALL or a user list holding the runner are droppe
       "%sudoers ALL=(ALL) ALL",
       "",
     ].join("\n"),
-    dropIns: {
-      "50-group": "%docker ALL=(ALL) NOPASSWD:ALL\n",
-      "60-other": "bob ALL=(ALL) ALL\n",
-    },
+    dropIns: { "50-group": "%docker ALL=(ALL) NOPASSWD:ALL\n", "60-other": "bob ALL=(ALL) ALL\n" },
     principals: RUNNER,
   });
   assert.equal(r.status, 0, r.output);

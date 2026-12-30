@@ -141,10 +141,7 @@ for (const split of SPLITS) {
     }
     const scripts = tokenSteps.filter((step) => step.with.script).map((step) => step.with.script);
     assert.deepEqual(scripts, split.publishScripts);
-    assert.deepEqual(publishCaller.permissions, {
-      contents: "read",
-      "id-token": "write",
-    });
+    assert.deepEqual(publishCaller.permissions, { contents: "read", "id-token": "write" });
     assert.deepEqual(push.permissions, publishCaller.permissions);
   });
 
@@ -303,11 +300,7 @@ for (const { file, publishName, marker, env } of [
       });
       return writes;
     };
-    const comment = (id, type, login) => ({
-      id,
-      body: marker,
-      user: { type, login },
-    });
+    const comment = (id, type, login) => ({ id, body: marker, user: { type, login } });
     const ours = comment(1, "Bot", "melodic-automation-lanes[bot]");
     const person = comment(2, "User", "someone");
     const otherBot = comment(3, "Bot", "other[bot]");
@@ -349,9 +342,7 @@ const stepById = (steps, stepId) => steps.find(({ id }) => id === stepId);
 
 function publishRunsAfterPush({ file, push, publish }, pushJob) {
   const { steps } = loadWorkflow(file).jobs[publish];
-  return evaluateExpression(stepById(steps, "publish").if, {
-    needs: { [push]: pushJob },
-  });
+  return evaluateExpression(stepById(steps, "publish").if, { needs: { [push]: pushJob } });
 }
 
 test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
@@ -421,11 +412,7 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
   const watermarksFile = path.join(makeTemporaryDirectory("tidy-rejected-"), "watermarks.json");
   await publishTidyResult({
     github: {
-      rest: {
-        actions: {
-          listArtifactsForRepo: async () => ({ data: { artifacts: [] } }),
-        },
-      },
+      rest: { actions: { listArtifactsForRepo: async () => ({ data: { artifacts: [] } }) } },
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { info() {}, setOutput() {} },
@@ -498,9 +485,7 @@ test("publish-investigation publishes GitHub Issue Artifacts with zero branch pu
     "failure",
   );
   assert.equal(
-    evaluateExpression(taskResult, {
-      steps: { ...okSteps, scan: { outcome: "failure" } },
-    }),
+    evaluateExpression(taskResult, { steps: { ...okSteps, scan: { outcome: "failure" } } }),
     "failure",
   );
   assert.equal(
@@ -576,10 +561,7 @@ function recordingRuntime(graphql, env) {
     runtime: {
       github: {
         graphql: async (query, variables) => {
-          calls.push({
-            mutation: /\{\s*(\w+)\(input/u.exec(query)?.[1],
-            ...variables,
-          });
+          calls.push({ mutation: /\{\s*(\w+)\(input/u.exec(query)?.[1], ...variables });
           return await graphql(variables);
         },
       },
@@ -611,16 +593,8 @@ test("replying posts one reply per resolved thread and keeps going after a refus
   );
   await replyToResolvedThreads(run.runtime);
   assert.deepEqual(run.calls, [
-    {
-      mutation: "addPullRequestReviewThreadReply",
-      threadId: "PRRT_1",
-      body: "one",
-    },
-    {
-      mutation: "addPullRequestReviewThreadReply",
-      threadId: "PRRT_2",
-      body: "two",
-    },
+    { mutation: "addPullRequestReviewThreadReply", threadId: "PRRT_1", body: "one" },
+    { mutation: "addPullRequestReviewThreadReply", threadId: "PRRT_2", body: "two" },
   ]);
   assert.equal(run.warnings.length, 1);
 });

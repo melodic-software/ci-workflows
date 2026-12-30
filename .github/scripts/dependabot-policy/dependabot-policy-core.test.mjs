@@ -150,20 +150,12 @@ describe("dependabot-policy-core", () => {
       "zero-minor",
     );
     assert.equal(
-      classifyUpdateKind({
-        prevVersion: "0.9.0",
-        newVersion: "1.0.0",
-        updateType: "",
-      }),
+      classifyUpdateKind({ prevVersion: "0.9.0", newVersion: "1.0.0", updateType: "" }),
       "major",
     );
     for (const badType of ["", undefined, "version-update:unknown"]) {
       assert.equal(
-        classifyUpdateKind({
-          prevVersion: "0.3.0",
-          newVersion: "0.3.1",
-          updateType: badType,
-        }),
+        classifyUpdateKind({ prevVersion: "0.3.0", newVersion: "0.3.1", updateType: badType }),
         "",
       );
     }

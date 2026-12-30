@@ -25,9 +25,7 @@ function resolve(options) {
 }
 
 test("explicit exact input wins over package.json and fallback", () => {
-  const packageJsonPath = writePackage({
-    devDependencies: { "@biomejs/biome": "2.5.6" },
-  });
+  const packageJsonPath = writePackage({ devDependencies: { "@biomejs/biome": "2.5.6" } });
   assert.deepEqual(resolve({ versionInput: "2.4.0", packageJsonPath }), {
     version: "2.4.0",
     source: "input",
@@ -35,9 +33,7 @@ test("explicit exact input wins over package.json and fallback", () => {
 });
 
 test("exact package.json pin wins over fallback", () => {
-  const packageJsonPath = writePackage({
-    dependencies: { "@biomejs/biome": "2.5.6" },
-  });
+  const packageJsonPath = writePackage({ dependencies: { "@biomejs/biome": "2.5.6" } });
   assert.deepEqual(resolve({ fallbackVersion: "2.5.4", packageJsonPath }), {
     version: "2.5.6",
     source: "package.json",
@@ -55,19 +51,12 @@ test("absent package.json uses fallback", () => {
 });
 
 test("absent package entry uses fallback", () => {
-  const packageJsonPath = writePackage({
-    devDependencies: { typescript: "5.9.3" },
-  });
-  assert.deepEqual(resolve({ packageJsonPath }), {
-    version: "2.5.6",
-    source: "fallback",
-  });
+  const packageJsonPath = writePackage({ devDependencies: { typescript: "5.9.3" } });
+  assert.deepEqual(resolve({ packageJsonPath }), { version: "2.5.6", source: "fallback" });
 });
 
 test("ranged package.json pin fails closed", () => {
-  const packageJsonPath = writePackage({
-    devDependencies: { "@biomejs/biome": "^2.5.6" },
-  });
+  const packageJsonPath = writePackage({ devDependencies: { "@biomejs/biome": "^2.5.6" } });
   assert.throws(
     () => resolve({ packageJsonPath }),
     (error) =>

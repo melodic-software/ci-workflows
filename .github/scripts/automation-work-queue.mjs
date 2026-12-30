@@ -243,11 +243,7 @@ export async function resolveActiveRunIssueNumber(github, repo, runId, core, run
     Number.isSafeInteger(parsedAttempt) && parsedAttempt > 0 ? parsedAttempt : 1;
   try {
     const res = await withBoundedRetry(() =>
-      github.rest.actions.listWorkflowRunArtifacts({
-        ...repo,
-        run_id: runId,
-        per_page: 100,
-      }),
+      github.rest.actions.listWorkflowRunArtifacts({ ...repo, run_id: runId, per_page: 100 }),
     );
     const artifacts = res?.data?.artifacts || [];
     for (const artifact of artifacts) {
@@ -285,10 +281,7 @@ async function readCurrentWorkflowId(github, context) {
     return null;
   }
   const currentRun = await withBoundedRetry(() =>
-    github.rest.actions.getWorkflowRun({
-      ...context.repo,
-      run_id: context.runId,
-    }),
+    github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
   );
   return currentRun.data?.workflow_id ?? null;
 }
@@ -365,10 +358,7 @@ export async function listActiveWork({ github, context, core }) {
         core,
         run.run_attempt,
       );
-      activeWork.push({
-        issueNumber,
-        slotId: `slot-${activeWork.length + 1}`,
-      });
+      activeWork.push({ issueNumber, slotId: `slot-${activeWork.length + 1}` });
     }
   } catch (error) {
     core?.info?.(`Skipping active workflow-run CONWIP check: ${error?.message || error}`);
@@ -399,12 +389,7 @@ export async function listAllOpenPullRequests(github, repo, trustedList) {
   const openPullRequests = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
     const prs = await withBoundedRetry(() =>
-      github.rest.pulls.list({
-        ...repo,
-        state: "open",
-        per_page: OPEN_PR_PAGE_SIZE,
-        page,
-      }),
+      github.rest.pulls.list({ ...repo, state: "open", per_page: OPEN_PR_PAGE_SIZE, page }),
     );
     const batch = prs?.data || [];
     for (const pr of batch) {
@@ -470,11 +455,7 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
     );
   }
   const res = await withBoundedRetry(() =>
-    github.rest.issues.listComments({
-      ...repo,
-      issue_number: issueNumber,
-      per_page: 100,
-    }),
+    github.rest.issues.listComments({ ...repo, issue_number: issueNumber, per_page: 100 }),
   );
   return Array.isArray(res) ? res : res?.data || [];
 }
@@ -507,11 +488,7 @@ export async function fetchExplicitIssueNode(github, repo, issueNumber) {
     github,
     WORK_EXPLICIT_ISSUE_QUERY,
     WORK_EXPLICIT_ISSUE_FALLBACK_QUERY,
-    {
-      owner: repo.owner,
-      repo: repo.repo,
-      number: issueNumber,
-    },
+    { owner: repo.owner, repo: repo.repo, number: issueNumber },
   );
   return data?.repository?.issue || null;
 }
@@ -524,11 +501,7 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
       github,
       WORK_READY_ISSUES_QUERY,
       WORK_READY_ISSUES_FALLBACK_QUERY,
-      {
-        owner: repo.owner,
-        repo: repo.repo,
-        cursor,
-      },
+      { owner: repo.owner, repo: repo.repo, cursor },
     );
     const conn = data?.repository?.issues;
     issues.push(...(conn?.nodes || []));
@@ -557,9 +530,7 @@ export async function isIssueHeld({
       trustedList,
       statusField,
     }),
-  ).catch((error) => ({
-    reason: `its changes could not be read (${error.message})`,
-  }));
+  ).catch((error) => ({ reason: `its changes could not be read (${error.message})` }));
   if (reason) {
     core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
   }

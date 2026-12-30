@@ -149,30 +149,13 @@ export function prepareCodeReview(params) {
     priorHeadIsAncestor: priorState !== null,
   });
   if (!plan.enabled) return plan;
-  const deltas = readPartitionDeltas({
-    cwd,
-    gitEnv,
-    plan,
-    priorState,
-    headSha,
-    unseenFiles,
-  });
+  const deltas = readPartitionDeltas({ cwd, gitEnv, plan, priorState, headSha, unseenFiles });
   if (deltas) {
-    stageFollowUpPartitionArtifacts({
-      plan,
-      deltas,
-      tier,
-      contextDir,
-      partitionsDir,
-    });
+    stageFollowUpPartitionArtifacts({ plan, deltas, tier, contextDir, partitionsDir });
     return plan;
   }
   core.info?.(
     "The deltas cannot show everything since the last code review; falling back to full review",
   );
-  return planIncrementalCodeReview({
-    ...codeReview,
-    priorState: null,
-    priorHeadIsAncestor: false,
-  });
+  return planIncrementalCodeReview({ ...codeReview, priorState: null, priorHeadIsAncestor: false });
 }

@@ -127,10 +127,7 @@ test("checkTrustedWorkflowRun pages jobs by total_count and refuses a partial li
   assert.equal(stalled.reason, "upstream-job-skipped");
   assert.equal(stalled.jobPaths.length, 2);
 
-  const endless = await outcomeOf({
-    ...gate,
-    jobPages: [{ total_count: 999, jobs: [job] }],
-  });
+  const endless = await outcomeOf({ ...gate, jobPages: [{ total_count: 999, jobs: [job] }] });
   assert.equal(endless.reason, "upstream-job-skipped");
   assert.equal(endless.jobPaths.length, 50);
 });

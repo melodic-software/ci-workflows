@@ -85,9 +85,7 @@ test("lock-changes follows nested $/ self-repo composites in remote actions and 
     after,
     before,
     ["--root", root],
-    actionFiles({
-      "melodic-software/ci-workflows/.github/actions/setup-uv-inner": actionFile([]),
-    }),
+    actionFiles({ "melodic-software/ci-workflows/.github/actions/setup-uv-inner": actionFile([]) }),
   );
   assert.equal(undeclared.status, 1, undeclared.stderr);
   assert.equal(
@@ -157,11 +155,7 @@ test("relock.sh advances ci-workflows when transitive uses come through $/ self-
   const uvSha = "b".repeat(40);
   const uvPin = `astral-sh/setup-uv@${uvSha}`;
   const result = advance(t, {
-    upstream: {
-      ...UPSTREAM,
-      [CI]: { commit: NEW, uses: [uvPin] },
-      [uvPin]: { commit: uvSha },
-    },
+    upstream: { ...UPSTREAM, [CI]: { commit: NEW, uses: [uvPin] }, [uvPin]: { commit: uvSha } },
     actionFiles: {
       "melodic-software/ci-workflows/.github/actions/bump-versions": actionFile([
         "$/.github/actions/setup-uv",

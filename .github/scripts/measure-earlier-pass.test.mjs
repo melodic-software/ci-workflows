@@ -29,11 +29,7 @@ test("each job is billed in whole minutes at the price of its runner", () => {
     job("Core", 90, "own-runner"),
     skipped("Audit"),
   ]);
-  assert.deepEqual(cost, {
-    dollars: 2 * 0.006 + 0.002,
-    billedMinutes: 3,
-    ownMinutes: 2,
-  });
+  assert.deepEqual(cost, { dollars: 2 * 0.006 + 0.002, billedMinutes: 3, ownMinutes: 2 });
 });
 
 test("a run counts as reused only when nothing but the lookup and the gate ran", () => {
@@ -101,10 +97,7 @@ test("a new run of an old commit still tested the base of the first run", () => 
 
 test("each change since the earlier run is named", () => {
   const state = facts();
-  state.queueRun = {
-    created_at: at(71),
-    referenced_workflows: [{ ...shared[0], sha: "2" }],
-  };
+  state.queueRun = { created_at: at(71), referenced_workflows: [{ ...shared[0], sha: "2" }] };
   Object.assign(state.earlier, { conclusion: "failure", run_attempt: 2 });
   state.files = [".github/workflows/pr-require-checks.yml"];
   assert.deepEqual(refusals(state), [
@@ -205,13 +198,7 @@ test("a failed daily run is a suspect only for the merges it is the first to che
 });
 
 test("the rule decides", () => {
-  const good = {
-    reused: 20,
-    notCovered: 0,
-    suspects: 0,
-    netShare: 0.1,
-    days: 7,
-  };
+  const good = { reused: 20, notCovered: 0, suspects: 0, netShare: 0.1, days: 7 };
   assert.equal(verdict(good), "keep");
   assert.match(verdict({ ...good, netShare: 0.09 }), /^drop/u);
   assert.match(verdict({ ...good, reused: 19 }), /^extend/u);

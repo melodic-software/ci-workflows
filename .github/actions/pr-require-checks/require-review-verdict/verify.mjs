@@ -46,11 +46,7 @@ export async function main(
           options,
         });
     writeGithubOutputs(
-      {
-        verdict: result.verdict,
-        provenance: result.provenance,
-        "run-url": result.runUrl,
-      },
+      { verdict: result.verdict, provenance: result.provenance, "run-url": result.runUrl },
       env.GITHUB_OUTPUT ?? "",
     );
     process.stdout.write(

@@ -22,12 +22,7 @@ const laneRequests = fs
     return Object.entries(parseWorkflow(text).jobs ?? {}).flatMap(([jobId, { steps }]) =>
       flattenSteps(steps)
         .filter(({ uses }) => uses?.endsWith("/request-lane-token"))
-        .map(({ with: { lane, activity } }) => ({
-          file,
-          job: `${file}:${jobId}`,
-          lane,
-          activity,
-        })),
+        .map(({ with: { lane, activity } }) => ({ file, job: `${file}:${jobId}`, lane, activity })),
     );
   });
 

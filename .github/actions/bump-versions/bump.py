@@ -50,28 +50,10 @@ from publish import (
     signed_commit,
     update_ref,
 )
-from resolve import (
-    date_tags,
-    list_releases,
-    planned_edits,
-    release_url,
-    resolve_tool,
-)
-from runtime import (
-    BumpError,
-    RateLimitedError,
-    lookup_sum,
-    parse_sums,
-    parse_version,
-)
+from resolve import date_tags, list_releases, planned_edits, release_url, resolve_tool
+from runtime import BumpError, RateLimitedError, lookup_sum, parse_sums, parse_version
 from sources.base import Release
-from verify import (
-    Verifier,
-    apply_case,
-    decoded_text,
-    oci_digest,
-    zip_member_digest,
-)
+from verify import Verifier, apply_case, decoded_text, oci_digest, zip_member_digest
 
 __all__ = [
     "MERGEABLE_TRIES",
@@ -134,9 +116,7 @@ __all__ = [
 
 def _prepare_hooks() -> prepare_mod.PrepareHooks:
     return prepare_mod.PrepareHooks(
-        resolve_tool=resolve_tool,
-        bot_prs=bot_prs,
-        lookup_digest=oci_digest,
+        resolve_tool=resolve_tool, bot_prs=bot_prs, lookup_digest=oci_digest
     )
 
 
@@ -185,10 +165,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
 def cmd_publish(args: argparse.Namespace) -> int:
     return publish_mod.run_publish(
-        args,
-        hooks=_publish_hooks(),
-        close_fn=close_stale,
-        publish_fn=publish_bump,
+        args, hooks=_publish_hooks(), close_fn=close_stale, publish_fn=publish_bump
     )
 
 

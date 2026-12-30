@@ -209,11 +209,7 @@ function buildReducePayloadObject({
     securityLegOutcomes: legs.sec,
     codexProviderDisabled: Boolean(sw.codexProviderDisabled),
     isSameRepo: env.IS_SAME_REPO === "true",
-    degradation: {
-      ...sw,
-      isSameRepo: env.IS_SAME_REPO === "true",
-      specLegOutcomes: legs.spec,
-    },
+    degradation: { ...sw, isSameRepo: env.IS_SAME_REPO === "true", specLegOutcomes: legs.spec },
     needCodeReview,
     needSecurityReview,
   };

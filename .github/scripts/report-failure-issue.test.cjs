@@ -5,11 +5,7 @@ const test = require("node:test");
 
 const { run } = require("../actions/report-failure-issue/report.cjs");
 
-const context = {
-  repo: { owner: "o", repo: "r" },
-  serverUrl: "https://github.com",
-  runId: 42,
-};
+const context = { repo: { owner: "o", repo: "r" }, serverUrl: "https://github.com", runId: 42 };
 const RUN = "https://github.com/o/r/actions/runs/42";
 
 function fake(issues) {
@@ -43,13 +39,7 @@ function fake(issues) {
 }
 
 const KEY = "Version bump failed";
-const env = (over) => ({
-  ISSUE_KEY: KEY,
-  FAILED: "true",
-  BODY: "",
-  LABELS: "",
-  ...over,
-});
+const env = (over) => ({ ISSUE_KEY: KEY, FAILED: "true", BODY: "", LABELS: "", ...over });
 
 const PARITY = {
   ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
@@ -137,10 +127,7 @@ test("a bad key, title, marker, or failed value fails before any API call", asyn
 });
 
 test("embeds a hidden HTML-comment marker and matches it even after the issue is retitled", async () => {
-  const f1 = await report([], {
-    ...PARITY,
-    LABELS: "recurring, package-sync",
-  });
+  const f1 = await report([], { ...PARITY, LABELS: "recurring, package-sync" });
   const [, created] = f1.calls.find(([n]) => n === "create");
   assert.equal(created.title, PARITY.ISSUE_TITLE);
   assert.ok(created.body.includes("<!-- report-failure-issue: parity:uv/astral-sh.uv -->"));
@@ -183,9 +170,7 @@ test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings"
   assert.match(created1.body, /\n## Evidence\n\nFailed run: /u);
   assert.doesNotMatch(created1.body, /^#42\b/mu);
 
-  const f2 = await report([], {
-    BODY: "## Summary\n\nCustom structured report.\n\n#99 details.",
-  });
+  const f2 = await report([], { BODY: "## Summary\n\nCustom structured report.\n\n#99 details." });
   const [, created2] = f2.calls.find(([n]) => n === "create");
   assert.equal((created2.body.match(/^## Summary$/gmu) || []).length, 1);
   assert.match(created2.body, /Issue #99 details\./u);

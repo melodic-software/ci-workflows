@@ -220,9 +220,7 @@ function stageUnblockContext(env) {
 }
 
 function writeSimplifyEvalPayload(env) {
-  writeCleanupEvalPayload(env, {
-    prNumber: env.PR_NUMBER ? Number(env.PR_NUMBER) : undefined,
-  });
+  writeCleanupEvalPayload(env, { prNumber: env.PR_NUMBER ? Number(env.PR_NUMBER) : undefined });
 }
 
 function writeTidyEvalPayload(env) {

@@ -183,10 +183,7 @@ def planned_edits(
 
 
 def resolve_tool(
-    row: dict[str, Any],
-    tool: dict[str, Any],
-    work: Path,
-    run: ResolveContext,
+    row: dict[str, Any], tool: dict[str, Any], work: Path, run: ResolveContext
 ) -> list[PinEdit] | None:
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
@@ -215,8 +212,7 @@ def resolve_tool(
         "latest": sel.latest.version if sel.latest else row["current"],
         "latestDate": policy_mod.iso(sel.latest.date) if sel.latest else None,
         "daysBehind": policy_mod.days_between(
-            sel.oldest_newer.date if sel.oldest_newer else None,
-            run.now,
+            sel.oldest_newer.date if sel.oldest_newer else None, run.now
         ),
         "cooldownDays": sel.cooldown,
         "cooldownApplied": bool(sel.latest and sel.chosen != sel.latest),

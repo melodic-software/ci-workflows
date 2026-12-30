@@ -43,10 +43,7 @@ for (const [value, counts] of SWITCH_VALUES) {
   const verb = counts ? "uses" : "does not use";
 
   test(`an agent leg ${verb} ANTHROPIC_API_KEY while the switch is ${shown}`, async () => {
-    const env = {
-      ANTHROPIC_API_KEY: "paid-key",
-      ...switchedTo("METERED_API_KEYS_ENABLED", value),
-    };
+    const env = { ANTHROPIC_API_KEY: "paid-key", ...switchedTo("METERED_API_KEYS_ENABLED", value) };
     assert.equal(await keyFor("api-key", env), counts ? "paid-key" : "");
     assert.equal(
       await keyFor("api-key", { ...env, AGENT_CREDENTIAL: "own" }),

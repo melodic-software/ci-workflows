@@ -52,10 +52,7 @@ test("RELOCK_ADVANCE_OWN=false still advances official actions past cooldown wit
     result.after,
     renderLock({
       workflows: { [WORKFLOW]: [CHECKOUT, CI] },
-      dependencies: {
-        [CHECKOUT]: { commit: commits["actions/checkout"] },
-        [CI]: { commit: OLD },
-      },
+      dependencies: { [CHECKOUT]: { commit: commits["actions/checkout"] }, [CI]: { commit: OLD } },
     }),
   );
   assert.equal(result.output, "changed=true\nofficial-advanced=true\n");
@@ -89,23 +86,15 @@ test("RELOCK_ADVANCE_OWN=false still updates the entry of a synced workflow that
   const review = ".github/workflows/on-review.yml";
   const result = withAdvanceOwnEnv("false", () =>
     advance(t, {
-      committed: {
-        ...COMMITTED,
-        workflows: { ...COMMITTED.workflows, [review]: [CI] },
-      },
-      files: {
-        [review]: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n",
-      },
+      committed: { ...COMMITTED, workflows: { ...COMMITTED.workflows, [review]: [CI] } },
+      files: { [review]: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n" },
       managedWorkflows: [review],
     }),
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.after,
-    renderLock({
-      ...COMMITTED,
-      workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
-    }),
+    renderLock({ ...COMMITTED, workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] } }),
   );
   assert.equal(result.output, "changed=true\n");
 });
@@ -115,10 +104,7 @@ test("RELOCK_ADVANCE_OWN=false leaves the lock as it was when a synced workflow 
   const fork = `actions/checkout@${NEW}`;
   const result = withAdvanceOwnEnv("false", () =>
     advance(t, {
-      committed: {
-        ...COMMITTED,
-        workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] },
-      },
+      committed: { ...COMMITTED, workflows: { ...COMMITTED.workflows, [review]: [CHECKOUT] } },
       rewritten: { [fork]: "unreachable-pin" },
       files: { [review]: `jobs:\n  a:\n    steps:\n      - uses: ${fork}\n` },
       managedWorkflows: [review],
@@ -135,10 +121,7 @@ test("RELOCK_ADVANCE_OWN=true advances ci-workflows@main to its new head", (t) =
     result.after,
     renderLock({
       ...COMMITTED,
-      dependencies: {
-        ...COMMITTED.dependencies,
-        [CI]: { commit: NEW, uses: [SETUP] },
-      },
+      dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
     }),
   );
   assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");

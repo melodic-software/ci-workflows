@@ -45,10 +45,7 @@ function githubWith(issue, { pulls = [], unreadable = false } = {}) {
     ...issue,
     labels: { nodes: issue.labels },
     issueFieldValues: { nodes: issue.fieldValues },
-    timelineItems: {
-      pageInfo: { hasPreviousPage: false },
-      nodes: issue.events,
-    },
+    timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: issue.events },
     comments: {
       totalCount: issue.comments.length,
       nodes: issue.comments.slice(-argumentOf(query, "comments")),
@@ -59,9 +56,7 @@ function githubWith(issue, { pulls = [], unreadable = false } = {}) {
     graphql: async (query, { cursor } = {}) => {
       if (query.includes("issues(states: OPEN")) {
         return {
-          repository: {
-            issues: { pageInfo: { hasNextPage: false }, nodes: [node(query)] },
-          },
+          repository: { issues: { pageInfo: { hasNextPage: false }, nodes: [node(query)] } },
         };
       }
       if (!query.includes("before: $cursor")) {
@@ -75,10 +70,7 @@ function githubWith(issue, { pulls = [], unreadable = false } = {}) {
           issue: {
             comments: {
               nodes: issue.comments.slice(start, end),
-              pageInfo: {
-                hasPreviousPage: start > 0,
-                startCursor: String(start),
-              },
+              pageInfo: { hasPreviousPage: start > 0, startCursor: String(start) },
             },
           },
         },
@@ -150,11 +142,7 @@ const BOT_MARKS = [
   ["that a person also marked", true, { events: [marked(3, "Bot"), marked(4, "User")] }],
   ["by a member", true, { author: MEMBER, authorAssociation: "MEMBER" }],
 ];
-const markedByBot = (overrides) =>
-  readyIssue({
-    events: [marked(3, "Bot")],
-    ...overrides,
-  });
+const markedByBot = (overrides) => readyIssue({ events: [marked(3, "Bot")], ...overrides });
 
 for (const [name, takes, overrides] of BOT_MARKS) {
   test(`the work context ${takes ? "takes" : "refuses"} an issue that a bot marked ready, ${name}`, async () => {
@@ -171,11 +159,7 @@ for (const [name, takes, overrides] of BOT_MARKS) {
 }
 
 test("admission holds an outsider's issue that has the ready mark only as a label", async () => {
-  const issue = {
-    fieldValues: [],
-    events: [],
-    labels: [{ name: "ready" }],
-  };
+  const issue = { fieldValues: [], events: [], labels: [{ name: "ready" }] };
   const admit = async (overrides) =>
     (
       await runStep(
@@ -253,10 +237,7 @@ for (const [picker, file, step] of PICKERS) {
     ["a cooldown", `class=agent attempt=1 next-after=${at(9)}`],
   ]) {
     test(`${picker} keeps ${name} after many later comments`, async () => {
-      const failure = {
-        author: LANES,
-        body: `<!-- automation-work-failure ${marker} -->`,
-      };
+      const failure = { author: LANES, body: `<!-- automation-work-failure ${marker} -->` };
       for (const later of [0, 30, 250]) {
         const issue = pickerIssue({ comments: [failure, ...chatter(later)] });
         for (const env of ROUTES) {
@@ -364,12 +345,7 @@ for (const [name, author, association, body, shown, expected, left = 0] of [
   ],
 ]) {
   test(`the work context gives an issue by ${name}`, async () => {
-    const issue = readyIssue({
-      author,
-      authorAssociation: association,
-      body,
-      bodyText: shown,
-    });
+    const issue = readyIssue({ author, authorAssociation: association, body, bodyText: shown });
     const context = await runStep("automation-work-ops.mjs", "stageWorkContext", issue);
     assert.equal(context.body, expected);
     assert.deepEqual(
@@ -477,11 +453,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
     },
     context: { repo: { owner: "acme", repo: "demo" }, runId: 10 },
     core: { info() {}, warning() {} },
-    env: {
-      STANDARDS_DIR,
-      AUTOMATION_CONFIG_PATH: configPath,
-      PAYLOAD_FILE: payloadFile,
-    },
+    env: { STANDARDS_DIR, AUTOMATION_CONFIG_PATH: configPath, PAYLOAD_FILE: payloadFile },
   });
   assert.equal(sawFallbackQuery, true);
   const queuePayload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
@@ -528,9 +500,7 @@ test("listActiveWork counts active implement-work-item runs when called from adm
             },
           }),
           listWorkflowRunArtifacts: async ({ run_id }) => ({
-            data: {
-              artifacts: run_id === 999 ? [{ name: "automation-work-context-42-1" }] : [],
-            },
+            data: { artifacts: run_id === 999 ? [{ name: "automation-work-context-42-1" }] : [] },
           }),
         },
       },
@@ -810,9 +780,7 @@ test("issue hold stays active when a person withdraws agent-ready and a bot late
             body: "Details",
             bodyText: "Details",
             lastEditedAt: null,
-            issueFieldValues: {
-              nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
-            },
+            issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
             timelineItems: {
               nodes: [
                 {
@@ -875,12 +843,7 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     path: ".github/workflows/ci.yml",
   }));
   const page2Runs = [
-    {
-      id: 200,
-      workflow_id: 42,
-      path: ".github/workflows/implement-work-item.yml",
-      run_attempt: 1,
-    },
+    { id: 200, workflow_id: 42, path: ".github/workflows/implement-work-item.yml", run_attempt: 1 },
   ];
   const requestedPages = [];
   const active = await listActiveWork({
@@ -951,10 +914,7 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     body: "Depends on #404",
     fieldValues: [{ name: "ready", field: WORK_STATUS }],
   });
-  const admissionGithub = {
-    ...githubWith(admissionIssue),
-    rest: githubWithOpenPr.rest,
-  };
+  const admissionGithub = { ...githubWith(admissionIssue), rest: githubWithOpenPr.rest };
   const admissionPayload = path.join(dir, "admission-pr-dep.json");
   await fetchAdmissionState({
     github: admissionGithub,

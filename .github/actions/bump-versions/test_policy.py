@@ -544,8 +544,7 @@ class LaneGateTest(unittest.TestCase):
                     self.assertEqual(armed, [], "an unreviewed bump must not be armed")
                     self.assertFalse(pin["autoMerge"])
                     self.assertEqual(
-                        pin["detail"],
-                        f"waits for {waiting} on {sha[:12]}",
+                        pin["detail"], f"waits for {waiting} on {sha[:12]}"
                     )
 
     def test_a_bump_unreviewed_past_the_stall_limit_fails(self) -> None:

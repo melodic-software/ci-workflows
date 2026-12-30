@@ -44,9 +44,9 @@ function listWorkflowFiles() {
 }
 
 function listActionFiles() {
-  return walkFiles(ACTIONS_DIR, {
-    skipDirs: new Set(["node_modules", ".git", "fixtures"]),
-  }).filter((f) => path.basename(f) === "action.yml");
+  return walkFiles(ACTIONS_DIR, { skipDirs: new Set(["node_modules", ".git", "fixtures"]) }).filter(
+    (f) => path.basename(f) === "action.yml",
+  );
 }
 
 function readYaml(file) {
@@ -303,27 +303,18 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   const needed = (on) => {
     const opts = { ...allOff };
     for (const name of on) opts[name] = true;
-    const out = resolveRunChecksOptions({
-      rootDir: dir,
-      optionsJson: JSON.stringify(opts),
-    });
+    const out = resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify(opts) });
     return {
       "run-checks": out["needs-standards"],
       "run-repo-code-checks": out["repo-code-needs-standards"],
     };
   };
-  assert.deepEqual(needed([]), {
-    "run-checks": "false",
-    "run-repo-code-checks": "false",
-  });
+  assert.deepEqual(needed([]), { "run-checks": "false", "run-repo-code-checks": "false" });
   for (const name of STANDARDS_READING_CHECKS) {
     const inRepoCodeJob = REPO_CODE_CHECKS.includes(name);
     assert.deepEqual(
       needed([name]),
-      {
-        "run-checks": String(!inRepoCodeJob),
-        "run-repo-code-checks": String(inRepoCodeJob),
-      },
+      { "run-checks": String(!inRepoCodeJob), "run-repo-code-checks": String(inRepoCodeJob) },
       name,
     );
   }

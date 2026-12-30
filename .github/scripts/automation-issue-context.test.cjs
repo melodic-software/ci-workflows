@@ -13,11 +13,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPORTER = { __typename: "User", login: "reporter" };
 const OUTSIDER = { __typename: "User", login: "someone" };
-const WORKFLOW_BOT = {
-  __typename: "Bot",
-  login: "github-actions",
-  databaseId: 41898282,
-};
+const WORKFLOW_BOT = { __typename: "Bot", login: "github-actions", databaseId: 41898282 };
 const TRIAGE_MARKER = "<!-- automation-work-triage -->";
 
 const comment = (author, body, overrides = {}) => ({
@@ -47,12 +43,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
       graphql: async (query) => ({
         repository: {
           issue: query.includes("comments(")
-            ? {
-                comments: {
-                  pageInfo: { hasPreviousPage: false },
-                  nodes: comments,
-                },
-              }
+            ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: comments } }
             : { issueFieldValues: { nodes: [] } },
         },
       }),
@@ -67,11 +58,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
               ...(mediaType?.format === "full" && { body_text: bodyText }),
               labels: [],
               ...fields,
-              user: user && {
-                type: user.__typename,
-                login: user.login,
-                id: user.databaseId,
-              },
+              user: user && { type: user.__typename, login: user.login, id: user.databaseId },
             },
           }),
         },
@@ -79,12 +66,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { setOutput() {} },
-    env: {
-      ISSUE_NUMBER: "7",
-      CONTEXT_DIR: dir,
-      STANDARDS_DIR,
-      DEDUP_INPUT_FILE: dedupFile,
-    },
+    env: { ISSUE_NUMBER: "7", CONTEXT_DIR: dir, STANDARDS_DIR, DEDUP_INPUT_FILE: dedupFile },
   });
   const context = JSON.parse(fs.readFileSync(path.join(dir, "context.json"), "utf8"));
   return {
@@ -101,25 +83,18 @@ for (const lane of LANES) {
   for (const [name, shown] of [
     [
       "an owner",
-      comment({ __typename: "User", login: "owner" }, "x", {
-        authorAssociation: "OWNER",
-      }),
+      comment({ __typename: "User", login: "owner" }, "x", { authorAssociation: "OWNER" }),
     ],
     [
       "a member",
-      comment({ __typename: "User", login: "member" }, "x", {
-        authorAssociation: "MEMBER",
-      }),
+      comment({ __typename: "User", login: "member" }, "x", { authorAssociation: "MEMBER" }),
     ],
     ["one of our lanes", comment(LANES_BOT, "x")],
     ["a listed person", comment(LISTED_PERSON, "x", { authorAssociation: "CONTRIBUTOR" })],
     ["the reporter", comment(REPORTER, "x")],
     [
       "the reporter, who edited it",
-      comment(REPORTER, "x", {
-        editor: REPORTER,
-        lastEditedAt: "2026-12-10T02:00:00Z",
-      }),
+      comment(REPORTER, "x", { editor: REPORTER, lastEditedAt: "2026-12-10T02:00:00Z" }),
     ],
   ]) {
     test(`${lane[0]} shows a comment by ${name}`, async () => {
@@ -154,10 +129,7 @@ for (const lane of LANES) {
     ["the reporter of an unknown issue author", comment(REPORTER, "secret text"), null],
     [
       "the reporter, edited by someone else",
-      comment(REPORTER, "secret text", {
-        editor: OUTSIDER,
-        lastEditedAt: "2026-12-10T02:00:00Z",
-      }),
+      comment(REPORTER, "secret text", { editor: OUTSIDER, lastEditedAt: "2026-12-10T02:00:00Z" }),
     ],
   ]) {
     test(`${lane[0]} counts but does not show a comment by ${name}`, async () => {
@@ -199,10 +171,7 @@ for (const lane of LANES) {
     assert.equal(outsiders.body, cleaned);
     assert.deepEqual(outsiders.shown, [cleaned, text]);
 
-    const members = await stage(lane, comments, member, {
-      ...issue,
-      author_association: "MEMBER",
-    });
+    const members = await stage(lane, comments, member, { ...issue, author_association: "MEMBER" });
     assert.equal(members.title, issue.title);
     assert.equal(members.body, text);
   });

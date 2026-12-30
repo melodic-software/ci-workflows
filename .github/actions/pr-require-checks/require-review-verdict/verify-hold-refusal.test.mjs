@@ -145,10 +145,7 @@ describe("require-review-verdict when a review run finished green with outcome=h
     ],
     [
       "an exempt run with missing telemetry when non-pass artifact exists",
-      {
-        includeTelemetryArtifact: false,
-        options: { exempt: true, "exempt-label": "test-exempt" },
-      },
+      { includeTelemetryArtifact: false, options: { exempt: true, "exempt-label": "test-exempt" } },
       /ended in non-pass state/u,
     ],
     [
@@ -194,11 +191,7 @@ describe("require-review-verdict when a review run finished green with outcome=h
       eventName: "pull_request",
       prNumber: 9,
       headSha: SHA_A,
-      options: reviewOptions({
-        ...BOT_OPTIONS,
-        exempt: true,
-        "exempt-label": "test-exempt",
-      }),
+      options: reviewOptions({ ...BOT_OPTIONS, exempt: true, "exempt-label": "test-exempt" }),
     });
     assert.equal(res.verdict, "exempt");
   });

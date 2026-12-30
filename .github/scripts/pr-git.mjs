@@ -20,8 +20,5 @@ export function splitCombinedDiff(combined) {
     if (nextOffset === -1) break;
     offset = nextOffset;
   }
-  return {
-    raw: combined.subarray(0, offset),
-    numstat: combined.subarray(offset),
-  };
+  return { raw: combined.subarray(0, offset), numstat: combined.subarray(offset) };
 }

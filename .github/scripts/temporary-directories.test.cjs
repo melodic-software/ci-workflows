@@ -16,9 +16,7 @@ function startChild(wait) {
     console.log(JSON.stringify({ directory, exists: fs.existsSync(directory) }));
     if (${wait}) setInterval(() => {}, 1000);
   `;
-  const child = spawn(process.execPath, ["-e", script], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
+  const child = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "inherit"] });
   const created = new Promise((resolve, reject) => {
     let output = "";
     child.stdout.on("data", (chunk) => {

@@ -48,9 +48,7 @@ const RELEASES = {
 const actionFile = (uses) =>
   `runs:\n  using: composite\n  steps:\n${uses.map((key) => `    - uses: ${key}\n`).join("")}`;
 
-const ciDeclares = (uses) => ({
-  actionFiles: { [CI.split("@")[0]]: actionFile(uses) },
-});
+const ciDeclares = (uses) => ({ actionFiles: { [CI.split("@")[0]]: actionFile(uses) } });
 
 function simulatedApi(
   dir,
@@ -305,13 +303,7 @@ const FOO = "actions/foo@v1";
 
 function writePolicy(tiers = {}) {
   const file = path.join(makeTemporaryDirectory("advance-policy-"), "p.json");
-  const rated = {
-    actions: "auto",
-    anthropics: "auto",
-    github: "auto",
-    some: "auto",
-    ...tiers,
-  };
+  const rated = { actions: "auto", anthropics: "auto", github: "auto", some: "auto", ...tiers };
   fs.writeFileSync(
     file,
     JSON.stringify({
@@ -336,10 +328,7 @@ function officialLock(commitsByKey, uses = {}) {
   );
   const held = new Set(Object.values(uses).flat());
   const keys = Object.keys(dependencies).filter((key) => !held.has(key));
-  return {
-    workflows: { [WORKFLOW]: keys.sort(compareCodeUnits) },
-    dependencies,
-  };
+  return { workflows: { [WORKFLOW]: keys.sort(compareCodeUnits) }, dependencies };
 }
 
 const MOVED = {

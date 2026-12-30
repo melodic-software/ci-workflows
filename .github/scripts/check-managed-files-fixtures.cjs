@@ -31,11 +31,7 @@ function commit(
     sha,
     author: login === null ? null : { login },
     committer: committer === null ? null : { login: committer },
-    commit: {
-      message,
-      author: { email },
-      verification: { verified, reason },
-    },
+    commit: { message, author: { email }, verification: { verified, reason } },
   };
 }
 

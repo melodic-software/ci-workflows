@@ -146,10 +146,7 @@ export function parseTelemetryVerdict(params) {
   const bases = stageRecords.map((r) => String(r.dispatchMetadata?.baseRef ?? ""));
   if (bases.some((b) => !b)) return { valid: true, baseRef: "" };
   const uniqueBases = [...new Set(bases)];
-  return {
-    valid: true,
-    baseRef: uniqueBases.length === 1 ? uniqueBases[0] : "~several",
-  };
+  return { valid: true, baseRef: uniqueBases.length === 1 ? uniqueBases[0] : "~several" };
 }
 
 /** @param {number} prNumber @param {number} runId @param {number} runAttempt */
@@ -194,10 +191,7 @@ export function verifyArtifactTelemetry({ gh, options, run, artifacts, prNumber,
     repository: options.repository,
     exempt,
   });
-  return {
-    status: parsed.valid ? "valid" : "invalid",
-    baseRef: parsed.baseRef,
-  };
+  return { status: parsed.valid ? "valid" : "invalid", baseRef: parsed.baseRef };
 }
 
 /** @param {Options} options @param {string | number} runUrl @param {string | undefined} baseRef */

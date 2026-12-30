@@ -98,10 +98,7 @@ test("lock-changes refuses an official entry whose ref is no tag", (t) => {
 });
 
 test("lock-changes lets an official entry come or go only with a changed user", (t) => {
-  const base = {
-    workflows: { [WORKFLOW]: [CI] },
-    dependencies: { [CI]: { commit: OLD } },
-  };
+  const base = { workflows: { [WORKFLOW]: [CI] }, dependencies: { [CI]: { commit: OLD } } };
   const target = commits["actions/checkout"];
   const withCheckout = (ciCommit, ciUses, checkout = target) =>
     renderLock({
@@ -155,20 +152,14 @@ function officialChain(
     workflows: chainWorkflows,
     dependencies: {
       [CI]: { commit: ciCommit, uses: ciUses },
-      [CLAUDE]: {
-        commit: commits["anthropics/claude-code-action"],
-        uses: claudeUses,
-      },
+      [CLAUDE]: { commit: commits["anthropics/claude-code-action"], uses: claudeUses },
       [CHECKOUT]: { commit: commits["actions/checkout"], uses: checkoutUses },
     },
   });
 }
 
 function ciAlone(ciCommit) {
-  return renderLock({
-    workflows: chainWorkflows,
-    dependencies: { [CI]: { commit: ciCommit } },
-  });
+  return renderLock({ workflows: chainWorkflows, dependencies: { [CI]: { commit: ciCommit } } });
 }
 
 function chainDeclares(claudeDeclares, checkoutDeclares = []) {
@@ -239,10 +230,7 @@ test("lock-changes refuses a third-party action that an added official composite
     workflows: chainWorkflows,
     dependencies: {
       [CI]: { commit: NEW, uses: [CLAUDE] },
-      [CLAUDE]: {
-        commit: commits["anthropics/claude-code-action"],
-        uses: [THIRD],
-      },
+      [CLAUDE]: { commit: commits["anthropics/claude-code-action"], uses: [THIRD] },
       [THIRD]: { commit: third },
     },
   });
@@ -257,18 +245,12 @@ test("lock-changes refuses a third-party action that an added official composite
 
 test("lock-changes refuses removing an official entry that an entry which stays still uses", (t) => {
   const workflows = { [WORKFLOW]: [CI, CODEQL] };
-  const codeql = {
-    commit: commits["github/codeql-action"],
-    uses: [CHECKOUT],
-  };
+  const codeql = { commit: commits["github/codeql-action"], uses: [CHECKOUT] };
   const before = renderLock({
     workflows,
     dependencies: {
       [CI]: { commit: OLD, uses: [CLAUDE] },
-      [CLAUDE]: {
-        commit: commits["anthropics/claude-code-action"],
-        uses: [CHECKOUT],
-      },
+      [CLAUDE]: { commit: commits["anthropics/claude-code-action"], uses: [CHECKOUT] },
       [CHECKOUT]: { commit: commits["actions/checkout"] },
       [CODEQL]: codeql,
     },
@@ -298,10 +280,7 @@ test("lock-changes reads an action's owner and name in any case but its ref exac
 function rekeyed(t, { from = {}, to = {}, options = [], api = {} }) {
   const before = renderLock({
     workflows: chainWorkflows,
-    dependencies: {
-      [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] },
-      ...from,
-    },
+    dependencies: { [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] }, ...from },
   });
   const after = renderLock({
     workflows: chainWorkflows,
@@ -331,10 +310,7 @@ test("lock-changes holds a re-keyed official entry until its release has waited"
   };
   const aged = rekeyed(t, rename);
   assert.equal(aged.status, 0, aged.stdout);
-  const young = rekeyed(t, {
-    ...rename,
-    api: { runs: { "actions/checkout": checked(MINUTE) } },
-  });
+  const young = rekeyed(t, { ...rename, api: { runs: { "actions/checkout": checked(MINUTE) } } });
   assertRefused(young, [`${CHECKOUT}: its commit is younger than the policy's wait`]);
 });
 
@@ -352,10 +328,7 @@ test("lock-changes refuses a re-keyed official entry at another commit", (t) => 
 
 test("lock-changes refuses removing a key whose other-case twin was already in the lock", (t) => {
   const result = rekeyed(t, {
-    from: {
-      "Actions/checkout@v7": checkoutAtTag,
-      [CHECKOUT]: checkoutAtTag,
-    },
+    from: { "Actions/checkout@v7": checkoutAtTag, [CHECKOUT]: checkoutAtTag },
     to: { [CHECKOUT]: checkoutAtTag },
   });
   assertRefused(result, ["Actions/checkout@v7: removed while the lock still uses it"]);
@@ -363,10 +336,7 @@ test("lock-changes refuses removing a key whose other-case twin was already in t
 
 test("lock-changes takes only one removed key as renamed to one added key", (t) => {
   const result = rekeyed(t, {
-    from: {
-      "Actions/checkout@v7": checkoutAtTag,
-      "ACTIONS/checkout@v7": checkoutAtTag,
-    },
+    from: { "Actions/checkout@v7": checkoutAtTag, "ACTIONS/checkout@v7": checkoutAtTag },
     to: { [CHECKOUT]: checkoutAtTag },
   });
   assert.equal(result.status, 1, result.stdout);
@@ -386,10 +356,7 @@ test("lock-changes refuses removing a still-used entry while an unrelated key of
       ...staying,
     },
   });
-  const after = renderLock({
-    workflows,
-    dependencies: { [CI]: { commit: NEW }, ...staying },
-  });
+  const after = renderLock({ workflows, dependencies: { [CI]: { commit: NEW }, ...staying } });
   const result = compareOfficial(t, after, before, ciDeclares([]));
   assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
@@ -403,20 +370,14 @@ test("lock-changes refuses removing an entry a workflow of the lock still names"
       [CHECKOUT]: { commit: commits["actions/checkout"] },
     },
   });
-  const after = renderLock({
-    workflows,
-    dependencies: { [CI]: { commit: NEW } },
-  });
+  const after = renderLock({ workflows, dependencies: { [CI]: { commit: NEW } } });
   const result = compareOfficial(t, after, before, ciDeclares([]));
   assertRefused(result, [`${CHECKOUT}: removed while the lock still uses it`]);
 });
 
 test("lock-changes refuses removing an entry that a staying entry names in another case", (t) => {
   const workflows = { [WORKFLOW]: [CI, CODEQL] };
-  const codeql = {
-    commit: commits["github/codeql-action"],
-    uses: ["Actions/Checkout@v7"],
-  };
+  const codeql = { commit: commits["github/codeql-action"], uses: ["Actions/Checkout@v7"] };
   const before = renderLock({
     workflows,
     dependencies: {
@@ -477,19 +438,14 @@ test("lock-changes never reads a path with a dot segment, and asks curl to keep 
   );
   const after = renderLock({
     ...COMMITTED,
-    dependencies: {
-      ...COMMITTED.dependencies,
-      [CI]: { commit: NEW, uses: [SETUP] },
-    },
+    dependencies: { ...COMMITTED.dependencies, [CI]: { commit: NEW, uses: [SETUP] } },
   });
   const before = renderLock({
     ...COMMITTED,
     dependencies: { ...COMMITTED.dependencies, [CI]: { commit: OLD } },
   });
   const result = compare(t, after, before, ["--root", root], {
-    actionFiles: {
-      "melodic-software/ci-workflows/.github/actions/a": actionFile([SETUP]),
-    },
+    actionFiles: { "melodic-software/ci-workflows/.github/actions/a": actionFile([SETUP]) },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(result.api, [
@@ -557,9 +513,7 @@ test("lock-changes reads the ci-workflows actions the lock's workflows use, thro
   assert.equal(read.status, 0, read.stdout + read.stderr);
   for (const extra of [
     { "melodic-software/ci-workflows/.github/actions/c": actionFile([]) },
-    {
-      "melodic-software/ci-workflows/.github/actions/b": actionFile([SETUP, "x/y@v1"]),
-    },
+    { "melodic-software/ci-workflows/.github/actions/b": actionFile([SETUP, "x/y@v1"]) },
   ]) {
     const result = compare(t, after, before, ["--root", root], files(extra));
     assert.equal(result.status, 1, result.stderr);
@@ -587,10 +541,7 @@ test("lock-changes refuses a new official entry that names another repository", 
     [{ "actions/checkout": { owner: { id: 4 } } }, null],
     [{ "actions/checkout": "moved" }, "its repository moved to another name"],
   ]) {
-    const result = compareOfficial(t, after, before, {
-      repositories,
-      ...ciDeclares([CHECKOUT]),
-    });
+    const result = compareOfficial(t, after, before, { repositories, ...ciDeclares([CHECKOUT]) });
     if (problem === null) {
       assert.equal(result.status, 0, result.stdout + result.stderr);
       continue;
@@ -624,11 +575,7 @@ test("lock-changes refuses an official move to an older commit, or to uses its a
   for (const [after, api, problem] of [
     [
       moved(),
-      {
-        compares: {
-          [`anthropics/claude-code-action ${OLD}...${target}`]: "behind",
-        },
-      },
+      { compares: { [`anthropics/claude-code-action ${OLD}...${target}`]: "behind" } },
       `sha1-${OLD} -> sha1-${target} is not a later commit than the locked one`,
     ],
     [moved([FOO]), {}, "its uses are not what its action file declares at that commit"],
@@ -638,9 +585,7 @@ test("lock-changes refuses an official move to an older commit, or to uses its a
     assert.equal(result.stdout, `${CLAUDE}: ${problem}\n`);
   }
   const declared = compareOfficial(t, moved([FOO]), before, {
-    actionFiles: {
-      "anthropics/claude-code-action": `runs:\n  steps:\n    - {uses: ${FOO}}\n`,
-    },
+    actionFiles: { "anthropics/claude-code-action": `runs:\n  steps:\n    - {uses: ${FOO}}\n` },
   });
   assert.equal(declared.status, 0, declared.stdout + declared.stderr);
 });
@@ -664,10 +609,7 @@ test("lock-changes refuses a line that another YAML reader could read differentl
   const committed = renderLock(COMMITTED);
   const hidden = renderLock({
     ...COMMITTED,
-    dependencies: {
-      ...COMMITTED.dependencies,
-      "actions/checkout@v7": { commit: NEW },
-    },
+    dependencies: { ...COMMITTED.dependencies, "actions/checkout@v7": { commit: NEW } },
   }).replaceAll("\n", "\r");
   const [a, b] = ["c", "d"].map((digit) => digit.repeat(40));
   for (const [line, after] of [
@@ -712,13 +654,7 @@ test("lock-changes fails closed on a lock it cannot read", (t) => {
 
 test("lock-changes allows adding only declared added-workflow entries using existing dependencies", (t) => {
   const added = ".github/workflows/pr-automerge-dependabot-hosted.yml";
-  const after = renderLock({
-    ...COMMITTED,
-    workflows: {
-      ...COMMITTED.workflows,
-      [added]: [CI],
-    },
-  });
+  const after = renderLock({ ...COMMITTED, workflows: { ...COMMITTED.workflows, [added]: [CI] } });
   const rejectedWithoutFlag = compare(t, after);
   assert.equal(rejectedWithoutFlag.status, 1, rejectedWithoutFlag.stderr);
   assert.equal(rejectedWithoutFlag.stdout, "lines outside dependencies changed\n");
@@ -728,10 +664,7 @@ test("lock-changes allows adding only declared added-workflow entries using exis
 
   const alteredExisting = renderLock({
     ...COMMITTED,
-    workflows: {
-      [WORKFLOW]: [CI],
-      [added]: [CI],
-    },
+    workflows: { [WORKFLOW]: [CI], [added]: [CI] },
   });
   const rejectedAltered = compare(t, alteredExisting, renderLock(COMMITTED), [
     "--added-workflow",
@@ -741,14 +674,8 @@ test("lock-changes allows adding only declared added-workflow entries using exis
   assert.equal(rejectedAltered.stdout, "lines outside dependencies changed\n");
 
   const withUnexplainedDep = renderLock({
-    workflows: {
-      ...COMMITTED.workflows,
-      [added]: [`some/action@${"c".repeat(40)}`],
-    },
-    dependencies: {
-      ...COMMITTED.dependencies,
-      [`some/action@${"c".repeat(40)}`]: { commit: NEW },
-    },
+    workflows: { ...COMMITTED.workflows, [added]: [`some/action@${"c".repeat(40)}`] },
+    dependencies: { ...COMMITTED.dependencies, [`some/action@${"c".repeat(40)}`]: { commit: NEW } },
   });
   const rejectedDep = compare(t, withUnexplainedDep, renderLock(COMMITTED), [
     "--added-workflow",
@@ -777,9 +704,6 @@ test("lock-changes lets only a declared retired workflow leave, with what only i
   const declared = compare(t, after, before, options);
   assert.equal(declared.status, 0, declared.stdout + declared.stderr);
 
-  const other = renderLock({
-    ...COMMITTED,
-    workflows: { [retired]: [CI, CLAUDE] },
-  });
+  const other = renderLock({ ...COMMITTED, workflows: { [retired]: [CI, CLAUDE] } });
   assert.equal(compare(t, other, before, options).status, 1);
 });

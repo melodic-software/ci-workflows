@@ -16,11 +16,7 @@ function artifactsNewestFirst(count, isExpired) {
       name: NAME,
       expired: isExpired(id),
       created_at: new Date(Date.UTC(2026, 11, 1) + id * 60_000).toISOString(),
-      workflow_run: {
-        repository_id: 9001,
-        head_repository_id: 9001,
-        head_branch: "main",
-      },
+      workflow_run: { repository_id: 9001, head_repository_id: 9001, head_branch: "main" },
     };
   });
 }
@@ -36,9 +32,7 @@ async function lookUp(read, artifacts) {
           listArtifactsForRepo: async ({ per_page, page = 1 }) => {
             pages.push(page);
             const start = (page - 1) * per_page;
-            return {
-              data: { artifacts: artifacts.slice(start, start + per_page) },
-            };
+            return { data: { artifacts: artifacts.slice(start, start + per_page) } };
           },
           downloadArtifact: async ({ artifact_id }) => {
             downloaded.push(artifact_id);

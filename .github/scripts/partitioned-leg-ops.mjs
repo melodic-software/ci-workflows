@@ -87,10 +87,7 @@ function listSortedDirectoryEntries(dirPath) {
 function collectChildJsonlFiles(dirPath, artifactName) {
   return listSortedDirectoryEntries(dirPath)
     .filter(isTelemetryJsonlFile)
-    .map((child) => ({
-      filePath: path.join(dirPath, child.name),
-      artifactName,
-    }));
+    .map((child) => ({ filePath: path.join(dirPath, child.name), artifactName }));
 }
 
 function collectJsonlFiles(otelDir) {
@@ -101,10 +98,7 @@ function collectJsonlFiles(otelDir) {
   for (const entry of listSortedDirectoryEntries(otelDir)) {
     const full = path.join(otelDir, entry.name);
     if (isTelemetryJsonlFile(entry)) {
-      results.push({
-        filePath: full,
-        artifactName: entry.name.replace(/\.jsonl$/u, ""),
-      });
+      results.push({ filePath: full, artifactName: entry.name.replace(/\.jsonl$/u, "") });
     } else if (entry.isDirectory()) {
       results.push(...collectChildJsonlFiles(full, entry.name));
     }

@@ -201,10 +201,7 @@ test("resolveUnblockPrNumber ignores non-failure runs, drafts, and fork PRs", as
     github: { rest: { pulls: { list: async () => ({ data: [] }) } } },
     context: { repo: REPO, payload: {} },
     core: core1,
-    env: sameRepoEnv({
-      FAILED_HEAD_SHA: SHA_PR,
-      WORKFLOW_RUN_CONCLUSION: "success",
-    }),
+    env: sameRepoEnv({ FAILED_HEAD_SHA: SHA_PR, WORKFLOW_RUN_CONCLUSION: "success" }),
   });
   assert.equal(resSuccess.prNumber, "");
   assert.equal(core1.outputs["pr-number"], "");
@@ -258,11 +255,7 @@ test("resolveUnblockPrNumber resolves PR number from display_title when pull_req
             state: "open",
             draft: false,
             base: { ref: "main" },
-            head: {
-              ref: "feat/pr-1811",
-              sha: SHA_PR,
-              repo: { full_name: REPO_FULL_NAME },
-            },
+            head: { ref: "feat/pr-1811", sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
           },
         }),
       },

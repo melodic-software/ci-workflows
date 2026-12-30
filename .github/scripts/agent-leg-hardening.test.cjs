@@ -174,10 +174,7 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
 
   const exportStep = steps.find((s) => s.id === "export-patch");
   assert.equal(exportStep.uses, "$/.github/actions/run-automation-script");
-  assert.deepEqual(exportStep.with, {
-    runner: "bash",
-    script: "agent-stage-export-patch.sh",
-  });
+  assert.deepEqual(exportStep.with, { runner: "bash", script: "agent-stage-export-patch.sh" });
   const patch = exportPatch(root, repo, baseSha);
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
@@ -564,11 +561,7 @@ test("install-check-tools.sh runs version probes from an isolated temp directory
   const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
     cwd: checkout,
     encoding: "utf8",
-    env: {
-      PATH: fakeBin,
-      RUNNER_TEMP: root,
-      AUTOMATION_CHECK_TOOLS: '["pytest"]',
-    },
+    env: { PATH: fakeBin, RUNNER_TEMP: root, AUTOMATION_CHECK_TOOLS: '["pytest"]' },
   });
   assert.equal(install.status, 0, install.stderr);
   const probedCwd = fs.readFileSync(probeCwdLog, "utf8").trim();
@@ -599,11 +592,7 @@ function runShfmtFloor(hostVersion) {
     mode: 0o755,
   });
   return runInstaller(
-    {
-      PATH: fakeBin,
-      RUNNER_TEMP: root,
-      AUTOMATION_CHECK_TOOLS: '["shfmt"]',
-    },
+    { PATH: fakeBin, RUNNER_TEMP: root, AUTOMATION_CHECK_TOOLS: '["shfmt"]' },
     path.join(fakeBin, "bash"),
   );
 }
@@ -741,9 +730,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     fs.mkdirSync(standards, { recursive: true });
     fs.writeFileSync(
       path.join(standards, "package.json"),
-      JSON.stringify({
-        devDependencies: { "markdownlint-cli2": markdownlintPin },
-      }),
+      JSON.stringify({ devDependencies: { "markdownlint-cli2": markdownlintPin } }),
     );
     linkHostTools(root, ["bash", "awk", "dirname", "jq", "mkdir"]);
     for (const [tool, [floor, banner]] of Object.entries(floors)) {

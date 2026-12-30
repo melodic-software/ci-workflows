@@ -152,19 +152,13 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   assert.equal(enforcingFail.reduced.pipelineOutcome, "hold");
   assert.equal(enforcingFail.reduced.shouldSetFailed, true);
 
-  const skipped = stageAndReduce({
-    specMode: "advisory",
-    result: "skipped",
-  });
+  const skipped = stageAndReduce({ specMode: "advisory", result: "skipped" });
   assert.equal(skipped.specLegs, "spec-verify,skipped,,,");
   assert.equal(skipped.payload.specResult, "skipped");
   assert.equal(skipped.reduced.specStatus, "skip");
   assert.equal(skipped.reduced.pipelineOutcome, "pass");
 
-  const crashedBeforeNormalize = stageAndReduce({
-    specMode: "enforcing",
-    result: "failure",
-  });
+  const crashedBeforeNormalize = stageAndReduce({ specMode: "enforcing", result: "failure" });
   assert.equal(crashedBeforeNormalize.specLegs, "spec-verify,failure,,,");
   assert.deepEqual(
     crashedBeforeNormalize.payload.degradation.specLegOutcomes.map(({ result }) => result),

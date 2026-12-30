@@ -18,9 +18,7 @@ const fixture = import(pathToFileURL(path.join(ACTION_DIR, "check-defaults-fixtu
 const strictest = import("../actions/resolve-run-checks-options/strictest-settings.ts");
 
 const settings = (checks) => JSON.stringify({ schemaVersion: 1, checks });
-const runChecks = (options) => ({
-  "automation.json": settings({ runChecks: options }),
-});
+const runChecks = (options) => ({ "automation.json": settings({ runChecks: options }) });
 
 function newRepository(files) {
   const dir = makeTemporaryDirectory("run-checks-base-");
@@ -35,12 +33,7 @@ async function resolveChange(baseFiles, headFiles, params = {}) {
   writeFiles(dir, headFiles);
   const { resolveRunChecks } = await resolver;
   const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await fixture;
-  return resolveRunChecks({
-    rootDir: dir,
-    baseRef: "main",
-    checkDefaults,
-    ...params,
-  });
+  return resolveRunChecks({ rootDir: dir, baseRef: "main", checkDefaults, ...params });
 }
 
 async function changedOutput(key, baseFiles, headFiles) {

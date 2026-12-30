@@ -16,12 +16,7 @@ async function resolveBase(meta, env) {
   const tmpDir = makeTemporaryDirectory("trusted-pr-base-");
   const metaFile = path.join(tmpDir, "pr-meta.json");
   fs.writeFileSync(metaFile, JSON.stringify(meta));
-  return resolveTrustedPrBaseSha({
-    META_FILE: metaFile,
-    DEFAULT_BRANCH: "main",
-    HEAD_SHA,
-    ...env,
-  });
+  return resolveTrustedPrBaseSha({ META_FILE: metaFile, DEFAULT_BRANCH: "main", HEAD_SHA, ...env });
 }
 
 test("trusted PR base resolves a workflow_dispatch from the API metadata", async () => {

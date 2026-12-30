@@ -79,10 +79,7 @@ const COMMENT_NOTE = "[HTML comment removed]";
 const countOf = (text, part) => text.split(part).length - 1;
 
 export function readIssueText(corePkg, issue, core, trustedList, current) {
-  const { title, body, bodyText } = current ?? {
-    ...issue,
-    bodyText: issue.body_text,
-  };
+  const { title, body, bodyText } = current ?? { ...issue, bodyText: issue.body_text };
   const trustKind = isUntrustedFeedbackBody(body)
     ? ""
     : trustKindOf(readActor(issue.user), issue.author_association, trustedList);
@@ -206,10 +203,7 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
   );
   return {
     comments: selected
-      .map(({ id, sanitizedBody }) => ({
-        ...eligible[Number(id)],
-        body: sanitizedBody,
-      }))
+      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody }))
       .reverse(),
     omittedCount: eligible.length - selected.length,
   };

@@ -133,9 +133,7 @@ test("manual PR previews keep the deployed SHA in the card and let gh resolve th
   fs.writeFileSync(
     fakeGh,
     '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >>"$GH_CALLS"\nexit "$GH_EXIT"\n',
-    {
-      mode: 0o755,
-    },
+    { mode: 0o755 },
   );
   const publish = (contexts, extraEnv = {}) => {
     const inputs = stepInputs(step, contexts);

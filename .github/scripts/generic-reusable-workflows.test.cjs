@@ -106,11 +106,7 @@ test("file-dead-links parse-links.sh sanitizes valid links and drops malformed e
         status: 404,
         locations: [{ path: "README.md", line: 12 }],
       },
-      {
-        url: "javascript:alert(1)",
-        status: 400,
-        locations: [{ path: "bad.md", line: 1 }],
-      },
+      { url: "javascript:alert(1)", status: 400, locations: [{ path: "bad.md", line: 1 }] },
     ]),
   );
   execFileSync("bash", [path.join(REPO_ROOT, ".github/actions/file-dead-links/parse-links.sh")], {
@@ -173,9 +169,7 @@ test("file-dead-links update-rollup.sh states a fix for each step that GitHub re
     fs.writeFileSync(
       path.join(dir, "gh"),
       `#!/usr/bin/env bash\ncase "$*" in\n${answers}\nesac\n`,
-      {
-        mode: 0o755,
-      },
+      { mode: 0o755 },
     );
     const { status, stdout } = spawnSync(
       "bash",
@@ -250,11 +244,7 @@ test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expressi
   assert.equal(
     shouldProcessEvent(
       "issues",
-      {
-        action: "unlabeled",
-        label: { name: "bug" },
-        sender: { id: 99, type: "User" },
-      },
+      { action: "unlabeled", label: { name: "bug" }, sender: { id: 99, type: "User" } },
       "org/repo",
     ),
     false,
@@ -291,18 +281,8 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   const results = await fileDue({
     schedule: {
       items: [
-        {
-          id: "audit-a",
-          title: "Audit A",
-          cadence: "monthly",
-          next_due: "2026-12-01",
-        },
-        {
-          id: "audit-b",
-          title: "Audit B",
-          cadence: "monthly",
-          next_due: "2027-01-15",
-        },
+        { id: "audit-a", title: "Audit A", cadence: "monthly", next_due: "2026-12-01" },
+        { id: "audit-b", title: "Audit B", cadence: "monthly", next_due: "2027-01-15" },
       ],
     },
     today: "2026-12-16",
@@ -335,12 +315,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
           outputMode: "digest",
           notes: "Check upstream model releases",
         },
-        {
-          id: "future-row",
-          title: "Future row",
-          cadence: "monthly",
-          next_due: "2027-02-01",
-        },
+        { id: "future-row", title: "Future row", cadence: "monthly", next_due: "2027-02-01" },
       ],
     },
     today: "2026-12-16",
@@ -355,12 +330,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
     schedule: {
       outputMode: "digest",
       items: [
-        {
-          id: "drift-check",
-          title: "Drift check",
-          cadence: "weekly",
-          next_due: "2026-12-10",
-        },
+        { id: "drift-check", title: "Drift check", cadence: "weekly", next_due: "2026-12-10" },
       ],
     },
     today: "2026-12-16",
@@ -373,12 +343,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   const inputLevel = await fileDue({
     schedule: {
       items: [
-        {
-          id: "version-check",
-          title: "Version check",
-          cadence: "weekly",
-          next_due: "2026-12-10",
-        },
+        { id: "version-check", title: "Version check", cadence: "weekly", next_due: "2026-12-10" },
       ],
     },
     today: "2026-12-16",
@@ -419,11 +384,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   const logs = [];
   const code = await main({
     argv: [schedulePath],
-    env: {
-      TODAY: "2026-12-16",
-      REPOSITORY: "org/repo",
-      GITHUB_STEP_SUMMARY: summaryPath,
-    },
+    env: { TODAY: "2026-12-16", REPOSITORY: "org/repo", GITHUB_STEP_SUMMARY: summaryPath },
     call: throwingCall,
     log: (msg) => logs.push(msg),
     wait: async () => {},
@@ -508,14 +469,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   const badSchedule = await fileDue({
     schedule: {
       outputMode: "webhook",
-      items: [
-        {
-          id: "ok-row",
-          title: "OK row",
-          cadence: "monthly",
-          next_due: "2026-12-01",
-        },
-      ],
+      items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
     },
     today: "2026-12-16",
     call: throwingCall,
@@ -527,14 +481,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
 
   const badInput = await fileDue({
     schedule: {
-      items: [
-        {
-          id: "ok-row",
-          title: "OK row",
-          cadence: "monthly",
-          next_due: "2026-12-01",
-        },
-      ],
+      items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
     },
     today: "2026-12-16",
     outputMode: "slack",

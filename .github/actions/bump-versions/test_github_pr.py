@@ -41,10 +41,7 @@ def _open_pr(number: int, sha: str, body: str) -> dict[str, Any]:
 
 
 def _arm_reviewed(
-    pr: dict[str, Any],
-    *,
-    now: dt.datetime | None = None,
-    merge_error: str = "",
+    pr: dict[str, Any], *, now: dt.datetime | None = None, merge_error: str = ""
 ) -> tuple[dict[str, Any], mock.Mock, mock.Mock]:
     merged = subprocess.CompletedProcess([], int(bool(merge_error)), "", merge_error)
     with (

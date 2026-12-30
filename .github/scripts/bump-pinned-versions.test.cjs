@@ -49,10 +49,7 @@ const decide = (expression, contexts, cancelled = false) =>
 const reports = ({ event = "schedule", output = "", cancelled = false }) =>
   decide(
     report.if,
-    {
-      needs: { bump: { outputs: { report: output } } },
-      github: { event_name: event },
-    },
+    { needs: { bump: { outputs: { report: output } } }, github: { event_name: event } },
     cancelled,
   );
 
@@ -64,10 +61,7 @@ test("a caller passes options-json, optional environment, and optional App secre
   const { inputs, secrets } = workflow.on.workflow_call;
   assert.deepEqual(Object.keys(inputs), ["options-json", "environment"]);
   assert.equal(inputs.environment.default, "");
-  assert.deepEqual(bump.environment, {
-    name: `\${{ inputs.environment }}`,
-    deployment: false,
-  });
+  assert.deepEqual(bump.environment, { name: `\${{ inputs.environment }}`, deployment: false });
   assert.deepEqual(Object.keys(secrets), [
     "MELODIC_PRIVATE_KEY",
     "PLUGIN_RELEASE_APP_PRIVATE_KEY",
@@ -78,10 +72,7 @@ test("a caller passes options-json, optional environment, and optional App secre
     assert.equal(spec.required, false);
   }
   assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(bump.permissions, {
-    contents: "read",
-    "pull-requests": "read",
-  });
+  assert.deepEqual(bump.permissions, { contents: "read", "pull-requests": "read" });
   assert.deepEqual(report.permissions, { issues: "write" });
 });
 
@@ -120,20 +111,14 @@ test("the App token reaches only the calling repository, resolves per-App creden
       { MELODIC_PRIVATE_KEY: "melodic-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "unrelated-release-id" },
     ),
-    {
-      clientId: "Iv23liB36cN0ipXYShXh",
-      privateKey: "melodic-key",
-    },
+    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "melodic-key" },
   );
   assert.deepEqual(
     resolveToken(
       { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "release-client-id" },
     ),
-    {
-      clientId: "release-client-id",
-      privateKey: "release-key",
-    },
+    { clientId: "release-client-id", privateKey: "release-key" },
   );
   assert.deepEqual(resolveToken({ PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" }), {
     clientId: "",
@@ -144,10 +129,7 @@ test("the App token reaches only the calling repository, resolves per-App creden
       STANDARDS_SYNC_APP_CLIENT_ID: "sync-client-id",
       STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key",
     }),
-    {
-      clientId: "sync-client-id",
-      privateKey: "sync-key",
-    },
+    { clientId: "sync-client-id", privateKey: "sync-key" },
   );
   assert.deepEqual(resolveToken({ STANDARDS_SYNC_APP_PRIVATE_KEY: "sync-key" }), {
     clientId: "",
@@ -182,12 +164,8 @@ test("omitted and null options leave every default to bump-versions", () => {
     report: "true",
   });
   assert.deepEqual(
-    readOptions({
-      tools: null,
-      "dry-run": null,
-      "output-mode": null,
-      "permission-workflows": null,
-    }).outputs,
+    readOptions({ tools: null, "dry-run": null, "output-mode": null, "permission-workflows": null })
+      .outputs,
     omitted.outputs,
   );
 });
@@ -326,9 +304,7 @@ test("a scheduled run that died before it read its options is still reported", (
 
 test("the failure issue closes only when the bump job succeeded", () => {
   const failed = (result) =>
-    evaluate(step(report, FAILURE_STEP).with.failed, {
-      needs: { bump: { result } },
-    });
+    evaluate(step(report, FAILURE_STEP).with.failed, { needs: { bump: { result } } });
   assert.equal(failed("success"), false);
   assert.equal(failed("failure"), true);
   assert.equal(failed("cancelled"), true);
@@ -339,11 +315,7 @@ test("issues outside the line are touched only after a full run that got through
   const touches = (full, outside, cancelled) =>
     decide(
       groups.if,
-      {
-        needs: {
-          bump: { outputs: { "full-run": full, "outside-line": outside } },
-        },
-      },
+      { needs: { bump: { outputs: { "full-run": full, "outside-line": outside } } } },
       cancelled,
     );
   assert.equal(touches("true", "[]"), true);

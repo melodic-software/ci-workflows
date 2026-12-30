@@ -244,13 +244,7 @@ test("pr-verdict-comment-payload tolerates missing finding and reason fields", a
       findingsSummary: [
         null,
         { path: "a.ts", message: "one" },
-        {
-          severity: "high",
-          path: "b.ts",
-          line: 4,
-          message: "two",
-          action: "do",
-        },
+        { severity: "high", path: "b.ts", line: 4, message: "two", action: "do" },
       ],
       codeFindingsCount: 5,
     }),

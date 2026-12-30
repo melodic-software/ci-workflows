@@ -45,11 +45,7 @@ function loadStandardsModuleFromRoot(standardsRoot, relativeModulePath) {
     return null;
   }
   ensureYamlFallbackHook();
-  return {
-    module: require(modulePath),
-    modulePath,
-    standardsRoot: resolvedRoot,
-  };
+  return { module: require(modulePath), modulePath, standardsRoot: resolvedRoot };
 }
 
 function loadStandardsModule(env, relativeModulePath) {
@@ -61,7 +57,4 @@ function loadStandardsModule(env, relativeModulePath) {
   );
 }
 
-module.exports = Object.freeze({
-  loadStandardsModule,
-  loadStandardsModuleFromRoot,
-});
+module.exports = Object.freeze({ loadStandardsModule, loadStandardsModuleFromRoot });

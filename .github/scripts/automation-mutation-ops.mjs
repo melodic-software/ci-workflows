@@ -50,13 +50,7 @@ export async function publishMutationReport({ github, context, core, env = proce
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${commentBody}\n`);
   }
 
-  const targetNumber = await resolveTargetNumber({
-    github,
-    owner,
-    repo,
-    context,
-    env,
-  });
+  const targetNumber = await resolveTargetNumber({ github, owner, repo, context, env });
   if (!Number.isInteger(targetNumber) || targetNumber <= 0 || !commentBody) {
     core.setOutput("published-comment-id", "");
     core.setOutput("target-number", "");

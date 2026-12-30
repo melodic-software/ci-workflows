@@ -233,9 +233,7 @@ function fixture(t, options = {}) {
     fs.cpSync(
       ctx,
       options.hasStageArtifact ? path.join(artifactsDir, contextArtifact) : artifactsDir,
-      {
-        recursive: true,
-      },
+      { recursive: true },
     );
     const staged = {
       ...env,
@@ -446,12 +444,7 @@ test("an accepted release survives a review of the same commit that fails", asyn
 });
 
 test("an approval leaves no accepted release behind", async (t) => {
-  const approval = {
-    user: owner,
-    state: "APPROVED",
-    commit_id: headSha,
-    submitted_at: releasedAt,
-  };
+  const approval = { user: owner, state: "APPROVED", commit_id: headSha, submitted_at: releasedAt };
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { reviews: [approval] });
   write("code", pass);
   write("security", escalate);

@@ -33,10 +33,7 @@ test("resolveIncrementalReviewState binds policy_digest to resolved stage config
     const outputs = {};
     await resolveIncrementalReviewState({
       github: { rest: { actions: {} } },
-      context: {
-        repo: { owner: "acme", repo: "demo" },
-        eventName: "pull_request",
-      },
+      context: { repo: { owner: "acme", repo: "demo" }, eventName: "pull_request" },
       core: {
         setOutput: (k, v) => {
           outputs[k] = v;

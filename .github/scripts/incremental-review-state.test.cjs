@@ -98,9 +98,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   });
 
   git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
-  const round1Head = commitFiles(repoDir, {
-    "src/app.ts": "export const x = 2;\n",
-  });
+  const round1Head = commitFiles(repoDir, { "src/app.ts": "export const x = 2;\n" });
 
   const ctxDir1 = path.join(tmp, "ctx-r1");
   fs.mkdirSync(ctxDir1, { recursive: true });
@@ -160,18 +158,9 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
           },
         },
       }),
-      rest: {
-        actions: {
-          listWorkflowRunsForRepo: async () => ({
-            data: { workflow_runs: [] },
-          }),
-        },
-      },
+      rest: { actions: { listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }) } },
     },
-    context: {
-      eventName: "pull_request",
-      repo: { owner: "melodic-software", repo: "demo" },
-    },
+    context: { eventName: "pull_request", repo: { owner: "melodic-software", repo: "demo" } },
     core: { setOutput: (k, v) => (r1Outputs[k] = v), info: () => {} },
     env: {
       GITHUB_WORKSPACE: repoDir,
@@ -242,9 +231,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   const r1StateRaw = fs.readFileSync(r1StateFile);
   const r1Zip = zipOf("review-state.json", r1StateRaw, 8);
 
-  const round2Head = commitFiles(repoDir, {
-    "docs/guide.md": "# Guide\nUpdated docs\n",
-  });
+  const round2Head = commitFiles(repoDir, { "docs/guide.md": "# Guide\nUpdated docs\n" });
 
   const ctxDir2 = path.join(tmp, "ctx-r2");
   const partDir2 = path.join(tmp, "parts-r2");
@@ -286,20 +273,11 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
 
   const cleanBaseHistoryGraphql = async () => ({
     repository: {
-      pullRequest: {
-        headRefName: "feat/demo",
-        baseRefName: "main",
-        baseChanges: { nodes: [] },
-      },
+      pullRequest: { headRefName: "feat/demo", baseRefName: "main", baseChanges: { nodes: [] } },
       pullRequests: {
         pageInfo: { hasNextPage: false },
         nodes: [
-          {
-            number: 77,
-            baseRefName: "main",
-            isCrossRepository: false,
-            baseChanges: { nodes: [] },
-          },
+          { number: 77, baseRefName: "main", isCrossRepository: false, baseChanges: { nodes: [] } },
         ],
       },
     },
@@ -334,13 +312,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
           listJobsForWorkflowRunAttempt: listAttemptJobs,
           listWorkflowRunArtifacts: async () => ({
             data: {
-              artifacts: [
-                {
-                  id: 888,
-                  name: "automation-review-state-77-5001-1",
-                  expired: false,
-                },
-              ],
+              artifacts: [{ id: 888, name: "automation-review-state-77-5001-1", expired: false }],
             },
           }),
           downloadArtifact: async () => ({ data: r1Zip }),
@@ -362,10 +334,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
         },
       },
     },
-    context: {
-      eventName: "pull_request",
-      repo: { owner: "melodic-software", repo: "demo" },
-    },
+    context: { eventName: "pull_request", repo: { owner: "melodic-software", repo: "demo" } },
     core: {
       setOutput: (k, v) => {
         r2Outputs[k] = v;
@@ -488,15 +457,10 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
     fetchPrMetadataAndThreads({
       github: {
         rest: {
-          pulls: {
-            get: async () => ({ data: prData }),
-            listCommits: async () => ({ data: [] }),
-          },
+          pulls: { get: async () => ({ data: prData }), listCommits: async () => ({ data: [] }) },
         },
         paginate: async () => [],
-        graphql: async () => ({
-          repository: { pullRequest: {}, pullRequests: {} },
-        }),
+        graphql: async () => ({ repository: { pullRequest: {}, pullRequests: {} } }),
       },
       context: {
         eventName,
@@ -520,16 +484,9 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
     base: {
       ref: "main",
       sha: "1".repeat(40),
-      repo: {
-        full_name: "melodic-software/demo",
-        id: 42,
-        default_branch: "main",
-      },
+      repo: { full_name: "melodic-software/demo", id: 42, default_branch: "main" },
     },
-    head: {
-      ref: "dependabot/npm/a",
-      repo: { full_name: "melodic-software/demo", id: 42 },
-    },
+    head: { ref: "dependabot/npm/a", repo: { full_name: "melodic-software/demo", id: 42 } },
     commits: 0,
   };
   await makeMock(validPr, "pull_request_target", {
@@ -540,23 +497,14 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
   await assert.rejects(
     () =>
       makeMock(
-        {
-          ...validPr,
-          user: { id: 999999, login: BOT_ACTORS.DEPENDABOT.login },
-        },
+        { ...validPr, user: { id: 999999, login: BOT_ACTORS.DEPENDABOT.login } },
         "pull_request_target",
       ),
     /DEPENDABOT_USER_ID/u,
   );
   await assert.rejects(
     () =>
-      makeMock(
-        {
-          ...validPr,
-          base: { ...validPr.base, ref: "release/v1" },
-        },
-        "pull_request_target",
-      ),
+      makeMock({ ...validPr, base: { ...validPr.base, ref: "release/v1" } }, "pull_request_target"),
     /default_branch/u,
   );
 });
@@ -634,10 +582,7 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
         },
       },
     },
-    context: {
-      repo: { owner: "acme", repo: "demo" },
-      eventName: "pull_request",
-    },
+    context: { repo: { owner: "acme", repo: "demo" }, eventName: "pull_request" },
     core: {
       setOutput: (k, v) => {
         outputs[k] = v;
@@ -730,11 +675,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
     const queries = [];
     const defaultBaseHistory = {
       repository: {
-        pullRequest: {
-          headRefName: "feat/demo",
-          baseRefName: "main",
-          baseChanges: { nodes: [] },
-        },
+        pullRequest: { headRefName: "feat/demo", baseRefName: "main", baseChanges: { nodes: [] } },
         pullRequests: {
           pageInfo: { hasNextPage: false },
           nodes: [
@@ -766,13 +707,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
             listJobsForWorkflowRunAttempt: listAttemptJobs,
             listWorkflowRunArtifacts: async () => ({
               data: {
-                artifacts: [
-                  {
-                    id: 888,
-                    name: "automation-review-state-77-5001-1",
-                    expired: false,
-                  },
-                ],
+                artifacts: [{ id: 888, name: "automation-review-state-77-5001-1", expired: false }],
               },
             }),
             downloadArtifact: async () => ({
@@ -795,10 +730,7 @@ test("resolveIncrementalReviewState finds the prior review among newer unrelated
           },
         },
       },
-      context: {
-        eventName: "pull_request",
-        repo: { owner: "melodic-software", repo: "demo" },
-      },
+      context: { eventName: "pull_request", repo: { owner: "melodic-software", repo: "demo" } },
       core: { setOutput: (k, v) => (outputs[k] = v), info: () => {} },
       env: {
         GITHUB_WORKSPACE: repoDir,

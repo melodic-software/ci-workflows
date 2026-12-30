@@ -30,11 +30,7 @@ function decodeGithubContent(data) {
 
 async function readRepoFileAtRef({ github, repo, filePath, ref }) {
   try {
-    const { data } = await github.rest.repos.getContent({
-      ...repo,
-      path: filePath,
-      ref,
-    });
+    const { data } = await github.rest.repos.getContent({ ...repo, path: filePath, ref });
     return decodeGithubContent(data);
   } catch (error) {
     if (error?.status === 404) return null;
@@ -62,11 +58,7 @@ function setDeterministicFixOutputs(core, values) {
 }
 
 async function resolveDeterministicDependabotPlan({ github, repo, payload, corePkg }) {
-  const changedFiles = await listPullChangedFiles({
-    github,
-    repo,
-    prNumber: payload.prNumber,
-  });
+  const changedFiles = await listPullChangedFiles({ github, repo, prNumber: payload.prNumber });
   if (!changedFiles) return null;
 
   const readHeadFile = (filePath) =>
@@ -91,11 +83,7 @@ async function resolveDeterministicDependabotPlan({ github, repo, payload, coreP
       ref: payload.baseRef,
     });
     if (dependabotYaml !== null) {
-      return await corePkg.planPipGroupParityFix({
-        dependabotYaml,
-        changedFiles,
-        readHeadFile,
-      });
+      return await corePkg.planPipGroupParityFix({ dependabotYaml, changedFiles, readHeadFile });
     }
   }
   return null;
@@ -139,12 +127,7 @@ export async function applyDeterministicDependabotFix({
   core,
   env = process.env,
 }) {
-  const skipped = {
-    outcome: "skipped",
-    verdict: "proceed-to-agent",
-    commitSha: "",
-    message: "",
-  };
+  const skipped = { outcome: "skipped", verdict: "proceed-to-agent", commitSha: "", message: "" };
   const payloadFile = String(env.EVAL_PAYLOAD_FILE || "").trim();
   if (!payloadFile || !fs.existsSync(payloadFile)) {
     setDeterministicFixOutputs(core, skipped);
@@ -165,29 +148,15 @@ export async function applyDeterministicDependabotFix({
       corePkg,
     });
     const newOid = plan
-      ? await publishDeterministicFixCommit({
-          github,
-          repo: context.repo,
-          payload,
-          plan,
-          corePkg,
-        })
+      ? await publishDeterministicFixCommit({ github, repo: context.repo, payload, plan, corePkg })
       : "";
     if (!plan || !newOid) {
-      setDeterministicFixOutputs(core, {
-        outcome: "not-applicable",
-        verdict: "proceed-to-agent",
-      });
+      setDeterministicFixOutputs(core, { outcome: "not-applicable", verdict: "proceed-to-agent" });
       return;
     }
     const autoMergeState = corePkg.snapshotPrAutoMergeState(payload);
     if (autoMergeState.autoMergeEnabled) {
-      await rearmPullRequestAutoMerge({
-        github,
-        core,
-        state: autoMergeState,
-        newHeadOid: newOid,
-      });
+      await rearmPullRequestAutoMerge({ github, core, state: autoMergeState, newHeadOid: newOid });
     }
     const shortSha = newOid.slice(0, 7);
     const message = sanitizeFallback(
@@ -207,9 +176,6 @@ export async function applyDeterministicDependabotFix({
         `Deterministic Dependabot fix skipped (falling back to agent): ${error?.message || String(error)}`,
       );
     }
-    setDeterministicFixOutputs(core, {
-      outcome: "not-applicable",
-      verdict: "proceed-to-agent",
-    });
+    setDeterministicFixOutputs(core, { outcome: "not-applicable", verdict: "proceed-to-agent" });
   }
 }

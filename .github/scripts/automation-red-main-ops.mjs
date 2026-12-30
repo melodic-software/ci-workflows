@@ -101,10 +101,7 @@ export function computeCleanRevertTree(repoDir, culpritSha) {
   }
   const revertTree = mergeOut.split("\n")[0].trim();
   if (!SHA40_RE.test(revertTree)) {
-    return {
-      ok: false,
-      reason: "git merge-tree did not emit a valid tree SHA",
-    };
+    return { ok: false, reason: "git merge-tree did not emit a valid tree SHA" };
   }
   const raw = gitText(repoDir, [
     "diff-tree",
@@ -139,12 +136,7 @@ function listFirstParentCommits(repoDir, limit) {
     .map((line) => {
       const [sha, parents, subject, committedAt] = line.split("\t");
       const parentSha = (parents || "").split(" ")[0] || null;
-      return {
-        sha,
-        parentSha,
-        subject: subject || "",
-        committedAt: committedAt || "",
-      };
+      return { sha, parentSha, subject: subject || "", committedAt: committedAt || "" };
     });
 }
 
@@ -494,10 +486,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
 
 async function findExistingRevertBranchSha(github, repo, branch) {
   try {
-    const existing = await github.rest.git.getRef({
-      ...repo,
-      ref: `heads/${branch}`,
-    });
+    const existing = await github.rest.git.getRef({ ...repo, ref: `heads/${branch}` });
     const existingSha = String(existing.data?.object?.sha || "");
     return SHA40_RE.test(existingSha) ? existingSha : "";
   } catch (error) {

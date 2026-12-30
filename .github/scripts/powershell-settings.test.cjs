@@ -91,9 +91,7 @@ test("the custom rules are compared with the base branch of a pull request or me
 });
 
 test("a repository without settings is analyzed with the downloaded standards settings", () => {
-  const { at, status, output } = analyze({
-    standardsFiles: [settingsName],
-  });
+  const { at, status, output } = analyze({ standardsFiles: [settingsName] });
   assert.deepEqual({ status, output }, { status: 0, output: at("standards", settingsName) });
 });
 

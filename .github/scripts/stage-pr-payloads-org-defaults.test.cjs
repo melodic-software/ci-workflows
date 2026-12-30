@@ -109,11 +109,7 @@ test("a pull request head changes neither the organization defaults nor whether 
   const { context, output } = await stagePolicyContext({
     target: repositoryWithPullRequest(
       { [SOURCE_CONTROL_PATH]: OPT_IN, [POLICY_PATH]: REPO_POLICY },
-      {
-        [DEFAULTS_PATH]: PLANTED,
-        [POLICY_PATH]: PLANTED,
-        [SOURCE_CONTROL_PATH]: OPT_OUT,
-      },
+      { [DEFAULTS_PATH]: PLANTED, [POLICY_PATH]: PLANTED, [SOURCE_CONTROL_PATH]: OPT_OUT },
     ),
     standardsUrl: defaultStandards().url,
     changedFiles: [DEFAULTS_PATH, POLICY_PATH, SOURCE_CONTROL_PATH],

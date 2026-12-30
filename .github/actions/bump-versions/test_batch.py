@@ -46,10 +46,7 @@ def _no_bot_prs(_branch: str) -> list[dict[str, Any]]:
 
 def _fake_resolver(specs: dict[str, dict[str, Any]]) -> Any:
     def resolve(
-        row: dict[str, Any],
-        tool: dict[str, Any],
-        _work: Path,
-        _ctx: Any,
+        row: dict[str, Any], tool: dict[str, Any], _work: Path, _ctx: Any
     ) -> list[pins.PinEdit] | None:
         spec = specs[row["tool"]]
         row["current"] = spec.get("current", "1.0.0")
@@ -94,8 +91,7 @@ class BatchModeTests(unittest.TestCase):
                 args,
                 load_policy_fn=lambda _p: policy,
                 hooks=prepare.PrepareHooks(
-                    resolve_tool=_fake_resolver(specs),
-                    bot_prs=bot_prs,
+                    resolve_tool=_fake_resolver(specs), bot_prs=bot_prs
                 ),
             )
             self.assertEqual(rc, 0)

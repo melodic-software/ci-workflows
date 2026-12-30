@@ -31,9 +31,7 @@ export async function resolveBotThreads(github, core, env) {
     for (const threadId of autoIds) {
       if (typeof threadId !== "string" || threadId === "") continue;
       try {
-        const res = await github.graphql(RESOLVE_REVIEW_THREAD_MUTATION, {
-          threadId,
-        });
+        const res = await github.graphql(RESOLVE_REVIEW_THREAD_MUTATION, { threadId });
         if (res?.resolveReviewThread?.thread?.isResolved) resolvedCount += 1;
       } catch (error) {
         core.info(`Could not resolve thread ${threadId}: ${error.message}`);
@@ -135,11 +133,7 @@ export async function publishVerdictComment({ target, context, env, reduced, ver
       const comments =
         env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
           ? JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"))
-          : await listIssueComments({
-              github,
-              repo: context.repo,
-              issueNumber: prNum,
-            });
+          : await listIssueComments({ github, repo: context.repo, issueNumber: prNum });
       loadedComments = comments;
       const existing = findLatestTrustedStickyComment({
         comments,

@@ -99,12 +99,4 @@ const round = (sha, attempt, env) => ({
   ...env,
 });
 
-module.exports = {
-  agentResult,
-  HEAD_1,
-  LANES_BOT,
-  load,
-  postWithDetails,
-  round,
-  roundMarker,
-};
+module.exports = { agentResult, HEAD_1, LANES_BOT, load, postWithDetails, round, roundMarker };

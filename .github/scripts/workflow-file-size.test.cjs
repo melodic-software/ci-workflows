@@ -151,10 +151,7 @@ test("checkWorkflowSizes accepts a workflow at the ceiling and rejects one byte 
 });
 
 test("every production script under .github/actions and .github/scripts respects the 400-line ratchet", () => {
-  const { count, violations } = checkScriptLineCounts({
-    repoRoot: REPO_ROOT,
-    roots: SCRIPT_ROOTS,
-  });
+  const { count, violations } = checkScriptLineCounts({ repoRoot: REPO_ROOT, roots: SCRIPT_ROOTS });
   assert.ok(count > 0, "expected production scripts under .github/actions and .github/scripts");
   assert.deepEqual(
     violations,

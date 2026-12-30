@@ -127,10 +127,7 @@ describe("github-api-client/github-client-core", () => {
         });
       }
       seenIfNoneMatch = init.headers["If-None-Match"];
-      return new Response(null, {
-        status: 304,
-        headers: { "x-ratelimit-remaining": "4998" },
-      });
+      return new Response(null, { status: 304, headers: { "x-ratelimit-remaining": "4998" } });
     });
 
     const first = await read("https://api.github.com/repos/o/r", { headers: {} });
@@ -196,12 +193,7 @@ describe("github-api-client/github-client-core", () => {
       () =>
         commitPullsFromGraphQL({
           repository: {
-            object: {
-              associatedPullRequests: {
-                pageInfo: { hasNextPage: true },
-                nodes: [],
-              },
-            },
+            object: { associatedPullRequests: { pageInfo: { hasNextPage: true }, nodes: [] } },
           },
         }),
       (error) => error.incomplete === undefined,

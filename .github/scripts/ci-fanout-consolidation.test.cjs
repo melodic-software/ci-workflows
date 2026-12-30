@@ -546,11 +546,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   assert.deepEqual(resolve({ skippedLanes: gated, skipped: everyScope }), []);
   assert.deepEqual(resolve({ skippedLanes: gated, skipped: "" }), gated);
   assert.deepEqual(
-    resolve({
-      skippedLanes: gated,
-      skipped: everyScope,
-      detection: "failure",
-    }),
+    resolve({ skippedLanes: gated, skipped: everyScope, detection: "failure" }),
     gated,
   );
   for (const [lane, scope] of [
@@ -558,10 +554,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
     ["pr-run-checks-go", "go"],
   ]) {
     assert.deepEqual(
-      resolve({
-        skippedLanes: gated,
-        skipped: everyScope.replace(`,${scope},`, ","),
-      }),
+      resolve({ skippedLanes: gated, skipped: everyScope.replace(`,${scope},`, ",") }),
       [lane],
     );
   }
@@ -702,9 +695,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
 });
 
 function yamlFilesUnder(directory) {
-  return execFileSync("git", ["-C", directory, "ls-files", "-z"], {
-    encoding: "utf8",
-  })
+  return execFileSync("git", ["-C", directory, "ls-files", "-z"], { encoding: "utf8" })
     .split("\0")
     .filter((file) => /\.ya?ml$/u.test(file))
     .map((file) => path.join(directory, file))

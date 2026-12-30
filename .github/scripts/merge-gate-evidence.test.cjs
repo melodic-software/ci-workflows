@@ -126,10 +126,7 @@ function gateGh({
     },
     readArtifactFile(_repo, _id, member) {
       const files = {
-        "partition-summary.json": JSON.stringify({
-          pr_number: 20,
-          head_sha: SHA,
-        }),
+        "partition-summary.json": JSON.stringify({ pr_number: 20, head_sha: SHA }),
         "telemetry.jsonl": telemetryJsonl(),
         "review-state.json": JSON.stringify({
           pr_number: 20,
@@ -180,18 +177,11 @@ test("a workflow_dispatch review passes on its own telemetry, else on the verdic
     runUrl: RUN_URL,
   });
   await assert.rejects(
-    verdictOf(gateGh({ run, artifacts: [context] }), {
-      "verdict-bot-id": 7,
-    }),
+    verdictOf(gateGh({ run, artifacts: [context] }), { "verdict-bot-id": 7 }),
     /verdict comment status: missing/u,
   );
   await assert.rejects(
-    verdictOf(
-      gateGh({
-        run,
-        artifacts: [context, "automation-otel-review-21-100-1"],
-      }),
-    ),
+    verdictOf(gateGh({ run, artifacts: [context, "automation-otel-review-21-100-1"] })),
     /holds the review record of another pull request/u,
   );
 });
@@ -201,10 +191,7 @@ test("a workflow_dispatch review counts only for the base branch that it recorde
   const otel = "automation-otel-review-20-100-1";
   const reviewed = (branch, artifacts) =>
     verdictOf(
-      gateGh({
-        run: reviewRun({ event: "workflow_dispatch", head_branch: branch }),
-        artifacts,
-      }),
+      gateGh({ run: reviewRun({ event: "workflow_dispatch", head_branch: branch }), artifacts }),
       { "base-ref": branch },
     );
   assert.equal((await reviewed("main", [context, otel])).verdict, "pass");
@@ -302,10 +289,7 @@ test("a hand-started run of both reviews counts, also when CI Status accepts why
 test("an exempt pull request reports the exemption and the run it saw", async () => {
   const exempt = { exempt: true, "exempt-label": "release PR" };
   const expected = { verdict: "exempt", provenance: "exempt:release PR" };
-  assert.deepEqual(await verdictOf(gateGh({}), exempt), {
-    ...expected,
-    runUrl: "",
-  });
+  assert.deepEqual(await verdictOf(gateGh({}), exempt), { ...expected, runUrl: "" });
   const withRun = { ...expected, runUrl: RUN_URL };
   assert.deepEqual(
     await verdictOf(gateGh({ run: reviewRun({ conclusion: "skipped" }) }), exempt),
@@ -328,10 +312,7 @@ function runGate(script, env) {
   };
   const entries = { totalCount: 1, nodes: [{ position: 1, pullRequest }] };
   const queue = { data: { repository: { mergeQueue: { entries } } } };
-  const pull = {
-    head: { sha: SHA, repo: { full_name: "acme/app" } },
-    user: { login: "alice" },
-  };
+  const pull = { head: { sha: SHA, repo: { full_name: "acme/app" } }, user: { login: "alice" } };
   fs.writeFileSync(
     path.join(dir, "gh"),
     [

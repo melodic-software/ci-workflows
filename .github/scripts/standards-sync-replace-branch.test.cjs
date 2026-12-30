@@ -79,17 +79,11 @@ const ruleRefusal = () =>
   );
 const staleHead = () => ({
   branchHead: HEAD,
-  headCommit: {
-    tree: { sha: "f".repeat(40) },
-    parents: [{ sha: "e".repeat(40) }],
-  },
+  headCommit: { tree: { sha: "f".repeat(40) }, parents: [{ sha: "e".repeat(40) }] },
 });
 const syncPull = (number, fullName = "fixture-owner/fixture-repo") => ({
   number,
-  head: {
-    label: `fixture-owner:${SYNC_BRANCH}`,
-    repo: { full_name: fullName },
-  },
+  head: { label: `fixture-owner:${SYNC_BRANCH}`, repo: { full_name: fullName } },
 });
 const writes = (calls) =>
   callNames(calls).filter((name) =>
@@ -159,9 +153,7 @@ test("an update refused for any other reason deletes nothing", () =>
   withPrepared(async (root, prepared) => {
     for (const updateRefError of [
       octokitShapedErrorCarryingTargetContent({}),
-      Object.assign(new Error("Resource not accessible by integration"), {
-        status: 403,
-      }),
+      Object.assign(new Error("Resource not accessible by integration"), { status: 403 }),
       Object.assign(new Error("Object does not exist"), { status: 422 }),
       Object.assign(
         new Error(
@@ -225,9 +217,7 @@ test("a failed close after the delete only warns, since the delete closed the pu
       fakeGithub({
         ...staleHead(),
         updateRefError: ruleRefusal(),
-        closeError: Object.assign(new Error("Validation Failed"), {
-          status: 422,
-        }),
+        closeError: Object.assign(new Error("Validation Failed"), { status: 422 }),
       }),
     );
     assert.match(run.logs, /warning: Could not confirm #17 closed/u);

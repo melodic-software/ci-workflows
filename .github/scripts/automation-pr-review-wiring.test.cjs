@@ -196,9 +196,7 @@ async function fetchMetaWithClosingIssues(
       },
       graphql: async (query, vars) => {
         if (query.includes("closingIssuesReferences")) return graphql(vars);
-        return {
-          repository: { pullRequest: { reviewThreads: { nodes: [] } } },
-        };
+        return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
       },
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload },
@@ -233,10 +231,7 @@ function trustedIssue(number, overrides = {}) {
     author: MAINTAINER,
     editor: MAINTAINER,
     lastEditedAt: "2026-12-01T00:00:00Z",
-    userContentEdits: {
-      totalCount: 2,
-      nodes: [{ editor: MAINTAINER }, { editor: MAINTAINER }],
-    },
+    userContentEdits: { totalCount: 2, nodes: [{ editor: MAINTAINER }, { editor: MAINTAINER }] },
     repository: { nameWithOwner: "acme/demo" },
     ...overrides,
   };
@@ -244,9 +239,7 @@ function trustedIssue(number, overrides = {}) {
 
 function closingIssues(nodes, totalCount = nodes.length) {
   return async () => ({
-    repository: {
-      pullRequest: { closingIssuesReferences: { totalCount, nodes } },
-    },
+    repository: { pullRequest: { closingIssuesReferences: { totalCount, nodes } } },
   });
 }
 
@@ -273,9 +266,7 @@ const ACCEPTED_ISSUES = [
 
 const UNTRUSTED_ISSUES = {
   "its author is a stranger": { authorAssociation: "NONE" },
-  "its author is an outside collaborator": {
-    authorAssociation: "COLLABORATOR",
-  },
+  "its author is an outside collaborator": { authorAssociation: "COLLABORATOR" },
   "its author is our lanes app": {
     ...NEVER_EDITED,
     author: { __typename: "Bot", login: "melodic-automation-lanes" },
@@ -292,19 +283,12 @@ const UNTRUSTED_ISSUES = {
   },
   "its last editor's account was deleted": { editor: null },
   "another account edited it last": { editor: VISITOR },
-  "a same-named app edited it last": {
-    editor: { __typename: "Bot", login: "maintainer" },
-  },
+  "a same-named app edited it last": { editor: { __typename: "Bot", login: "maintainer" } },
   "another account edited it earlier": {
-    userContentEdits: {
-      totalCount: 2,
-      nodes: [{ editor: MAINTAINER }, { editor: VISITOR }],
-    },
+    userContentEdits: { totalCount: 2, nodes: [{ editor: MAINTAINER }, { editor: VISITOR }] },
   },
   "its edit history is missing": { userContentEdits: null },
-  "it was edited but its history is empty": {
-    userContentEdits: { totalCount: 0, nodes: [] },
-  },
+  "it was edited but its history is empty": { userContentEdits: { totalCount: 0, nodes: [] } },
   "it has an editor but no edit time or history": {
     lastEditedAt: null,
     userContentEdits: { totalCount: 0, nodes: [] },
@@ -518,11 +502,7 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     await prOps.publishPrVerdict({
       github: {},
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        setOutput: () => {},
-        exportVariable: () => {},
-        setFailed: (msg) => failed.push(msg),
-      },
+      core: { setOutput: () => {}, exportVariable: () => {}, setFailed: (msg) => failed.push(msg) },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
@@ -611,9 +591,7 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
     github: {
       paginate: async () => [],
       rest: {
-        pulls: {
-          get: async () => ({ data: { base: { ref: liveBase } } }),
-        },
+        pulls: { get: async () => ({ data: { base: { ref: liveBase } } }) },
         issues: {
           createComment: async () => writes.push("comment"),
           updateComment: async () => writes.push("comment"),
@@ -644,10 +622,7 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
       HEAD_SHA: "a".repeat(40),
       CTX_RESULT: "success",
       AUTO_RESOLVE_IDS: JSON.stringify(["PRRT_1"]),
-      REDUCED_JSON: JSON.stringify({
-        pipelineOutcome: "pass",
-        advisoryReasons: ["advisory"],
-      }),
+      REDUCED_JSON: JSON.stringify({ pipelineOutcome: "pass", advisoryReasons: ["advisory"] }),
       COMMENTS_FILE: path.join(tmpDir, "none.json"),
       COMMENT_OUT: commentOut,
       ...extraEnv,
@@ -778,10 +753,7 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "kill-switch verdict skip must still run merge-pull-request so reconcile disarms stale auto-merge",
   );
   assert.equal(
-    evalMergeIf({
-      result: "failure",
-      outputs: { "pipeline-outcome": "", "mint-skip-status": "" },
-    }),
+    evalMergeIf({ result: "failure", outputs: { "pipeline-outcome": "", "mint-skip-status": "" } }),
     true,
     "failed verdict job with empty outcome must still run merge-pull-request to disarm auto-merge",
   );

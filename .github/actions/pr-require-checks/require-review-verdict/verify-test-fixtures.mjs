@@ -40,27 +40,12 @@ export function makeTelemetry({
                 status: { code: spanStatus.code },
                 attributes: [
                   { key: "automation.stage", value: { stringValue: "review" } },
-                  {
-                    key: "automation.capability",
-                    value: { stringValue: "pull-request-review" },
-                  },
+                  { key: "automation.capability", value: { stringValue: "pull-request-review" } },
                   { key: "automation.status", value: { stringValue: spanStatus.automation } },
-                  {
-                    key: "cicd.pipeline.run.id",
-                    value: { stringValue: String(runId) },
-                  },
-                  {
-                    key: "automation.entity.kind",
-                    value: { stringValue: "pr" },
-                  },
-                  {
-                    key: "automation.entity.id",
-                    value: { stringValue: String(pr) },
-                  },
-                  {
-                    key: "automation.repository",
-                    value: { stringValue: repo },
-                  },
+                  { key: "cicd.pipeline.run.id", value: { stringValue: String(runId) } },
+                  { key: "automation.entity.kind", value: { stringValue: "pr" } },
+                  { key: "automation.entity.id", value: { stringValue: String(pr) } },
+                  { key: "automation.repository", value: { stringValue: repo } },
                 ],
               },
             ],
@@ -74,10 +59,7 @@ export function makeTelemetry({
 
 export const passMeta = (sha) => `sha=${sha} outcome=pass code=pass security=pass`;
 export const holdMeta = (sha) => `sha=${sha} outcome=hold code=pass security=pass`;
-export const HOLD_TELEMETRY = {
-  outcome: "hold",
-  spanStatus: { code: 2, automation: "hold" },
-};
+export const HOLD_TELEMETRY = { outcome: "hold", spanStatus: { code: 2, automation: "hold" } };
 
 export const makeReviewRun = (id, overrides = {}) => ({
   id,

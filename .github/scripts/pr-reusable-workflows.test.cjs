@@ -96,12 +96,7 @@ const DEPENDABOT_RUN = {
   event: "pull_request",
   conclusion: "success",
 };
-const PR_RUN = {
-  actor: "octocat",
-  from: "o/r",
-  event: "pull_request",
-  conclusion: "success",
-};
+const PR_RUN = { actor: "octocat", from: "o/r", event: "pull_request", conclusion: "success" };
 
 function startedJobs({
   eventName,
@@ -199,10 +194,7 @@ test("resolve jobs hold only read permissions needed for trigger gating, and Dep
 test("resolve-dispatch-review checks human trust and lane switches before resolving the PR", () => {
   const job = TRIGGER.jobs["resolve-dispatch-review"];
   assert.ok(job, "missing resolve-dispatch-review job");
-  assert.deepEqual(job.permissions, {
-    actions: "read",
-    "pull-requests": "read",
-  });
+  assert.deepEqual(job.permissions, { actions: "read", "pull-requests": "read" });
   assert.equal(job["cache-mode"], "none");
   assert.equal(job.env.API_BUDGET_TOKEN, "github-token");
   assert.deepEqual(
@@ -326,12 +318,7 @@ test("triage-work-item.yml exposes direct investigation handoff outputs for coll
   assert.equal(
     evaluate(invokeExpr, {
       steps: {
-        apply: {
-          outputs: {
-            "investigation-chain-allowed": "true",
-            "investigation-command": "",
-          },
-        },
+        apply: { outputs: { "investigation-chain-allowed": "true", "investigation-command": "" } },
       },
     }),
     false,

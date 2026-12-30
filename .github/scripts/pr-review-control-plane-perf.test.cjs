@@ -35,31 +35,21 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
         inFlight -= 1;
         if (query.includes("closingIssuesReferences")) {
           return {
-            repository: {
-              pullRequest: {
-                closingIssuesReferences: { totalCount: 0, nodes: [] },
-              },
-            },
+            repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
           };
         }
         if (query.includes("reviewThreads")) {
           return {
             repository: {
               pullRequest: {
-                reviewThreads: {
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                  nodes: [],
-                },
+                reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
               },
             },
           };
         }
         return {
           repository: {
-            pullRequests: {
-              pageInfo: { hasNextPage: false, endCursor: null },
-              nodes: [],
-            },
+            pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
           },
         };
       },
@@ -74,16 +64,9 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
               base: {
                 sha: "a".repeat(40),
                 ref: "main",
-                repo: {
-                  full_name: "acme/demo",
-                  id: 10,
-                  default_branch: "main",
-                },
+                repo: { full_name: "acme/demo", id: 10, default_branch: "main" },
               },
-              head: {
-                ref: "feat/parallel",
-                repo: { full_name: "acme/demo", id: 10 },
-              },
+              head: { ref: "feat/parallel", repo: { full_name: "acme/demo", id: 10 } },
             },
           }),
         },
@@ -121,13 +104,7 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
     JSON.stringify({
       coverage_mode: "full",
       unseen_files: [],
-      partitions: [
-        {
-          id: "01",
-          partitionId: "01",
-          requiredFilesReviewed: ["src/a.ts"],
-        },
-      ],
+      partitions: [{ id: "01", partitionId: "01", requiredFilesReviewed: ["src/a.ts"] }],
     }),
   );
   fs.writeFileSync(

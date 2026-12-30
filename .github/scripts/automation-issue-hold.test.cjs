@@ -12,18 +12,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const loadEsm = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 
-const OUTSIDER = {
-  author: { __typename: "User", login: "someone" },
-  authorAssociation: "NONE",
-};
-const MEMBER = {
-  author: { __typename: "User", login: "member" },
-  authorAssociation: "MEMBER",
-};
-const LANES = {
-  author: LANES_BOT,
-  authorAssociation: "CONTRIBUTOR",
-};
+const OUTSIDER = { author: { __typename: "User", login: "someone" }, authorAssociation: "NONE" };
+const MEMBER = { author: { __typename: "User", login: "member" }, authorAssociation: "MEMBER" };
+const LANES = { author: LANES_BOT, authorAssociation: "CONTRIBUTOR" };
 
 const at = (hour) => `2026-12-10T0${hour}:00:00Z`;
 const WORK_STATUS = { name: "Work status" };
@@ -43,10 +34,7 @@ const firstMarkedReady = (hour, actor = PERSON) => ({
   value: "agent-ready",
   issueField: WORK_STATUS,
 });
-const renamed = (hour) => ({
-  __typename: "RenamedTitleEvent",
-  createdAt: at(hour),
-});
+const renamed = (hour) => ({ __typename: "RenamedTitleEvent", createdAt: at(hour) });
 
 const issueBy = (
   author,
@@ -65,9 +53,7 @@ const issueBy = (
   body,
   bodyText: shown,
   lastEditedAt,
-  timelineItems: {
-    nodes: events,
-  },
+  timelineItems: { nodes: events },
   labels: { nodes: [] },
   comments: { nodes: [], pageInfo: { hasPreviousPage: false } },
   issueFieldValues: { nodes: [{ name: workStatus, field: WORK_STATUS }] },
@@ -78,11 +64,7 @@ const githubWith = (issue, others = []) => ({
   graphql: async (query, { number } = {}) => {
     const issues = [issue, ...others];
     if (query.includes("issues(states: OPEN")) {
-      return {
-        repository: {
-          issues: { pageInfo: { hasNextPage: false }, nodes: issues },
-        },
-      };
+      return { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: issues } } };
     }
     const found = issues.find((one) => one.number === number);
     if (query.includes("timelineItems") && found.unreadable) {
@@ -94,9 +76,7 @@ const githubWith = (issue, others = []) => ({
     issues: {
       get: async ({ mediaType }) => ({
         data: {
-          ...(mediaType?.format === "full" && {
-            body_text: "Earlier  body\nshown",
-          }),
+          ...(mediaType?.format === "full" && { body_text: "Earlier  body\nshown" }),
           number: 7,
           state: "open",
           title: "Earlier title",
@@ -127,11 +107,7 @@ async function runStep(file, name, issue, env, others) {
   await ops[name]({
     github: githubWith(issue, others),
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
-    core: {
-      info() {},
-      setOutput() {},
-      warning: (message) => warnings.push(message),
-    },
+    core: { info() {}, setOutput() {}, warning: (message) => warnings.push(message) },
     env: {
       STANDARDS_DIR,
       PAYLOAD_FILE: payload,
@@ -163,10 +139,7 @@ for (const [name, issue] of [
   ["with no record of being marked ready", issueBy(OUTSIDER, { events: [] })],
   [
     "that changed and that only a bot marked ready again",
-    issueBy(OUTSIDER, {
-      lastEditedAt: at(4),
-      events: [firstMarkedReady(3), markedReady(5, BOT)],
-    }),
+    issueBy(OUTSIDER, { lastEditedAt: at(4), events: [firstMarkedReady(3), markedReady(5, BOT)] }),
   ],
   [
     "that only bots marked ready, with a change in between",
@@ -177,9 +150,7 @@ for (const [name, issue] of [
   ],
   [
     "with another field set to the same value",
-    issueBy(OUTSIDER, {
-      events: [{ ...markedReady(3), issueField: { name: "Priority" } }],
-    }),
+    issueBy(OUTSIDER, { events: [{ ...markedReady(3), issueField: { name: "Priority" } }] }),
   ],
   ["by a deleted account, whose body changed", issueBy({ author: null }, { lastEditedAt: at(4) })],
   [
@@ -352,9 +323,7 @@ test("moving an outsider's issue from agent-ready back to needs-owner-decision r
       },
     ],
   });
-  movedBack.issueFieldValues = {
-    nodes: [{ name: "needs-owner-decision", field: WORK_STATUS }],
-  };
+  movedBack.issueFieldValues = { nodes: [{ name: "needs-owner-decision", field: WORK_STATUS }] };
   const holdResult = await readIssueHold({
     github: githubWith(movedBack),
     repo: { owner: "acme", repo: "demo" },

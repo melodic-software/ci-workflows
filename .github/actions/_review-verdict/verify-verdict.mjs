@@ -61,9 +61,7 @@ function flattenFieldPages(pages, field) {
 /** @param {Verdict.Gh} gh @param {string} repo @param {WorkflowRun} run */
 const listOwnJobs = (gh, repo, run) =>
   flattenFieldPages(
-    gh.rest(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, {
-      paginate: true,
-    }),
+    gh.rest(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`, { paginate: true }),
     "jobs",
   ).filter((job) => job.run_id === run.id);
 
@@ -278,16 +276,7 @@ function verifyDispatchRunEvidence({
   const runUrl = run.html_url ?? run.id;
   /** @param {string} name @param {string} member */
   const read = (name, member) =>
-    readDispatchRecord({
-      gh,
-      options,
-      run,
-      artifacts,
-      prNumber,
-      headSha,
-      name,
-      member,
-    });
+    readDispatchRecord({ gh, options, run, artifacts, prNumber, headSha, name, member });
   const reviewed = read(passFileName(prNumber, run), PASS_FILE_MEMBER);
   if (reviewed) assertBothReviews(reviewed, { options, run, exempt });
   const record = reviewed ?? read(contextArtifactName(prNumber, run), "partition-summary.json");
@@ -304,14 +293,7 @@ function verifyDispatchRunEvidence({
     String((hasTelemetry ? telemetry.baseRef : record?.base_ref) ?? ""),
   );
   if (reviewed && hasTelemetry) return passResult(run, provenanceOf(run));
-  const commentEval = readVerdictComment({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    verdictCheck,
-    exempt,
-  });
+  const commentEval = readVerdictComment({ gh, options, prNumber, headSha, verdictCheck, exempt });
   if (commentEval.status !== "valid") {
     throw new Error(`${describeRun(run)} verdict comment status: ${commentEval.status}`);
   }
@@ -438,15 +420,7 @@ function tryWorkflowDispatchVerdict(params) {
 
   const humans = readTrustedHumans(options.trustedActorsFile);
   for (const run of runs) {
-    const res = verifyDispatchCandidate({
-      gh,
-      options,
-      run,
-      humans,
-      prNumber,
-      headSha,
-      exempt,
-    });
+    const res = verifyDispatchCandidate({ gh, options, run, humans, prNumber, headSha, exempt });
     if (res) return res;
   }
   return null;
@@ -493,14 +467,7 @@ function evaluateVerdictRun({ gh, options, run, verdictCheck, prNumber, headSha,
     return null;
   }
   if (options.passFileOnly) {
-    return readPassFileVerdict({
-      gh,
-      options,
-      run,
-      prNumber,
-      headSha,
-      provenance: run.event,
-    });
+    return readPassFileVerdict({ gh, options, run, prNumber, headSha, provenance: run.event });
   }
   const runUrl = String(run.html_url ?? run.id);
   const tel = verifyArtifactTelemetry({
@@ -655,11 +622,7 @@ function evaluateMatchedRun({ gh, options, latest, nonSkipped, prNumber, headSha
         : evaluateByHand((run) => run.id > resolved.blockingPrId)));
   if (result) return result;
   throw new Error(
-    formatReviewFailure({
-      headSha,
-      verdictCheckName: options.verdictCheckName,
-      resolved,
-    }),
+    formatReviewFailure({ headSha, verdictCheckName: options.verdictCheckName, resolved }),
   );
 }
 
@@ -719,20 +682,9 @@ function assertSinglePrInputs({ prNumber, headRepo, headSha, repository }) {
 /** @param {Verdict.PullReview} params */
 export function verifySinglePr(params) {
   const { gh, options, eventName, prNumber, headSha, headRepo, prAuthor } = params;
-  assertSinglePrInputs({
-    prNumber,
-    headRepo,
-    headSha,
-    repository: options.repository,
-  });
+  assertSinglePrInputs({ prNumber, headRepo, headSha, repository: options.repository });
 
-  const exemption = resolveExemptStatus({
-    gh,
-    options,
-    prNumber,
-    headSha,
-    prAuthor,
-  });
+  const exemption = resolveExemptStatus({ gh, options, prNumber, headSha, prAuthor });
   const attempts =
     eventName === "pull_request" && !exemption.exempt ? Math.max(1, options.pollAttempts) : 1;
 

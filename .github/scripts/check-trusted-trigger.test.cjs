@@ -54,10 +54,7 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
     }),
   );
   assert.deepEqual(
-    resolveAppFieldFromConfig(jsonPath, {
-      name: "Work status",
-      option: "agent-ready",
-    }),
+    resolveAppFieldFromConfig(jsonPath, { name: "Work status", option: "agent-ready" }),
     { id: "44444444", option: "55555555" },
   );
 
@@ -67,19 +64,12 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
     "models:\n  issue-status:\n    field-id: 44444444\n    options:\n      55555555: agent-ready\n",
   );
   assert.deepEqual(
-    resolveAppFieldFromConfig(yamlPath, {
-      name: "Work status",
-      option: "agent-ready",
-    }),
+    resolveAppFieldFromConfig(yamlPath, { name: "Work status", option: "agent-ready" }),
     { id: "44444444", option: "55555555" },
   );
 
   assert.throws(
-    () =>
-      resolveAppFieldFromConfig(jsonPath, {
-        name: "Other",
-        option: "agent-ready",
-      }),
+    () => resolveAppFieldFromConfig(jsonPath, { name: "Other", option: "agent-ready" }),
     (err) => err instanceof Stop && err.reason === "list-unreadable",
   );
 
@@ -87,19 +77,11 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
   fs.writeFileSync(
     customJsonPath,
     JSON.stringify({
-      issueFields: {
-        "Triage status": {
-          "field-id": 99990001,
-          options: { 11110001: "ready" },
-        },
-      },
+      issueFields: { "Triage status": { "field-id": 99990001, options: { 11110001: "ready" } } },
     }),
   );
   assert.deepEqual(
-    resolveAppFieldFromConfig(customJsonPath, {
-      name: "Triage status",
-      option: "ready",
-    }),
+    resolveAppFieldFromConfig(customJsonPath, { name: "Triage status", option: "ready" }),
     { id: "99990001", option: "11110001" },
   );
 
@@ -155,9 +137,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const { loadTrustedList, main } = await import(moduleUrl("check-trusted-trigger.mjs"));
   loadTrustedList(listPath);
 
-  const baseRoutes = {
-    ...runRoute(ACTORS.human.id),
-  };
+  const baseRoutes = { ...runRoute(ACTORS.human.id) };
 
   async function runCase({ eventName, event, routes = baseRoutes, ...env }) {
     const eventPath = path.join(dir, `event-${Math.random()}.json`);
@@ -217,10 +197,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       },
     },
   };
-  const humanRoutes = {
-    ...baseRoutes,
-    "POST /graphql": appRoutes["POST /graphql"],
-  };
+  const humanRoutes = { ...baseRoutes, "POST /graphql": appRoutes["POST /graphql"] };
 
   const humanOut = await runIssueCase({
     event: {
@@ -282,25 +259,14 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(humanMatchingLabel.proceed, "true");
   assert.equal(humanMatchingLabel.reason, "ok");
 
-  const appPass = await runIssueCase({
-    event: appFieldEvent(84000001),
-    routes: appRoutes,
-  });
+  const appPass = await runIssueCase({ event: appFieldEvent(84000001), routes: appRoutes });
   assert.equal(appPass.proceed, "true");
 
-  const appWrongOpt = await runIssueCase({
-    event: appFieldEvent(84000002),
-    routes: appRoutes,
-  });
+  const appWrongOpt = await runIssueCase({ event: appFieldEvent(84000002), routes: appRoutes });
   assert.equal(appWrongOpt.proceed, "false");
   assert.equal(appWrongOpt.reason, "bot-actor");
 
-  const strangerOut = await runIssueCase({
-    event: {
-      action: "field_added",
-      sender: STRANGER,
-    },
-  });
+  const strangerOut = await runIssueCase({ event: { action: "field_added", sender: STRANGER } });
   assert.equal(strangerOut.proceed, "false");
   assert.equal(strangerOut.reason, "untrusted-actor");
 
@@ -317,11 +283,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     },
     "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
       jobs: [
-        {
-          name: "Merge / Reconcile Merge",
-          status: "completed",
-          conclusion: "success",
-        },
+        { name: "Merge / Reconcile Merge", status: "completed", conclusion: "success" },
         { name: "Merge / Cleanup", status: "completed", conclusion: "skipped" },
       ],
     },
@@ -329,9 +291,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       ref: "refs/heads/main",
       object: { sha: SHA_MAIN },
     },
-    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
-      status: "identical",
-    },
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: { status: "identical" },
     ...runRoute(GITHUB_ACTIONS_BOT_ID),
   };
   const wrEvent = {
@@ -359,9 +319,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const wrPass = await runMergeCase();
   assert.equal(wrPass.proceed, "true");
 
-  const wrWrongJob = await runMergeCase({
-    TRUSTED_WORKFLOW_RUN_JOB: "NonExistentJob",
-  });
+  const wrWrongJob = await runMergeCase({ TRUSTED_WORKFLOW_RUN_JOB: "NonExistentJob" });
   assert.equal(wrWrongJob.proceed, "false");
   assert.equal(wrWrongJob.reason, "upstream-job-skipped");
 
@@ -372,9 +330,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       issue: { number: 7 },
     },
     BOT_SENDER_IDS: String(GITHUB_ACTIONS_BOT_ID),
-    routes: {
-      ...runRoute(GITHUB_ACTIONS_BOT_ID),
-    },
+    routes: { ...runRoute(GITHUB_ACTIONS_BOT_ID) },
   });
   assert.equal(botAttempt1.proceed, "true");
 
@@ -386,9 +342,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     },
     BOT_SENDER_IDS: String(GITHUB_ACTIONS_BOT_ID),
     GITHUB_RUN_ATTEMPT: "2",
-    routes: {
-      ...runRoute(GITHUB_ACTIONS_BOT_ID, 2),
-    },
+    routes: { ...runRoute(GITHUB_ACTIONS_BOT_ID, 2) },
   });
   assert.equal(botAttempt2.proceed, "false");
   assert.equal(botAttempt2.reason, "untrusted-rerunner");
@@ -408,9 +362,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       label: { name: "agent-ready" },
     },
     APP_LABEL: "agent-ready",
-    routes: {
-      ...runRoute(ACTORS.deniedBot.id),
-    },
+    routes: { ...runRoute(ACTORS.deniedBot.id) },
   });
   assert.equal(deniedAppRerunner.proceed, "false");
   assert.equal(deniedAppRerunner.reason, "untrusted-rerunner");
@@ -427,10 +379,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(appLabelPass.proceed, "true");
 
   const deniedActorOut = await runIssueCase({
-    event: {
-      action: "opened",
-      sender: { id: ACTORS.deniedBot.id, type: "Bot" },
-    },
+    event: { action: "opened", sender: { id: ACTORS.deniedBot.id, type: "Bot" } },
   });
   assert.equal(deniedActorOut.proceed, "false");
   assert.equal(deniedActorOut.reason, "bot-actor");
@@ -469,13 +418,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": page1Body,
       "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2": {
         total_count: 2,
-        jobs: [
-          {
-            name: "Merge / Reconcile",
-            status: "completed",
-            conclusion: "success",
-          },
-        ],
+        jobs: [{ name: "Merge / Reconcile", status: "completed", conclusion: "success" }],
       },
     },
   });
@@ -494,10 +437,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(truncatedJobs.reason, "upstream-job-skipped");
 
   const tagShadowed = await runMergeCase({
-    routes: {
-      ...wrRoutes,
-      "GET /repos/acme/repo/git/ref/tags/main": { ref: "refs/tags/main" },
-    },
+    routes: { ...wrRoutes, "GET /repos/acme/repo/git/ref/tags/main": { ref: "refs/tags/main" } },
   });
   assert.equal(tagShadowed.proceed, "false");
   assert.equal(tagShadowed.reason, "untrusted-actor");
@@ -505,9 +445,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const divergedCompare = await runMergeCase({
     routes: {
       ...wrRoutes,
-      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
-        status: "diverged",
-      },
+      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: { status: "diverged" },
     },
   });
   assert.equal(divergedCompare.proceed, "false");
@@ -527,11 +465,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const wrFailedDefaultDenied = await runMergeCase({
     event: {
       ...wrEvent,
-      workflow_run: {
-        ...wrEvent.workflow_run,
-        conclusion: "failure",
-        event: "push",
-      },
+      workflow_run: { ...wrEvent.workflow_run, conclusion: "failure", event: "push" },
     },
     routes: {
       ...wrRoutes,
@@ -594,10 +528,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName: "workflow_run",
     event: {
       ...wrFailedEvent,
-      workflow_run: {
-        ...wrFailedEvent.workflow_run,
-        head_repository: { full_name: "fork/repo" },
-      },
+      workflow_run: { ...wrFailedEvent.workflow_run, head_repository: { full_name: "fork/repo" } },
     },
     routes: wrFailedRoutes,
     TRUSTED_WORKFLOW_RUN_PATH: ".github/workflows/nightly-evals.yml",
@@ -616,17 +547,13 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(wrInvalidConclusion.proceed, "false");
   assert.equal(wrInvalidConclusion.reason, "untrusted-actor");
 
-  const schedEvent = {
-    repository: { full_name: "acme/repo", default_branch: "main" },
-  };
+  const schedEvent = { repository: { full_name: "acme/repo", default_branch: "main" } };
   const schedRoutes = {
     "GET /repos/acme/repo/git/ref/heads/main": {
       ref: "refs/heads/main",
       object: { sha: SHA_MAIN },
     },
-    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
-      status: "identical",
-    },
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: { status: "identical" },
     ...runRoute(GITHUB_ACTIONS_BOT_ID),
   };
   const runSchedule = (options) =>
@@ -639,18 +566,14 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       TRIGGER_SHA: SHA_MAIN,
       ...options,
     });
-  const schedDefaultDenied = await runSchedule({
-    ALLOW_SCHEDULE: undefined,
-  });
+  const schedDefaultDenied = await runSchedule({ ALLOW_SCHEDULE: undefined });
   assert.equal(schedDefaultDenied.proceed, "false");
   assert.equal(schedDefaultDenied.reason, "no-pr");
 
   const schedDivergedSha = await runSchedule({
     routes: {
       ...schedRoutes,
-      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
-        status: "diverged",
-      },
+      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: { status: "diverged" },
     },
   });
   assert.equal(schedDivergedSha.proceed, "false");
@@ -659,17 +582,12 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   const schedAllowed = await runSchedule();
   assert.equal(schedAllowed.proceed, "true");
 
-  const schedNonDefaultRef = await runSchedule({
-    TRIGGER_REF: "refs/heads/feature",
-  });
+  const schedNonDefaultRef = await runSchedule({ TRIGGER_REF: "refs/heads/feature" });
   assert.equal(schedNonDefaultRef.proceed, "false");
   assert.equal(schedNonDefaultRef.reason, "untrusted-actor");
 
   const schedUntrustedRerunner = await runSchedule({
-    routes: {
-      ...schedRoutes,
-      ...runRoute(STRANGER.id, 2),
-    },
+    routes: { ...schedRoutes, ...runRoute(STRANGER.id, 2) },
     GITHUB_RUN_ATTEMPT: "2",
   });
   assert.equal(schedUntrustedRerunner.proceed, "false");
@@ -723,12 +641,7 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
       SWITCH_EXPECTED: "false",
       NAMED_VAR: "false",
     }),
-    {
-      proceed: "true",
-      reason: "ok",
-      "switch-enabled": "true",
-      "trigger-trusted": "true",
-    },
+    { proceed: "true", reason: "ok", "switch-enabled": "true", "trigger-trusted": "true" },
   );
   assert.deepEqual(
     evalSwitches({
@@ -743,52 +656,30 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
       "trigger-trusted": "true",
     },
   );
-  assert.deepEqual(
-    evalSwitches({
-      SWITCH_NAME: "METERED_API_KEYS_ENABLED",
-      METERED_ON: "true",
-    }),
-    {
-      proceed: "true",
-      reason: "ok",
-      "switch-enabled": "true",
-      "trigger-trusted": "true",
-    },
-  );
-  assert.deepEqual(
-    evalSwitches({
-      SWITCH_NAME: "METERED_API_KEYS_ENABLED",
-    }),
-    {
-      proceed: "false",
-      reason: "switch-disabled",
-      "switch-enabled": "false",
-      "trigger-trusted": "true",
-    },
-  );
-  assert.deepEqual(
-    evalSwitches({
-      SWITCH_NAME: "FEATURE_X_ENABLED",
-      NAMED_VAR: "true",
-    }),
-    {
-      proceed: "true",
-      reason: "ok",
-      "switch-enabled": "true",
-      "trigger-trusted": "true",
-    },
-  );
-  assert.deepEqual(
-    evalSwitches({
-      REPO_ON: "",
-    }),
-    {
-      proceed: "false",
-      reason: "automation-lanes-disabled",
-      "switch-enabled": "false",
-      "trigger-trusted": "true",
-    },
-  );
+  assert.deepEqual(evalSwitches({ SWITCH_NAME: "METERED_API_KEYS_ENABLED", METERED_ON: "true" }), {
+    proceed: "true",
+    reason: "ok",
+    "switch-enabled": "true",
+    "trigger-trusted": "true",
+  });
+  assert.deepEqual(evalSwitches({ SWITCH_NAME: "METERED_API_KEYS_ENABLED" }), {
+    proceed: "false",
+    reason: "switch-disabled",
+    "switch-enabled": "false",
+    "trigger-trusted": "true",
+  });
+  assert.deepEqual(evalSwitches({ SWITCH_NAME: "FEATURE_X_ENABLED", NAMED_VAR: "true" }), {
+    proceed: "true",
+    reason: "ok",
+    "switch-enabled": "true",
+    "trigger-trusted": "true",
+  });
+  assert.deepEqual(evalSwitches({ REPO_ON: "" }), {
+    proceed: "false",
+    reason: "automation-lanes-disabled",
+    "switch-enabled": "false",
+    "trigger-trusted": "true",
+  });
   assert.deepEqual(
     evalSwitches({
       GATE_PROCEED: "false",
@@ -829,22 +720,15 @@ test("loadAutomationTriggerDefaults defaults to automation.json when config-path
     fs.writeFileSync(
       path.join(workspace, "automation.json"),
       JSON.stringify({
-        triggers: {
-          switchName: "AUTOMATION_REVIEWS_ENABLED",
-          switchExpectedValue: "true",
-        },
+        triggers: { switchName: "AUTOMATION_REVIEWS_ENABLED", switchExpectedValue: "true" },
       }),
     );
 
-    const defaults = loadAutomationTriggerDefaults({
-      GITHUB_WORKSPACE: workspace,
-    });
+    const defaults = loadAutomationTriggerDefaults({ GITHUB_WORKSPACE: workspace });
     assert.equal(defaults["switch-name"], "AUTOMATION_REVIEWS_ENABLED");
     assert.equal(defaults["switch-expected-value"], "true");
 
-    const resolved = resolveTrustedTriggerEnv({
-      GITHUB_WORKSPACE: workspace,
-    });
+    const resolved = resolveTrustedTriggerEnv({ GITHUB_WORKSPACE: workspace });
     assert.equal(resolved.VERIFY_TRIGGER_SWITCH_NAME, "AUTOMATION_REVIEWS_ENABLED");
     assert.equal(resolved.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE, "true");
 

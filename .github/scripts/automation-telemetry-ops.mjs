@@ -111,10 +111,7 @@ function collectCompletedRuns(runs, windowStartMs, completed) {
     }
     const updatedMs = Date.parse(run.updated_at || run.created_at || "");
     if (Number.isFinite(updatedMs) && updatedMs < windowStartMs) continue;
-    completed.push({
-      run,
-      sortMs: Number.isFinite(updatedMs) ? updatedMs : 0,
-    });
+    completed.push({ run, sortMs: Number.isFinite(updatedMs) ? updatedMs : 0 });
   }
 }
 
@@ -321,11 +318,7 @@ export async function collectTelemetryRuns({
   const windowStartIso = new Date(windowStartMs).toISOString();
   const windowEndIso = new Date(nowMs).toISOString();
 
-  const privateBrokerless = await isPrivateRepoWithoutReadToken({
-    github,
-    context,
-    env,
-  });
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({ github, context, env });
   if (privateBrokerless) {
     core?.info?.(
       "Skipping merged PR collection on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
@@ -333,11 +326,7 @@ export async function collectTelemetryRuns({
   }
   const mergedPulls = privateBrokerless
     ? []
-    : await fetchClosedPullsInWindow({
-        github,
-        context,
-        windowStartMs,
-      });
+    : await fetchClosedPullsInWindow({ github, context, windowStartMs });
   const baseBranches = new Set([String(env.DEFAULT_BRANCH || "main").trim() || "main"]);
   for (const { pr } of mergedPulls) {
     const baseRef = String(pr?.base?.ref || "").trim();

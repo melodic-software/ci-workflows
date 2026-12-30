@@ -47,9 +47,7 @@ async function collect(checkRuns) {
           listAnnotations: async () => ({ data: [] }),
         },
         actions: {
-          downloadJobLogsForWorkflowRun: async ({ job_id }) => ({
-            data: `log of ${job_id}`,
-          }),
+          downloadJobLogsForWorkflowRun: async ({ job_id }) => ({ data: `log of ${job_id}` }),
         },
       },
     },

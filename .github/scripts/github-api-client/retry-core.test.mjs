@@ -130,10 +130,7 @@ describe("github-api-client/retry-core", () => {
       async () => {
         calls += 1;
         if (calls === 1) {
-          return new Response("slow down", {
-            status: 429,
-            headers: { "retry-after": "2" },
-          });
+          return new Response("slow down", { status: 429, headers: { "retry-after": "2" } });
         }
         return new Response("ok", { status: 200 });
       },

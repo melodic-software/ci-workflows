@@ -116,18 +116,9 @@ test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, a
     baseRef: "main",
   });
   assert.equal(redHealth, "red");
+  assert.equal(isBreakGlassPullRequest({ labels: ["break-glass"], headRef: "feat/fix" }), true);
   assert.equal(
-    isBreakGlassPullRequest({
-      labels: ["break-glass"],
-      headRef: "feat/fix",
-    }),
-    true,
-  );
-  assert.equal(
-    isBreakGlassPullRequest({
-      labels: [],
-      headRef: "red-main-revert/abcdef123456",
-    }),
+    isBreakGlassPullRequest({ labels: [], headRef: "red-main-revert/abcdef123456" }),
     true,
   );
   assert.equal(isBreakGlassPullRequest({ labels: [], headRef: "feat/normal" }), false);
@@ -262,11 +253,7 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
         "merge-risk": {
           enabled: true,
           mode: "tiered",
-          semanticClassifier: {
-            enabled: true,
-            mode: "enforcing",
-            confidenceThreshold: 0.8,
-          },
+          semanticClassifier: { enabled: true, mode: "enforcing", confidenceThreshold: 0.8 },
         },
       },
     }),
@@ -309,11 +296,7 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
     cfgPath,
     JSON.stringify({
       schemaVersion: 1,
-      stages: {
-        "merge-risk-classifier": {
-          mode: "enforcing",
-        },
-      },
+      stages: { "merge-risk-classifier": { mode: "enforcing" } },
     }),
     "utf8",
   );
@@ -330,9 +313,7 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
   const riskFile = path.join(tmpDir, "merge-risk-input.json");
   fs.writeFileSync(
     riskFile,
-    JSON.stringify({
-      files: [{ path: "src/app.ts", additions: 10, deletions: 2 }],
-    }),
+    JSON.stringify({ files: [{ path: "src/app.ts", additions: 10, deletions: 2 }] }),
     "utf8",
   );
   const metaFile = path.join(tmpDir, "pr-meta.json");

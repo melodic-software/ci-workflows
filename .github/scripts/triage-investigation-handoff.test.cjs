@@ -26,13 +26,8 @@ const blobUrl = "https://uploads.blob.core.windows.net/7";
 function fakeGithub(zip, location = blobUrl) {
   const calls = [];
   const responses = [
-    Response.json({
-      artifacts: [{ id: 7, name: "automation-triage-handoff", expired: false }],
-    }),
-    new Response(null, {
-      status: 302,
-      headers: { location },
-    }),
+    Response.json({ artifacts: [{ id: 7, name: "automation-triage-handoff", expired: false }] }),
+    new Response(null, { status: 302, headers: { location } }),
     new Response(zip),
   ];
   return {
@@ -79,21 +74,14 @@ test("a valid handoff artifact is accepted and the token stays on GitHub API req
       url: "https://api.example.test/repos/owner/repo/actions/artifacts/7/zip",
       headers: apiHeaders,
     },
-    {
-      url: blobUrl,
-      headers: undefined,
-    },
+    { url: blobUrl, headers: undefined },
   ]);
 });
 
 test("a run that did not succeed is rejected before any request", async () => {
   const { resolveHandoffFromRun } = await load();
   const { calls, fetchImpl } = fakeGithub(Buffer.alloc(0));
-  const decision = await resolveHandoffFromRun({
-    ...RUN,
-    runConclusion: "failure",
-    fetchImpl,
-  });
+  const decision = await resolveHandoffFromRun({ ...RUN, runConclusion: "failure", fetchImpl });
   assert.equal(decision.shouldInvoke, false);
   assert.equal(decision.reason, "source-run-not-success");
   assert.deepEqual(calls, []);
@@ -138,9 +126,7 @@ test("each decision field is written as one step output, line breaks included", 
     response.end(
       request.url.endsWith("/zip")
         ? zip
-        : JSON.stringify({
-            artifacts: [{ id: 7, name: "automation-triage-handoff" }],
-          }),
+        : JSON.stringify({ artifacts: [{ id: 7, name: "automation-triage-handoff" }] }),
     );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

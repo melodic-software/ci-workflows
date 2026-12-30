@@ -54,11 +54,7 @@ const post = (author, body, minute = 5, overrides = {}) => ({
 });
 
 const actor = (who) =>
-  who && {
-    __typename: who.__typename,
-    login: who.login,
-    databaseId: who.databaseId,
-  };
+  who && { __typename: who.__typename, login: who.login, databaseId: who.databaseId };
 const restComment = ({ author, body, createdAt, edited }) => ({
   user: author && {
     login: author.login + (author.__typename === "Bot" ? "[bot]" : ""),
@@ -142,10 +138,7 @@ async function collect({
   };
   const rest = {
     issues: { listComments: "listComments" },
-    pulls: {
-      listReviews: "listReviews",
-      listReviewComments: "listReviewComments",
-    },
+    pulls: { listReviews: "listReviews", listReviewComments: "listReviewComments" },
     checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
   };
   const pages = {
@@ -199,10 +192,7 @@ async function collect({
   };
 }
 
-const readied = (who, minute = 5) => ({
-  createdAt: at(minute),
-  actor: actor(who),
-});
+const readied = (who, minute = 5) => ({ createdAt: at(minute), actor: actor(who) });
 const deletion = (who) => ({ deletedCommentAuthor: actor(who) });
 
 for (const [name, options] of [
@@ -214,51 +204,21 @@ for (const [name, options] of [
   ["a member marked it ready", { timeline: [readied(MEMBER)] }],
   ["our lanes app marked it ready", { timeline: [readied(LANES)] }],
   ["a member asked", { comments: [post(MEMBER, ASK)] }],
-  [
-    "a member edited their request",
-    {
-      comments: [post(MEMBER, ASK, 5, { edited: true })],
-    },
-  ],
+  ["a member edited their request", { comments: [post(MEMBER, ASK, 5, { edited: true })] }],
   ["our lanes app asked", { comments: [post(LANES, laneAsk())] }],
   [
     "our workflow bot asked",
-    {
-      comments: [post(WORKFLOWS, laneAsk("security review", "security"))],
-    },
+    { comments: [post(WORKFLOWS, laneAsk("security review", "security"))] },
   ],
-  [
-    "a stranger wrote without asking Codex",
-    {
-      comments: [post(STRANGER, "Nice, see @codex-fan")],
-    },
-  ],
-  [
-    "a stranger asked only after the review",
-    {
-      comments: [post(STRANGER, ASK, 11)],
-    },
-  ],
+  ["a stranger wrote without asking Codex", { comments: [post(STRANGER, "Nice, see @codex-fan")] }],
+  ["a stranger asked only after the review", { comments: [post(STRANGER, ASK, 11)] }],
   [
     "another bot updated its comment",
-    {
-      comments: [post(CLAUDE, "Done", 5, { edited: true })],
-      timeline: [deletion(CLAUDE)],
-    },
+    { comments: [post(CLAUDE, "Done", 5, { edited: true })], timeline: [deletion(CLAUDE)] },
   ],
-  [
-    "Codex names itself",
-    {
-      comments: [post(CODEX, `Comment ${ASK}`, 5, { edited: true })],
-    },
-  ],
+  ["Codex names itself", { comments: [post(CODEX, `Comment ${ASK}`, 5, { edited: true })] }],
   ["a member deleted a comment", { timeline: [deletion(MEMBER)] }],
-  [
-    "the trusted list is missing but a member opened it",
-    {
-      trustedList: null,
-    },
-  ],
+  ["the trusted list is missing but a member opened it", { trustedList: null }],
 ]) {
   test(`unblock reads a Codex review when ${name}`, async () => {
     const run = await collect(options);
@@ -270,133 +230,72 @@ for (const [name, options] of [
 for (const [name, options, reason] of [
   [
     "an outside collaborator opened the pull request",
-    {
-      opener: COLLABORATOR,
-    },
+    { opener: COLLABORATOR },
     /opening of the pull request by guest \(id 3\)/u,
   ],
   ["a stranger opened it", { opener: STRANGER }, /by stranger \(id 4\)/u],
   ["a deleted account opened it", { opener: DELETED }, /a deleted account/u],
-  [
-    "an app with a name like ours opened it",
-    {
-      opener: LOOKALIKE,
-    },
-    /by melodic-impostor/u,
-  ],
+  ["an app with a name like ours opened it", { opener: LOOKALIKE }, /by melodic-impostor/u],
   ["another company's app opened it", { opener: CLAUDE }, /by claude/u],
   [
     "an outside collaborator marked it ready",
-    {
-      timeline: [readied(COLLABORATOR)],
-    },
+    { timeline: [readied(COLLABORATOR)] },
     /ready-for-review event by guest/u,
   ],
-  [
-    "an outside collaborator asked",
-    {
-      comments: [post(COLLABORATOR, ASK)],
-    },
-    /a comment by guest/u,
-  ],
-  [
-    "a stranger asked",
-    {
-      comments: [post(STRANGER, `please ${ASK}`)],
-    },
-    /a comment by stranger/u,
-  ],
+  ["an outside collaborator asked", { comments: [post(COLLABORATOR, ASK)] }, /a comment by guest/u],
+  ["a stranger asked", { comments: [post(STRANGER, `please ${ASK}`)] }, /a comment by stranger/u],
   [
     "a stranger asked it by the name of its app",
-    {
-      comments: [post(STRANGER, "@chatgpt-codex-connector review")],
-    },
+    { comments: [post(STRANGER, "@chatgpt-codex-connector review")] },
     /a comment by stranger/u,
   ],
   [
     "a stranger asked and then a member did",
-    {
-      comments: [post(STRANGER, ASK, 5), post(MEMBER, ASK, 6)],
-    },
+    { comments: [post(STRANGER, ASK, 5), post(MEMBER, ASK, 6)] },
     /a comment by stranger/u,
   ],
   [
     "a stranger asked in a review thread",
-    {
-      reviewComments: [post(STRANGER, ASK)],
-    },
+    { reviewComments: [post(STRANGER, ASK)] },
     /a comment by stranger/u,
   ],
-  [
-    "a stranger asked in a review",
-    {
-      reviews: [post(STRANGER, ASK)],
-    },
-    /a comment by stranger/u,
-  ],
+  ["a stranger asked in a review", { reviews: [post(STRANGER, ASK)] }, /a comment by stranger/u],
   [
     "a stranger edited a comment",
-    {
-      comments: [post(STRANGER, "Thanks", 5, { edited: true })],
-    },
+    { comments: [post(STRANGER, "Thanks", 5, { edited: true })] },
     /a comment by stranger/u,
   ],
   [
     "a stranger edited a review",
-    {
-      reviews: [post(STRANGER, "Thanks", 5, { edited: true })],
-    },
+    { reviews: [post(STRANGER, "Thanks", 5, { edited: true })] },
     /a comment by stranger/u,
   ],
   [
     "a stranger deleted a comment",
-    {
-      timeline: [deletion(STRANGER)],
-    },
+    { timeline: [deletion(STRANGER)] },
     /a deleted comment by stranger/u,
   ],
   [
     "our bot repeats somebody's request",
-    {
-      comments: [post(WORKFLOWS, `They wrote: ${ASK}`)],
-    },
+    { comments: [post(WORKFLOWS, `They wrote: ${ASK}`)] },
     /a comment by github-actions/u,
   ],
-  [
-    "another company's bot asked",
-    {
-      comments: [post(CLAUDE, laneAsk())],
-    },
-    /a comment by claude/u,
-  ],
+  ["another company's bot asked", { comments: [post(CLAUDE, laneAsk())] }, /a comment by claude/u],
   [
     "nobody asked since the review before it",
-    {
-      reviews: [post(CODEX, "### Codex Review", 8)],
-    },
+    { reviews: [post(CODEX, "### Codex Review", 8)] },
     /no request since the previous Codex review/u,
   ],
   ["the review has no time", { reviewedAt: null }, /has no time/u],
-  [
-    "the history runs past one page",
-    {
-      morePages: true,
-    },
-    /could not be read: .*more than 100/u,
-  ],
+  ["the history runs past one page", { morePages: true }, /could not be read: .*more than 100/u],
   [
     "the history cannot be read",
-    {
-      historyError: new Error("not accessible"),
-    },
+    { historyError: new Error("not accessible") },
     /could not be read: not accessible/u,
   ],
   [
     "the trusted list is missing and our app opened it",
-    {
-      opener: LANES,
-      trustedList: null,
-    },
+    { opener: LANES, trustedList: null },
     /by melodic-automation-lanes/u,
   ],
 ]) {

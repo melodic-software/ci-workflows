@@ -85,10 +85,7 @@ function buildOrgFieldValues(
 
 export async function fetchOrgIssueFieldNodes({ github, context }) {
   const res = await withBoundedRetry(() =>
-    github.graphql(ISSUE_FIELDS_QUERY, {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-    }),
+    github.graphql(ISSUE_FIELDS_QUERY, { owner: context.repo.owner, repo: context.repo.repo }),
   );
   return res?.repository?.issueFields?.nodes || [];
 }

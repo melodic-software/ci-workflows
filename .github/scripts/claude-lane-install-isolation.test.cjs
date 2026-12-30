@@ -22,9 +22,7 @@ const steps = (file) =>
 
 const isolationSteps = (file) => steps(file).filter((step) => step.uses === COMPOSITE);
 
-const LANES = {
-  "_execute-agent.yml": [1, "true"],
-};
+const LANES = { "_execute-agent.yml": [1, "true"] };
 
 test("every lane job installs through the composite on all Linux runners (including third-party ephemeral KVM runners)", () => {
   for (const [file, [count, removeSudo]] of Object.entries(LANES)) {
@@ -81,9 +79,7 @@ for tool in bwrap socat; do printf '#!/bin/bash\\n' >"$FAKE_BIN/$tool"; chmod +x
 
 const TOOL_PATHS = ["bash", "timeout", "touch", "chmod", "date"].map((tool) => [
   tool,
-  execFileSync("bash", ["-c", `command -v ${tool}`], {
-    encoding: "utf8",
-  }).trim(),
+  execFileSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(),
 ]);
 
 function run({ apt, preinstalled = [], budget = "540" }) {

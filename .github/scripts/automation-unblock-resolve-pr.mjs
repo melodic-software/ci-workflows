@@ -108,11 +108,7 @@ async function resolvePrByTitleNumber({
     return UNRESOLVED;
   }
   try {
-    const { data: pr } = await github.rest.pulls.get({
-      owner,
-      repo,
-      pull_number: candidateNumber,
-    });
+    const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: candidateNumber });
     const headMatches =
       !requireHeadMatch ||
       (pr?.head?.ref === expectedHeadBranch && pr?.head?.sha === expectedHeadSha);
@@ -178,11 +174,7 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
   const explicit = String(env.INPUT_PR_NUMBER || "").trim();
   const rawFailedHeadSha = String(env.FAILED_HEAD_SHA || "").trim();
   if (POSITIVE_INT_RE.test(explicit)) {
-    return emitResolvedPr(core, {
-      prNumber: explicit,
-      headSha: rawFailedHeadSha,
-      source: "input",
-    });
+    return emitResolvedPr(core, { prNumber: explicit, headSha: rawFailedHeadSha, source: "input" });
   }
   const meta = readWorkflowRunMeta(context, env);
   const { owner, repo } = context.repo;

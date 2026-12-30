@@ -103,13 +103,7 @@ export async function resolveCommentsForLabelCheck({
   labelName,
 }) {
   try {
-    return await loadCommentsForLabelCheck({
-      github,
-      repo,
-      prNum,
-      env,
-      loadedComments,
-    });
+    return await loadCommentsForLabelCheck({ github, repo, prNum, env, loadedComments });
   } catch (err) {
     core.warning?.(
       `Could not read comments for #${prNum} before checking stale '${labelName}' label: ${err?.message || String(err)}`,
@@ -121,11 +115,7 @@ export async function resolveCommentsForLabelCheck({
 export async function removeLabelBestEffort({ github, repo, core, prNum, labelName, shortSha }) {
   if (typeof github?.rest?.issues?.removeLabel !== "function") return;
   try {
-    await github.rest.issues.removeLabel({
-      ...repo,
-      issue_number: prNum,
-      name: labelName,
-    });
+    await github.rest.issues.removeLabel({ ...repo, issue_number: prNum, name: labelName });
     core.info?.(
       `Cleared stale '${labelName}' label on #${prNum} after passing review on ${shortSha}.`,
     );
@@ -142,12 +132,7 @@ export async function resolveLivePrForLabelCheck({ github, repo, core, prNum, li
     return livePr;
   }
   try {
-    return (
-      await github.rest.pulls.get({
-        ...repo,
-        pull_number: prNum,
-      })
-    )?.data;
+    return (await github.rest.pulls.get({ ...repo, pull_number: prNum }))?.data;
   } catch (err) {
     core.warning?.(
       `Could not read PR #${prNum} before checking its stale hold labels: ${err?.message || String(err)}`,

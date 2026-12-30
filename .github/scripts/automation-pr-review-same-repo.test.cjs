@@ -24,10 +24,7 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
               user: { login: "octo" },
               body: "PR body",
               commits: 1,
-              base: {
-                ref: "main",
-                repo: { ...SAME_REPO, default_branch: "main" },
-              },
+              base: { ref: "main", repo: { ...SAME_REPO, default_branch: "main" } },
               head: { ref: "feat/x", repo: apiHead },
             },
           }),
@@ -37,9 +34,7 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
         query.includes("closingIssuesReferences")
           ? {
               repository: {
-                pullRequest: {
-                  closingIssuesReferences: { totalCount: 0, nodes: [] },
-                },
+                pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } },
               },
             }
           : { repository: { pullRequest: { reviewThreads: { nodes: [] } } } },

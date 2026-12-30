@@ -204,18 +204,12 @@ export function summarize({ entries, dailyRuns, queueMinutes, days }) {
       netShare: dollars(expectedNetShare(entries)),
       refusals: count,
     },
-    suspects: suspects.map(({ reused: run, daily }) => ({
-      reused: run,
-      failed: daily.html_url,
-    })),
+    suspects: suspects.map(({ reused: run, daily }) => ({ reused: run, failed: daily.html_url })),
     verdict: verdict(facts),
   };
 }
 
-const spread = (values) => ({
-  median: quantile(values, 0.5),
-  p90: quantile(values, 0.9),
-});
+const spread = (values) => ({ median: quantile(values, 0.5), p90: quantile(values, 0.9) });
 
 const durations = (entries) =>
   spread(
@@ -237,12 +231,7 @@ let calls = 0;
 
 function gh(...args) {
   calls += 1;
-  return JSON.parse(
-    execFileSync("gh", ["api", ...args], {
-      encoding: "utf8",
-      maxBuffer: 2 ** 28,
-    }),
-  );
+  return JSON.parse(execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 2 ** 28 }));
 }
 
 const searchRuns = (repo, event) => (window, page) =>
@@ -354,12 +343,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [repo, firstDay, days] = process.argv.slice(2);
   const from = time(`${firstDay}T00:00:00Z`);
   if (/^[\w.-]+\/[\w.-]+$/u.test(repo ?? "") && from < Date.now() && Number(days) > 0) {
-    const result = {
-      repo,
-      firstDay,
-      ...measure(repo, from, Number(days)),
-      calls,
-    };
+    const result = { repo, firstDay, ...measure(repo, from, Number(days)), calls };
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stderr.write(`${USAGE}\n`);

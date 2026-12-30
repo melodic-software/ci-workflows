@@ -38,9 +38,7 @@ const mutationNeeds = {
       "max-turns": "30",
     },
   },
-  "resolve-survivor-triage": {
-    outputs: { "triage-context-artifact": "triage-context" },
-  },
+  "resolve-survivor-triage": { outputs: { "triage-context-artifact": "triage-context" } },
 };
 
 async function resolveMutationLeg(jobName, partition) {

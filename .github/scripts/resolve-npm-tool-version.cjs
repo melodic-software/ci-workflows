@@ -124,7 +124,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = Object.freeze({
-  ResolveError,
-  resolveNpmToolVersion,
-});
+module.exports = Object.freeze({ ResolveError, resolveNpmToolVersion });

@@ -17,10 +17,7 @@ const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const CLI = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
-const GIT_ENV = {
-  ...process.env,
-  ...NO_GIT_CONFIG,
-};
+const GIT_ENV = { ...process.env, ...NO_GIT_CONFIG };
 const schema = loadSchema();
 const OPERATION_FIX =
   "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
@@ -106,10 +103,7 @@ test("JS constants resolve and other interpolations take their position's placeh
     operations.map((operation) => problems(schema, operation)),
     [
       { syntax: null, errors: [] },
-      {
-        syntax: null,
-        errors: ['Cannot query field "author" on type "User".'],
-      },
+      { syntax: null, errors: ['Cannot query field "author" on type "User".'] },
       { syntax: null, errors: [] },
       { syntax: "an interpolation names a field", errors: [] },
     ],
@@ -153,10 +147,7 @@ test("Python literals join, f-strings resolve constants and placeholders, and on
   );
   assert.deepEqual(joined, { syntax: null, errors: [] });
   assert.deepEqual(triple, { syntax: null, errors: [] });
-  assert.deepEqual(named, {
-    syntax: "an interpolation names a field",
-    errors: [],
-  });
+  assert.deepEqual(named, { syntax: "an interpolation names a field", errors: [] });
   assert.ok(plus.syntax, "a `+` ends the literal");
   assert.match(spread.errors.join("\n"), /cannot be spread/);
   assert.deepEqual(unsupported, ["sample.py:20: shorthand operation; open it with `query`"]);
@@ -245,11 +236,7 @@ test("the log holds one line per diagnostic and one annotation per failure", () 
 });
 
 test("every GraphQL operation under this repository's .github/ validates and every site is readable", (t) => {
-  const { failures, diagnostics } = check({
-    root: ROOT,
-    paths: [".github"],
-    schema,
-  });
+  const { failures, diagnostics } = check({ root: ROOT, paths: [".github"], schema });
   for (const line of diagnostics) t.diagnostic(line);
   assert.deepEqual(failures, []);
   assert.match(diagnostics.at(-1), /^[1-9]\d* operations validated/);

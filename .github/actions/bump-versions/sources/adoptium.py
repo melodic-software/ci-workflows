@@ -56,8 +56,4 @@ def release_url(_source: dict[str, Any], rel: Release) -> str:
     )
 
 
-SOURCE = SourceType(
-    name="adoptium",
-    list=list_releases,
-    url=release_url,
-)
+SOURCE = SourceType(name="adoptium", list=list_releases, url=release_url)

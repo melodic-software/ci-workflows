@@ -155,12 +155,7 @@ async function fetchSameRepoClosingIssues(github, repo, { pullNumber, pullBody }
         `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is neither an organization member nor a listed person, or whose edit history is incomplete or includes another account`,
       );
     }
-    return {
-      linkedIssues: trusted.map((n) => ({
-        number: n.number,
-        body: n.body || "",
-      })),
-    };
+    return { linkedIssues: trusted.map((n) => ({ number: n.number, body: n.body || "" })) };
   } catch (err) {
     core.warning(
       `Could not read closing issues for #${pullNumber}: ${err.message}; spec-verify falls back to the pull request body's acceptance criteria`,
@@ -412,12 +407,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
   if (context.payload?.pull_request || checkedBase) {
-    livePr = (
-      await github.rest.pulls.get({
-        ...context.repo,
-        pull_number: Number(env.PR_NUMBER),
-      })
-    ).data;
+    livePr = (await github.rest.pulls.get({ ...context.repo, pull_number: Number(env.PR_NUMBER) }))
+      .data;
     const changed = baseChange(livePr, checkedBase, env.PR_NUMBER);
     if (changed) {
       core.setOutput("code-review-verdict", "skip");

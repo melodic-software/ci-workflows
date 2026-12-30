@@ -72,11 +72,7 @@ function buildEffectiveStageConfig(rawStageConfig, incrementalConfig, env) {
   if (env.OVERRIDE_HARNESS) overrides.harness = String(env.OVERRIDE_HARNESS);
   if (env.OVERRIDE_MODEL) overrides.model = String(env.OVERRIDE_MODEL);
   if (env.OVERRIDE_EFFORT) overrides.effort = String(env.OVERRIDE_EFFORT);
-  return {
-    ...base,
-    ...overrides,
-    incremental: incrementalConfig,
-  };
+  return { ...base, ...overrides, incremental: incrementalConfig };
 }
 
 export function computeReviewPolicyDigest(params) {
@@ -259,9 +255,7 @@ function emitIncrementalOutputs(core, env, policyDigest, codePlan, secDecision) 
   core.setOutput("review-round", String(codePlan.round));
   core.setOutput(
     "code-partition-matrix",
-    JSON.stringify({
-      partition: buildFilteredMatrix(env.PARTITION_MATRIX, codePlan),
-    }),
+    JSON.stringify({ partition: buildFilteredMatrix(env.PARTITION_MATRIX, codePlan) }),
   );
   core.setOutput("code-carried-forward", String(codePlan.allPartitionsCached));
   core.setOutput("code-carried-forward-provenance", codePlan.carriedForwardProvenance);

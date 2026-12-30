@@ -43,10 +43,7 @@ const commitFor = (...names) =>
     ].join("\n"),
   );
 
-const PATCH = {
-  dependencyType: "direct:development",
-  updateType: "version-update:semver-patch",
-};
+const PATCH = { dependencyType: "direct:development", updateType: "version-update:semver-patch" };
 
 async function tierOf({ policy = policyWith([]), optIn = "true", data = {}, config = {} }) {
   const dir = makeTemporaryDirectory("review-only-");
@@ -61,12 +58,7 @@ async function tierOf({ policy = policyWith([]), optIn = "true", data = {}, conf
     "dependabot.json",
     JSON.stringify({
       repository: REPOSITORY,
-      pr: {
-        authorLogin: "dependabot[bot]",
-        title: "Bump it",
-        body: "",
-        headSha: HEAD,
-      },
+      pr: { authorLogin: "dependabot[bot]", title: "Bump it", body: "", headSha: HEAD },
       commits: [commitFor("left-pad")],
       commitsTruncated: false,
       ...data,
@@ -104,12 +96,7 @@ test("a patch update is automatic only when the policy and the names can be read
     ["no commits", { data: { ...PATCH, commits: [] } }],
     [
       "another head",
-      {
-        data: {
-          ...PATCH,
-          commits: [{ ...commitFor("left-pad"), sha: "b".repeat(40) }],
-        },
-      },
+      { data: { ...PATCH, commits: [{ ...commitFor("left-pad"), sha: "b".repeat(40) }] } },
     ],
   ]) {
     const tier = await tierOf({ data: PATCH, ...options });
@@ -120,9 +107,7 @@ test("a patch update is automatic only when the policy and the names can be read
 test("the names count only when every commit can be relied on", async () => {
   const good = commitFor("left-pad");
   const tierWith = (change) =>
-    tierOf({
-      data: { ...PATCH, commits: [good, { ...good, ...change }, good] },
-    });
+    tierOf({ data: { ...PATCH, commits: [good, { ...good, ...change }, good] } });
   assert.equal(await tierWith({}), "auto-merge-candidate");
   for (const [name, change] of [
     ["no names", { message: "Bump it" }],
@@ -164,10 +149,7 @@ test("a dependency on the policy's review-only list is reviewed", async () => {
       "auto-merge-candidate",
     ],
   ]) {
-    const tier = await tierOf({
-      policy: policyWith(reviewOnly),
-      data: { ...PATCH, commits },
-    });
+    const tier = await tierOf({ policy: policyWith(reviewOnly), data: { ...PATCH, commits } });
     assert.equal(tier, expected, name);
   }
 });
@@ -244,15 +226,9 @@ const V3_POLICY = JSON.stringify({
       skipAiReview: true,
       ecosystems: { npm: ["@biomejs/*"] },
     },
-    community: {
-      autoMergeUpdates: [],
-      skipAiReview: false,
-    },
+    community: { autoMergeUpdates: [], skipAiReview: false },
   },
-  autoMerge: {
-    ecosystems: ["npm"],
-    reviewOnly: [entry("@microsoft/tui-test")],
-  },
+  autoMerge: { ecosystems: ["npm"], reviewOnly: [entry("@microsoft/tui-test")] },
 });
 
 test("signed commit metadata classifies grouped Dependabot bumps without payload updateType", async () => {

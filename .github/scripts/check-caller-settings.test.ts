@@ -43,10 +43,7 @@ test("the reader of standards gets the schema files of the change, not those on 
 test("a schema file that the change does not have, or that lies elsewhere, stops the check", async () => {
   for (const url of [`${MAIN}/schemas/v1/gone.json`, "https://example.com/schemas/v1/a.json"]) {
     await assert.rejects(
-      check({
-        [READER]: readerOf([url]),
-        "app/automation.json": '{"schemaVersion":1}',
-      }),
+      check({ [READER]: readerOf([url]), "app/automation.json": '{"schemaVersion":1}' }),
       { message: `${url}: HTTP 404` },
     );
   }

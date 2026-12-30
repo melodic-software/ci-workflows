@@ -81,13 +81,7 @@ export function resolveVerdictCandidate({
       sawCancelled,
     };
   }
-  return {
-    kind: "verdictless",
-    run: latest,
-    verdictCheck: null,
-    blockingPrId: 0,
-    sawCancelled,
-  };
+  return { kind: "verdictless", run: latest, verdictCheck: null, blockingPrId: 0, sawCancelled };
 }
 
 /** @param {Pick<Options, "verdictCheckName"> & { headSha: string, resolved: Resolution }} params */

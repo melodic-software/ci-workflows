@@ -249,9 +249,7 @@ const update = (type, to) => ({
     },
   }),
   commits: [
-    commitBy(DEPENDABOT, {
-      commit: { message: commitMessage("6.0.0", to, type), verification },
-    }),
+    commitBy(DEPENDABOT, { commit: { message: commitMessage("6.0.0", to, type), verification } }),
   ],
   files: [{ filename: ".github/workflows/ci.yml", status: "modified" }],
 });
@@ -263,9 +261,7 @@ describe("a merge group whose reviews start after the checks", () => {
     ["a review passed after a failed one", { runs: [afterChecks(failed), afterChecks(later)] }],
     [
       "a skipped run follows the review that passed",
-      {
-        runs: [afterChecks(), byPullRequest({ conclusion: "skipped" })],
-      },
+      { runs: [afterChecks(), byPullRequest({ conclusion: "skipped" })] },
     ],
     [
       "a later run was cancelled before its review",

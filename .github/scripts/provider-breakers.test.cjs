@@ -81,19 +81,13 @@ for (const file of LANES) {
       );
       assert.equal(off.summary, unset.summary);
     }
-    const others = resolve({
-      OPENAI_PROVIDER_DISABLED: "true",
-      GOOGLE_PROVIDER_DISABLED: "true",
-    });
+    const others = resolve({ OPENAI_PROVIDER_DISABLED: "true", GOOGLE_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
   });
 
   test(`${file} does not start while its provider is off, and says why`, () => {
     for (const env of [{}, { AUTOMATION_WRITE_SUMMARY: "false" }]) {
-      const { output, summary } = resolve({
-        ANTHROPIC_PROVIDER_DISABLED: "true",
-        ...env,
-      });
+      const { output, summary } = resolve({ ANTHROPIC_PROVIDER_DISABLED: "true", ...env });
       assert.equal(output("stage-enabled"), "false");
       assert.equal(output("investigation-enabled"), "false");
       assert.match(summary, /ANTHROPIC_PROVIDER_DISABLED/u);
@@ -118,25 +112,15 @@ const GATES = {
   },
   "explore.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-explore == 'true'"),
-    jobs: {
-      "explore-issue": ".outputs.run-explore == 'true'",
-      "publish-investigation": ENABLED,
-    },
+    jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
     steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
-    jobs: {
-      "implement-issue": SELECTED,
-      "push-work": SELECTED,
-      "publish-work": SELECTED,
-    },
+    jobs: { "implement-issue": SELECTED, "push-work": SELECTED, "publish-work": SELECTED },
   },
   "research.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-research == 'true'"),
-    jobs: {
-      "research-issue": ".outputs.run-research == 'true'",
-      "publish-investigation": ENABLED,
-    },
+    jobs: { "research-issue": ".outputs.run-research == 'true'", "publish-investigation": ENABLED },
   },
   "run-mutation-tests.yml": {
     steps: [STAGE_ON],
@@ -160,9 +144,7 @@ const GATES = {
       "push-simplification": ".outputs.can-publish == 'true'",
       "publish-simplification": SHOULD_RUN,
     },
-    derivedOutputs: {
-      "can-publish": "steps.plan.outputs.simplify-should-run == 'true'",
-    },
+    derivedOutputs: { "can-publish": "steps.plan.outputs.simplify-should-run == 'true'" },
   },
   "tidy-code.yml": {
     steps: Array(3).fill(STAGE_ON),
@@ -171,9 +153,7 @@ const GATES = {
       "push-tidying": ".outputs.can-publish == 'true'",
       "publish-tidying": SHOULD_RUN,
     },
-    derivedOutputs: {
-      "can-publish": "steps.plan.outputs.tidy-should-run == 'true'",
-    },
+    derivedOutputs: { "can-publish": "steps.plan.outputs.tidy-should-run == 'true'" },
   },
   "triage-work-item.yml": {
     steps: [STAGE_ON],
@@ -447,9 +427,7 @@ test("a disabled unblock stage is skipped: no round, no write token, no comment,
       labels: [],
     }),
   );
-  const { output } = runCore("evaluate-unblock", {
-    AUTOMATION_PAYLOAD_FILE: payload,
-  });
+  const { output } = runCore("evaluate-unblock", { AUTOMATION_PAYLOAD_FILE: payload });
   assert.equal(output("unblock-eligible"), "false");
   assert.equal(output("unblock-should-escalate"), "false");
   assert.equal(output("unblock-round"), "0");

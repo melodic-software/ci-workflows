@@ -31,8 +31,4 @@ def release_url(source: dict[str, Any], rel: Release) -> str:
     return f"https://github.com/{source['repo']}/releases/tag/{rel.tag}"
 
 
-SOURCE = SourceType(
-    name="github-release",
-    list=list_releases,
-    url=release_url,
-)
+SOURCE = SourceType(name="github-release", list=list_releases, url=release_url)

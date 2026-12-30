@@ -157,9 +157,7 @@ export type CommentRequest = Review & Exempt & Checked;
 export type ListRunArtifacts = (gh: Gh, options: Options, runId: number) => Artifact[];
 type CommentGuard = Review &
   Checked &
-  RunUrl & {
-    readVerdictComment: (params: CommentRequest) => CommentVerdict;
-  };
+  RunUrl & { readVerdictComment: (params: CommentRequest) => CommentVerdict };
 export type PassingComment = CommentGuard & Exempt;
 export type ExemptRun = CommentGuard & Run & { listRunArtifacts: ListRunArtifacts };
 export type ReviewRequirements = Pick<Context, "options"> & Run & Exempt;

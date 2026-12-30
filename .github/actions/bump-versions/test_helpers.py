@@ -115,10 +115,7 @@ def make_publish_fake_run_raw(
 
 
 def make_publish_fake_run(
-    out: Path,
-    commit_sha: str,
-    fresh_stamp: str,
-    real_run: Any,
+    out: Path, commit_sha: str, fresh_stamp: str, real_run: Any
 ) -> Any:
     static_gh_replies: dict[tuple[str, ...], str] = {
         ("gh", "api", "repos/o/r", "--jq", ".default_branch"): "main\n",

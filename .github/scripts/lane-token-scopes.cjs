@@ -121,10 +121,7 @@ function nearestPackage(fromFile) {
     if (PACKAGE_CACHE.has(dir)) return PACKAGE_CACHE.get(dir);
     const pkgPath = path.join(dir, "package.json");
     if (fs.existsSync(pkgPath)) {
-      const entry = {
-        dir,
-        imports: JSON.parse(fs.readFileSync(pkgPath, "utf8")).imports ?? {},
-      };
+      const entry = { dir, imports: JSON.parse(fs.readFileSync(pkgPath, "utf8")).imports ?? {} };
       PACKAGE_CACHE.set(dir, entry);
       return entry;
     }

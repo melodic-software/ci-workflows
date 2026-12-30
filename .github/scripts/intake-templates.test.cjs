@@ -247,10 +247,7 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
   const okGet = await handler(
     new Request(`https://intake.melodicsoftware.workers.dev/v1/attachments/${storedKey}`, {
       method: "GET",
-      headers: {
-        origin: "https://demo-shared.workers.dev",
-        "x-feedback-token": alphaToken,
-      },
+      headers: { origin: "https://demo-shared.workers.dev", "x-feedback-token": alphaToken },
     }),
   );
   assert.equal(okGet.status, 200);
@@ -593,10 +590,7 @@ test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via I
   const attachRes = await worker.fetch(
     new Request(
       "https://demo-melodic-previews-shared.melodic-software.workers.dev/v1/attachments/feedback/a.png",
-      {
-        method: "GET",
-        headers: { "cf-access-jwt-assertion": "jwt-token-abc" },
-      },
+      { method: "GET", headers: { "cf-access-jwt-assertion": "jwt-token-abc" } },
     ),
     env,
   );

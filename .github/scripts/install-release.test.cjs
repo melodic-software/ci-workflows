@@ -232,10 +232,7 @@ test("unsupported runners fail before network access", (t) => {
   const source = path.join(state.root, "raw-tool");
   writeExecutable(source, toolSource("raw"));
 
-  const result = run({
-    ...baseEnv(state, source),
-    RUNNER_OS: "macOS",
-  });
+  const result = run({ ...baseEnv(state, source), RUNNER_OS: "macOS" });
 
   assert.notEqual(result.status, 0);
   assert.match(
@@ -244,11 +241,7 @@ test("unsupported runners fail before network access", (t) => {
   );
   assert.ok(!fs.existsSync(state.curlLog));
 
-  const badArch = run({
-    ...baseEnv(state, source),
-    RUNNER_OS: "Linux",
-    RUNNER_ARCH: "ARM",
-  });
+  const badArch = run({ ...baseEnv(state, source), RUNNER_OS: "Linux", RUNNER_ARCH: "ARM" });
   assert.notEqual(badArch.status, 0);
   assert.match(
     badArch.stderr,
@@ -314,11 +307,7 @@ fi
 `,
   );
 
-  const result = run({
-    ...baseEnv(state, source),
-    RUNNER_OS: "Windows",
-    BIN: "fixture-tool.exe",
-  });
+  const result = run({ ...baseEnv(state, source), RUNNER_OS: "Windows", BIN: "fixture-tool.exe" });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /win-raw --version/u);
   assert.equal(fs.readFileSync(state.githubPath, "utf8"), "C:\\win-path\\bin\n");
@@ -515,10 +504,7 @@ test("ASSET_CACHE_DIR reuses a verified download and skips curl on hit", (t) => 
   const source = path.join(state.root, "raw-tool");
   writeExecutable(source, toolSource("cached"));
   const cacheDir = path.join(state.root, "asset-cache");
-  const env = {
-    ...baseEnv(state, source),
-    ASSET_CACHE_DIR: bashPath(cacheDir),
-  };
+  const env = { ...baseEnv(state, source), ASSET_CACHE_DIR: bashPath(cacheDir) };
 
   const miss = run(env);
   assert.equal(miss.status, 0, miss.stderr);
@@ -579,10 +565,7 @@ test("parallel cold-cache installs atomically populate ASSET_CACHE_DIR and marke
   const source = path.join(state.root, "cached-tool");
   writeExecutable(source, paddedToolSource("cached"));
   const cacheDir = path.join(state.root, "asset-cache");
-  const env = {
-    ...baseEnv(state, source),
-    ASSET_CACHE_DIR: bashPath(cacheDir),
-  };
+  const env = { ...baseEnv(state, source), ASSET_CACHE_DIR: bashPath(cacheDir) };
 
   const results = await Promise.all(Array.from({ length: 6 }, () => runInstallerAsync(env)));
   for (const result of results) {

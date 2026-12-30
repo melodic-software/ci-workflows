@@ -44,11 +44,7 @@ test("a second round updates the comment the first one wrote", async () => {
   const comments = [];
   assert.deepEqual(await post(comments, pushed(HEAD_1, 1)), ["create"]);
   assert.deepEqual(await post(comments, pushed(HEAD_2, 2)), ["update 1"]);
-  assert.deepEqual(await recorded(comments), {
-    attempt: 2,
-    sha: HEAD_2,
-    failures: [0, 0],
-  });
+  assert.deepEqual(await recorded(comments), { attempt: 2, sha: HEAD_2, failures: [0, 0] });
 });
 
 test("a post without a round limit names the default limit", async () => {
@@ -65,11 +61,7 @@ for (const [name, env, failures] of [
     const comments = [];
     await post(comments, pushed(HEAD_1, 1));
     assert.deepEqual(await post(comments, env), ["update 1"]);
-    assert.deepEqual(await recorded(comments), {
-      attempt: 1,
-      sha: HEAD_1,
-      failures,
-    });
+    assert.deepEqual(await recorded(comments), { attempt: 1, sha: HEAD_1, failures });
   });
 }
 
@@ -123,11 +115,7 @@ test("a comment that could not be rendered leaves the recorded one alone", async
   const [{ body }] = comments;
   assert.deepEqual(await post(comments, failedPush(HEAD_2, 2), { render: false }), ["create"]);
   assert.equal(comments[0].body, body);
-  assert.deepEqual(await recorded(comments), {
-    attempt: 1,
-    sha: HEAD_1,
-    failures: [0, 1],
-  });
+  assert.deepEqual(await recorded(comments), { attempt: 1, sha: HEAD_1, failures: [0, 1] });
 });
 
 test("a comment deleted during the run is written again", async () => {
@@ -149,13 +137,7 @@ test("a round that needs a person is recorded even when its job failed", async (
     status: "needs-human",
     resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
   });
-  await post(
-    comments,
-    round(HEAD_1, 1, {
-      ...result,
-      CLOSING_FAILED: "true",
-    }),
-  );
+  await post(comments, round(HEAD_1, 1, { ...result, CLOSING_FAILED: "true" }));
   assert.equal((await recorded(comments)).attempt, 1);
 });
 
@@ -165,10 +147,7 @@ test("a round that could not close its threads is tried once more", async () => 
     status: "no-changes",
     resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
   });
-  const run = {
-    ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }),
-    ...result,
-  };
+  const run = { ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }), ...result };
   await post(comments, run);
   assert.equal((await recorded(comments)).attempt, undefined);
   assert.match(comments[0].body, /closing-failed/u);
@@ -186,11 +165,7 @@ test("a round that could not close its threads is tried once more", async () => 
 for (const [name, env, reason] of [
   [
     "a rejected push",
-    {
-      PATCH_NAME: "fix.patch",
-      PUSHED: "false",
-      PUSH_REJECTED_REASON: "restricted workflow path",
-    },
+    { PATCH_NAME: "fix.patch", PUSHED: "false", PUSH_REJECTED_REASON: "restricted workflow path" },
     "restricted workflow path: the primary design would change",
   ],
   [
@@ -267,11 +242,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
       "unverified fix via push rejection",
       () =>
         round(HEAD_1, 1, {
-          ...agentResult({
-            status: "fixed",
-            summary: "Attempted fix",
-            verification_passed: false,
-          }),
+          ...agentResult({ status: "fixed", summary: "Attempted fix", verification_passed: false }),
           PATCH_NAME: "fix.patch",
           PUSHED: "false",
           PUSH_REJECTED_REASON: "unverified fix: structured output verification_passed=false",
@@ -294,11 +265,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
     ],
     [
       "max-turns without artifact",
-      () =>
-        round(HEAD_1, 1, {
-          FAILURE_CLASS: "max-turns",
-          AGENT_OUTCOME: "failure",
-        }),
+      () => round(HEAD_1, 1, { FAILURE_CLASS: "max-turns", AGENT_OUTCOME: "failure" }),
       "needs-session",
       "needs-session",
     ],
@@ -306,10 +273,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
       "max-turns with artifact and no push",
       () =>
         round(HEAD_1, 1, {
-          ...agentResult({
-            status: "no-changes",
-            summary: "Ran out of turns",
-          }),
+          ...agentResult({ status: "no-changes", summary: "Ran out of turns" }),
           FAILURE_CLASS: "max-turns",
         }),
       "needs-session",
@@ -380,16 +344,8 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
 test("publishUnblockUpdate skips stale escalation labels when PR is merged, head moved, or PR-head CI Status is green with no remaining blockers", async () => {
   const { publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
   const greenCheckRuns = [
-    {
-      status: "completed",
-      conclusion: "failure",
-      completed_at: "2026-12-20T10:00:00Z",
-    },
-    {
-      status: "completed",
-      conclusion: "success",
-      completed_at: "2026-12-20T10:05:00Z",
-    },
+    { status: "completed", conclusion: "failure", completed_at: "2026-12-20T10:00:00Z" },
+    { status: "completed", conclusion: "success", completed_at: "2026-12-20T10:05:00Z" },
   ];
   const openPr = (overrides = {}) => ({
     state: "open",
@@ -414,21 +370,12 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
       github: {
         graphql: async () => ({
           repository: {
-            pullRequest: {
-              reviewThreads: {
-                pageInfo: { hasNextPage },
-                nodes: threads,
-              },
-            },
+            pullRequest: { reviewThreads: { pageInfo: { hasNextPage }, nodes: threads } },
           },
         }),
         rest: {
-          pulls: {
-            get: async () => ({ data: pr }),
-          },
-          checks: {
-            listForRef: async () => ({ data: { check_runs: checkRuns } }),
-          },
+          pulls: { get: async () => ({ data: pr }) },
+          checks: { listForRef: async () => ({ data: { check_runs: checkRuns } }) },
           issues: {
             addLabels: async ({ labels }) => {
               addedLabels.push(...labels);
@@ -459,16 +406,12 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
     return { addedLabels, commentsPosted, warnings, outputs };
   };
 
-  const merged = await runCase({
-    pr: { state: "closed", merged: true, head: { sha: HEAD_1 } },
-  });
+  const merged = await runCase({ pr: { state: "closed", merged: true, head: { sha: HEAD_1 } } });
   assert.deepEqual(merged.addedLabels, []);
   assert.deepEqual(merged.commentsPosted, []);
   assert.equal(merged.outputs["unblock-status"], "skipped");
 
-  const movedHead = await runCase({
-    pr: { state: "open", merged: false, head: { sha: HEAD_2 } },
-  });
+  const movedHead = await runCase({ pr: { state: "open", merged: false, head: { sha: HEAD_2 } } });
   assert.deepEqual(movedHead.addedLabels, []);
   assert.equal(movedHead.outputs["unblock-status"], "skipped");
 
@@ -483,11 +426,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   const stillBroken = await runCase({
     pr: openPr({ mergeable_state: "unstable" }),
     checkRuns: [
-      {
-        status: "completed",
-        conclusion: "failure",
-        completed_at: "2026-12-20T10:05:00Z",
-      },
+      { status: "completed", conclusion: "failure", completed_at: "2026-12-20T10:05:00Z" },
     ],
   });
   assert.deepEqual(stillBroken.addedLabels, ["needs-session"]);

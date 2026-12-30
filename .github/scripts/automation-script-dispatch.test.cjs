@@ -98,10 +98,7 @@ test("a payload script runs on the pinned Node when an older one comes first on 
   const steps = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
   const outputs = runShellSteps(
     steps.filter((step) => step.run),
-    {
-      GITHUB_ACTION_PATH: ACTION_DIR,
-      AUTOMATION_SCRIPT: "stage-workflow-payload:pr-plan-stages",
-    },
+    { GITHUB_ACTION_PATH: ACTION_DIR, AUTOMATION_SCRIPT: "stage-workflow-payload:pr-plan-stages" },
   );
   assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
 });

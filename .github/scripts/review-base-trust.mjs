@@ -87,10 +87,7 @@ async function queryBaseHistory(github, repo, prNumber, headRef) {
       number: prNumber,
       head: headRef,
     });
-    return {
-      pull: data?.repository?.pullRequest,
-      sameBranch: data?.repository?.pullRequests,
-    };
+    return { pull: data?.repository?.pullRequest, sameBranch: data?.repository?.pullRequests };
   }
   const pullData = await github.graphql(PULL_HEAD_AND_BASE, {
     owner: repo.owner,
