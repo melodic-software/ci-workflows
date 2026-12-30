@@ -140,6 +140,12 @@ describe("the status on the head commit", () => {
     });
   }
 
+  test("follows the review of a sync that deletes a file", async () => {
+    const deletion = sync({ filename: MANAGED, status: "removed" });
+    const { state } = await report({ ...deletion, reviewOutcome: "fail" });
+    assert.equal(state, "failure");
+  });
+
   test("is refused for an unknown review outcome", async () => {
     await assert.rejects(report({ reviewOutcome: "skipped" }), /no state for review outcome/u);
   });
@@ -159,6 +165,7 @@ describe("the status on the head commit", () => {
   for (const [name, scenario] of [
     ["a person's pull request", {}],
     ["a sync with a commit of someone else", sync(undefined, HUMAN)],
+    ["a sync that deletes a file", sync({ filename: MANAGED, status: "removed" })],
     ["a sync of an unmanaged file", sync({ filename: "src/app.js", status: "modified" })],
     ["a release that changes code", release({ filename: "src/app.js", status: "modified" })],
     ["a Dependabot update that needs a review", update("major", "7.0.0")],

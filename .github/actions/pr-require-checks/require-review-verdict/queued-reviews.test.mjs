@@ -307,6 +307,10 @@ describe("a merge group whose reviews start after the checks", () => {
       "it is a standards sync whose own run started no review",
       sync({ runs: [byPullRequest(withoutRecords)] }),
     ],
+    [
+      "the review of a sync that deletes a file passed",
+      sync({ files: [{ ...syncFile, status: "removed" }], runs: [afterChecks()] }),
+    ],
     ["it is a Dependabot update that merges without a review", update("minor", "6.1.0")],
   ]) {
     test(`passes when ${name}`, async (t) => {

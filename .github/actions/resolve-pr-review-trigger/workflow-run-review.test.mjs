@@ -74,6 +74,12 @@ function makeWorkflowRun(overrides = {}) {
 function makeReviewRun(overrides = {}) {
   return {
     id: RUN_ID - 1,
+    referenced_workflows: [
+      {
+        path: "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@v1",
+        ref: "refs/tags/v1",
+      },
+    ],
     status: "completed",
     conclusion: "success",
     head_sha: BASE,
@@ -387,6 +393,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     pulls: [syncListPr],
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
+    files: [{ filename: "src/index.ts", status: "modified" }],
   });
   assert.deepEqual(withoutFile.decision, {
     proceed: false,
@@ -394,12 +401,20 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
   });
   assert.ok(withoutFile.routes.includes(`/repos/${REPO}/pulls/42`));
 
+  const deletion = await resolve({
+    pulls: [syncListPr],
+    fullPr: { ...syncListPr, changed_files: 1 },
+    run: syncRun,
+    files: [{ filename: "src/index.ts", status: "removed" }],
+  });
+  assert.equal(deletion.decision.reason, "standards-sync-needs-review");
+
   const exemptOnly = await resolve({
     pulls: [syncListPr],
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "docs/guide.md" }],
+    files: [{ filename: "docs/guide.md", status: "modified" }],
   });
   assert.deepEqual(exemptOnly.decision, {
     proceed: false,
@@ -411,7 +426,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     fullPr: { ...syncListPr, changed_files: 2 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "docs/guide.md" }],
+    files: [{ filename: "docs/guide.md", status: "modified" }],
   });
   assert.deepEqual(truncatedFiles.decision, {
     proceed: true,
@@ -427,7 +442,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     fullPr: { ...syncListPr, changed_files: 1 },
     run: syncRun,
     exemptions: EXEMPT_DOCS,
-    files: [{ filename: "src/index.ts" }],
+    files: [{ filename: "src/index.ts", status: "modified" }],
   });
   assert.deepEqual(nonExempt.decision, {
     proceed: true,
@@ -574,6 +589,24 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
     jobs: [VERDICT_JOB],
   });
   assert.equal(currentOrLaterRun.decision.proceed, true);
+});
+
+test("a run that called another workflow under the review's job names is no review", async () => {
+  const foreign = [
+    { path: "melodic-software/other/.github/workflows/review-pull-request.yml@main" },
+  ];
+  for (const scenario of [
+    { runs: [makeReviewRun({ referenced_workflows: foreign })], jobs: [VERDICT_JOB] },
+    { runs: [makeReviewRun({ referenced_workflows: [] })], jobs: [VERDICT_JOB] },
+    {
+      runs: [
+        makeReviewRun({ status: "in_progress", conclusion: null, referenced_workflows: foreign }),
+      ],
+      jobs: [{ name: "Review Pull Request / Code Review", conclusion: null }],
+    },
+  ]) {
+    assert.equal((await resolve(scenario)).decision.proceed, true);
+  }
 });
 
 test("rejects forged github-actions[bot] comments without a real review run and accepts confirmed ones", async () => {

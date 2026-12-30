@@ -16,7 +16,10 @@ import {
 import { readReviewNeed } from "../../resolve-pr-review-trigger/dependabot-review.mjs";
 import { isStandardsSyncBotPr, readAll } from "../../resolve-pr-review-trigger/eligibility.mjs";
 import { STANDARDS_POLICY_PATH } from "../../resolve-pr-review-trigger/resolve.mjs";
-import { standardsSyncNeedsReview } from "../../resolve-pr-review-trigger/standards-sync-review.mjs";
+import {
+  standardsSyncNeedsReview,
+  UNREVIEWED_SYNC_STATUSES,
+} from "../../resolve-pr-review-trigger/standards-sync-review.mjs";
 
 /** @import { Context } from "../../_review-verdict/types.ts" */
 /** @import { DependabotPull, Reader } from "../../resolve-pr-review-trigger/types.ts" */
@@ -60,14 +63,14 @@ async function isUnreviewedSync({ request, repository, standardsDir, pull }) {
     allowedCommitterIds: [WEB_FLOW_USER_ID],
     fileRules: [
       {
-        statuses: ["added", "modified"],
+        statuses: UNREVIEWED_SYNC_STATUSES,
         filePatterns: paths.map((file) => `^${escapeRegExp(file)}$`),
       },
     ],
   };
   return (
     evaluateExemptBot({ rule, pr: pull, commits, files, headSha: pull.head.sha, repository }) &&
-    !(await standardsSyncNeedsReview({ request, repository, pullRequest: pull }))
+    !(await standardsSyncNeedsReview({ request, repository, pullRequest: pull, files }))
   );
 }
 

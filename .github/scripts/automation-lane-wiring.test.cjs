@@ -7,6 +7,7 @@ const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { resolveWorkflowOptions } = require("../actions/resolve-workflow-options/resolve.ts");
 
@@ -237,6 +238,7 @@ test("the unblock context artifact keeps its name", async () => {
   fs.writeFileSync(payload, "{}");
   stageWorkflowPayload("unblock-stage-context", {
     ...env,
+    STANDARDS_DIR,
     EVAL_PAYLOAD_FILE: payload,
     CONTEXT_DIR: path.join(root, "context"),
     PR_NUMBER: "7",

@@ -1,11 +1,10 @@
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import {
   BASE_FILE_UNREADABLE,
+  createBaseFileReader,
   isSameContent,
-  readBaseFile,
   repoPrefix,
   SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
@@ -90,18 +89,29 @@ function withoutCodeOfRemovedPackage(configs, pkg) {
   return isRemoved ? configs.filter(({ name }) => !CODE_CONFIG_PATTERN.test(name)) : configs;
 }
 
-function createBaseReader(rootDir, baseRef, files) {
-  const { status, stdout } = spawnSync(
-    "git",
-    ["ls-tree", "-z", "--name-only", "--full-tree", baseRef, "--", ...files],
-    { cwd: rootDir, encoding: "utf8" },
-  );
-  const present = status === 0 ? new Set(stdout.split("\0")) : undefined;
-  return (file) =>
-    present === undefined || present.has(file) ? readBaseFile(rootDir, baseRef, file) : null;
+function openKnipBase(rootDir, { resolvedBaseRef }) {
+  const prefix = repoPrefix(rootDir);
+  const reader = createBaseFileReader(rootDir, resolvedBaseRef);
+  const pathOnBase = (folder, name) => `${prefix ?? ""}${path.posix.join(folder, name)}`;
+  return {
+    prefix,
+    read: (folder, name) => reader.read(pathOnBase(folder, name)),
+    load: (folders) =>
+      reader.load(
+        folders.flatMap((folder) =>
+          [...KNIP_CONFIG_FILES, "package.json"].map((name) => pathOnBase(folder, name)),
+        ),
+      ),
+  };
 }
 
-export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase = folder) {
+export function compareKnipConfig(
+  rootDir,
+  snapshot,
+  folder = ".",
+  folderOnBase = folder,
+  base = openKnipBase(rootDir, snapshot),
+) {
   const refuse = (refusal) => ({ edited: [], refusal });
   const baseRef = snapshot.resolvedBaseRef;
   if (!baseRef) {
@@ -111,23 +121,17 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
         )
       : { edited: [] };
   }
-  const prefix = repoPrefix(rootDir);
-  if (prefix === null)
+  if (base.prefix === null)
     return refuse(
       "git cannot tell where the checked folder is in the repository. Fix: run the check in a git checkout",
     );
-  if (isAnyPartLinked(rootDir, prefix, folder))
+  if (isAnyPartLinked(rootDir, base.prefix, folder))
     return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
-  const pathOnBase = (name) => `${prefix}${path.posix.join(folderOnBase, name)}`;
-  const readOnBase = createBaseReader(
-    rootDir,
-    baseRef,
-    [...KNIP_CONFIG_FILES, "package.json"].map(pathOnBase),
-  );
+  base.load([folderOnBase]);
   const read = (name) => ({
     name,
     head: workingFile(rootDir, path.posix.join(folder, name)),
-    base: readOnBase(pathOnBase(name)),
+    base: base.read(folderOnBase, name),
   });
   const configs = KNIP_CONFIG_FILES.map(read);
   const pkg = read("package.json");
@@ -176,18 +180,12 @@ export function compareKnipConfig(rootDir, snapshot, folder = ".", folderOnBase 
   return { edited, cannotCompare };
 }
 
-export function createBaseConfigLookup(rootDir, snapshot) {
-  const prefix = repoPrefix(rootDir) ?? "";
+export function createBaseConfigLookup(rootDir, snapshot, base = openKnipBase(rootDir, snapshot)) {
   return (folder) => {
-    const pathOnBase = (name) => `${prefix}${path.posix.join(folder, name)}`;
-    const readOnBase = createBaseReader(
-      rootDir,
-      snapshot.resolvedBaseRef,
-      [...KNIP_CONFIG_FILES, "package.json"].map(pathOnBase),
-    );
+    base.load([folder]);
     return (
-      KNIP_CONFIG_FILES.some((name) => readOnBase(pathOnBase(name)) !== null) ||
-      Boolean(packageField(readOnBase(pathOnBase("package.json")), "knip"))
+      KNIP_CONFIG_FILES.some((name) => base.read(folder, name) !== null) ||
+      Boolean(packageField(base.read(folder, "package.json"), "knip"))
     );
   };
 }
@@ -195,9 +193,9 @@ export function createBaseConfigLookup(rootDir, snapshot) {
 const hasConfigFile = (rootDir, folder) =>
   KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, folder, name)));
 
-function listConfiguredMembers(rootDir, snapshot, roots) {
+function listConfiguredMembers(rootDir, snapshot, roots, base) {
   if (!snapshot.resolvedBaseRef) return [];
-  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
+  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot, base);
   const hasConfig = (folder) =>
     hasConfigFile(rootDir, folder) ||
     packageField(workingFile(rootDir, path.posix.join(folder, "package.json")), "knip");
@@ -223,8 +221,8 @@ export const movedManifests = ({ renames }) =>
       !SKIP_DIRS_PATTERN.test(current),
   );
 
-export function listFormerFolders({ rootDir, snapshot }) {
-  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot);
+export function listFormerFolders({ rootDir, snapshot }, base = undefined) {
+  const hasConfigOnBase = createBaseConfigLookup(rootDir, snapshot, base);
   return new Map(
     movedManifests(snapshot)
       .map(([former, current]) => [path.posix.dirname(current), path.posix.dirname(former)])
@@ -233,16 +231,25 @@ export function listFormerFolders({ rootDir, snapshot }) {
 }
 
 export function compareKnipConfigs(rootDir, snapshot, roots) {
-  const configuredMembers = listConfiguredMembers(rootDir, snapshot, roots);
+  const base = openKnipBase(rootDir, snapshot);
+  if (snapshot.resolvedBaseRef) {
+    base.load(
+      snapshot.repoFiles
+        .filter((file) => path.posix.basename(file) === "package.json")
+        .flatMap((file) => withEnclosingFolders(path.posix.dirname(file))),
+    );
+  }
+  const configuredMembers = listConfiguredMembers(rootDir, snapshot, roots, base);
   const packages = [...roots, ...listFoldersWithoutTheirPackage(rootDir, snapshot)];
   const folders = [...new Set([...packages.flatMap(withEnclosingFolders), ...configuredMembers])];
-  const formerFolders = listFormerFolders({ rootDir, snapshot });
+  const formerFolders = listFormerFolders({ rootDir, snapshot }, base);
   return folders.map((folder) => {
     const { edited, cannotCompare, refusal } = compareKnipConfig(
       rootDir,
       snapshot,
       folder,
       formerFolders.get(folder),
+      base,
     );
     if (refusal !== undefined) {
       const place = folder === "." ? "" : `in ${folder}: `;

@@ -46,6 +46,12 @@ test("a stage runs on the model that levels.json names for its level", async () 
   }
 });
 
+test("no level names a model version", () => {
+  for (const level of ["fast", "balanced", "strong", "frontier"] as const) {
+    assert.match(MODEL_BY_LEVEL[level], /^[a-z]+$/u, level);
+  }
+});
+
 test("a stage runs on the model that the repository names", async () => {
   const modelOf = modelReader("code-review");
   assert.equal(

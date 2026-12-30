@@ -28,6 +28,7 @@ import {
   planInvestigation,
   scopeExclusionReason,
 } from "./automation-work-triage-plan.mjs";
+import { stageOwnerStops } from "./stage-owner-stops.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
@@ -76,14 +77,13 @@ async function listPullRequestsForDedup({ github, context, core, trustedList }) 
 }
 
 function readTriageIssue({ issue, issueNumber, context, trustedList }) {
-  const htmlUrl = typeof issue.html_url === "string" ? issue.html_url.trim() : "";
   return {
     issueNumber,
     title: issue.title || "",
     body: issue.body || "",
     state: readIssueState(issue),
     issueTypeName: issue.type?.name || "",
-    url: htmlUrl || defaultIssueUrl(context, issueNumber),
+    url: issue.html_url?.trim() || defaultIssueUrl(context, issueNumber),
     labels: readLabelNames(issue.labels),
     authorLogin: issue.user?.login || "",
     authorTrusted: isTrustedPerson(issue.user, issue.author_association, trustedList),
@@ -108,7 +108,7 @@ function writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comm
     0,
     30,
   );
-  fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
+  stageOwnerStops(env);
   writeJson(
     path.join(env.CONTEXT_DIR, "context.json"),
     {

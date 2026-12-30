@@ -46,6 +46,7 @@ test("every step that decides who is trusted gets the list", () => {
     "admission:fetch-state",
     "investigation:stage-context",
     "pr-review:fetch-metadata",
+    "stage-workflow-payload:unblock-stage-context",
     "work-triage:stage-context",
     "work:fetch-queue",
     "work:stage-context",

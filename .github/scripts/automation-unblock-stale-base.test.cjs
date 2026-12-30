@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
@@ -190,6 +191,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     fs.writeFileSync(evalPayloadPath, JSON.stringify({ prNumber: 88 }), "utf8");
     const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
     stageWorkflowPayload("unblock-stage-context", {
+      STANDARDS_DIR,
       EVAL_PAYLOAD_FILE: evalPayloadPath,
       UNBLOCK_PROMPT: "Unblock PR #88",
       STALE_BASE_OUTCOME: "conflict",
