@@ -183,7 +183,17 @@ test("the pass file permits only the exact released escalation, never a Dependab
       refusal(withNewDigest({ security_review: { ...held.security_review, partitions: [part] } })),
     );
   }
-  assert.ok(refusal(withNewDigest({ security_review: stage("pass") })));
+  const passed = { security_review: stage("pass") };
+  assert.ok(refusal(withNewDigest(passed)));
+  const withRisk = (status, change = passed) =>
+    withNewDigest({
+      ...change,
+      held: { specStatus: "skip", semanticClassifierOutcome: { status, reason: "merge risk" } },
+    });
+  assert.equal(refusal(withRisk("hold")), "");
+  assert.ok(refusal(withRisk("hold"), true));
+  for (const status of ["pass", "skip", "advisory-hold"]) assert.ok(refusal(withRisk(status)));
+  assert.ok(refusal(withRisk("hold", { security_review: stage(failure) })));
   assert.ok(refusal({ ...passFile, security_review: stage(escalation, [{ message: "Other" }]) }));
 });
 

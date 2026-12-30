@@ -48,6 +48,9 @@ export const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 const RELEASE_VERDICTS = new Set([PASS, ESCALATE]);
 /** @param {Stage["verdict"]} code @param {Stage["verdict"]} security */
 export const asksOwner = (code, security) => code === ESCALATE || security === ESCALATE;
+/** @param {ReviewFile} state */
+const isHeldForOwner = ({ code_review: code, security_review: security, held }) =>
+  asksOwner(code?.verdict, security?.verdict) || held?.semanticClassifierOutcome?.status === "hold";
 /** @type {ReadonlySet<Stage["provenance"]>} */
 const STAGE_REVIEWERS = new Set(["", CODEX_FALLBACK_PROVENANCE]);
 const PARTITION_REVIEWERS = new Set([
@@ -187,7 +190,7 @@ export function canReleaseReview(state, expectedIds) {
     typeof state.coverage_complete === "boolean" &&
     state.coverage_complete &&
     !unseenRefusal(state.unseen_files) &&
-    asksOwner(code.verdict, security?.verdict) &&
+    isHeldForOwner(state) &&
     ids.size > 0 &&
     ids.size === partitionIds.length &&
     [...ids].every((id) => typeof id === "string" && id.trim()) &&
