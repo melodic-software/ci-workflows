@@ -7,12 +7,16 @@ SHARED_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
 readonly SHARED_DIR
 readonly LIST=shared-files.json
 readonly TOOL=components/shared-files/fetch-shared-files.mjs
-readonly RUN_TOOL='const { pathToFileURL } = await import("node:url"); const { run } = await import(pathToFileURL(process.argv[1]).href); process.exitCode = run(process.argv[2], [process.argv[3]]);'
+readonly RUN_TOOL='const { pathToFileURL } = await import("node:url"); const { run } = await import(pathToFileURL(process.argv[1]).href); process.exitCode = run(process.argv[2], process.argv.slice(3));'
 
 # shellcheck source=../_shared/workflow-command.sh
 source "$SHARED_DIR/workflow-command.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$SHARED_DIR/shell-files.sh"
+
+# Why: a pull request writes the list. A login or a local address in it could bring a private file into a public review.
+unset GH_TOKEN GITHUB_TOKEN
+export GH_CONFIG_DIR=/nonexistent GIT_ALLOW_PROTOCOL=https
 
 declare -a lists=()
 collect_paths "download-shared-files: git could not list the tracked files; its error is above. Fix that error: this action needs a readable checkout of the repository. Skipping this step is not a fix: the checks after it would miss the shared files." \
@@ -24,6 +28,12 @@ fail_list() {
   exit 1
 }
 
+# Why: Git runs hooks and settings from its own folder, and the tool accepts that folder as a target when .gitignore names it.
+refuse_git_folder() {
+  jq -e '[.homes[]?.to? | strings | select(test("(^|[/\\\\])(\\.git|git~1)([/\\\\]|$)"; "i"))] == []' "$1" >/dev/null ||
+    fail_list "$1" "nothing was fetched, because $1 is not valid JSON or names a folder of Git as a target. Fix: use a folder such as .shared-files/<home> as the \"to\" of each home."
+}
+
 case "${1:-}" in
   find)
     found=false
@@ -31,17 +41,38 @@ case "${1:-}" in
     echo "found=$found" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
     ;;
   fetch)
-    tool="${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL"
+    run_tool=(node --input-type=module --eval "$RUN_TOOL" "${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL")
     for list in "${lists[@]}"; do
-      run_tool=(node --input-type=module --eval "$RUN_TOOL" "$tool" "$PWD/$(dirname -- "$list")")
-      "${run_tool[@]}" check-commits ||
+      refuse_git_folder "$list"
+      "${run_tool[@]}" "$PWD/$(dirname -- "$list")" check-commits ||
         fail_list "$list" "the commits and the starter of $list were not confirmed. The message above names the cause. Fix: for a commit that is not on the default branch of its home, merge the change there and record that commit. For a starter that differs, copy the original again. When the network was the cause, re-run the failed job. Not a fix: a commit of an open pull request or a fork."
-      "${run_tool[@]}" fetch ||
+      "${run_tool[@]}" "$PWD/$(dirname -- "$list")" fetch ||
         fail_list "$list" "a file that $list names was not fetched, so the checks after this step did not judge the code. The message above names the cause. Fix: correct the entry it names, or re-run the failed job when the network was the cause. Not a fix: committing a copy of the file."
     done
     ;;
+  changes)
+    : "${MERGE_BASE:?}" "${COMPARE_TO:?}" "${TARGET_DIRS:?}"
+    declare -a changed=() folders=()
+    # Why: the steps of a composite action have no time limit, and this one must not hold up a review.
+    run_tool=(timeout 3m node --input-type=module --eval "$RUN_TOOL" "${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL")
+    collect_paths "download-shared-files: git could not compare the lists of $MERGE_BASE and $COMPARE_TO; its error is above." \
+      changed git diff --name-only --diff-filter=M -z "$MERGE_BASE" "$COMPARE_TO" -- "$LIST" "**/$LIST"
+    mapfile -t folders <<<"$TARGET_DIRS"
+    changes="$(mktemp)"
+    trap 'rm -f -- "$changes"' EXIT
+    for list in "${changed[@]}"; do
+      [[ -f $list ]] || continue
+      printf '# %s\n' "$list" >>"$changes"
+      "${run_tool[@]}" "$PWD/$(dirname -- "$list")" changes "$COMPARE_TO" >>"$changes" ||
+        fail_list "$list" "the changes of the files that $list names could not be shown. The message above names the cause."
+    done
+    [[ -s $changes ]] || exit 0
+    for folder in "${folders[@]}"; do
+      [[ ! -d $folder ]] || cp -- "$changes" "$folder/shared-files-changes.diff"
+    done
+    ;;
   *)
-    echo "Usage: run.sh find|fetch" >&2
+    echo "Usage: run.sh find|fetch|changes" >&2
     exit 2
     ;;
 esac

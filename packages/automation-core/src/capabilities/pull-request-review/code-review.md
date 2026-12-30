@@ -10,6 +10,7 @@ Review one PR diff (or partition) for correctness, architecture boundaries, main
 - `.automation-context/<diff_file>`: Assigned diff (`pr.diff`, `partition-<id>.diff`, or `--stat` + sampled hunks in `risk-prioritized` mode).
 - `.automation-context/pr-context.json`: PR metadata and checkout at `head_sha`.
 - `automation.json`, and `AGENTS.md` if the repository has one.
+- `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 - Follow-up inputs, when present, include `.automation-context/delta.diff` and `.automation-context/prior-findings.json` with `follow_up_mode`.
 - Optional criteria and terms
   - `.automation-context/policy-context.md` (base-branch Risk, Architecture, Decisions, Break-glass policy).
