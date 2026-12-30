@@ -128,7 +128,6 @@ workflows:
     '.github/workflows/on-ad-hoc-agent.yml': []
     '.github/workflows/on-automation-event.yml': []
     '.github/workflows/on-ci-budget-failover.yml': []
-    '.github/workflows/on-command-label.yml': []
     '.github/workflows/on-pull-request-review.yml': []
     '.github/workflows/on-security-triage.yml':
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
