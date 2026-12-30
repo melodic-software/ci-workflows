@@ -117,7 +117,10 @@ function matchImportPattern(specifier, pattern, rawTarget, pkgDir) {
   const [prefix, suffix] = pattern.split("*");
   if (!specifier.startsWith(prefix) || !specifier.endsWith(suffix)) return null;
   const wildcard = specifier.slice(prefix.length, specifier.length - suffix.length);
-  return path.resolve(pkgDir, target.replace("*", wildcard));
+  return path.resolve(
+    pkgDir,
+    target.replaceAll("*", () => wildcard),
+  );
 }
 
 function resolveImportMapTarget(fromFile, specifier) {

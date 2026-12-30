@@ -59,7 +59,7 @@ test("images/inventory.json exhaustively lists slim non-bwrap Dockerfiles with n
   const declared = inventory.images
     .map((entry) => entry.dockerfile)
     .sort((a, b) => a.localeCompare(b));
-  assert.deepEqual(declared, ["images/ci-dotnet/Dockerfile", "images/ci-playwright/Dockerfile"]);
+  assert.deepEqual(declared, ["images/ci-playwright/Dockerfile"]);
 
   for (const entry of inventory.images) {
     const content = readFile(entry.dockerfile);

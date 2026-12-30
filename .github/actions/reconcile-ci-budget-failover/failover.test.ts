@@ -9,7 +9,7 @@ import {
   buildSimulatedBillingSummary,
   computeElapsedDaysInMonth,
   extrapolateMonthlySpend,
-  UnresolvedRepositoryVisibilityError,
+  RepositoryVisibilityLookupMissingError,
 } from "./billing.ts";
 import { type CliDependencies, main, parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
 import {
@@ -276,7 +276,7 @@ describe("itemized enterprise billing aggregator", () => {
     });
   });
 
-  test("fails closed with UnresolvedRepositoryVisibilityError when visibility cannot be resolved", () => {
+  test("counts a repository that GitHub no longer lists as private, and refuses to guess without any list", () => {
     const payload = {
       usageItems: [
         {
@@ -291,17 +291,25 @@ describe("itemized enterprise billing aggregator", () => {
       ],
     };
 
-    assert.throws(
-      () =>
-        aggregatePrivateActionsBilling(payload, {
-          policy: DEFAULT_POLICY,
-          utcNow: MID_MONTH_UTC,
-          repositoryVisibilityByName: { "known-public": "public" },
-        }),
-      (error: unknown) =>
-        error instanceof UnresolvedRepositoryVisibilityError &&
-        error.repositories.includes("mystery-repo"),
-    );
+    const summary = aggregatePrivateActionsBilling(payload, {
+      policy: DEFAULT_POLICY,
+      utcNow: MID_MONTH_UTC,
+      repositoryVisibilityByName: { "known-public": "public" },
+    });
+    assert.equal(summary.privateSpendUsd, 40);
+    assert.deepEqual(summary.unresolvedRepositories, ["mystery-repo"]);
+
+    for (const repositoryVisibilityByName of [undefined, {}]) {
+      assert.throws(
+        () =>
+          aggregatePrivateActionsBilling(payload, {
+            policy: DEFAULT_POLICY,
+            utcNow: MID_MONTH_UTC,
+            repositoryVisibilityByName,
+          }),
+        RepositoryVisibilityLookupMissingError,
+      );
+    }
   });
 
   test("computeElapsedDaysInMonth and extrapolateMonthlySpend clamp day 1 safely", () => {
@@ -914,6 +922,7 @@ describe("CLI orchestration, fail-closed guards, and summary rendering", () => {
     });
 
     const result = await runFailoverCli(parseCliOptionsFromEnv(LIVE_ENV), deps);
+    assert.equal(result.exitCode, 1);
     assert.equal(result.decision.failClosed, true);
     assert.equal(result.decision.reason, TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR);
     assert.deepEqual(result.decision.patches, []);

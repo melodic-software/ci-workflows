@@ -1,7 +1,4 @@
-/**
- * Pure TypeScript checks configuration IR contracts (`checks.staticAnalysis`, `checks.runChecks`, `checks.codeql`, `checks.prContract`).
- * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
- */
+import type { StaticAnalysisToolSetting } from "./static-analysis-tools.ts";
 
 export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 
@@ -26,7 +23,17 @@ export interface StaticAnalysisChecksConfig {
 
 export type StringOrStringArray = string | readonly string[];
 
-export interface RunChecksConfig {
+type StaticAnalysisToolSwitches = {
+  readonly [Setting in StaticAnalysisToolSetting]?: boolean | undefined;
+};
+
+type StaticAnalysisToolModes = {
+  readonly [Setting in StaticAnalysisToolSetting as `${Setting}Mode`]?:
+    | StaticAnalysisMode
+    | undefined;
+};
+
+export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnalysisToolModes {
   readonly typos?: boolean | undefined;
   readonly typosExclude?: string | undefined;
   readonly typosPaths?: string | undefined;
@@ -53,33 +60,7 @@ export interface RunChecksConfig {
   readonly policyRatchets?: boolean | undefined;
   readonly workflowPolicies?: "advisory" | "enforcing" | undefined;
   readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
-  readonly osvScanner?: boolean | undefined;
-  readonly osvScannerMode?: StaticAnalysisMode | undefined;
-  readonly biome?: boolean | undefined;
-  readonly biomeMode?: StaticAnalysisMode | undefined;
   readonly biomeIncludePlugins?: boolean | undefined;
-  readonly ruff?: boolean | undefined;
-  readonly ruffMode?: StaticAnalysisMode | undefined;
-  readonly golangci?: boolean | undefined;
-  readonly golangciMode?: StaticAnalysisMode | undefined;
-  readonly knip?: boolean | undefined;
-  readonly knipMode?: StaticAnalysisMode | undefined;
-  readonly astGrep?: boolean | undefined;
-  readonly astGrepMode?: StaticAnalysisMode | undefined;
-  readonly ty?: boolean | undefined;
-  readonly tyMode?: StaticAnalysisMode | undefined;
-  readonly hadolint?: boolean | undefined;
-  readonly hadolintMode?: StaticAnalysisMode | undefined;
-  readonly yamllint?: boolean | undefined;
-  readonly yamllintMode?: StaticAnalysisMode | undefined;
-  readonly tombi?: boolean | undefined;
-  readonly tombiMode?: StaticAnalysisMode | undefined;
-  readonly gdscript?: boolean | undefined;
-  readonly gdscriptMode?: StaticAnalysisMode | undefined;
-  readonly sqruff?: boolean | undefined;
-  readonly sqruffMode?: StaticAnalysisMode | undefined;
-  readonly jq?: boolean | undefined;
-  readonly jqMode?: StaticAnalysisMode | undefined;
   readonly tsc?: boolean | undefined;
   readonly pyright?: boolean | undefined;
   readonly shfmt?: boolean | undefined;

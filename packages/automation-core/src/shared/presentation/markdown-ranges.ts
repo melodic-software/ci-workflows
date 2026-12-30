@@ -8,7 +8,9 @@ import {
 
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
-const SHORTEST_COMMENT = "<!-->";
+const EARLIEST_CLOSE = "<!-->".length - COMMENT_CLOSE.length;
+// https://html.spec.whatwg.org/multipage/parsing.html#comment-end-bang-state
+const CLOSED_COMMENT = /^<!--(?:-?>|.*?--!?>)/su;
 const INLINE_TOKEN = /\\[\\`<]|(?<ticks>`+)(?<span>.*?(?<!`)\k<ticks>(?!`))?|<!--|</su;
 const RAW_HTML_TOKEN = /<!--/u;
 
@@ -69,6 +71,7 @@ interface Paragraph {
   readonly end: number;
   readonly content: string;
   readonly markup: readonly InlineMarkup[];
+  readonly lastCommentClose: number;
 }
 
 interface InlineScan {
@@ -221,30 +224,39 @@ function readParagraph(text: string, from: number, position: MarkdownPosition): 
     content += line.rest.padStart(width).slice(-width);
     end = nextEnd;
   }
-  return { from, end, content, markup: findClosableMarkup(content) };
+  const lastCommentClose = from + content.lastIndexOf(COMMENT_CLOSE);
+  return { from, end, content, markup: findClosableMarkup(content), lastCommentClose };
+}
+
+function findCommentEnd(text: string, start: number, blockEnd: number): number {
+  const closed = CLOSED_COMMENT.exec(text.slice(start, blockEnd));
+  return closed === null ? text.length : start + closed[0].length;
 }
 
 function readInlineRange(
   text: string,
   start: number,
   token: RegExpExecArray,
-  lastCommentClose: number,
+  { isHtml, end, paragraph }: InlineScan,
 ): MarkdownRange | undefined {
   if (token.groups?.span !== undefined) {
     return { kind: "span", start, end: start + token[0].length };
   }
-  const earliestClose = start + SHORTEST_COMMENT.length - COMMENT_CLOSE.length;
-  if (token[0] !== COMMENT_OPEN || earliestClose > lastCommentClose) return undefined;
-  const end = text.indexOf(COMMENT_CLOSE, earliestClose) + COMMENT_CLOSE.length;
-  return { kind: "comment", start, end };
+  if (token[0] !== COMMENT_OPEN) return undefined;
+  if (!isHtml && start + EARLIEST_CLOSE > paragraph.lastCommentClose) return undefined;
+  return { kind: "comment", start, end: findCommentEnd(text, start, isHtml ? end : paragraph.end) };
 }
 
-function readInlineToken(
+function findMarkupEnd(
   text: string,
-  token: RegExpExecArray,
-  scan: InlineScan,
-  lastCommentClose: number,
-): InlineToken {
+  range: MarkdownRange | undefined,
+  { isHtml, markupEnd }: InlineScan,
+): number {
+  if (range?.kind !== "comment" || isHtml || range.start < markupEnd) return markupEnd;
+  return text.indexOf(COMMENT_CLOSE, range.start + EARLIEST_CLOSE) + COMMENT_CLOSE.length;
+}
+
+function readInlineToken(text: string, token: RegExpExecArray, scan: InlineScan): InlineToken {
   const { from, paragraph, hasOpenTicks, markupEnd } = scan;
   const start = from + token.index;
   const isInMarkup = start < markupEnd;
@@ -262,21 +274,20 @@ function readInlineToken(
   if (ticks !== undefined && (hasOpenTicks || isInMarkup)) {
     return { length: ticks.length, hasOpenTicks, markupEnd };
   }
-  const found = readInlineRange(text, start, token, lastCommentClose);
+  const found = readInlineRange(text, start, token, scan);
   const range = isInMarkup && found !== undefined && found.end > markupEnd ? undefined : found;
   const width = isInMarkup ? 1 : (ticks ?? token[0]).length;
   return {
     range,
     length: range === undefined ? width : range.end - start,
     hasOpenTicks: hasOpenTicks || (ticks !== undefined && range === undefined),
-    markupEnd,
+    markupEnd: findMarkupEnd(text, range, scan),
   };
 }
 
 function findInlineRanges(
   text: string,
   line: InlineScan,
-  lastCommentClose: number,
 ): { ranges: readonly MarkdownRange[]; scan: InlineScan } {
   const ranges: MarkdownRange[] = [];
   const tokens = line.isHtml ? RAW_HTML_TOKEN : INLINE_TOKEN;
@@ -285,12 +296,7 @@ function findInlineRanges(
     const { from, end, paragraph, position } = scan;
     const token = tokens.exec(text.slice(from, end));
     if (token === null) return { ranges, scan };
-    const { range, length, hasOpenTicks, markupEnd } = readInlineToken(
-      text,
-      token,
-      scan,
-      lastCommentClose,
-    );
+    const { range, length, hasOpenTicks, markupEnd } = readInlineToken(text, token, scan);
     if (range !== undefined) ranges.push(range);
     const next = from + token.index + length;
     scan = {
@@ -338,9 +344,8 @@ function mergeFencesOutsideComments(
 
 export function findMarkdownRanges(text: string): readonly MarkdownRange[] {
   const ranges: MarkdownRange[] = [];
-  const lastCommentClose = text.lastIndexOf(COMMENT_CLOSE);
   let position: MarkdownPosition = { containers: [], inParagraph: false, inEmptyItem: false };
-  let paragraph: Paragraph = { from: 0, end: 0, content: "", markup: [] };
+  let paragraph = readParagraph("", 0, position);
   let hasOpenTicks = false;
   let markupEnd = 0;
   let cursor = 0;
@@ -361,19 +366,15 @@ export function findMarkdownRanges(text: string): readonly MarkdownRange[] {
     const isHtml = htmlClose !== undefined;
     const spansLines = isHtml && !htmlClose.test(line.rest);
     const blockEnd = spansLines ? findBlockEnd(text, lineEnd, htmlClose, containers) : lineEnd;
-    const inline = findInlineRanges(
-      text,
-      {
-        from: cursor,
-        end: blockEnd,
-        position,
-        isHtml,
-        paragraph: cursor < paragraph.end ? paragraph : readParagraph(text, cursor, position),
-        hasOpenTicks: continuesParagraph && hasOpenTicks,
-        markupEnd,
-      },
-      lastCommentClose,
-    );
+    const inline = findInlineRanges(text, {
+      from: cursor,
+      end: blockEnd,
+      position,
+      isHtml,
+      paragraph: cursor < paragraph.end ? paragraph : readParagraph(text, cursor, position),
+      hasOpenTicks: continuesParagraph && hasOpenTicks,
+      markupEnd,
+    });
     ({ paragraph, hasOpenTicks, markupEnd, end: cursor } = inline.scan);
     const found = spansLines
       ? mergeFencesOutsideComments(

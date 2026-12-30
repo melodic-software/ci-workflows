@@ -11,6 +11,8 @@ exceptions:
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
   - tool: govulncheck
     reason: .github/actions/run-govulncheck/action.yml pins the module's go.sum hash (module-sum), which the engine has no digest source for. version and module-sum move together by hand; https://sum.golang.org/lookup/golang.org/x/vuln@v<version> gives the hash.
+  - tool: gltf-validator
+    reason: Every release on npm is a prerelease such as 2.0.0-dev.3.10, and the engine compares only plain versions. PINNED_GLTF_VALIDATOR_VERSION in .github/actions/check-static-analysis/tools/gltf.mjs moves by hand; npm view gltf-validator versions lists the releases.
   - tool: osslsigncode
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
@@ -55,15 +57,15 @@ tools:
     class: third-party
     trustTier: community
     line: major
-    file: .github/actions/check-estate-extras/action.yml
-    version: .inputs["sqruff-version"].default
+    file: .github/actions/check-static-analysis/install-sqruff.sh
+    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
     source: {type: github-release, repo: quarylabs/sqruff, tagPrefix: v}
     verify:
       note: sha256 from the .sha256 file the release publishes beside each archive
     fields:
-      - path: .inputs["sqruff-sha256"].default
+      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
         digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-x86_64-musl.tar.gz.sha256'}
-      - path: .runs.steps[0].env.SQRUFF_SHA256_ARM64
+      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
         digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-aarch64-musl.tar.gz.sha256'}
 
   editorconfig-checker:
@@ -507,3 +509,11 @@ tools:
     file: .github/workflows/_pr-test-contracts.yml
     version: {regex: "^ {14}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
     source: {type: python-org}
+
+  node:
+    class: third-party
+    trustTier: platform
+    line: major
+    file: .node-version
+    version: {regex: '^([0-9]+\.[0-9]+\.[0-9]+)$'}
+    source: {type: nodejs-dist}

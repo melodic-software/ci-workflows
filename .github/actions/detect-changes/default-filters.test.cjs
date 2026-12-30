@@ -46,6 +46,7 @@ const FILES_CHECKED = {
   gdscript: ["GDSCRIPT_PATTERN", ["scripts/player.gd"]],
   sqruff: ["SQL_PATTERN", ["db/query.sql"]],
   jq: ["JQ_PATTERN", ["scripts/lib/rows.jq"]],
+  gltf: ["GLTF_PATTERN", ["models/lamp.glb", "models/lamp.gltf"]],
   hadolint: [
     "DOCKERFILE_PATTERN",
     ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],
@@ -75,6 +76,9 @@ const FILES_CHECKED = {
 const FILES_READ_BY_OTHER_CHECKS = {
   ty: ["requirements.txt", "tool/requirements.txt"],
   golangci: ["go.mod", "tools/go.sum"],
+  gltf: ["bin", "png", "jpg", "jpeg", "webp", "ktx2"].map(
+    (extension) => `models/lamp.${extension}`,
+  ),
   "dotnet-format": ["src/App.cs", "src/App.csproj", "NuGet.Config"],
   psscriptanalyzer: ["a.ps1", "lib/a.psm1", "lib/a.PSD1"],
   actionlint: [".github/workflows/x.yml", ".github/actions/x/action.yml"],

@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   AST_GREP_PATTERN,
   DOCKERFILE_PATTERN,
+  GLTF_PATTERN,
   GO_MODULE_PATTERN,
   GO_PATTERN,
   JQ_PATTERN,
@@ -49,6 +50,10 @@ const TOOL_CONCURRENCY_POLICIES = Object.freeze({
     exclusive: false,
     domains: Object.freeze(["jq"]),
   }),
+  gltf: Object.freeze({
+    exclusive: false,
+    domains: Object.freeze(["gltf"]),
+  }),
 });
 
 const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
@@ -57,6 +62,7 @@ const CONCURRENT_TOOL_FILE_PATTERNS = Object.freeze({
   hadolint: (file) => DOCKERFILE_PATTERN.test(file),
   yamllint: (file) => YAML_PATTERN.test(file),
   jq: (file) => JQ_PATTERN.test(file),
+  gltf: (file) => GLTF_PATTERN.test(file),
 });
 
 function hasSnapshotCrossToolHazard(tool, snapshot) {

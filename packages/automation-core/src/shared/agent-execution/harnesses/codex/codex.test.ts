@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { activeBreaker, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
+import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import {
@@ -27,11 +27,11 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   assert.equal(DEFAULT_HARNESS_REGISTRY.getDriver("openai"), codexDriver);
   assert.equal(providerSupportsFallbackCredential("openai"), false);
   assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
+    activeKillSwitch("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "true" })),
     "OPENAI_PROVIDER_DISABLED",
   );
   assert.equal(
-    activeBreaker("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
+    activeKillSwitch("openai", resolveEffectiveSwitches({ OPENAI_PROVIDER_DISABLED: "false" })),
     undefined,
   );
 
@@ -195,7 +195,7 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     const configTomlPath = path.join(readOnlyPrepared.env.CODEX_HOME ?? "", "config.toml");
     assert.equal(fs.existsSync(configTomlPath), true);
     const configToml = fs.readFileSync(configTomlPath, "utf8");
-    assert.match(configToml, /project_doc_max_bytes = 0/u);
+    assert.doesNotMatch(configToml, /project_doc_max_bytes/u);
     assert.match(configToml, /web_search = "disabled"/u);
     assert.match(configToml, /model_reasoning_effort = "high"/u);
     assert.match(configToml, /\[sandbox_workspace_write\]/u);

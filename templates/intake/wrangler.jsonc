@@ -1,5 +1,5 @@
 {
-  "$schema": "https://developers.cloudflare.com/workers/wrangler/configuration/schema.json",
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
   "name": "melodic-intake",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",

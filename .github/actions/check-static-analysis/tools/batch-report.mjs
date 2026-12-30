@@ -1,6 +1,6 @@
 import fs from "node:fs";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { writeError, writeLog } from "./step-log.mjs";
 

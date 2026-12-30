@@ -1,12 +1,9 @@
-import {
-  CHECKS_WITH_EXCLUSIONS,
-  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
-  requireStaticAnalysisExclusions,
-} from "#automation-core/config";
+import { CHECKS_WITH_EXCLUSIONS, requireStaticAnalysisExclusions } from "#automation-core/config";
+import { FILE_SCOPED_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { readBaseDocument } from "./base-document.ts";
-import { type CheckDefaults, STATIC_ANALYSIS_TOOLS } from "./check-defaults.ts";
+import type { CheckDefaults } from "./check-defaults.ts";
 import {
   OPTIONAL_REPO_CODE_CHECKS,
   REPO_CODE_CHECKS,

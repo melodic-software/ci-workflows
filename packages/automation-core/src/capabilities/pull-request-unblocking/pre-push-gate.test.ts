@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import test from "node:test";
 
 import {
@@ -8,74 +7,8 @@ import {
   formatPrePushGateFailure,
   MAX_PRE_PUSH_GATE_TIMEOUT_MS,
   normalizePrePushGateTimeoutMs,
-  type PrePushGateAvailability,
-  resolvePrePushGatePlan,
   runPrePushVerificationGate,
 } from "./pre-push-gate.ts";
-
-function makeAvailability(
-  overrides: Partial<PrePushGateAvailability> = {},
-): PrePushGateAvailability {
-  return {
-    fileExists: () => false,
-    joinPath: (...segments) => path.posix.join(...segments),
-    hasCommand: () => false,
-    hasCommentLintRuntime: () => false,
-    ...overrides,
-  };
-}
-
-test("resolvePrePushGatePlan prioritizes checks.prePrCommand, then lefthook, then comment-lint", () => {
-  const withPrePr = resolvePrePushGatePlan({
-    cwd: "/repo",
-    prePrCommand: "bash scripts/pre-pr-check.sh",
-    standardsDir: "/standards",
-    availability: makeAvailability({
-      fileExists: () => true,
-      hasCommand: () => true,
-      hasCommentLintRuntime: () => true,
-    }),
-  });
-  assert.equal(withPrePr.length, 1);
-  assert.equal(withPrePr[0]?.kind, "pre-pr-command");
-  assert.equal(withPrePr[0]?.mandatory, true);
-  assert.deepEqual(withPrePr[0]?.args, ["-c", "bash scripts/pre-pr-check.sh"]);
-
-  const withLefthook = resolvePrePushGatePlan({
-    cwd: "/repo",
-    standardsDir: "/standards",
-    availability: makeAvailability({
-      fileExists: (p) => p === "/repo/lefthook.yml",
-      hasCommand: (bin) => bin === "lefthook",
-      hasCommentLintRuntime: () => true,
-    }),
-  });
-  assert.equal(withLefthook.length, 1);
-  assert.equal(withLefthook[0]?.kind, "lefthook-pre-commit");
-  assert.deepEqual(withLefthook[0]?.args, ["run", "pre-commit", "--no-auto-install"]);
-
-  const withCommentLint = resolvePrePushGatePlan({
-    cwd: "/repo",
-    standardsDir: "/standards",
-    availability: makeAvailability({
-      fileExists: (p) => p === "/standards/components/lefthook/comment-lint/comment-lint.sh",
-      hasCommand: () => false,
-      hasCommentLintRuntime: () => true,
-    }),
-  });
-  assert.equal(withCommentLint.length, 1);
-  assert.equal(withCommentLint[0]?.kind, "comment-lint");
-  assert.deepEqual(withCommentLint[0]?.args, [
-    "/standards/components/lefthook/comment-lint/comment-lint.sh",
-  ]);
-
-  const noneAvailable = resolvePrePushGatePlan({
-    cwd: "/repo",
-    standardsDir: "/standards",
-    availability: makeAvailability(),
-  });
-  assert.deepEqual(noneAvailable, []);
-});
 
 test("buildSanitizedGateEnv enforces a strict allowlist, strips Actions file-commands and secrets, and disables git replace", () => {
   const sanitized = buildSanitizedGateEnv({
@@ -143,7 +76,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
     cwd: "/repo",
     prePrCommand: "npm run lint",
     baseEnv: { GH_TOKEN: "secret" },
-    availability: makeAvailability(),
     runner: {
       readStagedTreeHash: () => "tree-1",
       runCommand: ({ env }) => {
@@ -168,7 +100,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
     cwd: "/repo",
     prePrCommand: "npm run format-write",
     baseEnv: {},
-    availability: makeAvailability(),
     runner: {
       readStagedTreeHash: () => {
         hashCalls += 1;
@@ -184,7 +115,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
     cwd: "/repo",
     prePrCommand: "npm run lint",
     baseEnv: {},
-    availability: makeAvailability(),
     runner: {
       readStagedTreeHash: () => "",
       runCommand: () => {
@@ -200,7 +130,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
     cwd: "/repo",
     prePrCommand: "npm run lint",
     baseEnv: {},
-    availability: makeAvailability(),
     runner: {
       readStagedTreeHash: () => {
         afterCalls += 1;
@@ -216,7 +145,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
     cwd: "/repo",
     prePrCommand: "npm run fix-worktree-only",
     baseEnv: {},
-    availability: makeAvailability(),
     runner: {
       readStagedTreeHash: () => "tree-unchanged",
       hasWorktreeDiffFromIndex: () => true,
@@ -227,13 +155,6 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
   assert.match(mutatedWorktree.rejectedReason ?? "", /modified tracked worktree files/u);
 
   const timedOut = formatPrePushGateFailure({
-    step: {
-      kind: "pre-pr-command",
-      label: "checks.prePrCommand",
-      command: "bash",
-      args: ["-c", "sleep 999"],
-      mandatory: true,
-    },
     result: { status: null, timedOut: true, stdout: "", stderr: "" },
   });
   assert.match(timedOut, /timed out/u);

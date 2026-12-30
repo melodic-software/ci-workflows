@@ -173,7 +173,7 @@ test("checks-outcome-payload reads the steps, prefers a computed outcome, and na
 
 test("an inherited variable named after a check does not replace its outcome", async () => {
   const { outcomes } = await stageOutcomes(
-    { tsc: { outcome: "failure" }, static_analysis: { outcome: "failure" } },
+    { tsc: { outcome: "failure" } },
     { biome: "failure" },
     { TSC: "success", BIOME: "success" },
   );

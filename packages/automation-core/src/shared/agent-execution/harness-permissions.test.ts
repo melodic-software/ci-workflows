@@ -86,6 +86,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
 
   const external = claude.prepareInvocation({
     invocation: makeInvocation({
+      tools: ["read", "shell"],
       sandbox: isolatedSandbox("external"),
     }),
     promptText: "Inspect workspace externally.",
@@ -96,6 +97,18 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
     assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, undefined);
   } finally {
     external.cleanup();
+  }
+
+  const withoutShell = claude.prepareInvocation({
+    invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap") }),
+    promptText: "Review.",
+  });
+  try {
+    const parsed = readSettings(withoutShell.args);
+    assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, true);
+    assert.equal(parsed.permissions?.disableBypassPermissionsMode, "disable");
+  } finally {
+    withoutShell.cleanup();
   }
 });
 

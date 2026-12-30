@@ -8,6 +8,7 @@ import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs"
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { installTouchedPackageDependencies, touchedNpmPackages } from "./tools/package-deps.mjs";
 import { lockfileProblem, manifestProblem } from "./tools/package-policy.mjs";
+import { installOnce, makeInstallDir } from "./tools/package-store.mjs";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 
@@ -40,6 +41,29 @@ test("touchedNpmPackages picks the nearest package with a lockfile for each chan
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("two installs of the same packages at the same time leave one complete copy", (t) => {
+  const store = makeTemporaryDirectory("sa-package-store-");
+  t.after(() => fs.rmSync(store, { recursive: true, force: true }));
+  const env = { AUTOMATION_SA_PACKAGES_CACHE_DIR: store };
+  const installAfter = (before) => {
+    const stageDir = makeInstallDir(env);
+    writeFiles(stageDir, { "package-lock.json": "{}" });
+    const install = () => {
+      before();
+      writeFiles(stageDir, { "node_modules/x/package.json": "{}" });
+      return "";
+    };
+    return installOnce({ stageDir, env, options: {}, install });
+  };
+  let first;
+  const second = installAfter(() => {
+    first = installAfter(() => {});
+  });
+  assert.deepEqual(second, first);
+  assert.deepEqual(fs.readdirSync(store), [path.basename(second.stageDir)]);
+  assert.ok(fs.existsSync(path.join(second.stageDir, "node_modules/x/package.json")));
 });
 
 test("lockfileProblem accepts only public registry tarballs with sha512 integrity hashes", () => {

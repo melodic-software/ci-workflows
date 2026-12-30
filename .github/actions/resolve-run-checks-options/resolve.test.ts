@@ -6,6 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
+
 import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
@@ -70,6 +72,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out.gdscript, "true");
     assert.equal(out.sqruff, "true");
     assert.equal(out.jq, "true");
+    assert.equal(out.gltf, "true");
     assert.equal(out["needs-standards"], "true");
     assert.equal(out["repo-code-needs-standards"], "true");
 
@@ -84,7 +87,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     >;
     assert.equal(
       sa.tools,
-      "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi,gdscript,sqruff,jq",
+      "biome,ruff,golangci,knip,ast-grep,ty,hadolint,yamllint,tombi,gdscript,sqruff,jq,gltf",
     );
     assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
@@ -431,48 +434,18 @@ test("each job needs standards exactly when one of its standards-reading checks 
         rootDir: dir,
         optionsJson: JSON.stringify({ ...allOff, [check]: true }),
       });
-      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(check);
+      const inRepoCodeJob = REPO_CODE_CHECKS.includes(check);
       assert.equal(single["needs-standards"], String(!inRepoCodeJob), check);
       assert.equal(single["repo-code-needs-standards"], String(inRepoCodeJob), check);
     }
   });
 });
 
-const REPO_CODE_STANDARDS_READERS = new Set([
-  "markdown",
-  "lychee-offline",
-  "biome",
-  "ruff",
-  "golangci",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "psscriptanalyzer",
-]);
-
-test("the repository-code checks include markdown, links, static-analysis tools, and optional repo-code checks", () => {
-  assert.deepEqual(REPO_CODE_CHECKS, [
-    "markdown",
-    "lychee-offline",
-    "biome",
-    "ruff",
-    "golangci",
-    "knip",
-    "ast-grep",
-    "ty",
-    "hadolint",
-    "yamllint",
-    "tombi",
-    "gdscript",
-    "sqruff",
-    "jq",
-    "tsc",
-    "pyright",
-    "shfmt",
-    "psscriptanalyzer",
-    "dotnet-format",
-  ]);
+test("only the dependency scan runs outside the job for checks that can run repository code", () => {
+  assert.deepEqual(
+    STATIC_ANALYSIS_TOOLS.filter((tool) => !REPO_CODE_CHECKS.includes(tool)),
+    ["osv-scanner"],
+  );
 });
 
 test("optional repo-code checks auto-detect from repo files and honor automation.json opt-out", () => {

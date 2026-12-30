@@ -1,10 +1,9 @@
 import {
   CONFIGURATION_SWITCHES,
   type ConfigurationSwitchDefinition,
-  type SwitchKind,
 } from "#shared/kernel/index.ts";
 
-export { CONFIGURATION_SWITCHES, type ConfigurationSwitchDefinition, type SwitchKind };
+export { CONFIGURATION_SWITCHES, type ConfigurationSwitchDefinition };
 
 export interface EffectiveSwitches {
   readonly automationLanesEnabled: boolean;

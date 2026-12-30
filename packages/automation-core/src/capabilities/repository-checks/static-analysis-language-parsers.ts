@@ -1,3 +1,5 @@
+import type { StaticAnalysisTool } from "#shared/kernel/index.ts";
+
 import {
   normalizeFindingPath,
   type StaticAnalysisFinding,
@@ -9,10 +11,8 @@ const SYNTAX_ERROR_CODE = "syntax-error";
 const FORMAT_FAILURE_CODE = "format-failure";
 const UNDEFINED_NAME_CODE = "undefined-name";
 
-type LanguageTool = "gdscript" | "jq" | "sqruff";
-
 interface FindingParts {
-  readonly tool: LanguageTool;
+  readonly tool: StaticAnalysisTool;
   readonly file: string;
   readonly line?: unknown;
   readonly code: string;
@@ -166,5 +166,36 @@ export function parseJqCompileFindings(
         }),
       ];
     }),
+  );
+}
+
+export const UNCHECKED_GLTF_EXTENSION_CODE = "UNSUPPORTED_EXTENSION";
+const GLTF_ERROR_SEVERITY = 0;
+
+interface GltfIssue {
+  readonly severity: number;
+  readonly message: string;
+  readonly code?: string;
+  readonly pointer?: string;
+}
+
+export function parseGltfReport(jsonText: string): readonly StaticAnalysisFinding[] {
+  const issuesByModel = (safeJsonParse(jsonText) ?? {}) as Record<string, readonly GltfIssue[]>;
+  return Object.freeze(
+    Object.entries(issuesByModel).flatMap(([file, issues]) =>
+      issues
+        .filter(
+          ({ severity, code }) =>
+            severity === GLTF_ERROR_SEVERITY || code === UNCHECKED_GLTF_EXTENSION_CODE,
+        )
+        .map(({ message, code = SYNTAX_ERROR_CODE, pointer }) =>
+          toFinding({
+            tool: "gltf",
+            file,
+            code,
+            message: pointer ? `${message} (at ${pointer})` : message,
+          }),
+        ),
+    ),
   );
 }

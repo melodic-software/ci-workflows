@@ -78,6 +78,13 @@ fs.readFileSync = (file, ...args) => {
   );
 });
 
+test("the probe asks for the standards checkout for a tool with a shared setting, and for no other", () => {
+  const { dir, gitEnv } = initFixtureRepo({ "a.sql": "\n" });
+  const needsStandards = (tool) =>
+    /^needs-standards=(.*)$/mu.exec(runProbe(dir, { ...gitEnv, TOOLS_LIST: tool }))?.[1];
+  assert.deepEqual(["sqruff", "yamllint", "jq"].map(needsStandards), ["true", "true", "false"]);
+});
+
 test("the probe stops before publishing outputs on invalid configuration or options", () => {
   const { dir } = initFixtureRepo({ "automation.json": "{" });
   const output = path.join(dir, "probe-output");

@@ -1,6 +1,5 @@
 export {
   type ChecksOutcomeResult,
-  DEFAULT_PARALLEL_CHECK_IDS,
   type EvaluateChecksOutcomeParams,
   evaluateChecksOutcome,
 } from "./checks-summary.ts";
@@ -19,6 +18,7 @@ export {
   parseBiomeJsonFindings,
   parseGdformatFindings,
   parseGdlintFindings,
+  parseGltfReport,
   parseGolangciJsonFindings,
   parseHadolintJsonFindings,
   parseJqCompileFindings,
@@ -29,8 +29,7 @@ export {
   parseTombiGithubFindings,
   parseTyConciseFindings,
   parseYamllintParsableFindings,
-  STATIC_ANALYSIS_TOOLS,
   type StaticAnalysisFinding,
   type StaticAnalysisRatchetResult,
-  type StaticAnalysisTool,
+  UNCHECKED_GLTF_EXTENSION_CODE,
 } from "./static-analysis.ts";

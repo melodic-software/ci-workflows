@@ -57,9 +57,12 @@ if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
 fi
 
 if [[ "$install_playwright" == "true" ]]; then
-  pw_version="$(jq -r '.dependencies["playwright-core"] // ""' "$here/playwright/package.json")"
+  root="$here"
+  until [[ -f "$root/vendor/playwright/package.json" || "$root" == / ]]; do root="$(dirname -- "$root")"; done
+  playwright_package="$root/vendor/playwright"
+  pw_version="$(jq -r '.dependencies["playwright-core"] // ""' "$playwright_package/package.json")"
   [[ -n "$pw_version" ]] || {
-    echo "::error::Missing pinned playwright-core version in $here/playwright/package.json" >&2
+    echo "::error::Missing pinned playwright-core version in $playwright_package/package.json" >&2
     exit 1
   }
   pw_marker="$browsers_dir/.playwright-ready-v${pw_version}"
@@ -68,7 +71,7 @@ if [[ "$install_playwright" == "true" ]]; then
     sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
     work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
     trap 'rm -rf -- "${work:-}"' EXIT
-    cp "$here/playwright/package.json" "$here/playwright/package-lock.json" "$work/"
+    cp "$playwright_package/package.json" "$playwright_package/package-lock.json" "$work/"
     (
       cd "$work" &&
         npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier \

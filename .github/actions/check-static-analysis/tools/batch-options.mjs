@@ -1,5 +1,4 @@
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
-import { FILE_SCOPED_STATIC_ANALYSIS_TOOLS } from "#automation-core/config";
+import { FILE_SCOPED_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 import { mergeActionOptions } from "#scripts/merge-action-options";
 
 import { DEFAULT_RATCHET_CONFIG, envKeyForTool } from "./batch-settings.mjs";

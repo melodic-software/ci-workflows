@@ -1,3 +1,5 @@
+import { trimTrailingChar } from "#shared/runtime/index.ts";
+
 import type { FeedbackHttpFetch, FeedbackIdentity } from "./feedback-contract.ts";
 import { verifyJwtWithJwks } from "./feedback-jwks.ts";
 
@@ -159,7 +161,7 @@ export async function verifyCloudflareAccessJwt(
   config: CloudflareAccessAuthConfig,
   nowMs = Date.now(),
 ): Promise<FeedbackAuthResult> {
-  const teamDomain = config.teamDomain.trim().replace(/\/+$/u, "");
+  const teamDomain = trimTrailingChar(config.teamDomain.trim(), "/");
   const policyAud = config.policyAud.trim();
   if (!CF_TEAM_DOMAIN_RE.test(teamDomain) || !policyAud) {
     return { ok: false, identity: null, error: "Invalid Cloudflare Access verifier configuration" };

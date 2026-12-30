@@ -141,7 +141,6 @@ export * from "./pull-request-unblocking/index.ts";
 export * from "./red-main-recovery/index.ts";
 export {
   type ChecksOutcomeResult,
-  DEFAULT_PARALLEL_CHECK_IDS,
   type EvaluateChecksOutcomeParams,
   evaluateChecksOutcome,
   evaluateStaticAnalysisRatchet,
@@ -153,7 +152,6 @@ export {
   parseOsvJsonFindings,
   parseRuffJsonFindings,
   type RatchetViolationFinding,
-  STATIC_ANALYSIS_TOOLS,
 } from "./repository-checks/index.ts";
 export * from "./research/index.ts";
 export * from "./telemetry-analysis/index.ts";

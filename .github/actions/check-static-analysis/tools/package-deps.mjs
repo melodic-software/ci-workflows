@@ -15,6 +15,7 @@ import {
   packagesChangedInLock,
   workspacesInLock,
 } from "./package-policy.mjs";
+import { copyForChanges, installOnce, makeInstallDir, makeStageDir } from "./package-store.mjs";
 import { writeError } from "./step-log.mjs";
 
 export {
@@ -201,13 +202,20 @@ function installStagedPackages(stageDir, env, run) {
   return `npm ci failed (${detail || `exit ${String(res.status)}`})`;
 }
 
-const makeStageDir = (env) => fs.mkdtempSync(path.join(env.RUNNER_TEMP, "sa-deps-"));
-
 function installStage(source, env, run) {
-  const stageDir = makeStageDir(env);
-  const reason =
-    stagePackage(stageDir, source, run.isRootInstall) || installStagedPackages(stageDir, env, run);
-  return { stageDir, reason };
+  const stageDir = makeInstallDir(env);
+  const { isRootInstall } = run;
+  const problem = stagePackage(stageDir, source, isRootInstall);
+  const result = problem
+    ? { stageDir, reason: problem }
+    : installOnce({
+        stageDir,
+        env,
+        options: { isRootInstall },
+        install: () => installStagedPackages(stageDir, env, run),
+      });
+  if (result.reason) fs.rmSync(stageDir, { recursive: true, force: true });
+  return result;
 }
 
 function installUnchangedPackage({ rootDir, baseRef, env }, pkg, run) {
@@ -258,12 +266,11 @@ function installRootPackage(context, pkg, run) {
   const locks = { folderOnBase, baseLockText, headLockText };
   const formerFolders = mapToFormerFolders(pkg, locks, renames);
   const baseFolders = underTheirOwnNames(isNew ? [] : [".", ...workspacesInLock(baseLockText)]);
-  const fromBase = base.reason
-    ? { onHead: [], onBase: [] }
-    : {
-        onHead: listInstalledFolders(base.stageDir, formerFolders, pkg),
-        onBase: listInstalledFolders(base.stageDir, baseFolders, folderOnBase),
-      };
+  const listFrom = (stageDir) => ({
+    onHead: listInstalledFolders(stageDir, formerFolders, pkg),
+    onBase: listInstalledFolders(stageDir, baseFolders, folderOnBase),
+  });
+  const fromBase = base.reason ? { onHead: [], onBase: [] } : listFrom(base.stageDir);
   if (headLockText === "" || headLockText === baseLockText) {
     return { reason: base.reason, ...fromBase };
   }
@@ -280,11 +287,10 @@ function installRootPackage(context, pkg, run) {
     const onHead = listInstalledFolders(head.stageDir, headFolders, pkg);
     return { reason, onHead, onBase: fromBase.onBase };
   }
-  if (!base.reason) {
-    const changed = packagesChangedInLock(baseLockText, headLockText, formerFolders);
-    describePackages(base.stageDir, changed);
-  }
-  return { reason, ...fromBase };
+  if (base.reason) return { reason, ...fromBase };
+  const stageDir = copyForChanges(base.stageDir, env);
+  describePackages(stageDir, packagesChangedInLock(baseLockText, headLockText, formerFolders));
+  return { reason, ...listFrom(stageDir) };
 }
 
 function readLockfile(pkgDir) {

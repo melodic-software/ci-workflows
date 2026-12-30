@@ -11,6 +11,7 @@ import {
 import { checkBiome } from "./biome.mjs";
 import { checkGdscript } from "./gdscript.mjs";
 import { hydrateRepoSnapshot, serializeRepoSnapshot } from "./git-snapshots.mjs";
+import { checkGltf } from "./gltf.mjs";
 import { checkGolangci } from "./golangci.mjs";
 import { checkHadolint } from "./hadolint.mjs";
 import { checkJq } from "./jq.mjs";
@@ -38,6 +39,7 @@ const TOOL_RUNNERS = new Map([
   ["gdscript", checkGdscript],
   ["sqruff", checkSqruff],
   ["jq", checkJq],
+  ["gltf", checkGltf],
 ]);
 
 export const COULD_NOT_COMPARE = Object.freeze([

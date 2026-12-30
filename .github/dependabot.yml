@@ -53,7 +53,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - /
-      - /.github/actions/setup-agent-runner/playwright
+      - /vendor/playwright
     labels: ["dependencies"]
     schedule:
       interval: weekly
@@ -97,7 +97,6 @@ updates:
 
   - package-ecosystem: docker
     directories:
-      - /images/ci-dotnet
       - /images/ci-playwright
     labels: ["dependencies"]
     schedule:

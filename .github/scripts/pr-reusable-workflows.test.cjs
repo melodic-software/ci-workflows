@@ -20,13 +20,6 @@ const PR_REUSABLE_WORKFLOWS = [
     emptyLock: true,
   },
   {
-    file: "pr-require-checks-managed-files.yml",
-    jobId: "check-managed-files",
-    uses: "$/.github/actions/check-managed-files",
-    outputs: [],
-    emptyLock: false,
-  },
-  {
     file: "pr-check-contract-private-callers.yml",
     jobId: "check-private-callers",
     uses: "$/.github/actions/check-private-callers",
@@ -46,13 +39,6 @@ const PR_REUSABLE_WORKFLOWS = [
     uses: "$/.github/actions/detect-changes",
     outputs: ["results", "skipped"],
     emptyLock: false,
-  },
-  {
-    file: "pr-require-checks-queue-holds.yml",
-    jobId: "check-queue-holds",
-    uses: "$/.github/actions/pr-require-checks/check-queue-holds",
-    outputs: ["checked-prs", "held"],
-    emptyLock: true,
   },
   {
     file: "pr-require-checks-report-status.yml",

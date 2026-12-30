@@ -6,19 +6,6 @@ action_dir="$(dirname "${BASH_SOURCE[0]}")"
 resolve_tools() {
   STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-${TOOLS_LIST:-}}" \
     STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-}" \
-    STATIC_ANALYSIS_ENABLED_OSV_SCANNER="${OSV_SCANNER_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_BIOME="${BIOME_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_RUFF="${RUFF_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_KNIP="${KNIP_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_AST_GREP="${AST_GREP_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_GOLANGCI="${GOLANGCI_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_TY="${TY_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_HADOLINT="${HADOLINT_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_YAMLLINT="${YAMLLINT_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_TOMBI="${TOMBI_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_GDSCRIPT="${GDSCRIPT_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_SQRUFF="${SQRUFF_ENABLED:-true}" \
-    STATIC_ANALYSIS_ENABLED_JQ="${JQ_ENABLED:-true}" \
     OPTIONS_JSON="${OPTIONS_JSON:-}" \
     node "$action_dir/run.mjs" --resolve-probe
 }
@@ -48,6 +35,7 @@ if [[ "$tools" == *",biome,"* ]] ||
   [[ "$tools" == *",golangci,"* ]] ||
   [[ "$tools" == *",ty,"* ]] ||
   [[ "$tools" == *",hadolint,"* ]] ||
+  [[ "$tools" == *",sqruff,"* ]] ||
   [[ "$tools" == *",yamllint,"* ]]; then
   needs_standards="true"
 fi

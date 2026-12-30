@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
-  activeBreaker,
+  activeKillSwitch,
   normalizeStageKey,
   PRE_SANDBOX_ALLOWED_STAGES,
   resolveEffectiveSwitches,
@@ -50,10 +50,10 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     canonicalStage,
     payload,
   });
-  const breaker = activeBreaker(providerMeta.id, resolveEffectiveSwitches(process.env));
+  const killSwitch = activeKillSwitch(providerMeta.id, resolveEffectiveSwitches(process.env));
   const enabled =
     isStageConfigured(canonicalStage, stageExec, stagePolicy?.enabled, nestedClassifier) &&
-    breaker === undefined;
+    killSwitch === undefined;
   const model = resolveStageModel({
     enabled,
     harness,
@@ -82,7 +82,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       config,
       canonicalStage,
       enabled,
-      breaker,
+      killSwitch,
       providerMeta,
       harness,
       model,
@@ -94,12 +94,12 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       stageId: canonicalStage || "resolve-config",
       status: enabled ? "pass" : "skip",
       summary:
-        breaker === undefined
+        killSwitch === undefined
           ? `Resolved automation configuration from ${source}`
-          : `Not started: ${breaker} is on`,
+          : `Not started: ${killSwitch} is on`,
       detailsBody: `model=${model}, effort=${runtime.effort}, maxTurns=${String(runtime.maxTurns)}`,
     }),
-    alwaysSummarize: breaker !== undefined,
+    alwaysSummarize: killSwitch !== undefined,
   };
 }
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { resolveStaticAnalysisEnv } from "./run.mjs";
 
@@ -40,6 +40,8 @@ test("options-json sets the enabled flag and the mode of every tool", () => {
     STATIC_ANALYSIS_MODE_SQRUFF: "mode of sqruff",
     STATIC_ANALYSIS_ENABLED_JQ: "false",
     STATIC_ANALYSIS_MODE_JQ: "mode of jq",
+    STATIC_ANALYSIS_ENABLED_GLTF: "false",
+    STATIC_ANALYSIS_MODE_GLTF: "mode of gltf",
   });
 });
 

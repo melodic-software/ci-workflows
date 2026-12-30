@@ -6,9 +6,6 @@ shopt -s inherit_errexit
 CHECKS="${CHECKS:-auto}"
 MODE="${MODE:-enforcing}"
 ADVISORY_CHECKS="${ADVISORY_CHECKS:-}"
-SQRUFF_VERSION="${SQRUFF_VERSION:-}"
-SQRUFF_SHA256="${SQRUFF_SHA256:-}"
-SQRUFF_SHA256_ARM64="${SQRUFF_SHA256_ARM64:-}"
 SHARED_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" && pwd)"
 
 case "$MODE" in
@@ -21,7 +18,7 @@ esac
 
 declare -a selected=()
 if [[ "$CHECKS" == "auto" ]]; then
-  selected=(awk sql systemd)
+  selected=(awk systemd)
 else
   read -r -a selected <<<"${CHECKS//,/ }"
 fi
@@ -29,14 +26,14 @@ fi
 declare -a advisory=()
 read -r -a advisory <<<"${ADVISORY_CHECKS//,/ }"
 if [[ "$MODE" == "advisory" ]]; then
-  advisory=(awk sql systemd chezmoi)
+  advisory=(awk systemd chezmoi)
 fi
 
 for item in "${selected[@]}" "${advisory[@]}"; do
   case "$item" in
-    awk | sql | systemd | chezmoi) ;;
+    awk | systemd | chezmoi) ;;
     *)
-      echo "::error title=check-estate-extras::unsupported check '$item' (expected awk, sql, systemd, chezmoi, or auto)"
+      echo "::error title=check-estate-extras::unsupported check '$item' (expected awk, systemd, chezmoi, or auto)"
       exit 2
       ;;
   esac
@@ -116,41 +113,6 @@ Fix: correct the awk syntax at the line that gawk names. Not a fix: renaming the
   done
 }
 
-run_sql() {
-  local -a files=()
-  list_tracked files '*.sql'
-  ((${#files[@]} > 0)) || return 0
-  local sqruff_bin="" install_out="" file="" output=""
-  if command -v sqruff >/dev/null 2>&1; then
-    sqruff_bin="$(command -v sqruff)"
-  elif [[ -z "${RUNNER_TEMP:-}" || -z "$SQRUFF_VERSION" ]]; then
-    record_setup_failure sql "failed to install sqruff: RUNNER_TEMP and SQRUFF_VERSION are required"
-    return 0
-  else
-    local release="https://github.com/quarylabs/sqruff/releases/download/v${SQRUFF_VERSION}"
-    if ! install_out="$(
-      URL="${release}/sqruff-linux-x86_64-musl.tar.gz" \
-        SHA256="$SQRUFF_SHA256" \
-        URL_ARM64="${release}/sqruff-linux-aarch64-musl.tar.gz" \
-        SHA256_ARM64="$SQRUFF_SHA256_ARM64" \
-        BIN=sqruff \
-        ARCHIVE_MEMBER=sqruff \
-        bash "$SHARED_DIR/install-release.sh" 2>&1
-    )"; then
-      record_setup_failure sql "failed to install sqruff: $install_out"
-      return 0
-    fi
-    sqruff_bin="${RUNNER_TEMP}/ci-workflows/bin/sqruff"
-  fi
-  for file in "${files[@]}"; do
-    [[ -f "$file" ]] || continue
-    if ! output="$("$sqruff_bin" --nocolor lint --format human "$file" 2>&1)"; then
-      record_finding sql "${output:-sqruff rejects $file}
-Fix: run sqruff fix ${file@Q} and correct by hand what it leaves. If the file is not in the ANSI dialect, first set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. Not a fix: a noqa comment, or switching a rule off." "$file"
-    fi
-  done
-}
-
 run_systemd() {
   local -a files=()
   list_tracked files '*.service' '*.socket' '*.timer'
@@ -214,7 +176,6 @@ run_chezmoi() {
 for item in "${selected[@]}"; do
   case "$item" in
     awk) run_awk ;;
-    sql) run_sql ;;
     systemd) run_systemd ;;
     chezmoi) run_chezmoi ;;
     *)

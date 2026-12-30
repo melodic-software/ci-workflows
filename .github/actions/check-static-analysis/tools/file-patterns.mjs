@@ -14,3 +14,4 @@ export const TOML_PATTERN = /\.toml$/u;
 export const GDSCRIPT_PATTERN = /\.gd$/u;
 export const SQL_PATTERN = /\.sql$/u;
 export const JQ_PATTERN = /\.jq$/u;
+export const GLTF_PATTERN = /\.(?:glb|gltf)$/u;

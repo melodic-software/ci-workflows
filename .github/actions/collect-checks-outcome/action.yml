@@ -7,8 +7,9 @@ inputs:
   steps:
     description: >-
       The caller's `steps` context as JSON. A check has the outcome of the step
-      with its id. A failed step whose `judged` output is `false` counts as a
-      check that judged no code.
+      with its id. A static-analysis tool has the outcome that the `outcomes`
+      output of its step gives. A failed step whose `judged` output is `false`
+      counts as a check that judged no code.
     required: true
   computed-outcomes:
     description: >-
