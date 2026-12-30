@@ -361,7 +361,13 @@ export async function listActiveWork({ github, context, core, countsEverySharedR
     for (const run of runsById.values()) {
       if (
         isSharedRun(run) &&
-        !(await hasActiveImplementation({ github, repo: context.repo, run, core }))
+        !(await hasActiveImplementation({
+          github,
+          repo: context.repo,
+          run,
+          core,
+          retry: withBoundedRetry,
+        }))
       ) {
         continue;
       }

@@ -30,11 +30,13 @@ const sharedRun = (id) => ({
   ],
 });
 
-async function countActiveWork(jobsByRun, options = {}) {
+async function countActiveWork(jobsByRun, { failures = [], ...options } = {}) {
   const { listActiveWork } = await import("./automation-work-queue.mjs");
   const active = await listActiveWork({
     github: {
       paginate: async (_list, { run_id: id }) => {
+        const failure = failures.shift();
+        if (failure) throw failure;
         if (!jobsByRun[id]) throw new Error("no jobs");
         return jobsByRun[id];
       },
@@ -93,4 +95,11 @@ test("an implementation counts older runs, and admission counts its own run and 
     CURRENT_RUN,
     600,
   ]);
+});
+
+test("a brief API failure does not make a finished implementation count", async () => {
+  const briefly = { response: { headers: { "retry-after": "0.001" } } };
+  const failures = [Object.assign(new Error("bad gateway"), { status: 502, ...briefly })];
+  assert.deepEqual(await countActiveWork({ 400: [OFF] }, { failures }), []);
+  assert.deepEqual(failures, []);
 });

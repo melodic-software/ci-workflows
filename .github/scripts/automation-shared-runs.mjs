@@ -19,13 +19,15 @@ function isImplementationFinished(jobs) {
   });
 }
 
-export async function hasActiveImplementation({ github, repo, run, core }) {
+export async function hasActiveImplementation({ github, repo, run, core, retry }) {
   try {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      ...repo,
-      run_id: run.id,
-      per_page: JOB_PAGE_SIZE,
-    });
+    const jobs = await retry(() =>
+      github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+        ...repo,
+        run_id: run.id,
+        per_page: JOB_PAGE_SIZE,
+      }),
+    );
     return !isImplementationFinished(jobs);
   } catch (error) {
     core?.info?.(
