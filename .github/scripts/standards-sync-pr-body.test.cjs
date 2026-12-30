@@ -45,7 +45,7 @@ function runBuildBody({ refs = "", targetCount = "1", lockAdvances = "" } = {}) 
         REFS: refs,
         STANDARDS_REF: "main",
         STANDARDS_SHA: "a".repeat(40),
-        TARGET: "melodic-software/claude-code-plugins",
+        TARGET: "melodic-software/example",
         TARGET_COUNT: String(targetCount),
       },
     });
@@ -74,10 +74,7 @@ test("refs input emits Refs: linkage lines on the top lines instead of No relate
   for (const [input, expected] of [
     ["#18899", ["Refs: #18899"]],
     ["18899", ["Refs: #18899"]],
-    [
-      "melodic-software/claude-code-plugins#18899",
-      ["Refs: melodic-software/claude-code-plugins#18899"],
-    ],
+    ["melodic-software/example#18899", ["Refs: melodic-software/example#18899"]],
     [
       " #18899, melodic-software/standards#42 \n 77 ",
       ["Refs: #18899", "Refs: melodic-software/standards#42", "Refs: #77"],
@@ -103,10 +100,10 @@ test("multi-target sync rejects bare refs and accepts qualified owner/repo#N ref
     );
   }
   const body = runBuildBody({
-    refs: "melodic-software/claude-code-plugins#18899",
+    refs: "melodic-software/example#18899",
     targetCount: 3,
   });
-  assert.equal(body.split("\n")[0], "Refs: melodic-software/claude-code-plugins#18899");
+  assert.equal(body.split("\n")[0], "Refs: melodic-software/example#18899");
 });
 
 test("invalid refs input fails closed instead of writing a malformed linkage line", () => {

@@ -40,7 +40,7 @@ test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and
           partitionId: legId,
           runId: "50570376267",
           runAttempt: 1,
-          repository: "melodic-software/claude-code-plugins",
+          repository: "melodic-software/example",
           taskResult: "success",
           durationMs: 16000,
           costUsd: 0.1,
@@ -105,7 +105,7 @@ test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and
       );
       assert.equal(attrMap["automation.entity.kind"], "pr");
       assert.equal(attrMap["automation.entity.id"], "22639");
-      assert.equal(attrMap["automation.repository"], "melodic-software/claude-code-plugins");
+      assert.equal(attrMap["automation.repository"], "melodic-software/example");
     }
     assert.equal(
       new Set(spans.map((s) => s.spanId)).size,
@@ -133,7 +133,7 @@ test("cli.ts forwards entity-kind and entity-id from options-json into emit-tele
       GITHUB_WORKSPACE: ROOT,
       GITHUB_OUTPUT: ghOut,
       GITHUB_RUN_ID: "50570376267",
-      GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+      GITHUB_REPOSITORY: "melodic-software/example",
       AUTOMATION_COMMAND: "emit-telemetry",
       AUTOMATION_STAGE: "security-review",
       OPTIONS_JSON: JSON.stringify({ "entity-kind": "pr", "entity-id": "22639" }),

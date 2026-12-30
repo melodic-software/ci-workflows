@@ -160,7 +160,7 @@ test("verifyPriorReviewRun authenticates passing runs against injected workflows
 test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run mismatches", () => {
   const baseParams = {
     state: makeState(),
-    repository: "melodic-software/claude-code-plugins",
+    repository: "melodic-software/example",
     prNumber: 42,
     expectedRunId: 9001,
     expectedRunAttempt: 1,
@@ -190,7 +190,7 @@ test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run m
 test("validatePriorReviewState needs the commit that the run reviewed", () => {
   const params = {
     state: makeState(),
-    repository: "melodic-software/claude-code-plugins",
+    repository: "melodic-software/example",
     prNumber: 42,
     expectedRunId: 9001,
     expectedRunAttempt: 1,
@@ -348,7 +348,7 @@ test("evaluateSecurityCarryForward refuses a pass with an unknown finding count"
   assert.equal(
     validatePriorReviewState({
       state: unknownSecCountState,
-      repository: "melodic-software/claude-code-plugins",
+      repository: "melodic-software/example",
       prNumber: 42,
       baseRef: "main",
       mergeBase: MERGE_BASE,

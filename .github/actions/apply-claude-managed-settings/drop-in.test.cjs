@@ -13,7 +13,7 @@ const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
 const root = makeTemporaryDirectory("drop-in-");
-const OPTIONS = { pluginConfigs: { "source-control@melodic-software": { options: { a: ["b"] } } } };
+const OPTIONS = { pluginConfigs: { "example-plugin@example-org": { options: { a: ["b"] } } } };
 
 function write(name, text) {
   const file = path.join(root, name);

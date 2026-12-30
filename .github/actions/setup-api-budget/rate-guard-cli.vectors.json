@@ -378,9 +378,9 @@
   ],
   "routes": [
     {
-      "url": "https://api.github.com/repos/melodic-software/claude-code-plugins/issues/42/comments?per_page=100&page=2",
+      "url": "https://api.github.com/repos/melodic-software/example/issues/42/comments?per_page=100&page=2",
       "route": "repos/{repo}/issues/{n}/comments",
-      "absent": ["melodic", "claude-code-plugins", "per_page", "page=2"]
+      "absent": ["melodic", "example", "per_page", "page=2"]
     },
     {
       "url": "repos/{owner}/{repo}/pulls/7/files",

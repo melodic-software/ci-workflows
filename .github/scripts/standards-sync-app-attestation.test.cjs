@@ -678,10 +678,10 @@ test("the per-target gate is the sync job's first step and reads the attest outp
 });
 
 test("an unreachable target fails only its own sync job", () => {
-  const unreachable = JSON.stringify(["melodic-software/claude-code-plugins"]);
-  const blocked = runTargetGate("melodic-software/claude-code-plugins", unreachable);
+  const unreachable = JSON.stringify(["melodic-software/example"]);
+  const blocked = runTargetGate("melodic-software/example", unreachable);
   assert.equal(blocked.status, 1);
-  assert.match(blocked.stdout, /::error::.*cannot reach melodic-software\/claude-code-plugins/u);
+  assert.match(blocked.stdout, /::error::.*cannot reach melodic-software\/example/u);
   const other = runTargetGate("melodic-software/dotfiles", unreachable);
   assert.equal(other.status, 0, other.stdout + other.stderr);
 });

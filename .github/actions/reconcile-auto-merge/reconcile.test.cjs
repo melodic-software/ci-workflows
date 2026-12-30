@@ -645,7 +645,7 @@ test("dequeue posts idempotent sticky diagnostic when needs-human unblock commen
   const dequeue = (core) =>
     reconcile.dequeue({
       github,
-      context: { repo: { owner: "melodic-software", repo: "claude-code-plugins" } },
+      context: { repo: { owner: "melodic-software", repo: "example" } },
       core,
       env: {
         PR_NUMBER: "22672",

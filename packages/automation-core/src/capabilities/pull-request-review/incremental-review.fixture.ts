@@ -22,7 +22,7 @@ export const FOLLOW_UP_CONFIG = {
 export function makeState(overrides: Partial<ReviewStatePayload> = {}): ReviewStatePayload {
   return {
     schema_version: 2,
-    repository: "melodic-software/claude-code-plugins",
+    repository: "melodic-software/example",
     pr_number: 42,
     run_id: 9001,
     run_attempt: 1,

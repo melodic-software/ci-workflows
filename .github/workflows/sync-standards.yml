@@ -22,7 +22,7 @@ on:
       refs:
         description: >-
           Optional comma- or newline-separated issue references (for example
-          `melodic-software/claude-code-plugins#18899`, or `#18899` when
+          `melodic-software/standards#1`, or `#1` when
           `targets` selects a single repository) to emit as `Refs: <ref>` lines
           at the top of the sync PR body when a sync carries an authorized
           change. Multi-target syncs require `owner/repo#N`. Empty emits

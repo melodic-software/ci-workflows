@@ -98,7 +98,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
         },
       },
       context: {
-        repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+        repo: { owner: "melodic-software", repo: "example" },
       },
       core: {
         info() {},
@@ -139,7 +139,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
     await stageUnblockPublish({
       github: { paginate: async () => [], rest: { issues: {} } },
       context: {
-        repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+        repo: { owner: "melodic-software", repo: "example" },
       },
       core: {
         info() {},

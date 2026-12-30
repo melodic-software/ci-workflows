@@ -95,7 +95,7 @@ async function runQueueCheck({ response, hasNextPage = false }) {
     core,
     env: {
       OWNER: "melodic-software",
-      REPO: "claude-code-plugins",
+      REPO: "example",
       BRANCH: "chore/standards-sync",
     },
   });
@@ -106,7 +106,7 @@ const sameRepo = { headRepositoryOwner: { login: "melodic-software" } };
 const queueEvents = (...types) => ({
   timelineItems: { nodes: types.map((__typename) => ({ __typename })) },
 });
-const prUrl = "https://github.com/melodic-software/claude-code-plugins/pull/6383";
+const prUrl = "https://github.com/melodic-software/example/pull/6383";
 const queued = [{ number: 6383, url: prUrl, isInMergeQueue: true, ...sameRepo }];
 const open = [{ number: 6383, url: prUrl, isInMergeQueue: false, ...sameRepo }];
 
@@ -132,7 +132,7 @@ test("a queued PR defers without waiting or failing, emitting PR URL and merge-q
     /skips a public repository while .* its open sync pull request has failed or was cancelled/u,
   );
   assert.doesNotMatch(summaries[0], /a push there|syncs nothing/u);
-  assert.match(summaries[0], /dry-run off and targets melodic-software\/claude-code-plugins\./u);
+  assert.match(summaries[0], /dry-run off and targets melodic-software\/example\./u);
   assert.doesNotMatch(summaries[0], /private repository|Not a fix for a public one/u);
   assert.ok(infos.some((message) => message.includes(prUrl)));
 });
@@ -205,7 +205,7 @@ test("an unreadable queue state warns and proceeds, as the sync did before", asy
 
 const queuedForkPull = {
   number: 7000,
-  url: "https://github.com/someone-else/claude-code-plugins/pull/7000",
+  url: "https://github.com/someone-else/example/pull/7000",
   isInMergeQueue: true,
   headRepositoryOwner: { login: "someone-else" },
 };
@@ -256,7 +256,7 @@ test("the non-blocking sync handoff step emits PR outputs and step summary", () 
           OPERATION: "created",
           PR_NUMBER: "6383",
           PR_URL: prUrl,
-          TARGET: "melodic-software/claude-code-plugins",
+          TARGET: "melodic-software/example",
         },
       });
       const outputs = Object.fromEntries(

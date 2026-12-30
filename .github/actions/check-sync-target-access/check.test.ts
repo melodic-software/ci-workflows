@@ -9,7 +9,7 @@ test("checkSyncTargetAccess allows reachable targets and blocks unreachable or i
     checkSyncTargetAccess(
       {
         TARGET: "melodic-software/dotfiles",
-        UNREACHABLE: '["melodic-software/claude-code-plugins"]',
+        UNREACHABLE: '["melodic-software/example"]',
       },
       (c) => out.push(c),
     ),
@@ -20,14 +20,14 @@ test("checkSyncTargetAccess allows reachable targets and blocks unreachable or i
   assert.equal(
     checkSyncTargetAccess(
       {
-        TARGET: "melodic-software/claude-code-plugins",
-        UNREACHABLE: '["melodic-software/claude-code-plugins"]',
+        TARGET: "melodic-software/example",
+        UNREACHABLE: '["melodic-software/example"]',
       },
       (c) => out.push(c),
     ),
     1,
   );
-  assert.match(out.join(""), /cannot reach melodic-software\/claude-code-plugins/u);
+  assert.match(out.join(""), /cannot reach melodic-software\/example/u);
 
   const badOut: string[] = [];
   assert.equal(

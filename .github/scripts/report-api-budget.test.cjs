@@ -351,7 +351,7 @@ test("nothing in the action or the workflow reads GET /rate_limit", () => {
 });
 
 const ROUTE_VECTORS =
-  `https://api.github.com/repos/melodic-software/claude-code-plugins/issues/42/comments?per_page=100&page=2	repos/{repo}/issues/{n}/comments	melodic,claude-code-plugins,per_page,page=2
+  `https://api.github.com/repos/melodic-software/example/issues/42/comments?per_page=100&page=2	repos/{repo}/issues/{n}/comments	melodic,example,per_page,page=2
 repos/{owner}/{repo}/pulls/7/files	repos/{repo}/pulls/{n}/files	{owner}
 /repos/o/r/commits/0123456789abcdef0123456789abcdef01234567/check-runs	repos/{repo}/commits/{sha}/check-runs	0123456789abcdef
 repos/o/r/actions/runs/39931677333/attempts/2/jobs	repos/{repo}/actions/runs/{n}/attempts/{n}/jobs	39931677333
