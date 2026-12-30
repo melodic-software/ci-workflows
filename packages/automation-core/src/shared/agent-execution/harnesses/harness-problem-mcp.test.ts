@@ -37,13 +37,13 @@ test("the configured MCP server starts as a process and records a reported probl
   const run = spawnSync(server.command, [...(server.args ?? [])], {
     cwd: rootDir,
     env: { ...server.env },
-    input: requests.map((request) => `${JSON.stringify(request)}\n`).join(""),
+    input: [...requests.map((request) => JSON.stringify(request)), "{", ""].join("\n"),
     encoding: "utf8",
     timeout: 30_000,
   });
   assert.equal(run.status, 0, run.stderr);
 
-  const [initialized, called, ...rest] = run.stdout
+  const [initialized, called, unreadable, ...rest] = run.stdout
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
@@ -53,6 +53,7 @@ test("the configured MCP server starts as a process and records a reported probl
   assert.deepEqual(initialized.result.capabilities, { tools: {} });
   assert.equal(called.id, 2);
   assert.equal(called.result.isError, false);
+  assert.deepEqual([unreadable.id, unreadable.error.code], [null, -32700]);
 
   const lines = fs.readFileSync(harnessProblemsSinkPath, "utf8").trim().split("\n");
   assert.equal(lines.length, 1);

@@ -248,6 +248,19 @@ export function createHarnessProblemMcpHandler(config: {
   };
 }
 
+function answerLine(
+  handle: ReturnType<typeof createHarnessProblemMcpHandler>,
+  line: string,
+): Record<string, unknown> | null {
+  let message: unknown;
+  try {
+    message = JSON.parse(line);
+  } catch {
+    return { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } };
+  }
+  return handle(message);
+}
+
 if (
   process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === path.resolve(HARNESS_PROBLEM_MCP_SCRIPT)
@@ -264,11 +277,9 @@ if (
   rl.on("line", (line) => {
     const trimmed = line.trim();
     if (trimmed === "") return;
-    try {
-      const response = handle(JSON.parse(trimmed));
-      if (response !== null) {
-        process.stdout.write(`${JSON.stringify(response)}\n`);
-      }
-    } catch {}
+    const response = answerLine(handle, trimmed);
+    if (response !== null) {
+      process.stdout.write(`${JSON.stringify(response)}\n`);
+    }
   });
 }
