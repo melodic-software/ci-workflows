@@ -4,7 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { appendGithubOutputRaw } from "#automation-core/runtime";
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
+import { REPO_CODE_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
@@ -51,7 +51,11 @@ const CHECKS = [
   "dotnet-format",
 ];
 
-const stepIdOf = (check) => (check === "change-detection" ? "detect" : check.replaceAll("-", "_"));
+const STEP_IDS = new Map([
+  ["change-detection", "detect"],
+  ...REPO_CODE_STATIC_ANALYSIS_TOOLS.map((tool) => [tool, "static_analysis"]),
+]);
+const stepIdOf = (check) => STEP_IDS.get(check) ?? check.replaceAll("-", "_");
 
 function readComputedOutcomes(lines) {
   const outcomes = new Map(
@@ -69,9 +73,15 @@ function readComputedOutcomes(lines) {
   return outcomes;
 }
 
+function readToolOutcome(tool, outcomes) {
+  if (!STATIC_ANALYSIS_TOOLS.includes(tool) || !outcomes) return undefined;
+  return JSON.parse(outcomes)?.[`${tool}-outcome`] || "not-judged";
+}
+
 function readCheckOutcome(computed, steps, check) {
   const step = steps[stepIdOf(check)];
-  const outcome = computed.get(check) ?? step?.outcome;
+  const outcome =
+    computed.get(check) ?? readToolOutcome(check, step?.outputs?.outcomes) ?? step?.outcome;
   if (outcome === "failure" && step?.outputs?.judged === "false") return "not-judged";
   return outcome === "" ? "skipped" : outcome;
 }

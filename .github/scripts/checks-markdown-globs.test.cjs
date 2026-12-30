@@ -763,39 +763,6 @@ test("each job stages only outcomes of its own steps", () => {
       );
     }
   }
-  for (const key of [
-    "biome",
-    "ruff",
-    "golangci",
-    "knip",
-    "ast-grep",
-    "ty",
-    "hadolint",
-    "yamllint",
-    "tombi",
-    "gdscript",
-    "sqruff",
-    "jq",
-    "gltf",
-  ]) {
-    assert.equal(computedOutcomes("run-checks")[key], undefined, key);
-    assert.equal(computedOutcomes("run-checks-single", "stage-core-outcome")[key], undefined, key);
-    assert.notEqual(computedOutcomes("run-repo-code-checks")[key], undefined, key);
-    assert.notEqual(computedOutcomes("run-checks-single")[key], undefined, key);
-  }
-  assert.equal(computedOutcomes("run-repo-code-checks")["osv-scanner"], undefined);
-  assert.match(
-    computedOutcomes("run-checks")["osv-scanner"],
-    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
-  );
-  assert.match(
-    computedOutcomes("run-checks-single", "stage-core-outcome")["osv-scanner"],
-    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
-  );
-  assert.match(
-    computedOutcomes("run-checks-single")["osv-scanner"],
-    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
-  );
 });
 
 test("the dependency scan runs in run-checks and the other static-analysis tools with repository code", async () => {
