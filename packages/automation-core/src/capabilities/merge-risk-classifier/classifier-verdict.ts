@@ -119,6 +119,13 @@ export function resolveModeForChange(
   return policySelfEdit ? "enforcing" : mode;
 }
 
+const usualThreshold = 0.7;
+
+function resolveThreshold(configured = usualThreshold, policySelfEdit: boolean): number {
+  const lowestAllowed = policySelfEdit ? usualThreshold : 0;
+  return Math.max(configured, lowestAllowed);
+}
+
 function holdStatusForMode(mode: SemanticClassifierMode): "hold" | "advisory-hold" {
   return mode === "enforcing" ? "hold" : "advisory-hold";
 }
@@ -171,8 +178,8 @@ function evaluateValidatedVerdict(params: {
 export function evaluateSemanticClassifierGate(
   params: EvaluateSemanticClassifierGateParams,
 ): SemanticClassifierOutcome {
-  const threshold = params.confidenceThreshold ?? 0.7;
   const policySelfEdit = Boolean(params.policySelfEdit);
+  const threshold = resolveThreshold(params.confidenceThreshold, policySelfEdit);
   const breakGlassEligible = Boolean(params.breakGlassEligible);
   const mode = resolveModeForChange(params.mode, policySelfEdit);
 

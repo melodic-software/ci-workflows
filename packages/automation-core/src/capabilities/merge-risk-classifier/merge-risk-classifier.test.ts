@@ -179,11 +179,13 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
     verdict: Record<string, unknown>,
     policySelfEdit = true,
     mode: SemanticClassifierMode = "enforcing",
+    confidenceThreshold?: number,
   ) =>
     evaluateSemanticClassifierGate({
       mode,
       expectedHeadSha: HEAD_SHA,
       policySelfEdit,
+      confidenceThreshold,
       rawOutput: {
         head_sha: HEAD_SHA,
         scopeDeltaChanged: true,
@@ -222,6 +224,11 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
     assert.match(doubtful.reason, /not sure.*Only the target/u);
     assert.equal(judge({ ...harmless, ...inDoubt }, false).status, "pass");
   }
+
+  const unsure = { ...harmless, confidence: 0.4 };
+  assert.equal(judge(unsure, true, "enforcing", 0).status, "hold");
+  assert.equal(judge({ ...looser, confidence: 0.1 }, false, "enforcing", 0).status, "hold");
+  assert.equal(judge(harmless, true, "enforcing", 0.95).status, "hold");
 
   assert.equal(judge({}).status, "hold");
   for (const mode of ["off", "advisory"] as const) {
