@@ -25,6 +25,28 @@ function defaultSpawn(
   return spawnSync(command, [...args], { env: options.env, stdio: options.stdio });
 }
 
+const DOWNLOAD_FAILED =
+  "::error::The GraphQL schema of GitHub could not be downloaded as recorded; the line above says why. Fix: after a network error run the job again. If it fails again, change url and sha256 in .github/actions/check-graphql-operations/schema.json of ci-workflows together. Not a fix: changing only one of them.\n";
+
+export function downloadSchema(
+  directory: string,
+  env: NodeJS.ProcessEnv,
+  { spawn = defaultSpawn, actionDir = ACTION_DIR }: GraphqlRunDeps = {},
+): string | undefined {
+  const { url, sha256 } = JSON.parse(
+    fs.readFileSync(path.join(actionDir, "schema.json"), "utf8"),
+  ) as { url: string; sha256: string };
+  const schema = path.join(directory, "schema.graphql");
+  const { status } = spawn(
+    "bash",
+    [path.join(actionDir, "..", "_shared", "download-verified.sh")],
+    { env: { ...env, URL: url, SHA256: sha256, OUTPUT: schema }, stdio: "inherit" },
+  );
+  if (status === 0) return schema;
+  process.stdout.write(DOWNLOAD_FAILED);
+  return undefined;
+}
+
 export function runCheckGraphqlOperations(
   env: NodeJS.ProcessEnv = process.env,
   deps: GraphqlRunDeps = {},
@@ -52,15 +74,11 @@ export function runCheckGraphqlOperations(
       { env, stdio: "inherit" },
     );
     if (install.status !== 0) return install.status ?? 1;
+    const schema = downloadSchema(workDir, env, { spawn, actionDir });
+    if (schema === undefined) return 1;
 
     const paths = (env.PATHS ?? "").split(/\s+/u).filter(Boolean);
-    const args = [
-      path.join(workDir, "check.cjs"),
-      "--root",
-      env.ROOT ?? ".",
-      "--schema",
-      path.join(repoRoot, "schemas", "github", "schema.docs.graphql.gz"),
-    ];
+    const args = [path.join(workDir, "check.cjs"), "--root", env.ROOT ?? ".", "--schema", schema];
     if (env.ALLOWLIST) {
       args.push("--allowlist", env.ALLOWLIST);
     }

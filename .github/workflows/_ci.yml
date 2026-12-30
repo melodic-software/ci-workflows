@@ -124,6 +124,7 @@ jobs:
             zizmor-fleet:
               .github/actions/detect-dead-suppressions/**
               .github/actions/zizmor/**
+              .github/actions/_shared/download-verified.sh
               .github/actions/_shared/install-release.sh
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
@@ -188,6 +189,7 @@ jobs:
               **/go.sum
               **/.golangci*.yml
             repin-actions-lock:
+              .github/actions/_shared/download-verified.sh
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
               .github/scripts/load-standards-module.cjs

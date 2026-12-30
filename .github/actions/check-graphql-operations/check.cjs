@@ -3,19 +3,9 @@
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { gunzipSync } = require("node:zlib");
 
 const { buildSchema, Kind, parse, validate } = require("graphql");
 
-const SCHEMA = path.join(
-  __dirname,
-  "..",
-  "..",
-  "..",
-  "schemas",
-  "github",
-  "schema.docs.graphql.gz",
-);
 const SOURCE = /\.(?:c?js|mjs|sh|bash|ya?ml|py)$/;
 const TEST_FILE = /\.test\.[^/]+$|(?:^|\/)tests\/.+\.py$|(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/;
 const OPENING = /[`'"]\s*(?:query=)?(?:query|mutation|subscription)\b\s*(?:[A-Za-z_]\w*\s*)?[({]/g;
@@ -37,7 +27,7 @@ const PY_END = /[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PY_CLOSE_PAREN = /(?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PLACEHOLDER = "interpolated";
 const OPERATION_FIX =
-  "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
+  "Correct the operation. If GitHub's published schema already allows it, change url and sha256 in .github/actions/check-graphql-operations/schema.json of ci-workflows together, to a newer commit. An allowlist row is not a fix.";
 const UNREADABLE_FIX =
   "Write each operation that the log lists for this file as one string literal that starts with `query` or `mutation`. Raising the count is not a fix for an operation that can be written that way.";
 const ROW_FORMAT =
@@ -544,8 +534,8 @@ function problems(schema, operation) {
   return { syntax: null, errors };
 }
 
-function loadSchema(file = SCHEMA) {
-  return buildSchema(gunzipSync(fs.readFileSync(file)).toString("utf8"), { assumeValid: true });
+function loadSchema(file) {
+  return buildSchema(fs.readFileSync(file, "utf8"), { assumeValid: true });
 }
 
 function countFailure(file, have, want) {
@@ -637,7 +627,7 @@ function check({ root, paths, schema, allowlist = "" }) {
 const printLine = (line) => process.stdout.write(`${line}\n`);
 
 function readOptions(argv) {
-  const options = { root: ".", schema: SCHEMA, allowlist: "", paths: [] };
+  const options = { root: ".", schema: "", allowlist: "", paths: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const option = OPTION_FLAGS.get(argv[i]);
     if (option) options[option] = argv[++i];

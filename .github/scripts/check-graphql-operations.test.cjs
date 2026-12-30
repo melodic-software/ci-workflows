@@ -12,15 +12,20 @@ const {
   loadSchema,
   problems,
 } = require("../actions/check-graphql-operations/check.cjs");
+const { downloadSchema } = require("../actions/check-graphql-operations/run.ts");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const CLI = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
 const GIT_ENV = { ...process.env, ...NO_GIT_CONFIG };
-const schema = loadSchema();
+const schemaFile = downloadSchema(makeTemporaryDirectory("github-graphql-schema-"), process.env);
+assert.ok(schemaFile, "the schema that schema.json records can be downloaded");
+const schema = loadSchema(schemaFile);
+const runCli = (...args) =>
+  spawnSync("node", [CLI, "--schema", schemaFile, ...args], { encoding: "utf8" });
 const OPERATION_FIX =
-  "Correct the operation. If GitHub's published schema already allows it, refresh schemas/github/schema.docs.graphql.gz in ci-workflows as .github/actions/check-graphql-operations/action.yml there says. An allowlist row is not a fix.";
+  "Correct the operation. If GitHub's published schema already allows it, change url and sha256 in .github/actions/check-graphql-operations/schema.json of ci-workflows together, to a newer commit. An allowlist row is not a fix.";
 const UNREADABLE_FIX =
   "Write each operation that the log lists for this file as one string literal that starts with `query` or `mutation`. Raising the count is not a fix for an operation that can be written that way.";
 
@@ -212,9 +217,7 @@ test("a tracked symlink is not read, and a message stays on one line", () => {
     assert.doesNotMatch(line, /link\.mjs|zzzz/);
   }
   fs.symlinkSync(path.join(outside, "secret.mjs"), path.join(root, "allow.txt"));
-  const refused = spawnSync("node", [CLI, "--root", root, "--allowlist", "allow.txt", "src"], {
-    encoding: "utf8",
-  });
+  const refused = runCli("--root", root, "--allowlist", "allow.txt", "src");
   assert.equal(refused.status, 1, "a symlinked allowlist fails the check");
   assert.match(refused.stdout, /allowlist allow\.txt is not a regular file/);
   assert.doesNotMatch(refused.stdout, /zzzz/);
@@ -224,9 +227,7 @@ test("the log holds one line per diagnostic and one annotation per failure", () 
   const root = repository({
     "src/a.mjs": "const q = `query { viewer { zzzz } }`;\nawait github.graphql(q);\n",
   });
-  const { status, stdout, stderr } = spawnSync("node", [CLI, "--root", root, "src"], {
-    encoding: "utf8",
-  });
+  const { status, stdout, stderr } = runCli("--root", root, "src");
   assert.equal(status, 1);
   assert.equal(stderr, "");
   assert.equal(

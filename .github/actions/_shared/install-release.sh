@@ -129,12 +129,8 @@ if [[ -n "$cached_asset" && -f "$cached_asset" ]] &&
   printf '%s  %s\n' "$SHA256" "$cached_asset" | sha256sum -c - >/dev/null 2>&1; then
   cp -- "$cached_asset" "$asset"
 else
-  curl -q --fail --silent --show-error --location \
-    --proto '=https' --proto-redir '=https' \
-    --connect-timeout 10 --max-time 120 \
-    --retry 8 --retry-all-errors --retry-max-time 300 \
-    --output "$asset" -- "$URL"
-  printf '%s  %s\n' "$SHA256" "$asset" | sha256sum -c -
+  URL="$URL" SHA256="$SHA256" OUTPUT="$asset" \
+    bash "${BASH_SOURCE[0]%/*}/download-verified.sh"
   if [[ -n "$cached_asset" ]]; then
     atomic_install_file 0644 "$asset" "$cached_asset"
   fi
