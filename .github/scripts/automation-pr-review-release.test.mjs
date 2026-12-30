@@ -157,8 +157,8 @@ function fixture(t, options = {}) {
     BASE_REF: baseRef,
     GITHUB_HEAD_REF: headRef,
     STAGE: all,
-    CODE_INCREMENTAL_CONFIG: disabled,
-    SEC_INCREMENTAL_CONFIG: disabled,
+    CODE_INCREMENTAL_CONFIG: options.incremental ?? disabled,
+    SEC_INCREMENTAL_CONFIG: options.incremental ?? disabled,
     CODE_EN: "true",
     SEC_EN: "true",
     SPEC_EN: "true",
@@ -419,6 +419,40 @@ for (const [how, labelEvents, expected] of [
       assert.equal(next.pipelineOutcome, expected);
     });
   }
+}
+
+for (const [what, security, change, isCarried] of [
+  ["carries both reviews forward after a merge-risk hold", pass, {}, true],
+  ["reviews again after an escalation", escalate, {}, false],
+  ["reviews again under another review policy", pass, { policy_digest: holdPolicy }, false],
+  ["reviews again from another merge base", pass, { merge_base: holdTip }, false],
+]) {
+  test(`a rerun with the label still set ${what}`, async (t) => {
+    const incremental = JSON.stringify({
+      enabled: true,
+      partitionCache: true,
+      carryForwardSecurityOnNonSensitiveDelta: true,
+    });
+    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, {
+      labelEvents: [added],
+      incremental,
+    });
+    const { plan: first } = await resolve();
+    write("code", pass);
+    write("security", security);
+    const { policyDigest } = first;
+    const { body } = await reduce({
+      policyDigest,
+      incrementalPlan: first,
+      semanticClassifierOutcome: riskHold,
+    });
+    const state = json(reviewStateOutFile);
+    assert.ok(state.held);
+    const { plan } = await resolve(body, { ...state, ...change });
+    assert.ok(!plan.heldReview);
+    assert.deepEqual(plan.cachedCodePartitionIds, isCarried ? [partition.partitionId] : []);
+    assert.equal(Boolean(plan.securityCarriedForward), isCarried);
+  });
 }
 
 test("an accepted release is still known in the next review but does not clear a new escalation", async (t) => {
