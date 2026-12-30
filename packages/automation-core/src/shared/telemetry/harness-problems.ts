@@ -7,9 +7,10 @@ import {
   type HarnessProblemEntry,
   type HarnessProblemV1,
 } from "#shared/kernel/index.ts";
+import { disclosesSecurityFinding } from "#shared/presentation/index.ts";
 import { redactSensitiveTokens, redactShortAndSensitiveTokens } from "#shared/runtime/index.ts";
 
-import { affectedName } from "./harness-problem-fingerprint.ts";
+import { affectedName, withSubject } from "./harness-problem-fingerprint.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LEN = 300;
@@ -127,6 +128,12 @@ function sanitizeShortMeta(raw: unknown): string | undefined {
   return cleaned === "" ? undefined : cleaned;
 }
 
+function readSubject({ tool, subject, summary }: HarnessProblemInput): string | undefined {
+  if (typeof subject !== "string") return undefined;
+  if (disclosesSecurityFinding(`${tool ?? ""} ${subject} ${summary}`)) return undefined;
+  return sanitizeShortMeta(scrubName(affectedName(scrubName(subject))));
+}
+
 export type HarnessProblemInput = { readonly summary: string } & {
   readonly [K in Exclude<keyof HarnessProblemV1, "summary">]?: unknown;
 };
@@ -147,10 +154,7 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessPro
     return null;
   }
   const tool = sanitizeShortMeta(scrubName(entry.tool));
-  const subject =
-    typeof entry.subject === "string"
-      ? sanitizeShortMeta(scrubName(affectedName(entry.subject)))
-      : undefined;
+  const subject = readSubject(entry);
   const runId = sanitizeShortMeta(entry.runId);
   const stage = sanitizeShortMeta(entry.stage);
   const recordedAt =
@@ -169,6 +173,10 @@ export function sanitizeHarnessProblemV1(entry: HarnessProblemInput): HarnessPro
   });
 }
 
+export function describeHarnessProblem(entry: HarnessProblemInput): string {
+  return withSubject(readSubject(entry), entry.summary);
+}
+
 export function formatHarnessProblemText(entry: string | HarnessProblemInput): string {
   if (typeof entry === "string") {
     return entry;
@@ -176,15 +184,7 @@ export function formatHarnessProblemText(entry: string | HarnessProblemInput): s
   const tool = scrubName(entry.tool);
   const qualifiers = [normalizeCategory(entry.category), ...(tool ? [tool] : [])].join("/");
   const silentSuffix = entry.silentFailure ? ":silent" : "";
-  return `[${qualifiers}${silentSuffix}] ${entry.summary}`;
-}
-
-export function harnessProblemTexts(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((item) => typeof item === "string" || isHarnessProblemInput(item))
-    .map(formatHarnessProblemText)
-    .filter((text) => text.trim() !== "");
+  return `[${qualifiers}${silentSuffix}] ${describeHarnessProblem(entry)}`;
 }
 
 function readStringField(rec: Record<string, unknown>, key: string): string | undefined {

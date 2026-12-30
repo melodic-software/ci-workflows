@@ -14,6 +14,7 @@ import {
   parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
+  resolveJudgeProvenance,
 } from "./commands/adapter-payload.ts";
 import { parseToolProfile, resolveToolConstraints } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
@@ -822,4 +823,24 @@ test("invoke-agent-adapter bounds the harness problems in its result JSON", asyn
     problems.slice(0, 10).map((problem) => problem.slice(0, 300)),
   );
   assert.equal(outputs["harness-problems"], "10");
+});
+
+test("the rubric hash covers a definition that the output schema refers to", () => {
+  const dir = makeTemporaryDirectory("rubric-hash-");
+  const jsonSchemaPath = path.join(dir, "output.schema.json");
+  fs.writeFileSync(jsonSchemaPath, '{"properties":{"problems":{"$ref":"problems.schema.json"}}}');
+  const hashWith = (maxItems: number) => {
+    fs.writeFileSync(path.join(dir, "problems.schema.json"), JSON.stringify({ maxItems }));
+    return resolveJudgeProvenance({
+      stage: "code-review",
+      harness: "claude-code",
+      model: "m",
+      promptPath: "",
+      jsonSchemaPath,
+    })?.rubricHash;
+  };
+  const [first, same, changed] = [hashWith(1), hashWith(1), hashWith(2)];
+  assert.match(first ?? "", /^[0-9a-f]{64}$/u);
+  assert.equal(same, first);
+  assert.notEqual(changed, first);
 });

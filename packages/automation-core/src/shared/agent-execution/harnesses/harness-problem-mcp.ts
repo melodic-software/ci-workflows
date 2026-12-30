@@ -208,7 +208,14 @@ export function createHarnessProblemMcpHandler(config: {
       return { ok: false, message: writeErr };
     }
     writtenCount += 1;
-    return { ok: true, message: `Recorded harness problem (${writtenCount}/${MAX_ENTRIES}).` };
+    const ungrouped =
+      String(entry.subject ?? "").trim() === ""
+        ? " It names no subject, so it is not grouped with other reports: name the affected file, command, host or tool next time."
+        : "";
+    return {
+      ok: true,
+      message: `Recorded harness problem (${writtenCount}/${MAX_ENTRIES}).${ungrouped}`,
+    };
   }
 
   return (raw: unknown): Record<string, unknown> | null => {

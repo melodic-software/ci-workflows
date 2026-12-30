@@ -10,17 +10,45 @@ const { run } = require("./collect.cjs");
 
 const PROBLEM = { fingerprint: "0123456789abcdef", stage: "code-review", subject: "GUIDE.md" };
 
-test("lists a fingerprint of several stages once and ignores a malformed one", (t) => {
+function collect(t, files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-problem-reports-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const other = { ...PROBLEM, fingerprint: "fedcba9876543210" };
-  fs.writeFileSync(path.join(dir, "a.json"), JSON.stringify([PROBLEM]));
-  fs.writeFileSync(
-    path.join(dir, "b.json"),
-    JSON.stringify([{ ...PROBLEM, stage: "security-review" }, other, { fingerprint: "../x" }]),
-  );
+  for (const [name, reports] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(reports));
+  }
   const outputs = {};
-  const core = { setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
+  const warnings = [];
+  const core = {
+    setOutput: (name, value) => Object.assign(outputs, { [name]: value }),
+    warning: (text) => warnings.push(text),
+  };
   run({ core, env: { REPORTS_DIR: dir } });
-  assert.deepEqual(JSON.parse(outputs.problems), [PROBLEM, other]);
+  return { problems: JSON.parse(outputs.problems), warnings };
+}
+
+test("lists a fingerprint of several stages once and ignores a malformed one", (t) => {
+  const other = { ...PROBLEM, fingerprint: "fedcba9876543210" };
+  const { problems, warnings } = collect(t, {
+    "a.json": [PROBLEM],
+    "b.json": [{ ...PROBLEM, stage: "security-review" }, other, { fingerprint: "../x" }],
+  });
+  assert.deepEqual(problems, [PROBLEM, other]);
+  assert.deepEqual(warnings, []);
+});
+
+test("a stage with many problems leaves room for the other stages and says what it dropped", (t) => {
+  const reportsOf = (stage, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      fingerprint: `${stage}${index}`.padStart(16, "0"),
+      stage,
+    }));
+  const { problems, warnings } = collect(t, {
+    "a.json": reportsOf("a", 7),
+    "b.json": reportsOf("b", 2),
+  });
+  assert.deepEqual(
+    problems.map(({ stage }) => stage),
+    ["a", "b", "a", "b", "a"],
+  );
+  assert.match(warnings.join(), /5 of 9/u);
 });

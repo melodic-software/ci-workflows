@@ -89,6 +89,41 @@ test("report-harness-problems reports each subject once, redacted and without a 
   );
 });
 
+for (const stage of ["code-review", "architecture-scanning"]) {
+  for (const [name, place] of [
+    ["the final report", "final"],
+    ["a mid-run record", "mid-run"],
+  ] as const) {
+    test(`report-harness-problems for ${stage} finds a disclosure at the end of ${name}`, async (t) => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), "report-disclosure-"));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      setEnv(t, "AUTOMATION_RUN_RESULT_FILE", "");
+      setEnv(t, "RUNNER_TEMP", dir);
+      const reportsFor = async (ending: string) => {
+        const problem = {
+          category: "other",
+          subject: "auth.ts",
+          summary: `${"x ".repeat(place === "final" ? 110 : 200)}${ending}`,
+        };
+        mkdirSync(path.join(dir, ".automation-context"), { recursive: true });
+        writeFileSync(
+          path.join(dir, ".automation-context/harness-problems.jsonl"),
+          place === "mid-run" ? `${JSON.stringify(problem)}\n` : "",
+        );
+        const { outputs } = await executeCommandAsync({
+          command: "report-harness-problems",
+          workspaceDir: dir,
+          stage,
+          payload: { harness_problems: place === "final" ? [problem] : [] },
+        });
+        return outputs["harness-problem-reports"];
+      };
+      assert.match((await reportsFor("the end")) ?? "", /auth\.ts/u);
+      assert.equal(await reportsFor("CWE-89"), "");
+    });
+  }
+}
+
 test("report-harness-problems keeps run-result diagnostics when the agent fills the cap", async (t) => {
   const noise = Array.from({ length: 12 }, (_, index) => `noise ${index}`);
   const { count, problems } = await report(t, noise, ["the harness output was cut"]);

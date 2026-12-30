@@ -16,6 +16,12 @@ export function affectedName(raw: string): string {
     .join(" ");
 }
 
+export function withSubject(subject: string | undefined, summary: string): string {
+  return subject === undefined || summary.toLowerCase().includes(subject.toLowerCase())
+    ? summary
+    : `${subject}: ${summary}`;
+}
+
 export function fingerprintHarnessProblem(subject: string | undefined): string | undefined {
   const normalized = affectedName(subject ?? "")
     .toLowerCase()

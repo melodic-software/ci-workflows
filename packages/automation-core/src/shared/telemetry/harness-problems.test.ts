@@ -23,8 +23,7 @@ for (const [name, subjects] of [
       "`guide.md`",
       "docs/GUIDE.md",
       "./GUIDE.md:12",
-      "/home/<user>/work/repo/GUIDE.md",
-      "C:\\work\\repo\\GUIDE.md",
+      "docs\\GUIDE.md",
       "GUIDE.md (repository root)",
     ],
   ],
@@ -53,16 +52,31 @@ test("different subjects have different fingerprints, and an unusable one has no
 test("a subject keeps its name and loses private details", () => {
   const subjectOf = (subject: unknown) =>
     sanitizeHarnessProblemV1({ category: "environment", subject, summary: "missing" })?.subject;
-  assert.equal(subjectOf(PRIVATE_PATH), "secret.ts");
-  assert.equal(subjectOf("https://build.corp/x?token=1"), "[REDACTED_HOST]");
+  assert.equal(subjectOf("docs/GUIDE.md"), "GUIDE.md");
+  assert.equal(subjectOf("https://registry.npmjs.org/a"), "registry.npmjs.org");
+  assert.equal(subjectOf(PRIVATE_PATH), "[REDACTED_PATH]");
+  assert.equal(subjectOf("/home/<user>"), "[REDACTED_PATH]");
+  assert.equal(subjectOf("https://builds.example.com/x?token=1"), "[REDACTED_URL]");
+  assert.equal(subjectOf("build(1).corp"), "[REDACTED_HOST]");
   assert.equal(subjectOf(7), undefined);
+});
+
+test("a report that discloses a security finding anywhere in its full text loses its subject", () => {
+  const entry = { category: "other", subject: "auth.ts", summary: "cannot read the file" };
+  assert.equal(sanitizeHarnessProblemV1(entry)?.subject, "auth.ts");
+  for (const disclosing of [
+    { ...entry, summary: `${"x ".repeat(200)}CWE-89` },
+    { ...entry, tool: "exploit" },
+  ]) {
+    assert.equal(sanitizeHarnessProblemV1(disclosing)?.subject, undefined);
+  }
 });
 
 test("harnessProblemTexts reads strings and objects and drops the rest", () => {
   const object = { category: "timeout", subject: "npm test", summary: "stopped" };
   assert.deepEqual(harnessProblemTexts(["plain", object, 7, { summary: " " }, " "]), [
     "plain",
-    "[timeout] stopped",
+    "[timeout] npm test: stopped",
   ]);
   assert.deepEqual(harnessProblemTexts("plain"), []);
 });
@@ -151,6 +165,22 @@ for (const [name, entries, expected] of [
     "drops plain text that repeats two tools",
     ["permission denied", READ_DENIED, BASH_DENIED, "permission denied"],
     [READ_DENIED, BASH_DENIED],
+  ],
+  [
+    "keeps two subjects with one summary",
+    [
+      { ...READ_DENIED, subject: "a.md" },
+      { ...READ_DENIED, subject: "b.md" },
+    ],
+    [
+      { ...READ_DENIED, subject: "a.md" },
+      { ...READ_DENIED, subject: "b.md" },
+    ],
+  ],
+  [
+    "matches a subject with the plain text that names it",
+    ["a.md is denied", { ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
+    [{ ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
   ],
   [
     "treats an unspecified origin as plain text",
