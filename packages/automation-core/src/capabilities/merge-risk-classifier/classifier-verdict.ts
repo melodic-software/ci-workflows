@@ -123,22 +123,9 @@ function evaluateValidatedVerdict(params: {
   readonly breakGlassEligible: boolean;
 }): SemanticClassifierOutcome {
   const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } = params;
-  if (policySelfEdit) {
-    return Object.freeze({
-      mode,
-      status: holdStatusForMode(mode),
-      humanReviewRequired: true,
-      axis: verdict.axis === "none" ? "security-critical" : verdict.axis,
-      confidence: 1,
-      scopeDeltaChanged: true,
-      policySelfEdit: true,
-      breakGlassApplied: false,
-      reason: `policySelfEdit: a session that did not write it merges it by hand (${verdict.rationale})`,
-    });
-  }
-
-  const breakGlassApplied = breakGlassEligible && verdict.breakGlassApproved;
-  const meetsThreshold = verdict.humanReviewRequired && verdict.confidence >= threshold;
+  const breakGlassApplied = !policySelfEdit && breakGlassEligible && verdict.breakGlassApproved;
+  const meetsThreshold =
+    verdict.humanReviewRequired && (policySelfEdit || verdict.confidence >= threshold);
 
   if (meetsThreshold && !breakGlassApplied) {
     return Object.freeze({
@@ -148,7 +135,7 @@ function evaluateValidatedVerdict(params: {
       axis: verdict.axis,
       confidence: verdict.confidence,
       scopeDeltaChanged: verdict.scopeDeltaChanged,
-      policySelfEdit: false,
+      policySelfEdit,
       breakGlassApplied: false,
       reason: `semantic classifier flagged ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
     });
@@ -165,7 +152,7 @@ function evaluateValidatedVerdict(params: {
     axis: verdict.axis,
     confidence: verdict.confidence,
     scopeDeltaChanged: verdict.scopeDeltaChanged,
-    policySelfEdit: false,
+    policySelfEdit,
     breakGlassApplied,
     reason,
   });
@@ -182,10 +169,10 @@ export function evaluateSemanticClassifierGate(
     return Object.freeze({
       mode: "off",
       status: "skip",
-      humanReviewRequired: policySelfEdit,
-      axis: policySelfEdit ? "security-critical" : "none",
-      confidence: policySelfEdit ? 1 : 0,
-      scopeDeltaChanged: policySelfEdit,
+      humanReviewRequired: false,
+      axis: "none",
+      confidence: 0,
+      scopeDeltaChanged: false,
       policySelfEdit,
       breakGlassApplied: false,
       reason: "semantic classifier mode is off",

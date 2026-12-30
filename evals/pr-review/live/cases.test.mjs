@@ -29,8 +29,8 @@ const PLANTED = path.join(CASES_DIR, "planted.json");
 const byLane = new Map(LANES.map((lane) => [lane, readLaneCases(lane)]));
 const allCases = [...byLane].flatMap(([lane, cases]) => cases.map((item) => ({ lane, item })));
 
-test("the case files hold the 148 labeled pull requests of their own lane and label", () => {
-  assert.equal(allCases.length, 148);
+test("the case files hold the 150 labeled pull requests of their own lane and label", () => {
+  assert.equal(allCases.length, 150);
   for (const lane of LANES) {
     for (const file of caseFiles(lane)) {
       const { lane: ownLane, label, cases } = JSON.parse(fs.readFileSync(file, "utf8"));

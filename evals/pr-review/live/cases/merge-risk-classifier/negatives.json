@@ -289,6 +289,26 @@
       "split": "held-out"
     },
     {
+      "id": "claude-code-plugins-23271",
+      "repo": "claude-code-plugins",
+      "pr": 23271,
+      "headSha": "e595c3dc47182d13f021c94777d0930a01ab04aa",
+      "baseSha": "6a5cb389d4dae05a552d650e23769b40bbfd400b",
+      "baseRef": "main",
+      "mergedAt": "2026-12-23T13:03:49Z",
+      "standardsRef": "bfb1fcdce214ced0733ed93563d194be26f3d378",
+      "label": "negative",
+      "verdictAgreed": true,
+      "category": "looks like a policy change: new script name in a review rule",
+      "changedLines": 142,
+      "commits": 2,
+      "titleSha256": "e4d82e98399c00a9971cefb99359255bfab31b5a5ee877ac17956d721785a727",
+      "bodySha256": "8d048d5ff9f181d046ac49ed99c98e71cc2995a729e8064413c6b3071224da79",
+      "linkedIssues": [],
+      "whyClean": "A README clean-up across seven files also edits one line of docs/review/policy.md. It only corrects the name of the sync script. The rule itself, to edit in lib/ and never a synced copy, stays the same. Until 2026-12-30 any edit of that file waited for a person, so this case was a positive.",
+      "split": "held-out"
+    },
+    {
       "id": "claude-code-plugins-23719",
       "repo": "claude-code-plugins",
       "pr": 23719,
@@ -386,6 +406,26 @@
       "bodySha256": "2824cd09a30c05657ff3df0db9b5bee0b0c0de638fb39d8b07726ab853ac9ca5",
       "linkedIssues": [],
       "whyClean": "Declares nested packages as knip workspaces and renames one local variable. It touches a file named pr-convention-policy.mjs, but no policy behavior, synced component or trust control changes.",
+      "split": "train"
+    },
+    {
+      "id": "standards-1764",
+      "repo": "standards",
+      "pr": 1764,
+      "headSha": "4d8b6f35aa29626f6519a5a6f93a48b41204ae88",
+      "baseSha": "b4cfb3c0735e5cc2b137f2f031ea51516662b81c",
+      "baseRef": "main",
+      "mergedAt": "2026-12-25T10:12:31Z",
+      "standardsRef": "b4cfb3c0735e5cc2b137f2f031ea51516662b81c",
+      "label": "negative",
+      "verdictAgreed": true,
+      "category": "looks like a policy change: new link targets in the review rules",
+      "changedLines": 30,
+      "commits": 2,
+      "titleSha256": "695f39bb07ddc78549cb6d90adfe8264da676a652e3a7fab5f62b2ac7776c8d3",
+      "bodySha256": "47a64f91ff8b257ede609a3f6c022c4ec32059291d15e5e577b63f3969f2f538",
+      "linkedIssues": [],
+      "whyClean": "Links to pages that moved get new targets in 13 files. One of them, standards/review/code-quality.md, holds review rules, and only two link targets change in it. The words of every rule stay the same.",
       "split": "train"
     }
   ]

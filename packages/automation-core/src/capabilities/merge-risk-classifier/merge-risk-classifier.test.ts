@@ -155,21 +155,51 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
   const selfEditBlocksBreakGlass = evaluateSemanticClassifierGate({
     mode: "enforcing",
     expectedHeadSha: HEAD_SHA,
-    rawOutput: {
-      head_sha: HEAD_SHA,
-      humanReviewRequired: false,
-      axis: "none",
-      confidence: 0.99,
-      scopeDeltaChanged: false,
-      breakGlassApproved: true,
-      rationale: "Claimed benign",
-      evidencePaths: ["docs/review/policy.md"],
-    },
+    rawOutput: { ...validHighRisk, breakGlassApproved: true },
     policySelfEdit: true,
     breakGlassEligible: true,
   });
   assert.equal(selfEditBlocksBreakGlass.status, "hold");
   assert.equal(selfEditBlocksBreakGlass.breakGlassApplied, false);
+});
+
+test("a change of a review rule is held by its meaning, not by its path", () => {
+  const judge = (verdict: Record<string, unknown>, policySelfEdit = true) =>
+    evaluateSemanticClassifierGate({
+      mode: "enforcing",
+      expectedHeadSha: HEAD_SHA,
+      policySelfEdit,
+      rawOutput: {
+        head_sha: HEAD_SHA,
+        scopeDeltaChanged: true,
+        breakGlassApproved: false,
+        evidencePaths: ["docs/review/policy.md"],
+        ...verdict,
+      },
+    });
+
+  const link = judge({
+    humanReviewRequired: false,
+    axis: "none",
+    confidence: 0.6,
+    rationale: "Only the target of one link changes",
+  });
+  assert.equal(link.status, "pass");
+  assert.equal(link.humanReviewRequired, false);
+  assert.equal(link.policySelfEdit, true);
+
+  const looser = {
+    humanReviewRequired: true,
+    axis: "security-critical",
+    confidence: 0.4,
+    rationale: "Drops the rule that a token broker change waits for the owner",
+  };
+  const held = judge(looser);
+  assert.equal(held.status, "hold");
+  assert.match(held.reason, /Drops the rule/u);
+  assert.equal(judge(looser, false).status, "pass");
+
+  assert.equal(judge({}).status, "hold");
 });
 
 test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode with matching SHA, same merge-base, and no scope delta", () => {

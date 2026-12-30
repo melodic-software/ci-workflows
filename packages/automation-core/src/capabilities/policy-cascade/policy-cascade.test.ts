@@ -28,7 +28,7 @@ test("extractTouchedDirectories resolves unique sorted ancestor directories and 
   );
 });
 
-test("detectPolicySelfEdit fails closed on review policy and CODEOWNERS modifications", () => {
+test("detectPolicySelfEdit names every changed file of the review rules", () => {
   const clean = detectPolicySelfEdit(["src/index.ts", "docs/guide.md"]);
   assert.equal(clean.policySelfEdit, false);
   assert.deepEqual(clean.matchedPaths, []);
@@ -149,7 +149,14 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   assert.equal(repoPreferred.breakGlassEligible, false);
   assert.match(repoPreferred.markdown, /Canonical 4-Axis Repo Policy/u);
   assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
-  assert.match(repoPreferred.markdown, /FAIL-CLOSED POLICY SELF-EDIT/u);
+  const note = repoPreferred.markdown
+    .split("\n")
+    .find((line) => line.startsWith("> **CHANGES REVIEW RULES:**"));
+  assert.match(
+    note ?? "",
+    /docs\/review\/policy\.md\. The rules below come from the default branch/u,
+  );
+  assert.doesNotMatch(note ?? "", /session/u);
 });
 
 test("mergePolicyCascade names the source of the organization defaults and of all other files", () => {

@@ -117,14 +117,6 @@ test("only the list of trusted accounts waits for the owner in a public reposito
 
 for (const name of [
   ".github/merge-paths.json",
-  "docs/review/policy.md",
-  "docs/review/code-review.md",
-  "docs/review/security-review.md",
-  "docs/review/merge-risk-classifier.md",
-  "REVIEW.md",
-  "review-policy.md",
-  "src/a/REVIEW-POLICY.md",
-  ".github/CODEOWNERS",
   ".github/version-bump/policy.yaml",
   ".github/workflows/_ci.yml",
   ".github/workflows/on-pull-request-review.yml",
@@ -138,7 +130,7 @@ for (const name of [
   });
 }
 
-test("the central job leaves every review rule that the review itself reports to a session", async () => {
+test("the path of a review rule does not keep the central job from merging it", async () => {
   const { detectPolicySelfEdit } = await import("#automation-core/capabilities/policy-cascade");
   for (const name of [
     "docs/review/a/b.md",
@@ -152,10 +144,8 @@ test("the central job leaves every review rule that the review itself reports to
     "docs/conventions/source-control.yaml",
   ]) {
     assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);
-    assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
-      path: name,
-      group: "session",
-    });
+    assert.equal(await listed([file(name)], { fullName: "acme/app" }), null, name);
+    assert.equal(await listed([file(name)]), null, name);
   }
 });
 

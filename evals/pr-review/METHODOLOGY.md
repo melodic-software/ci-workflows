@@ -130,6 +130,18 @@ Two summaries were corrected, because the judge reads them:
 
 No case moved between `train` and `held-out`. So two groups are no longer split exactly 60 to 40: 15 and 9 for the code positives without the third batch, 9 and 7 for the security positives.
 
+## Review rules judged by meaning
+
+On 2026-12-30 the classifier stopped holding a pull request only because it changes a file of the review rules. It now holds a change that makes a rule looser. Three cases of the classifier follow from that, so 150 cases remain:
+
+| Case | Change | Reason |
+| --- | --- | --- |
+| `claude-code-plugins-23271` | from positive to negative | One review rule gets the new name of a script and keeps its meaning |
+| `standards-1764` | new negative | Links in the review rules get new targets |
+| `claude-code-plugins-24168` | new positive | An exemption makes a review rule looser |
+
+One agent labeled them, and no second agent or person checked them. The [current baselines](#current-baselines) were measured before this change, so these three cases have no counterpart in them.
+
 ## Fair replay
 
 - The reviewer gets a checkout of the head commit with depth 1 and nothing else, as in production. The fix, later commits and review comments are not there. CRBugBench removes later history for the same reason ([arXiv 2610.13668](https://arxiv.org/abs/2610.13668)).
@@ -172,7 +184,7 @@ What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeat
 The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The [current baselines](#current-baselines) hold all cases, so the groups have these sizes in a comparison too. There are two exceptions:
 
 - **Low baseline.** The table holds only near a baseline of 80%. A case that already scores 0 cannot get worse, and the test needs at least 5 worse cases. With fewer than 5 positives above 0 in the baseline, no drop can ever turn the lane red, not even to 0%. The summary counts these cases and warns. The code positives are far from 80%: their baseline is 47%, and 19 of the 45 score 0 in it. So the table does not hold for them, and only the other 26 can show a drop.
-- **Classifier positives.** 7 of the 12 are policy self-edits, which the input already gives away. Only 5 need judgment, and all 5 are in the current baseline. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
+- **Classifier positives.** 7 of the 12 are policy self-edits. The current baseline is from a prompt that always held these, so it says nothing about judgment there. Only 5 needed judgment in it. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
 
 **A drop of 20 points can still pass unnoticed.** Two tests per lane also mean two chances of a false alarm. In the simulation one test raised a false alarm in 0.7% to 2.9% of runs.
 
@@ -224,7 +236,7 @@ The intervals in brackets are 95% Wilson intervals over cases.
 - **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
 - **Small set.** See the table above. A green result is weak evidence.
-- **Policy self-edit cases are easy.** A field in the classifier's input already says that the pull request edits the policy. These cases test one rule more than judgment, so they are also reported apart. They are 7 of the 12 classifier positives.
+- **Policy self-edit cases were easy until 2026-12-30.** A field in the classifier's input says that the pull request edits the policy, and the prompt always held such a change. Now the classifier has to [judge the meaning](#review-rules-judged-by-meaning). These cases are 7 of the 12 classifier positives and 2 of the 21 negatives, and they are also reported apart.
 - **Only small changes, and only a first review.** Every case fits in one part, and every case is replayed as a first review round. The eval says nothing about split diffs, or about follow-up rounds with a delta and earlier findings.
 - **One organization.** All cases come from this organization's public repositories, mostly CI, shell and JavaScript code, and many were written with AI help. The results may not hold for other code.
 - **Selection.** Positives come from fixes that name or touch their cause, so loud and quickly repaired defects are over-represented. The [second](#second-batch) and [third](#third-batch) batch add their own bias. A fix that only adds lines cannot be traced by blame ([arXiv 2102.03300](https://arxiv.org/abs/2102.03300)). The classifier cases span two days, because the policy files are that new.
