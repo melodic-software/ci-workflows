@@ -63,7 +63,6 @@ type Endpoint<Params, Data> = (params: Params) => Promise<{ data: Data }>;
 type PageSize = { per_page: number };
 type ListEndpoint<Params, Item> = Endpoint<RepositoryRef & PageSize & Params, Item[]>;
 type PullNumber = { pull_number: number };
-type WritePull<Params> = Endpoint<RepositoryRef & PullNumber & Params, unknown>;
 type FileContent = { path: string; ref: string; mediaType: { format: "raw" } };
 type RunFilter = {
   workflow_id: string;
@@ -91,7 +90,6 @@ interface Endpoints {
     readonly list: ListEndpoint<{ state: typeof GATE_STATES.OPEN }, PullRequest>;
     readonly listCommits: ListEndpoint<PullNumber, PullCommit>;
     readonly listFiles: ListEndpoint<PullNumber, ChangedFile>;
-    readonly merge: WritePull<{ merge_method: "squash"; sha: string }>;
   };
   readonly issues: {
     readonly createComment: Endpoint<
@@ -280,10 +278,6 @@ export type GateEnvironment = {
   readonly PUBLISHER_ALLOWLIST?: string;
   readonly PACKAGE_AUTO_MERGE?: string;
   readonly REVIEW_ONLY_DEPENDENCIES?: string;
-  readonly PR_NUMBER?: string;
-  readonly SENDER_ID?: string;
-  readonly METADATA_OUTCOME?: string;
-  readonly UPDATED_DEPENDENCIES_JSON?: string;
 };
 
 export interface GateInputs {
