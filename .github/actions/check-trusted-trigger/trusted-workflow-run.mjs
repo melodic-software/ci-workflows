@@ -16,8 +16,8 @@ import {
 /** @import { ActorCheck, Trigger, ScheduleFilter, WorkflowFilter } from "./types.ts" */
 /** @import { Attempt, Conclusions, Job, ParseTokens, TriggerEvent, UpstreamJob } from "./types.ts" */
 
-const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
-export const MERGE_QUEUE_BOT_ID = 118344674; // magic-id: allow GitHub platform github-merge-queue[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
+const ACTIONS_BOT_ID = 41898282;
+export const MERGE_QUEUE_BOT_ID = 118344674;
 const MAX_JOB_PAGES = 50;
 const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
   "success",

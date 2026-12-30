@@ -1,12 +1,11 @@
 "use strict";
 
+const { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } = require("#automation-core/code-hosting");
 const { createRetry } = require("./retry.cjs");
 
 const SYNC_BOT = "melodic-standards-sync[bot]";
 const SYNC_BOT_EMAIL = "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
 const GITHUB_COMMITTER = "web-flow";
-const DEPENDABOT_ID = 49699333;
-const WEB_FLOW_ID = 19864447;
 // pulls/{n}/commits lists at most 250 commits, so a list that long may be cut:
 // https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request
 const COMMIT_LIST_CAP = 250;
@@ -47,11 +46,11 @@ function dependabotCommitProblems(commit) {
   const author = commit.author?.id ?? "(no GitHub account)";
   const committer = commit.committer?.id ?? "(no GitHub account)";
   const found = [];
-  if (author !== DEPENDABOT_ID) {
-    found.push(`author id ${author}, not ${DEPENDABOT_ID} (dependabot[bot])`);
+  if (author !== DEPENDABOT_USER_ID) {
+    found.push(`author id ${author}, not ${DEPENDABOT_USER_ID} (dependabot[bot])`);
   }
-  if (committer !== WEB_FLOW_ID) {
-    found.push(`committer id ${committer}, not ${WEB_FLOW_ID} (web-flow)`);
+  if (committer !== WEB_FLOW_USER_ID) {
+    found.push(`committer id ${committer}, not ${WEB_FLOW_USER_ID} (web-flow)`);
   }
   found.push(...signatureProblems(commit));
   return found;
