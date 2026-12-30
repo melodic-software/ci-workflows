@@ -30,16 +30,22 @@ import {
 import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
-  containsPath,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
   resolveClaudeAllowedDomains,
+  resolveExternalPluginCandidates,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { createStartupFiles, envScrub, hiddenNames, writeLimits } from "./shell-isolation.ts";
+import {
+  createStartupFiles,
+  envScrub,
+  hiddenNames,
+  shareStandards,
+  writeLimits,
+} from "./shell-isolation.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   applyClaudeToolProfile,
@@ -57,28 +63,6 @@ import { inspectClaudeWebAccess } from "./web-access.ts";
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
   "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
-
-function resolveExternalPluginCandidates(
-  workingDir: string,
-  realWorkingDir: string,
-  pluginDirs: readonly string[] | undefined,
-): readonly string[] {
-  const external: string[] = [];
-  for (const dir of pluginDirs ?? []) {
-    const candidate = path.resolve(workingDir, dir);
-    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
-    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
-      throw new SecurityGuardError(
-        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
-        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
-      );
-    }
-    if (!containsPath(realWorkingDir, realCandidate)) {
-      external.push(candidate);
-    }
-  }
-  return external;
-}
 
 function appendAddDirs(
   args: string[],
@@ -290,8 +274,13 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         realWorkingDir,
         invocation.pluginDirs,
       );
+      const standards = shareStandards(invocation, sandboxEnabled);
       const readOnlyPaths = resolveSandboxReadOnlyPaths(
-        [...invocation.sandbox.readOnlyPaths, ...externalPluginCandidates],
+        [
+          ...invocation.sandbox.readOnlyPaths,
+          ...standards.readOnlyPaths,
+          ...externalPluginCandidates,
+        ],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
       );
       const denyRead = [
@@ -368,6 +357,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...(Number.isFinite(deadlineMs)
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
+          ...standards.env,
           ...envScrub(sandboxEnabled),
           ...webLimits.env,
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",

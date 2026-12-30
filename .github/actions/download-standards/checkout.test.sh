@@ -161,6 +161,17 @@ STANDARDS_REF=main run checkout.sh
 [[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
   fail "a parent folder's git configuration was used: got '$out' (exit $rc, $err)"
 
+new_job login
+login="login-of-the-job"
+GH_TOKEN="$login" GITHUB_TOKEN="$login" GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $login" \
+  GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1="store --file=$login" \
+  STANDARDS_REF=main run checkout.sh
+[[ $rc -eq 0 ]] || fail "checkout with a login in the job: exit $rc ($err)"
+! grep -rqaF -- "$login" "$out" || fail "the checkout, which agents read, holds a login of the job"
+! grep -qv '^core\.' <<<"$(git config --file "$out/.git/config" --name-only --list)" ||
+  fail "the checkout, which agents read, has more than the core settings of Git"
+
 new_job 9
 gh_out="$temporary_directory/run-sh-true.out"
 : >"$gh_out"

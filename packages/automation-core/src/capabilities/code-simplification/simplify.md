@@ -8,6 +8,7 @@ Remove accidental complexity and local duplication from the scoped files and com
 
 - `.automation-context/context.json`: target context containing optional `pr_number`, `base_branch`, `head_sha`, `scope`, `targets`, `commits` (`sha`, `title`), and `changed_files` (partial when `changed_files_truncated` is `true`). Read it first.
 - `automation.json` and the repository checkout (note shallow checkouts may omit older git history beyond `changed_files`).
+- `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 
 ## Rules
 
