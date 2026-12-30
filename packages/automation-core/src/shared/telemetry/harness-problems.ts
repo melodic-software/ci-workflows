@@ -103,7 +103,7 @@ function scrubPrivateTelemetryDetails(text: string): string {
   return restorePreservedUrls(scrubbed, preserved);
 }
 
-function normalizeCategory(raw: unknown): HarnessProblemCategory {
+export function normalizeCategory(raw: unknown): HarnessProblemCategory {
   if (typeof raw === "string") {
     const cleaned = raw.trim().toLowerCase();
     if (VALID_CATEGORIES.has(cleaned)) {
@@ -113,7 +113,7 @@ function normalizeCategory(raw: unknown): HarnessProblemCategory {
   return "other";
 }
 
-function scrubName(raw: unknown): string {
+export function scrubName(raw: unknown): string {
   if (typeof raw !== "string") return "";
   const visible = stripControlCharacters(raw).replace(INVISIBLE_RE, "");
   return scrubPrivateTelemetryDetails(redactSensitiveTokens(visible));
@@ -128,7 +128,7 @@ function sanitizeShortMeta(raw: unknown): string | undefined {
   return cleaned === "" ? undefined : cleaned;
 }
 
-function readSubject({ tool, subject, summary }: HarnessProblemInput): string | undefined {
+export function readSubject({ tool, subject, summary }: HarnessProblemInput): string | undefined {
   if (typeof subject !== "string") return undefined;
   if (disclosesSecurityFinding(`${tool ?? ""} ${subject} ${summary}`)) return undefined;
   return sanitizeShortMeta(scrubName(affectedName(scrubName(subject))));

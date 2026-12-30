@@ -178,6 +178,48 @@ for (const [name, entries, expected] of [
     ],
   ],
   [
+    "keeps two subjects that one summary names",
+    [
+      { ...READ_DENIED, subject: "a.md", summary: "a.md and b.md are denied" },
+      { ...READ_DENIED, subject: "b.md", summary: "a.md and b.md are denied" },
+    ],
+    [
+      { ...READ_DENIED, subject: "a.md", summary: "a.md and b.md are denied" },
+      { ...READ_DENIED, subject: "b.md", summary: "a.md and b.md are denied" },
+    ],
+  ],
+  [
+    "keeps the entry that names the tool, whichever comes first",
+    [
+      { ...READ_DENIED, tool: undefined, subject: "a.md" },
+      { ...READ_DENIED, subject: "a.md" },
+      { ...BASH_DENIED, subject: "b.md" },
+      { ...BASH_DENIED, tool: undefined, subject: "b.md" },
+    ],
+    [
+      { ...READ_DENIED, subject: "a.md" },
+      { ...BASH_DENIED, subject: "b.md" },
+    ],
+  ],
+  [
+    "keeps two tools beside an entry without one",
+    [{ ...READ_DENIED, tool: undefined }, READ_DENIED, BASH_DENIED],
+    [READ_DENIED, BASH_DENIED],
+  ],
+  [
+    "keeps an entry without a tool in another category",
+    [READ_DENIED, { category: "timeout", summary: "permission denied" }],
+    [READ_DENIED, { category: "timeout", summary: "permission denied" }],
+  ],
+  [
+    "matches the plain text that names a tool with the entry without one",
+    [
+      "[permission-denied/[REDACTED_PATH]:silent] permission denied",
+      "[permission-denied] permission denied",
+    ],
+    ["[permission-denied/[REDACTED_PATH]:silent] permission denied"],
+  ],
+  [
     "matches a subject with the plain text that names it",
     ["a.md is denied", { ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
     [{ ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
