@@ -37,10 +37,9 @@ import {
   resolveClaudeAllowedDomains,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
-  secretEnvNames,
-  subprocessScrub,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { secretEnvNames, shellWriteDenials, subprocessScrub } from "./shell-isolation.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   applyClaudeToolProfile,
@@ -312,6 +311,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             sandboxEnabled,
             allowedDomains,
             denyRead,
+            denyWrite: shellWriteDenials(harnessRoot),
             secretEnvNames: hiddenEnvNames,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,

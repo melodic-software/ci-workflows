@@ -296,8 +296,10 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
         assert.ok(settings.permissions?.deny?.includes(`Write(/${realA}/**)`));
         assert.equal(settings.permissions?.deny?.includes(`Edit(/${realCheckout}/**)`), false);
         assert.equal(settings.permissions?.deny?.includes(`Edit(/${realLocal}/**)`), false);
-        const { denyRead, denyWrite } = settings.sandbox.filesystem;
-        assert.deepEqual(denyWrite, [...denyRead, realA]);
+        const { denyWrite } = settings.sandbox.filesystem;
+        assert.ok(denyWrite.includes(realA));
+        assert.equal(denyWrite.includes(realCheckout), false);
+        assert.equal(denyWrite.includes(realLocal), false);
       } finally {
         mixedPrepared.cleanup();
       }

@@ -1,9 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { type AgentCredential, SecurityGuardError } from "#shared/kernel/index.ts";
-
-import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
+import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
@@ -192,27 +190,11 @@ export function resolveClaudeAllowedDomains(
   return [...new Set([...defaultDomains, ...allowNetworkHosts])];
 }
 
-export function secretEnvNames(credential: AgentCredential): readonly string[] {
-  return [
-    ...new Set(
-      [
-        credential.envVar.trim(),
-        ...Object.keys(credential.extraEnv ?? {}),
-        ...STRIPPED_PROVIDER_ENV_KEYS,
-      ].filter((name) => name !== ""),
-    ),
-  ];
-}
-
-export function subprocessScrub(sandboxEnabled: boolean): Readonly<Record<string, string>> {
-  // Why: the scrub also mounts .github, scripts and the lock files read-only for the shell. With the sandbox on, its settings and the MCP configuration hide the credentials instead.
-  return { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: sandboxEnabled ? "0" : "1" };
-}
-
 export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
+  readonly denyWrite: readonly string[];
   readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
@@ -241,7 +223,7 @@ export function buildClaudeSettingsDocument(params: {
               // Why: package tools and other checkouts need space outside the repository. The read denials still hold.
               allowWrite: ["/"],
               denyRead: params.denyRead,
-              denyWrite: [...params.denyRead, ...params.readOnlyPaths],
+              denyWrite: [...params.denyRead, ...params.denyWrite, ...params.readOnlyPaths],
               ...(params.readOnlyPaths.length > 0 ? { allowRead: params.readOnlyPaths } : {}),
             },
           },
