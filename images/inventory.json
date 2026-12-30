@@ -4,12 +4,6 @@
   "registry": "ghcr.io/melodic-software",
   "images": [
     {
-      "name": "ci-dotnet",
-      "dockerfile": "images/ci-dotnet/Dockerfile",
-      "context": "images/ci-dotnet",
-      "purpose": "Non-bwrap deterministic .NET 11 build/test jobs on RUNNER_ROLE_BUILD (zero app dependencies baked in)."
-    },
-    {
       "name": "ci-playwright",
       "dockerfile": "images/ci-playwright/Dockerfile",
       "context": "images/ci-playwright",
