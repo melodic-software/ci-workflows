@@ -229,15 +229,16 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
       CLASSIFIER_STAGE_CONFIG: JSON.stringify(config),
       RUNNER_TEMP: tmpDir,
       GITHUB_OUTPUT: file,
+      MERGE_EN: "true",
       ...more,
     });
-    const { run, mode } = JSON.parse(
-      /^semantic-classifier-json=(.*)$/mu.exec(fs.readFileSync(file, "utf8"))[1],
-    );
-    return { run, mode };
+    const text = fs.readFileSync(file, "utf8");
+    const { run, mode } = JSON.parse(/^semantic-classifier-json=(.*)$/mu.exec(text)[1]);
+    const merges = /^run-auto-merge=(.*)$/mu.exec(text)[1] === "true";
+    return { run, mode, merges };
   };
   for (const config of [{}, { enabled: false, mode: "off" }, { enabled: true, mode: "advisory" }]) {
-    assert.deepEqual(planned(config), { run: true, mode: "enforcing" });
+    assert.deepEqual(planned(config), { run: true, mode: "enforcing", merges: false });
     assert.equal(planned(config, { ALL_AI_DISABLED: "true" }).run, false);
   }
   fs.writeFileSync(
@@ -246,7 +247,11 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
     "utf8",
   );
   assert.equal(planned({ enabled: false, mode: "off" }).run, false);
-  assert.deepEqual(planned({ enabled: true, mode: "advisory" }), { run: true, mode: "advisory" });
+  assert.deepEqual(planned({ enabled: true, mode: "advisory" }), {
+    run: true,
+    mode: "advisory",
+    merges: true,
+  });
 
   const missingDir = makeTemporaryDirectory("plan-stages-missing-raw-");
   assert.throws(

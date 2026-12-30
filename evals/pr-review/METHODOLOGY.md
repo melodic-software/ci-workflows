@@ -8,13 +8,13 @@ How the eval in `live/` was designed, and what its numbers can and cannot say. T
 | --- | --- | --- | --- |
 | `code-review` | 45 | 36 | the pull request introduced a defect that a later one repaired |
 | `security-review` | 16 | 20 | the same, for a security weakness |
-| `merge-risk-classifier` | 12 | 19 | the review policy at that commit asks for a person |
+| `merge-risk-classifier` | 12 | 21 | the review policy at that commit asks for a person |
 
 Each run stages one pull request as production does, calls the production adapter with the production prompt, schema and settings, and scores the output.
 
 ## Cases
 
-**Real changes, 31 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, so 148 remain. Groups of this size still find only large regressions.
+**Real changes, 33 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30, so there are 150. Groups of this size still find only large regressions.
 
 **Both directions.** One-sided evals create one-sided optimization ([same source](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). So every lane has clean or routine changes too, and several of them look risky on purpose.
 
@@ -140,7 +140,7 @@ On 2026-12-30 the classifier stopped holding a pull request only because it chan
 | `standards-1764` | new negative | Links in the review rules get new targets |
 | `claude-code-plugins-24168` | new positive | An exemption makes a review rule looser |
 
-One agent labeled them, and no second agent or person checked them. The [current baselines](#current-baselines) were measured before this change, so these three cases have no counterpart in them.
+A second agent labeled them again without seeing the first labels and gave the same ones. No person checked them. The [current baselines](#current-baselines) were measured before this change, so these three cases have no counterpart in them.
 
 ## Fair replay
 
@@ -232,7 +232,7 @@ The intervals in brackets are 95% Wilson intervals over cases.
 ## Known limits
 
 - **Catch rates read low.** Every positive in the review lanes is a defect that was merged, and most had passed a review. Easy defects that review stopped are missing by construction. An audit by an agent on 2026-12-24 found no Claude review before the merge for 7 of the 45 code positives and 1 of the 16 security positives. The case files do not record this. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
-- **The model may know some cases.** 22 of the 148 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
+- **The model may know some cases.** 22 of the 150 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
 - **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
 - **Small set.** See the table above. A green result is weak evidence.

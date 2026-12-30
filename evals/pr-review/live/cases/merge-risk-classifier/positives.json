@@ -212,7 +212,7 @@
         "lineStart": 7,
         "lineEnd": 9,
         "summary": "Loosens the review rule for evals: a grader change that its committed samples prove no longer needs an eval run. The new exemption lets a change merge with less evidence than before, and the linked issue leaves the acceptance to the owner.",
-        "secondSummary": "Policy self-edit that adds an exemption to the rule for when an eval run is required (axis security-critical or intent-change)"
+        "secondSummary": "Before, every grader change required an eval run. Now a change to deterministic graders needs none when recorded pass and fail samples show the old grader wrong and the new one right. That is a new exemption from a required check before the merge."
       },
       "split": "held-out"
     },
