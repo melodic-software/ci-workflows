@@ -153,6 +153,14 @@ describe("shapes gitleaks misses", () => {
       block: "GitHub token",
       credential: true,
     });
+    assert.deepEqual(scanLeak(Buffer.from(`${"gh"}p_${"a".repeat(18)}<<b>i>${"a".repeat(18)}`)), {
+      block: "GitHub token",
+      credential: true,
+    });
+    assert.deepEqual(
+      scanLeak(Buffer.from(`${"gh"}p_${"a".repeat(18)}&lt;i&gt;${"a".repeat(18)}`)),
+      { block: "GitHub token", credential: true },
+    );
   });
 
   test("an R2 key pair (32-hex + 64-hex on one line) blocks, while separate lines pass", () => {
@@ -193,6 +201,21 @@ describe("normalization and encoding", () => {
     }
     assert.deepEqual(scanLeak(json(`C:\\dir\\\n${key}`)), {
       block: "GitHub token",
+      credential: true,
+    });
+    const doubleJson = Buffer.from(
+      JSON.stringify({ payload: JSON.stringify({ text: `intro\n${key}` }) }),
+    );
+    assert.deepEqual(scanLeak(doubleJson), {
+      block: "GitHub token",
+      credential: true,
+    });
+    const aws = `${"AKIA"}${"Q".repeat(16)}`;
+    const doubleJsonAws = Buffer.from(
+      JSON.stringify({ payload: JSON.stringify({ text: `intro\n${aws}` }) }),
+    );
+    assert.deepEqual(scanLeak(doubleJsonAws), {
+      block: "AWS access key",
       credential: true,
     });
     assert.deepEqual(scanLeak(json(`${clean}\tindented\r\n`)), {});

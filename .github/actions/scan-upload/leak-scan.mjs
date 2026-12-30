@@ -90,17 +90,49 @@ const codePoint = (n) => (Number.isFinite(n) && n <= 0x10ffff ? String.fromCodeP
 
 const INVISIBLE = /[\u{200B}-\u{200D}\u{2060}\u{FEFF}\u{AD}]/gu;
 
+function findTagClose(text, start) {
+  for (let j = start + 1; j < text.length; j += 1) {
+    if (text[j] === "<") return -1;
+    if (text[j] === ">") return j;
+  }
+  return -1;
+}
+
+function stripTagsOnce(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const close = text[i] === "<" ? findTagClose(text, i) : -1;
+    if (close >= 0) {
+      i = close + 1;
+    } else {
+      out += text[i];
+      i += 1;
+    }
+  }
+  return out;
+}
+
+function stripMarkupTags(text) {
+  let current = text;
+  for (;;) {
+    const next = stripTagsOnce(current);
+    if (next === current) return current;
+    current = next;
+  }
+}
+
 const unescapeOnce = (text) =>
-  text
-    .normalize("NFKC")
-    .replace(INVISIBLE, "")
-    .replace(/\\u([0-9a-f]{4})/giu, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
-    .replace(/<[^<>]*>/gu, "")
-    .replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/giu, (_, hex, dec, name) =>
-      name
-        ? ENTITIES[name.toLowerCase()]
-        : codePoint(hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10)),
-    );
+  stripMarkupTags(
+    text
+      .normalize("NFKC")
+      .replace(INVISIBLE, "")
+      .replace(/\\u([0-9a-f]{4})/giu, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16))),
+  ).replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/giu, (_, hex, dec, name) =>
+    name
+      ? ENTITIES[name.toLowerCase()]
+      : codePoint(hex ? Number.parseInt(hex, 16) : Number.parseInt(dec, 10)),
+  );
 
 export const normalize = (text) => {
   let previous;
@@ -212,22 +244,26 @@ const credentialIn = (text) => {
   return firstHit(BLOCKING, text)?.[0] ?? null;
 };
 
-const HUNK_HEADER = /^(?:\+\+\+|---) /u;
-const isHunkLine = (line) => /^[-+ ]/u.test(line) && !HUNK_HEADER.test(line);
-
 // JSON's \n, \r and \t escapes hide the word boundary a \b-anchored credential needs, so scanLeak also reads them decoded.
 // https://www.rfc-editor.org/rfc/rfc8259#section-7
 const BREAK_ESCAPES = Object.freeze({ "\\": "\\", n: "\n", r: "\r", t: "\t" });
-const unescapeBreaks = (text) => text.replace(/\\([\\nrt])/gu, (_, c) => BREAK_ESCAPES[c]);
+const unescapeBreaks = (text) => {
+  let current = text;
+  for (let step = 0; step < 4; step += 1) {
+    const next = current.replace(/\\([\\nrt])/gu, (_, c) => BREAK_ESCAPES[c]);
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+};
 
-function deeperLeak(text, diff = false) {
+function deeperLeak(text) {
   const plain = text.replace(/\0/gu, "");
   if (plain !== text) {
     const label = credentialIn(plain);
     if (label) return label;
   }
-  let lines = plain.split(/\r?\n/u);
-  if (diff) lines = lines.filter(isHunkLine).map((line) => line.slice(1));
+  const lines = plain.split(/\r?\n/u);
   for (let i = 0; i + 1 < lines.length; i += 1) {
     const label = straddles(lines[i], lines[i + 1]);
     if (label) return label;
@@ -313,16 +349,12 @@ export function encodedLeak(text, { depth = ENCODED_DEPTH, cap = ENCODED_CAP } =
   return scanEncodedLayer(String(text), 1, depth, { budget: cap });
 }
 
-/**
- * `{block, credential}` naming the first blocking label (credential true when it asks for rotation),
- * `{warn: true}` for a plain password assignment alone, else `{}`. Never the matched text.
- */
-export function scanLeak(bytes, { diff = false } = {}) {
+export function scanLeak(bytes) {
   const buffer = Buffer.from(bytes);
   const text = buffer.toString("latin1");
   const { block, credential: format, warn } = classify(text);
   if (block && format) return { block, credential: true };
-  const deep = deeperLeak(text, diff);
+  const deep = deeperLeak(text);
   if (deep) return credential(deep);
   const decoded = buffer.toString("utf8");
   const hidden = decoded !== text && firstHit(BLOCKING, decoded);
@@ -336,7 +368,7 @@ export function scanLeak(bytes, { diff = false } = {}) {
   return warn ? { warn: true } : {};
 }
 
-export function locateHit(bytes, block, { diff = false } = {}) {
+export function locateHit(bytes, block) {
   const patterns = SECRET_PATTERNS.filter(([label]) => label === block).map(([, re]) => re);
   const hits = (...candidates) =>
     candidates.some((candidate) => patterns.some((re) => re.test(candidate)));
@@ -354,12 +386,7 @@ export function locateHit(bytes, block, { diff = false } = {}) {
     linesOf(unescapeBreaks(line)).some((part) => hits(part, normalize(part))),
   );
   if (escaped >= 0) return { line: escaped + 1 };
-  let numbered = plain.split(/\r?\n/u).map((line, index) => [line, index]);
-  if (diff) {
-    numbered = numbered
-      .filter(([line]) => isHunkLine(line))
-      .map(([line, index]) => [line.slice(1), index]);
-  }
+  const numbered = plain.split(/\r?\n/u).map((line, index) => [line, index]);
   for (let i = 0; i + 1 < numbered.length; i += 1) {
     if (hits(numbered[i][0] + numbered[i + 1][0])) return { line: numbered[i][1] + 1 };
   }
@@ -379,16 +406,12 @@ const summaryText = (value) =>
     })
     .join("");
 
-/**
- * One markdown line for a job summary: scanLeak's label, the path and the line, never the matched text.
- * A path that scanLeak blocks or warns on is written as `unshown`.
- */
-export function hitFingerprint(bytes, block, path, { diff = false, unshown = "a file name" } = {}) {
-  const { line } = locateHit(bytes, block, { diff });
+export function hitFingerprint(bytes, block, path) {
+  const { line } = locateHit(bytes, block);
   const { block: pathBlock, warn } = scanLeak(Buffer.from(String(path), "utf8"));
   const parts = [
     `rule \`${summaryText(block)}\``,
-    `path \`${summaryText(pathBlock || warn ? unshown : path)}\``,
+    `path \`${summaryText(pathBlock || warn ? "a file name" : path)}\``,
   ];
   if (line) parts.push(`line ${line}`);
   return `- ${parts.join(", ")}\n`;
