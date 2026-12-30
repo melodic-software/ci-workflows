@@ -14,7 +14,7 @@ import {
   harnessTempBase,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
-import { hideEnvFromServers, writeMcpConfigForHarness } from "../mcp-config.ts";
+import { writeMcpConfigForHarness } from "../mcp-config.ts";
 import type {
   HarnessDriver,
   HarnessManagedSettingsCheckInput,
@@ -277,10 +277,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           runId: input.runId,
         });
       const hiddenEnvNames = secretEnvNames(invocation.credential);
-      const mcpConfigPath = writeMcpConfigForHarness(
-        layout,
-        hideEnvFromServers(mcpEntries, hiddenEnvNames),
-      );
+      const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries, hiddenEnvNames);
 
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
