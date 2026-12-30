@@ -7,11 +7,11 @@ import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
 // Why: Claude Code reads these itself, outside the sandbox and with the model credential. A shell command that changes one could start a program there.
 const HARNESS_CONTROL_PATHS: readonly string[] = Object.freeze([
   "branch-config",
-  "home/.bashrc",
+  ...[".bash_login", ".bash_profile", ".bashrc", ".profile"].map((name) => `home/${name}`),
   "home/.claude",
   "home/.claude.json",
   "home/.gitconfig",
-  "home/.zshrc",
+  ...[".zlogin", ".zprofile", ".zshenv", ".zshrc"].map((name) => `home/${name}`),
   "xdg-config",
 ]);
 

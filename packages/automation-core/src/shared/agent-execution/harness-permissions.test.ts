@@ -114,7 +114,15 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
 test("a sandboxed Claude run hides the model credential from shell commands and MCP servers", () => {
   const base = makeInvocation({ sandbox: isolatedSandbox("bwrap") });
   const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
-    invocation: { ...base, credential: { ...base.credential, envVar: "MODEL_LOGIN", value: "s" } },
+    invocation: {
+      ...base,
+      credential: {
+        ...base.credential,
+        envVar: "MODEL_LOGIN",
+        value: "s",
+        extraEnv: { AUX_SECRET: "a" },
+      },
+    },
     promptText: "Review.",
     mcpServers: [
       {
@@ -135,7 +143,7 @@ test("a sandboxed Claude run hides the model credential from shell commands and 
     assert.equal(prepared.env.MODEL_LOGIN, "s", "Claude Code itself needs the credential");
     const denied = readArg("--settings").sandbox.credentials.envVars;
     const { env } = readArg("--mcp-config").mcpServers.github;
-    for (const name of ["MODEL_LOGIN", ...STRIPPED_PROVIDER_ENV_KEYS]) {
+    for (const name of ["MODEL_LOGIN", "AUX_SECRET", ...STRIPPED_PROVIDER_ENV_KEYS]) {
       assert.ok(
         denied.some((entry: unknown) => isDeepStrictEqual(entry, { name, mode: "deny" })),
         name,

@@ -22,6 +22,7 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
     const home = fs.realpathSync(HOME);
     for (const target of [
       path.join(home, ".gitconfig"),
+      path.join(home, ".profile"),
       path.join(home, ".bashrc"),
       path.join(home, ".zshrc"),
       path.join(home, ".claude"),
