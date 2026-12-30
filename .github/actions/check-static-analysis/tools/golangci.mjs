@@ -69,13 +69,15 @@ function repositoryPath(moduleDir, file) {
   return path.posix.join(moduleDir, file);
 }
 
+const COMPLEXITY_LINTERS = ["gocyclo", "gocognit"];
+
 function withMeasure(finding) {
-  if (finding.code !== "gocyclo") return finding;
+  if (!COMPLEXITY_LINTERS.includes(finding.code)) return finding;
   const [, value, subject] =
-    /^cyclomatic complexity (\d+) of func (.+) is high/u.exec(finding.message) ?? [];
+    /^(?:cyclomatic|cognitive) complexity (\d+) of func (.+) is high/u.exec(finding.message) ?? [];
   if (subject === undefined) {
     throw new Error(
-      `golangci: cannot read the function and its complexity from the gocyclo finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping gocyclo findings`,
+      `golangci: cannot read the function and its complexity from the ${finding.code} finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping ${finding.code} findings`,
     );
   }
   return { ...finding, measure: { subject: subject.replaceAll("`", ""), value: Number(value) } };
