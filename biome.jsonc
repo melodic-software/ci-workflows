@@ -10,24 +10,13 @@
   },
   "overrides": [
     {
-      "includes": ["packages/automation-core/src/capabilities/**", "!**/*.test.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["node:*", "node:*/**"],
-                    "message": "A capability holds no input or output. Take the value as a parameter, and read or write it in the action that calls this one."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
+      // Why: these folders decide and format only. An action or a script in .github reads and writes for them.
+      "includes": [
+        "packages/automation-core/src/capabilities/**",
+        "packages/automation-core/src/shared/{configuration,kernel,presentation}/**",
+        "!**/*.test.*"
+      ],
+      "linter": { "rules": { "correctness": { "noNodejsModules": "error" } } }
     }
   ]
 }
