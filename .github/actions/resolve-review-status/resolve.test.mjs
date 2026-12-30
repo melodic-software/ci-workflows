@@ -152,6 +152,10 @@ describe("the status on the head commit", () => {
 
   for (const [name, scenario] of [
     ["a standards sync", sync()],
+    [
+      "a sync with a failure that someone else wrote",
+      { ...sync(), statuses: [status(HUMAN, "failure")] },
+    ],
     ["a release", release({ filename: ".claude-plugin/marketplace.json", status: "modified" })],
     ["a Dependabot update that merges without a review", update("minor", "6.1.0")],
   ]) {
@@ -165,6 +169,7 @@ describe("the status on the head commit", () => {
   for (const [name, scenario] of [
     ["a person's pull request", {}],
     ["a sync with a commit of someone else", sync(undefined, HUMAN)],
+    ["a sync whose review failed", { ...sync(), statuses: [status(LANES, "failure")] }],
     ["a sync that deletes a file", sync({ filename: MANAGED, status: "removed" })],
     ["a sync of an unmanaged file", sync({ filename: "src/app.js", status: "modified" })],
     ["a release that changes code", release({ filename: "src/app.js", status: "modified" })],
