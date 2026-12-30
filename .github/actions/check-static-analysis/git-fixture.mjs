@@ -4,7 +4,7 @@ import path from "node:path";
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { TOOL_PINS } from "./tools/tool-pins.mjs";
+import { TOOL_PINS } from "./tools/tool-adapters.mjs";
 
 const ANY_VERSION = "1.0.0";
 

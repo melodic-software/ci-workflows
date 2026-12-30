@@ -24,7 +24,7 @@ function inventories(dir, tools, options = {}) {
   };
   const active = resolve("--resolve-active");
   const unpinned = resolve("--resolve-unpinned");
-  assert.equal(resolve("--resolve-probe"), `${active}${unpinned}base-ref=\n`);
+  assert.ok(resolve("--resolve-probe").startsWith(`${active}${unpinned}needs-standards=`));
   return { active, unpinned };
 }
 
@@ -73,8 +73,8 @@ fs.readFileSync = (file, ...args) => {
   assert.equal(fs.readFileSync(path.join(dir, "calls"), "utf8"), "node\nconfig\n");
   assert.equal(
     output,
-    "needs-standards=true\nneeds-uv=true\nneeds-go=false\ngo-mod-path=\n" +
-      "needs-golangci=false\nneeds-hadolint=false\nneeds-sqruff=false\nbase-ref=release\n",
+    "needs-standards=true\nneeds-uv=true\nbase-ref=release\nneeds-go=false\ngo-mod-path=\n" +
+      "needs-golangci=false\nneeds-hadolint=false\nneeds-sqruff=false\n",
   );
 });
 

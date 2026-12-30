@@ -9,8 +9,9 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
+
 import {
-  BIOME_PATTERN,
   resolveBiomeInvocation,
   withLayeredConfig,
 } from "../actions/check-static-analysis/tools/biome.mjs";
@@ -126,7 +127,7 @@ export function runBiome({ rootDir, standardsDir, args, env = process.env }: Bio
         env,
       })
         .split("\0")
-        .filter((file) => BIOME_PATTERN.test(file));
+        .filter((file) => STATIC_ANALYSIS_TOOL_REGISTRY.biome.files.test(file));
     listings.set(key, listed);
     return listed;
   };

@@ -6,7 +6,6 @@ import { shellQuote } from "#scripts/merge-action-options";
 
 import { describeFormatFix, withoutRepeats } from "./file-findings.mjs";
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
-import { TOML_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
 
@@ -76,7 +75,6 @@ export function checkTombi(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "tombi",
     isConfig: isTombiConfig,
-    filePattern: TOML_PATTERN,
     heldToBase: isFormatFinding,
     emptyMessage: "No TOML files found",
     scanDir: (cwd, targets) => runTombi(cwd, targets, ctx.env),

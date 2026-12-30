@@ -1,6 +1,5 @@
 import path from "node:path";
 
-import { checkAstGrep } from "./ast-grep.mjs";
 import {
   envKeyForTool,
   isForcedOn,
@@ -8,39 +7,11 @@ import {
   normalizeExplicitMode,
   readExclusions,
 } from "./batch-settings.mjs";
-import { checkBiome } from "./biome.mjs";
-import { checkGdscript } from "./gdscript.mjs";
 import { hydrateRepoSnapshot, serializeRepoSnapshot } from "./git-snapshots.mjs";
-import { checkGltf } from "./gltf.mjs";
-import { checkGolangci } from "./golangci.mjs";
-import { checkHadolint } from "./hadolint.mjs";
-import { checkJq } from "./jq.mjs";
-import { checkKnip } from "./knip.mjs";
-import { checkOsvScanner } from "./osv.mjs";
-import { checkRuff } from "./ruff.mjs";
-import { checkSqruff } from "./sqruff.mjs";
 import { normalizeModeValue, strictestLimits } from "./strictest-limits.mjs";
-import { checkTombi } from "./tombi.mjs";
-import { checkTy } from "./ty.mjs";
-import { checkYamllint } from "./yamllint.mjs";
+import { TOOL_ADAPTERS } from "./tool-adapters.mjs";
 
 export const ACTION_DIR = path.resolve(import.meta.dirname, "..");
-const TOOL_RUNNERS = new Map([
-  ["osv-scanner", checkOsvScanner],
-  ["biome", checkBiome],
-  ["ruff", checkRuff],
-  ["knip", checkKnip],
-  ["ast-grep", checkAstGrep],
-  ["golangci", checkGolangci],
-  ["ty", checkTy],
-  ["hadolint", checkHadolint],
-  ["yamllint", checkYamllint],
-  ["tombi", checkTombi],
-  ["gdscript", checkGdscript],
-  ["sqruff", checkSqruff],
-  ["jq", checkJq],
-  ["gltf", checkGltf],
-]);
 
 export const COULD_NOT_COMPARE = Object.freeze([
   "Blocked: the check could not finish, so nothing was compared.",
@@ -65,8 +36,7 @@ export function buildExecutionErrorResult(tool, mode, error) {
 }
 
 export function executeBatchTool(tool, shared) {
-  const runner = TOOL_RUNNERS.get(tool);
-  if (!runner) throw new Error(`unsupported tool "${tool}"`);
+  if (!Object.hasOwn(TOOL_ADAPTERS, tool)) throw new Error(`unsupported tool "${tool}"`);
   const autoToolCfg = shared.limitSources.head.automation.tools[tool] ?? {};
   const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
     ? normalizeModeValue(shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`])
@@ -102,7 +72,7 @@ export function executeBatchTool(tool, shared) {
           !exclusions.some(({ glob, rule }) => glob === entry.glob && rule === entry.rule),
       ),
     ];
-    const result = runner({
+    const result = TOOL_ADAPTERS[tool].check({
       rootDir: shared.rootDir,
       env: shared.env,
       mode,
