@@ -182,13 +182,10 @@ function readNugetSentences(text) {
   return bumps;
 }
 
-export function parseDependabotCommitMetadata(message, branch) {
+export function readDependabotUpdates(message) {
   const text = String(message ?? "").replaceAll("\r\n", "\n");
-  const ref = String(branch ?? "");
-  if (!ref.startsWith("dependabot") || ref.length < 11) return null;
-  const rawEco = ref.split(ref[10])[1] ?? "";
   const block = /^-{3}\n([\s\S]*?)\n^\.{3}$/mu.exec(text);
-  const entries = block && rawEco ? readMetadataEntries(block[1]) : null;
+  const entries = block ? readMetadataEntries(block[1]) : null;
   if (!entries) return null;
 
   const linked = readUpdatesLines(text);
@@ -196,7 +193,6 @@ export function parseDependabotCommitMetadata(message, branch) {
   const bump = /^Bumps .* from (v?\d[^ ]*|[0-9a-f]{7,40}) to (v?\d[^ ]*|[0-9a-f]{7,40})\.$/mu.exec(
     text,
   );
-  const packageEcosystem = normalizePolicyEcosystem(rawEco);
   const seen = new Map();
   return entries.map((entry) => {
     const name = entry["dependency-name"];
@@ -212,12 +208,28 @@ export function parseDependabotCommitMetadata(message, branch) {
       entry["dependency-version"] || link?.newVersion || sentence?.to || fallbackNext;
     return {
       dependencyName: name,
-      updateType: entry["update-type"] || calculateUpdateType(prevVersion, newVersion),
-      packageEcosystem,
+      dependencyType: entry["dependency-type"] ?? "",
+      declaredUpdateType: entry["update-type"] ?? "",
       prevVersion,
       newVersion,
     };
   });
+}
+
+export function parseDependabotCommitMetadata(message, branch) {
+  const ref = String(branch ?? "");
+  if (!ref.startsWith("dependabot") || ref.length < 11) return null;
+  const rawEco = ref.split(ref[10])[1] ?? "";
+  const updates = rawEco ? readDependabotUpdates(message) : null;
+  if (!updates) return null;
+  const packageEcosystem = normalizePolicyEcosystem(rawEco);
+  return updates.map(({ dependencyName, declaredUpdateType, prevVersion, newVersion }) => ({
+    dependencyName,
+    updateType: declaredUpdateType || calculateUpdateType(prevVersion, newVersion),
+    packageEcosystem,
+    prevVersion,
+    newVersion,
+  }));
 }
 
 export function findMetadataMismatch(pr, updates) {

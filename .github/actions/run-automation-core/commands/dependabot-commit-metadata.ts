@@ -1,4 +1,8 @@
 import { DEPENDABOT_USER_ID, matchesDependencyName, WEB_FLOW_USER_ID } from "#automation-core";
+import {
+  breaksBelowOne,
+  readDependabotUpdates,
+} from "#scripts/dependabot-policy/dependabot-policy-core.mjs";
 
 interface DependabotCommit {
   readonly sha: string;
@@ -29,11 +33,6 @@ export interface StandardsDependabotPolicy {
   readonly ecosystems?: readonly string[];
 }
 
-interface VersionLink {
-  readonly prevVersion: string;
-  readonly newVersion: string;
-}
-
 interface V3TierEvaluation {
   readonly eligible: boolean;
   readonly tier: "auto-merge-candidate" | "review-required" | "manual-review";
@@ -61,99 +60,17 @@ const ECOSYSTEM_ALIASES: Readonly<Record<string, string>> = {
   docker: "docker",
 };
 
-function stripMatchingQuotes(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.length < 2) return trimmed;
-  const first = trimmed[0];
-  const last = trimmed.at(-1);
-  const quoted = (first === '"' && last === '"') || (first === "'" && last === "'");
-  return quoted ? trimmed.slice(1, -1).trim() : trimmed;
-}
-
-function parseVersionLinks(message: string): Map<string, VersionLink[]> {
-  const linked = new Map<string, VersionLink[]>();
-  for (const match of message.matchAll(/^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu)) {
-    const name = match[1];
-    const newVersion = match[3];
-    if (!name || !newVersion) continue;
-    const list = linked.get(name) ?? [];
-    list.push({ prevVersion: match[2] ?? "", newVersion });
-    linked.set(name, list);
-  }
-  return linked;
-}
-
-function parseYamlEntryLine(entries: Record<string, string>[], rawLine: string): void {
-  const line = rawLine.replace(/\r$/u, "");
-  const itemMatch = /^- ([a-z-]+): *(.*)$/u.exec(line);
-  if (itemMatch?.[1] !== undefined && itemMatch[2] !== undefined) {
-    entries.push({ [itemMatch[1]]: stripMatchingQuotes(itemMatch[2]) });
-    return;
-  }
-  const fieldMatch = /^ {2}([a-z-]+): *(.*)$/u.exec(line);
-  const current = entries.at(-1);
-  if (
-    current &&
-    fieldMatch?.[1] !== undefined &&
-    fieldMatch[2] !== undefined &&
-    !(fieldMatch[1] in current)
-  ) {
-    current[fieldMatch[1]] = stripMatchingQuotes(fieldMatch[2]);
-  }
-}
-
-function parseYamlEntries(message: string): Record<string, string>[] {
-  const block = /^-{3}\r?\n([\s\S]*?)\r?\n^\.{3}$/mu.exec(message);
-  const body = block?.[1] ?? message;
-  const entries: Record<string, string>[] = [];
-  for (const rawLine of body.split(/\r?\n/u)) {
-    parseYamlEntryLine(entries, rawLine);
-  }
-  return entries;
-}
-
-function buildUpdateFromEntry(
-  entry: Record<string, string>,
-  link: VersionLink | undefined,
-  fallbackPrev: string,
-  fallbackNew: string,
-): ParsedDependabotUpdate | null {
-  const dependencyName = entry["dependency-name"] ?? "";
-  if (!dependencyName) return null;
-  const prevVersion = link?.prevVersion || fallbackPrev;
-  const newVersion = entry["dependency-version"] || link?.newVersion || fallbackNew;
-  const dependencyType = entry["dependency-type"];
-  const rawUpdateType = entry["update-type"];
-  const updateType =
-    rawUpdateType && VALID_UPDATE_TYPES.has(rawUpdateType) ? rawUpdateType : undefined;
-  return {
-    dependencyName,
-    ...(dependencyType ? { dependencyType } : {}),
-    ...(updateType ? { updateType } : {}),
-    ...(prevVersion ? { prevVersion } : {}),
-    ...(newVersion ? { newVersion } : {}),
-  };
-}
-
-function parseMessageEntries(message: string): ParsedDependabotUpdate[] {
-  const entries = parseYamlEntries(message);
-  const linked = parseVersionLinks(message);
-  const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(message);
-  const seen = new Map<string, number>();
-  const parsed: ParsedDependabotUpdate[] = [];
-  for (const [index, entry] of entries.entries()) {
-    const name = entry["dependency-name"] ?? "";
-    const nth = seen.get(name) ?? 0;
-    seen.set(name, nth + 1);
-    const update = buildUpdateFromEntry(
-      entry,
-      linked.get(name)?.[nth],
-      index === 0 ? (bump?.[1] ?? "") : "",
-      index === 0 ? (bump?.[2] ?? "") : "",
-    );
-    if (update) parsed.push(update);
-  }
-  return parsed;
+function parseMessageUpdates(message: string): ParsedDependabotUpdate[] {
+  const parsed = readDependabotUpdates(message) ?? [];
+  return parsed.map(
+    ({ dependencyName, dependencyType, declaredUpdateType, prevVersion, newVersion }) => ({
+      dependencyName,
+      ...(dependencyType ? { dependencyType } : {}),
+      ...(VALID_UPDATE_TYPES.has(declaredUpdateType) ? { updateType: declaredUpdateType } : {}),
+      ...(prevVersion ? { prevVersion } : {}),
+      ...(newVersion ? { newVersion } : {}),
+    }),
+  );
 }
 
 export function readVerifiedCommitUpdates(
@@ -172,7 +89,7 @@ export function readVerifiedCommitUpdates(
       commit.verificationReason === "valid",
   );
   if (!allVerified) return [];
-  const perCommit = commits.map((commit) => parseMessageEntries(commit.message));
+  const perCommit = commits.map((commit) => parseMessageUpdates(commit.message));
   if (perCommit.some((list) => list.length === 0)) return [];
   return perCommit.flat();
 }
@@ -207,6 +124,7 @@ function classifyVersionKind(
     if (next?.[1] !== "0" || !nextMinor) return "major";
     return nextMinor === prev[2] ? "patch" : "zero-minor";
   }
+  if (breaksBelowOne({ prevVersion, newVersion }, false)) return "zero-minor";
   return updateType === "version-update:semver-minor" ? "minor" : "patch";
 }
 

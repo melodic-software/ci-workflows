@@ -651,7 +651,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
             committerId: WEB_FLOW_USER_ID,
             verified: true,
             verificationReason: "valid",
-            message: "- dependency-name: vitest",
+            message: "---\nupdated-dependencies:\n- dependency-name: vitest\n...",
           },
         ],
         dependencyType: "direct:development",
