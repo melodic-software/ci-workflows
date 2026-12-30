@@ -9,7 +9,6 @@ import {
 
 const TRUSTED_CHECKPOINT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const SHA_RE = /^[0-9a-f]{40}$/u;
-const MAX_COMPARE_FILES = 300;
 
 function isTrustedBotActor(actor) {
   if (!actor || typeof actor !== "object") return false;
@@ -61,12 +60,9 @@ async function fetchWipBranchSha(github, repo, issueRaw) {
 function validateCheckpointCompare(compare, issueRaw, baseRef) {
   const aheadBy = Number(compare?.ahead_by ?? 0);
   const commits = Array.isArray(compare?.commits) ? compare.commits : [];
-  const files = Array.isArray(compare?.files) ? compare.files : [];
 
   if (aheadBy <= 0 || commits.length === 0) return `branch is not ahead of ${baseRef}`;
-  if (aheadBy > commits.length || files.length >= MAX_COMPARE_FILES) {
-    return "branch diff exceeds verifiable compare window";
-  }
+  if (aheadBy > commits.length) return "branch has more commits than one comparison lists";
 
   const expectedPrefix = `wip(automation): checkpoint issue #${issueRaw}`;
   const headHeadline = String(commits.at(-1)?.commit?.message ?? "").split("\n")[0];

@@ -157,7 +157,7 @@ test("automation-wip-branch.mjs verifies bot checkpoint commits and fails closed
                   },
                 },
               ],
-              files: [{ filename: "docs/CLAUDE.md" }],
+              files: Array.from({ length: 300 }, (_, i) => ({ filename: `docs/${i}/CLAUDE.md` })),
             },
           }),
         },
