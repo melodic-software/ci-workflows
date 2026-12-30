@@ -70,7 +70,7 @@ const LANGUAGES = [
     bad: "SELECT  1;\n",
     badEdited: "SELECT  2;\n",
     worse: "SELECT  1;\nSELECT  2;\n",
-    fix: "sqruff fix -- 'new.sql'",
+    fix: `sqruff --config "$STANDARDS_DIR/components/lefthook/sqruff.cfg" fix -- 'new.sql'`,
   },
   {
     tool: "jq",

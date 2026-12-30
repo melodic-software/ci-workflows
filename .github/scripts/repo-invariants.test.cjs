@@ -198,6 +198,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
   "ty",
   "hadolint",
   "yamllint",
+  "sqruff",
   "psscriptanalyzer",
 ]);
 

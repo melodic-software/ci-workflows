@@ -26,7 +26,7 @@ const SQRUFF_CONFIG_FILES = [
 const isSqruffConfig = (file) => SQRUFF_CONFIG_FILES.includes(path.posix.basename(file));
 
 const describeFix = (file) =>
-  `Fix: run \`sqruff fix -- ${shellQuote(file)}\` and correct by hand what it leaves. If the file is not in the ANSI dialect, first set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. Not a fix: a noqa comment, or switching a rule off.`;
+  `Fix: run \`sqruff --config "$STANDARDS_DIR/${SHARED_CONFIG}" fix -- ${shellQuote(file)}\` with STANDARDS_DIR set to a checkout of melodic-software/standards, and correct by hand what it leaves. If the file is not in the ANSI dialect, first set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. Not a fix: a noqa comment, or switching a rule off.`;
 
 function withFixOncePerFile(findings) {
   const described = new Set();
