@@ -924,7 +924,11 @@
         "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
         "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
-        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" }
+        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" },
+        "goTest": {
+          "$ref": "#/$defs/checkSwitch",
+          "description": "Tests of the changed Go packages that `gh preflight` runs at a push, as the check `go-test` in `melodic-software/standards`. `run-checks` runs no Go tests, so CI does not read this setting."
+        }
       }
     },
     "codeqlConfig": {
