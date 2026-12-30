@@ -8,7 +8,7 @@ Use read-only repository inspection to classify one work item, set its `size`, a
 
 - `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`. If `comments_not_shown` is above 0, say comments were not shown; Rule 3 still applies.
 - `.automation-context/owner-stops.md` (trusted): what the owner reserves.
-- Repository configuration in `automation.json` and conventions in `AGENTS.md`.
+- Repository configuration in `automation.json` and conventions in `AGENTS.md` if the repository has one.
 
 ## Rules
 
