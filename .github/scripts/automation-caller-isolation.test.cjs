@@ -154,3 +154,27 @@ test("the triage job reads untrusted issue text and may only read contents and w
     issues: "write",
   });
 });
+
+test("each weekday starts its own gardening capability, and only Monday and Tuesday open pull requests", () => {
+  const { with: inputs } = readWorkflow("_automation-gardening-schedule.yml").jobs[
+    "run-gardening-schedule"
+  ];
+  const chosen = (event) => {
+    const read = (value) => evaluate(value.slice(3, -2), { github: { event } });
+    return [read(inputs.capability), read(inputs.mode)];
+  };
+  assert.deepEqual(
+    [1, 2, 3, 4, 5].map((weekday) => chosen({ schedule: `17 6 * * ${weekday}` })),
+    [
+      ["simplify-code", "draft-pr"],
+      ["tidy-code", "draft-pr"],
+      ["perf-hill-climb", "readonly"],
+      ["retro-audit", "readonly"],
+      ["doc-ablation", "readonly"],
+    ],
+  );
+  assert.deepEqual(chosen({ schedule: "0 0 * * 0" }), ["simplify-code", "readonly"]);
+  const byHand = { capability: "scan-architecture", mode: "draft-pr" };
+  assert.deepEqual(chosen({ inputs: byHand }), Object.values(byHand));
+  assert.match(inputs["options-json"], /"max-open-prs":1\}/u);
+});
