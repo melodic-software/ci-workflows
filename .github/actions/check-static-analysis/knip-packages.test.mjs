@@ -416,7 +416,7 @@ function withStore(t, files) {
   const fixed = fixture(t, files);
   const store = fs.mkdtempSync(path.join(os.tmpdir(), "sa-package-store-"));
   t.after(() => fs.rmSync(store, { recursive: true, force: true }));
-  const knip = () => fixed.knip({ env: { AUTOMATION_SA_PACKAGES_CACHE_DIR: store } });
+  const knip = (env) => fixed.knip({ env: { ...env, AUTOMATION_SA_PACKAGES_CACHE_DIR: store } });
   return { ...fixed, store, knip, stored: () => fs.readdirSync(store).sort() };
 }
 
@@ -451,6 +451,17 @@ test(
     assert.equal(installs().length, 3);
   },
 );
+
+test("packages installed with other npm settings are not used", POSIX_ONLY, (t) => {
+  const { knip, installs } = withStore(t);
+  const settings = [
+    { NODE_ENV: "production" },
+    { NODE_ENV: "development" },
+    { npm_config_omit: "dev" },
+  ];
+  for (const env of [...settings, ...settings]) knip(env);
+  assert.equal(installs().length, settings.length);
+});
 
 test("an install removes the packages that no check used for a week", POSIX_ONLY, (t) => {
   const { store, knip, stored } = withStore(t);

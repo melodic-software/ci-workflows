@@ -14,16 +14,21 @@ export function makeStageDir(env, parent = env.RUNNER_TEMP) {
 
 export const makeInstallDir = (env) => makeStageDir(env, storeOf(env));
 
-function hashStage(stageDir, options) {
+const isNpmSetting = (name) => name === "NODE_ENV" || /^npm_config_/iu.test(name);
+
+function hashStage(stageDir, env, options) {
   const files = fs
     .readdirSync(stageDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath, entry.name))
     .sort()
     .map((file) => [path.relative(stageDir, file), fs.readFileSync(file, "utf8")]);
+  const settings = Object.entries(env)
+    .filter(([name]) => isNpmSetting(name))
+    .sort(([a], [b]) => (a < b ? -1 : 1));
   const platform = [process.version, process.platform, process.arch];
   return createHash("sha256")
-    .update(JSON.stringify([files, options, platform]))
+    .update(JSON.stringify([files, settings, options, platform]))
     .digest("hex");
 }
 
@@ -51,7 +56,7 @@ function keep(stageDir, stored) {
 export function installOnce({ stageDir, env, options, install }) {
   const store = storeOf(env);
   if (!store) return { stageDir, reason: install() };
-  const stored = path.join(store, hashStage(stageDir, options));
+  const stored = path.join(store, hashStage(stageDir, env, options));
   if (fs.existsSync(stored)) {
     const now = new Date();
     fs.utimesSync(stored, now, now);
