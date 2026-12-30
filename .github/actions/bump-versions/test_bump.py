@@ -358,6 +358,24 @@ class PinShapesTest(unittest.TestCase):
                 ).encode("utf-8"),
             )
 
+    def test_a_json_path_that_leads_to_no_string_is_refused(self) -> None:
+        text = '{"a": [{"b": "1"}, "2"], "c": 3}'
+        self.assertEqual(pins.json_value_span(text, ".a[0].b"), (13, 16))
+        self.assertEqual(pins.json_value_span(text, ".a[1]"), (19, 22))
+        refusals = {
+            ".a[2]": "is not in the file",
+            ".a.b": "expected {",
+            ".c[0]": r"expected \[",
+            ".c": "is not a string scalar",
+            ".a[*]": "is not a plain key and index path",
+        }
+        for path, reason in refusals.items():
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(bump.BumpError, reason),
+            ):
+                pins.json_value_span(text, path)
+
 
 class LineAndFormatTest(unittest.TestCase):
     def test_line_keeps_releases_inside_the_pin_line(self) -> None:

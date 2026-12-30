@@ -182,43 +182,54 @@ def planned_edits(
     return edits, note
 
 
-def resolve_tool(
-    row: dict[str, Any], tool: dict[str, Any], work: Path, run: ResolveContext
-) -> list[PinEdit] | None:
-    run_ctx = run.ctx
-    scalar = pins.read_pin(tool["version"], Path(tool["file"]))
-    row["current"] = policy_mod.pinned_version(tool, str(scalar))
+def _select_release(
+    tool: dict[str, Any], current: str, run: ResolveContext
+) -> policy_mod.Selection:
+    source = tool["source"]
+    listed = list_releases(source, run.policy, run.now, ctx=run.ctx)
     releases = with_image(
-        tool["source"],
-        date_tags(
-            tool["source"],
-            list_releases(tool["source"], run.policy, run.now, ctx=run_ctx),
-            row["current"],
-            ctx=run_ctx,
-        ),
-        row["current"],
+        source,
+        date_tags(source, listed, current, ctx=run.ctx),
+        current,
         lookup_digest=run.lookup_digest,
     )
-    sel = policy_mod.select(releases, row["current"], run.policy, tool, run.now)
+    sel = policy_mod.select(releases, current, run.policy, tool, run.now)
     package = advisories.package_of(tool)
     if package and sel.latest and sel.chosen != sel.latest:
-        found = advisories.reviewed(package, run_ctx)
-        sel = policy_mod.security_fix(sel, row["current"], found, package)
+        found = advisories.reviewed(package, run.ctx)
+        return policy_mod.security_fix(sel, current, found, package)
+    return sel
+
+
+def _selection_facts(
+    sel: policy_mod.Selection, current: str, now: dt.datetime
+) -> dict[str, Any]:
+    facts: dict[str, Any] = {}
     if sel.beyond_line:
-        row["latestOutsideLine"] = sel.beyond_line.version
+        facts["latestOutsideLine"] = sel.beyond_line.version
     if sel.beyond_line_ready:
-        row["outsideLinePastCooldown"] = sel.beyond_line_ready.version
-    row |= {
-        "latest": sel.latest.version if sel.latest else row["current"],
+        facts["outsideLinePastCooldown"] = sel.beyond_line_ready.version
+    return facts | {
+        "latest": sel.latest.version if sel.latest else current,
         "latestDate": policy_mod.iso(sel.latest.date) if sel.latest else None,
         "daysBehind": policy_mod.days_between(
-            sel.oldest_newer.date if sel.oldest_newer else None, run.now
+            sel.oldest_newer.date if sel.oldest_newer else None, now
         ),
         "cooldownDays": sel.cooldown,
         "cooldownApplied": bool(sel.latest and sel.chosen != sel.latest),
         "exception": None,
         "target": sel.chosen.version if sel.chosen else None,
     }
+
+
+def resolve_tool(
+    row: dict[str, Any], tool: dict[str, Any], work: Path, run: ResolveContext
+) -> list[PinEdit] | None:
+    run_ctx = run.ctx
+    scalar = pins.read_pin(tool["version"], Path(tool["file"]))
+    row["current"] = policy_mod.pinned_version(tool, str(scalar))
+    sel = _select_release(tool, row["current"], run)
+    row |= _selection_facts(sel, row["current"], run.now)
     if sel.chosen is None:
         row["outcome"] = "current" if sel.latest is None else "held-by-cooldown"
         return None
