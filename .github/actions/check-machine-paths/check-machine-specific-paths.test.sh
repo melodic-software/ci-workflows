@@ -82,6 +82,12 @@ scan
 expect 'a file name cannot start a workflow command' 1 '- ::error::spoof/a.md:1'
 
 new_repo
+add_file a:b.md "$HOME_FOLDER\ntext\n$HOME_FOLDER\n"
+add_file a:c.md "$HOME_FOLDER\n"
+scan
+expect 'every line in files with a colon in the name is listed' 1 $'- a:b.md:1\n- a:b.md:3\n- a:c.md:1\n'
+
+new_repo
 add_file notes.md "$(for ((line = 1; line <= 21; line++)); do printf '%s\\n' "$HOME_FOLDER"; done)"
 scan
 expect 'a long list is cut and says so' 1 'notes.md:20

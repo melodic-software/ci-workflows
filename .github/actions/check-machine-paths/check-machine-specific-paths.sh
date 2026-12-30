@@ -32,7 +32,7 @@ copy_tracked_files() {
 # shellcheck disable=SC2310 # a failed step returns its status, and the caller stops
 copy_tracked_files || not_judged 'the tracked files could not be read'
 
-printf '%s' '{{range .}}{{.File}}:{{.StartLine}}{{"\x00"}}{{end}}' >"$work/report.tmpl"
+printf '%s' '{{range .}}{{.StartLine}}:{{.File}}{{"\x00"}}{{end}}' >"$work/report.tmpl"
 status=0
 (
   cd -- "$work/scan"
@@ -48,9 +48,12 @@ if ((status == 0)); then
   exit 0
 fi
 
-sort -z -u -t : -k 1,1 -k 2,2n -- "$work/report" >"$work/hits"
-mapfile -d '' -t hits <"$work/hits"
-hits=("${hits[@]#repository/}")
+sort -z -u -t : -k 2 -k 1,1n -- "$work/report" >"$work/hits"
+hits=()
+while IFS= read -r -d '' hit; do
+  file="${hit#*:}"
+  hits+=("${file#repository/}:${hit%%:*}")
+done <"$work/hits"
 echo "Home folder of one person found:" >&2
 print_names "${hits[@]:0:MAX_HITS_SHOWN}" >&2
 if ((${#hits[@]} > MAX_HITS_SHOWN)); then
