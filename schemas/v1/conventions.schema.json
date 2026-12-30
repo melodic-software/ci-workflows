@@ -43,7 +43,6 @@
         "keepList": { "type": "string", "pattern": "\\S" },
         "classCMaxLines": { "type": "integer", "minimum": 1 },
         "docScope": { "enum": ["all", "public", "none"] },
-        "docMaxLines": { "type": "integer", "minimum": 1 },
         "allow": {
           "type": "array",
           "uniqueItems": true,

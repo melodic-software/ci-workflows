@@ -125,7 +125,6 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     "check-links-online.yml#check-links",
     "maintenance-file-recurring-issues.yml#file-dead-suppressions",
     "maintenance-scan-secrets-and-code.yml#scan",
-    "pr-run-checks-dotnet-mutation.yml#run-mutation-tests",
     "pr-run-checks-go.yml#check-linux",
     "pr-run-checks-go.yml#check-windows",
     "pr-run-checks-go.yml#govulncheck",

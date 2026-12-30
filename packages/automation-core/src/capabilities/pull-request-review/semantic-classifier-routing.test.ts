@@ -72,14 +72,15 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       scopeDeltaChanged: true,
       policySelfEdit: true,
       breakGlassApplied: false,
-      reason: "policySelfEdit: a session that did not write it merges it by hand",
+      reason:
+        "semantic classifier flagged security-critical (confidence=0.92): drops a review rule",
     },
   } as const;
   const enforcing = reducePrPipelineVerdicts(enforcingParams);
   assert.equal(enforcing.pipelineOutcome, "hold");
   assert.equal(enforcing.verifyHold, true);
   assert.equal(enforcing.shouldSetFailed, true);
-  assert.match(enforcing.holdReasons[0] ?? "", /policySelfEdit/u);
+  assert.match(enforcing.holdReasons[0] ?? "", /drops a review rule/u);
 
   const release = (matchedSha: string) =>
     reducePrPipelineVerdicts({
@@ -89,7 +90,7 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   assert.equal(release("b".repeat(40)).pipelineOutcome, "hold");
   const released = release(HEAD_SHA);
   assert.equal(released.pipelineOutcome, "pass");
-  assert.match(released.advisoryReasons[0] ?? "", /policySelfEdit/u);
+  assert.match(released.advisoryReasons[0] ?? "", /drops a review rule/u);
 });
 
 test("a break-glass note from the semantic classifier stays visible and doesn't hold", () => {

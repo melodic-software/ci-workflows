@@ -22,14 +22,45 @@ export FETCHED="$temporary_directory/fetched"
 tool_folder="$STANDARDS_CHECKOUT/components/shared-files"
 mkdir -p -- "$tool_folder"
 cat >"$tool_folder/fetch-shared-files.mjs" <<'TOOL'
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-export function run(root, [command]) {
-  fs.appendFileSync(process.env.FETCHED, `${command} ${path.resolve(root)}\n`);
+import { pathToFileURL } from "node:url";
+export function run(root, [command, ref]) {
+  if (command === "changes") {
+    process.stdout.write(`changes to ${ref}\n`);
+  } else {
+    fs.appendFileSync(process.env.FETCHED, `${command} ${path.resolve(root)}\n`);
+  }
+  const { GH_TOKEN, GITHUB_TOKEN, GH_CONFIG_DIR, HOME } = process.env;
+  const { stdout: helpers } = spawnSync("git", ["config", "--get-all", "credential.helper"], { encoding: "utf8" });
+  const logins = [path.join(GH_CONFIG_DIR, "hosts.yml"), path.join(HOME, ".netrc")];
+  if (GH_TOKEN || GITHUB_TOKEN || helpers || logins.some((file) => fs.existsSync(file))) {
+    process.stderr.write("the tool has a login\n");
+    return 1;
+  }
+  if (spawnSync("git", ["-C", root, "status"]).status !== 0) {
+    process.stderr.write("the tool cannot use the checkout\n");
+    return 1;
+  }
+  if (spawnSync("git", ["ls-remote", pathToFileURL(process.env.LOCAL_REPOSITORY).href]).status === 0) {
+    process.stderr.write("the tool can read a local repository\n");
+    return 1;
+  }
   return fs.readFileSync(path.join(root, "shared-files.json"), "utf8").includes(command) ? 1 : 0;
 }
 TOOL
+
+export LOCAL_REPOSITORY="$temporary_directory/local"
+git init -q "$LOCAL_REPOSITORY"
+export GH_TOKEN=login GITHUB_TOKEN=login GH_CONFIG_DIR="$temporary_directory/login"
+mkdir -- "$GH_CONFIG_DIR"
+printf 'github.com:\n' >"$GH_CONFIG_DIR/hosts.yml"
+export HOME="$GH_CONFIG_DIR"
+printf 'machine github.com login test\n' >"$HOME/.netrc"
+printf '[credential]\n\thelper = global\n[safe]\n\tdirectory = *\n' >"$temporary_directory/global-settings"
+printf '[credential]\n\thelper = system\n' >"$temporary_directory/system-settings"
 
 new_repository() {
   repository="$(mktemp -d "$temporary_directory/repository.XXXXXX")"
@@ -67,22 +98,80 @@ done)"
 [[ $(sort -t / -k 2 -s "$FETCHED") == "$expected" ]] || fail "fetch: ran for '$(<"$FETCHED")'"
 
 new_repository
-add_list app check-commits
+add_list app '{"stub": "check-commits"}'
 run fetch
 [[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'not on the default branch'*'re-run the failed job'* ]] || fail "an unmerged commit: exit $rc ($output)"
 [[ $(<"$FETCHED") == "check-commits $repository/app" ]] || fail 'files of an unmerged commit were fetched'
 
 new_repository
-add_list app fetch
+add_list app '{"stub": "fetch"}'
 run fetch
 [[ $rc -eq 1 ]] || fail "a failed fetch: exit $rc"
 [[ $output == *'::error file=app/shared-files.json::'* ]] || fail "a failed fetch names no list: $output"
 
 new_repository
-add_list $'odd\n::error::forged' fetch
+add_list $'odd\n::error::forged' '{"stub": "fetch"}'
 run fetch
 [[ $rc -eq 1 && $output == *'::error file=odd%0A%3A%3Aerror%3A%3Aforged/shared-files.json::'* ]] || fail "an odd folder name: exit $rc ($output)"
 [[ $output != *$'\n::error::forged'* ]] || fail 'a folder name became a workflow command'
+
+for folder in .git/hooks nested/.GIT 'git~1/hooks'; do
+  new_repository
+  add_list . "{\"homes\": [{\"to\": \".shared-files/a\"}, {\"to\": \"$folder\"}]}"
+  run fetch
+  [[ $rc -eq 1 && $output == *'names a folder of Git as a target'* && ! -s $FETCHED ]] || fail "target $folder: exit $rc ($output)"
+done
+
+new_repository
+add_list -h '{"homes": [{"to": ".git/hooks"}]}'
+run fetch
+[[ $rc -eq 1 && $output == *'names a folder of Git as a target'* && ! -s $FETCHED ]] || fail "a list whose path starts like an option: exit $rc ($output)"
+
+new_repository
+add_list $'app\n' '{}'
+run fetch
+[[ $rc -eq 0 && $(<"$FETCHED") == "check-commits $repository/app"$'\n\n'"fetch $repository/app" ]] || fail "a folder name that ends in a line break: exit $rc ($output)"
+
+new_repository
+add_list . '{}'
+GIT_CONFIG_GLOBAL="$temporary_directory/global-settings" GIT_CONFIG_SYSTEM="$temporary_directory/system-settings" \
+  GIT_CONFIG_NOSYSTEM=0 GIT_TEST_ASSUME_DIFFERENT_OWNER=1 run fetch
+[[ $rc -eq 0 ]] || fail "a runner with logins in its Git settings and a checkout of another owner: exit $rc ($output)"
+
+new_repository
+add_list . '{"homes": [{"to": ".shared-files/a.git"}]}'
+run fetch
+[[ $rc -eq 0 ]] || fail "a target that only ends in .git: exit $rc ($output)"
+
+new_repository
+mkdir -p -- "$repository/app/.shared-files/.tool"
+ln -s "$temporary_directory" "$repository/app/.shared-files/.tool/unfinished"
+add_list app '{}'
+run fetch
+[[ $rc -eq 1 && $output == *'Git tracks app/.shared-files/.tool/unfinished'* && ! -s $FETCHED ]] || fail "a tracked link in the work folder: exit $rc ($output)"
+
+commit() {
+  git -C "$repository" -c user.name=test -c user.email=test@example.com commit -qm change
+  git -C "$repository" rev-parse HEAD
+}
+context="$temporary_directory/context"
+mkdir -- "$context"
+export TARGET_DIRS="$context"$'\n'"$temporary_directory/absent"
+new_repository
+add_list . '{}'
+add_list same '{}'
+MERGE_BASE="$(commit)"
+add_list . '{"homes": []}'
+add_list new '{}'
+COMPARE_TO="$(commit)"
+export MERGE_BASE COMPARE_TO
+git -C "$repository" checkout -q "$MERGE_BASE"
+run changes
+[[ $rc -eq 0 && $(<"$context/shared-files-changes.diff") == $'# shared-files.json\nchanges to '"$COMPARE_TO" ]] ||
+  fail "changes: exit $rc ($output) $(cat -- "$context"/*)"
+rm -- "$context/shared-files-changes.diff"
+COMPARE_TO="$MERGE_BASE" run changes
+[[ $rc -eq 0 && ! -e "$context/shared-files-changes.diff" ]] || fail "no changed list: exit $rc ($output)"
 
 repository="$temporary_directory/no-repository"
 mkdir -- "$repository"

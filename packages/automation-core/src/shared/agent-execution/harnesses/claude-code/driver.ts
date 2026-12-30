@@ -39,6 +39,7 @@ import {
   runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { createStartupFiles, envScrub, hiddenNames, writeLimits } from "./shell-isolation.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   applyClaudeToolProfile,
@@ -274,7 +275,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           stage,
           runId: input.runId,
         });
-      const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
+      createStartupFiles(layout.writeFile);
+      const hiddenEnvNames = hiddenNames(invocation.credential);
+      const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries, hiddenEnvNames);
 
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
@@ -309,6 +312,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             sandboxEnabled,
             allowedDomains,
             denyRead,
+            writeLimits: writeLimits(harnessRoot),
+            secretEnvNames: hiddenEnvNames,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
             blockOutsideReads: confinesReads(invocation),
@@ -363,7 +368,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...(Number.isFinite(deadlineMs)
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          ...envScrub(sandboxEnabled),
           ...webLimits.env,
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime

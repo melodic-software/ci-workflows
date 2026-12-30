@@ -143,7 +143,6 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
         requireScope: false,
         doNotMergeLabel: "do-not-merge",
         linkageMode: "enforce",
-        issueRefPattern: "#[0-9]+",
         rateLimitWaitSeconds: 120,
       },
     },

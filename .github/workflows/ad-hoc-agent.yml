@@ -150,6 +150,7 @@ jobs:
       max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns || '45' }}
       timeout-minutes: ${{ steps.opts.outputs.timeout-minutes || steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
+      check-tools: ${{ (steps.config.outputs.harness || 'claude-code') == 'claude-code' && contains(',verify,draft-pr,pr,', format(',{0},', steps.prepare.outputs.mode)) && steps.config.outputs.check-tools || '[]' }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}

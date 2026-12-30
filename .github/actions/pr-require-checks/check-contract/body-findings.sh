@@ -1,12 +1,9 @@
 # shellcheck shell=bash
 
 write_contract_settings() {
-  local settings="$1" response_file="$2" ref_pattern=""
-  [[ "${ISSUE_REF_PATTERN:-}" == "${DEFAULT_ISSUE_REF_PATTERN:-}" ]] || ref_pattern="${ISSUE_REF_PATTERN:-}"
+  local settings="$1" response_file="$2"
   mkdir -p -- "$settings/.github"
-  jq -n --arg ref "$ref_pattern" \
-    '{prContract: ({titleMode: "off", linkageMode: "enforce"} + (if $ref == "" then {} else {issueRefPattern: $ref} end))}' \
-    >"$settings/.preflight.json" || return 1
+  printf '%s\n' '{"prContract":{"titleMode":"off","linkageMode":"enforce"}}' >"$settings/.preflight.json" || return 1
   jq -r '
     (.data.repository.pullRequestTemplates // [])
     | map(select(type == "object" and (.body | type) == "string" and (.body | test("\\S"))))

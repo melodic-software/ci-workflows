@@ -104,95 +104,16 @@ run_case 0 timeout "$linkage_timeout"
 expect_output 'linkage=fail'
 expect_log 'Negated closing reference "close #2" (trigger "not")'
 
-tracker_pattern='[a-z][a-z0-9]*-[0-9]+'
-
-echo 'case: the default pattern rejects a tracker id and keeps the #N message'
+echo 'case: a tracker id is no issue reference'
 set_pull 'feat: add check-contract' "Closes ENG-123${sections}" someone ''
 run_case 0
 expect_output 'linkage=fail'
 expect_log 'Missing a native closing keyword (Closes/Fixes/Resolves #N)'
-run_case 0 ISSUE_REF_PATTERN=''
-expect_output 'linkage=fail'
-set_pull 'feat: add check-contract' "Closes #12${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN=''
-expect_output 'linkage=pass'
 
-echo 'case: a custom pattern accepts its own ids as closers and Refs markers'
-set_pull 'feat: add check-contract' "Closes ENG-123${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=pass'
-set_pull 'feat: add check-contract' "Refs: SW2-1${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=pass'
-
-echo 'case: a custom pattern replaces #N and names itself in the message'
-set_pull 'feat: add check-contract' "Closes #12${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=fail'
-expect_log 'Missing a native closing keyword'
-set_pull 'feat: add check-contract' "Refs: #12${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=fail'
-
-echo 'case: a colon may stand before an id of a custom pattern'
-set_pull 'feat: add check-contract' "Fixes: ENG-7${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=pass'
-
-echo 'case: a POSIX case class in a custom pattern still matches'
-set_pull 'feat: add check-contract' "Closes ENG-123${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN='[[:upper:]]+-[0-9]+'
-expect_output 'linkage=pass'
-set_pull 'feat: add check-contract' "Refs: ENG-123${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN='[[:upper:]]+-[0-9]+'
-expect_output 'linkage=pass'
-
-echo 'case: text may follow an id'
-set_pull 'feat: add check-contract' "Closes ENG-123.${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=pass'
+echo 'case: text may follow an issue number'
 set_pull 'feat: add check-contract' "Closes #12-followup${sections}" someone ''
 run_case 0
 expect_output 'linkage=pass'
-
-echo 'case: negation handling applies to a custom pattern'
-set_pull 'feat: add check-contract' "This does not close ENG-123.${sections}"$'\nNo linked issue\n' someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=fail'
-expect_log 'Negated closing reference "close ENG-123" (trigger "not")'
-
-echo 'case: the no-issue opt-out still passes with a custom pattern'
-set_pull 'feat: add check-contract' "No related issue: tooling only${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="$tracker_pattern"
-expect_output 'linkage=pass'
-
-echo 'case: an invalid or empty-matching pattern is rejected before any API call'
-for bad_pattern in '([a-z' 'a)|(b'; do
-  run_case 1 ISSUE_REF_PATTERN="$bad_pattern"
-  expect_log 'issue-ref-pattern is not a valid extended regex'
-  expect_no_gh_calls_at_all
-done
-for bad_pattern in '.*' '(#[0-9]+)?'; do
-  run_case 1 ISSUE_REF_PATTERN="$bad_pattern"
-  expect_log 'issue-ref-pattern matches the empty string'
-  expect_no_gh_calls_at_all
-done
-for bad_pattern in '^[a-z]+-[0-9]+' '[a-z]+-[0-9]+$'; do
-  run_case 1 ISSUE_REF_PATTERN="$bad_pattern"
-  expect_log 'issue-ref-pattern must not be anchored'
-  expect_no_gh_calls_at_all
-done
-run_case 1 ISSUE_REF_PATTERN=$'#[0-9]+\n.*'
-expect_log 'issue-ref-pattern must be a single line'
-expect_no_gh_calls_at_all
-
-echo 'case: a pattern carrying awk code is data, not code'
-injected="$temporary_directory/injected"
-set_pull 'feat: add check-contract' "Closes #12${sections}" someone ''
-run_case 0 ISSUE_REF_PATTERN="x\" ~ system(\"touch ${injected}\") ~ \"x"
-if [[ -e "$injected" ]]; then
-  fail_case 'the issue-ref-pattern input executed as awk code'
-fi
 
 echo 'case: a closing keyword only inside an HTML comment does not satisfy linkage'
 set_pull 'feat: add check-contract' "<!-- Closes #12 -->"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''

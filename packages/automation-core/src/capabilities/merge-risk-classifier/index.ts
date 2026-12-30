@@ -9,6 +9,7 @@ export {
 export {
   type EvaluateSemanticClassifierGateParams,
   evaluateSemanticClassifierGate,
+  resolveModeForChange,
   type SemanticClassifierValidationResult,
   type ValidateSemanticClassifierOutputParams,
   validateSemanticClassifierOutput,

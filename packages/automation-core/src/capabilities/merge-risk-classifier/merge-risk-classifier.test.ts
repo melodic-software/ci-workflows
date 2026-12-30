@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { MergeRiskAssessment } from "#shared/kernel/index.ts";
+import type { MergeRiskAssessment, SemanticClassifierMode } from "#shared/kernel/index.ts";
 
 import {
   buildSemanticClassifierContext,
@@ -64,6 +64,17 @@ test("shouldRunSemanticClassifier respects off/advisory/enforcing, Dependabot au
     isDependabotAutoSkip: true,
   });
   assert.equal(depSelfEdit.run, true);
+
+  for (const config of [
+    { mode: "off", enabled: false },
+    { enabled: false },
+    { mode: "advisory" },
+  ] as const) {
+    const selfEdit = { config, deterministicAssessment: SAMPLE_ASSESSMENT, policySelfEdit: true };
+    const { run, effectiveMode } = shouldRunSemanticClassifier(selfEdit);
+    assert.deepEqual({ run, effectiveMode }, { run: true, effectiveMode: "enforcing" });
+    assert.equal(shouldRunSemanticClassifier({ ...selfEdit, allAiDisabled: true }).run, false);
+  }
 });
 
 test("buildSemanticClassifierContext caps listed files and preserves deterministic pre-filter metadata", () => {
@@ -155,21 +166,76 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
   const selfEditBlocksBreakGlass = evaluateSemanticClassifierGate({
     mode: "enforcing",
     expectedHeadSha: HEAD_SHA,
-    rawOutput: {
-      head_sha: HEAD_SHA,
-      humanReviewRequired: false,
-      axis: "none",
-      confidence: 0.99,
-      scopeDeltaChanged: false,
-      breakGlassApproved: true,
-      rationale: "Claimed benign",
-      evidencePaths: ["docs/review/policy.md"],
-    },
+    rawOutput: { ...validHighRisk, breakGlassApproved: true },
     policySelfEdit: true,
     breakGlassEligible: true,
   });
   assert.equal(selfEditBlocksBreakGlass.status, "hold");
   assert.equal(selfEditBlocksBreakGlass.breakGlassApplied, false);
+});
+
+test("a change of a review rule is held by its meaning, not by its path", () => {
+  const judge = (
+    verdict: Record<string, unknown>,
+    policySelfEdit = true,
+    mode: SemanticClassifierMode = "enforcing",
+    confidenceThreshold?: number,
+  ) =>
+    evaluateSemanticClassifierGate({
+      mode,
+      expectedHeadSha: HEAD_SHA,
+      policySelfEdit,
+      confidenceThreshold,
+      rawOutput: {
+        head_sha: HEAD_SHA,
+        scopeDeltaChanged: true,
+        breakGlassApproved: false,
+        evidencePaths: ["docs/review/policy.md"],
+        ...verdict,
+      },
+    });
+
+  const harmless = {
+    humanReviewRequired: false,
+    axis: "none",
+    confidence: 0.9,
+    rationale: "Only the target of one link changes",
+  };
+  const link = judge(harmless);
+  assert.equal(link.status, "pass");
+  assert.equal(link.humanReviewRequired, false);
+  assert.equal(link.policySelfEdit, true);
+
+  const looser = {
+    humanReviewRequired: true,
+    axis: "security-critical",
+    confidence: 0.4,
+    rationale: "Drops the rule that a token broker change waits for the owner",
+  };
+  const held = judge(looser);
+  assert.equal(held.status, "hold");
+  assert.match(held.reason, /Drops the rule/u);
+  assert.equal(judge(looser, false).status, "pass");
+
+  for (const inDoubt of [{ confidence: 0.69 }, { axis: "security-critical" }]) {
+    const doubtful = judge({ ...harmless, ...inDoubt });
+    assert.equal(doubtful.status, "hold");
+    assert.equal(doubtful.humanReviewRequired, true);
+    assert.match(doubtful.reason, /not sure.*Only the target/u);
+    assert.equal(judge({ ...harmless, ...inDoubt }, false).status, "pass");
+  }
+
+  const unsure = { ...harmless, confidence: 0.4 };
+  assert.equal(judge(unsure, true, "enforcing", 0).status, "hold");
+  assert.equal(judge({ ...looser, confidence: 0.1 }, false, "enforcing", 0).status, "hold");
+  assert.equal(judge(harmless, true, "enforcing", 0.95).status, "hold");
+
+  assert.equal(judge({}).status, "hold");
+  for (const mode of ["off", "advisory"] as const) {
+    assert.equal(judge(looser, true, mode).status, "hold");
+    assert.equal(judge({}, true, mode).status, "hold");
+    assert.equal(judge(harmless, true, mode).status, "pass");
+  }
 });
 
 test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode with matching SHA, same merge-base, and no scope delta", () => {

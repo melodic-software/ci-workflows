@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { SecurityGuardError } from "#automation-core/types";
 
@@ -827,10 +828,13 @@ test("invoke-agent-adapter bounds the harness problems in its result JSON", asyn
 
 test("the rubric hash covers a definition that the output schema refers to", () => {
   const dir = makeTemporaryDirectory("rubric-hash-");
-  const jsonSchemaPath = path.join(dir, "output.schema.json");
-  fs.writeFileSync(jsonSchemaPath, '{"properties":{"problems":{"$ref":"problems.schema.json"}}}');
-  const hashWith = (maxItems: number) => {
-    fs.writeFileSync(path.join(dir, "problems.schema.json"), JSON.stringify({ maxItems }));
+  const sharedPath = fileURLToPath(
+    new URL("harness-problems.schema.json", import.meta.resolve("#automation-core/telemetry")),
+  );
+  const { $schema: _dialect, ...definition } = JSON.parse(fs.readFileSync(sharedPath, "utf8"));
+  const hashOf = (problems: object) => {
+    const jsonSchemaPath = path.join(dir, "output.schema.json");
+    fs.writeFileSync(jsonSchemaPath, JSON.stringify({ properties: { problems } }));
     return resolveJudgeProvenance({
       stage: "code-review",
       harness: "claude-code",
@@ -839,8 +843,8 @@ test("the rubric hash covers a definition that the output schema refers to", () 
       jsonSchemaPath,
     })?.rubricHash;
   };
-  const [first, same, changed] = [hashWith(1), hashWith(1), hashWith(2)];
-  assert.match(first ?? "", /^[0-9a-f]{64}$/u);
-  assert.equal(same, first);
-  assert.notEqual(changed, first);
+  const referred = hashOf({ $ref: path.relative(dir, sharedPath) });
+  assert.match(referred ?? "", /^[0-9a-f]{64}$/u);
+  assert.equal(referred, hashOf(definition));
+  assert.notEqual(referred, hashOf({ ...definition, maxItems: 1 }));
 });

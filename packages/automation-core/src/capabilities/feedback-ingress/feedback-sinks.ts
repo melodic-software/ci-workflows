@@ -10,10 +10,12 @@ import {
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
-import { renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
+const GITHUB_PAGE_SIZE = 100;
+const REPEAT_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 const REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/u;
 const SAFE_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const DEFAULT_ISSUE_LABELS = Object.freeze(["feedback", "untrusted-input"] as const);
@@ -62,6 +64,11 @@ function buildFeedbackIssueTitle(record: SanitizedFeedbackRecord): string {
   return `${prefix}${summary}`;
 }
 
+function readText(entry: unknown, field: "body" | "html_url"): string {
+  const value = (entry as Readonly<Record<string, unknown>> | null)?.[field];
+  return typeof value === "string" ? value : "";
+}
+
 export interface GitHubIssueSinkConfig {
   readonly repository: string;
   readonly token?: string | undefined;
@@ -99,23 +106,22 @@ export class GitHubIssueSink implements FeedbackSink {
     this.fetchImpl = config.fetchImpl;
   }
 
-  async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
+  private endpointFor(record: SanitizedFeedbackRecord): string {
+    const issues = `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}/issues`;
+    return record.targetNumber === null ? issues : `${issues}/${record.targetNumber}/comments`;
+  }
+
+  private async request(
+    method: "GET" | "POST",
+    endpoint: string,
+    payload?: Readonly<Record<string, unknown>>,
+  ): Promise<unknown> {
     const token = (await this.resolveToken()).trim();
     if (!isGitHubAppInstallationToken(token)) {
       throw new Error("GitHubIssueSink resolved token must be a GitHub App installation token");
     }
-    const body = renderUntrustedFeedbackMarkdown(record);
-    const repoPath = `/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
-    const isComment = record.targetNumber !== null;
-    const endpoint = isComment
-      ? `${repoPath}/issues/${record.targetNumber}/comments`
-      : `${repoPath}/issues`;
-    const payload = isComment
-      ? { body }
-      : { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] };
-
     const res = await this.fetchImpl(`${this.apiBaseUrl}${endpoint}`, {
-      method: "POST",
+      method,
       headers: {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,
@@ -123,23 +129,50 @@ export class GitHubIssueSink implements FeedbackSink {
         "user-agent": "melodic-feedback-ingress",
         "x-github-api-version": "2022-11-28",
       },
-      body: JSON.stringify(payload),
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) {
-      throw new Error(`GitHubIssueSink POST ${endpoint} failed (HTTP ${res.status})`);
+      throw new Error(`GitHubIssueSink ${method} ${endpoint} failed (HTTP ${res.status})`);
     }
-    const parsed: unknown = await res.json().catch(() => null);
-    const htmlUrl =
-      parsed !== null && typeof parsed === "object" && "html_url" in parsed
-        ? (parsed as { readonly html_url?: unknown }).html_url
-        : undefined;
+    return await res.json().catch(() => null);
+  }
+
+  private resultFor(record: SanitizedFeedbackRecord, entry: unknown): FeedbackSinkResult {
+    const htmlUrl = readText(entry, "html_url");
     return {
       sink: this.name,
-      location:
-        typeof htmlUrl === "string" && htmlUrl !== "" ? htmlUrl : `${this.apiBaseUrl}${endpoint}`,
+      location: htmlUrl || `${this.apiBaseUrl}${this.endpointFor(record)}`,
       recordId: record.id,
     };
+  }
+
+  /** GitHub is the memory: each entry carries its id, also when the answer of GitHub was lost. */
+  async find(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult | null> {
+    const start = feedbackMarkerStart(record.id);
+    const [label] = this.defaultLabels;
+    const since = new Date(Date.parse(record.submittedAt) - REPEAT_WINDOW_MS).toISOString();
+    const filter =
+      record.targetNumber === null
+        ? `&state=all${label ? `&labels=${encodeURIComponent(label)}` : ""}`
+        : "";
+    for (let page = 1; ; page += 1) {
+      const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}&since=${since}${filter}`;
+      const entries = await this.request("GET", endpoint);
+      if (!Array.isArray(entries)) throw new Error(`GitHubIssueSink GET ${endpoint} gave no list`);
+      const entry = entries.find((one: unknown) => readText(one, "body").startsWith(start));
+      if (entry) return this.resultFor(record, entry);
+      if (entries.length < GITHUB_PAGE_SIZE) return null;
+    }
+  }
+
+  async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
+    const body = renderUntrustedFeedbackMarkdown(record);
+    const payload =
+      record.targetNumber === null
+        ? { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] }
+        : { body };
+    return this.resultFor(record, await this.request("POST", this.endpointFor(record), payload));
   }
 }
 
@@ -179,5 +212,16 @@ export class LocalJsonlSink implements FeedbackSink {
     const line = `${JSON.stringify(record)}\n`;
     await this.fs.appendFile(this.filePath, line);
     return { sink: this.name, location: this.filePath, recordId: record.id };
+  }
+
+  async find(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult | null> {
+    if (!this.fs.readFile) throw new Error("LocalJsonlSink needs readFile to find a record");
+    const lines = new TextDecoder().decode((await this.fs.readFile(this.filePath)) ?? undefined);
+    const isStored = lines
+      .split("\n")
+      .some(
+        (line) => line !== "" && (JSON.parse(line) as SanitizedFeedbackRecord).id === record.id,
+      );
+    return isStored ? { sink: this.name, location: this.filePath, recordId: record.id } : null;
   }
 }

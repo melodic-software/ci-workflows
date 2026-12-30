@@ -69,11 +69,6 @@ export function loadStandardsGlossaryModules({ standardsDir, notify }) {
     return {
       loadConfig: configMod.loadConfig,
       stageGlossaries: stageMod.stageGlossaries,
-      STAGE_MODES: stageMod.STAGE_MODES ?? { FULL: "full", COMPACT: "compact" },
-      OMISSION_REASONS: stageMod.OMISSION_REASONS ?? {
-        OVER_FILE_BUDGET: "over-file-budget",
-        OVER_TOTAL_BUDGET: "over-total-budget",
-      },
     };
   } catch (error) {
     notify(error instanceof Error ? error.message : String(error));
@@ -233,40 +228,12 @@ function maybeAddFallbackGlossary({
   return [FALLBACK_REPOSITORY_GLOSSARY_PATH];
 }
 
-function notifyBudgetOmissions({
-  omitted,
-  fileContents,
-  mapPath,
-  config,
-  omissionReasons,
-  notify,
-}) {
-  const { OVER_FILE_BUDGET, OVER_TOTAL_BUDGET } = omissionReasons;
-  for (const item of omitted) {
-    if (item.reason !== OVER_FILE_BUDGET && item.reason !== OVER_TOTAL_BUDGET) {
-      continue;
-    }
-    const bytes = Buffer.byteLength(fileContents.get(item.path) ?? "", "utf8");
-    const fileLimit = item.path === mapPath ? config.mapMaxBytes : config.maxBytes;
-    const limit = item.reason === OVER_TOTAL_BUDGET ? config.maxTotalBytes : fileLimit;
-    notify(`${item.path} has ${bytes} bytes, more than the limit of ${limit}`);
-  }
-}
-
-function formatStagedSections(staged, compactMode) {
-  const sections = [];
-  const compactPaths = [];
-  for (const entry of staged) {
-    const trimmed = entry.content.trim();
-    if (trimmed.length === 0) {
-      continue;
-    }
-    if (entry.mode === compactMode) {
-      compactPaths.push(entry.path);
-    }
-    sections.push(`<!-- this repository: ${entry.path} -->\n\n${trimmed}\n`);
-  }
-  return { content: sections.join("\n"), compactPaths };
+function formatStagedSections(staged) {
+  return staged
+    .map(({ path: filePath, content }) => ({ filePath, trimmed: content.trim() }))
+    .filter(({ trimmed }) => trimmed.length > 0)
+    .map(({ filePath, trimmed }) => `<!-- this repository: ${filePath} -->\n\n${trimmed}\n`)
+    .join("\n");
 }
 
 export async function stageRepoGlossariesWithStandards({
@@ -322,25 +289,9 @@ export async function stageRepoGlossariesWithStandards({
     changedFiles: effectiveChangedFiles,
     config: effectiveConfig,
     readFilePort: async (relPath) => fileContents.get(relPath) ?? null,
-    maxTotalBytes: effectiveConfig.maxTotalBytes,
   });
-  if (
-    !result ||
-    !Array.isArray(result.staged) ||
-    !result.telemetry ||
-    !Array.isArray(result.telemetry.omitted)
-  ) {
+  if (!Array.isArray(result?.staged)) {
     throw new Error("standards stageGlossaries returned an invalid result shape");
   }
-
-  notifyBudgetOmissions({
-    omitted: result.telemetry.omitted,
-    fileContents,
-    mapPath,
-    config: effectiveConfig,
-    omissionReasons: standardsModules.OMISSION_REASONS,
-    notify,
-  });
-  const formatted = formatStagedSections(result.staged, standardsModules.STAGE_MODES.COMPACT);
-  return { ...formatted, reason: result.telemetry.reason };
+  return formatStagedSections(result.staged);
 }

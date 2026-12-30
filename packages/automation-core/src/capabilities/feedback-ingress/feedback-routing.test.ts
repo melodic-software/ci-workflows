@@ -60,6 +60,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
       hmacInvite: { secret },
       resolveSink: (repository) => ({
         name: `sink:${repository}`,
+        find: async () => null,
         persist: async (record) => {
           persistedRepos.push(record.repository);
           return { sink: `sink:${repository}`, location: "ok", recordId: record.id };
@@ -259,6 +260,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
           attachmentPublicBaseUrl: "http://evil.example",
           sink: {
             name: "noop",
+            find: async () => null,
             persist: async (r) => ({ sink: "noop", location: "ok", recordId: r.id }),
           },
           hmacInvite: { secret },

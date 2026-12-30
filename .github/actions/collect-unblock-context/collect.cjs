@@ -15,7 +15,7 @@ const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"])
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const BREAK_GLASS_LABELS = new Set(["break-glass"]);
 const REVIEW_CHECK_NAME_RE =
-  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|Approve Merge|Record Approval|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;
 const MAX_CHECK_PAGES = 10;
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {

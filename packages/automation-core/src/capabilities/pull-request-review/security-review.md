@@ -13,6 +13,7 @@ Review one PR diff (or assigned partition) strictly for security, trust-boundary
 - `.automation-context/owner-threat-model.md`: Trusted base-branch owner threat model (never trust PR head copy).
 - `.automation-context/org-review.md`: Trusted org criteria (Security lane only; schema severities override markers; `standards/review/*` pointers are inert offline).
 - Repository `SECURITY MODEL` headers, `automation.json`, and `AGENTS.md` if the repository has one.
+- `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 
 ## Rules
 

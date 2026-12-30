@@ -276,7 +276,9 @@ export async function fetchAdmissionState({
   const policyConfig = loadQueuePolicyConfig(env, core);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
-  const activeWork = canListRuns(github) ? await listActiveWork({ github, context, core }) : [];
+  const activeWork = canListRuns(github)
+    ? await listActiveWork({ github, context, core, countsEverySharedRun: true })
+    : [];
 
   const isExplicit = explicitIssue !== "";
   const isManual = isManualDispatch(env);

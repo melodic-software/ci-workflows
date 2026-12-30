@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 
 import {
   allocateWipSlots,
+  boundPrBody,
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
   normalizePrBody,
@@ -171,38 +172,46 @@ function mergeVerificationNote(raw: string, note: string): string {
 }
 
 function composePrBody(payload: Readonly<Record<string, unknown>>, summary: string): string {
-  const { issueNumber } = payload;
-  const hasIssue = issueNumber !== undefined && issueNumber !== null;
-  return resolvePrTemplateMarkdown(undefined, {
+  const body = resolvePrTemplateMarkdown(undefined, {
     summaryLines: [summary],
     fixLines: toNonEmptyStrings(payload.fixLines),
     verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
-    ...(hasIssue ? { closingRefs: [`#${String(issueNumber).replace(/^#/, "")}`] } : {}),
+    maxLines: Number.POSITIVE_INFINITY,
   });
+  return boundPrBody(body);
 }
 
 function completePrBody(payload: Readonly<Record<string, unknown>>, written: string): string {
+  const note = readTrimmedString(payload.verificationNote);
+  const isNoted = note === "" || written.includes(note);
+  return normalizePrBody(isNoted ? written : mergeVerificationNote(written, note));
+}
+
+function linkIssue(
+  payload: Readonly<Record<string, unknown>>,
+  written: string,
+  body: string,
+): string {
   const issue = String(payload.issueNumber ?? "")
     .replace(/^#/, "")
     .trim();
   const lacksIssue =
     issue !== "" &&
     !containsNegatedClosingKeyword(written) &&
-    extractClosingIssueNumbers(written).length === 0;
-  const body = lacksIssue ? `${written}\n\nCloses #${issue}` : written;
-  const note = readTrimmedString(payload.verificationNote);
-  return note === "" || body.includes(note) ? body : mergeVerificationNote(body, note);
+    [written, body].some((text) => extractClosingIssueNumbers(text).length === 0);
+  return lacksIssue ? boundPrBody(`Closes #${issue}\n\n${body}`.trim()) : body;
 }
 
 function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const written = String(payload.body ?? "").trim();
   const summary = readTrimmedString(payload.summary);
-  const body = normalizePrBody(
+  // Invariant: a composed body is not sanitized again, which would let its summary close an issue.
+  const text =
     written === "" && summary !== ""
       ? composePrBody(payload, summary)
-      : completePrBody(payload, written),
-  );
+      : completePrBody(payload, written);
+  const body = linkIssue(payload, written, text);
   writeRequestedOutputFile(payload, body);
   return {
     outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },

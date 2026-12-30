@@ -353,6 +353,16 @@ test("a check whose name only resembles the verdict's still starts a round", asy
   }
 });
 
+test("a rejected approval starts no round, because a person decided", async () => {
+  for (const job of ["Approve Merge", "Record Approval"]) {
+    const result = await unblock({
+      comments: [await verdictComment("hold")],
+      failing: [`Report Review Status / ${job}`],
+    });
+    assert.equal(result.starts, false, job);
+  }
+});
+
 test("the review's jobs have the names that the lane looks for", () => {
   const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
   const { jobs } = parseWorkflow(
@@ -374,6 +384,17 @@ test("the review's jobs have the names that the lane looks for", () => {
     "Report Harness Problem": false,
     "Merge Pull Request": false,
   });
+
+  const report = parseWorkflow(
+    readFileSync(path.join(ROOT, ".github/workflows/pr-review-report-status.yml"), "utf8"),
+  );
+  const answers = Object.values<{ name: string }>(report.jobs).filter(({ name }) =>
+    isReviewVerdictCheck(`Report Review Status / ${name}`),
+  );
+  assert.deepEqual(
+    answers.map(({ name }) => name),
+    ["Approve Merge", "Record Approval"],
+  );
 });
 
 test("isReviewVerdictCheck matches verdict checks linearly without backtracking", () => {

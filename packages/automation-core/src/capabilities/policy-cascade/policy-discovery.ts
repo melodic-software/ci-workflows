@@ -39,6 +39,7 @@ const DEFAULT_BREAK_GLASS_LABELS: readonly string[] = Object.freeze(["break-glas
 const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /^docs\/review\//iu,
   /^standards\/review\//iu,
+  /^standards\/process\/autonomy-boundaries\.md$/iu,
   /(?:^|\/)REVIEW-POLICY\.md$/iu,
   /^REVIEW\.md$/iu,
   /^(?:\.github\/|docs\/)?CODEOWNERS$/iu,

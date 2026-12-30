@@ -17,7 +17,6 @@ else
     "requireScope",
     "doNotMergeLabel",
     "linkageMode",
-    "issueRefPattern",
     "rateLimitWaitSeconds"
   ] as $supported |
   ($c | keys - $supported) as $unknown |
@@ -56,7 +55,6 @@ else
       "require-scope": bool_val("requireScope"),
       "do-not-merge-label": non_empty_str("doNotMergeLabel"),
       "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce", "off"]),
-      "issue-ref-pattern": non_empty_str("issueRefPattern"),
       "rate-limit-wait-seconds": rate_wait
     } | with_entries(select(.value != null))
   end

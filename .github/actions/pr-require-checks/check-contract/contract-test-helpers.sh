@@ -293,7 +293,6 @@ run_case() {
     DO_NOT_MERGE_LABEL=do-not-merge \
     EXEMPT_AUTHORS='' \
     LINKAGE_MODE=advisory \
-    ISSUE_REF_PATTERN='' \
     GH_API_RETRY_BASE_SECONDS=0 \
     "$@" \
     bash "$script_directory/run.sh" >"$log_file" 2>&1

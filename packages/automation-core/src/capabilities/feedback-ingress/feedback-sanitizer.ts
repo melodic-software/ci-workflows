@@ -268,6 +268,11 @@ function trimPercentEncodedSafe(raw: string, maxChars: number): string {
   return sliced.replace(/%[0-9A-Fa-f]?$/u, "");
 }
 
+function validateSenderId(raw: unknown): readonly string[] {
+  const isValid = raw === undefined || (typeof raw === "string" && raw !== "");
+  return isValid ? [] : ["id must be a non-empty string"];
+}
+
 function validateScalarFields(raw: FeedbackSubmissionRaw) {
   const errors: string[] = [];
   const categoryRaw = readOptionalString(raw.category, "category", errors, "other")
@@ -325,7 +330,12 @@ export function sanitizeFeedbackSubmission(
   );
   const pinsCheck = validatePins(raw.pins);
   const attachmentsCheck = validateFeedbackAttachments(raw.attachments, maxAttachmentBytes);
-  const errors = [...scalars.errors, ...pinsCheck.errors, ...attachmentsCheck.errors];
+  const errors = [
+    ...validateSenderId(raw.id),
+    ...scalars.errors,
+    ...pinsCheck.errors,
+    ...attachmentsCheck.errors,
+  ];
 
   if (errors.length > 0) {
     return { ok: false, draft: null, errors };
@@ -334,6 +344,7 @@ export function sanitizeFeedbackSubmission(
   return {
     ok: true,
     draft: {
+      senderId: raw.id ?? null,
       category: scalars.categoryRaw as FeedbackCategory,
       decision: scalars.decisionRaw === "" ? null : (scalars.decisionRaw as FeedbackDecision),
       message: scalars.messageResult.text,

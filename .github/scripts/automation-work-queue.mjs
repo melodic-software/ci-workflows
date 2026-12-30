@@ -7,6 +7,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
+import { hasActiveImplementation, isSharedRun } from "./automation-shared-runs.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -286,7 +287,8 @@ async function readCurrentWorkflowId(github, context) {
   return currentRun.data?.workflow_id ?? null;
 }
 
-function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
+function shouldCountActiveRun(run, currentWorkflowId, currentRunId, countsEverySharedRun) {
+  if (run && isSharedRun(run)) return countsEverySharedRun || run.id < currentRunId;
   if (!run || run.id === currentRunId) return false;
   if (currentWorkflowId !== null && run.workflow_id === currentWorkflowId) {
     return run.id < currentRunId;
@@ -310,7 +312,7 @@ async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
   return hitCap;
 }
 
-async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
+async function fetchActiveWorkflowRuns(github, context, currentWorkflowId, countsEverySharedRun) {
   const runsById = new Map();
   const hasRepoList = typeof github.rest?.actions?.listWorkflowRunsForRepo === "function";
   const hasWorkflowList =
@@ -324,7 +326,8 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
           per_page: ACTIVE_RUN_PAGE_SIZE,
           page,
         }),
-      filterRun: (run) => shouldCountActiveRun(run, currentWorkflowId, context.runId),
+      filterRun: (run) =>
+        shouldCountActiveRun(run, currentWorkflowId, context.runId, countsEverySharedRun),
       runsById,
     });
     if (!hitCap || !hasWorkflowList) return runsById;
@@ -345,12 +348,29 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
   return runsById;
 }
 
-export async function listActiveWork({ github, context, core }) {
+export async function listActiveWork({ github, context, core, countsEverySharedRun = false }) {
   const activeWork = [];
   try {
     const currentWorkflowId = await readCurrentWorkflowId(github, context);
-    const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
+    const runsById = await fetchActiveWorkflowRuns(
+      github,
+      context,
+      currentWorkflowId,
+      countsEverySharedRun,
+    );
     for (const run of runsById.values()) {
+      if (
+        isSharedRun(run) &&
+        !(await hasActiveImplementation({
+          github,
+          repo: context.repo,
+          run,
+          core,
+          retry: withBoundedRetry,
+        }))
+      ) {
+        continue;
+      }
       const issueNumber = await resolveActiveRunIssueNumber(
         github,
         context.repo,
