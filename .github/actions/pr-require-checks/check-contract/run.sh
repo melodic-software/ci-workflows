@@ -59,8 +59,7 @@ for _lib in \
   fork-guard.sh \
   reserved-branch-guard.sh \
   title-rule.sh \
-  template-sections.sh \
-  body-linkage-analysis.sh \
+  body-findings.sh \
   linkage-contract.sh \
   merge-queue-contract.sh; do
   source_sibling "$_lib"
@@ -246,6 +245,7 @@ jq -e '.data.repository.pullRequest.comments
 
 pr_title="$(jq -r .title <"$pr_json")"
 pr_author="$(jq -r .user.login <"$pr_json")"
+jq -r .title <"$pr_json" >"$scratch/title.txt"
 jq -r .body <"$pr_json" >"$scratch/body.txt"
 jq -r '.labels[].name' <"$pr_json" >"$scratch/labels.txt"
 
