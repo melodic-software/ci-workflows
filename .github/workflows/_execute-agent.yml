@@ -108,6 +108,9 @@ on:
       harness-problems-json:
         description: JSON array of bounded, redacted harness problems reported by the stage.
         value: ${{ jobs.run-agent.outputs.harness-problems-json }}
+      has-harness-problem-reports:
+        description: "`true` when the stage uploaded harness problem reports with a fingerprint, else empty."
+        value: ${{ jobs.run-agent.outputs.has-harness-problem-reports }}
 
 permissions:
   contents: read
@@ -140,6 +143,7 @@ jobs:
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
       harness-problems: ${{ steps.publish-output.outputs.harness-problems }}
       harness-problems-json: ${{ steps.publish-output.outputs.harness-problems-json }}
+      has-harness-problem-reports: ${{ steps.publish-output.outputs.has-harness-problem-reports }}
     steps:
       - name: Resolve workflow options
         id: opts

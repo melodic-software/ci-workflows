@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { classifyExecutionFailure, codexDriver } from "../../index.ts";
 import { TEST_MODELS } from "../../invocation-models.fixture.ts";
@@ -157,7 +158,7 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
     PACKAGE_ROOT,
     "src/capabilities/pull-request-review/spec-verify.schema.json",
   );
-  const specSchema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<string, unknown>;
+  const specSchema = readOutputSchema(specSchemaPath);
   const prepared = codexDriver.prepareInvocation({
     invocation: makeCodexInvocation({
       stage: "spec-verify",
@@ -217,7 +218,7 @@ test("codexDriver adapts spec-verify.schema.json for strict mode and parses fail
     if (rec.items !== undefined) assertAllPropertiesTyped(rec.items, `${label}[]`);
   };
   for (const schemaFile of schemaFiles) {
-    const raw = JSON.parse(fs.readFileSync(schemaFile, "utf8")) as Record<string, unknown>;
+    const raw = readOutputSchema(schemaFile);
     const adaptedPrepared = codexDriver.prepareInvocation({
       invocation: makeCodexInvocation({
         stage: "work-implementation",

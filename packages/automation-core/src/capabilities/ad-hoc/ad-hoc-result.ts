@@ -1,4 +1,5 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
 import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
@@ -64,13 +65,12 @@ function readNumber(value: unknown): number {
 
 export function extractHarnessProblems(rawOutput: unknown): readonly string[] {
   if (!isPlainRecord(rawOutput)) return [];
-  const candidates = [rawOutput.harness_problems, rawOutput.harnessProblems].flatMap((entry) =>
-    Array.isArray(entry) ? entry : [],
+  const candidates = [rawOutput.harness_problems, rawOutput.harnessProblems].flatMap(
+    harnessProblemTexts,
   );
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const item of candidates) {
-    if (typeof item !== "string") continue;
     const cleaned = sanitizeLine(item, MAX_PROBLEM_CHARS);
     if (cleaned === "" || seen.has(cleaned)) continue;
     seen.add(cleaned);

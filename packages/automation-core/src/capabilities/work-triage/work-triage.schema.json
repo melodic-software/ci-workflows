@@ -31,10 +31,6 @@
     "conwip_eligible": { "type": "boolean" },
     "triage_summary": { "type": "string", "minLength": 1, "maxLength": 600 },
     "comment": { "type": "string", "maxLength": 4000 },
-    "harness_problems": {
-      "type": "array",
-      "maxItems": 10,
-      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
-    }
+    "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }
