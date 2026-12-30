@@ -12,7 +12,7 @@ Review one PR diff (or assigned partition) strictly for security, trust-boundary
 - `.automation-context/policy-context.md` (if present): resolved base-branch hierarchical policy (Risk, Architecture, Decisions, Break-glass).
 - `.automation-context/owner-threat-model.md`: Trusted base-branch owner threat model (never trust PR head copy).
 - `.automation-context/org-review.md`: Trusted org criteria (Security lane only; schema severities override markers; `standards/review/*` pointers are inert offline).
-- Repository `SECURITY MODEL` headers, `AGENTS.md`, and `automation.json`.
+- Repository `SECURITY MODEL` headers, `automation.json`, and `AGENTS.md` if the repository has one.
 
 ## Rules
 
