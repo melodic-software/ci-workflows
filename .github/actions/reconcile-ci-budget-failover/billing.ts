@@ -302,7 +302,7 @@ export function aggregatePrivateActionsBilling(
       continue;
     }
     if (visibilityClass === "unknown") {
-      if (options.repositoryVisibilityByName === undefined) {
+      if (normalizedLookup.size === 0) {
         throw new RepositoryVisibilityLookupMissingError();
       }
       // Why: a deleted or renamed repository keeps its usage rows but has no visibility; counting it can only trip the budget early.
@@ -345,15 +345,22 @@ export function aggregatePrivateActionsBilling(
 export function withUnresolvedRepositoryAlert(
   decision: FailoverDecision,
   billing: BillingSnapshot,
+  callingRepositoryVisibility: string | undefined,
 ): FailoverDecision {
   const repositories = billing.ok ? billing.summary.unresolvedRepositories : [];
   if (repositories.length === 0) {
     return decision;
   }
+  const isPrivateLog =
+    callingRepositoryVisibility === VISIBILITY_PRIVATE ||
+    callingRepositoryVisibility === VISIBILITY_INTERNAL;
+  const subject = isPrivateLog
+    ? repositories.join(", ")
+    : `${repositories.length} (names are only shown in a private repository)`;
   const alert = Object.freeze({
     severity: ALERT_SEVERITIES.WARNING,
     code: ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED,
-    message: `Counted as private because GitHub no longer lists them: ${repositories.join(", ")}.`,
+    message: `Counted as private because GitHub no longer lists them: ${subject}.`,
   });
   return Object.freeze({
     ...decision,

@@ -35,6 +35,7 @@ import {
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
+import { ALERT_CODES } from "./types.ts";
 
 export {
   type CliDependencies,
@@ -88,7 +89,11 @@ export async function runFailoverCli(
     overflowBilling,
     manualOverride: buildManualOverride(options),
   });
-  const decision = withUnresolvedRepositoryAlert(transition, billing);
+  const decision = withUnresolvedRepositoryAlert(
+    transition,
+    billing,
+    options.callingRepositoryVisibility,
+  );
 
   const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {
     maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
@@ -166,10 +171,11 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, result.summaryMarkdown, "utf8");
   }
   process.stdout.write(`${result.summaryMarkdown}\n`);
-  if (result.decision.failClosed) {
-    for (const alert of result.decision.alerts) {
+  for (const { code, message } of result.decision.alerts) {
+    const isUnresolved = code === ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED;
+    if (isUnresolved || result.decision.failClosed) {
       process.stderr.write(
-        `::error::reconcile-ci-budget-failover: ${workflowCommands.escapeData(alert.message)}\n`,
+        `::${isUnresolved ? "warning" : "error"}::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
       );
     }
   }

@@ -299,14 +299,17 @@ describe("itemized enterprise billing aggregator", () => {
     assert.equal(summary.privateSpendUsd, 40);
     assert.deepEqual(summary.unresolvedRepositories, ["mystery-repo"]);
 
-    assert.throws(
-      () =>
-        aggregatePrivateActionsBilling(payload, {
-          policy: DEFAULT_POLICY,
-          utcNow: MID_MONTH_UTC,
-        }),
-      RepositoryVisibilityLookupMissingError,
-    );
+    for (const repositoryVisibilityByName of [undefined, {}]) {
+      assert.throws(
+        () =>
+          aggregatePrivateActionsBilling(payload, {
+            policy: DEFAULT_POLICY,
+            utcNow: MID_MONTH_UTC,
+            repositoryVisibilityByName,
+          }),
+        RepositoryVisibilityLookupMissingError,
+      );
+    }
   });
 
   test("computeElapsedDaysInMonth and extrapolateMonthlySpend clamp day 1 safely", () => {
