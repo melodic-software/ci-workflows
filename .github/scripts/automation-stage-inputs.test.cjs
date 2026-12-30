@@ -148,6 +148,29 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
+test("every stage whose agent has a shell gets the check tools of the repository", () => {
+  const shellStages = workflows.flatMap(([name, { jobs }]) =>
+    Object.entries(jobs ?? {})
+      .map(([jobName, job]) => [`${name}:${jobName}`, jobs, String(job.with?.["options-json"])])
+      .filter(
+        ([where, , options]) =>
+          !where.startsWith("_partitioned-agent-stage.yml:") &&
+          /"tools":"[^"]*Bash|'(?:workspace-edit|readonly-verify)'/u.test(options),
+      ),
+  );
+  assert.ok(shellStages.length > 0);
+  const withoutTools = shellStages.filter(([, jobs, options]) => {
+    if (options.includes('"tools-to-install":')) return false;
+    const contextJob = /"ctx":\{0\}.*?toJSON\(needs\.([\w-]+)\.outputs\)/su.exec(options)?.[1];
+    const tools = String(jobs[contextJob]?.outputs?.["check-tools"]);
+    return !tools.includes("steps.config.outputs.check-tools");
+  });
+  assert.deepEqual(
+    withoutTools.map(([where]) => where),
+    [],
+  );
+});
+
 test("_execute-agent passes the Claude API key only to an api-key run, and counts the subscription token for it", () => {
   const source = fs.readFileSync(path.join(__dirname, "../workflows/_execute-agent.yml"), "utf8");
   const lines = source
