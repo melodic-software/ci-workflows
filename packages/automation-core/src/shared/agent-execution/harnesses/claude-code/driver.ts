@@ -5,7 +5,7 @@ import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
-import { assertAllowedEffectsMatchedForTools, toolBaseName } from "../../tool-policy.ts";
+import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import { buildProblemReportingMcpConfig } from "../harness-problem-mcp.ts";
 import {
@@ -42,8 +42,8 @@ import {
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   applyClaudeToolProfile,
+  assertPowerfulToolsNamed,
   CLAUDE_MUTATING_TOOLS,
-  CLAUDE_SHELL,
   confinesReads,
   limitEditsToDir,
   loadsShell,
@@ -54,27 +54,8 @@ import {
 import { inspectClaudeWebAccess } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
-const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
 const READ_BLOCK_SHELL_HINT =
   "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
-
-function assertPowerfulToolsNamed(input: PrepareHarnessInput): void {
-  const { invocation } = input;
-  const loaded = new Set(resolveClaudeTools(invocation.tools ?? []));
-  const missing = [
-    ...new Set(
-      resolveClaudeTools(invocation.allowedTools)
-        .map(toolBaseName)
-        .filter((tool) => TOOLS_TO_NAME.includes(tool) && !loaded.has(tool)),
-    ),
-  ];
-  if (missing.length > 0) {
-    throw new SecurityGuardError(
-      "ALLOWED_TOOL_NOT_LOADED",
-      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: only the tools named there are loaded, so the agent would run without them`,
-    );
-  }
-}
 
 function resolveExternalPluginCandidates(
   workingDir: string,
@@ -247,7 +228,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const webLimits = resolveWebLimits(invocation);
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
-    assertPowerfulToolsNamed(effectiveInput);
+    assertPowerfulToolsNamed(invocation);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
     if (invocation.blockOutsideReads && sandboxEnabled) {

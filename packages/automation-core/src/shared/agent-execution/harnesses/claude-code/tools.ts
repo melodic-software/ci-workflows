@@ -6,7 +6,7 @@ import {
 
 import { resolveToolsWithMap, TOOL_PROFILE_PERMISSIONS, toolBaseName } from "../../tool-policy.ts";
 
-export const CLAUDE_SHELL = "Bash";
+const CLAUDE_SHELL = "Bash";
 const CLAUDE_TOOL_MAP: Readonly<Record<CanonicalToolPermission, readonly string[]>> = Object.freeze(
   {
     read: Object.freeze(["Read"]),
@@ -37,6 +37,27 @@ export function resolveClaudeLoadedTools(
   if (invocation.tools !== undefined) return resolveClaudeTools(invocation.tools);
   const allowed = [...new Set(resolveClaudeTools(invocation.allowedTools).map(toolBaseName))];
   return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
+}
+
+const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+
+export function assertPowerfulToolsNamed(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
+): void {
+  const loaded = new Set(resolveClaudeTools(invocation.tools ?? []));
+  const missing = [
+    ...new Set(
+      resolveClaudeTools(invocation.allowedTools)
+        .map(toolBaseName)
+        .filter((tool) => TOOLS_TO_NAME.includes(tool) && !loaded.has(tool)),
+    ),
+  ];
+  if (missing.length > 0) {
+    throw new SecurityGuardError(
+      "ALLOWED_TOOL_NOT_LOADED",
+      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: only the tools named there are loaded, so the agent would run without them`,
+    );
+  }
 }
 
 export function loadsShell(
