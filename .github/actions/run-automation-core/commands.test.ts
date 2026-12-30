@@ -7,6 +7,7 @@ import test from "node:test";
 import { sanitizeJudgeProvenance } from "#automation-core";
 import { redactSensitiveTokens } from "#automation-core/runtime";
 
+import { executeCommandAsync } from "./cli.ts";
 import { buildStepContext, finalizeBatchResult, readBatchSteps } from "./commands/batch.ts";
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 import {
@@ -373,3 +374,25 @@ test("loadPrVerdictArtifacts matches judgeProvenance to the winning artifact att
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+for (const [name, mergeRisk, mode] of [
+  ["no merge-risk settings", undefined, "enforcing"],
+  ["merge-risk switched on without a mode", { enabled: true }, "enforcing"],
+  ["advisory set", { semanticClassifier: { mode: "advisory" } }, "advisory"],
+] as const) {
+  test(`the merge-risk check is ${mode} in a repository with ${name}`, async (t) => {
+    const workspaceDir = mkdtempSync(path.join(os.tmpdir(), "merge-risk-mode-"));
+    t.after(() => rmSync(workspaceDir, { recursive: true, force: true }));
+    const stages = mergeRisk ? { "merge-risk": mergeRisk } : {};
+    writeFileSync(
+      path.join(workspaceDir, "automation.json"),
+      JSON.stringify({ schemaVersion: 1, stages }),
+    );
+    const { outputs } = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir,
+      stage: "merge-risk-classifier",
+    });
+    assert.equal(JSON.parse(outputs["stage-config"] ?? "").mode, mode);
+  });
+}

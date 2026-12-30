@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { loadConfigStrict, resolveSemanticClassifierConfig } from "./index.ts";
+import {
+  loadConfigStrict,
+  resolveSemanticClassifierConfig,
+  resolveSemanticClassifierMode,
+} from "./index.ts";
 
 test("policy cascade defaults to enabled and fails closed on self-edits", () => {
   const defaults = loadConfigStrict({ schemaVersion: 1 }).policyCascade;
@@ -22,6 +26,15 @@ test("an enabled merge-risk classifier defaults to enforcing mode", () => {
     stages: { "merge-risk": { semanticClassifier: { enabled: true } } },
   });
   assert.equal(resolveSemanticClassifierConfig(config)?.mode, "enforcing");
+});
+
+test("only a valid mode switches the hold of the merge-risk classifier off", () => {
+  const modes = ["off", "advisory", "enforcing", "Advisory", "", undefined, null];
+  assert.deepEqual(modes.map(resolveSemanticClassifierMode), [
+    "off",
+    "advisory",
+    ...Array.from({ length: 5 }, () => "enforcing"),
+  ]);
 });
 
 test("resolveSemanticClassifierConfig resolves semanticClassifier consistently from stages or execution.stages", () => {

@@ -11,7 +11,7 @@ import {
   mergePolicyCascade,
 } from "#automation-core/capabilities/policy-cascade";
 import { scoreMergeRisk } from "#automation-core/capabilities/pull-request-review";
-import { stagedPromptPath } from "#automation-core/config";
+import { resolveSemanticClassifierMode, stagedPromptPath } from "#automation-core/config";
 
 import {
   DEFAULT_AUTOMATION_FILE,
@@ -248,7 +248,7 @@ function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoT
   });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
-  const mode = cfg.mode === "off" || cfg.mode === "advisory" ? cfg.mode : "enforcing";
+  const mode = resolveSemanticClassifierMode(cfg.mode);
   const run =
     !workflowModifiedSkip &&
     env.ALL_AI_DISABLED !== "true" &&
