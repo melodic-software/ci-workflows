@@ -97,7 +97,6 @@ updates:
 
   - package-ecosystem: docker
     directories:
-      - /images/ci-dotnet
       - /images/ci-playwright
     labels: ["dependencies"]
     schedule:
