@@ -149,12 +149,7 @@ test("verifyUpstreamPromptSnapshots enforces repository/catalog parity and fails
 
   const withExtra = [
     ...snapshots,
-    {
-      fileName: "unexpected.md",
-      content: "# Extra\n",
-      sha256: makeTestDigest("f"),
-      bytes: 8,
-    },
+    { fileName: "unexpected.md", content: "# Extra\n", sha256: makeTestDigest("f"), bytes: 8 },
   ];
   assert.equal(
     verifyUpstreamPromptSnapshots(lock, withExtra, {

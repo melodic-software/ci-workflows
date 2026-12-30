@@ -39,11 +39,7 @@ for (const [spelling, checks] of [
 test("the comment lint, line cap and ratchets cannot be switched off in the change", async () => {
   const { outputs } = await resolveChange(
     runChecks({}),
-    runChecks({
-      commentLint: false,
-      maxFileLines: false,
-      policyRatchets: false,
-    }),
+    runChecks({ commentLint: false, maxFileLines: false, policyRatchets: false }),
   );
   assert.equal(outputs["comment-lint"], "true");
   assert.equal(outputs["max-file-lines"], "true");
@@ -270,15 +266,9 @@ test("extra shell files can gain files but not lose them or gain excluded codes"
         shellExtraExcludeCodes: "SC1090,SC2034",
       },
     ),
-    {
-      "extra-globs": "dot_profile\ndot_bashrc\n:(glob)home/**",
-      "extra-exclude-codes": "SC1090",
-    },
+    { "extra-globs": "dot_profile\ndot_bashrc\n:(glob)home/**", "extra-exclude-codes": "SC1090" },
   );
-  const firstUse = {
-    shellGlobs: [":(glob)home/**"],
-    shellExtraExcludeCodes: "SC1090",
-  };
+  const firstUse = { shellGlobs: [":(glob)home/**"], shellExtraExcludeCodes: "SC1090" };
   assert.deepEqual(await shellcheckOptions({}, firstUse), {
     "extra-globs": ":(glob)home/**",
     "extra-exclude-codes": "SC1090",
@@ -337,10 +327,7 @@ test("a check the base leaves off starts with the change's own settings", async 
   const { outputs, keptFromBase } = await resolveChange(
     {
       "automation.json": settings({
-        staticAnalysis: {
-          mode: "enforcing",
-          tools: { ty: { enabled: false } },
-        },
+        staticAnalysis: { mode: "enforcing", tools: { ty: { enabled: false } } },
         runChecks: { commentHygiene: false },
       }),
     },
@@ -348,10 +335,7 @@ test("a check the base leaves off starts with the change's own settings", async 
       "automation.json": JSON.stringify({
         conventions: { commentPolicy: { exclude: ["vendor/**"] } },
         checks: {
-          staticAnalysis: {
-            mode: "enforcing",
-            tools: { ty: { enabled: true, mode: "auto" } },
-          },
+          staticAnalysis: { mode: "enforcing", tools: { ty: { enabled: true, mode: "auto" } } },
           runChecks: { commentHygiene: true },
         },
       }),
@@ -376,18 +360,8 @@ test("a check found from repository files follows the files in the change", asyn
 
 const CONFIG_FOUND_CHECKS = [
   { check: "tsc", setting: "tsc", file: "tsconfig.json", input: "src/app.ts" },
-  {
-    check: "pyright",
-    setting: "pyright",
-    file: "pyrightconfig.json",
-    input: "tools/app.py",
-  },
-  {
-    check: "dotnet-format",
-    setting: "dotnetFormat",
-    file: "global.json",
-    input: "src/app.csproj",
-  },
+  { check: "pyright", setting: "pyright", file: "pyrightconfig.json", input: "tools/app.py" },
+  { check: "dotnet-format", setting: "dotnetFormat", file: "global.json", input: "src/app.csproj" },
 ];
 
 test("a change that removes the config file a check is found by names a file the check would stop reading", async () => {
@@ -401,10 +375,7 @@ test("a change that removes the config file a check is found by names a file the
       const { removedConfigs } = await resolveChange(base, head);
       assert.deepEqual(removedConfigs, [{ check, setting, file, input }]);
     }
-    const withoutInputs = await resolveChange(base, {
-      [file]: null,
-      [input]: null,
-    });
+    const withoutInputs = await resolveChange(base, { [file]: null, [input]: null });
     assert.equal(withoutInputs.outputs[check], "false");
     assert.deepEqual(withoutInputs.removedConfigs, [{ check, setting, file, input: undefined }]);
     const kept = await resolveChange(base, { [input]: null });
@@ -424,9 +395,7 @@ test("JavaScript counts as code that tsc reads only when the removed tsconfig.js
     ['{ "compilerOptions": { "allowJs": false } }', undefined],
   ]) {
     const base = { "tsconfig.json": tsconfig, "app.js": "", ...runChecks({}) };
-    const { removedConfigs } = await resolveChange(base, {
-      "tsconfig.json": null,
-    });
+    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
     assert.equal(removedConfigs[0].input, input, tsconfig);
   }
 });
@@ -460,9 +429,7 @@ test("a removed tsconfig.json only blocks on files covered by its files, include
     [`{ "include": ["$${"{configDir}"}/src"] }`, { "src/app.ts": "" }, "src/app.ts"],
   ]) {
     const base = { "tsconfig.json": tsconfig, ...files, ...runChecks({}) };
-    const { removedConfigs } = await resolveChange(base, {
-      "tsconfig.json": null,
-    });
+    const { removedConfigs } = await resolveChange(base, { "tsconfig.json": null });
     assert.equal(removedConfigs[0].input, expected, tsconfig);
   }
 });
@@ -479,9 +446,7 @@ test("a base without automation.json holds the change to the shipped defaults", 
 });
 
 test("the base file is found at its second path and at an explicit path", async () => {
-  const loose = settings({
-    runChecks: { typos: false, shfmt: false },
-  });
+  const loose = settings({ runChecks: { typos: false, shfmt: false } });
   const strict = settings({ runChecks: { shfmt: true } });
   for (const [name, configPath] of [
     [".github/automation.json", "automation.json"],
@@ -588,10 +553,7 @@ test("no merge rule lets the change replace a stricter base value", async () => 
   };
   assert.deepEqual(new Set(Object.keys(strictAndLoose)), new Set(Object.keys(MERGE_RULES)));
   for (const [key, [strict, loose]] of Object.entries(strictAndLoose)) {
-    const on = {
-      [MERGE_RULES[key].within]: "true",
-      "comment-lint-scope": "repo",
-    };
+    const on = { [MERGE_RULES[key].within]: "true", "comment-lint-scope": "repo" };
     const merged = strictestSettings({ ...on, [key]: strict }, { ...on, [key]: loose });
     assert.equal(merged[key], strict, key);
   }
@@ -656,11 +618,7 @@ function runResolverAction(workspace, event) {
     log += result.stdout + result.stderr;
     if (result.status !== 0) return { ok: false, log };
   }
-  return {
-    ok: true,
-    log,
-    outputs: readAssignments(fs.readFileSync(outputFile, "utf8")),
-  };
+  return { ok: true, log, outputs: readAssignments(fs.readFileSync(outputFile, "utf8")) };
 }
 
 const STRICT = {
@@ -674,11 +632,7 @@ const STRICT = {
 };
 const LOOSENED = {
   "tsconfig.json": null,
-  ...runChecks({
-    gitleaks: false,
-    maxFileLinesMode: "advisory",
-    lycheeOfflineExclude: ".*",
-  }),
+  ...runChecks({ gitleaks: false, maxFileLinesMode: "advisory", lycheeOfflineExclude: ".*" }),
 };
 
 function assertHeldToMain({ ok, log, outputs }) {
@@ -717,11 +671,7 @@ test("on pull_request the action fetches the base branch and holds the change to
 
 test("the action fails when a change keeps the code and removes the config file its check is found by", () => {
   const code = { "src/app.ts": "" };
-  const origin = newRepository({
-    "tsconfig.json": "{}",
-    ...code,
-    ...runChecks({}),
-  });
+  const origin = newRepository({ "tsconfig.json": "{}", ...code, ...runChecks({}) });
   git(origin, "checkout", "--quiet", "-b", "change");
   commitFiles(origin, { "tsconfig.json": null });
   const withoutConfig = checkOut(origin, "refs/heads/change");
@@ -759,9 +709,7 @@ test("on merge_group the action reads the queue's target branch", () => {
   git(origin, "checkout", "--quiet", "main");
   const workspace = checkOut(origin, `refs/heads/${queued}`);
   assertHeldToMain(
-    runResolverAction(workspace, {
-      event: { merge_group: { base_ref: "refs/heads/main" } },
-    }),
+    runResolverAction(workspace, { event: { merge_group: { base_ref: "refs/heads/main" } } }),
   );
 });
 

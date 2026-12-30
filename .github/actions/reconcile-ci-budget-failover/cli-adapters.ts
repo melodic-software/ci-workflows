@@ -145,10 +145,7 @@ export async function resolveCurrentRunnerState(
       currentTierId: options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
       currentTierSince: options.currentTierId === undefined ? liveState.activeTierSince : undefined,
       workflowsDisabled: liveState.workflowsDisabled,
-      currentRoleValues: {
-        ...liveState.roleValues,
-        ...options.currentRoleValues,
-      },
+      currentRoleValues: { ...liveState.roleValues, ...options.currentRoleValues },
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -222,12 +219,7 @@ export async function resolveOverflowBilling(params: {
     };
   }
   if (overflowTier.meterAdapter === "none") {
-    return {
-      ok: true,
-      configured: false,
-      spendUsd: null,
-      source: "none",
-    };
+    return { ok: true, configured: false, spendUsd: null, source: "none" };
   }
   const overflowMeter = resolveOverflowMeterForAdapter(overflowTier.meterAdapter, options, deps);
   if (overflowMeter === undefined || overflowMeter.adapterId !== overflowTier.meterAdapter) {
@@ -247,11 +239,7 @@ export async function resolvePrimaryBillingSnapshot(
   primaryMeter: PrimaryBudgetMeter,
 ): Promise<BillingSnapshot> {
   if (!runnerState.ok) {
-    return {
-      ok: false,
-      errorCode: runnerState.errorCode,
-      errorMessage: runnerState.errorMessage,
-    };
+    return { ok: false, errorCode: runnerState.errorCode, errorMessage: runnerState.errorMessage };
   }
   if (options.simulatedSpendUsd === undefined) {
     return primaryMeter.readPrimaryBilling(policy, options.utcNow);
@@ -276,10 +264,7 @@ export async function applyLiveEffects(params: {
   readonly requeuePlan: RequeuePlan;
   readonly variableStore: VariableStore | undefined;
   readonly workflowDispatcher: WorkflowDispatcher | undefined;
-}): Promise<{
-  readonly appliedPatchCount: number;
-  readonly dispatchedRequeueCount: number;
-}> {
+}): Promise<{ readonly appliedPatchCount: number; readonly dispatchedRequeueCount: number }> {
   const { effectiveDryRun, decision, requeuePlan, variableStore, workflowDispatcher } = params;
   if (effectiveDryRun || decision.failClosed) {
     return { appliedPatchCount: 0, dispatchedRequeueCount: 0 };

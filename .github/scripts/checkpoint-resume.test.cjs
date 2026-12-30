@@ -120,12 +120,8 @@ test("agent-stage-export-patch.sh emits patch-kind=checkpoint on failure and str
   const baseSha = git("rev-parse", "HEAD");
 
   fs.writeFileSync(path.join(repoDir, "app.txt"), "partial checkpoint edit\n");
-  fs.mkdirSync(path.join(repoDir, ".automation-context/repos/acme/sibling"), {
-    recursive: true,
-  });
-  fs.mkdirSync(path.join(repoDir, ".automation-context/fetched"), {
-    recursive: true,
-  });
+  fs.mkdirSync(path.join(repoDir, ".automation-context/repos/acme/sibling"), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, ".automation-context/fetched"), { recursive: true });
   fs.writeFileSync(
     path.join(repoDir, ".automation-context/repos/acme/sibling/secret.txt"),
     "sibling-repo-data\n",
@@ -230,11 +226,7 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
   const outDir = makeTemporaryDirectory("checkpoint-ready-art-");
   fs.writeFileSync(
     path.join(outDir, "structured.json"),
-    JSON.stringify({
-      status: "ready",
-      summary: "partial",
-      pr_title: "feat: partial",
-    }),
+    JSON.stringify({ status: "ready", summary: "partial", pr_title: "feat: partial" }),
   );
   const bodyFile = path.join(outDir, "pr-body.md");
   fs.writeFileSync(bodyFile, "## Summary\nDone\n\nCloses #42\n");
@@ -320,16 +312,12 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     }).then((result) => ({ ...result, opened }));
   };
 
-  const matched = await runCompletedWip(async () => ({
-    data: { object: { sha: wipSha } },
-  }));
+  const matched = await runCompletedWip(async () => ({ data: { object: { sha: wipSha } } }));
   assert.equal(matched.status, "ready");
   assert.equal(matched.prNumber, "501");
   assert.equal(matched.opened, 1);
 
-  const moved = await runCompletedWip(async () => ({
-    data: { object: { sha: "e".repeat(40) } },
-  }));
+  const moved = await runCompletedWip(async () => ({ data: { object: { sha: "e".repeat(40) } } }));
   assert.equal(moved.status, "needs-human");
   assert.match(moved.summary, /head changed/u);
   assert.equal(moved.opened, 0);

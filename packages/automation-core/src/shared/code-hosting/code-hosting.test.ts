@@ -78,10 +78,7 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
     unresolvedThreads: [],
   });
   assert.equal(queuedSnapshot.isInMergeQueue, true);
-  assert.deepEqual(queuedSnapshot.autoMergeRequest, {
-    enabled: true,
-    mergeMethod: "REBASE",
-  });
+  assert.deepEqual(queuedSnapshot.autoMergeRequest, { enabled: true, mergeMethod: "REBASE" });
 
   const changeRef = toChangeRef({
     owner: "example-org",
