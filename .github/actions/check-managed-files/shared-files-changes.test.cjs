@@ -59,6 +59,24 @@ for (const [name, edit] of [
   });
 }
 
+const { tool: _, ...WITHOUT_TOOL } = JSON.parse(BASE);
+
+test("a list without a tool can move its homes only", () => {
+  const base = JSON.stringify(WITHOUT_TOOL);
+  const moved = JSON.parse(base);
+  moved.homes[0].commit = NEW;
+  assert.equal(sharedFilesProblem(base, JSON.stringify(moved)), null);
+  assert.match(sharedFilesProblem(base, JSON.stringify(moved), STARTER), /tool\.commit/u);
+  moved.homes[1].commit = "short";
+  assert.match(sharedFilesProblem(base, JSON.stringify(moved)), /homes\[1\].*40 hex/u);
+});
+
+test("the sync can neither add nor remove the tool", () => {
+  const without = JSON.stringify(WITHOUT_TOOL);
+  assert.match(sharedFilesProblem(without, BASE), /only .*commit/u);
+  assert.match(sharedFilesProblem(BASE, without), /only .*commit/u);
+});
+
 test("malformed JSON on either side and missing or malformed entries are refused", () => {
   for (const invalid of ["{", "null", "{}", '{"tool":{},"homes":{}}', '{"tool":null,"homes":[]}']) {
     assert.match(sharedFilesProblem(invalid, BASE), /merge base/u);
