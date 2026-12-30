@@ -1,8 +1,5 @@
 import { DEPENDABOT_USER_ID, matchesDependencyName, WEB_FLOW_USER_ID } from "#automation-core";
-import {
-  breaksBelowOne,
-  readDependabotUpdates,
-} from "#scripts/dependabot-policy/dependabot-policy-core.mjs";
+import { readDependabotUpdates } from "#scripts/dependabot-policy/dependabot-policy-core.mjs";
 
 interface DependabotCommit {
   readonly sha: string;
@@ -124,7 +121,7 @@ function classifyVersionKind(
     if (next?.[1] !== "0" || !nextMinor) return "major";
     return nextMinor === prev[2] ? "patch" : "zero-minor";
   }
-  if (breaksBelowOne({ prevVersion, newVersion }, false)) return "zero-minor";
+  if (!prev && next?.[1] === "0") return "zero-minor";
   return updateType === "version-update:semver-minor" ? "minor" : "patch";
 }
 
