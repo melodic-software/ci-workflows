@@ -46,48 +46,12 @@ inputs:
     default: '{}'
 
 outputs:
-  osv-scanner-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `osv-scanner`.
-    value: ${{ steps.run.outputs.osv-scanner-outcome || 'not-judged' }}
-  biome-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `biome`.
-    value: ${{ steps.run.outputs.biome-outcome || 'not-judged' }}
-  ruff-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ruff`.
-    value: ${{ steps.run.outputs.ruff-outcome || 'not-judged' }}
-  knip-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `knip`.
-    value: ${{ steps.run.outputs.knip-outcome || 'not-judged' }}
-  ast-grep-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ast-grep`.
-    value: ${{ steps.run.outputs.ast-grep-outcome || 'not-judged' }}
-  golangci-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `golangci`.
-    value: ${{ steps.run.outputs.golangci-outcome || 'not-judged' }}
-  ty-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `ty`.
-    value: ${{ steps.run.outputs.ty-outcome || 'not-judged' }}
-  hadolint-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `hadolint`.
-    value: ${{ steps.run.outputs.hadolint-outcome || 'not-judged' }}
-  yamllint-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `yamllint`.
-    value: ${{ steps.run.outputs.yamllint-outcome || 'not-judged' }}
-  tombi-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `tombi`.
-    value: ${{ steps.run.outputs.tombi-outcome || 'not-judged' }}
-  gdscript-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `gdscript`.
-    value: ${{ steps.run.outputs.gdscript-outcome || 'not-judged' }}
-  sqruff-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `sqruff`.
-    value: ${{ steps.run.outputs.sqruff-outcome || 'not-judged' }}
-  jq-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `jq`.
-    value: ${{ steps.run.outputs.jq-outcome || 'not-judged' }}
-  gltf-outcome:
-    description: Outcome (`success`, `failure`, `not-judged`, or `skipped`) of `gltf`.
-    value: ${{ steps.run.outputs.gltf-outcome || 'not-judged' }}
+  outcomes:
+    description: >-
+      JSON object with `<tool>-outcome` (`success`, `failure`,
+      `not-judged`, or `skipped`) for every tool. It has no tool when the run
+      stopped before it judged any code.
+    value: ${{ toJSON(steps.run.outputs) }}
 
 runs:
   using: composite
@@ -103,12 +67,6 @@ runs:
         TOOLS_LIST: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOLS: ''
-        OSV_SCANNER_ENABLED: 'true'
-        BIOME_ENABLED: 'true'
-        RUFF_ENABLED: 'true'
-        KNIP_ENABLED: 'true'
-        AST_GREP_ENABLED: 'true'
-        GOLANGCI_ENABLED: 'true'
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPTIONS_JSON: ${{ inputs.options-json }}
@@ -163,18 +121,6 @@ runs:
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOLS: ''
         STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
-        STATIC_ANALYSIS_ENABLED_OSV_SCANNER: 'true'
-        STATIC_ANALYSIS_MODE_OSV_SCANNER: ''
-        STATIC_ANALYSIS_ENABLED_BIOME: 'true'
-        STATIC_ANALYSIS_MODE_BIOME: ''
-        STATIC_ANALYSIS_ENABLED_RUFF: 'true'
-        STATIC_ANALYSIS_MODE_RUFF: ''
-        STATIC_ANALYSIS_ENABLED_KNIP: 'true'
-        STATIC_ANALYSIS_MODE_KNIP: ''
-        STATIC_ANALYSIS_ENABLED_AST_GREP: 'true'
-        STATIC_ANALYSIS_MODE_AST_GREP: ''
-        STATIC_ANALYSIS_ENABLED_GOLANGCI: 'true'
-        STATIC_ANALYSIS_MODE_GOLANGCI: ''
         INCLUDE_PLUGINS: 'true'
         RATCHET_CONFIG: .github/static-analysis-ratchets.json
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}

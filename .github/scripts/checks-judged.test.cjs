@@ -92,12 +92,105 @@ test("shared files that were not downloaded count as a failed check, and no anal
   }
 });
 
-test("a static-analysis run that stops before it reports an outcome judged nothing", () => {
+test("each static-analysis tool counts with the outcome that the run in its job reports", async () => {
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
+  const { STATIC_ANALYSIS_TOOLS, REPO_CODE_STATIC_ANALYSIS_TOOLS } = await import(
+    "#automation-core/types"
+  );
   const { outputs } = readYaml("actions/check-static-analysis/action.yml");
-  for (const [name, { value }] of Object.entries(outputs)) {
-    assert.equal(evaluate(value, { steps: { run: { outputs: {} } } }), "not-judged", name);
-    const reported = { steps: { run: { outputs: { [name]: "failure" } } } };
-    assert.equal(evaluate(value, reported), "failure", name);
+  const payload = path.join(makeTemporaryDirectory("tool-outcomes-payload-"), "payload.json");
+  const outcomesOf = (steps) => {
+    stageWorkflowPayload("checks-outcome-payload", {
+      STEPS: JSON.stringify(steps),
+      OUTCOME_PAYLOAD: payload,
+    });
+    const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+    return Object.fromEntries(STATIC_ANALYSIS_TOOLS.map((tool) => [tool, outcomes[tool]]));
+  };
+  const outputsOfRun = (run) => ({
+    outcomes: evaluate(outputs.outcomes.value, { steps: { run } }),
+  });
+  const reportFor = (tool) => ({
+    outputs: {
+      ...Object.fromEntries(
+        STATIC_ANALYSIS_TOOLS.map((other) => [
+          `${other}-outcome`,
+          other === tool ? "failure" : "skipped",
+        ]),
+      ),
+    },
+  });
+  const coreTools = STATIC_ANALYSIS_TOOLS.filter(
+    (tool) => !REPO_CODE_STATIC_ANALYSIS_TOOLS.includes(tool),
+  );
+  for (const [id, tools] of [
+    ["osv_scanner", coreTools],
+    ["static_analysis", REPO_CODE_STATIC_ANALYSIS_TOOLS],
+  ]) {
+    const all = (outcome) =>
+      Object.fromEntries(
+        STATIC_ANALYSIS_TOOLS.map((tool) => [tool, tools.includes(tool) ? outcome : undefined]),
+      );
+    for (const tool of tools) {
+      const step = { outcome: "failure", outputs: outputsOfRun(reportFor(tool)) };
+      assert.deepEqual(outcomesOf({ [id]: step }), { ...all("skipped"), [tool]: "failure" });
+    }
+    for (const run of [{ outputs: {} }, undefined]) {
+      const stopped = { outcome: "failure", outputs: outputsOfRun(run) };
+      assert.deepEqual(outcomesOf({ [id]: stopped }), all("not-judged"));
+    }
+    assert.deepEqual(outcomesOf({ [id]: { outcome: "skipped", outputs: {} } }), all("skipped"));
+  }
+});
+
+test("a static-analysis step that stops before it judged any code fails the run for every tool that is on", async () => {
+  const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
+  const { evaluateChecksOutcome } = await import("#automation-core/checks");
+  const { STATIC_ANALYSIS_TOOL_SETTINGS, STATIC_ANALYSIS_TOOLS } = await import(
+    "#automation-core/types"
+  );
+  const { resolveRunChecksOptions } = await import(
+    "../actions/resolve-run-checks-options/resolve.ts"
+  );
+  const { outputs } = readYaml("actions/check-static-analysis/action.yml");
+  const repository = makeTemporaryDirectory("stopped-analysis-");
+  const runChecks = {
+    ...Object.fromEntries(STATIC_ANALYSIS_TOOL_SETTINGS.map((setting) => [setting, true])),
+    osvScanner: false,
+    jq: false,
+  };
+  fs.writeFileSync(
+    path.join(repository, "automation.json"),
+    JSON.stringify({ schemaVersion: 1, checks: { runChecks } }),
+  );
+  const opts = { outcome: "success", outputs: resolveRunChecksOptions({ rootDir: repository }) };
+  const payload = path.join(repository, "payload.json");
+  const toolsThatAreOn = STATIC_ANALYSIS_TOOLS.filter(
+    (tool) => !["osv-scanner", "jq"].includes(tool),
+  );
+  for (const [outcome, run] of [
+    ["failure", { outputs: {} }],
+    ["failure", undefined],
+    ["cancelled", { outputs: {} }],
+    ["success", { outputs: {} }],
+  ]) {
+    const stopped = {
+      outcome,
+      outputs: { outcomes: evaluate(outputs.outcomes.value, { steps: { run } }) },
+    };
+    for (const step of [stopped, { outcome, outputs: {} }]) {
+      stageWorkflowPayload("checks-outcome-payload", {
+        STEPS: JSON.stringify({ opts, osv_scanner: step, static_analysis: step }),
+        OUTCOME_PAYLOAD: payload,
+      });
+      const { outcomes } = JSON.parse(fs.readFileSync(payload, "utf8"));
+      assert.equal(outcomes.jq, "skipped");
+      assert.equal(outcomes["osv-scanner"], "skipped");
+      const evaluated = evaluateChecksOutcome({ outcomes });
+      assert.equal(evaluated.outcome, "failure");
+      assert.deepEqual(evaluated.failedChecks, toolsThatAreOn);
+      assert.match(evaluated.failureMessage, /^Stopped before judging any code: /u);
+    }
   }
 });
 
