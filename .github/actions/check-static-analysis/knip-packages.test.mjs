@@ -412,6 +412,65 @@ test(
   },
 );
 
+function withStore(t, files) {
+  const fixed = fixture(t, files);
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), "sa-package-store-"));
+  t.after(() => fs.rmSync(store, { recursive: true, force: true }));
+  const knip = () => fixed.knip({ env: { AUTOMATION_SA_PACKAGES_CACHE_DIR: store } });
+  return { ...fixed, store, knip, stored: () => fs.readdirSync(store).sort() };
+}
+
+test("installed packages are kept until a package file changes", POSIX_ONLY, (t) => {
+  const { dir, git, knip, installs, stored } = withStore(t);
+  assert.deepEqual(findings(knip()), []);
+  assert.deepEqual(findings(knip()), []);
+  assert.equal(installs().length, 1);
+  assert.equal(stored().length, 1);
+
+  addPackage(dir, "1.0.0", { lint: "new-tool ." });
+  git("add", "-A");
+  assert.deepEqual(findings(knip()), []);
+  assert.deepEqual(findings(knip()), []);
+  assert.equal(installs().length, 2);
+  assert.equal(stored().length, 2);
+});
+
+test(
+  "packages that can't be installed are not kept and do not change the kept ones",
+  POSIX_ONLY,
+  (t) => {
+    const { dir, store, knip, installs, stored } = withStore(t);
+    addPackage(dir, UNPUBLISHED, { lint: "new-tool ." });
+    readLog(t, () => assert.deepEqual(findings(knip()), []));
+    assert.equal(stored().length, 1);
+    assert.deepEqual(fs.readdirSync(path.join(store, stored()[0], "node_modules")).sort(), [
+      "demo-package",
+      "member",
+    ]);
+    readLog(t, knip);
+    assert.equal(installs().length, 3);
+  },
+);
+
+test("an install removes the packages that no check used for a week", POSIX_ONLY, (t) => {
+  const { store, knip, stored } = withStore(t);
+  const addEntry = (name, days) => {
+    const usedAt = new Date(Date.now() - days * 86_400_000);
+    fs.mkdirSync(path.join(store, name));
+    fs.utimesSync(path.join(store, name), usedAt, usedAt);
+  };
+  addEntry("used-8-days-ago", 8);
+  addEntry("used-6-days-ago", 6);
+  knip();
+  const [installed] = stored();
+  assert.deepEqual(stored(), [installed, "used-6-days-ago"]);
+
+  const lastWeek = new Date(Date.now() - 6 * 86_400_000);
+  fs.utimesSync(path.join(store, installed), lastWeek, lastWeek);
+  knip();
+  assert.ok(fs.statSync(path.join(store, installed)).mtime > lastWeek);
+});
+
 const usingVite = (dependencies, lockedPackages, config) => ({
   "package.json": JSON.stringify({
     ...MANIFEST,
