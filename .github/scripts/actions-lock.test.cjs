@@ -7,13 +7,8 @@ const { test } = require("node:test");
 
 const { compareCodeUnits } = require("#automation-core/types");
 
-const { loadStandardsEngine } = require("./standards-checkout-fixture.cjs");
 const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
-
-const { listWorkflowFiles, normalizeActionKey, verifyActionsLock } = loadStandardsEngine(
-  "components/actions-lock/verify-actions-lock.mjs",
-);
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");
@@ -32,33 +27,16 @@ function listActionFiles(directory = ACTIONS_DIR) {
   return files.sort(compareCodeUnits);
 }
 
-test("actions.lock exists, parses cleanly, and covers every workflow without stale entries", () => {
-  const result = verifyActionsLock({
-    repoRoot: REPO_ROOT,
-    requireAllWorkflows: true,
-    allowLocalActions: false,
-    requireLockfile: true,
-  });
-
-  assert.equal(
-    result.status,
-    "ok",
-    `actions.lock verification failed:\n${result.findings
-      .map((finding) => `- ${finding.file}: ${finding.message}`)
-      .join("\n")}`,
+test("actions/cache stays on v6", () => {
+  const lock = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/actions.lock"), "utf8"),
   );
-  assert.deepEqual(result.findings, []);
-  assert.ok(result.checkedWorkflows > 0, "expected at least one workflow");
-
-  for (const [depKey, record] of Object.entries(result.lockfile.dependencies)) {
-    const { repo } = normalizeActionKey(depKey);
-    if (repo === "actions/cache") {
-      assert.match(
-        String(record.ref ?? ""),
-        /^v6\./u,
-        `actions/cache must stay on v6 (got ${record.ref})`,
-      );
-    }
+  const cache = Object.entries(lock.dependencies).filter(([key]) =>
+    key.startsWith("actions/cache@"),
+  );
+  assert.ok(cache.length > 0);
+  for (const [key, { ref }] of cache) {
+    assert.match(String(ref), /^v6\./u, key);
   }
 });
 
@@ -70,7 +48,7 @@ test("every self-repo workflow and composite action reference uses $/ instead of
     }
   };
 
-  for (const workflowPath of listWorkflowFiles(REPO_ROOT)) {
+  for (const workflowPath of fs.globSync(".github/workflows/*.yml", { cwd: REPO_ROOT })) {
     const workflow = parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, workflowPath), "utf8"));
     for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
       if (!job || typeof job !== "object") continue;

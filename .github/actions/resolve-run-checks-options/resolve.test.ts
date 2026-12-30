@@ -62,7 +62,6 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["markdown-extra-globs"], "");
     assert.equal(out["shell-globs"], "");
     assert.equal(out["zizmor-paths"], ".");
-    assert.equal(out["zizmor-require-lockfile"], "when-eligible");
     assert.equal(out["workflow-policies"], "enforcing");
     assert.equal(out["policy-ratchets-mode"], "auto");
     assert.equal(out.ty, "true");
@@ -373,7 +372,6 @@ test("only the calling workflow sets the options that the automation.json schema
       ["managed-files-guard-standards-ref", "main", "other-branch"],
       ["zizmor-paths", ".", "docs"],
       ["zizmor-fail-on-severity", "low", "never"],
-      ["zizmor-require-lockfile", "when-eligible", "false"],
     ] as const) {
       assert.equal(fromFile[key], byDefault, key);
       assert.equal(fromOptions[key], fromCaller, key);

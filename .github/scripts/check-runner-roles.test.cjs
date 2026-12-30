@@ -11,9 +11,6 @@ const { loadStandardsEngine, STANDARDS_ROOT } = require("./standards-checkout-fi
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const { listWorkflowFiles } = loadStandardsEngine(
-  "components/actions-lock/verify-actions-lock.mjs",
-);
 const engine = loadStandardsEngine("components/runner-roles/check-runner-roles.mjs");
 const { checkRunnerRoles, loadRunnerRolesCatalog } = engine;
 
@@ -34,10 +31,12 @@ const VARIABLES = Object.freeze(
 
 let repositoryWorkflows;
 function parsedRepositoryWorkflows() {
-  repositoryWorkflows ??= listWorkflowFiles(REPO_ROOT).map((file) => [
-    path.basename(file),
-    parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8")),
-  ]);
+  repositoryWorkflows ??= fs
+    .globSync(".github/workflows/*.yml", { cwd: REPO_ROOT })
+    .map((file) => [
+      path.basename(file),
+      parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8")),
+    ]);
   return repositoryWorkflows;
 }
 
