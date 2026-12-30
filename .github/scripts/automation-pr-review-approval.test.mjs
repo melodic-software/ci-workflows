@@ -64,6 +64,20 @@ describe("a held pull request waits in exactly one place", () => {
     });
   }
 
+  test("a failed review sets the label only without an environment", async () => {
+    const failed = {
+      pipelineOutcome: "fail",
+      codeVerdict: "changes-requested",
+      shouldSetFailed: true,
+      mergeRiskHold: true,
+      releaseOffered: false,
+    };
+    const inEnvironment = await publish({ ...failed, environment: "merge-approval" });
+    const byLabelOnly = await publish(failed);
+    assert.deepEqual(inEnvironment, { labels: [], failures: 1, approval: undefined });
+    assert.deepEqual(byLabelOnly.labels, ["needs-human"]);
+  });
+
   test("asks for no approval after a pass", async () => {
     const { labels, approval } = await publish({
       environment: "merge-approval",

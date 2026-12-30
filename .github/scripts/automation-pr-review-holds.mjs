@@ -242,12 +242,26 @@ export function resolveReviewStageStatus(outcome) {
     : PIPELINE_OUTCOME.FAIL;
 }
 
-export async function tryApplyReviewHold(target) {
+async function tryApplyReviewHold(target) {
   try {
     return { hold: await applyReviewHold(target), holdError: "" };
   } catch (error) {
     return { hold: { sha: target.headSha, labelEventId: "" }, holdError: error.message };
   }
+}
+
+export async function holdForPerson(target, { env, reduced }) {
+  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
+  // Why: the required status already fails, and the label would stop the repair of the findings.
+  if (env.APPROVAL_ENVIRONMENT && reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL) {
+    return NO_REVIEW_HOLD;
+  }
+  // Why: only a release that the comment offers may be answered by one approval.
+  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
+    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
+  }
+  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
 }
 
 export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
