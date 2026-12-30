@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
-import type { shellWriteLimits } from "./shell-isolation.ts";
+import type { writeLimits } from "./shell-isolation.ts";
 
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
@@ -196,7 +196,7 @@ export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
-  readonly writeLimits: ReturnType<typeof shellWriteLimits>;
+  readonly writeLimits: ReturnType<typeof writeLimits>;
   readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
