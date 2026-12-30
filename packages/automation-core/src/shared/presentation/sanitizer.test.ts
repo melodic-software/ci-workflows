@@ -284,6 +284,29 @@ test("visibleText keeps comment markers in code only until the block that holds 
   }
 });
 
+test("visibleText ends a comment where GitHub does", () => {
+  const cases: readonly (readonly [markdown: string, visible: string])[] = [
+    ["<!-- hidden --!>shown\n\nshown --> shown", "shown\n\nshown --> shown"],
+    ["<!-- hidden --!>a <!-- hidden --!>b <!-- hidden -->c", "a b c"],
+    ["<div>\n<!-- hidden --!>shown\n</div>", "<div>\nshown\n</div>"],
+    ["<!-- hidden <!--!>shown", "shown"],
+    ["<!----!>shown", "shown"],
+    ["<!--!>hidden --> shown", " shown"],
+    ["a\n\n<!-- hidden\n\nhidden", "a\n\n"],
+    ["> <!-- hidden\n\nhidden", "> "],
+    ["<div>\n<!-- hidden\n\nhidden --> hidden", "<div>\n"],
+    ["<!-- hidden -->shown <!-- hidden\n\nhidden", "shown "],
+    ["a <!-- hidden --!>shown --> shown", "a shown --> shown"],
+    ["a <!-- hidden --!>`<!-- hidden -->` shown", "a `` shown"],
+    ["a <!-- shown --!>shown", "a <!-- shown --!>shown"],
+    ["a <!-- shown\n\nshown --> shown", "a <!-- shown\n\nshown --> shown"],
+    ["- a <!-- hidden\nhidden --> shown", "- a  shown"],
+  ];
+  for (const [markdown, visible] of cases) {
+    assert.equal(visibleText(markdown), visible, markdown);
+  }
+});
+
 test("visibleText reads a long paragraph of unclosed markup in linear time", () => {
   const openers = ["<?", "<!A ", "<![CDATA[", '<b x="', "<b x", "<x`"];
   for (const opener of openers.flatMap((markup) => [markup, `${markup}\nb `])) {

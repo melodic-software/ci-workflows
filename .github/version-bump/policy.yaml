@@ -55,15 +55,15 @@ tools:
     class: third-party
     trustTier: community
     line: major
-    file: .github/actions/check-estate-extras/action.yml
-    version: .inputs["sqruff-version"].default
+    file: .github/actions/check-static-analysis/install-sqruff.sh
+    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
     source: {type: github-release, repo: quarylabs/sqruff, tagPrefix: v}
     verify:
       note: sha256 from the .sha256 file the release publishes beside each archive
     fields:
-      - path: .inputs["sqruff-sha256"].default
+      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
         digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-x86_64-musl.tar.gz.sha256'}
-      - path: .runs.steps[0].env.SQRUFF_SHA256_ARM64
+      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
         digest: {url: 'https://github.com/quarylabs/sqruff/releases/download/v{version}/sqruff-linux-aarch64-musl.tar.gz.sha256'}
 
   editorconfig-checker:
@@ -507,3 +507,11 @@ tools:
     file: .github/workflows/_pr-test-contracts.yml
     version: {regex: "^ {14}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
     source: {type: python-org}
+
+  node:
+    class: third-party
+    trustTier: platform
+    line: major
+    file: .node-version
+    version: {regex: '^([0-9]+\.[0-9]+\.[0-9]+)$'}
+    source: {type: nodejs-dist}

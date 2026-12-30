@@ -84,9 +84,7 @@ jobs:
           echo "node=false" >>"$GITHUB_OUTPUT" && echo "Pinned standards ref predates the Node engine — skipping Node prep."
       - name: Set up Node
         if: steps.engine.outputs.node == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
+        uses: $/.github/actions/setup-pinned-node
       - name: Install engine dependencies
         if: steps.engine.outputs.node == 'true'
         run: |
@@ -218,9 +216,7 @@ jobs:
           echo "node=false" >>"$GITHUB_OUTPUT" && echo "Pinned standards ref predates the Node engine — skipping Node prep."
       - name: Set up Node
         if: steps.engine.outputs.node == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .standards-src/.node-version
+        uses: $/.github/actions/setup-pinned-node
 
       - name: Check whether a sync PR is in the merge queue
         id: merge-queue

@@ -2,7 +2,7 @@ name: Check Estate Extras
 description: >-
   Run opt-in deterministic checks for specialized estate file types:
   `awk` (`gawk --sandbox --pretty-print=/dev/null`, which parses and never
-  runs the program; installs gawk when the runner lacks it), `sql` (`sqruff`),
+  runs the program; installs gawk when the runner lacks it),
   `systemd` (`systemd-analyze verify`, without its findings that a command is
   not installed on the runner or that the service of a socket is not loaded), and explicit opt-in `chezmoi` (`chezmoi
   execute-template` plus rendered syntax checks).
@@ -14,9 +14,9 @@ description: >-
 inputs:
   checks:
     description: >-
-      Comma- or whitespace-separated subset of `awk`, `sql`, `systemd`, and
+      Comma- or whitespace-separated subset of `awk`, `systemd`, and
       `chezmoi`, or `auto` (default) to run the safe non-executing checkers
-      (`awk`, `sql`, `systemd`) whose tracked file types exist. `chezmoi`
+      (`awk`, `systemd`) whose tracked file types exist. `chezmoi`
       requires explicit opt-in because template rendering executes repo code.
     required: false
     default: auto
@@ -32,16 +32,6 @@ inputs:
       `enforcing` mode too.
     required: false
     default: ''
-  sqruff-version:
-    description: Exact quarylabs/sqruff release version to install for `sql` checks.
-    required: false
-    default: 0.45.0
-  sqruff-sha256:
-    description: >-
-      SHA-256 of the `sqruff-linux-x86_64-musl.tar.gz` release asset for
-      `sqruff-version`. Change together with `sqruff-version`.
-    required: false
-    default: 473b68200b1e041472f9b7dadcc363f5962b50b09c3d00feafe98afb154c0421
 
 outputs:
   judged:
@@ -58,7 +48,4 @@ runs:
         CHECKS: ${{ inputs.checks }}
         MODE: ${{ inputs.mode }}
         ADVISORY_CHECKS: ${{ inputs.advisory-checks }}
-        SQRUFF_VERSION: ${{ inputs.sqruff-version }}
-        SQRUFF_SHA256: ${{ inputs.sqruff-sha256 }}
-        SQRUFF_SHA256_ARM64: 2e5a1fb18cbfc6c273d475971c04824281cb5f2b20627f79402f240717818512
       run: bash "$GITHUB_ACTION_PATH/run.sh"

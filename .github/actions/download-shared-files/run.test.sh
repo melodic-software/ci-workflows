@@ -16,7 +16,7 @@ fail() {
   failures=$((failures + 1))
 }
 
-export STANDARDS_CHECKOUT="$temporary_directory/standards"
+export STANDARDS_CHECKOUT="$temporary_directory/standards #1"
 export GITHUB_OUTPUT="$temporary_directory/output"
 export FETCHED="$temporary_directory/fetched"
 tool_folder="$STANDARDS_CHECKOUT/components/shared-files"

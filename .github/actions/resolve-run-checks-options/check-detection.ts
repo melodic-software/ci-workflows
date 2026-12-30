@@ -44,6 +44,7 @@ export const STANDARDS_READING_CHECKS = [
   "biome",
   "ruff",
   "golangci",
+  "sqruff",
   "ast-grep",
   "ty",
   "hadolint",

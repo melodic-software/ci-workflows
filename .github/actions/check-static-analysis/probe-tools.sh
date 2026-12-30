@@ -48,6 +48,7 @@ if [[ "$tools" == *",biome,"* ]] ||
   [[ "$tools" == *",golangci,"* ]] ||
   [[ "$tools" == *",ty,"* ]] ||
   [[ "$tools" == *",hadolint,"* ]] ||
+  [[ "$tools" == *",sqruff,"* ]] ||
   [[ "$tools" == *",yamllint,"* ]]; then
   needs_standards="true"
 fi

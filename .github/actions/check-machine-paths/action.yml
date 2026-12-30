@@ -1,17 +1,10 @@
 name: Check Machine Paths
 description: >-
-  Reject machine-specific absolute paths (Windows / macOS / Linux user-home and
-  repo-checkout roots) in tracked files. Portable placeholders such as
-  C:\Users\<user>\ and <repo-root>/ are allowed.
+  Reject the home folder of one person, as Linux, macOS, Windows and WSL write
+  it, in every tracked text file. Runs the Gitleaks rule that the Git hooks of
+  melodic-software/standards use, which also names the placeholders that pass.
 
 inputs:
-  extensions:
-    description: >-
-      Pathspec allowlist to scan, space-separated globs. Default targets common
-      code, config, and docs extensions.
-    default: >-
-      *.cs *.csproj *.json *.jsonc *.js *.jsx *.md *.props *.ps1 *.psm1 *.py
-      *.sh *.slnx *.targets *.tmpl *.toml *.ts *.tsx *.yaml *.yml
   exclude:
     description: >-
       Additional git pathspec exclusions, space-separated (e.g.
@@ -26,15 +19,19 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Resolve standards machine-path patterns
+    - name: Get the rule from standards
       id: standards
       uses: $/.github/actions/download-standards
 
-    - name: Verify no machine-specific absolute paths
+    - name: Install gitleaks
+      uses: $/.github/actions/gitleaks
+      with:
+        install-only: 'true'
+
+    - name: Find home folders
       id: scan
       shell: bash
       env:
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
-        EXTENSIONS: ${{ inputs.extensions }}
         EXCLUDE: ${{ inputs.exclude }}
       run: bash "$GITHUB_ACTION_PATH/check-machine-specific-paths.sh"

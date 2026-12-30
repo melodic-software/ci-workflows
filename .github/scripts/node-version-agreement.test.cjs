@@ -38,7 +38,7 @@ test("no action holds a Node version that .node-version already pins", () => {
   assert.deepEqual(
     found,
     [],
-    `${found.join("\n")}\nThese repeat the version that .node-version pins, so a standards sync of that file leaves them behind. Fix: set an input default to '', pass that input on to $/.github/actions/setup-pinned-node, and delete a version anywhere else; that action reads .node-version when its node-version input is empty. Updating the number to match is not a fix.`,
+    `${found.join("\n")}\nThese repeat the version that .node-version pins, so a version bump of that file leaves them behind. Fix: set an input default to '', pass that input on to $/.github/actions/setup-pinned-node, and delete a version anywhere else; that action reads .node-version when its node-version input is empty. Updating the number to match is not a fix.`,
   );
 });
 

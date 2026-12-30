@@ -71,6 +71,20 @@ function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 }
 
+test("every agent and the live review eval get the owner's standing instructions from standards", () => {
+  const evals = readWorkflow("maintenance-run-review-evals.yml").jobs["run-live-review-evals"];
+  for (const steps of [executeAgentSteps(), evals.steps]) {
+    const download = steps.findIndex(({ id }) => id === "standards");
+    const start = steps.findIndex(({ env }) => env?.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH);
+    assert.ok(download !== -1 && download < start);
+    assert.equal(steps[download].if, undefined);
+    assert.equal(
+      steps[start].env.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH,
+      `\${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md`,
+    );
+  }
+});
+
 function exportPatchWithLog(root, repo, baseSha) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {

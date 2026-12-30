@@ -242,3 +242,34 @@ test("the exported patch of a write stage includes files the stage created", asy
     assert.doesNotMatch(patch, /automation-context/u);
   });
 });
+
+test("the owner's standing instructions come before the task, and a run without them stops", async () => {
+  await withTempRoot("auto-standing-", async (tempRoot, outputDir) => {
+    const instructions = path.join(tempRoot, "instructions.md");
+    fs.writeFileSync(instructions, "- **Reuse:** Check first.\n");
+    const run = (standingInstructionsPath: string) =>
+      createExecutionPipeline({
+        processExecutor: successExecutor({ structured_output: { ok: true } }),
+      }).run({
+        ...EXPLORATION_REQUEST,
+        runId: "run-standing",
+        capability: "exploration",
+        invocation: makeInvocation(tempRoot),
+        outputDir,
+        promptText: "Explore the code.",
+        standingInstructionsPath,
+      });
+
+    const { prepared } = await run(instructions);
+    assert.match(
+      prepared.stdinText,
+      /<standing-instructions>\n- \*\*Reuse:\*\* Check first\.\n<\/standing-instructions>\n\nExplore the code\./u,
+    );
+
+    fs.writeFileSync(instructions, "\n");
+    await assert.rejects(run(instructions), { code: "STANDING_INSTRUCTIONS_MISSING" });
+    await assert.rejects(run(path.join(tempRoot, "absent.md")), {
+      code: "STANDING_INSTRUCTIONS_MISSING",
+    });
+  });
+});

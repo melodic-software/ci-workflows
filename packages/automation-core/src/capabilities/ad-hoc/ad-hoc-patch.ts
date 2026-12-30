@@ -1,3 +1,5 @@
+import { trimTrailingChar } from "#shared/runtime/index.ts";
+
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 
 const ESCAPE_MAP: Readonly<Record<string, number>> = Object.freeze({
@@ -71,24 +73,14 @@ function parseUnquotedDiffHeader(rest: string): readonly string[] {
   return candidates;
 }
 
-const QUOTED_HEADER_PATTERNS = [
-  /^("(?:\\.|[^"])+") ("(?:\\.|[^"])+")$/u,
-  /^("(?:\\.|[^"])+") (b\/.+)$/u,
-  /^(a\/.+) ("(?:\\.|[^"])+")$/u,
-] as const;
+const QUOTED_PATH = String.raw`"(?:\\.|[^"\\])+"`;
+const QUOTED_HEADER = new RegExp(`^(${QUOTED_PATH}|a/[^"]+) (${QUOTED_PATH}|b/[^"]+)$`, "u");
 
 function parseDiffGitHeader(line: string): readonly string[] {
   const rest = line.slice("diff --git ".length);
-  for (const pattern of QUOTED_HEADER_PATTERNS) {
-    const match = pattern.exec(rest);
-    if (match) {
-      return [
-        normalizeDiffPath(match[1] ?? "", true),
-        normalizeDiffPath(match[2] ?? "", true),
-      ].filter(Boolean);
-    }
-  }
-  return parseUnquotedDiffHeader(rest);
+  if (!rest.includes('"')) return parseUnquotedDiffHeader(rest);
+  const [, left = "", right = ""] = QUOTED_HEADER.exec(rest) ?? [];
+  return [normalizeDiffPath(left, true), normalizeDiffPath(right, true)].filter(Boolean);
 }
 
 function extractMetadataPath(line: string): readonly string[] {
@@ -101,13 +93,6 @@ function extractMetadataPath(line: string): readonly string[] {
       const p = normalizeDiffPath(line.slice(prefix.length), false);
       return p ? [p] : [];
     }
-  }
-  const binaryMatch = /^Binary files (.+) and (.+) differ$/u.exec(line);
-  if (binaryMatch) {
-    return [
-      normalizeDiffPath(binaryMatch[1] ?? "", true),
-      normalizeDiffPath(binaryMatch[2] ?? "", true),
-    ].filter(Boolean);
   }
   return [];
 }
@@ -168,7 +153,7 @@ export function extractTouchedPathsFromPatch(patchText: string): readonly string
 }
 
 function globToRegExp(pattern: string): RegExp {
-  const normalized = pattern.trim().replace(/^\.\//u, "").replace(/\/+$/u, "");
+  const normalized = trimTrailingChar(pattern.trim().replace(/^\.\//u, ""), "/");
   let out = "^";
   let i = 0;
   while (i < normalized.length) {

@@ -68,7 +68,6 @@ jobs:
       fail-fast: false
       matrix:
         image:
-          - ci-dotnet
           - ci-playwright
     steps:
       - name: Check out repository
@@ -111,7 +110,6 @@ jobs:
       fail-fast: false
       matrix:
         image:
-          - ci-dotnet
           - ci-playwright
     steps:
       - name: Check out repository

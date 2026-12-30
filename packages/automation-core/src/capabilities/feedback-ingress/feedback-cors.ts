@@ -1,3 +1,5 @@
+import { trimTrailingChar } from "#shared/runtime/index.ts";
+
 const SINGLE_LABEL_WILDCARD_RE =
   /^https:\/\/\*(-[a-z0-9](?:[a-z0-9-]{0,52}[a-z0-9])?)?\.([a-z0-9.-]+)$/u;
 const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -55,7 +57,7 @@ export function compileOriginAllowlist(origins: readonly string[]): OriginAllowl
   const wildcardSuffixes: string[] = [];
   const rejected: string[] = [];
   for (const raw of origins) {
-    const trimmed = raw.trim().toLowerCase().replace(/\/+$/u, "");
+    const trimmed = trimTrailingChar(raw.trim().toLowerCase(), "/");
     if (!trimmed) continue;
     if (trimmed === "*") {
       rejected.push(raw.trim());
