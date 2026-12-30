@@ -19,7 +19,7 @@ import {
 import { isAgentInstructionPath } from "#automation-core/code-hosting";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
 
-import { heldReviewRefusal } from "../actions/_review-verdict/pass-file.mjs";
+import { asksOwner, heldReviewRefusal } from "../actions/_review-verdict/pass-file.mjs";
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { GLOSSARY_OUTPUT_NAME } from "../actions/collect-review-standards/collect.mjs";
 import { DEFAULT_OUTPUT_NAME as REVIEW_CRITERIA_FILE_NAME } from "../actions/collect-review-standards/compose.mjs";
@@ -310,6 +310,11 @@ async function stageReleasedReview({ github, context, core, env, inputs, priorSt
   return true;
 }
 
+const mayCarryForward = (held, { mergeBase, policyDigest }) =>
+  !asksOwner(held.code_review.verdict, held.security_review.verdict) &&
+  held.merge_base === mergeBase &&
+  held.policy_digest === policyDigest;
+
 /** Resolve incremental review state, security carry-forward, and code partition cache plan. */
 export async function resolveIncrementalReviewState({ github, context, core, env = process.env }) {
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
@@ -324,7 +329,7 @@ export async function resolveIncrementalReviewState({ github, context, core, env
 
   if (priorState?.held && !priorState.released && priorState.head_sha === inputs.headSha) {
     if (await stageReleasedReview({ github, context, core, env, inputs, priorState })) return;
-    priorState = null;
+    if (!mayCarryForward(priorState, inputs)) priorState = null;
   }
 
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(

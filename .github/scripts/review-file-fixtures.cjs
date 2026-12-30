@@ -103,13 +103,13 @@ function mockReviewGit(t, { headSha, baseSha, holdTip, workflow, ownCaller }) {
     "cat-file": { status: 0 },
     fetch: { status: 0 },
   };
-  const mock = t.mock.method(childProcess, "spawnSync", (cmd, args) => {
+  const mock = t.mock.method(childProcess, "spawnSync", (cmd, args, { encoding } = {}) => {
     if (cmd !== "git") throw new Error(cmd);
     if (args[0] === "merge-base")
       return { status: Number(args[2] === holdTip && args[3] === baseSha) };
     if (ownCaller && args[0] === "ls-tree" && args[1] === headSha)
       return { status: 0, stdout: ownCaller };
-    if (args.includes("diff")) return { status: 0, stdout: Buffer.alloc(0) };
+    if (args.includes("diff")) return { status: 0, stdout: encoding ? "" : Buffer.alloc(0) };
     if (responses[args[0]]) return responses[args[0]];
     throw new Error(args.join(" "));
   });
