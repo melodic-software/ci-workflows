@@ -80,6 +80,13 @@ describe("feedback-ingress auth, token allowlist, and origin auditing", () => {
     assert.equal(okAccessSecond.ok, true);
     assert.equal(jwksCalls, 1);
 
+    const okTrailingSlash = await verifyCloudflareAccessJwt(
+      validJwt,
+      { teamDomain: `${teamDomain}/`, policyAud, fetchImpl: jwksFetch },
+      nowMs,
+    );
+    assert.equal(okTrailingSlash.ok, true);
+
     const noSubJwt = await makeJwt({
       iss: teamDomain,
       aud: [policyAud],
