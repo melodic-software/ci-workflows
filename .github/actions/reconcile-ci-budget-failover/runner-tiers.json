@@ -41,12 +41,12 @@
     },
     {
       "id": "pause",
-      "displayName": "Paused Non-Secret Roles",
+      "displayName": "Automatic Workflows Off",
       "kind": "pause",
       "roleTargets": {
-        "RUNNER_ROLE_LIGHT": "ci-budget-paused",
-        "RUNNER_ROLE_BUILD": "ci-budget-paused",
-        "RUNNER_ROLE_AGENT": "ci-budget-paused"
+        "RUNNER_ROLE_LIGHT": "ubuntu-slim",
+        "RUNNER_ROLE_BUILD": "ubuntu-24.04-arm",
+        "RUNNER_ROLE_AGENT": "ubuntu-24.04-arm"
       }
     }
   ],

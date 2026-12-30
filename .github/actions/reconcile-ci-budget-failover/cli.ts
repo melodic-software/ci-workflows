@@ -11,6 +11,7 @@ import {
   applyLiveEffects,
   findRelevantOverflowTier,
   resolveCurrentRunnerState,
+  resolveManualOverride,
   resolveOverflowBilling,
   resolvePrimaryBillingSnapshot,
   resolvePrimaryMeter,
@@ -18,7 +19,6 @@ import {
   resolveWorkflowDispatcher,
 } from "./cli-adapters.ts";
 import {
-  buildManualOverride,
   type CliDependencies,
   type CliExecutionResult,
   type CliRunOptions,
@@ -26,7 +26,7 @@ import {
   parseCliOptionsFromEnv,
 } from "./cli-options.ts";
 import { reconcileRepositoryOverrides, runCanaryCleanup } from "./cli-overrides.ts";
-import { getPrimaryTier, loadFailoverPolicyWithProvenance } from "./policy.ts";
+import { getPauseTier, getPrimaryTier, loadFailoverPolicyWithProvenance } from "./policy.ts";
 import {
   assertOverridesAllowedForCallingRepository,
   assertRawOverridesAllowedForCallingRepository,
@@ -35,7 +35,13 @@ import {
 import { planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
 import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
-import { ALERT_CODES } from "./types.ts";
+import {
+  ALERT_CODES,
+  type FailoverPolicy,
+  REPOSITORY_ROUTING_STRATEGIES,
+  type RequeuePlan,
+} from "./types.ts";
+import { isWorkflowsSwitchOn, withWorkflowsSwitch } from "./workflows-switch.ts";
 
 export {
   type CliDependencies,
@@ -43,6 +49,36 @@ export {
   type CliRunOptions,
   parseCliOptionsFromEnv,
 };
+
+const WARNING_ANNOTATION_CODES: ReadonlySet<string> = new Set([
+  ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED,
+  ALERT_CODES.WORKFLOWS_ALREADY_DISABLED,
+  ALERT_CODES.WORKFLOWS_ENABLED_AGAIN,
+]);
+
+// Why: a requeue is a manual start, which the switch lets through. A repository with its own routing may be paused on its own.
+function planRequeues(
+  policy: FailoverPolicy,
+  options: CliRunOptions,
+  nextTierId: string,
+  workflowsDisabled: string | undefined,
+): RequeuePlan {
+  const isStopped =
+    nextTierId === getPauseTier(policy).id || isWorkflowsSwitchOn(workflowsDisabled);
+  const toName = (repository: string) => repository.split("/").at(-1)?.toLowerCase();
+  const routedNames = new Set(
+    policy.repositoryOverrides
+      .filter(({ strategy }) => strategy !== REPOSITORY_ROUTING_STRATEGIES.INHERIT_ORG)
+      .map(({ repository }) => toName(repository)),
+  );
+  const candidates = isStopped
+    ? []
+    : options.requeueCandidates.filter(({ repo }) => !routedNames.has(toName(repo)));
+  return planFreshEventRequeues(candidates, {
+    maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
+    priorRequeueCounts: options.priorRequeueCounts,
+  });
+}
 
 export async function runFailoverCli(
   options: CliRunOptions,
@@ -87,18 +123,27 @@ export async function runFailoverCli(
     utcNow: options.utcNow,
     billing,
     overflowBilling,
-    manualOverride: buildManualOverride(options),
+    manualOverride: resolveManualOverride(runnerState, options),
   });
   const decision = withUnresolvedRepositoryAlert(
-    transition,
+    withWorkflowsSwitch(
+      policy,
+      {
+        activeTierId: runnerState.currentTierId,
+        workflowsDisabled: runnerState.workflowsDisabled,
+      },
+      transition,
+    ),
     billing,
     options.callingRepositoryVisibility,
   );
 
-  const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {
-    maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
-    priorRequeueCounts: options.priorRequeueCounts,
-  });
+  const requeuePlan = planRequeues(
+    policy,
+    options,
+    decision.nextTierId,
+    runnerState.workflowsDisabled,
+  );
 
   let appliedPatchCount = 0;
   let dispatchedRequeueCount = 0;
@@ -172,10 +217,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
   }
   process.stdout.write(`${result.summaryMarkdown}\n`);
   for (const { code, message } of result.decision.alerts) {
-    const isUnresolved = code === ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED;
-    if (isUnresolved || result.decision.failClosed) {
+    const isWarning = WARNING_ANNOTATION_CODES.has(code);
+    if (isWarning || result.decision.failClosed) {
       process.stderr.write(
-        `::${isUnresolved ? "warning" : "error"}::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
+        `::${isWarning ? "warning" : "error"}::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
       );
     }
   }

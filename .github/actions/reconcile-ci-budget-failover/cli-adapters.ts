@@ -1,5 +1,5 @@
 import { buildSimulatedBillingSummary, roundCurrency } from "./billing.ts";
-import type { CliDependencies, CliRunOptions } from "./cli-options.ts";
+import { buildManualOverride, type CliDependencies, type CliRunOptions } from "./cli-options.ts";
 import { GitHubWorkflowDispatcher, type WorkflowDispatcher } from "./github-client.ts";
 import {
   GitHubBillingMeter,
@@ -14,6 +14,7 @@ import {
   type CappedOverflowTier,
   type FailoverDecision,
   type FailoverPolicy,
+  type ManualOverrideRequest,
   type OverflowBillingSnapshot,
   type RequeuePlan,
   type SpilloverRoleVariable,
@@ -31,11 +32,13 @@ export type RunnerStateResolution =
       readonly ok: true;
       readonly currentTierId: string;
       readonly currentTierSince?: Date | undefined;
+      readonly workflowsDisabled?: string | undefined;
       readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
     }
   | {
       readonly ok: false;
       readonly currentTierId: string;
+      readonly workflowsDisabled?: undefined;
       readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
       readonly errorCode: string;
       readonly errorMessage: string;
@@ -141,6 +144,7 @@ export async function resolveCurrentRunnerState(
       ok: true,
       currentTierId: options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
       currentTierSince: options.currentTierId === undefined ? liveState.activeTierSince : undefined,
+      workflowsDisabled: liveState.workflowsDisabled,
       currentRoleValues: {
         ...liveState.roleValues,
         ...options.currentRoleValues,
@@ -258,6 +262,14 @@ export async function resolvePrimaryBillingSnapshot(
   };
 }
 
+// Why: an override on top of an unknown state would lose track of who turned WORKFLOWS_DISABLED on.
+export function resolveManualOverride(
+  runnerState: RunnerStateResolution,
+  options: CliRunOptions,
+): ManualOverrideRequest | undefined {
+  return runnerState.ok ? buildManualOverride(options) : undefined;
+}
+
 export async function applyLiveEffects(params: {
   readonly effectiveDryRun: boolean;
   readonly decision: FailoverDecision;
@@ -277,6 +289,7 @@ export async function applyLiveEffects(params: {
     appliedPatchCount = await variableStore.applySpilloverPatches(
       decision.patches,
       decision.nextTierId,
+      decision.workflowsSwitch ?? "keep",
     );
   }
   let dispatchedRequeueCount = 0;

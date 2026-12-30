@@ -2,6 +2,7 @@ import fs from "node:fs";
 
 import { isPlainObject } from "#automation-core/types";
 
+import { isOverflowTierHealthy } from "./overflow-health.ts";
 import {
   assertSpilloverOnlyPatches,
   findOverflowTier,
@@ -204,40 +205,6 @@ function normalizePreviousTierId(
   return { label: matched.id, isKnown: true };
 }
 
-function isOverflowTierHealthy(
-  tier: CappedOverflowTier,
-  overflowBilling: OverflowBillingSnapshot | undefined,
-): { readonly healthy: boolean; readonly errorMessage?: string | undefined } {
-  if (tier.meterAdapter === "none") {
-    return { healthy: true };
-  }
-  if (overflowBilling === undefined) {
-    return {
-      healthy: false,
-      errorMessage: `Overflow meter snapshot missing for metered tier '${tier.id}'; failing closed to pause.`,
-    };
-  }
-  if (overflowBilling.ok && !overflowBilling.configured) {
-    return {
-      healthy: false,
-      errorMessage: `Overflow meter is unconfigured for metered tier '${tier.id}'; refusing repository overflow without live cap verification.`,
-    };
-  }
-  if (!overflowBilling.ok) {
-    return {
-      healthy: false,
-      errorMessage: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage}`,
-    };
-  }
-  if (overflowBilling.spendUsd !== null && overflowBilling.spendUsd >= tier.tripUsd) {
-    return {
-      healthy: false,
-      errorMessage: `Overflow tier '${tier.id}' reached $${overflowBilling.spendUsd} (>= $${tier.tripUsd} trip threshold).`,
-    };
-  }
-  return { healthy: true };
-}
-
 function resolvePreferOverflowTarget(
   policy: FailoverPolicy,
   override: RepositoryRoutingOverride,
@@ -260,7 +227,7 @@ function resolvePreferOverflowTarget(
 
   return {
     targetTier: pauseTier,
-    failClosed: false,
+    failClosed: health.isUsedUp !== true,
     errorMessage: health.errorMessage,
   };
 }
@@ -301,7 +268,7 @@ function resolvePinTierTarget(
     }
     return {
       targetTier: pauseTier,
-      failClosed: false,
+      failClosed: health.isUsedUp !== true,
       errorMessage: health.errorMessage,
     };
   }
@@ -450,7 +417,7 @@ export function evaluateRepositoryOverride(
     strategy: override.strategy,
     reason: override.reason,
     previousTierId: previous.label,
-    nextTierId: resolved.targetTier.id,
+    nextTierId: resolved.failClosed ? previous.label : resolved.targetTier.id,
     changed,
     failClosed: resolved.failClosed,
     patches,

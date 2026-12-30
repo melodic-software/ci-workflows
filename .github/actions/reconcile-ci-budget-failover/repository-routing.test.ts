@@ -235,7 +235,7 @@ describe("evaluateRepositoryOverride", () => {
     );
   });
 
-  test("pauses prefer-overflow repository when overflow cap trips, meter errors, or snapshot is missing", () => {
+  test("pauses prefer-overflow repository when overflow cap trips, and holds it when the spend is unknown", () => {
     const policy = makePolicyWithOverrides([
       {
         repository: FICTIONAL_FACTORY_REPO,
@@ -264,7 +264,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(meterError.nextTierId, "pause");
+    assert.equal(meterError.nextTierId, "tier-1-overflow");
+    assert.equal(meterError.failClosed, true);
     assert.match(meterError.errorMessage ?? "", /http-503/u);
 
     const missingSnapshot = evaluateRepositoryOverride({
@@ -275,7 +276,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(missingSnapshot.nextTierId, "pause");
+    assert.equal(missingSnapshot.nextTierId, "tier-1-overflow");
+    assert.equal(missingSnapshot.failClosed, true);
     assert.match(missingSnapshot.errorMessage ?? "", /missing/u);
 
     const unconfiguredMeter = evaluateRepositoryOverride({
@@ -286,7 +288,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(unconfiguredMeter.nextTierId, "pause");
+    assert.equal(unconfiguredMeter.nextTierId, "tier-1-overflow");
+    assert.equal(unconfiguredMeter.failClosed, true);
     assert.match(unconfiguredMeter.errorMessage ?? "", /unconfigured/u);
   });
 
@@ -328,9 +331,9 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "pause",
       currentTierSince: new Date("2026-12-25T00:00:00Z"),
       currentRoleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
       utcNow: new Date("2026-12-25T00:15:00Z"),
       billing: {
@@ -363,9 +366,9 @@ describe("evaluateRepositoryOverride", () => {
       overflowBilling: { ok: true, configured: true, spendUsd: 5, source: "ubicloud" },
       currentTierId: "pause",
       currentRoleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
     assert.equal(secondRunStaysPaused.nextTierId, "pause");
@@ -649,10 +652,11 @@ describe("runFailoverCli repository override reconciliation", () => {
     });
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
+      workflowsDisabled: "true",
       roleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
     let overflowMeterCalls = 0;
@@ -824,10 +828,11 @@ describe("runFailoverCli repository override reconciliation", () => {
 
     const repoStore = makeInMemoryStore("repository", FICTIONAL_FACTORY_REPO, {
       activeTierId: "pause",
+      workflowsDisabled: "true",
       roleValues: {
-        RUNNER_ROLE_LIGHT: "ci-budget-paused",
-        RUNNER_ROLE_BUILD: "ci-budget-paused",
-        RUNNER_ROLE_AGENT: "ci-budget-paused",
+        RUNNER_ROLE_LIGHT: "ubuntu-slim",
+        RUNNER_ROLE_BUILD: "ubuntu-24.04-arm",
+        RUNNER_ROLE_AGENT: "ubuntu-24.04-arm",
       },
     });
 

@@ -5,6 +5,8 @@ import {
   type RoleVariablePatch,
   SPILLOVER_ROLE_VARIABLES,
   type SpilloverRoleVariable,
+  WORKFLOWS_SWITCH_VARIABLE,
+  type WorkflowsSwitchChange,
 } from "./types.ts";
 
 export const CANARY_VARIABLES = [...SPILLOVER_ROLE_VARIABLES, ACTIVE_TIER_VARIABLE] as const;
@@ -12,6 +14,7 @@ export const CANARY_VARIABLES = [...SPILLOVER_ROLE_VARIABLES, ACTIVE_TIER_VARIAB
 export interface RunnerVariableState {
   readonly activeTierId?: string;
   readonly activeTierSince?: Date;
+  readonly workflowsDisabled?: string;
   readonly roleValues: Partial<Record<SpilloverRoleVariable, string>>;
 }
 
@@ -19,19 +22,25 @@ export interface VariableStore {
   readonly scope: "organization" | "repository";
   readonly targetLabel: string;
   readRunnerState(): Promise<RunnerVariableState>;
-  applySpilloverPatches(patches: readonly RoleVariablePatch[], nextTierId: string): Promise<number>;
-  cleanupCanaryVariables?(): Promise<readonly string[]>;
+  applySpilloverPatches(
+    patches: readonly RoleVariablePatch[],
+    nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
+  ): Promise<number>;
+  cleanupCanaryVariables?(pauseTierId: string): Promise<readonly string[]>;
 }
 
 interface VariableResponse {
   readonly name?: string;
   readonly value?: string;
   readonly updated_at?: string;
+  readonly visibility?: string;
 }
 
 interface StoredVariable {
   readonly value: string;
   readonly updatedAt: Date;
+  readonly visibility: string | undefined;
 }
 
 export interface ParsedTargetRepository {
@@ -91,8 +100,10 @@ async function readVariableAtPath(
   if (response.data === null) {
     return undefined;
   }
-  const { value, updated_at } = response.data as VariableResponse;
-  return typeof value === "string" ? { value, updatedAt: new Date(updated_at ?? "") } : undefined;
+  const { value, updated_at, visibility } = response.data as VariableResponse;
+  return typeof value === "string"
+    ? { value, updatedAt: new Date(updated_at ?? ""), visibility }
+    : undefined;
 }
 
 async function readStateAtPath(
@@ -106,9 +117,16 @@ async function readStateAtPath(
       roleValues[variableName] = role.value;
     }
   }
+  const workflowsSwitch = await readVariableAtPath(
+    config,
+    collectionPath,
+    WORKFLOWS_SWITCH_VARIABLE,
+  );
+  const switchState =
+    workflowsSwitch === undefined ? {} : { workflowsDisabled: workflowsSwitch.value };
   const activeTier = await readVariableAtPath(config, collectionPath, ACTIVE_TIER_VARIABLE);
   if (activeTier === undefined) {
-    return { roleValues };
+    return { roleValues, ...switchState };
   }
   if (Number.isNaN(activeTier.updatedAt.getTime())) {
     throw new Error(`${ACTIVE_TIER_VARIABLE} has no readable updated_at`);
@@ -117,6 +135,7 @@ async function readStateAtPath(
     activeTierId: activeTier.value,
     activeTierSince: activeTier.updatedAt,
     roleValues,
+    ...switchState,
   };
 }
 
@@ -139,22 +158,44 @@ export class OrgVariableStore implements VariableStore {
   async applySpilloverPatches(
     patches: readonly RoleVariablePatch[],
     nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
-    for (const patch of patches) {
-      await this.#patchExistingOrgRoleVariable(patch.variable, patch.nextValue);
+    // Why: the switch stops the jobs, so it is on before any role names a GitHub runner again. The tier comes first, because it lets the next run finish an interrupted change.
+    if (workflowsSwitch === "turn-on") {
+      const { visibility } = await this.#requireOrgVariable(WORKFLOWS_SWITCH_VARIABLE);
+      if (visibility !== "private") {
+        throw new Error(
+          `Refused to turn ${WORKFLOWS_SWITCH_VARIABLE} on: its visibility is '${visibility ?? "unknown"}', so public repositories would stop too. Fix: set it to 'private' in github-iac.`,
+        );
+      }
+      await this.#upsertActiveTierVariable(nextTierId);
+      await this.#patchExistingOrgVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
     }
-    await this.#upsertActiveTierVariable(nextTierId);
+    for (const patch of patches) {
+      await this.#patchExistingOrgVariable(patch.variable, patch.nextValue);
+    }
+    if (workflowsSwitch === "turn-off") {
+      await this.#patchExistingOrgVariable(WORKFLOWS_SWITCH_VARIABLE, "false");
+    }
+    if (workflowsSwitch !== "turn-on") {
+      await this.#upsertActiveTierVariable(nextTierId);
+    }
     return patches.length;
   }
 
-  async #patchExistingOrgRoleVariable(variableName: string, value: string): Promise<void> {
+  async #requireOrgVariable(variableName: string): Promise<StoredVariable> {
     const existing = await readVariableAtPath(this.#config, this.#collectionPath, variableName);
     if (existing === undefined) {
       throw new Error(
-        `Refused to create missing organization runner role variable '${variableName}' with broad visibility; provision it via github-iac first.`,
+        `Refused to create missing organization variable '${variableName}' with broad visibility; provision it via github-iac first.`,
       );
     }
+    return existing;
+  }
+
+  async #patchExistingOrgVariable(variableName: string, value: string): Promise<void> {
+    await this.#requireOrgVariable(variableName);
     const encodedName = encodeURIComponent(variableName);
     await requestGitHubJson(this.#config, "PATCH", `${this.#collectionPath}/${encodedName}`, {
       name: variableName,
@@ -188,12 +229,14 @@ export class RepoVariableStore implements VariableStore {
   readonly scope = "repository" as const;
   readonly targetLabel: string;
   readonly #config: GitHubClientConfig;
+  readonly #repositoryPath: string;
   readonly #collectionPath: string;
 
   constructor(owner: string, repo: string, config: GitHubClientConfig) {
     this.targetLabel = `${owner}/${repo}`;
     this.#config = config;
-    this.#collectionPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/variables`;
+    this.#repositoryPath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+    this.#collectionPath = `${this.#repositoryPath}/actions/variables`;
   }
 
   async readRunnerState(): Promise<RunnerVariableState> {
@@ -203,16 +246,38 @@ export class RepoVariableStore implements VariableStore {
   async applySpilloverPatches(
     patches: readonly RoleVariablePatch[],
     nextTierId: string,
+    workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
+    if (workflowsSwitch === "turn-on") {
+      await this.#requireNonPublicRepository();
+      await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+      await this.#writeRepoVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
+    }
     for (const patch of patches) {
       await this.#writeRepoVariable(patch.variable, patch.nextValue);
     }
-    await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+    // Why: deleted instead of set to false, because a repository value would override the organization's switch.
+    if (workflowsSwitch === "turn-off") {
+      await this.#deleteRepoVariable(WORKFLOWS_SWITCH_VARIABLE);
+    }
+    if (workflowsSwitch !== "turn-on") {
+      await this.#writeRepoVariable(ACTIVE_TIER_VARIABLE, nextTierId);
+    }
     return patches.length;
   }
 
-  async cleanupCanaryVariables(): Promise<readonly string[]> {
+  async #requireNonPublicRepository(): Promise<void> {
+    const { data } = await requestGitHubJson(this.#config, "GET", this.#repositoryPath);
+    const visibility = (data as VariableResponse | null)?.visibility;
+    if (visibility !== "private" && visibility !== "internal") {
+      throw new Error(
+        `Refused to turn ${WORKFLOWS_SWITCH_VARIABLE} on in '${this.targetLabel}': its visibility is '${visibility ?? "unknown"}'. Only private repositories use the budget.`,
+      );
+    }
+  }
+
+  async cleanupCanaryVariables(pauseTierId: string): Promise<readonly string[]> {
     const activeTier = await readVariableAtPath(
       this.#config,
       this.#collectionPath,
@@ -234,19 +299,27 @@ export class RepoVariableStore implements VariableStore {
       return Object.freeze([]);
     }
 
+    const ownsWorkflowsSwitch = activeTier.value === pauseTierId;
     const deleted: string[] = [];
-    for (const variableName of CANARY_VARIABLES) {
-      const encodedName = encodeURIComponent(variableName);
-      const response = await requestGitHubJson(
-        this.#config,
-        "DELETE",
-        `${this.#collectionPath}/${encodedName}`,
-      );
-      if (response.status !== HTTP_NOT_FOUND) {
+    for (const variableName of [
+      ...(ownsWorkflowsSwitch ? [WORKFLOWS_SWITCH_VARIABLE] : []),
+      ...CANARY_VARIABLES,
+    ]) {
+      if (await this.#deleteRepoVariable(variableName)) {
         deleted.push(variableName);
       }
     }
     return Object.freeze(deleted);
+  }
+
+  async #deleteRepoVariable(variableName: string): Promise<boolean> {
+    const encodedName = encodeURIComponent(variableName);
+    const response = await requestGitHubJson(
+      this.#config,
+      "DELETE",
+      `${this.#collectionPath}/${encodedName}`,
+    );
+    return response.status !== HTTP_NOT_FOUND;
   }
 
   async #writeRepoVariable(variableName: string, value: string): Promise<void> {

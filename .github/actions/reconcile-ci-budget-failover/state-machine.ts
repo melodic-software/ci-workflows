@@ -167,13 +167,10 @@ function evaluateCappedOverflowTier(
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
-          message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; advancing directly to pause to protect primary reserve.`,
+          message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; holding the current tier until the meter answers.`,
         }),
       );
-      return {
-        advance: true,
-        tripReason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
-      };
+      return { advance: false, overflowMeterError: true };
     }
     alerts.push(
       Object.freeze({
@@ -229,7 +226,7 @@ function evaluateSingleTier({
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-          message: `${tier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+          message: `${tier.displayName}: WORKFLOWS_DISABLED is on for private repositories, and runs started by hand still work.`,
         }),
       );
       return { advance: false };
@@ -253,7 +250,7 @@ function buildStoppedResolution({
   lastTripReason,
   alerts,
 }: StoppedResolutionContext): LadderResolution {
-  if (index === startIndex && outcome.overflowMeterError) {
+  if (outcome.overflowMeterError) {
     return {
       targetTier: tier,
       targetIndex: index,
@@ -436,7 +433,7 @@ function evaluatePrimaryBillingError(
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-          message: `${pauseTier.displayName} active: non-secret spillover roles paused while protected hosted roles remain untouched.`,
+          message: `${pauseTier.displayName}: WORKFLOWS_DISABLED is on for private repositories, and runs started by hand still work.`,
         }),
       ]),
       metrics,
