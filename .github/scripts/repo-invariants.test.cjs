@@ -716,6 +716,18 @@ test("every local module imported by check-trusted-trigger is a protected path a
     path.join(REPO_ROOT, "packages/automation-core/src/shared/runtime/github-output.ts"),
     "expected nearest package.json imports map to resolve #shared/* inside packages/automation-core",
   );
+  const packageDir = makeTemporaryDirectory("imports-map-");
+  fs.mkdirSync(path.join(packageDir, "lib", "a"), { recursive: true });
+  fs.writeFileSync(path.join(packageDir, "lib", "a", "a.mjs"), "");
+  fs.writeFileSync(
+    path.join(packageDir, "package.json"),
+    JSON.stringify({ imports: { "#lib/*": "./lib/*/*.mjs" } }),
+  );
+  assert.equal(
+    resolveLocalModuleTarget(path.join(packageDir, "index.mjs"), "#lib/a"),
+    path.join(packageDir, "lib", "a", "a.mjs"),
+    "expected every * in an imports target to be replaced, as Node.js does",
+  );
   assert.deepEqual(
     unresolved,
     [],
