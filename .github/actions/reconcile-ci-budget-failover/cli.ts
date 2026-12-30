@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { isPlainObject } from "#automation-core/types";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
+import { withUnresolvedRepositoryAlert } from "./billing.ts";
 import {
   applyLiveEffects,
   findRelevantOverflowTier,
@@ -77,7 +78,7 @@ export async function runFailoverCli(
     deps,
   });
 
-  const decision = evaluateFailoverTransition({
+  const transition = evaluateFailoverTransition({
     policy,
     currentTierId: runnerState.currentTierId,
     currentTierSince: runnerState.ok ? runnerState.currentTierSince : undefined,
@@ -87,6 +88,7 @@ export async function runFailoverCli(
     overflowBilling,
     manualOverride: buildManualOverride(options),
   });
+  const decision = withUnresolvedRepositoryAlert(transition, billing);
 
   const requeuePlan = planFreshEventRequeues(options.requeueCandidates, {
     maxRequeuesPerRunKey: policy.maxRequeuesPerRunKey,
@@ -137,9 +139,10 @@ export async function runFailoverCli(
     targetScope,
   };
 
-  const hasOverrideFailure = repositoryOverrideDecisions.some((item) => item.failClosed);
+  const hasDecisionFailure =
+    decision.failClosed || repositoryOverrideDecisions.some((item) => item.failClosed);
   return {
-    exitCode: hasOverrideFailure || orgApplyError !== undefined ? 1 : 0,
+    exitCode: hasDecisionFailure || orgApplyError !== undefined ? 1 : 0,
     dryRun: effectiveDryRun,
     policyProvenance,
     decision,
@@ -163,6 +166,13 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, result.summaryMarkdown, "utf8");
   }
   process.stdout.write(`${result.summaryMarkdown}\n`);
+  if (result.decision.failClosed) {
+    for (const alert of result.decision.alerts) {
+      process.stderr.write(
+        `::error::reconcile-ci-budget-failover: ${workflowCommands.escapeData(alert.message)}\n`,
+      );
+    }
+  }
   return result.exitCode;
 }
 

@@ -90,6 +90,7 @@ type AlertSeverity = (typeof ALERT_SEVERITIES)[keyof typeof ALERT_SEVERITIES];
 
 export const ALERT_CODES = {
   BILLING_API_UNAVAILABLE: "billing-api-unavailable",
+  REPOSITORY_VISIBILITY_UNRESOLVED: "repository-visibility-unresolved",
   INVALID_MANUAL_OVERRIDE: "invalid-manual-override",
   PRIMARY_BUDGET_TRIPPED: "primary-budget-tripped",
   PRIMARY_BUDGET_HARD_ALERT: "primary-budget-hard-alert",
@@ -207,6 +208,7 @@ export interface BillingSummary {
   readonly rolling7DayWindowDays?: number | null;
   readonly rolling7DayProjected30DaySpendUsd?: number | null;
   readonly spendByRepository: Readonly<Record<string, number>>;
+  readonly unresolvedRepositories: readonly string[];
   readonly isSimulated: boolean;
 }
 

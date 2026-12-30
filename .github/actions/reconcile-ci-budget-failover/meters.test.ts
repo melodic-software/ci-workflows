@@ -482,14 +482,16 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
       },
     });
     const visResult = await runFailoverCli(parseCliOptionsFromEnv(janEnv), {
-      variableStore: createStaticOrgStore("pause", MID_MONTH_UTC, {}, async () => {
-        throw new Error("must not write on unresolved visibility");
-      }),
+      variableStore: createStaticOrgStore("tier-0-ghec", MID_MONTH_UTC, {}, async () => 3),
       primaryMeter: unknownVisMeter,
     });
-    assert.equal(visResult.decision.failClosed, true);
-    assert.equal(visResult.appliedPatchCount, 0);
-    assert.match(visResult.decision.alerts[0]?.message ?? "", /unknown-repository-visibility/u);
+    assert.equal(visResult.exitCode, 0);
+    assert.equal(visResult.decision.metrics.privateSpendUsd, 260);
+    assert.equal(visResult.decision.nextTierId, "tier-1-overflow");
+    assert.match(
+      visResult.decision.alerts.at(-1)?.message ?? "",
+      /Counted as private.*unlisted-private-repo/u,
+    );
   });
 
   test("CLI still enforces overflow cap during primary billing outage, fails closed on meter mismatch, and holds over-trip month rollover", async () => {
