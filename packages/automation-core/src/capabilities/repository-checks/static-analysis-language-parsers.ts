@@ -74,18 +74,22 @@ function parseUnreadableScripts(text: string, rootDir: string): readonly StaticA
   });
 }
 
-interface GdlintRow {
+interface CodeQualityRow {
   readonly description?: string;
   readonly check_name?: string;
   readonly location?: { readonly path?: string; readonly lines?: { readonly begin?: number } };
+}
+
+function readCodeQualityReport(jsonText: string): readonly CodeQualityRow[] {
+  const rows = safeJsonParse(jsonText);
+  return Array.isArray(rows) ? (rows as readonly CodeQualityRow[]) : [];
 }
 
 export function parseGdlintFindings(
   { stdout, stderr }: { readonly stdout: string; readonly stderr: string },
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const rows = safeJsonParse(stdout);
-  const ruleFindings = (Array.isArray(rows) ? (rows as readonly GdlintRow[]) : []).map(
+  const ruleFindings = readCodeQualityReport(stdout).map(
     ({ description, check_name: code = "gdlint", location }) =>
       toFinding(
         {
@@ -99,6 +103,43 @@ export function parseGdlintFindings(
       ),
   );
   return Object.freeze([...ruleFindings, ...parseUnreadableScripts(stderr, rootDir)]);
+}
+
+const COMPLEXITY_MESSAGE =
+  /^Function '(.+)' has cognitive complexity (\d+) \(max allowed: \d+\)\.$/u;
+const COMPLEXITY_FIX = "Fix: move one cohesive step into its own function.";
+const UNREADABLE_PYTHON_FILE = /^error: Failed to process (.+) - (Please check .+)$/gmu;
+
+function readComplexity(message: string): Pick<StaticAnalysisFinding, "measure"> {
+  const [, subject, value] = COMPLEXITY_MESSAGE.exec(message) ?? [];
+  return subject === undefined ? {} : { measure: { subject, value: Number(value) } };
+}
+
+export function parseComplexipyFindings(
+  { stdout, stderr }: { readonly stdout: string; readonly stderr: string },
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const tool = "complexipy";
+  const complexFunctions = readCodeQualityReport(stdout).map(
+    ({ description = "", check_name: code = tool, location }) => ({
+      ...toFinding(
+        {
+          tool,
+          file: location?.path ?? "unknown",
+          line: location?.lines?.begin,
+          code,
+          message: `${description} ${COMPLEXITY_FIX}`,
+        },
+        rootDir,
+      ),
+      ...readComplexity(description),
+    }),
+  );
+  const unreadableFiles = [...stderr.matchAll(UNREADABLE_PYTHON_FILE)].map(
+    ([, file = "unknown", message = ""]) =>
+      toFinding({ tool, file, code: SYNTAX_ERROR_CODE, message }, rootDir),
+  );
+  return Object.freeze([...complexFunctions, ...unreadableFiles]);
 }
 
 const UNFORMATTED_PREFIX = "would reformat ";

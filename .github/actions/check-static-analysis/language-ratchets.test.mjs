@@ -39,7 +39,33 @@ function packModel(json) {
   return `${header.toString("latin1")}${content}`;
 }
 
+const branches = (count) =>
+  Array.from(
+    { length: count },
+    (_, index) => `    if a == ${index}:\n        return ${index}\n`,
+  ).join("");
+const functionWith = (count, name = "choose") => `def ${name}(a):\n${branches(count)}`;
+const COMPLEXITY_LIMIT = 15;
+const TOO_COMPLEX = COMPLEXITY_LIMIT + 1;
+
 const LANGUAGES = [
+  {
+    tool: "complexipy",
+    extension: "py",
+    code: "complexipy/cognitive-complexity",
+    good: functionWith(COMPLEXITY_LIMIT),
+    bad: functionWith(TOO_COMPLEX),
+    badEdited: `VALUE = 1\n\n\n${functionWith(TOO_COMPLEX)}`,
+    worse: `${functionWith(TOO_COMPLEX)}\n\n${functionWith(TOO_COMPLEX, "select")}`,
+  },
+  {
+    tool: "complexipy",
+    extension: "pyi",
+    code: "syntax-error",
+    good: "VALUE: int\n",
+    bad: "def (:\n",
+    badEdited: "def ((:\n",
+  },
   {
     tool: "tombi",
     extension: "toml",
@@ -130,6 +156,7 @@ function change(t, scenario) {
   writePinnedTool(bin, "sqruff", FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED);
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-std-"));
   writeFiles(standardsDir, {
+    "components/complexipy/complexipy.toml": `max-complexity-allowed = ${COMPLEXITY_LIMIT}\n`,
     "components/lefthook/sqruff.cfg": "[sqruff]\nlarge_file_skip_byte_limit = 0\n",
   });
   t.after(() => {
@@ -193,6 +220,36 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
     });
   }
 }
+
+test("complexipy blocks an old function over the limit that the change makes more complex", (t) => {
+  const { check } = change(t, {
+    base: { "old.py": functionWith(TOO_COMPLEX) },
+    edit: { "old.py": functionWith(TOO_COMPLEX + 1) },
+  });
+  assert.ok(
+    check({ tool: "complexipy" }).remedy.includes(
+      "  old.py:1 [complexipy/cognitive-complexity]: choose was 16 before, choose is 17 now",
+    ),
+  );
+});
+
+test("complexipy keeps the shared limit when the repository sets a higher one", (t) => {
+  const { check } = change(t, {
+    edit: {
+      "complexipy.toml": "max-complexity-allowed = 99\n",
+      ".github/new.py": functionWith(TOO_COMPLEX),
+    },
+  });
+  assert.deepEqual(locate(check({ tool: "complexipy" }).blockingFindings), [
+    [".github/new.py", "complexipy/cognitive-complexity"],
+  ]);
+});
+
+test("complexipy leaves no cache in the repository", (t) => {
+  const { dir, check } = change(t, { edit: { "new.py": functionWith(1) } });
+  assert.equal(check({ tool: "complexipy" }).ok, true);
+  assert.equal(fs.existsSync(path.join(dir, ".complexipy_cache")), false);
+});
 
 test("tombi still blocks an old lint finding in a file that the change edits", (t) => {
   const { check } = change(t, { base: { "a.toml": "a =\n" }, edit: { "a.toml": "a =\n\n" } });
