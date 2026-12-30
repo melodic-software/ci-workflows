@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`. Set `approval-environment` only in a caller that passes the output of the same name on to `pr-review-report-status.yml`.
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`. Set `approval-environment` only in a caller that passes the output of the same name on to `pr-review-report-status.yml`, and only where no installed app can write deployments.
         type: string
         default: ""
     secrets:

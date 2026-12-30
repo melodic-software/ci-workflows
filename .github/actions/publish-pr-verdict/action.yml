@@ -95,10 +95,10 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
 
-    # Why: without the required status only the label blocks the merge.
+    # Why: only a full review writes the status, and without the required status only the label blocks the merge.
     - name: Check that the review status is required
       id: review-status
-      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.ctx-result == 'success' }}
+      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}

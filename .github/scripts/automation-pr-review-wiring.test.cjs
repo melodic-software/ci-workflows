@@ -880,6 +880,19 @@ test("the approval request waits only for a written hold and is withdrawn by the
   assert.equal(approve.environment.deployment, false);
 });
 
+test("only a full review of a caller that names an environment asks for approval", () => {
+  const step = readAction("publish-pr-verdict").runs.steps.find(({ id }) => id === "review-status");
+  const asks = (stage, environment) =>
+    evaluate(step.if, {
+      steps: {
+        opts: { outputs: { stage, "approval-environment": environment, "ctx-result": "success" } },
+      },
+    });
+  assert.equal(asks("all", "merge-approval"), true);
+  assert.equal(asks("security-review", "merge-approval"), false);
+  assert.equal(asks("all", ""), false);
+});
+
 test("the answer of an approval request is recorded, a withdrawn request is not", () => {
   const record = readWorkflow("pr-review-report-status.yml").jobs["record-approval"];
   const recorded = (result) => evaluate(record.if, { needs: { "approve-merge": { result } } });
