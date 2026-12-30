@@ -5,7 +5,7 @@ import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { CHECK_TOGGLES } from "./check-defaults.ts";
-import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
+import { listEntries, MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
@@ -161,7 +161,7 @@ export function coerceCommentExclusions(value: unknown, label: string): string {
   }
   return globs
     .filter((glob) => glob !== "")
-    .map((glob) => `:(exclude,glob)${glob}`)
+    .map((glob) => (glob.startsWith(":(exclude") ? glob : `:(exclude,glob)${glob}`))
     .join(" ");
 }
 
@@ -269,10 +269,15 @@ export function extractRepositoryLayer(
   const ownSettings = Object.entries(extractAutomationLayer(doc)).filter(
     ([key]) => !CALLER_ONLY_OPTIONS.has(key),
   );
-  return {
-    ...Object.fromEntries(ownSettings),
-    "comment-hygiene-exclude": commentPolicyExclude(doc) ?? "",
-  };
+  const layer: Record<string, unknown> = Object.fromEntries(ownSettings);
+  const policyExclude = commentPolicyExclude(doc);
+  if (policyExclude === undefined) return layer;
+  const ownExclude = layer["comment-hygiene-exclude"];
+  layer["comment-hygiene-exclude"] =
+    Array.isArray(policyExclude) && typeof ownExclude === "string"
+      ? [...policyExclude, ...listEntries(ownExclude)]
+      : policyExclude;
+  return layer;
 }
 
 export function listRepositorySwitches(
