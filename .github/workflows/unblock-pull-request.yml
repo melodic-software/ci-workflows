@@ -310,17 +310,12 @@ jobs:
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
           path: ${{ runner.temp }}/unblock-patch
-      - name: Download standards
-        id: standards
-        continue-on-error: true
-        uses: $/.github/actions/download-standards
       - name: Run credential-free pre-push verification gate
         id: verify
         uses: $/.github/actions/verify-unblock-patch
         with:
           patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
           pre-push-command: ${{ needs.resolve-unblock.outputs.checks-pre-pr-command }}
-          standards-dir: ${{ steps.standards.outputs.path }}
 
   push-unblock:
     name: Push Unblock
