@@ -178,6 +178,23 @@ grep -qxF "path=" "$gh_out" || fail "run.sh checkout=false: expected empty path"
 STANDARDS_REF=main CHECKOUT=maybe GITHUB_OUTPUT="$gh_out" run run.sh
 [[ $rc -ne 0 && $out == *"checkout must be true or false"* ]] || fail "run.sh invalid checkout: exit $rc ($out)"
 
+new_job 10
+clone="$temporary_directory/clone"
+linked="$temporary_directory/linked"
+git clone -q "$upstream" "$clone"
+git -C "$clone" worktree add -q --detach "$linked"
+for tree in "$clone" "$linked"; do
+  before="$(ls -A "$tree")"
+  for script in resolve.sh checkout.sh; do
+    STANDARDS_DIR="$tree" STANDARDS_REF=main run "$script"
+    [[ $rc -ne 0 && -z $out && $err == *"STANDARDS_DIR=$tree is a Git working tree"* ]] ||
+      fail "$script in ${tree##*/}: a working tree was accepted (exit $rc, $out $err)"
+    [[ "$(ls -A "$tree")" == "$before" ]] || fail "$script in ${tree##*/}: wrote into the working tree"
+  done
+done
+STANDARDS_DIR="$clone/downloads" STANDARDS_REF="$second" run checkout.sh
+[[ $rc -eq 0 && $out == "$clone/downloads/$second" ]] || fail "a folder inside a working tree: got '$out' (exit $rc, $err)"
+
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1
