@@ -51,6 +51,7 @@ async function runGate({
   baseSourceControlError = undefined,
   baseSyncedCopy = undefined,
   standardsEnv = undefined,
+  proveReview = () => assert.fail("this update asks for no review"),
 } = {}) {
   const policyReads = [];
   const standardsReads = [];
@@ -91,7 +92,7 @@ async function runGate({
         },
     updates,
     listCommits: async () => commits,
-    proveReview: () => assert.fail("a version 2 policy asks for no review"),
+    proveReview,
   });
   return { reason, policyReads, standardsReads };
 }
@@ -129,23 +130,27 @@ for (const malformed of [
   });
 }
 
-const policyText = ({ fastTrack, ecosystems, reviewOnly } = {}) =>
+const tier = (autoMergeUpdates, ecosystems) => ({
+  autoMergeUpdates,
+  majorGate: "human-review",
+  nonMajorGate: "human-review",
+  skipAiReview: true,
+  ecosystems,
+});
+const NO_OWN_PUBLISHER = { own: tier(["patch", "minor", "zero-minor"], {}) };
+const policyText = ({ trustTiers, ecosystems, reviewOnly } = {}) =>
   JSON.stringify({
-    schemaVersion: 2,
-    fastTrack: fastTrack ?? {
-      reviewed: "2026-11-11",
-      basis: "owner decision",
-      npm: ["@anthropic-ai/claude-code"],
-      "github-actions": ["anthropics/*"],
-      own: ["melodic-software/*"],
+    schemaVersion: 3,
+    trustTiers: {
+      own: tier(["patch", "minor", "zero-minor"], { "github-actions": ["melodic-software/*"] }),
+      platform: tier(["patch", "minor"], {
+        "github-actions": ["actions/*", "github/*", "anthropics/*"],
+      }),
+      ecosystem: tier(["patch", "minor"], { npm: ["*"], pip: ["*"], uv: ["*"], nuget: ["*"] }),
+      community: tier([]),
+      ...trustTiers,
     },
     autoMerge: {
-      publishers: {
-        "actions/*": { tier: "auto" },
-        "github/*": { tier: "auto" },
-        "anthropics/*": { tier: "auto" },
-        "example/*": { tier: "review" },
-      },
       ecosystems: ecosystems ?? ["github-actions", "npm", "pip", "uv", "nuget"],
       reviewOnly: reviewOnly ?? [],
     },
@@ -162,7 +167,7 @@ test("the standards repository comes from the base commit's automation.json or s
   );
 });
 
-test("the standards policy's fast track passes an own action", async () => {
+test("the standards policy's own tier passes an own action", async () => {
   const { reason, policyReads, standardsReads } = await runGate({
     updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
   });
@@ -175,10 +180,13 @@ test("a leftover synced copy at the base is ignored in favor of the standards po
   const { reason, standardsReads } = await runGate({
     updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
     baseSyncedCopy: policyText(),
-    policy: policyText({ fastTrack: { "github-actions": [], own: [] } }),
+    policy: policyText({ trustTiers: NO_OWN_PUBLISHER }),
   });
   assert.equal(standardsReads.length, 1);
-  assert.match(reason, /melodic-software\/ci-workflows is not an allowlisted publisher/u);
+  assert.match(
+    reason,
+    /melodic-software\/ci-workflows is a community update requiring human review/u,
+  );
 });
 
 test("with no readable standards policy, every update is refused, a synced copy notwithstanding", async () => {
@@ -207,7 +215,7 @@ for (const [label, baseSourceControl] of [
   });
 }
 
-test("with the standards policy, a fast-tracked major still goes to a person", async () => {
+test("with the standards policy, an own action's major still goes to a person", async () => {
   assertSkipped(
     await runGate({
       updates: [
@@ -216,7 +224,7 @@ test("with the standards policy, a fast-tracked major still goes to a person", a
         }),
       ],
     }),
-    /melodic-software\/ci-workflows is not a patch or minor update/u,
+    /melodic-software\/ci-workflows is a major update requiring human review/u,
   );
 });
 
@@ -232,35 +240,28 @@ const vendorMinorBelowOne = update("actions/checkout", "version-update:semver-mi
   prevVersion: "0.3.0",
   newVersion: "0.4.0",
 });
-const belowOne = (name) =>
-  new RegExp(
-    `${name.replaceAll("/", "\\/").replaceAll(".", "\\.")} changes its minor version below 1\\.0`,
-    "u",
-  );
+const VENDOR_HELD = /actions\/checkout is a platform update requiring human review/u;
+const OWN_UNTRUSTED = /psscriptanalyzer is a community update requiring human review/u;
+const OWN_MAJOR = /psscriptanalyzer is a major update requiring human review/u;
 
 test("with the standards policy, an own action's minor below 1.0 passes", async () => {
   const { reason } = await runGate({ updates: [ownMinor()] });
   assert.equal(reason, "");
 });
 
-test("a standards policy without fastTrack.own exempts no allowlisted name below 1.0", async () => {
-  for (const [publisherAllowlist, publisher] of [
-    [OWN_ALLOWLIST, "anthropics/*"],
-    ["", "melodic-software/*"],
-  ]) {
-    assertSkipped(
-      await runGate({
-        updates: [ownMinor()],
-        publisherAllowlist,
-        policy: policyText({ fastTrack: { "github-actions": [publisher] } }),
-      }),
-      belowOne(PSSA),
-    );
-  }
+test("a caller's allowlist gives no trust that the policy's tiers leave out", async () => {
+  assertSkipped(
+    await runGate({
+      updates: [ownMinor()],
+      publisherAllowlist: OWN_ALLOWLIST,
+      policy: policyText({ trustTiers: NO_OWN_PUBLISHER }),
+    }),
+    OWN_UNTRUSTED,
+  );
 });
 
-test("with the standards policy, a vendor action's minor below 1.0 is still skipped", async () => {
-  assertSkipped(await runGate({ updates: [vendorMinorBelowOne] }), belowOne("actions/checkout"));
+test("a vendor action's minor below 1.0 is skipped when its tier leaves zero-minor out", async () => {
+  assertSkipped(await runGate({ updates: [vendorMinorBelowOne] }), VENDOR_HELD);
 });
 
 test("with the standards policy, an own action's move to 1.0 still goes to a person", async () => {
@@ -274,27 +275,24 @@ test("with the standards policy, an own action's move to 1.0 still goes to a per
         }),
       ],
     }),
-    /psscriptanalyzer is not a patch or minor update/u,
+    OWN_MAJOR,
   );
   assertSkipped(
     await runGate({ updates: [ownMinor({ prevVersion: "0.74.0", newVersion: "1.0.0" })] }),
-    belowOne(PSSA),
+    OWN_MAJOR,
   );
 });
 
 test("a group with an own and a vendor minor below 1.0 is skipped for the vendor's", async () => {
-  assertSkipped(
-    await runGate({ updates: [ownMinor(), vendorMinorBelowOne] }),
-    belowOne("actions/checkout"),
-  );
+  assertSkipped(await runGate({ updates: [ownMinor(), vendorMinorBelowOne] }), VENDOR_HELD);
 });
 
-test("own globs come only from the standards policy, never the caller's inputs", async () => {
+test("trust tiers come only from the standards policy, never the caller's inputs", async () => {
   const caller = {
     publisherAllowlist: OWN_ALLOWLIST,
     packageAutoMerge: "true",
     reviewOnly: "[]",
-    ownGlobs: ["melodic-software/*"],
+    trustTiers: JSON.parse(policyText()).trustTiers,
   };
   const repository = "melodic-software/example";
   assert.match(
@@ -302,33 +300,24 @@ test("own globs come only from the standards policy, never the caller's inputs",
     /is not a readable dependabot policy/u,
     "no policy text resolves no inputs",
   );
-  const unsynced = resolvePolicyInputs(caller, policyText({ fastTrack: {} }), repository).inputs;
-  assert.deepEqual(unsynced.ownGlobs, []);
+  const policy = policyText({ trustTiers: NO_OWN_PUBLISHER });
+  const { inputs } = resolvePolicyInputs(caller, policy, repository);
+  assert.deepEqual(inputs.trustTiers, JSON.parse(policy).trustTiers);
   assert.match(
     await gateFailure({
       pr: { user: { id: DEPENDABOT_ID } },
       updates: [ownMinor()],
       listCommits: () => assert.fail("the gate refuses before reading commits"),
-      inputs: unsynced,
+      inputs,
     }),
-    belowOne(PSSA),
+    OWN_UNTRUSTED,
   );
 });
 
-test("with the standards policy, a review-tier publisher is refused", async () => {
+test("with the standards policy, a publisher in no tier is refused", async () => {
   assertSkipped(
     await runGate({ updates: [update("example/action", "version-update:semver-patch")] }),
-    /example\/action is not an allowlisted publisher/u,
-  );
-});
-
-test("a standards policy with no fast track passes only its auto-tier publishers", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [update("melodic-software/ci-workflows", "version-update:semver-patch")],
-      policy: policyText({ fastTrack: {} }),
-    }),
-    /melodic-software\/ci-workflows is not an allowlisted publisher/u,
+    /example\/action is a community update requiring human review/u,
   );
 });
 
@@ -346,16 +335,36 @@ test("a caller's narrowed allowlist wins over the standards policy", async () =>
 
 for (const [label, policy] of [
   ["not JSON", "{"],
-  ["without autoMerge.publishers", JSON.stringify({ fastTrack: {} })],
+  [
+    "of version 2, without trustTiers",
+    JSON.stringify({
+      schemaVersion: 2,
+      fastTrack: { "github-actions": ["actions/*"], own: ["melodic-software/*"] },
+      autoMerge: {
+        publishers: { "actions/*": { tier: "auto" } },
+        ecosystems: ["github-actions"],
+        reviewOnly: [],
+      },
+    }),
+  ],
+  ["without a community tier", policyText({ trustTiers: { community: undefined } })],
   [
     "without autoMerge.ecosystems",
-    JSON.stringify({ autoMerge: { publishers: {}, reviewOnly: [] } }),
+    JSON.stringify({ ...JSON.parse(policyText()), autoMerge: { reviewOnly: [] } }),
   ],
-  ["with a non-list fast track", policyText({ fastTrack: { own: "melodic-software/*" } })],
+  [
+    "with a non-list tier",
+    policyText({
+      trustTiers: { own: tier(["patch"], { "github-actions": "melodic-software/*" }) },
+    }),
+  ],
 ]) {
   test(`a standards policy ${label} refuses every update`, async () => {
     const result = await runGate({ policy });
-    assert.match(result.reason, /is not a readable dependabot policy/u);
+    assert.match(
+      result.reason,
+      /is not a readable dependabot policy \(trustTiers, autoMerge\.ecosystems, reviewOnly\)/u,
+    );
   });
 }
 
@@ -381,7 +390,7 @@ test("the standards policy's autoMerge.ecosystems leaves other ecosystems for a 
   assert.equal(reason, "");
 });
 
-test("the standards policy's reviewOnly entries for this repository are refused", async () => {
+test("the standards policy's reviewOnly entries for this repository wait for a review", async () => {
   const entry = (repository) => ({
     repository,
     ecosystem: "npm",
@@ -392,8 +401,9 @@ test("the standards policy's reviewOnly entries for this repository are refused"
     await runGate({
       updates: [update("tedious", "version-update:semver-patch", "npm_and_yarn")],
       policy: policyText({ reviewOnly: [entry("melodic-software/example")] }),
+      proveReview: async () => "no review",
     }),
-    /tedious is a review-only dependency/u,
+    /tedious is a review-only dependency and awaits a clean AI review verdict: no review/u,
   );
   const { reason } = await runGate({
     updates: [update("tedious", "version-update:semver-patch", "npm_and_yarn")],
@@ -417,22 +427,22 @@ for (const [label, options, reason] of [
   [
     "a vendor major",
     { updates: [update("actions/checkout", "version-update:semver-major")] },
-    /actions\/checkout is not a patch or minor update/u,
+    /actions\/checkout is a major update requiring human review/u,
   ],
   [
     "a vendor update with no computable update type",
     { updates: [update("actions/checkout", undefined)] },
-    /not a patch or minor update/u,
+    /actions\/checkout is not a patch, minor, or major semver update/u,
   ],
   [
     "a community patch",
     { updates: [update("docker/login-action", "version-update:semver-patch")] },
-    /docker\/login-action is not an allowlisted publisher/u,
+    /docker\/login-action is a community update requiring human review/u,
   ],
   [
-    "a publisher whose name only contains an allowlisted owner",
+    "a publisher whose name only contains a trusted owner",
     { updates: [update("evil-actions/checkout", "version-update:semver-patch")] },
-    /evil-actions\/checkout is not an allowlisted publisher/u,
+    /evil-actions\/checkout is a community update requiring human review/u,
   ],
   [
     "a mixed vendor and community group",
@@ -442,7 +452,7 @@ for (const [label, options, reason] of [
         update("docker/build-push-action", "version-update:semver-patch"),
       ],
     },
-    /docker\/build-push-action is not an allowlisted publisher/u,
+    /docker\/build-push-action is a community update requiring human review/u,
   ],
   [
     "a vendor group with one major bump",
@@ -452,7 +462,7 @@ for (const [label, options, reason] of [
         update("actions/upload-artifact", "version-update:semver-major"),
       ],
     },
-    /actions\/upload-artifact is not a patch or minor update/u,
+    /actions\/upload-artifact is a major update requiring human review/u,
   ],
   ["a non-Dependabot author", { authorId: 12345 }, /the PR author is not Dependabot/u],
   [
@@ -476,8 +486,11 @@ for (const [label, options, reason] of [
     /is not a verified Dependabot commit/u,
   ],
   [
-    "a publisher spelled in another case",
-    { updates: [update("Actions/checkout", "version-update:semver-patch")] },
+    "a publisher spelled in another case than the caller's allowlist",
+    {
+      updates: [update("Actions/checkout", "version-update:semver-patch")],
+      publisherAllowlist: NARROWED_ALLOWLIST,
+    },
     /Actions\/checkout is not an allowlisted publisher/u,
   ],
 ]) {
@@ -499,7 +512,7 @@ for (const [ecosystem, name, updateType] of [
   ["uv", "ruff", "version-update:semver-patch"],
   ["nuget", "Microsoft.Extensions.Logging", "version-update:semver-minor"],
 ]) {
-  test(`a ${ecosystem} ${updateType.split("-").at(-1)} from any publisher passes`, async () => {
+  test(`a ${ecosystem} ${updateType.split("-").at(-1)} from any publisher passes when its tier trusts every name`, async () => {
     const { reason } = await runGate({ updates: [update(name, updateType, ecosystem)] });
     assert.equal(reason, "");
   });
@@ -513,11 +526,11 @@ test("a grouped npm update with one major bump is skipped", async () => {
         update("typescript", "version-update:semver-major", "npm_and_yarn"),
       ],
     }),
-    /typescript is not a patch or minor update/u,
+    /typescript is a major update requiring human review/u,
   );
 });
 
-test("a package minor below 1.0 is skipped as breaking", async () => {
+test("a package minor below 1.0 is skipped when its tier leaves zero-minor out", async () => {
   assertSkipped(
     await runGate({
       updates: [
@@ -527,7 +540,7 @@ test("a package minor below 1.0 is skipped as breaking", async () => {
         }),
       ],
     }),
-    /smol-toml changes its minor version below 1\.0/u,
+    /smol-toml is a ecosystem update requiring human review/u,
   );
 });
 
@@ -575,8 +588,9 @@ test("a review-only package dependency is skipped", async () => {
     await runGate({
       updates: [update("yaml", "version-update:semver-patch", "npm_and_yarn")],
       reviewOnly: '["yaml"]',
+      proveReview: async () => "no review",
     }),
-    /yaml is a review-only dependency/u,
+    /yaml is a review-only dependency and awaits a clean AI review verdict: no review/u,
   );
 });
 
@@ -608,7 +622,7 @@ for (const ecosystem of ["cargo", "bundler"]) {
           }),
         },
       }),
-      /thing is not a GitHub Actions, npm, pip, uv, NuGet, dotnet-sdk, gomod or Docker update/u,
+      /thing is not a supported auto-merge ecosystem update/u,
     );
   });
 }
@@ -618,7 +632,7 @@ test("a package named like an allowlisted publisher is judged as a package", asy
     await runGate({
       updates: [update("actions/checkout", "version-update:semver-major", "npm_and_yarn")],
     }),
-    /actions\/checkout is not a patch or minor update/u,
+    /actions\/checkout is a major update requiring human review/u,
   );
 });
 
@@ -699,20 +713,30 @@ test("an Updates line the metadata lacks skips", async () => {
 });
 
 test("metadata without versions skips", async () => {
-  assertSkipped(
-    await runGate({
-      updates: [
-        {
-          dependencyName: "actions/setup-dotnet",
-          updateType: "version-update:semver-minor",
-          packageEcosystem: "github_actions",
-        },
-      ],
-      title: "build: bump actions/setup-dotnet from 6.0.0 to 6.1.0",
-      body: "",
-    }),
-    /has no from or to version/u,
-  );
+  const platform = {
+    ...tier(["patch", "minor"], { "github-actions": ["actions/*"] }),
+    majorGate: "ai-review",
+  };
+  for (const [kind, reason] of [
+    ["minor", /actions\/setup-dotnet is not a patch, minor, or major semver update/u],
+    ["major", /actions\/setup-dotnet has no from or to version/u],
+  ]) {
+    assertSkipped(
+      await runGate({
+        updates: [
+          {
+            dependencyName: "actions/setup-dotnet",
+            updateType: `version-update:semver-${kind}`,
+            packageEcosystem: "github_actions",
+          },
+        ],
+        policy: policyText({ trustTiers: { platform } }),
+        title: "build: bump actions/setup-dotnet from 6.0.0 to 6.1.0",
+        body: "",
+      }),
+      reason,
+    );
+  }
 });
 
 test("the standards read checks out the resolved commit and fails closed without it", () => {

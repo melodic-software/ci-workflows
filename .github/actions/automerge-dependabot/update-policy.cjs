@@ -1,11 +1,9 @@
 // @ts-check
 "use strict";
 
-const { isPlainObject } = require("#automation-core/types");
 const policyEngine = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 const {
   PACKAGE_ECOSYSTEMS,
-  breaksBelowOne,
   classifyUpdateKind,
   globToRegExp,
   normalizePolicyEcosystem,
@@ -14,9 +12,9 @@ const {
 } = policyEngine;
 const { GATE_STATES } = require("./constants.cjs");
 
-/** @import { GateInputs, ReviewOnlyEntry, TrustTiers } from "./types.ts" */
+/** @import { GateInputs, ReviewOnlyEntry } from "./types.ts" */
 /** @typedef {{ dependencyName: string, packageEcosystem: string, updateType: string, prevVersion: string, newVersion: string, directory?: string }} DependencyUpdate */
-/** @typedef {{ inputs: GateInputs, reviewOnly: string[], allowlist: RegExp[] | null, own: RegExp[], packageAutoMerge: boolean, aiReviewReasons: string[] }} UpdateRules */
+/** @typedef {{ inputs: GateInputs, reviewOnly: string[], allowlist: RegExp[] | null, packageAutoMerge: boolean, aiReviewReasons: string[] }} UpdateRules */
 /** @typedef {{ update: DependencyUpdate, name: string, ecosystem: string }} Candidate */
 /** @typedef {{ repository: string, ecosystem: string, dependency: string, filePaths?: string[] | undefined }} ReviewScope */
 
@@ -24,8 +22,6 @@ const { GATE_STATES } = require("./constants.cjs");
 const { matchesReviewOnlyEntry } = policyEngine;
 
 const ACTIONS = policyEngine.POLICY_ECOSYSTEM_BY_METADATA.github_actions;
-
-const UPDATE_TYPES = new Set(["version-update:semver-patch", "version-update:semver-minor"]);
 
 /** @param {string} filePath @param {string} want */
 function pathAtOrBelowDirectory(filePath, want) {
@@ -82,18 +78,14 @@ function reviewOnlyReason({ update, name, ecosystem }, { reviewOnly, inputs }) {
   return matches ? reason : "";
 }
 
-/** @param {Candidate} candidate @param {UpdateRules} rules @param {string} unsupported */
-function publisherOrPackageFailure(
-  { name, ecosystem },
-  { allowlist, packageAutoMerge },
-  unsupported,
-) {
+/** @param {Candidate} candidate @param {UpdateRules} rules */
+function publisherOrPackageFailure({ name, ecosystem }, { allowlist, packageAutoMerge }) {
   if (ecosystem === ACTIONS) {
     if (allowlist && !allowlist.some((pattern) => pattern.test(name))) {
       return `${name} is not an allowlisted publisher`;
     }
   } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
-    return unsupported;
+    return `${name} is not a supported auto-merge ecosystem update`;
   } else if (!packageAutoMerge) {
     return `${name} is a package update and this repository turned package auto-merge off`;
   }
@@ -101,33 +93,13 @@ function publisherOrPackageFailure(
 }
 
 /** @param {Candidate} candidate @param {UpdateRules} rules */
-function evaluateV2Update(candidate, rules) {
-  const { update, name } = candidate;
-  const reviewReason = reviewOnlyReason(candidate, rules);
-  if (reviewReason) return reviewReason;
-  const failure = publisherOrPackageFailure(
-    candidate,
-    rules,
-    `${name} is not a GitHub Actions, npm, pip, uv, NuGet, dotnet-sdk, gomod or Docker update`,
-  );
-  if (failure) return failure;
-  if (!UPDATE_TYPES.has(update?.updateType)) return `${name} is not a patch or minor update`;
-  const isOwn = rules.own.some((pattern) => pattern.test(name));
-  return breaksBelowOne(update, isOwn) ? `${name} changes its minor version below 1.0` : "";
-}
-
-/** @param {Candidate} candidate @param {UpdateRules} rules @param {TrustTiers} tiers */
-function evaluateV3Update(candidate, rules, tiers) {
+function evaluateCandidate(candidate, rules) {
   const { update, name, ecosystem } = candidate;
-  const { aiReviewReasons } = rules;
-  const failure = publisherOrPackageFailure(
-    candidate,
-    rules,
-    `${name} is not a supported auto-merge ecosystem update`,
-  );
+  const { aiReviewReasons, inputs } = rules;
+  const failure = publisherOrPackageFailure(candidate, rules);
   if (failure) return failure;
-  const tierName = resolveDependencyTier(tiers, ecosystem, name);
-  const tierConfig = tiers[tierName];
+  const tierName = resolveDependencyTier(inputs.trustTiers, ecosystem, name);
+  const tierConfig = inputs.trustTiers[tierName];
   if (!tierConfig) throw new Error(`Unknown trust tier: ${tierName}`);
   const updateKind = classifyUpdateKind(update);
   if (!updateKind) return `${name} is not a patch, minor, or major semver update`;
@@ -151,12 +123,10 @@ function evaluateUpdate(update, rules) {
   const ecosystem = update?.packageEcosystem;
   /** @type {string} */
   const canonicalEco = normalizePolicyEcosystem(ecosystem);
-  const tiers = isPlainObject(inputs.trustTiers) ? inputs.trustTiers : undefined;
   if (inputs.ecosystems && !inputs.ecosystems.includes(canonicalEco)) {
     return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
   }
-  const candidate = { update, name, ecosystem: canonicalEco };
-  return tiers ? evaluateV3Update(candidate, rules, tiers) : evaluateV2Update(candidate, rules);
+  return evaluateCandidate({ update, name, ecosystem: canonicalEco }, rules);
 }
 
 /** @param {DependencyUpdate[]} updates @param {UpdateRules} rules */

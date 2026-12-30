@@ -44,12 +44,21 @@ const versions = (message) =>
     ({ dependencyName, prevVersion, newVersion }) => [dependencyName, prevVersion, newVersion],
   );
 
-const TRUST_TIER = { autoMergeUpdates: [], majorGate: "ai-review", ecosystems: {} };
+const TRUST_TIER = {
+  autoMergeUpdates: [],
+  majorGate: "ai-review",
+  skipAiReview: false,
+  ecosystems: {},
+};
 const REVIEW_TIERS = {
   own: TRUST_TIER,
   platform: TRUST_TIER,
   ecosystem: TRUST_TIER,
   community: { ...TRUST_TIER, nonMajorGate: "ai-review" },
+};
+const MERGE_TIERS = {
+  ...REVIEW_TIERS,
+  community: { ...REVIEW_TIERS.community, autoMergeUpdates: ["patch", "minor"] },
 };
 
 for (const [label, inputs, expected] of [
@@ -58,15 +67,14 @@ for (const [label, inputs, expected] of [
     { ecosystems: ["npm"] },
     "yaml is a pip update, which the policy's autoMerge.ecosystems leaves out",
   ],
-  ["v2 checks review-only before package auto-merge", {}, "yaml is a review-only dependency"],
   [
-    "v3 checks package auto-merge before review-only",
-    { trustTiers: REVIEW_TIERS },
+    "package auto-merge is checked before review-only",
+    {},
     "yaml is a package update and this repository turned package auto-merge off",
   ],
   [
-    "v3 checks semver before review-only",
-    { trustTiers: REVIEW_TIERS, packageAutoMerge: "true" },
+    "semver is checked before review-only",
+    { packageAutoMerge: "true" },
     "yaml is not a patch, minor, or major semver update",
   ],
 ]) {
@@ -74,7 +82,12 @@ for (const [label, inputs, expected] of [
     const failure = await gateFailure({
       pr: { user: { id: DEPENDABOT_ID } },
       updates: [{ dependencyName: "yaml", packageEcosystem: "pip" }],
-      inputs: { publisherAllowlist: "[]", reviewOnly: '["yaml"]', ...inputs },
+      inputs: {
+        publisherAllowlist: "[]",
+        reviewOnly: '["yaml"]',
+        trustTiers: REVIEW_TIERS,
+        ...inputs,
+      },
     });
     assert.equal(failure, expected);
   });
@@ -98,12 +111,12 @@ const gate = (body, review) =>
       },
     ],
     listComments: async () => review?.comments,
-    proveReview: async () => review?.proof,
+    proveReview: async () => (review ? review.proof : assert.fail("this group asks for no review")),
     inputs: {
       publisherAllowlist: "[]",
       packageAutoMerge: "true",
       reviewOnly: "[]",
-      ...(review && { trustTiers: REVIEW_TIERS }),
+      trustTiers: review ? REVIEW_TIERS : MERGE_TIERS,
       ...(review?.verdictAuthors !== undefined && { verdictAuthors: review.verdictAuthors }),
     },
   });
@@ -239,6 +252,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       policyReviewOnly: [
         {
           repository: "melodic-software/demo",
@@ -258,6 +272,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       changedFilePaths: ["pyproject.toml"],
       policyReviewOnly: [
         {
@@ -278,6 +293,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       changedFilePaths: ["services/api/pyproject.toml"],
       policyReviewOnly: [
         {
@@ -312,12 +328,8 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
 test("gateAtBase fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
   const makePolicy = (reviewOnly) =>
     JSON.stringify({
-      autoMerge: {
-        publishers: { "actions/*": { tier: "auto" } },
-        ecosystems: ["github-actions", "npm", "nuget"],
-        reviewOnly,
-      },
-      fastTrack: { "github-actions": ["actions/*"], own: [] },
+      trustTiers: MERGE_TIERS,
+      autoMerge: { ecosystems: ["github-actions", "npm", "nuget"], reviewOnly },
     });
 
   const runWithFiles = ({ updates, reviewOnly, files }) => {
@@ -362,7 +374,7 @@ test("gateAtBase fails closed on update.directory and matches real pulls.listFil
           commit: { verification: { verified: true, reason: "valid" } },
         },
       ],
-      proveReview: () => assert.fail("a version 2 policy asks for no review"),
+      proveReview: async () => "no review",
     });
   };
 
@@ -508,6 +520,7 @@ test("gateFailure lazily fetches listFiles so queue and reconcile match gateAtBa
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       policyReviewOnly: [
         {
           repository: "melodic-software/demo",

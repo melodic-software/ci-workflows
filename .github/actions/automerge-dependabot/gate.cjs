@@ -10,7 +10,6 @@ const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting
 const { isPlainObject: isObject } = require("#automation-core/types");
 const policyEngine = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 const {
-  TRUST_TIER_ORDER,
   WEB_FLOW_ID,
   calculateUpdateType,
   findMetadataMismatch,
@@ -32,17 +31,15 @@ const {
 const { errorMessage, httpStatus } = require("./http-status.cjs");
 const { updatesFailure } = require("./update-policy.cjs");
 
-/** @import { ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
+/** @import { CallerInputs, ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
 /** @import { DependencyUpdate } from "./update-policy.cjs" */
 /** @typedef {{ pr: PullRequest, updates: DependencyUpdate[] | null, listCommits: () => Promise<PullCommit[]> }} PullUpdates */
 /** @typedef {{ listComments?: (() => Promise<PullComment[]>) | undefined, proveReview: ProveReview }} ReviewProof */
 /** @typedef {() => Promise<(ChangedFile | string)[]>} ListFiles */
 /** @typedef {PullReader & { env: GateEnvironment }} GateTarget */
 /** @typedef {(env: GateEnvironment) => StandardsPolicy} ReadStandards */
-/** @typedef {{ inputs: GateInputs, repository: string, ecosystems: unknown, reviewOnly: ReviewOnlyEntry[] | undefined }} PolicySettings */
 
 const NOT_FOUND = 404;
-const ACTIONS = policyEngine.POLICY_ECOSYSTEM_BY_METADATA.github_actions;
 
 const LANE_AUTHOR = "github-actions[bot]";
 const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
@@ -164,91 +161,32 @@ function isValidReviewOnlyEntry(entry) {
   );
 }
 
+/** @param {unknown} value @returns {value is ReviewOnlyEntry[]} */
+const isReviewOnlyList = (value) => Array.isArray(value) && value.every(isValidReviewOnlyEntry);
+
 /** @param {unknown} value @returns {value is TrustTiers} */
 const isTrustTiers = (value) => validateTrustTiers(value);
 
-/** @param {GateInputs} inputs @param {string} policyText @param {string} repository @returns {ResolvedPolicy} */
+/** @param {CallerInputs} inputs @param {string} policyText @param {string} repository @returns {ResolvedPolicy} */
 function resolvePolicyInputs(inputs, policyText, repository) {
   const parsed = parseJson(policyText);
   const policy = isObject(parsed) ? parsed : {};
-  const autoMerge = isObject(policy.autoMerge) ? policy.autoMerge : undefined;
-  const ecosystems = autoMerge?.ecosystems;
-  const policyReviewOnly = autoMerge?.reviewOnly ?? [];
-  const reviewOnly =
-    Array.isArray(policyReviewOnly) && policyReviewOnly.every(isValidReviewOnlyEntry)
-      ? policyReviewOnly
-      : undefined;
-  const settings = { inputs, repository, ecosystems, reviewOnly };
-  return isObject(policy.trustTiers)
-    ? resolveV3PolicyInputs(settings, policy.trustTiers)
-    : resolveV2PolicyInputs(settings, autoMerge?.publishers, policy.fastTrack ?? {});
-}
-
-/** @param {PolicySettings} settings @param {unknown} trustTiers @returns {ResolvedPolicy} */
-function resolveV3PolicyInputs({ inputs, repository, ecosystems, reviewOnly }, trustTiers) {
-  if (!isTrustTiers(trustTiers) || !isGlobList(ecosystems) || !reviewOnly) {
+  const autoMerge = isObject(policy.autoMerge) ? policy.autoMerge : {};
+  const { trustTiers } = policy;
+  const { ecosystems } = autoMerge;
+  const reviewOnly = autoMerge.reviewOnly ?? [];
+  if (!isTrustTiers(trustTiers) || !isGlobList(ecosystems) || !isReviewOnlyList(reviewOnly)) {
     return {
       failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (trustTiers, autoMerge.ecosystems, reviewOnly)`,
     };
   }
-  const actionGlobs = TRUST_TIER_ORDER.flatMap(
-    (tierName) => trustTiers[tierName]?.ecosystems?.[ACTIONS] ?? [],
-  );
-  const ownGlobs = Object.values(trustTiers.own.ecosystems).flat();
-  const usePolicySsot = isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist);
-  /** @type {GateInputs} */
-  const resolved = {
-    ...inputs,
-    policyVersion: 3,
-    repository,
-    trustTiers,
-    ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
-    ownGlobs,
-    policyReviewOnly: scopePolicyReviewOnly(reviewOnly, repository),
-    publisherAllowlistOverride: !usePolicySsot,
-    publisherAllowlist: usePolicySsot
-      ? JSON.stringify([...new Set(actionGlobs)])
-      : inputs.publisherAllowlist,
-  };
-  return { inputs: resolved };
-}
-
-/** @param {PolicySettings} settings @param {unknown} publishers @param {unknown} fastTrack @returns {ResolvedPolicy} */
-function resolveV2PolicyInputs(
-  { inputs, repository, ecosystems, reviewOnly },
-  publishers,
-  fastTrack,
-) {
-  const actions = isObject(fastTrack) ? (fastTrack[ACTIONS] ?? []) : [];
-  const own = isObject(fastTrack) ? (fastTrack.own ?? []) : [];
-  if (
-    !isObject(publishers) ||
-    !isGlobList(ecosystems) ||
-    !reviewOnly ||
-    !isObject(fastTrack) ||
-    !isGlobList(actions) ||
-    !isGlobList(own)
-  ) {
-    return {
-      failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (autoMerge.publishers, ecosystems, reviewOnly, fastTrack)`,
-    };
-  }
-  let { publisherAllowlist } = inputs;
-  if (isEmptyOrLegacyDefaultAllowlist(publisherAllowlist)) {
-    const auto = Object.keys(publishers).filter(
-      (publisher) => isObject(publishers[publisher]) && publishers[publisher].tier === "auto",
-    );
-    publisherAllowlist = JSON.stringify([...new Set([...auto, ...actions, ...own])]);
-  }
   return {
     inputs: {
       ...inputs,
-      policyVersion: 2,
       repository,
+      trustTiers,
       ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
-      ownGlobs: own,
       policyReviewOnly: scopePolicyReviewOnly(reviewOnly, repository),
-      publisherAllowlist,
     },
   };
 }
@@ -350,7 +288,7 @@ async function proveDependabotReview(target) {
 
 /** @param {GateInputs} inputs */
 function readAllowlist(inputs) {
-  if (isObject(inputs.trustTiers) && !inputs.publisherAllowlistOverride) return { allowlist: null };
+  if (isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist)) return { allowlist: null };
   const publishers = parseJson(inputs.publisherAllowlist);
   return isGlobList(publishers)
     ? { allowlist: publishers.map((glob) => globToRegExp(glob, "u")) }
@@ -427,7 +365,6 @@ async function gateFailure({
       inputs: effectiveInputs,
       reviewOnly,
       allowlist: publishers.allowlist,
-      own: (inputs.ownGlobs ?? []).map((glob) => globToRegExp(glob, "u")),
       packageAutoMerge: inputs.packageAutoMerge === "true",
       aiReviewReasons,
     }) || metadataMismatch(pr, updates);
