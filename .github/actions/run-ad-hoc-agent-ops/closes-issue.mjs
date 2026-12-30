@@ -32,5 +32,10 @@ export async function resolveClosesIssue({
   if (issue.pull_request) {
     throw new Error(`closes_issue names #${issueNumber}, which is a pull request. ${REMEDY}`);
   }
+  if (issue.state === "closed") {
+    throw new Error(
+      `closes_issue names #${issueNumber}, which is closed already. Fix: reopen it, enter the number of an open issue, or leave closes_issue empty.`,
+    );
+  }
   return String(issueNumber);
 }

@@ -325,7 +325,7 @@ async function prepareWithClosesIssue(t, { value, response, env = {} }) {
 }
 
 test("an existing issue in closes_issue reaches the publish step as a plain number", async (t) => {
-  const response = { ok: true, status: 200, json: async () => ({ number: 7 }) };
+  const response = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
   const { run, urls } = await prepareWithClosesIssue(t, { value: "#7", response });
   const { outputs } = await run;
   assert.equal(outputs["should-run"], "true");
@@ -348,6 +348,11 @@ for (const [name, response, expected] of [
     "is a pull request",
     { ok: true, status: 200, json: async () => ({ number: 7, pull_request: {} }) },
     /closes_issue names #7, which is a pull request/u,
+  ],
+  [
+    "is closed already",
+    { ok: true, status: 200, json: async () => ({ number: 7, state: "closed" }) },
+    /closes_issue names #7, which is closed already\. Fix: reopen it/u,
   ],
   ["cannot be read", { ok: false, status: 403 }, /Failed to read issue #7 .*HTTP 403/u],
 ]) {

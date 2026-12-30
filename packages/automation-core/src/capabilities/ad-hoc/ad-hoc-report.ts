@@ -1,4 +1,4 @@
-import { normalizePrBody, sanitizeInlineText } from "#shared/presentation/index.ts";
+import { boundPrBody, sanitizeInlineText, sanitizeProseLine } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 
@@ -69,10 +69,12 @@ const CLOSING_KEYWORD_RE =
   /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
 
 function safeProse(text: string): string {
-  return sanitizeInlineText(text).replace(
-    CLOSING_KEYWORD_RE,
-    (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
-      `${verb} (ref ${urlNum ?? refNum ?? ""})`,
+  return sanitizeProseLine(
+    sanitizeInlineText(text).replace(
+      CLOSING_KEYWORD_RE,
+      (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
+        `${verb} (ref ${urlNum ?? refNum ?? ""})`,
+    ),
   );
 }
 
@@ -258,5 +260,5 @@ export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
     "## Related",
     ...buildAdHocPrRelatedLines(params),
   ].join("\n");
-  return normalizePrBody(raw);
+  return boundPrBody(raw);
 }

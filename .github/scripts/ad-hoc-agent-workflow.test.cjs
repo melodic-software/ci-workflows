@@ -456,3 +456,19 @@ test("a caller's options pass, and an option that the run does not know is refus
     assert.throws(() => resolve(JSON.stringify({ [key]: "7" })), new RegExp(`: ${key}\\.`, "u"));
   }
 });
+
+test("the checked issue number reaches the step that opens the pull request", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const file = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const { outputs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  assert.ok(outputs["closes-issue"], "the action must expose the checked issue number");
+  const publish = jobs["publish-ad-hoc-result"].steps.find((step) => step.id === "publish");
+  for (const number of ["7", ""]) {
+    const run = { outputs: { "closes-issue": number } };
+    const checked = evaluate(outputs["closes-issue"].value, { steps: { run } });
+    const steps = { prepare: { outputs: { "closes-issue": checked } } };
+    const forwarded = evaluate(jobs["resolve-ad-hoc"].outputs["closes-issue"], { steps });
+    const needs = { "resolve-ad-hoc": { outputs: { "closes-issue": forwarded } } };
+    assert.equal(evaluate(publish.env.CLOSES_ISSUE, { needs }), number);
+  }
+});

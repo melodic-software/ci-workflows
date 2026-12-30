@@ -448,3 +448,71 @@ test("closes_issue accepts an issue number and is refused when a merge could not
     /closes_issue needs base_branch "main"/u,
   );
 });
+
+const ISSUE_URL = "https://github.com/acme/demo/issues/9";
+for (const text of [
+  "Closes #9",
+  "Closes acme/demo#9",
+  `Closes ${ISSUE_URL}`,
+  "Closes www.github.com/acme/demo/issues/9",
+  "Closes github.com/acme/demo/issues/9",
+  `Closes [#9](${ISSUE_URL})`,
+  "Closes [the leak][1]",
+  `Closes <${ISSUE_URL}>`,
+  `Closes <a href="${ISSUE_URL}">it</a>`,
+  "Closes :   #9",
+  `Clo\u{200B}ses [#9](${ISSUE_URL})`,
+  `Clo\u{AD}ses [#9](${ISSUE_URL})`,
+  `Clo**ses** [#9](${ISSUE_URL})`,
+  `**Closes** [#9](${ISSUE_URL})`,
+  `\`Closes [#9](${ISSUE_URL})\``,
+]) {
+  test(`no text of the agent keeps its closing word: ${text}`, () => {
+    const output = {
+      status: "changes-proposed",
+      capability: "custom",
+      mode: "pr",
+      summary: text,
+      findings: [{ severity: "low", path: text, title: text, detail: text }],
+      files_changed: [],
+      verification_command: text,
+      verification_passed: true,
+      harness_problems: [text],
+    } as const;
+    const context = { capability: "custom", mode: "pr" } as const;
+    const { reportMarkdown } = evaluateAdHocResult({
+      ...context,
+      agentOutcome: "success",
+      hasNonEmptyPatch: true,
+      rawOutput: output,
+    });
+    const prBody = renderAdHocPrBody({ ...context, output, closesIssueNumber: 7 });
+    assert.match(prBody, /^Closes #7$/mu);
+    for (const markdown of [reportMarkdown, prBody.replace("Closes #7", "")]) {
+      const read = markdown.replaceAll(/[*_\u{AD}]|<[^>]*>/gu, "");
+      assert.doesNotMatch(read, /closes(?! \(ref 9\))/iu);
+    }
+  });
+}
+
+test("the text of the agent stays as written where it names no issue", () => {
+  const summary = "Fixes the reader. Closes the file in src/fix/close.ts";
+  const body = renderAdHocPrBody({
+    capability: "custom",
+    mode: "pr",
+    output: {
+      status: "changes-proposed",
+      capability: "custom",
+      mode: "pr",
+      summary,
+      findings: [],
+      files_changed: ["src/fix/close.ts"],
+      verification_command: "npm run lint:fix -- src/fix",
+      verification_passed: true,
+      harness_problems: [],
+    },
+  });
+  for (const text of [summary, "`src/fix/close.ts`", "`npm run lint:fix -- src/fix`"]) {
+    assert.ok(body.includes(text), text);
+  }
+});

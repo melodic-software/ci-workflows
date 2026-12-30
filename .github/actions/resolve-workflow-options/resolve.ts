@@ -180,10 +180,7 @@ export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Reco
   );
   const options = flattenOptionsObject(parsedOptions);
   const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
-  const writtenKeys = Object.keys(parsedOptions).filter(
-    (key) => key !== "ctx" && key !== "defaults",
-  );
-  checkOptionKeys(options, writtenKeys, input);
+  checkOptionKeys(options, Object.keys(parsedOptions), input);
 
   const sources = { inputs, defaults, options };
   const keys = new Set(Object.values(sources).flatMap((source) => Object.keys(source)));

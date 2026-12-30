@@ -243,6 +243,19 @@ test("strict-keys rejects unknown options-json keys", () => {
   );
 });
 
+for (const group of ["ctx", "defaults"]) {
+  test(`strict-keys refuses a supported key inside ${group}`, () => {
+    assert.throws(
+      () =>
+        resolveWorkflowOptions({
+          optionsJson: JSON.stringify({ [group]: { "closes-issue": "7" } }),
+          strictKeysJson: JSON.stringify(["closes-issue"]),
+        }),
+      new RegExp(`unsupported key\\(s\\): ${group}\\.`, "u"),
+    );
+  });
+}
+
 test("strict-keys names a key in the wrong spelling and lists the supported keys", () => {
   assert.throws(
     () =>
