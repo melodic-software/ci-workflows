@@ -134,7 +134,6 @@ workflows:
     '.github/workflows/pr-automerge-dependabot.yml':
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
         - 'dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98'
-    '.github/workflows/pr-automerge-version-bump.yml': []
     '.github/workflows/pr-check-contract-private-callers.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/pr-check-contract-reusable.yml': []
