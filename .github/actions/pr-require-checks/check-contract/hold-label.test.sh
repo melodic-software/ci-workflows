@@ -43,7 +43,7 @@ expect_log "carries the 'owner hold' hold label"
 rules_key="GET_repos_melodic-software_ci-workflows_rules_branches_main"
 set_required_check() {
   jq -n --arg context "$1" --argjson app "$2" \
-    '[{type: "deletion"}, {type: "required_status_checks", parameters: {required_status_checks: [{context: $context, integration_id: $app}]}}]' \
+    '[{type: "merge_queue"}, {type: "required_status_checks", parameters: {required_status_checks: [{context: $context, integration_id: $app}]}}]' \
     >"$fixtures/${rules_key}.json"
 }
 review_status_policy="$script_directory/../../resolve-review-status/policy.json"
@@ -79,6 +79,20 @@ expect_output 'hold=fail'
 set_required_check "$review_context" null
 run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
 expect_output 'hold=fail'
+
+echo 'case: the hold label fails the check without a merge queue, which reads the label again'
+set_required_check "$review_context" "$writer_app"
+jq 'map(select(.type != "merge_queue"))' <"$fixtures/${rules_key}.json" >"$fixtures/rules.tmp"
+mv -- "$fixtures/rules.tmp" "$fixtures/${rules_key}.json"
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+
+echo 'case: a refused read of the rules names the answer of GitHub'
+printf 'gh: Resource not accessible by integration (HTTP 403)\n' >"$fixtures/${rules_key}.err"
+run_case 1 ENFORCE_HOLD_LABEL=true BASE_REF=main
+expect_output 'hold=fail'
+expect_no_log 'command not found'
+rm -f -- "$fixtures/${rules_key}.err"
 
 echo 'case: the hold label fails the check when the rules cannot be read'
 set_required_check "$review_context" "$writer_app"

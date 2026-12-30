@@ -43,8 +43,9 @@ inputs:
       live from the API. A review lane adds that label to hold a merge,
       names the release in its comment, and removes its own hold once a newer
       commit passes. A person removes a label that a person added. Where a
-      ruleset requires the review status of the lanes App, `needs-human` does
-      not fail the pull request here, because that status is pending. On
+      ruleset requires the review status of the lanes App and a merge queue,
+      `needs-human` does not fail the pull request here: that status is pending,
+      and the merge group reads the label again. On
       a `merge_group` run every queue entry at or ahead of the queued pull
       request is read in the same request, since a passing group merges them
       all. A label that cannot be read, after the read's resends, fails the
