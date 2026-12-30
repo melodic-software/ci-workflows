@@ -190,20 +190,32 @@ function fakeGitHub({ exemptions, files = [] }) {
     if (files instanceof Error) throw files;
     const page = Number(url.searchParams.get("page"));
     const perPage = Number(url.searchParams.get("per_page"));
-    return Response.json(files.slice((page - 1) * perPage, page * perPage));
+    const listed = files.slice((page - 1) * perPage, page * perPage);
+    return Response.json(listed.map((file) => ({ status: "modified", ...file })));
   };
   return { request, routes };
 }
 
 test("a sync pull request stays unreviewed without an exemption file at its base commit", async () => {
   const { request, routes } = fakeGitHub({
-    files: [{ filename: "src/app.ts" }],
+    files: [{ filename: "src/app.ts" }, { filename: "src/new.ts", status: "added" }],
   });
   assert.deepEqual(await resolveReviewTrigger(syncOptions(), request), NOT_REVIEWED);
   assert.deepEqual(routes, [
+    `/repos/${REPO}/pulls/42/files?per_page=100&page=1`,
     `/repos/${REPO}/contents/.github/standards-sync-review-exempt.json?ref=${SHA_B}`,
   ]);
 });
+
+for (const status of ["removed", "renamed", "changed"]) {
+  test(`a sync pull request with a ${status} file is reviewed, with or without an exemption file`, async () => {
+    const files = [{ filename: "docs/x.md" }, { filename: "docs/y.md", status }];
+    for (const exemptions of [undefined, EXEMPT_DOCS]) {
+      const { request } = fakeGitHub({ exemptions, files });
+      assert.deepEqual(await resolveReviewTrigger(syncOptions(), request), NEEDS_REVIEW);
+    }
+  });
+}
 
 test("a sync pull request is reviewed when GitHub does not answer for the exemption file", async () => {
   const { request } = fakeGitHub({ exemptions: httpError(502), files: docs(1) });
@@ -224,30 +236,6 @@ for (const [name, files, changedFiles, expected] of [
     NEEDS_REVIEW,
   ],
   ["a path only contains an exempt one", [{ filename: "src/docs/x.md" }], 1, NEEDS_REVIEW],
-  [
-    "a file is renamed from outside the exempt paths",
-    [
-      {
-        filename: "docs/x.md",
-        previous_filename: "src/x.md",
-        status: "renamed",
-      },
-    ],
-    1,
-    NEEDS_REVIEW,
-  ],
-  [
-    "a file is renamed out of the exempt paths",
-    [
-      {
-        filename: "src/x.md",
-        previous_filename: "docs/x.md",
-        status: "renamed",
-      },
-    ],
-    1,
-    NEEDS_REVIEW,
-  ],
   ["two full pages are exempt", docs(200), 200, NOT_REVIEWED],
   [
     "the second page has a file that is not exempt",
@@ -290,7 +278,7 @@ for (const exemptions of [
         'a non-empty string that JavaScript accepts as new RegExp(pattern, "u")',
       ),
     );
-    assert.equal(routes.length, 1);
+    assert.equal(routes.length, 2);
   });
 }
 

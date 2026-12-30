@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -191,6 +192,7 @@ test("stageWorkContext stages Issue Artifacts into <CONTEXT_DIR>/artifacts and f
       SLOT_ID: "slot-1",
       RUN_ATTEMPT: "1",
       CONTEXT_DIR: dir,
+      STANDARDS_DIR,
       GH_TOKEN: "test-token",
     },
     execFileSyncFn: (bin, args) => {

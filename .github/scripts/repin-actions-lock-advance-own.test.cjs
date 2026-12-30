@@ -164,7 +164,7 @@ test("repin-actions-lock/action.yml defaults advance-own to false and stays with
   assert.equal(action.runs.steps[0].env.RELOCK_ADVANCE_OWN, `${"$"}{{ inputs.advance-own }}`);
 });
 
-test("sync-standards.yml gates advance-own on component edits, Monday UTC, or workflow_dispatch input", () => {
+test("sync-standards.yml gates advance-own on component edits, the scheduled Monday run, or workflow_dispatch input", () => {
   const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
   const workflowText = fs.readFileSync(workflowPath, "utf8");
   const workflow = parseWorkflow(workflowText);
@@ -234,6 +234,15 @@ esac
 
   assert.equal(runApplyDecision({ dirty: false, weekday: "2", eventName: "schedule" }), "false");
   assert.equal(runApplyDecision({ dirty: false, weekday: "1", eventName: "schedule" }), "true");
+  assert.equal(
+    runApplyDecision({
+      dirty: false,
+      weekday: "1",
+      eventName: "workflow_dispatch",
+      eventPayload: { inputs: { "advance-own": "false" } },
+    }),
+    "false",
+  );
   assert.equal(runApplyDecision({ dirty: true, weekday: "4", eventName: "push" }), "true");
   assert.equal(
     runApplyDecision({

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { appendGithubOutputRaw } from "#automation-core/runtime";
 
+import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
 import { runScanMutationPayloadAction } from "./stage-scan-mutation-payloads.mjs";
 
@@ -200,7 +201,7 @@ function describeStaleBaseConflict(env) {
 
 function stageUnblockContext(env) {
   const contextDir = env.CONTEXT_DIR;
-  fs.mkdirSync(contextDir, { recursive: true });
+  stageOwnerStops(env);
   fs.copyFileSync(env.EVAL_PAYLOAD_FILE, path.join(contextDir, "context.json"));
   fs.writeFileSync(
     path.join(contextDir, "unblock-context.md"),

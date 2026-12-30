@@ -63,7 +63,10 @@ export type DependabotRequest = ReviewRequest &
     now?: number;
   };
 export type WorkflowRequest = ReviewRequest & Pick<Options, "repositoryId" | "trustedIds">;
-export type SyncRequest = Reader & { pullRequest: TriggerPull & { changed_files: number } };
+export type SyncRequest = Reader & {
+  pullRequest: TriggerPull & { changed_files: number };
+  files?: ChangedFile[];
+};
 export type HeadRequest = Reader & Pick<Proceed, "headSha">;
 export type Candidate = Pick<Proceed, "headSha"> &
   Pick<Options, "runId"> & { allowFailedVerdict: boolean };

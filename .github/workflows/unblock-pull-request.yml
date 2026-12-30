@@ -242,6 +242,7 @@ jobs:
           PR_NUMBER: ${{ steps.gate.outputs.pr-number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/unblock-context
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           runner: bash
           script: stage-workflow-payload:unblock-stage-context

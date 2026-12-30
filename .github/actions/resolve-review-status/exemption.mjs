@@ -9,7 +9,10 @@ import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/t
 import { readReviewNeed } from "../resolve-pr-review-trigger/dependabot-review.mjs";
 import { readAll } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { STANDARDS_POLICY_PATH } from "../resolve-pr-review-trigger/resolve.mjs";
-import { standardsSyncNeedsReview } from "../resolve-pr-review-trigger/standards-sync-review.mjs";
+import {
+  standardsSyncNeedsReview,
+  UNREVIEWED_SYNC_STATUSES,
+} from "../resolve-pr-review-trigger/standards-sync-review.mjs";
 
 /** @import { Exemption, Policy, PullReader } from "./types.ts" */
 /** @import { ChangedFile, PullCommit } from "../automerge-dependabot/types.ts" */
@@ -28,7 +31,7 @@ function readManagedPaths({ standardsDir, repository }) {
   const { targets } = JSON.parse(readFileSync(path.join(standardsDir, MANAGED_PATHS), "utf8"));
   const paths = targets[repository.toLowerCase()] ?? [];
   return {
-    statuses: ["added", "modified"],
+    statuses: UNREVIEWED_SYNC_STATUSES,
     filePatterns: paths.map((file) => `^${escapeRegExp(file)}$`),
   };
 }
@@ -53,7 +56,10 @@ async function changesOnlyAllowedFiles({ login, exemption, ...params }) {
   };
   return (
     evaluateExemptBot({ rule, pr: pull, commits, files, headSha: pull.head.sha, repository }) &&
-    !(allowsManagedPaths && (await standardsSyncNeedsReview({ ...params, pullRequest: pull })))
+    !(
+      allowsManagedPaths &&
+      (await standardsSyncNeedsReview({ ...params, pullRequest: pull, files }))
+    )
   );
 }
 

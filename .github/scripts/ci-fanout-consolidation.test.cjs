@@ -46,7 +46,7 @@ test("pr-require-checks.yml uses canonical concurrency without contract-only tri
     /^concurrency:\n {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}\n {2}cancel-in-progress: true\n/mu,
   );
   assert.match(ciWorkflow, /^ {4}types: \[opened, synchronize, reopened, ready_for_review\]$/mu);
-  assert.match(ciWorkflow, /^ {10}draft: refuse$/mu);
+  assert.match(ciWorkflow, /^ {4}if: .* && !github\.event\.pull_request\.draft \}\}$/mu);
   assert.doesNotMatch(ciWorkflow, /ci-contract-/u);
   assert.doesNotMatch(ciWorkflow, /labeled:false,unlabeled:false,edited:false/u);
 });
@@ -261,47 +261,25 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   assert.deepEqual(gated, []);
 });
 
-test("a draft pull request skips the contract and Go jobs, and CI Status still refuses it", () => {
+test("CI skips a draft as a whole, and marking it ready starts every job", () => {
   const { on: triggers, jobs: gateJobs } = parseFile(ciWorkflowPath);
-  const { jobs } = parseFile(ciJobsPath);
-  const { draft: draftPolicy, "options-json": options } = gateJobs["ci-status"].steps.find(
-    ({ id }) => id === "report",
-  ).with;
-  const scopeOutputs = JSON.parse(options)["scope-outputs"];
-  const draftSkippedJobs = ["test-contracts", "pr-run-checks-go"];
-  const contextsFor = (eventName, event) => ({
-    github: { event_name: eventName, event },
-    needs: {
-      ci: { result: "success", outputs: { skipped: "" } },
-      "detect-changes": { outputs: { "run-url": "", skipped: "" } },
-    },
-  });
-  const startedJobs = (contexts) =>
-    draftSkippedJobs.filter((job) => evaluate(jobs[job].if, contexts));
+  const startsCi = (eventName, event) =>
+    evaluate(gateJobs.ci.if, { github: { event_name: eventName, event }, vars: {} });
 
-  const draft = contextsFor("pull_request", { pull_request: { draft: true } });
-  assert.deepEqual(startedJobs(draft), [], "these jobs run on a draft that CI Status refuses");
-  assert.equal(evaluate(gateJobs["ci-status"].if, draft), true);
-  assert.equal(draftPolicy, "refuse");
-  for (const job of draftSkippedJobs) {
-    assert.equal(
-      evaluate(scopeOutputs[job], draft),
-      true,
-      `scope-outputs must keep ${job} required on a draft, so its skip never counts as a pass`,
-    );
-  }
-
-  assert.ok(
-    triggers.pull_request.types.includes("ready_for_review"),
-    "marking a draft ready must start the skipped jobs",
+  assert.equal(startsCi("pull_request", { pull_request: { draft: true } }), false);
+  assert.equal(
+    evaluate(gateJobs["ci-status"].if, { needs: { ci: { result: "skipped" } } }),
+    false,
+    "CI Status must not judge a draft",
   );
+  assert.ok(triggers.pull_request.types.includes("ready_for_review"));
   for (const [eventName, event] of [
     ["pull_request", { pull_request: { draft: false } }],
     ["merge_group", mergeGroupContext.github.event],
     ["schedule", {}],
     ["workflow_dispatch", {}],
   ]) {
-    assert.deepEqual(startedJobs(contextsFor(eventName, event)), draftSkippedJobs, eventName);
+    assert.equal(startsCi(eventName, event), true, eventName);
   }
 });
 
@@ -531,7 +509,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
       .replace("needs.ci.outputs.skipped", "needs.detect-changes.outputs.skipped");
     assert.equal(
       jobs[lane].if,
-      `\${{ !cancelled() && !github.event.pull_request.draft && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
+      `\${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
       lane,
     );
   }

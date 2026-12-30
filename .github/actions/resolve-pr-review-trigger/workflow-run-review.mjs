@@ -8,6 +8,7 @@ import {
   REVIEW_VERDICT_JOB_NAME,
 } from "#automation-core/code-hosting";
 
+import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
 import {
   findUntrusted,
   isReleaseBotPr,
@@ -146,7 +147,7 @@ function isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }) {
   const isEarlier = !Number.isFinite(runId) || runId <= 0 || run.id < runId;
   if (!isEarlier) return false;
   const matchesHead = run.head_sha === headSha || String(run.display_title ?? "").includes(headSha);
-  if (!matchesHead) return false;
+  if (!matchesHead || !matchesReferencedWorkflow(run, SHARED_REVIEW)) return false;
   if (run.status !== "completed" || run.conclusion === "success") return true;
   return allowFailedVerdict && run.conclusion === "failure";
 }
