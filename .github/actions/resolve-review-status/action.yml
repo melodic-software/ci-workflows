@@ -10,11 +10,11 @@ inputs:
   review-outcome:
     description: Outcome of the review pipeline (`pass`, `hold` or `fail`), or empty when no full review ran.
     required: false
-    default: ''
+    default: ""
   head-sha:
     description: 40-hex head commit of the pull request; defaults to the commit of the `workflow_run` event.
     required: false
-    default: ''
+    default: ""
   token:
     description: "GitHub token with `actions: read`, `checks: read`, `contents: read`, `pull-requests: read` and `statuses: read`."
     required: false
@@ -43,7 +43,7 @@ runs:
     - name: Set up Node
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Download standards
       id: standards
