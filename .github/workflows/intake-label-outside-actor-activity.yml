@@ -7,7 +7,7 @@ on:
         description: Outside-actor hold label name.
         type: string
         required: false
-        default: 'security: outside-actor'
+        default: "security: outside-actor"
       needs-human-label:
         description: Human-review hold label applied on pull requests.
         type: string
@@ -48,7 +48,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Flag outside actor activity
         uses: $/.github/actions/label-outside-actor

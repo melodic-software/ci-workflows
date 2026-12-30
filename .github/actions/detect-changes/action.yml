@@ -30,7 +30,7 @@ inputs:
       `defaults` are added is treated as relevant, with a warning. May be
       empty when `defaults` is set.
     required: false
-    default: ''
+    default: ""
   defaults:
     description: >-
       Filter set this action supplies: `run-checks`, or empty for none.
@@ -41,7 +41,7 @@ inputs:
       so does one whose group holds `**`. With a filter set, every pattern
       matches in any letter case.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   results:

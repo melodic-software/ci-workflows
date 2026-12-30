@@ -19,7 +19,7 @@ inputs:
     description: >-
       Folder that holds stylua.toml, selene.toml and the shared globals files.
       Empty reads components/lua from melodic-software/standards `main`.
-    default: ''
+    default: ""
 
 runs:
   using: composite

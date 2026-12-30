@@ -21,7 +21,7 @@ on:
           those issues (default true). `permission-workflows`: request
           `workflows: write` on the minted App token (default false).
         type: string
-        default: '{}'
+        default: "{}"
       environment:
         description: >-
           Optional caller-repository environment holding the App secrets (for
@@ -29,7 +29,7 @@ on:
           `deployment: false`, so the environment must not use custom protection
           rules. Leave empty to use repository or organization secrets directly.
         type: string
-        default: ''
+        default: ""
     secrets:
       MELODIC_PRIVATE_KEY:
         description: Private key of the melodic-ai App.

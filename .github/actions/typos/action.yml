@@ -16,7 +16,7 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case action options (paths, config,
       standards-ref, exclude, hidden, format, report-path, annotations).
-    default: '{}'
+    default: "{}"
 
 outputs:
   judged:
@@ -75,13 +75,13 @@ runs:
       id: spell-check
       shell: bash
       env:
-        PATHS: '.'
+        PATHS: "."
         CONFIG: _typos.toml
         STANDARDS_REF: main
-        EXCLUDE: ''
-        HIDDEN: 'false'
-        FORMAT: ''
-        REPORT_PATH: ''
-        ANNOTATIONS: 'true'
+        EXCLUDE: ""
+        HIDDEN: "false"
+        FORMAT: ""
+        REPORT_PATH: ""
+        ANNOTATIONS: "true"
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

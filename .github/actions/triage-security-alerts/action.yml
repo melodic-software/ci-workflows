@@ -19,7 +19,7 @@ inputs:
     required: false
   dry-run:
     description: Only report proposed actions.
-    default: 'true'
+    default: "true"
 
 outputs:
   repositories:

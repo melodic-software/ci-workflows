@@ -33,7 +33,7 @@ inputs:
   python-version:
     description: Exact Python patch version for the engine (commands prepare and arm).
     required: false
-    default: '3.14.11'
+    default: "3.14.11"
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,
@@ -41,7 +41,7 @@ inputs:
       max-prs-per-run, pr-delay-seconds). Secrets such as token must be passed
       as dedicated inputs.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   prepared-count:
@@ -76,7 +76,7 @@ runs:
       if: ${{ inputs.command == 'prepare' }}
       shell: bash
       env:
-        INSTALL_OSSLSIGNCODE: 'false'
+        INSTALL_OSSLSIGNCODE: "false"
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/install-tools.sh"
     - name: Run the version-bump engine
@@ -88,12 +88,12 @@ runs:
         BUMP_POLICY: .github/version-bump/policy.yaml
         STANDARDS_REF: main
         BUMP_OUT: .work/version-bump
-        BUMP_ONLY: ''
-        BUMP_DRY_RUN: 'false'
-        BUMP_BATCH: ''
-        BUMP_APP_SLUG: ''
-        BUMP_MAX_PRS_PER_RUN: '0'
-        BUMP_PR_DELAY_SECONDS: '0'
+        BUMP_ONLY: ""
+        BUMP_DRY_RUN: "false"
+        BUMP_BATCH: ""
+        BUMP_APP_SLUG: ""
+        BUMP_MAX_PRS_PER_RUN: "0"
+        BUMP_PR_DELAY_SECONDS: "0"
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

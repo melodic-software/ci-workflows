@@ -7,12 +7,12 @@ on:
         description: Git SHA before the push event, or empty on dispatch.
         type: string
         required: false
-        default: ''
+        default: ""
       event-after:
         description: Git SHA after the push event, or empty to scan HEAD.
         type: string
         required: false
-        default: ''
+        default: ""
       script-path:
         description: Repository-relative path to the silent-revert detector script.
         type: string
@@ -22,7 +22,7 @@ on:
         description: Optional repository-relative path to the silent-revert detector test script.
         type: string
         required: false
-        default: ''
+        default: ""
       verify-known-incidents:
         description: When true, replay recorded incidents with `--verify-known-incidents`.
         type: boolean

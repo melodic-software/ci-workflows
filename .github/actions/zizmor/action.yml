@@ -32,11 +32,11 @@ inputs:
       `degraded-fails: true` fails that run instead, for a caller that must have
       the online audits. run-checks.yml sets it on a pull request
       from a fork.
-    default: '{}'
+    default: "{}"
 
   install-only:
     description: When `true`, install zizmor without auditing any file.
-    default: 'false'
+    default: "false"
 
 outputs:
   zizmor-path:
@@ -111,9 +111,9 @@ runs:
         VERSION: ${{ inputs.version }}
         PATHS: ${{ inputs.paths }}
         FAIL_ON_SEVERITY: low
-        CONFIG: ''
+        CONFIG: ""
         PERSONA: regular
-        DEGRADED_FAILS: 'false'
+        DEGRADED_FAILS: "false"
         ZIZMOR_TOKEN: ${{ inputs.token }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -7,7 +7,7 @@ inputs:
   armed:
     description: "`true` when auto-merge was armed on the sync PR."
     required: false
-    default: ''
+    default: ""
   automerge:
     description: "`true` when the manifest target opts into auto-merge."
     required: true

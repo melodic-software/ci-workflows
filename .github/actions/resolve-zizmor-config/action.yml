@@ -14,27 +14,27 @@ inputs:
   base-sha:
     description: Pull request base commit SHA, or empty for non-PR events.
     required: false
-    default: ''
+    default: ""
   repository:
     description: Caller repository in owner/name form for base-commit API reads.
     required: false
-    default: ''
+    default: ""
   token:
     description: GitHub token used to read a symlinked or uncached base config via the contents API.
     required: false
-    default: ''
+    default: ""
   caller-config:
     description: Pre-located caller config file path when invoking resolution only.
     required: false
-    default: ''
+    default: ""
   local-overlay:
     description: Pre-located caller `.github/zizmor-local.yaml` overlay file path for base-config repositories.
     required: false
-    default: ''
+    default: ""
   standards-checkout:
     description: Path to checked-out melodic-software/standards repository for base policy resolution and overlay merging.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   file:

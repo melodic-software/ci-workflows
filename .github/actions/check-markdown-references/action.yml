@@ -9,12 +9,12 @@ inputs:
     description: >-
       git pathspec(s) selecting the markdown corpus, space-separated. Empty or
       the default checks all tracked markdown.
-    default: '*.md'
+    default: "*.md"
   exclude:
     description: >-
       Extended-regex of corpus paths to drop (grep -vE) — generated, vendored,
       or work-in-progress trees a consumer keeps out of scope. Default none.
-    default: ''
+    default: ""
 
 runs:
   using: composite

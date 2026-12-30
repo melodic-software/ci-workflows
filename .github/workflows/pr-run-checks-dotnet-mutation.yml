@@ -6,15 +6,15 @@ on:
       working-directory:
         description: Working directory containing the .NET solution or project.
         type: string
-        default: '.'
+        default: "."
       project:
         description: Optional target project path passed to `dotnet stryker --project`.
         type: string
-        default: ''
+        default: ""
       solution:
         description: Optional solution path passed to `dotnet stryker --solution`.
         type: string
-        default: ''
+        default: ""
       since-target:
         description: Git ref for diff-scoped mutation testing (`--since:<ref>`).
         type: string
@@ -22,7 +22,7 @@ on:
       dotnet-version:
         description: Optional .NET SDK version override (defaults to caller global.json).
         type: string
-        default: ''
+        default: ""
       fail-on-threshold:
         description: >-
           When true, fail the job if Stryker exits non-zero on mutation score
@@ -75,7 +75,7 @@ jobs:
           solution: ${{ inputs.solution }}
           since-target: ${{ inputs.since-target }}
           fail-on-threshold: ${{ inputs.fail-on-threshold }}
-          stryker-version: '5.2.0'
+          stryker-version: "5.2.0"
 
       - name: Upload mutation report
         if: ${{ always() && !cancelled() }}

@@ -10,7 +10,7 @@ inputs:
   paths:
     description: >-
       Pathspec to inspect, space-separated. Default '.' = whole repo.
-    default: '.'
+    default: "."
 
 outputs:
   judged:

@@ -14,15 +14,15 @@ on:
       options-json:
         description: JSON object of kebab-case stage options. The order of `allowed-harnesses` sets the fallback preference among eligible providers.
         type: string
-        default: '{}'
+        default: "{}"
       partition-matrix:
         description: Optional JSON partition matrix (`{"partition":[...]}`) precomputed by the caller control job.
         type: string
-        default: ''
+        default: ""
       stage-flags:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
-        default: 'primary=true;metered=false;partitions=1'
+        default: "primary=true;metered=false;partitions=1"
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean

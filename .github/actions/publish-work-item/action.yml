@@ -14,11 +14,11 @@ inputs:
   traceparent:
     description: Optional W3C `traceparent` propagated from work slot selection.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: JSON object carrying work slot, implementation, and push outcomes.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   work-status:
@@ -43,7 +43,7 @@ runs:
       if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Resolve work publication options
       id: opts
@@ -80,7 +80,7 @@ runs:
       with:
         command: normalize-pr-body
         payload-file: ${{ runner.temp }}/work-pr-body-input.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Publish PR and outcome markers
       id: publish

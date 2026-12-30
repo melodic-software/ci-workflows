@@ -13,7 +13,7 @@ inputs:
   max-rows:
     description: Maximum rows rendered per summary section to stay under the step summary limit.
     required: false
-    default: '200'
+    default: "200"
 
 runs:
   using: composite

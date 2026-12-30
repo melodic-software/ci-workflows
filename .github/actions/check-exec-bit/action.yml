@@ -8,7 +8,7 @@ inputs:
   paths:
     description: >-
       Pathspec to scan, space-separated. Default '.' scans the whole repo.
-    default: '.'
+    default: "."
 
 outputs:
   judged:

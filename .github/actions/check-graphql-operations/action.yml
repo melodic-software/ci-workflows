@@ -12,7 +12,7 @@ description: >-
 inputs:
   root:
     description: Repository root, a git checkout; the other paths resolve against it.
-    default: '.'
+    default: "."
   paths:
     description: Git pathspecs to scan, separated by spaces or newlines.
     default: .github
@@ -26,12 +26,12 @@ inputs:
       interpolation, a `{ ... }` shorthand, a query read from a file, and a request
       whose operation is not a string literal. A Python argument list such as
       `["api", "graphql", ...]` is not counted as a site.
-    default: ''
+    default: ""
   node-version:
     description: >-
       Exact X.Y.Z Node.js version to set up. Empty (the default) sets up the
       version in this repository's own .node-version.
-    default: ''
+    default: ""
 
 runs:
   using: composite

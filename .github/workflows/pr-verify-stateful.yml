@@ -18,10 +18,10 @@ on:
       artifact-suffix:
         description: Optional suffix distinguishing multiple stateful verification calls in the same workflow run.
         type: string
-        default: ''
+        default: ""
     outputs:
       configured:
-        description: '`true` when checks.statefulVerification is configured.'
+        description: "`true` when checks.statefulVerification is configured."
         value: ${{ jobs.verify.outputs.configured }}
       outcome:
         description: Stateful verification outcome (`success`, `failure`, or `skipped`).
@@ -55,7 +55,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Run repository stateful verification
         id: verify

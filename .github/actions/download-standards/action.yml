@@ -19,7 +19,7 @@ inputs:
     description: >-
       `true` (default) checks the commit out; `false` only resolves and
       records it, for a job that hands the SHA to later jobs.
-    default: 'true'
+    default: "true"
 
 outputs:
   sha:
