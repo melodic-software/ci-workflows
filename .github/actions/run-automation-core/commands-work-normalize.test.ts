@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { extractClosingIssueNumbers } from "#automation-core";
+
 import { executeCommandAsync } from "./cli.ts";
 
 async function run(
@@ -158,4 +160,39 @@ test("normalize-pr-body adds a verification note under the heading exactly as wr
     verificationNote: note,
   });
   assert.equal(body, `## Summary\n- a\n\n## Verification\n\n- ${note}\n- old`);
+});
+
+test("normalize-pr-body keeps a long description whole and links its issue", async () => {
+  const lines = Array.from({ length: 45 }, (_, index) => `- item ${index}`).join("\n");
+  const { "pr-body": body } = await run("normalize-pr-body", { body: lines, issueNumber: 7 });
+  assert.equal(body, `Closes #7\n\n${lines}`);
+});
+
+test("normalize-pr-body cuts a description at GitHub's limit, marks the cut and keeps the link", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "x".repeat(65_536),
+    issueNumber: 7,
+  });
+  assert.equal(body.length, 65_536);
+  assert.ok(body.endsWith("x\n\n(cut)"));
+  assert.deepEqual(extractClosingIssueNumbers(body), ["#7"]);
+});
+
+test("normalize-pr-body links the issue when a code block in the description is never closed", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "## Summary\n\n```sh\nnpm test",
+    issueNumber: 7,
+  });
+  assert.deepEqual(extractClosingIssueNumbers(body), ["#7"]);
+});
+
+test("normalize-pr-body does not let the summary close an issue when the description is empty", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "",
+    summary: "Fixes #12",
+    issueNumber: 7,
+  });
+  assert.deepEqual(body.match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#\d+/giu), [
+    "Closes #7",
+  ]);
 });

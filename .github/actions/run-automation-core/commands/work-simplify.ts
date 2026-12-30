@@ -189,7 +189,7 @@ function completePrBody(payload: Readonly<Record<string, unknown>>, written: str
     issue !== "" &&
     !containsNegatedClosingKeyword(written) &&
     extractClosingIssueNumbers(written).length === 0;
-  const body = lacksIssue ? `${written}\n\nCloses #${issue}` : written;
+  const body = lacksIssue ? `Closes #${issue}\n\n${written}` : written;
   const note = readTrimmedString(payload.verificationNote);
   return note === "" || body.includes(note) ? body : mergeVerificationNote(body, note);
 }
@@ -198,11 +198,11 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const written = String(payload.body ?? "").trim();
   const summary = readTrimmedString(payload.summary);
-  const body = normalizePrBody(
+  // Invariant: a composed body is not sanitized again, which would let its summary close an issue.
+  const body =
     written === "" && summary !== ""
       ? composePrBody(payload, summary)
-      : completePrBody(payload, written),
-  );
+      : normalizePrBody(completePrBody(payload, written));
   writeRequestedOutputFile(payload, body);
   return {
     outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },

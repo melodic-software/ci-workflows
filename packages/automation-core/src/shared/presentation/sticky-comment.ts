@@ -7,7 +7,7 @@ import {
 } from "./sanitizer.ts";
 
 const SHORT_SHA_LENGTH = 7;
-const GITHUB_COMMENT_LIMIT = 65_536;
+export const GITHUB_COMMENT_LIMIT = 65_536;
 const COMMENT_HEADROOM = 5_536;
 const MAX_COMMENT_LENGTH = GITHUB_COMMENT_LIMIT - COMMENT_HEADROOM;
 const CUT_NOTICE = "\n\n(cut)";
@@ -267,9 +267,9 @@ function renderDetailsBlock(input: StickyCardInput): readonly string[] {
   return [openTag, `<summary>${summaryLabel}</summary>`, "", ...bodyParts, "", "</details>"];
 }
 
-function boundCommentBody(body: string): string {
-  if (body.length <= MAX_COMMENT_LENGTH) return body;
-  const kept = body.slice(0, MAX_COMMENT_LENGTH - CUT_NOTICE.length).replace(/\p{Surrogate}$/u, "");
+export function boundCommentBody(body: string, maxLength = MAX_COMMENT_LENGTH): string {
+  if (body.length <= maxLength) return body;
+  const kept = body.slice(0, maxLength - CUT_NOTICE.length).replace(/\p{Surrogate}$/u, "");
   return `${kept}${CUT_NOTICE}`;
 }
 

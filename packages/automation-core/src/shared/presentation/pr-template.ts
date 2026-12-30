@@ -1,11 +1,13 @@
 import { parseMarkdownSections } from "./markdown-sections.ts";
-import { MAX_PR_BRIEFING_LINES, type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
+import { type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
 import {
-  normalizeEmDashes,
+  OBJECT_REPLACEMENT_CHARACTER,
   sanitizeInlineText,
   sanitizeMultilineText,
   visibleProse,
+  ZERO_WIDTH_SPACE,
 } from "./sanitizer.ts";
+import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
 
 const CLOSING_KEYWORD_PATTERN =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi;
@@ -19,7 +21,8 @@ export function containsNegatedClosingKeyword(body: string): boolean {
 }
 
 export function extractClosingIssueNumbers(body: string): readonly string[] {
-  const stripped = visibleProse(body);
+  // Invariant: a closing word split by a zero-width space closes nothing, but visibleProse joins it.
+  const stripped = visibleProse(body.replaceAll(ZERO_WIDTH_SPACE, OBJECT_REPLACEMENT_CHARACTER));
   const refs: string[] = [];
   for (const line of stripped.split(/\r?\n/)) {
     if (NEGATED_CLOSING_PATTERN.test(line)) {
@@ -47,17 +50,8 @@ export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, s
   return parseMarkdownSections(markdown, 2);
 }
 
-export function normalizePrBody(
-  body: string,
-  options: { readonly maxLines?: number } = {},
-): string {
-  const maxLines = Math.max(1, Math.trunc(options.maxLines ?? MAX_PR_BRIEFING_LINES));
-  const sanitized = normalizeEmDashes(sanitizeMultilineText(body).trim());
-  const lines = sanitized.split("\n");
-  if (lines.length <= maxLines) {
-    return sanitized;
-  }
-  return [...lines.slice(0, maxLines - 1), "..."].join("\n");
+export function normalizePrBody(body: string): string {
+  return boundCommentBody(sanitizeMultilineText(body).trim(), GITHUB_COMMENT_LIMIT);
 }
 
 function toBullets(lines: readonly string[]): readonly string[] {
@@ -107,7 +101,5 @@ export function resolvePrTemplateMarkdown(
       chunks.push(`## ${heading}\n${content}`);
     }
   }
-  return normalizePrBody(chunks.join("\n\n"), {
-    ...(briefing.maxLines === undefined ? {} : { maxLines: briefing.maxLines }),
-  });
+  return normalizePrBody(chunks.join("\n\n"));
 }
