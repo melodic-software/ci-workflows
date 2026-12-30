@@ -151,7 +151,7 @@ tool_satisfies_floor() {
       want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
       have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
-    ty | yamllint | tombi | gdtoolkit | sqruff)
+    ty | yamllint | tombi | complexipy | gdtoolkit | sqruff)
       case "$tool" in
         sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
@@ -381,7 +381,7 @@ for tool in $cleaned; do
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
     ruff) ensure_optional_tool ruff install_ruff_tool ;;
     pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
-    ty | yamllint | tombi) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
+    ty | yamllint | tombi | complexipy) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
     gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;
     sqruff) ensure_optional_tool sqruff bash "$actions_root/check-static-analysis/install-sqruff.sh" ;;
     zip) ensure_optional_tool zip install_zip_tool ;;

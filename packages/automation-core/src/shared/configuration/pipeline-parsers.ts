@@ -84,6 +84,7 @@ const AGENT_TOOL_SPEC = {
     "tombi",
     "gdtoolkit",
     "sqruff",
+    "complexipy",
   ],
   label: "tool for agent runs",
   otherFix: "delete the entry if agent runs do not need it",

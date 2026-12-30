@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pull Request Contract Configuration",
+  "description": "Settings of the pull request contract check for automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "draft": { "enum": ["allow", "refuse"] },
+    "exemptAuthors": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" }
+    },
+    "enforceHoldLabel": { "type": "boolean" },
+    "allowForks": { "type": "boolean" },
+    "holdLabel": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "The label that blocks a merge while a pull request carries it. The default is `needs-human`."
+    },
+    "titleMode": {
+      "enum": ["enforce", "off"],
+      "description": "`off` leaves the pull request title unchecked. The default is `enforce`."
+    },
+    "types": {
+      "description": "Allowed Conventional Commits title types. Without it, uses `pr_title_pattern` or `subject_pattern` in `docs/conventions/source-control.yaml` (`Conventional Commits` selects the org convention), then `melodic-software/standards`.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" }
+    },
+    "requireScope": { "type": "boolean" },
+    "doNotMergeLabel": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Blocking label that fails the contract while present on a pull request."
+    },
+    "linkageMode": {
+      "enum": ["advisory", "enforce", "off"],
+      "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
+    },
+    "rateLimitWaitSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600
+    }
+  }
+}

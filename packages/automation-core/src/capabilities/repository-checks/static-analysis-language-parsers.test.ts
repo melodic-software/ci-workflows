@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  parseComplexipyFindings,
   parseGdformatFindings,
   parseGdlintFindings,
   parseGltfReport,
@@ -28,6 +29,35 @@ const SYNTAX_ERROR = {
   code: "syntax-error",
   message: "Unexpected token Token('LPAR', '(') at line 1, column 6.",
 };
+
+test("complexipy measures each function, and reports files that it cannot read from stderr", () => {
+  const rows = [
+    {
+      description: "Function 'Shop::price' has cognitive complexity 21 (max allowed: 15).",
+      check_name: "complexipy/cognitive-complexity",
+      location: { path: "shop/price list.py", lines: { begin: 7 } },
+    },
+  ];
+  const stderr =
+    "error: Failed to process shop/broken.py - Please check file/folder exists or check syntax\n";
+  assert.deepEqual(parseComplexipyFindings({ stdout: JSON.stringify(rows), stderr }), [
+    {
+      tool: "complexipy",
+      file: "shop/price list.py",
+      line: 7,
+      code: "complexipy/cognitive-complexity",
+      message:
+        "Function 'Shop::price' has cognitive complexity 21 (max allowed: 15). Fix: move one cohesive step into its own function.",
+      measure: { subject: "Shop::price", value: 21 },
+    },
+    {
+      tool: "complexipy",
+      file: "shop/broken.py",
+      code: "syntax-error",
+      message: "Please check file/folder exists or check syntax",
+    },
+  ]);
+});
 
 test("tombi reports an unformatted file without a line", () => {
   assert.deepEqual(
