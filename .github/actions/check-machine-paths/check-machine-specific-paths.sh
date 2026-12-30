@@ -5,29 +5,42 @@ set -euo pipefail
 source "${BASH_SOURCE[0]%/*}/../_shared/workflow-command.sh"
 
 RULES="${STANDARDS_DIR:?name a checkout of melodic-software/standards}/components/lefthook/guardrails/gitleaks-content.toml"
+[[ "$RULES" == /* ]] || RULES="$PWD/$RULES"
 FOUND_STATUS=99
 MAX_HITS_SHOWN=20
 
+not_judged() {
+  echo "::error::check-machine-paths: $1, so no code was judged. Fix: correct the cause named above, then run the job again. Not a fix: turning this check off." >&2
+  exit 1
+}
+
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-mkdir -- "$work/files"
+# Why: gitleaks obeys a .gitleaksignore at the root of what it scans, so the repository is one folder below.
+mkdir -p -- "$work/scan/repository"
 
-read -ra excludes <<<"${EXCLUDE:-}"
-git ls-files -z -- . "${excludes[@]}" >"$work/names"
-git checkout-index -z --stdin --prefix="$work/files/" <"$work/names"
+copy_tracked_files() {
+  local name
+  local -a excludes
+  read -ra excludes <<<"${EXCLUDE:-}"
+  git ls-files -z -- . "${excludes[@]}" >"$work/tracked" || return
+  while IFS= read -r -d '' name; do
+    [[ ! -f "$name" || -L "$name" ]] || printf './%s\0' "$name"
+  done <"$work/tracked" >"$work/names"
+  tar --null -c -T "$work/names" -f "$work/files.tar" && tar -x -f "$work/files.tar" -C "$work/scan/repository"
+}
+# shellcheck disable=SC2310 # a failed step returns its status, and the caller stops
+copy_tracked_files || not_judged 'the tracked files could not be read'
 
 printf '%s' '{{range .}}{{.File}}:{{.StartLine}}{{"\x00"}}{{end}}' >"$work/report.tmpl"
 status=0
 (
-  cd -- "$work/files"
+  cd -- "$work/scan"
   gitleaks dir . --config "$RULES" --enable-rule path-home-folder --ignore-gitleaks-allow --max-decode-depth 0 \
     --no-banner --redact --log-level error --exit-code "$FOUND_STATUS" \
     --report-format template --report-template "$work/report.tmpl" --report-path "$work/report"
 ) || status=$?
-if ((status != 0 && status != FOUND_STATUS)); then
-  echo "::error::check-machine-paths: gitleaks exited $status before it had read every file, so no code was judged. Fix: correct the cause that gitleaks names above, then run the job again. Not a fix: turning this check off." >&2
-  exit 1
-fi
+((status == 0 || status == FOUND_STATUS)) || not_judged "gitleaks exited $status before it had read every file"
 echo 'judged=true' >>"${GITHUB_OUTPUT:-/dev/null}"
 
 if ((status == 0)); then
@@ -37,6 +50,7 @@ fi
 
 sort -z -u -t : -k 1,1 -k 2,2n -- "$work/report" >"$work/hits"
 mapfile -d '' -t hits <"$work/hits"
+hits=("${hits[@]#repository/}")
 echo "Home folder of one person found:" >&2
 print_names "${hits[@]:0:MAX_HITS_SHOWN}" >&2
 if ((${#hits[@]} > MAX_HITS_SHOWN)); then

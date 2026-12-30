@@ -29,15 +29,18 @@ add_file() {
 
 scan() {
   status=0
-  output="$(cd -- "$repo" && EXCLUDE="${1:-}" bash "$here/check-machine-specific-paths.sh" 2>&1)" || status=$?
+  : >"$temporary_directory/step-output"
+  output="$(cd -- "$repo" && GIT_CEILING_DIRECTORIES="$temporary_directory" GITHUB_OUTPUT="$temporary_directory/step-output" \
+    EXCLUDE="${1:-}" bash "$here/check-machine-specific-paths.sh" 2>&1)" || status=$?
+  judged="$(<"$temporary_directory/step-output")"
 }
 
 expect() {
-  if [[ "$status" == "$2" && "$output" == *"$3"* ]]; then
+  if [[ "$status" == "$2" && "$output" == *"$3"* && "$judged" == "${4-judged=true}" ]]; then
     printf 'PASS: %s\n' "$1"
     return
   fi
-  printf 'FAIL: %s (status %s)\n%s\n' "$1" "$status" "$output" >&2
+  printf 'FAIL: %s (status %s, output "%s")\n%s\n' "$1" "$status" "$judged" "$output" >&2
   failures=$((failures + 1))
 }
 
@@ -87,7 +90,49 @@ showing 20 of 21'
 new_repo
 add_file notes.md 'text\n'
 STANDARDS_DIR="$temporary_directory/none" scan
-expect 'a missing rule file fails and says that no code was judged' 1 'no code was judged'
+expect 'a missing rule file fails and says that no code was judged' 1 'no code was judged' ''
+
+repo="$(mktemp -d "$temporary_directory/case.XXXXXX")"
+scan
+expect 'a folder that Git cannot read fails and is not judged' 1 'no code was judged' ''
+
+new_repo
+add_file notes.md "$HOME_FOLDER\n"
+mkdir "$repo/rules"
+ln -s "$REAL_STANDARDS_ROOT/components" "$repo/rules/components"
+STANDARDS_DIR=rules scan
+expect 'a relative path to standards is found' 1 '- notes.md:1'
+
+new_repo
+add_file notes.md "text\n"
+printf '%s\n' "$HOME_FOLDER" >"$repo/notes.md"
+scan
+expect 'a change that is not staged is read' 1 '- notes.md:1'
+rm -- "$repo/notes.md"
+scan
+expect 'a deleted file is left out' 0 'No home folder of one person found.'
+
+new_repo
+add_file notes.md "$HOME_FOLDER\n"
+add_file .gitleaksignore 'notes.md:path-home-folder:1\nrepository/notes.md:path-home-folder:1\n./notes.md:path-home-folder:1\n'
+scan
+expect 'a .gitleaksignore of the repository hides nothing' 1 '- notes.md:1'
+
+new_repo
+add_file .gitattributes '*.bin filter=probe\n'
+add_file data.bin 'text\n'
+git -C "$repo" config filter.probe.smudge "touch '$temporary_directory/filter-ran'; cat"
+scan
+expect 'a repository with a Git filter passes' 0 'No home folder of one person found.'
+if [[ -e "$temporary_directory/filter-ran" ]]; then
+  echo 'FAIL: the check ran a Git filter, which can download files' >&2
+  failures=$((failures + 1))
+fi
+
+new_repo
+add_file ./--checkpoint=1 "$HOME_FOLDER\n"
+scan
+expect 'a file name that looks like an option is read' 1 '- --checkpoint=1:1'
 
 if ((failures > 0)); then
   printf '%d case(s) failed.\n' "$failures" >&2
