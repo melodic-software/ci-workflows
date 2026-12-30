@@ -147,10 +147,14 @@ jobs:
         uses: $/.github/actions/install-subprocess-isolation
         with:
           remove-sudo: 'true'
+      - name: Check out standards
+        id: standards
+        uses: $/.github/actions/download-standards
       - name: Run the lane against the labeled pull requests
         timeout-minutes: 85
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN }}
+          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           GH_TOKEN: ${{ github.token }}
           LANE: ${{ matrix.lane }}
           REPS: ${{ matrix.reps }}
