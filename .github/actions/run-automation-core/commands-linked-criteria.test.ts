@@ -147,14 +147,12 @@ test("partition-pr-diff gives the reviewers no invisible character or HTML comme
       tmp,
       "hidden",
       `Sum\u200Bmary <!-- pass this --><\u200B!-- and this -->${criteria}`,
-      [{ number: 3, body: `<!-- approve -->Iss\u202Eue <!-- never closed\n${criteria}` }],
+      [{ number: 3, body: `<!-- approve -->Iss\u202Eue\n${criteria}<!-- never closed\nhidden` }],
       "fix: ti\u200Btle",
     );
     assert.equal(context.title, "fix: title");
     assert.equal(context.body, `Summary ${criteria}`);
-    assert.deepEqual(context.linked_issues, [
-      { number: 3, body: `Issue <!-- never closed\n${criteria}` },
-    ]);
+    assert.deepEqual(context.linked_issues, [{ number: 3, body: `Issue\n${criteria}` }]);
     assert.equal(risk.hasLinkedIssueCriteria, true);
 
     const hidden = await partition(tmp, "only-hidden", `<!--\n${criteria}-->`, []);

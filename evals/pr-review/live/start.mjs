@@ -97,6 +97,8 @@ async function recordStart(root, lane, dir) {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "claude"), CLAUDE_THAT_RECORDS_ITS_START, { mode: 0o755 });
+  const instructions = path.join(dir, "instructions.md");
+  fs.writeFileSync(instructions, "sample");
   const { failureClass } = await invokeAdapter({
     settings: {
       ...lanes.laneSettings(lane, REPO_WITHOUT_OWN_SETTINGS),
@@ -107,6 +109,7 @@ async function recordStart(root, lane, dir) {
     env: {
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       TMPDIR: dir,
+      AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: instructions,
       CLAUDE_CODE_OAUTH_TOKEN: "not-a-real-token",
     },
   });

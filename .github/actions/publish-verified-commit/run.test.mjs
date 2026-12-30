@@ -665,7 +665,7 @@ for (const { name, planted, location, rule } of [
     name: "home path",
     planted: plantedHomePath,
     location: "config.txt:2",
-    rule: "Linux user path",
+    rule: "machine-specific path",
   },
 ]) {
   test(`a staged ${name} is rejected by location and rule without printing it`, () => {

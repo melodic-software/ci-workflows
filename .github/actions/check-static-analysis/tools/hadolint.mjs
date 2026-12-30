@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 
 import { parseHadolintJsonFindings } from "#automation-core/checks";
@@ -6,14 +5,13 @@ import { parseHadolintJsonFindings } from "#automation-core/checks";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { DOCKERFILE_PATTERN } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
-import { resolvePinnedTool } from "./pinned-tool.mjs";
+import { readInstallerVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
 const INSTALLER = path.join(import.meta.dirname, "../install-hadolint.sh");
-const [, installedVersion] = /^version="(.+)"$/mu.exec(fs.readFileSync(INSTALLER, "utf8"));
 export const HADOLINT = {
   binary: "hadolint",
-  version: installedVersion,
+  version: readInstallerVersion(INSTALLER),
   releaseSuffix: "-no-git",
 };
 

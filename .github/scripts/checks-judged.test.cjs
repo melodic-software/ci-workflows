@@ -128,7 +128,6 @@ const REPOSITORY_WITH_FINDINGS = {
 
 for (const script of [
   "check-exec-bit/check-exec-bit.sh",
-  "check-machine-paths/check-machine-specific-paths.sh",
   "check-line-endings/check-eol.sh",
   "check-comment-markers/scan-tree.sh",
 ]) {
