@@ -7,11 +7,6 @@ export const OWNER_STOPS_FILE_NAME = "owner-stops.md";
 const SOURCE_PATH = "standards/review/policy-defaults.md";
 const SECTION = /^## Owner stop contract\n[\s\S]*?(?=^## |(?![\s\S]))/mu;
 
-/**
- * Writes the section "Owner stop contract" of melodic-software/standards into
- * the context folder of an agent. It is the only list of what is reserved for
- * the owner, so a run without it stops instead of using a copy.
- */
 export function stageOwnerStops(env) {
   const root = (env.STANDARDS_DIR || "").trim();
   const section = root

@@ -216,7 +216,7 @@ test("triage still compares the issue as written with its earlier runs", async (
 
 test("the comment query asks for the text that GitHub shows", async () => {
   const { WORK_ISSUE_COMMENTS_QUERY } = await import(
-    pathToFileURL(path.join(__dirname, "automation-work-ops.mjs")).href
+    pathToFileURL(path.join(__dirname, "automation-work-queue.mjs")).href
   );
   assert.match(WORK_ISSUE_COMMENTS_QUERY, /\bbody bodyText\b/u);
 });

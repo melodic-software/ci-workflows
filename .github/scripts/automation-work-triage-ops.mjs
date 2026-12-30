@@ -77,14 +77,13 @@ async function listPullRequestsForDedup({ github, context, core, trustedList }) 
 }
 
 function readTriageIssue({ issue, issueNumber, context, trustedList }) {
-  const htmlUrl = typeof issue.html_url === "string" ? issue.html_url.trim() : "";
   return {
     issueNumber,
     title: issue.title || "",
     body: issue.body || "",
     state: readIssueState(issue),
     issueTypeName: issue.type?.name || "",
-    url: htmlUrl || defaultIssueUrl(context, issueNumber),
+    url: issue.html_url?.trim() || defaultIssueUrl(context, issueNumber),
     labels: readLabelNames(issue.labels),
     authorLogin: issue.user?.login || "",
     authorTrusted: isTrustedPerson(issue.user, issue.author_association, trustedList),

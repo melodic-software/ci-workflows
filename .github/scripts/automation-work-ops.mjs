@@ -27,8 +27,6 @@ import {
 } from "./automation-work-queue.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 
-export { WORK_ISSUE_COMMENTS_QUERY } from "./automation-work-queue.mjs";
-
 const ALLOWED_ISSUE_ARTIFACTS = new Set(["explore.md", "research.md"]);
 const TRUSTED_ARTIFACT_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const MAX_ARTIFACT_CHARS = 32_000;
