@@ -23,14 +23,6 @@ node evals/pr-review/evaluate.mjs --mode live --verdicts-file path/to/verdicts.j
 
 It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `baselinePass`) and `otel-evals.jsonl` (one OTLP span).
 
-| File | Content |
-| --- | --- |
-| `fixtures/revert-cases.json` | Reverts and changes that broke `main` |
-| `fixtures/silent-revert-cases.json` | Recorded silent reverts |
-| `fixtures/clean-controls.json` | Clean changes, some with risky-looking file names |
-| `verdict-provider.mjs` | Supplies the hand-written or recorded verdict of a case |
-| `metrics.mjs` | Confusion matrix, recall, precision and thresholds, without I/O |
-
 ## Live review eval
 
 The eval replays 148 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
@@ -44,10 +36,6 @@ gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflow
 gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflows --ref my-branch \
   -f live-lanes=code-review -f reps=1 -f cases=ci-workflows-949,standards-1324
 ```
-
-- `live-lanes`: `none` (default), `all` or one lane.
-- `reps`: repeats per case, 1 to 5. Empty takes the number the baseline used, or 3 without a baseline.
-- `cases`: case ids with commas. Empty runs every case of the lane.
 
 These runs start on their own, and only for a lane that has a baseline:
 
@@ -126,19 +114,3 @@ Do this too after a change of the cases of a lane, so that the new cases count. 
 4. Open a pull request with the files. Say in it which rates moved and why that is acceptable. The select job checks them against `schemas/v1/live-review-eval.schema.json`. A change of only the baseline starts no model run.
 
 Never accept a new baseline only to turn a red run green.
-
-### Files
-
-| File in `live/` | Content |
-| --- | --- |
-| `cases/<lane>/positives.json`, `cases/<lane>/negatives.json`, `cases/planted.json` | Labeled pull requests, planted variants. `code-review` has a second file of positives, `positives-2.json`, because of the limit of 1000 lines |
-| `cases.mjs` | Reads the cases of a lane |
-| `plan.mjs` | Decides which lanes a workflow event runs |
-| `start.mjs` | Finds the lanes whose reviewer starts differently than at the base of a pull request |
-| `lanes.mjs`, `stage.mjs` | Production settings per lane, and the files the reviewer sees |
-| `overrides.mjs`, `overrides/<repo>/<stage>.md` | Trial review sections of a repository, only on a branch |
-| `run.mjs`, `measure.mjs`, `invoke.mjs` | The run with its retries, and one call through the production adapter |
-| `synthetic.mjs` | The made-up answers of `oracle`, `null` and `error` |
-| `grade.mjs`, `judge.mjs`, `judge.md` | Scoring of one run |
-| `stats.mjs`, `summary.mjs` | Rates, intervals, comparison with the baseline |
-| `baseline.mjs` | Reads a baseline, and writes one from a `summary.json` |
