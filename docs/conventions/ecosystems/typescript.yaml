@@ -8,6 +8,9 @@ requires:
       install:
         manager: npm
         lockfile: package-lock.json
+    - name: the shared compiler settings that shared-files.json lists
+      probe: "test -f .shared-files/standards/components/tsconfig/tsconfig.json"
+      hint: 'at the repository root, after `lefthook install`: node "${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/shared-files/fetch-shared-files.mjs"'
   test-cmd:
     - name: the npm packages of the repository
       probe: "test -x node_modules/.bin/tsc"

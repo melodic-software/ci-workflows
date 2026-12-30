@@ -60,6 +60,9 @@ jobs:
         uses: $/.github/actions/dotnet-build
         with:
           project: fixtures/dotnet/good/good.csproj
+      - name: Download shared files
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: $/.github/actions/download-shared-files
       - parallel:
           - name: Install test dependencies
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}

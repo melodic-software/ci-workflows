@@ -1,0 +1,10 @@
+{
+  "homes": [
+    {
+      "repository": "https://github.com/melodic-software/standards",
+      "commit": "e5b9fff066fe54330182b746e029328a2c038502",
+      "to": ".shared-files/standards",
+      "paths": ["components/tsconfig/tsconfig.json"]
+    }
+  ]
+}
