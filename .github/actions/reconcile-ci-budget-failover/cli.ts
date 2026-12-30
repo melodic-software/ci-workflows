@@ -50,6 +50,12 @@ export {
   parseCliOptionsFromEnv,
 };
 
+const WARNING_ANNOTATION_CODES: ReadonlySet<string> = new Set([
+  ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED,
+  ALERT_CODES.WORKFLOWS_ALREADY_DISABLED,
+  ALERT_CODES.WORKFLOWS_ENABLED_AGAIN,
+]);
+
 // Why: a requeue is a manual start, which the switch lets through. A repository with its own routing may be paused on its own.
 function planRequeues(
   policy: FailoverPolicy,
@@ -211,10 +217,10 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
   }
   process.stdout.write(`${result.summaryMarkdown}\n`);
   for (const { code, message } of result.decision.alerts) {
-    const isUnresolved = code === ALERT_CODES.REPOSITORY_VISIBILITY_UNRESOLVED;
-    if (isUnresolved || result.decision.failClosed) {
+    const isWarning = WARNING_ANNOTATION_CODES.has(code);
+    if (isWarning || result.decision.failClosed) {
       process.stderr.write(
-        `::${isUnresolved ? "warning" : "error"}::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
+        `::${isWarning ? "warning" : "error"}::reconcile-ci-budget-failover: ${workflowCommands.escapeData(message)}\n`,
       );
     }
   }

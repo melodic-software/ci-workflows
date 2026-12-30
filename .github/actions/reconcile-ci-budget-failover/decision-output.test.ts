@@ -205,6 +205,19 @@ test("an error message of several lines stays one annotation", () => {
   );
 });
 
+test("a run that turns the switch off again shows a warning on a green run", () => {
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    {
+      encoding: "utf8",
+      env: { SIMULATED_SPEND: "0", CURRENT_TIER_ID: "pause", TARGET_TIER: "tier-0-ghec" },
+    },
+  );
+  assert.equal(status, 0);
+  assert.match(stderr, /^::warning::reconcile-ci-budget-failover: WORKFLOWS_DISABLED is off/mu);
+});
+
 test("a run that cannot decide fails and says why in an annotation", () => {
   const { status, stderr } = spawnSync(
     process.execPath,

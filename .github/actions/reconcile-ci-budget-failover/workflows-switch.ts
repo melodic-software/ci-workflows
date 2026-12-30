@@ -64,7 +64,8 @@ export function withWorkflowsSwitch(
     const enabledAlert = Object.freeze({
       severity: ALERT_SEVERITIES.INFO,
       code: ALERT_CODES.WORKFLOWS_ENABLED_AGAIN,
-      message: "WORKFLOWS_DISABLED is off again. Turn it on by hand if you still need it.",
+      message:
+        "WORKFLOWS_DISABLED is off after this change (a dry run changes nothing). Turn it on by hand if you still need it.",
     });
     return Object.freeze({
       ...decision,
