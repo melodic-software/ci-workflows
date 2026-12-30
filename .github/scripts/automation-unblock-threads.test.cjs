@@ -458,6 +458,20 @@ test("a pull request that closed during the repair ends the push and publish job
     assert.equal(evaluate(publish.if, context), runs);
     assert.equal(evaluate(outputs["unblock-status"], context), status);
   }
+  for (const [push, expected] of [
+    [{ pushed: "true", "head-sha": "new-head" }, ["true", "new-head"]],
+    [{ pushed: "", "head-sha": "" }, ["false", ""]],
+  ]) {
+    const context = {
+      needs: { "push-unblock": { outputs: push } },
+      steps: {
+        mint: { outputs: { "skip-status": "skipped-pr-closed" } },
+        publish: { outputs: {} },
+      },
+    };
+    const actual = [outputs.pushed, outputs["head-sha"]].map((value) => evaluate(value, context));
+    assert.deepEqual(actual, expected);
+  }
 });
 
 test("only verified patches reach push and thread resolution waits for any patch to land", () => {

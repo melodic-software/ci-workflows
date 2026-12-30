@@ -461,8 +461,8 @@ jobs:
       id-token: write
     outputs:
       unblock-status: ${{ steps.mint.outputs.skip-status != '' && 'skipped' || steps.publish.outputs.unblock-status }}
-      pushed: ${{ steps.publish.outputs.pushed }}
-      head-sha: ${{ steps.publish.outputs.head-sha }}
+      pushed: ${{ steps.publish.outputs.pushed || needs.push-unblock.outputs.pushed || 'false' }}
+      head-sha: ${{ steps.publish.outputs.head-sha || needs.push-unblock.outputs.head-sha }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
       - name: Mint OIDC pull-request token
