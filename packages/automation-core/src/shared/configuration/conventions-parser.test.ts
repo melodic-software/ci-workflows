@@ -28,7 +28,6 @@ const FULL_CONVENTIONS = {
     keepList: "docs/comment-keep.txt",
     classCMaxLines: 3,
     docScope: "public",
-    docMaxLines: 12,
     allow: ["TODO"],
     exclude: ["generated/**"],
     keepOpening: ["Copyright"],

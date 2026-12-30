@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { DEFAULT_STANDARDS_REPOSITORY } from "../_shared/standards-opt-in.mjs";
 import {
@@ -16,32 +14,14 @@ const REPO_GLOSSARY_POLICY_PATH = ".github/glossary-policy.json";
 const DEFAULT_GLOSSARY_FILE_NAME = "GLOSSARY.md";
 const DEFAULT_GLOSSARY_MAP_FILE_NAME = "GLOSSARY-MAP.md";
 const FALLBACK_REPOSITORY_GLOSSARY_PATH = "docs/glossary.md";
-const DEFAULT_MAX_GLOSSARY_BYTES = 8192;
-const DEFAULT_MAP_MAX_BYTES = 16384;
-const DEFAULT_MAX_TOTAL_GLOSSARY_BYTES = 49152;
-const HARD_MAX_TOTAL_GLOSSARY_BYTES = 131072;
 const CONTROL_CHAR_PATTERN = /[\p{Cc}]/u;
 
 function buildDefaultPolicy() {
   return {
     glossaryFileName: DEFAULT_GLOSSARY_FILE_NAME,
     glossaryMapFileName: DEFAULT_GLOSSARY_MAP_FILE_NAME,
-    maxBytes: DEFAULT_MAX_GLOSSARY_BYTES,
-    mapMaxBytes: DEFAULT_MAP_MAX_BYTES,
-    maxTotalBytes: DEFAULT_MAX_TOTAL_GLOSSARY_BYTES,
     additionalGlossaryPaths: [],
   };
-}
-
-function parseBoundedPositiveInt(value, fallback, fieldName, notify) {
-  if (value === undefined) {
-    return fallback;
-  }
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-    notify(`invalid ${fieldName} in glossary policy; using ${fallback}`);
-    return fallback;
-  }
-  return Math.min(value, HARD_MAX_TOTAL_GLOSSARY_BYTES);
 }
 
 function parseFileName(value, fallback) {
@@ -121,19 +101,6 @@ function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, not
   const basePolicy = {
     glossaryFileName: parseFileName(baseJson?.glossaryFileName, defaults.glossaryFileName),
     glossaryMapFileName: parseFileName(baseJson?.glossaryMapFileName, defaults.glossaryMapFileName),
-    maxBytes: parseBoundedPositiveInt(baseJson?.maxBytes, defaults.maxBytes, "maxBytes", notify),
-    mapMaxBytes: parseBoundedPositiveInt(
-      baseJson?.mapMaxBytes,
-      defaults.mapMaxBytes,
-      "mapMaxBytes",
-      notify,
-    ),
-    maxTotalBytes: parseBoundedPositiveInt(
-      baseJson?.maxTotalBytes,
-      defaults.maxTotalBytes,
-      "maxTotalBytes",
-      notify,
-    ),
     additionalGlossaryPaths: [],
   };
 
@@ -144,30 +111,16 @@ function resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, not
     notify,
   });
   if (!repoJson) {
-    return { basePolicy, repoPolicy: basePolicy };
+    return basePolicy;
   }
-  const repoPolicy = {
+  return {
     glossaryFileName: parseFileName(repoJson.glossaryFileName, basePolicy.glossaryFileName),
     glossaryMapFileName: parseFileName(
       repoJson.glossaryMapFileName,
       basePolicy.glossaryMapFileName,
     ),
-    maxBytes: parseBoundedPositiveInt(repoJson.maxBytes, basePolicy.maxBytes, "maxBytes", notify),
-    mapMaxBytes: parseBoundedPositiveInt(
-      repoJson.mapMaxBytes,
-      basePolicy.mapMaxBytes,
-      "mapMaxBytes",
-      notify,
-    ),
-    maxTotalBytes: parseBoundedPositiveInt(
-      repoJson.maxTotalBytes,
-      basePolicy.maxTotalBytes,
-      "maxTotalBytes",
-      notify,
-    ),
     additionalGlossaryPaths: parseAdditionalPaths(repoJson.additionalGlossaryPaths, notify),
   };
-  return { basePolicy, repoPolicy };
 }
 
 function normalizePathKey(relativePath) {
@@ -184,38 +137,7 @@ function readGlossaryFile({ rootDir, relativePath, readConfinedRegularFile, noti
   }
 }
 
-function evaluateGlossaryEntry({ relativePath, key, text, usedBytes, source, policy, notify }) {
-  const bytes = Buffer.byteLength(text, "utf8");
-  const fileLimit =
-    path.basename(key) === policy.glossaryMapFileName ? policy.mapMaxBytes : policy.maxBytes;
-  if (bytes > fileLimit) {
-    notify(`${relativePath} has ${bytes} bytes, more than the limit of ${fileLimit}`);
-    return null;
-  }
-  if (usedBytes + bytes > policy.maxTotalBytes) {
-    const detail =
-      usedBytes === 0
-        ? `${relativePath} has ${bytes} bytes`
-        : `${relativePath} has ${bytes} bytes (total ${usedBytes + bytes} bytes)`;
-    notify(`${detail}, more than the limit of ${policy.maxTotalBytes}`);
-    return null;
-  }
-  const trimmed = text.trim();
-  return {
-    bytes,
-    section: trimmed.length > 0 ? `<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n` : null,
-  };
-}
-
-function collectGlossaryPaths({
-  rootDir,
-  paths,
-  source,
-  policy,
-  readConfinedRegularFile,
-  notify,
-  state,
-}) {
+function collectGlossaryPaths({ rootDir, paths, source, readConfinedRegularFile, notify, state }) {
   let foundAny = false;
   for (const relativePath of paths) {
     const key = normalizePathKey(relativePath);
@@ -230,36 +152,20 @@ function collectGlossaryPaths({
       notify,
     });
     foundAny ||= found;
-    if (text === null) {
-      continue;
-    }
-    const accepted = evaluateGlossaryEntry({
-      relativePath,
-      key,
-      text,
-      usedBytes: state.usedBytes,
-      source,
-      policy,
-      notify,
-    });
-    if (!accepted) {
-      continue;
-    }
-    state.usedBytes += accepted.bytes;
-    if (accepted.section) {
-      state.sections.push(accepted.section);
+    const trimmed = text?.trim();
+    if (trimmed) {
+      state.sections.push(`<!-- ${source}: ${relativePath} -->\n\n${trimmed}\n`);
     }
   }
   return foundAny;
 }
 
 function readRepositoryGlossary({ rootDir, policy, readConfinedRegularFile, notify }) {
-  const state = { usedBytes: 0, seen: new Set(), sections: [] };
+  const state = { seen: new Set(), sections: [] };
   const primaryFound = collectGlossaryPaths({
     rootDir,
     paths: [policy.glossaryFileName, policy.glossaryMapFileName],
     source: "this repository",
-    policy,
     readConfinedRegularFile,
     notify,
     state,
@@ -269,7 +175,6 @@ function readRepositoryGlossary({ rootDir, policy, readConfinedRegularFile, noti
       rootDir,
       paths: [FALLBACK_REPOSITORY_GLOSSARY_PATH],
       source: "this repository",
-      policy,
       readConfinedRegularFile,
       notify,
       state,
@@ -280,7 +185,6 @@ function readRepositoryGlossary({ rootDir, policy, readConfinedRegularFile, noti
       rootDir,
       paths: policy.additionalGlossaryPaths,
       source: "this repository",
-      policy,
       readConfinedRegularFile,
       notify,
       state,
@@ -319,22 +223,20 @@ export async function stageGlossaries({
   };
 
   const fallbackPolicy = buildDefaultPolicy();
-  const { basePolicy, repoPolicy } = withoutFailure(
+  const repoPolicy = withoutFailure(
     () => resolveGlossaryPolicy({ standardsDir, cwd, readConfinedRegularFile, notify }),
-    { basePolicy: fallbackPolicy, repoPolicy: fallbackPolicy },
+    fallbackPolicy,
   );
   const standardsModules = loadStandardsGlossaryModules({ standardsDir, notify });
 
   const sections = [];
-  const compactPaths = [];
   if (standardsDir) {
     const shared = withoutFailure(() => {
-      const state = { usedBytes: 0, seen: new Set(), sections: [] };
+      const state = { seen: new Set(), sections: [] };
       collectGlossaryPaths({
         rootDir: standardsDir,
         paths: SHARED_GLOSSARY_GROUPS[0],
         source: DEFAULT_STANDARDS_REPOSITORY,
-        policy: basePolicy,
         readConfinedRegularFile,
         notify,
         state,
@@ -347,19 +249,19 @@ export async function stageGlossaries({
   }
   if (cwd) {
     const standardsResult = standardsModules
-      ? await withoutFailureAsync(async () => {
-          const staged = await stageRepoGlossariesWithStandards({
-            cwd,
-            standardsDir,
-            standardsModules,
-            fallbackPolicy: repoPolicy,
-            changedFiles,
-            readConfinedRegularFile,
-            notify,
-          });
-          compactPaths.push(...staged.compactPaths);
-          return staged.content;
-        }, null)
+      ? await withoutFailureAsync(
+          () =>
+            stageRepoGlossariesWithStandards({
+              cwd,
+              standardsDir,
+              standardsModules,
+              fallbackPolicy: repoPolicy,
+              changedFiles,
+              readConfinedRegularFile,
+              notify,
+            }),
+          null,
+        )
       : null;
     const repoGlossary =
       standardsResult === null
@@ -383,12 +285,10 @@ export async function stageGlossaries({
   if (content.length === 0) {
     return;
   }
-  const compactSuffix =
-    compactPaths.length > 0 ? `, compact=${compactPaths.map(escapeData).join(",")}` : "";
   withoutFailure(() => {
     stageTrustedFiles({ entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }], targetDirs });
     stdout.write(
-      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")}${compactSuffix})\n`,
+      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")})\n`,
     );
   });
 }
