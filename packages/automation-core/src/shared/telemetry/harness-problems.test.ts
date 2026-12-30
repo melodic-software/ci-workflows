@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as fc from "fast-check";
+
 import {
   deduplicateHarnessProblems,
   fingerprintHarnessProblem,
@@ -141,6 +143,9 @@ test("deduplication keeps a bracket that is not a problem category", () => {
 
 const READ_DENIED = { category: "permission-denied", tool: "Read", summary: "permission denied" };
 const BASH_DENIED = { ...READ_DENIED, tool: "Bash" };
+const TOOL_ONLY = { ...READ_DENIED, summary: "a.md and b.md are denied" };
+const SUBJECT_A = { category: "permission-denied", subject: "a.md", summary: TOOL_ONLY.summary };
+const SUBJECT_B = { ...SUBJECT_A, subject: "b.md" };
 const READ_DENIED_TEXT = "[permission-denied/Read] permission denied";
 
 for (const [name, entries, expected] of [
@@ -177,17 +182,7 @@ for (const [name, entries, expected] of [
       { ...READ_DENIED, subject: "b.md" },
     ],
   ],
-  [
-    "keeps two subjects that one summary names",
-    [
-      { ...READ_DENIED, subject: "a.md", summary: "a.md and b.md are denied" },
-      { ...READ_DENIED, subject: "b.md", summary: "a.md and b.md are denied" },
-    ],
-    [
-      { ...READ_DENIED, subject: "a.md", summary: "a.md and b.md are denied" },
-      { ...READ_DENIED, subject: "b.md", summary: "a.md and b.md are denied" },
-    ],
-  ],
+  ["keeps two subjects that one summary names", [SUBJECT_A, SUBJECT_B], [SUBJECT_A, SUBJECT_B]],
   [
     "keeps the entry that names the tool, whichever comes first",
     [
@@ -220,6 +215,31 @@ for (const [name, entries, expected] of [
     ["[permission-denied/[REDACTED_PATH]:silent] permission denied"],
   ],
   [
+    "gives an entry with a tool the subject of a later one",
+    [TOOL_ONLY, SUBJECT_A],
+    [{ ...TOOL_ONLY, subject: "a.md" }],
+  ],
+  [
+    "gives an entry with a subject the tool of a later one",
+    [SUBJECT_A, TOOL_ONLY],
+    [{ ...TOOL_ONLY, subject: "a.md" }],
+  ],
+  [
+    "keeps two subjects after an entry with only a tool",
+    [TOOL_ONLY, SUBJECT_A, SUBJECT_B],
+    [{ ...TOOL_ONLY, subject: "a.md" }, SUBJECT_B],
+  ],
+  [
+    "keeps two subjects before an entry with only a tool",
+    [SUBJECT_A, SUBJECT_B, TOOL_ONLY],
+    [{ ...TOOL_ONLY, subject: "a.md" }, SUBJECT_B],
+  ],
+  [
+    "adds the tool that a plain text names to the entry with the subject",
+    ["[permission-denied/Read] a.md and b.md are denied", SUBJECT_A],
+    [{ ...TOOL_ONLY, subject: "a.md" }],
+  ],
+  [
     "matches a subject with the plain text that names it",
     ["a.md is denied", { ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
     [{ ...READ_DENIED, subject: "a.md", summary: "a.md is denied" }],
@@ -234,3 +254,24 @@ for (const [name, entries, expected] of [
     assert.deepEqual(deduplicateHarnessProblems<string | HarnessProblemInput>(entries), expected);
   });
 }
+
+test("deduplication never loses a tool or a subject, in any order", async () => {
+  const anyEntry = fc.record(
+    {
+      category: fc.constantFrom("permission-denied", "timeout", "other"),
+      tool: fc.constantFrom("Read", "Bash"),
+      subject: fc.constantFrom("a.md", "b.md"),
+      summary: fc.constant(TOOL_ONLY.summary),
+    },
+    { requiredKeys: ["category", "summary"] },
+  );
+  const named = (entries: readonly HarnessProblemInput[], field: "tool" | "subject") =>
+    new Set(entries.map((entry) => entry[field]).filter((name) => name !== undefined));
+  await fc.assert(
+    fc.property(fc.array(anyEntry, { maxLength: 8 }), (entries) => {
+      const kept = deduplicateHarnessProblems<HarnessProblemInput>(entries);
+      assert.deepEqual(named(kept, "tool"), named(entries, "tool"));
+      assert.deepEqual(named(kept, "subject"), named(entries, "subject"));
+    }),
+  );
+});

@@ -23,22 +23,19 @@ interface ProblemIdentity {
   readonly summary: string;
 }
 
+function readFields(entry: string | HarnessProblemInput): HarnessProblemInput {
+  if (typeof entry !== "string") return entry;
+  const [prefix = "", category, tool] = FORMATTED_PREFIX_RE.exec(entry) ?? [];
+  return { category, tool, summary: entry.slice(prefix.length) };
+}
+
 function identifyProblem(entry: string | HarnessProblemInput): ProblemIdentity {
-  if (typeof entry !== "string") {
-    return {
-      category: normalizeCategory(entry.category),
-      tool: normalizeText(scrubName(entry.tool)),
-      subject: normalizeText(readSubject(entry) ?? ""),
-      summary: describeHarnessProblem(entry),
-    };
-  }
-  const [prefix = "", category = UNSPECIFIED_CATEGORY, tool = ""] =
-    FORMATTED_PREFIX_RE.exec(entry) ?? [];
+  const fields = readFields(entry);
   return {
-    category: normalizeText(category),
-    tool: normalizeText(tool),
-    subject: "",
-    summary: entry.slice(prefix.length),
+    category: normalizeCategory(fields.category),
+    tool: normalizeText(scrubName(fields.tool)),
+    subject: normalizeText(readSubject(fields) ?? ""),
+    summary: describeHarnessProblem(fields),
   };
 }
 
@@ -53,18 +50,29 @@ function isSameProblem(a: ProblemIdentity, b: ProblemIdentity): boolean {
   return a.category === b.category && agree(a.tool, b.tool);
 }
 
-function rankDetail(entry: string | HarnessProblemInput, identity: ProblemIdentity): number {
-  return (
-    (identity.tool === "" ? 0 : 4) +
-    (hasOrigin(identity) ? 2 : 0) +
-    (typeof entry === "string" ? 0 : 1)
-  );
-}
-
 interface KeptProblem<T> {
   readonly entry: T;
   readonly identity: ProblemIdentity;
-  readonly rank: number;
+  readonly detail: number;
+}
+
+function inspect<T extends string | HarnessProblemInput>(entry: T): KeptProblem<T> {
+  const identity = identifyProblem(entry);
+  const detail =
+    (identity.tool === "" ? 0 : 4) +
+    (hasOrigin(identity) ? 2 : 0) +
+    (typeof entry === "string" ? 0 : 1);
+  return { entry, identity, detail };
+}
+
+function combine<T extends string | HarnessProblemInput>(
+  a: KeptProblem<T>,
+  b: KeptProblem<T>,
+): KeptProblem<T> {
+  const [base, other] = b.detail > a.detail ? [b, a] : [a, b];
+  if (typeof base.entry === "string" && typeof other.entry === "string") return base;
+  const known = Object.entries(readFields(base.entry)).filter(([, value]) => (value ?? "") !== "");
+  return inspect({ ...readFields(other.entry), ...Object.fromEntries(known) } as T);
 }
 
 export function deduplicateHarnessProblems<
@@ -73,20 +81,20 @@ export function deduplicateHarnessProblems<
   const kept: KeptProblem<T>[] = [];
   const slotsBySummary = new Map<string, number[]>();
   for (const entry of entries) {
-    const identity = identifyProblem(entry);
-    const key = normalizeText(normalizeSummary(identity.summary));
+    const problem = inspect(entry);
+    const key = normalizeText(normalizeSummary(problem.identity.summary));
     if (key === "") continue;
-    const rank = rankDetail(entry, identity);
     const slots = slotsBySummary.get(key) ?? [];
     slotsBySummary.set(key, slots);
     const slot = slots.find((index) => {
       const other = kept[index];
-      return other !== undefined && isSameProblem(identity, other.identity);
+      return other !== undefined && isSameProblem(problem.identity, other.identity);
     });
-    if (slot === undefined) {
-      slots.push(kept.push({ entry, identity, rank }) - 1);
-    } else if (rank > (kept[slot]?.rank ?? 0)) {
-      kept[slot] = { entry, identity, rank };
+    const same = slot === undefined ? undefined : kept[slot];
+    if (slot === undefined || same === undefined) {
+      slots.push(kept.push(problem) - 1);
+    } else {
+      kept[slot] = combine(same, problem);
     }
   }
   return Object.freeze(kept.map(({ entry }) => entry));
