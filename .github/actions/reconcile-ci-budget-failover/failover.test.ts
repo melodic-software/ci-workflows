@@ -551,7 +551,7 @@ describe("deterministic 3-tier failover state machine", () => {
     );
   });
 
-  test("Tier 0 (>= 85%) with overflow meter API error advances directly to pause with CRITICAL alert", () => {
+  test("Tier 0 (>= 85%) with overflow meter API error holds Tier 0 with CRITICAL alert", () => {
     const decision = evaluate(TIER_0_ID, {
       billing: simulatedSnapshot(260),
       overflowBilling: {
@@ -561,8 +561,9 @@ describe("deterministic 3-tier failover state machine", () => {
       },
     });
 
-    assert.equal(decision.nextTierId, PAUSE_ID);
-    assert.equal(decision.changed, true);
+    assert.equal(decision.nextTierId, TIER_0_ID);
+    assert.equal(decision.changed, false);
+    assert.equal(decision.failClosed, true);
     assert.equal(decision.reason, TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR);
     const meterAlert = decision.alerts.find(
       (alert) => alert.code === ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
@@ -571,7 +572,7 @@ describe("deterministic 3-tier failover state machine", () => {
     assert.equal(meterAlert.severity, ALERT_SEVERITIES.CRITICAL);
     assert.equal(
       decision.alerts.some((alert) => alert.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED),
-      true,
+      false,
     );
   });
 

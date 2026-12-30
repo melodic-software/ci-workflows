@@ -34,11 +34,13 @@ interface VariableResponse {
   readonly name?: string;
   readonly value?: string;
   readonly updated_at?: string;
+  readonly visibility?: string;
 }
 
 interface StoredVariable {
   readonly value: string;
   readonly updatedAt: Date;
+  readonly visibility: string | undefined;
 }
 
 export interface ParsedTargetRepository {
@@ -98,8 +100,10 @@ async function readVariableAtPath(
   if (response.data === null) {
     return undefined;
   }
-  const { value, updated_at } = response.data as VariableResponse;
-  return typeof value === "string" ? { value, updatedAt: new Date(updated_at ?? "") } : undefined;
+  const { value, updated_at, visibility } = response.data as VariableResponse;
+  return typeof value === "string"
+    ? { value, updatedAt: new Date(updated_at ?? ""), visibility }
+    : undefined;
 }
 
 async function readStateAtPath(
@@ -159,7 +163,12 @@ export class OrgVariableStore implements VariableStore {
     assertSpilloverOnlyPatches(patches);
     // Why: the switch stops the jobs, so it is on before any role names a GitHub runner again. The tier comes first, because it lets the next run finish an interrupted change.
     if (workflowsSwitch === "turn-on") {
-      await this.#requireOrgVariable(WORKFLOWS_SWITCH_VARIABLE);
+      const { visibility } = await this.#requireOrgVariable(WORKFLOWS_SWITCH_VARIABLE);
+      if (visibility !== "private") {
+        throw new Error(
+          `Refused to turn ${WORKFLOWS_SWITCH_VARIABLE} on: its visibility is '${visibility ?? "unknown"}', so public repositories would stop too. Fix: set it to 'private' in github-iac.`,
+        );
+      }
       await this.#upsertActiveTierVariable(nextTierId);
       await this.#patchExistingOrgVariable(WORKFLOWS_SWITCH_VARIABLE, "true");
     }
@@ -175,13 +184,14 @@ export class OrgVariableStore implements VariableStore {
     return patches.length;
   }
 
-  async #requireOrgVariable(variableName: string): Promise<void> {
+  async #requireOrgVariable(variableName: string): Promise<StoredVariable> {
     const existing = await readVariableAtPath(this.#config, this.#collectionPath, variableName);
     if (existing === undefined) {
       throw new Error(
         `Refused to create missing organization variable '${variableName}' with broad visibility; provision it via github-iac first.`,
       );
     }
+    return existing;
   }
 
   async #patchExistingOrgVariable(variableName: string, value: string): Promise<void> {

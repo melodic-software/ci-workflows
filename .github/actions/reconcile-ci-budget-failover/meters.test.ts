@@ -562,7 +562,8 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
       },
     );
     assert.equal(mismatchedCalled, 0);
-    assert.equal(mismatchResult.decision.nextTierId, "pause");
+    assert.equal(mismatchResult.decision.nextTierId, "tier-0-ghec");
+    assert.equal(mismatchResult.exitCode, 1);
     assert.equal(
       mismatchResult.decision.reason,
       TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,

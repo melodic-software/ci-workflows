@@ -207,14 +207,18 @@ function normalizePreviousTierId(
 function isOverflowTierHealthy(
   tier: CappedOverflowTier,
   overflowBilling: OverflowBillingSnapshot | undefined,
-): { readonly healthy: boolean; readonly errorMessage?: string | undefined } {
+): {
+  readonly healthy: boolean;
+  readonly isUsedUp?: boolean;
+  readonly errorMessage?: string | undefined;
+} {
   if (tier.meterAdapter === "none") {
     return { healthy: true };
   }
   if (overflowBilling === undefined) {
     return {
       healthy: false,
-      errorMessage: `Overflow meter snapshot missing for metered tier '${tier.id}'; failing closed to pause.`,
+      errorMessage: `Overflow meter snapshot missing for metered tier '${tier.id}'; holding the repository.`,
     };
   }
   if (overflowBilling.ok && !overflowBilling.configured) {
@@ -232,6 +236,7 @@ function isOverflowTierHealthy(
   if (overflowBilling.spendUsd !== null && overflowBilling.spendUsd >= tier.tripUsd) {
     return {
       healthy: false,
+      isUsedUp: true,
       errorMessage: `Overflow tier '${tier.id}' reached $${overflowBilling.spendUsd} (>= $${tier.tripUsd} trip threshold).`,
     };
   }
@@ -260,7 +265,7 @@ function resolvePreferOverflowTarget(
 
   return {
     targetTier: pauseTier,
-    failClosed: false,
+    failClosed: health.isUsedUp !== true,
     errorMessage: health.errorMessage,
   };
 }
@@ -301,7 +306,7 @@ function resolvePinTierTarget(
     }
     return {
       targetTier: pauseTier,
-      failClosed: false,
+      failClosed: health.isUsedUp !== true,
       errorMessage: health.errorMessage,
     };
   }
@@ -450,7 +455,7 @@ export function evaluateRepositoryOverride(
     strategy: override.strategy,
     reason: override.reason,
     previousTierId: previous.label,
-    nextTierId: resolved.targetTier.id,
+    nextTierId: resolved.failClosed ? previous.label : resolved.targetTier.id,
     changed,
     failClosed: resolved.failClosed,
     patches,

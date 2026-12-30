@@ -167,13 +167,10 @@ function evaluateCappedOverflowTier(
         Object.freeze({
           severity: ALERT_SEVERITIES.CRITICAL,
           code: ALERT_CODES.OVERFLOW_METER_UNAVAILABLE,
-          message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; advancing directly to pause to protect primary reserve.`,
+          message: `Overflow meter error (${overflowBilling.errorCode}): ${overflowBilling.errorMessage} Refused entry into '${tier.id}' with unknown spend; holding the current tier until the meter answers.`,
         }),
       );
-      return {
-        advance: true,
-        tripReason: TRANSITION_REASONS.FAIL_CLOSED_OVERFLOW_METER_ERROR,
-      };
+      return { advance: false, overflowMeterError: true };
     }
     alerts.push(
       Object.freeze({
@@ -253,7 +250,7 @@ function buildStoppedResolution({
   lastTripReason,
   alerts,
 }: StoppedResolutionContext): LadderResolution {
-  if (index === startIndex && outcome.overflowMeterError) {
+  if (outcome.overflowMeterError) {
     return {
       targetTier: tier,
       targetIndex: index,

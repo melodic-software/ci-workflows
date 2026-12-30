@@ -31,7 +31,12 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
       const value = variables.get(name);
       return value === undefined
         ? new Response(null, { status: 404 })
-        : Response.json({ name, value, updated_at: now.toISOString() });
+        : Response.json({
+            name,
+            value,
+            updated_at: now.toISOString(),
+            visibility: visibility.value,
+          });
     }
     if (method === "DELETE") {
       return new Response(null, { status: variables.delete(name) ? 204 : 404 });
@@ -45,6 +50,7 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
   };
   const config = { token: "test", apiBaseUrl: BASE, fetchImpl };
   const requeued: string[] = [];
+  const visibility = { value: "private" };
   const run = (
     utcNow: string,
     spendUsd: number,
@@ -87,7 +93,7 @@ function createVariablesApi(initial: Readonly<Record<string, string>>) {
       now = new Date(utcNow);
       return [variables.get(ACTIVE_TIER_VARIABLE), variables.get(WORKFLOWS_SWITCH_VARIABLE)];
     });
-  return { variables, refused, requeued, config, run };
+  return { variables, refused, visibility, requeued, config, run };
 }
 
 test("the last tier turns automatic workflows off and the new month turns them on again", async () => {
@@ -155,14 +161,18 @@ test("failed runs are started again in every tier except the last one", async ()
       ],
     },
   ];
-  const { requeued, run } = createVariablesApi({
+  const { variables, requeued, run } = createVariablesApi({
     ...getPrimaryTier(POLICY).roleTargets,
     [ACTIVE_TIER_VARIABLE]: "tier-0-ghec",
     [WORKFLOWS_SWITCH_VARIABLE]: "false",
   });
   await run("2026-12-10T00:00:00Z", 260, 0, { requeueCandidates });
   assert.equal(requeued.length, 1);
+  variables.set(WORKFLOWS_SWITCH_VARIABLE, "True");
   await run("2026-12-20T00:00:00Z", 260, 41, { requeueCandidates });
+  assert.equal(requeued.length, 1);
+  variables.set(WORKFLOWS_SWITCH_VARIABLE, "false");
+  await run("2026-12-20T02:00:00Z", 260, 41, { requeueCandidates });
   assert.equal(requeued.length, 1);
 });
 
@@ -179,7 +189,7 @@ test("a last tier without the switch is repaired, also with labels of an older v
 });
 
 test("no role changes while the switch cannot be turned on, and the next run finishes the change", async () => {
-  const { variables, refused, run } = createVariablesApi({
+  const { variables, refused, visibility, run } = createVariablesApi({
     RUNNER_ROLE_LIGHT: "ubicloud-standard-2",
     RUNNER_ROLE_BUILD: "ubicloud-standard-2",
     RUNNER_ROLE_AGENT: "ubicloud-standard-2",
@@ -189,6 +199,11 @@ test("no role changes while the switch cannot be turned on, and the next run fin
   assert.equal(variables.get(ACTIVE_TIER_VARIABLE), "tier-1-overflow");
 
   variables.set(WORKFLOWS_SWITCH_VARIABLE, "false");
+  visibility.value = "all";
+  await assert.rejects(run("2026-12-20T01:00:00Z", 260, 41), /public repositories would stop too/u);
+  assert.equal(variables.get(ACTIVE_TIER_VARIABLE), "tier-1-overflow");
+
+  visibility.value = "private";
   refused.add(WORKFLOWS_SWITCH_VARIABLE);
   await assert.rejects(run("2026-12-20T02:00:00Z", 260, 41), /HTTP 500/u);
   assert.equal(variables.get("RUNNER_ROLE_BUILD"), "ubicloud-standard-2");

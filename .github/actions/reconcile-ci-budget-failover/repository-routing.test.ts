@@ -235,7 +235,7 @@ describe("evaluateRepositoryOverride", () => {
     );
   });
 
-  test("pauses prefer-overflow repository when overflow cap trips, meter errors, or snapshot is missing", () => {
+  test("pauses prefer-overflow repository when overflow cap trips, and holds it when the spend is unknown", () => {
     const policy = makePolicyWithOverrides([
       {
         repository: FICTIONAL_FACTORY_REPO,
@@ -264,7 +264,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(meterError.nextTierId, "pause");
+    assert.equal(meterError.nextTierId, "tier-1-overflow");
+    assert.equal(meterError.failClosed, true);
     assert.match(meterError.errorMessage ?? "", /http-503/u);
 
     const missingSnapshot = evaluateRepositoryOverride({
@@ -275,7 +276,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(missingSnapshot.nextTierId, "pause");
+    assert.equal(missingSnapshot.nextTierId, "tier-1-overflow");
+    assert.equal(missingSnapshot.failClosed, true);
     assert.match(missingSnapshot.errorMessage ?? "", /missing/u);
 
     const unconfiguredMeter = evaluateRepositoryOverride({
@@ -286,7 +288,8 @@ describe("evaluateRepositoryOverride", () => {
       currentTierId: "tier-1-overflow",
       currentRoleValues: requireOverflowTierTargets(policy),
     });
-    assert.equal(unconfiguredMeter.nextTierId, "pause");
+    assert.equal(unconfiguredMeter.nextTierId, "tier-1-overflow");
+    assert.equal(unconfiguredMeter.failClosed, true);
     assert.match(unconfiguredMeter.errorMessage ?? "", /unconfigured/u);
   });
 
